@@ -50,6 +50,14 @@
  * `/data/acme_note`. The bodies' own objects are the control: `200` before and
  * after, on every row.
  *
+ * ## Which entry each child is
+ *
+ * A child that says its posture itself is the shipped entry, `bin/run.js` with
+ * `NODE_ENV` unset: every `--dev` boot, and `os build` / `os validate`. The one
+ * boot WITHOUT `--dev` is the source entry, which pins `NODE_ENV=development`:
+ * a production boot seeds no admin for the readings below to sign in as. The
+ * source entry costs about three times the CPU, so it is spent where it is read.
+ *
  * ⚠️ Pedigree, not counts: every doc page carries a marker written into exactly
  * one source, read back from the served doc.
  */
@@ -58,17 +66,24 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { spawn, execFile, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
-  CLI,
+  CLI as SOURCE_CLI,
   E2E_SECRET_KEY,
   KERNEL_ASSIGNED_PORT,
+  RUN_JS_RESOLVES_FROM_DIST,
   childEnv,
   probeThroughChild,
   readKernelAssignedPort,
+  requireBuiltCli,
 } from './helpers/serve-process.js';
 import { linkSpec } from './helpers/define-stack-fixture.js';
 import { viewContainerNameRefusal } from '@objectstack/objectql';
+
+const HERE = resolve(fileURLToPath(import.meta.url), '..');
+/** `bin/run.js` — the SHIPPED entrypoint. The header says which children it is. */
+const BUILT_CLI = resolve(HERE, '../bin/run.js');
 
 /** The banner's tail — every row above it has printed. */
 const READY = /Press Ctrl\+C to stop/;
@@ -194,19 +209,19 @@ function project(prefix: string, config: string, flat: boolean): string {
 
 interface Run { code: number; stdout: string; stderr: string }
 
-/** `os build` in `dir`, through the source entry. */
+/** `os build` in `dir`. */
 function build(dir: string): Promise<Run> {
   return runCli(dir, ['build']);
 }
 
-/** One `os` command in `dir`, through the source entry. */
+/** One `os` command in `dir`, through the shipped entry. */
 function runCli(dir: string, args: string[]): Promise<Run> {
   return new Promise((done) => {
     execFile(
       process.execPath,
-      [CLI, ...args],
+      [BUILT_CLI, ...args],
       // `childEnv`, never a bare `...process.env` — see its header (commit 1ddda1d00).
-      { cwd: dir, maxBuffer: 16 * 1024 * 1024, env: childEnv({ NO_COLOR: '1' }) },
+      { cwd: dir, maxBuffer: 16 * 1024 * 1024, env: childEnv({ NO_COLOR: '1', NODE_ENV: undefined }) },
       (err, stdout, stderr) => done({
         code: err ? (typeof (err as { code?: unknown }).code === 'number' ? (err as unknown as { code: number }).code : 1) : 0,
         stdout: String(stdout),
@@ -232,15 +247,21 @@ interface LiveServe {
   output: () => string;
 }
 
-/** Boot `os serve` in `dir` with `args`; the source entry seeds the dev admin either way. */
+/**
+ * Boot `os serve` in `dir` with `args`. `--dev` seeds the dev admin through
+ * either entry; without it only the source entry's pinned posture does.
+ */
 function bootServe(dir: string, args: string[]): Promise<LiveServe> {
+  const entry = args.includes('--dev') ? BUILT_CLI : SOURCE_CLI;
   return new Promise((resolveBoot, rejectBoot) => {
-    const child = spawn(process.execPath, [CLI, 'serve', ...args, '-p', KERNEL_ASSIGNED_PORT], {
+    const child = spawn(process.execPath, [entry, 'serve', ...args, '-p', KERNEL_ASSIGNED_PORT], {
       cwd: dir,
       stdio: ['pipe', 'pipe', 'pipe'],
       // `childEnv`, never a bare `...process.env` — see its header (commit 1ddda1d00).
       env: childEnv({
         NO_COLOR: '1',
+        // Unset for the shipped entry; the source entry pins its own.
+        NODE_ENV: undefined,
         OS_DATABASE_URL: ':memory:',
         OS_LOG_LEVEL: 'warn',
         OS_DISABLE_CONSOLE: '1',
@@ -394,12 +415,13 @@ async function read(dir: string, args: string[]): Promise<Reading> {
  */
 function bootRefused(dir: string, args: string[]): Promise<{ code: number | null; output: string }> {
   return new Promise((resolveRefusal, rejectRefusal) => {
-    const child = spawn(process.execPath, [CLI, 'serve', ...args, '-p', KERNEL_ASSIGNED_PORT], {
+    const child = spawn(process.execPath, [BUILT_CLI, 'serve', ...args, '-p', KERNEL_ASSIGNED_PORT], {
       cwd: dir,
       stdio: ['pipe', 'pipe', 'pipe'],
       // `childEnv`, never a bare `...process.env` — see its header (commit 1ddda1d00).
       env: childEnv({
         NO_COLOR: '1',
+        NODE_ENV: undefined,
         OS_DATABASE_URL: ':memory:',
         OS_LOG_LEVEL: 'warn',
         OS_DISABLE_CONSOLE: '1',
@@ -445,6 +467,10 @@ afterAll(async () => {
   for (const child of children) await stop(child);
   for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
 }, 60_000);
+
+beforeAll(() => {
+  requireBuiltCli(RUN_JS_RESOLVES_FROM_DIST);
+});
 
 describe('#22521 row 2: flat src/docs with a manifest.id naming no package', () => {
   let config: Reading;

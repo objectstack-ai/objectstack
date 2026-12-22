@@ -46,7 +46,7 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { spawn, spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -54,8 +54,14 @@ import Database from 'better-sqlite3';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI_ROOT = resolve(HERE, '..', '..', '..');
-/** The source entry, as `test/helpers/serve-process.ts` spawns it; `src/` cannot import that helper. */
-const CLI = resolve(HERE, '../../../bin/run-dev.js');
+/**
+ * `bin/run.js`, the SHIPPED entrypoint: the command compiled in `dist/`. The
+ * source entry answers the same over these fixtures and pays about three times
+ * the CPU per spawn, transpiling every module the command loads.
+ */
+const CLI = resolve(HERE, '../../../bin/run.js');
+/** What one build emits for the command; its absence means "never built". */
+const BUILT_COMMAND = resolve(HERE, '../../../dist/commands/migrate/value-shapes.js');
 
 const HOOK_TIMEOUT_MS = 600_000;
 const RUN_BUDGET_MS = 120_000;
@@ -82,7 +88,7 @@ const OVERRIDING_ENV = ['OS_DATABASE_URL', 'DATABASE_URL', 'TURSO_DATABASE_URL',
  * This process's environment for a child, minus the families
  * `test/helpers/serve-process.ts` `childEnv()` strips (its header says why).
  */
-function childEnv(overrides: Record<string, string>): Record<string, string | undefined> {
+function childEnv(overrides: Record<string, string | undefined>): Record<string, string | undefined> {
   const env: Record<string, string | undefined> = {};
   for (const [key, value] of Object.entries(process.env)) {
     if (key === 'TEST' || key === 'VITEST' || key.startsWith('VITEST_') || key === 'NODE_PATH') continue;
@@ -208,6 +214,8 @@ function runCommand(command: string, argv: string[], db: string): Promise<Run> {
       cwd: dir,
       env: childEnv({
         NO_COLOR: '1',
+        // The shipped entry's own posture, whatever the runner exports.
+        NODE_ENV: undefined,
         OS_ARTIFACT_PATH: join(dir, 'dist', 'objectstack.json'),
         OS_SECRET_KEY: '0e2e'.repeat(16),
       }),
@@ -265,6 +273,12 @@ function applyArgs(member: Member, ...scope: string[]): string[] {
 }
 
 beforeAll(async () => {
+  if (!existsSync(BUILT_COMMAND)) {
+    throw new Error(
+      `packages/cli is not built: ${BUILT_COMMAND} does not exist. This file spawns bin/run.js with NODE_ENV unset, `
+        + 'which resolves the command from dist/. Run: pnpm exec turbo run build --filter=@objectstack/cli',
+    );
+  }
   dir = mkdtempSync(join(tmpdir(), 'os-21644-'));
   mkdirSync(join(dir, 'dist'), { recursive: true });
   mkdirSync(join(dir, 'data'), { recursive: true });

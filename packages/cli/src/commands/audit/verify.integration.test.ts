@@ -3,7 +3,7 @@
 
 /**
  * `os audit verify` (ADR-0154 D9) end to end: the real command, spawned from
- * its source entry over a project whose ledger object declares
+ * the shipped entry over a project whose ledger object declares
  * `lifecycle.seal` and archives to a declared `archive` datasource.
  *
  * A child process seals the ledger with plugin-audit's own sealer, composed
@@ -33,7 +33,7 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -41,8 +41,14 @@ import Database from 'better-sqlite3';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const CLI_ROOT = resolve(HERE, '..', '..', '..');
-/** The source entry, as `test/helpers/serve-process.ts` spawns it; `src/` cannot import that helper. */
-const CLI = resolve(HERE, '../../../bin/run-dev.js');
+/**
+ * `bin/run.js`, the SHIPPED entrypoint: the command compiled in `dist/`. The
+ * source entry answers the same over these fixtures and pays about three times
+ * the CPU per spawn, transpiling every module the command loads.
+ */
+const CLI = resolve(HERE, '../../../bin/run.js');
+/** What one build emits for the command; its absence means "never built". */
+const BUILT_COMMAND = resolve(HERE, '../../../dist/commands/audit/verify.js');
 
 const HOOK_TIMEOUT_MS = 480_000;
 const RUN_BUDGET_MS = 120_000;
@@ -176,7 +182,12 @@ function verify(project: string, db: string, extra: string[], env: Record<string
 /** One `os audit verify <args…>` run in `cwd`. */
 function run(cwd: string, args: string[], env: Record<string, string | undefined>): Promise<Run> {
   return new Promise((resolveRun, rejectRun) => {
-    const child = spawn(process.execPath, [CLI, 'audit', 'verify', ...args], { cwd, env: childEnv(env), stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(process.execPath, [CLI, 'audit', 'verify', ...args], {
+      cwd,
+      // The shipped entry's own posture, whatever the runner exports.
+      env: childEnv({ ...env, NODE_ENV: undefined }),
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (c) => { stdout += String(c); });
@@ -207,6 +218,12 @@ let secretCiphertexts: string[];
 const dirs: string[] = [];
 
 beforeAll(async () => {
+  if (!existsSync(BUILT_COMMAND)) {
+    throw new Error(
+      `packages/cli is not built: ${BUILT_COMMAND} does not exist. This file spawns bin/run.js with NODE_ENV unset, `
+        + 'which resolves the command from dist/. Run: pnpm exec turbo run build --filter=@objectstack/cli',
+    );
+  }
   dir = mkdtempSync(join(tmpdir(), 'os-31908-'));
   dirs.push(dir);
   mkdirSync(join(dir, 'data'), { recursive: true });
@@ -287,7 +304,7 @@ beforeAll(async () => {
 
   // A declared archive this boot cannot reach: a Postgres server on a port
   // nothing listens on (an unopenable SQLite file steps down to in-memory
-  // under the source entry's development posture instead of failing).
+  // under a development posture instead of failing).
   const unreachable = mkdtempSync(join(tmpdir(), 'os-31908-unreachable-'));
   dirs.push(unreachable);
   writeArtifact(unreachable, [

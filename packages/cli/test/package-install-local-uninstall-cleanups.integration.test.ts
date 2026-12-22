@@ -55,7 +55,9 @@
  * ## Spawn shape
  *
  * Shared with `package-install-local-boot-steps.integration.test.ts` (#21322):
- * the tsx source entry, one process group per `os start`, every workspace
+ * the tsx source entry, one process group per `os start` (`os package install`,
+ * a client of the running server with no posture of its own, is the shipped
+ * entry, at a third of the CPU per run), every workspace
  * package — `@objectstack/cloud-connection` and `@objectstack/metadata-protocol`
  * included — resolved through its `exports` to `dist/`, so an ablation of either
  * package's source reaches this file only after that package is rebuilt. Every
@@ -66,7 +68,8 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   CLI,
   childEnv,
@@ -74,7 +77,13 @@ import {
   KERNEL_ASSIGNED_PORT,
   probeThroughChild,
   readKernelAssignedPort,
+  requireBuiltCli,
+  RUN_JS_RESOLVES_FROM_DIST,
 } from './helpers/serve-process.js';
+
+const HERE = resolve(fileURLToPath(import.meta.url), '..');
+/** `bin/run.js` — the SHIPPED entrypoint, for the `os package install` runs. */
+const BUILT_CLI = resolve(HERE, '../bin/run.js');
 
 /** The banner's tail — every row above it has printed. */
 const READY = /Press Ctrl\+C to stop/;
@@ -226,9 +235,9 @@ async function authenticate(live: LiveStart): Promise<Session> {
  */
 function packageInstall(appDir: string, live: LiveStart): Promise<{ exit: number | null; output: string }> {
   return new Promise((done) => {
-    const child = spawn(process.execPath, [CLI, 'package', 'install', './dist/objectstack.json', '--url', live.base, '--email', EMAIL, '--password', PASSWORD], {
+    const child = spawn(process.execPath, [BUILT_CLI, 'package', 'install', './dist/objectstack.json', '--url', live.base, '--email', EMAIL, '--password', PASSWORD], {
       cwd: appDir,
-      env: childEnv({ NO_COLOR: '1' }),
+      env: childEnv({ NO_COLOR: '1', NODE_ENV: undefined }),
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let output = '';
@@ -329,6 +338,7 @@ async function readAfterRestart(live: LiveStart, run: Run): Promise<void> {
 const runs: Record<'hot' | 'restarted' | 'reseed' | 'reinstall', Run> = { hot: {}, restarted: {}, reseed: {}, reinstall: {} };
 
 beforeAll(async () => {
+  requireBuiltCli(RUN_JS_RESOLVES_FROM_DIST);
   const root = mkdtempSync(join(tmpdir(), 'install-local-uninstall-'));
   dirs.push(root);
   const appDir = join(root, 'app');

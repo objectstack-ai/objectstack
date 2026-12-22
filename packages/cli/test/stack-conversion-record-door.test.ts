@@ -71,9 +71,10 @@
  * whichever entry happens to be live. One case runs WITHOUT it: the retired
  * `http_request` spelling, refused at `os validate` with nothing to record.
  *
- * The CLI runs from source (`bin/run-dev.js`), but `@objectstack/spec` — the
- * producer and the record's reader — resolves through `exports` to its
- * `dist/`, in the child and in the fixture's own `defineStack` alike.
+ * The CLI is the shipped entry (`bin/run.js`, the commands in `dist/`), and
+ * `@objectstack/spec` — the producer and the record's reader — resolves through
+ * `exports` to its `dist/`, in the child and in the fixture's own `defineStack`
+ * alike.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { execFile } from 'node:child_process';
@@ -81,12 +82,13 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { childEnv } from './helpers/serve-process.js';
+import { childEnv, requireBuiltCli, RUN_JS_RESOLVES_FROM_DIST } from './helpers/serve-process.js';
 import { linkSpec } from './helpers/define-stack-fixture.js';
 import { LIVE_PROBE, liveProbeNodeOptions } from './helpers/live-conversion-probe.js';
 
 const HERE = resolve(fileURLToPath(import.meta.url), '..');
-const CLI = resolve(HERE, '../bin/run-dev.js');
+/** `bin/run.js` — the SHIPPED entrypoint. */
+const CLI = resolve(HERE, '../bin/run.js');
 
 interface Run {
   code: number;
@@ -102,7 +104,8 @@ function runCli(args: string[], cwd: string, probe = true): Promise<Run> {
       {
         cwd,
         maxBuffer: 16 * 1024 * 1024,
-        env: childEnv({ NO_COLOR: '1', NODE_OPTIONS: probe ? liveProbeNodeOptions() : process.env.NODE_OPTIONS }),
+        // `NODE_ENV: undefined`: the shipped entry's own posture, whatever the runner exports.
+        env: childEnv({ NO_COLOR: '1', NODE_ENV: undefined, NODE_OPTIONS: probe ? liveProbeNodeOptions() : process.env.NODE_OPTIONS }),
       },
       (err, stdout, stderr) => {
         resolvePromise({
@@ -211,6 +214,7 @@ let root = '';
 const dirs: Record<string, string> = {};
 
 beforeAll(() => {
+  requireBuiltCli(RUN_JS_RESOLVES_FROM_DIST);
   root = mkdtempSync(join(tmpdir(), 'os-stack-conversion-record-'));
   for (const [label, source] of Object.entries(FIXTURES)) {
     const dir = join(root, label);

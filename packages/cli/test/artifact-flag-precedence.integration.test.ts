@@ -66,9 +66,12 @@
  *
  * ## Spawn shape
  *
- * The tsx source entry, one process group per boot (`dev` and `start` each
- * supervise a `serve` grandchild), the same harness the other boot-level files
- * here use. Every boot runs in `beforeAll` and every `it` only reads what it
+ * One process group per boot (`dev` and `start` each supervise a `serve`
+ * grandchild, run from the same entry). The `os dev` legs are the shipped
+ * entry, `bin/run.js` with `NODE_ENV` unset: `os dev` serves with `--dev`, so
+ * the posture is the command's own. The `os start` legs are the tsx source
+ * entry, because its `NODE_ENV=development` is what they read: the seeded
+ * admin, and the ready banner under the dev door. Every boot runs in `beforeAll` and every `it` only reads what it
  * recorded: clocked cases measure behaviour, never loading. A boot that fails
  * is recorded against its own case, so one bad leg cannot hide the others.
  */
@@ -77,17 +80,23 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
-  CLI,
+  CLI as SOURCE_CLI,
   childEnv,
   E2E_SECRET_KEY,
   KERNEL_ASSIGNED_PORT,
   probeThroughChild,
   readKernelAssignedPort,
+  requireBuiltCli,
+  RUN_JS_RESOLVES_FROM_DIST,
 } from './helpers/serve-process.js';
 import { defineStackSourceFromLiteral, linkSpec, writeDefineStackConfig } from './helpers/define-stack-fixture.js';
+
+const HERE = resolve(fileURLToPath(import.meta.url), '..');
+/** `bin/run.js` — the SHIPPED entrypoint. The header says which legs run it. */
+const BUILT_CLI = resolve(HERE, '../bin/run.js');
 
 /** The banner's tail — every row above it has printed. */
 const READY = /Press Ctrl\+C to stop/;
@@ -126,8 +135,9 @@ interface Live {
 }
 
 function boot(argv: string[], cwd: string, env: Record<string, string | undefined>): Promise<Live> {
+  const entry = argv[0] === 'dev' ? BUILT_CLI : SOURCE_CLI;
   return new Promise((resolveBoot, rejectBoot) => {
-    const child = spawn(process.execPath, [CLI, ...argv], {
+    const child = spawn(process.execPath, [entry, ...argv], {
       cwd,
       // `childEnv`, never a bare `...process.env` — see its header. Neither
       // artifact variable leaks in from the runner: each case states its own.
@@ -139,6 +149,8 @@ function boot(argv: string[], cwd: string, env: Record<string, string | undefine
         OS_ARTIFACT_URL: undefined,
         OS_ARTIFACT_PATH: undefined,
         ...env,
+        // Unset for the shipped entry; the source entry pins its own.
+        NODE_ENV: undefined,
       }),
       stdio: ['ignore', 'pipe', 'pipe'],
       // Own process group: the supervisor runs a `serve` grandchild.
@@ -285,6 +297,7 @@ function reading(name: string): Reading {
 let alpha = '';
 
 beforeAll(async () => {
+  requireBuiltCli(RUN_JS_RESOLVES_FROM_DIST);
   const root = mkdtempSync(join(tmpdir(), 'artifact-flag-precedence-'));
   dirs.push(root);
 
