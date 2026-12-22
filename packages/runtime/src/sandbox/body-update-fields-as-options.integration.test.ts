@@ -130,7 +130,7 @@ describe('update(id, { fields }) in a sandboxed body', () => {
 
   it('the verdict on a stored draft: not publishable with the wrong form, publishable with the right one', async () => {
     const { engine } = await boot([SysMetadataObject, SysMetadataHistoryObject, SysMetadataAuditObject]);
-    const protocol: any = new ObjectStackProtocolImplementation(engine as any, () => new Map([['objectql', engine]]) as any, undefined, 'package-author');
+    const protocol: any = new ObjectStackProtocolImplementation(engine as any, () => new Map([['objectql', engine]]) as any);
     const packageId = 'com.qa.bufo';
     await protocol.installPackage({ manifest: { id: packageId, name: 'bufo', version: '1.0.0', type: 'app', namespace: 'bufo' } });
     const verdict = async (type: string, item: { name: string }) => {
