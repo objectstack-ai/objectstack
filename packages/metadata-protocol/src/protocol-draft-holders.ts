@@ -3,31 +3,49 @@
 /**
  * [#42621, #42667, ADR-0048, ADR-0150 D3] Whose draft a read naming no
  * package serves where its draft address is ambiguous and no package-unbound
- * draft is stored (`strictDraftReadAddress(...).bestEffort`): the ONE judgment
- * the strict draft read (`?state=draft`), the draft-overlay preview
- * (`?preview=draft`) and the layered read's pending draft layer
- * (`/layers` with drafts) take, so the three doors answer each arrangement
- * alike.
+ * draft is stored: the ONE judgment the strict draft read (`?state=draft`),
+ * the draft-overlay preview (`?preview=draft`) and the layered read's pending
+ * draft layer (`/layers` with drafts) take, so the three doors answer each
+ * arrangement alike.
+ *
+ * The address is the one `strictDraftReadAddress` marks `bestEffort`. With no
+ * package-unbound draft stored, that is an item whose active rows are bound
+ * to two or more packages, or to none while two or more packages hold drafts.
+ * The flag marks the address, not an answer: each door reads the
+ * package-unbound draft there first and asks this when it finds none, so no
+ * first match is left (ADR-0048 §3.3).
  *
  * The holders are the packages the name's draft rows are bound to, counted as
  * the read naming no package counts them ({@link countedRowHolders}): a
  * disabled package, and the customization pair of a disabled holder, hold no
- * name. A type the registry does not read by package counts every binding.
+ * name. A type the registry does not read by package counts every binding, a
+ * disabled package's included.
  *
  *  - two or more → `refused`: `409 RESOURCE_CONFLICT`,
- *    `ambiguous-in-environment`, naming them (ruling 6893582352 on #33264, as
- *    the draft save, the per-item publish and the draft discard naming no
- *    package refuse the same rows);
+ *    `ambiguous-in-environment`, naming them (ruling 6893582352 on #33264);
  *  - one → `served`: that package's draft, read at its address, so the
- *    `version` the read gives is that row's;
- *  - none (only disabled packages hold drafts) → `none`: no pending draft.
+ *    `version` the strict read gives is that row's;
+ *  - none (no draft is bound to a package that counts) → `none`: no pending
+ *    draft.
+ *
+ * The draft save, the per-item publish and the draft discard naming no
+ * package do not ask this, and can answer differently. At an ambiguous
+ * address they take the row-held base's draft where there is one
+ * (`packagelessRowHeldBaseAddress`), then judge the address's own
+ * candidates, which are the active rows' bindings where those are two or
+ * more packages. The save and the discard act at one enabled holder only
+ * beside a disabled package, counting the registry's holders of the name too
+ * (`soleEnabledRowHolder`); the per-item publish asks no such holder yet and
+ * refuses there, naming the disabled package (#42707). All three refuse two
+ * or more enabled draft holders of an item with no active row, as this does.
  *
  * [#42708] A name whose draft address is not ambiguous never asks this: its
  * one draft is judged by `withheldByDisable` (`protocol-meta-item-face.ts`),
  * so a disabled package's lone draft is no pending draft on the three doors.
+ * That judgment never withholds an `object` or a `package`.
  *
  * Before (#23715), each door served the first draft row the store returned,
- * of any package, with `version: null`.
+ * of any package, the strict read with `version: null`.
  */
 
 import { PackageScopedNameRefusedError, type PackageScopedRefusal } from '@objectstack/core';

@@ -28,6 +28,7 @@ import type { DroppedFieldsEvent, ValidationAdvisoryEvent } from '@objectstack/s
 import { type SummaryRecomputeRefusal, staleSummaryRefusalOrThrow, withEarnedAnswer } from '@objectstack/types';
 import { byIdUpdateRecord } from './protocol-data-request-shapes.js';
 import type { ProtocolHost } from './protocol-host.js';
+import { settleLostVersion, versionPrecondition } from './protocol-record-reads.js';
 import { omitInternalFieldsFromWriteResponse } from './write-response-internal-fields.js';
 
 /** The body of `ObjectStackProtocolImplementation#validateData`; the method's docblock there is its contract. */
@@ -111,7 +112,7 @@ export async function createData(host: Pick<ProtocolHost, 'assertObjectRegistere
 }
 
 /** The body of `ObjectStackProtocolImplementation#updateData`; the method's docblock there is its contract. */
-export async function updateData(host: Pick<ProtocolHost, 'assertObjectRegistered' | 'assertVersionMatch' | 'engine' | 'probeRecord'>, request: { object: string, id: string, data: any, expectedVersion?: string, context?: any }) {
+export async function updateData(host: Pick<ProtocolHost, 'assertObjectRegistered' | 'assertVersionMatch' | 'engine' | 'getServicesRegistry' | 'probeRecord'>, request: { object: string, id: string, data: any, expectedVersion?: string, context?: any }) {
     host.assertObjectRegistered(request.object); // [#3770]
     // [#4435] A PATCH of an id that names no row answers `404
     // RECORD_NOT_FOUND`, as `getData` does — never `200 { record: null }`,
@@ -132,13 +133,17 @@ export async function updateData(host: Pick<ProtocolHost, 'assertObjectRegistere
     // and on the by-id bulk faces ({@link assertRecordExists}).
     //
     // OCC is asked the way `deleteData` asks it — a probe only when the
-    // caller sent a token ({@link assertVersionMatch}) — and a row that
+    // caller sent a token ({@link versionPrecondition}) — and a row that
     // probe does not find, or that the caller's own read returns no row
     // for, is left to the engine's answer: OCC has never treated a missing
     // record as a concurrency conflict, and a row absent from the caller's
     // read answers what a missing one does ({@link assertVersionOf}).
-    await host.assertVersionMatch(request.object, request.id, request.expectedVersion, request.context);
+    //
+    // [#42745] The version that check compared rides the write as the engine's
+    // `expect`, so of N requests holding one token the statement admits one.
+    const expect = await versionPrecondition(host, request);
     const opts: any = { where: { id: request.id } };
+    if (expect) opts.expect = expect;
     if (request.context !== undefined) opts.context = request.context;
     // [#3407/#3431] Capture the engine's LEGAL write strips (static `readonly`
     // (#2948) / TRUE `readonlyWhen` (#3042)) so a REST/API caller is not left
@@ -181,7 +186,7 @@ export async function updateData(host: Pick<ProtocolHost, 'assertObjectRegistere
     // this caller has already named the row twice — in the URL and in `where` —
     // and the three gates around this line all judge THAT row:
     //
-    //   OCC     → `assertVersionMatch(…, request.id, …)` (If-Match / expectedVersion)
+    //   OCC     → `versionPrecondition(…, request)` (If-Match / expectedVersion)
     //   engine  → the by-id write, its refusals, then its not-found gate
     //   receipt → `{ id: request.id, record: result }`
     //
@@ -223,6 +228,17 @@ export async function updateData(host: Pick<ProtocolHost, 'assertObjectRegistere
     // (see `createData`).
     let stale: SummaryRecomputeRefusal | undefined;
     const result = byIdUpdateRecord(await host.engine.update(request.object, writeData, opts)
+        .catch(async (e: unknown) => {
+            await settleLostVersion(host, request, expect, e);
+            // Once more, without the condition. What the first attempt reported
+            // goes with it: it wrote nothing.
+            delete opts.expect;
+            dropped.length = 0;
+            warnings.length = 0;
+            withheldMentions.clear();
+            notice = undefined;
+            return host.engine.update(request.object, writeData, opts);
+        })
         .catch((e: unknown) => (stale = staleSummaryRefusalOrThrow(e)).written as any));
     // The engine resolved, so the write was authorized. A `null` readback
     // is two answers by contract (`IDataEngine.update`): the row is not
@@ -260,18 +276,25 @@ export async function updateData(host: Pick<ProtocolHost, 'assertObjectRegistere
 }
 
 /** The body of `ObjectStackProtocolImplementation#deleteData`; the method's docblock there is its contract. */
-export async function deleteData(host: Pick<ProtocolHost, 'assertObjectRegistered' | 'assertVersionMatch' | 'engine'>, request: { object: string, id: string, expectedVersion?: string, context?: any }) {
+export async function deleteData(host: Pick<ProtocolHost, 'assertObjectRegistered' | 'assertVersionMatch' | 'engine' | 'getServicesRegistry' | 'probeRecord'>, request: { object: string, id: string, expectedVersion?: string, context?: any }) {
     host.assertObjectRegistered(request.object); // [#3770]
-    await host.assertVersionMatch(request.object, request.id, request.expectedVersion, request.context);
+    // [#42745] As in `updateData`: the version compared rides the delete itself.
+    const expect = await versionPrecondition(host, request);
     // [#30237, ADR-0148] The engine tells the recycle-bin entry this delete
     // wrote, so the answer can name the entry a client offers to undo.
     let recycleBinEntryId: string | undefined;
     const opts: any = { where: { id: request.id }, onRecycleBinEntry: (entryId: string) => { recycleBinEntryId = entryId; } };
+    if (expect) opts.expect = expect;
     if (request.context !== undefined) opts.context = request.context;
     // [#28661] The row is gone even when a roll-up could not recompute
     // after it: the answer rides the refusal (see `createData`).
     let stale: SummaryRecomputeRefusal | undefined;
     const deleted = await host.engine.delete(request.object, opts)
+        .catch(async (e: unknown) => {
+            await settleLostVersion(host, request, expect, e);
+            delete opts.expect;
+            return host.engine.delete(request.object, opts);
+        })
         .catch((e: unknown) => (stale = staleSummaryRefusalOrThrow(e)).written as any);
     // [#4435] `success: true` used to be a LITERAL — the response said the
     // same thing for a real deletion, an already-deleted row and a typo'd

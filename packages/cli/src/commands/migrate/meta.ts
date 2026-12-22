@@ -42,6 +42,7 @@ import { bootSchemaStack } from '../../utils/schema-migrate.js';
 import { buildDataMigrationPlugins } from '../../utils/data-migration-plugins.js';
 import { absentTableReads } from '../../utils/absent-table-reads.js';
 import { ownFieldRowNarrowingSites, printOwnFieldRowNarrowing, type OwnFieldRowNarrowingSite } from '../../utils/own-field-row-narrowing.js';
+import { lostGridTotals, printLostGridTotals, type LostGridTotalSite } from '../../utils/lost-grid-totals.js';
 import type { StoredMigrationReport } from '@objectstack/metadata-protocol';
 import { OCCUPANCY_HINT, probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
 import { describeOccupancy, JOURNAL_MODE_SWITCH_NOTE } from '../../utils/sqlite-occupancy.js';
@@ -627,8 +628,9 @@ export interface WriteOutcome {
  * `path (conversionId)`, each with the refusal it is left with (#38922): an
  * entry the re-run still converts, and every written entry of a conversion
  * one of whose left entries the re-run no longer converts (the write of that
- * conversion's other sites took away what produced it). Empty when the
- * disagreement names no written entry.
+ * conversion's other sites took away what produced it), or which the re-run
+ * reports at a path no written entry carries. Empty when the disagreement
+ * names no conversion this write wrote for.
  */
 export function disagreeingUnits(plan: AuthoredSourceWritePlan, verification: WriteVerification): Map<string, CodemodRefusal> {
   const key = (a: { path: string; conversionId: string }) => `${a.path} (${a.conversionId})`;
@@ -641,6 +643,20 @@ export function disagreeingUnits(plan: AuthoredSourceWritePlan, verification: Wr
       kind: 'unverified',
       reason: 'it was written, and re-running the chain over the written sources still converted it, so its edits were put back',
     });
+  }
+  // A change the re-run reports under a path no written entry carries is what
+  // its conversion made of the sources this write left: that conversion's.
+  const named = new Set(written.map(key));
+  for (const k of still) {
+    if (named.has(k)) continue;
+    for (const a of written) {
+      if (!k.endsWith(` (${a.conversionId})`) || out.has(key(a))) continue;
+      out.set(key(a), {
+        kind: 'unverified',
+        reason: 'it was written, and re-running the chain over the written sources then converted '
+          + `\`${k.slice(0, -` (${a.conversionId})`.length)}\`, which this write does not name, so its edits were put back`,
+      });
+    }
   }
   const gone = verification.vanished.flatMap((k) => {
     const left = [...plan.manual.map((m) => m.application), ...(plan.range?.status === 'manual' ? [rangeEntry(plan.range)] : [])];
@@ -678,8 +694,10 @@ export function writeOutcomeJson(outcome: WriteOutcome) {
       path: w.application.path,
       file: w.file,
       line: w.line,
-      // A move to another place of the stack: where its destination was written.
+      // A move to another place of the stack: where its destination was written,
+      // and, for one reported at its destination, the path `file` and `line` point at.
       ...(w.movedTo ? { movedTo: w.movedTo } : {}),
+      ...(w.movedFrom ? { movedFrom: w.movedFrom } : {}),
     })),
     manual: plan.manual.map((m) => ({
       conversionId: m.application.conversionId,
@@ -865,11 +883,12 @@ function printWriteOutcome(outcome: WriteOutcome, appliedCount: number): void {
     for (const r of chainFiles) {
       console.log(`    ${chalk.white(r.file)}`);
       for (const w of plan.written.filter((x) => x.file === r.file)) {
-        console.log(`      ${chalk.dim(`:${w.line}`)} ${w.application.path} ${chalk.dim(`(${w.application.conversionId})`)}`);
+        console.log(`      ${chalk.dim(`:${w.line}`)} ${w.movedFrom ?? w.application.path} ${chalk.dim(`(${w.application.conversionId})`)}`);
       }
       for (const w of plan.written.filter((x) => x.movedTo?.file === r.file)) {
         console.log(
-          `      ${chalk.dim(`:${w.movedTo!.line}`)} ${w.application.to} ← ${w.application.path} `
+          `      ${chalk.dim(`:${w.movedTo!.line}`)} `
+          + `${w.movedFrom ? w.application.path : w.application.to} ← ${w.movedFrom ?? w.application.path} `
           + chalk.dim(`(${w.application.conversionId})`),
         );
       }
@@ -1081,6 +1100,8 @@ export interface MigrationReport {
   formMoveSites?: readonly FormMoveSite[];
   /** The own field rows beside Modify All protocol 19 narrows ({@link ownFieldRowNarrowingSites}); absent or empty when none. */
   ownFieldRowNarrowing?: readonly OwnFieldRowNarrowingSite[];
+  /** The line grids whose total 19.0 guessed and 19.1 does not draw ({@link lostGridTotals}); absent or empty when none. */
+  lostGridTotals?: readonly LostGridTotalSite[];
   /** The committed access matrix's drift `os build` will report, and whose sources it is about; absent when none. */
   accessMatrix?: { drift: AccessMatrixDrift; subject: AccessMatrixDriftSubject };
 }
@@ -1335,6 +1356,8 @@ export function printMigrationReport(report: MigrationReport): void {
   printFormMoveSites(report.formMoveSites ?? []);
   // ②c The own field rows beside Modify All the `viewAllFields: true` above does not keep.
   printOwnFieldRowNarrowing(report.ownFieldRowNarrowing ?? []);
+  // ②d The line grids that lose the total 19.0 guessed.
+  printLostGridTotals(report.lostGridTotals ?? []);
 
   // Per-hop checkpoints.
   if (report.step) {
@@ -1613,6 +1636,8 @@ export default class MigrateMeta extends Command {
       const formSites = formMoveSites(normalized, fromMajor, toMajor);
       // The own field rows beside Modify All that protocol 19 narrows (named, never rewritten).
       const ownRowSites = ownFieldRowNarrowingSites(normalized, fromMajor, toMajor);
+      // The line grids that lose the total 19.0 guessed (named, never rewritten).
+      const lostTotals = lostGridTotals(result);
 
       // Prove the migrated stack is schema-valid — the "generated, provably valid
       // diff" the consumer agent reviews (ADR-0087 D3/D5).
@@ -1686,6 +1711,8 @@ export default class MigrateMeta extends Command {
               ...(formSites.length > 0 ? { formMoveSites: formSites } : {}),
               // Only when the run crosses into protocol 19 and an own field row narrows.
               ...(ownRowSites.length > 0 ? { ownFieldRowNarrowing: ownRowSites } : {}),
+              // Only when the run crosses the declared-totals change and a grid loses its total.
+              ...(lostTotals.length > 0 ? { lostGridTotals: lostTotals } : {}),
               hops: flags.step
                 ? result.hops.map((h) => ({
                     toMajor: h.toMajor,
@@ -1750,6 +1777,7 @@ export default class MigrateMeta extends Command {
         elapsed: timer.display(),
         formMoveSites: formSites,
         ownFieldRowNarrowing: ownRowSites,
+        lostGridTotals: lostTotals,
         ...(matrixDrift
           ? {
               accessMatrix: {

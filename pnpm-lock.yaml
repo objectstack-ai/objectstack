@@ -748,6 +748,9 @@ importers:
       '@objectstack/service-package':
         specifier: workspace:*
         version: link:../services/service-package
+      '@objectstack/service-print':
+        specifier: workspace:*
+        version: link:../services/service-print
       '@objectstack/service-push':
         specifier: workspace:*
         version: link:../services/service-push
@@ -1134,6 +1137,9 @@ importers:
       '@objectstack/spec':
         specifier: workspace:*
         version: link:../../spec
+      '@objectstack/types':
+        specifier: workspace:*
+        version: link:../../types
     devDependencies:
       '@objectstack/service-automation':
         specifier: workspace:*
@@ -3532,6 +3538,9 @@ importers:
         specifier: 1.63.0
         version: 1.63.0
     devDependencies:
+      '@objectstack/metadata-core':
+        specifier: workspace:*
+        version: link:../../metadata-core
       '@types/node':
         specifier: ^26.6.5
         version: 26.6.5
@@ -4007,6 +4016,9 @@ importers:
       '@objectstack/service-package':
         specifier: workspace:*
         version: link:../services/service-package
+      '@objectstack/service-print':
+        specifier: workspace:*
+        version: link:../services/service-print
       '@objectstack/service-push':
         specifier: workspace:*
         version: link:../services/service-push

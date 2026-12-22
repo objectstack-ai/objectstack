@@ -161,6 +161,7 @@ import { assertEngineOwnedWriteAllowed } from './system-write-guard.js';
 import {
   hasEmptyOwner,
   isActionBodyElevation,
+  ownerIsStampable,
   stampActionBodyInsertOwners,
   stampEmptyOwner,
   writesOwner,
@@ -915,7 +916,7 @@ export function registerAuthzMiddleware(
     // are unchanged. See `owner-anchor-stamp.ts`.
     if (opCtx.operation === 'insert' && opCtx.data && typeof opCtx.data === 'object' && isActionBodyElevation(opCtx.context)) {
       const fields = await this.getObjectFieldNames(metadata, opCtx.object, ql);
-      if (fields?.has('owner_id')) {
+      if (fields?.has('owner_id') && ownerIsStampable(ql?.getSchema?.(opCtx.object))) {
         stampActionBodyInsertOwners(opCtx.data, opCtx.context, isGuestEnvelope(opCtx.context), fields.has(QUEUE_FIELD));
       }
     }
@@ -2333,6 +2334,7 @@ export function registerAuthzMiddleware(
             hasQueue && writesQueue(r) && r.queue != null && r.queue !== '';
 
           if (isInsert) {
+            const stampOwner = ownerIsStampable(ql?.getSchema?.(opCtx.object));
             for (const row of rows) {
               if (!row || typeof row !== 'object' || Array.isArray(row)) continue;
               // [ADR-0142 D3] A supplied queue is resolved in the row's
@@ -2359,8 +2361,9 @@ export function registerAuthzMiddleware(
               if (hasEmptyOwner(row)) {
                 // Auto-stamp the acting user, batch rows included; the park
                 // leaves it unset, and [ADR-0138 D1 item 5] a guest is
-                // stamped with nothing.
-                stampEmptyOwner(row, { userId, guest, park });
+                // stamped with nothing. A federated object with no owner
+                // column of its own takes no stamp ({@link ownerIsStampable}).
+                if (stampOwner) stampEmptyOwner(row, { userId, guest, park });
               } else if (guest) {
                 denyGuestOwnerWrite();
               } else if (
@@ -3120,13 +3123,14 @@ export function registerAuthzMiddleware(
     // reference fields the caller cannot read (e.g. owner_id) and must not be
     // rejected.
     //
-    // [ADR-0142 D4] A by-id update's caller precondition (`expect`, the
-    // contract's `UpdatePreconditionOptions`) is a predicate over the stored
+    // [ADR-0142 D4] A by-id write's caller precondition (`expect`, the
+    // contract's `UpdatePreconditionOptions` and, since #42745, its
+    // `DeletePreconditionOptions`) is a predicate over the stored
     // row too: its 409 answers whether the field still holds the value named,
     // so a field the caller cannot read is refused there exactly as in `where`.
     // A by-id write carries no `ast`, so the precondition opens this step on
     // its own.
-    const callerExpect = opCtx.operation === 'update'
+    const callerExpect = opCtx.operation === 'update' || opCtx.operation === 'delete' || opCtx.operation === 'purge'
       ? (opCtx.options as { expect?: unknown } | undefined)?.expect
       : undefined;
     const hasCallerExpect = callerExpect !== null && typeof callerExpect === 'object';
@@ -3152,7 +3156,7 @@ export function registerAuthzMiddleware(
         // this middleware runs before its own RLS injection.
         const callerWhere = opCtx.options?.where;
         const guardTarget: Record<string, unknown> =
-          opCtx.operation === 'update' || opCtx.operation === 'delete'
+          hasCallerExpect || opCtx.operation === 'update' || opCtx.operation === 'delete'
             ? {
               where: hasCallerExpect
                 ? (callerWhere === undefined ? callerExpect : { $and: [callerWhere, callerExpect] })

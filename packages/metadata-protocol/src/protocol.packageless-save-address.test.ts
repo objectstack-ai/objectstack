@@ -2246,6 +2246,69 @@ describe('[#23715] the strict draft read naming no package serves its content fr
         expect(layers.draft).toBeNull();
         expect(layers.effective).toMatchObject({ label: 'live' });
     });
+
+    it('[#42824] a disabled package\'s only draft beside its own published row: no draft is pending, and the preview withholds the published item with the package', async () => {
+        const f = { ...makeProtocol(), name: 'u42824_own_published' };
+        await f.protocol.saveMetaItem({ type: 'app', name: f.name, item: app(f.name, { label: 'live' }), packageId: R });
+        await f.protocol.saveMetaItem({ type: 'app', name: f.name, item: app(f.name, { label: 'pending' }), packageId: R, mode: 'draft' });
+        disable(f, []);
+        expect((await layeredDraft(f)).draft).toMatchObject({ label: 'pending' });
+        disable(f, [R]);
+        await expectNoDraft(f);
+        expect((await preview(f)).item).toBeUndefined();
+        expect((await layeredDraft(f)).draft).toBeNull();
+    });
+
+    it('[#42824] a package-unbound draft of a name only disabled packages hold: no draft is pending on any door; served while a holder is enabled', async () => {
+        const f = { ...makeProtocol(), name: 'u42824_unbound' };
+        unboundDraft(f, 'unbound');
+        let off: readonly string[] = [R];
+        Object.assign(f.engine.registry, {
+            isPackageDisabled: (id: string) => off.includes(id),
+            packageScopedHoldersOf: (_type: string, _name: string, _caller: unknown, options?: { includeDisabledPackages?: boolean }) =>
+                (options?.includeDisabledPackages ? [R] : [R].filter((id) => !off.includes(id))),
+            overlayRowBinding: () => R,
+        });
+        await expectNoDraft(f);
+        expect((await preview(f)).item).toBeUndefined();
+        expect((await layeredDraft(f)).draft).toBeNull();
+        off = [];
+        expect((await readDraft(f)).item).toMatchObject({ label: 'unbound' });
+        expect((await preview(f)).item).toMatchObject({ label: 'unbound', _draft: true });
+        expect((await layeredDraft(f)).draft).toMatchObject({ label: 'unbound' });
+    });
+
+    it('[#42824] a never-published object drafted in a disabled package: no pending draft on any door, as the lists leave it out; enabled again, every door serves it', async () => {
+        const f = { ...makeProtocol(), name: 'u42824_object' };
+        const at = { type: 'object', name: f.name };
+        f.seedRow({
+            ...at, state: 'draft', package_id: R, checksum: 'sha-object',
+            metadata: JSON.stringify({ name: f.name, label: 'drafted', fields: { name: { type: 'text', label: 'Name' } } }),
+        });
+        const listed = async () => (await f.protocol.getMetaItems({ type: 'object', previewDrafts: true })).items
+            .filter((item: { name?: string }) => item.name === f.name);
+        const pending = async () => (await f.protocol.listDrafts({ type: 'object' })).drafts.map((draft: { name: string }) => draft.name);
+        f.engine.registry.isPackageDisabled = (id: string) => id === R;
+        for (const address of [at, { ...at, packageId: R }]) {
+            for (const read of [
+                () => f.protocol.getMetaItem({ ...address, state: 'draft' }),
+                () => f.protocol.getMetaItemForExecution({ ...address, state: 'draft' }),
+            ]) expect(resolveThrownHttpError(await refusalOf(read))).toMatchObject({ status: 404, code: 'NO_DRAFT' });
+            expect((await f.protocol.getMetaItem({ ...address, previewDrafts: true })).item).toBeUndefined();
+            expect((await f.protocol.getMetaItemLayered(address, { withDraft: true })).draft).toBeNull();
+        }
+        expect(await listed()).toEqual([]);
+        expect(await pending()).toEqual([]);
+
+        f.engine.registry.isPackageDisabled = () => false;
+        for (const address of [at, { ...at, packageId: R }]) {
+            expect((await f.protocol.getMetaItem({ ...address, state: 'draft' })).item).toMatchObject({ label: 'drafted' });
+            expect((await f.protocol.getMetaItem({ ...address, previewDrafts: true })).item).toMatchObject({ label: 'drafted', _draft: true });
+            expect((await f.protocol.getMetaItemLayered(address, { withDraft: true })).draft).toMatchObject({ label: 'drafted' });
+        }
+        expect(await listed()).toHaveLength(1);
+        expect(await pending()).toEqual([f.name]);
+    });
 });
 
 /**

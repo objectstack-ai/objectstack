@@ -20,6 +20,7 @@
 
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import { Hono } from 'hono';
+import { isAccountCreationGrantFor } from '@objectstack/core';
 import type { PluginContext } from '@objectstack/core';
 import { resetCloudManagedForTesting } from '@objectstack/core';
 import { AuthManager } from './auth-manager';
@@ -317,6 +318,12 @@ const managedStage = async (opts: Parameters<typeof stage>[0] = {}) => {
 describe('[#33181] admin/add-sso-user on a managed environment without the admin plugin', () => {
   it('adds a pending person with positions, permission sets and a manager, and tells the host', async () => {
     const s = await managedStage();
+    const insert = s.engine.insert.bind(s.engine) as (...args: unknown[]) => Promise<unknown>;
+    const grantContexts: unknown[] = [];
+    (s.engine as any).insert = async (object: string, doc: any, options: any) => {
+      if (object === 'sys_user_permission_set') grantContexts.push(options?.context);
+      return insert(object, doc, options);
+    };
     const email = 'new.person@example.com';
 
     const res = await s.fire(
@@ -334,6 +341,8 @@ describe('[#33181] admin/add-sso-user on a managed environment without the admin
     expect(s.rowsOf('sys_account', String(row.id))).toHaveLength(0);
     expect(s.rowsOf('sys_user_position', String(row.id)).map((r) => r.position)).toEqual(['sales_rep']);
     expect(s.rowsOf('sys_user_permission_set', String(row.id)).map((r) => r.permission_set).sort()).toEqual(['crm_user', 'report_viewer']);
+    // The sets this account starts with: marked, so no end date or reason is asked for.
+    expect(grantContexts.map((context) => isAccountCreationGrantFor(context, String(row.id)))).toEqual([true, true]);
     expect(s.rowsOf('sys_member', String(row.id)).map((m) => m.organization_id)).toEqual([DEFAULT_ORG]);
     expect(body.data).toMatchObject({ userId: String(row.id), alreadyPending: false, manager: 'linked', host: { notified: true } });
     expect(s.told).toEqual([

@@ -1647,6 +1647,9 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
         description: interpolate && declaredDescription ? interpolate(declaredDescription) : declaredDescription,
         submitText,
         cancelText,
+        // `variant: 'danger'` paints the submit destructive, the signal the
+        // runner's `confirmOptions` hands the param-less confirm dialog.
+        ...(action?.variant === 'danger' ? { destructive: true } : {}),
         ...(localizedNotices ? { notices: localizedNotices } : {}),
         interpolate,
         resolve,

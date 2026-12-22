@@ -240,6 +240,12 @@ function lookupFilterCondition(f: LookupFilterEntry): unknown {
   }
 }
 
+/** A condition as a `{ $op: comparand }` map; `undefined` for an `eq` whose comparand is no plain scalar. */
+function toOperatorMap(condition: unknown, operator: string): Record<string, unknown> | undefined {
+  if (operator !== 'eq') return condition as Record<string, unknown>;
+  return ['string', 'number', 'boolean'].includes(typeof condition) ? { $eq: condition } : undefined;
+}
+
 /**
  * Convert `lookupFilters` entries to a Record<string, any> compatible with
  * QueryParams.$filter.  Supports operator mapping for eq/ne/gt/lt/gte/lte/
@@ -249,6 +255,13 @@ function lookupFilterCondition(f: LookupFilterEntry): unknown {
  * it is sent as `{ $or: [condition, { column: { $null: true } }] }`, one member
  * of a `$and` list, so two such entries — or one beside a plain entry on the
  * same column — each keep their own alternative.
+ *
+ * Every entry applies, so plain entries on ONE column share its key as one
+ * operator map (`{ $gte, $lte }`; an `eq` beside another entry is `$eq`), and
+ * whatever overwrites the column by key (a cascaded value) still replaces them
+ * together. An entry the map cannot hold, a second one with the same operator
+ * above all, is one more member of the `$and` list, and an overwrite of the
+ * column leaves it in force.
  *
  * ⛔ A `{ $record }` comparand is the picker's to replace with a value of the
  * record being edited (`resolveLookupFilters`, which LookupField runs before
@@ -260,18 +273,33 @@ export function lookupFiltersToRecord(
   filters: readonly LookupFilterEntry[],
 ): Record<string, any> {
   const result: Record<string, any> = {};
-  const orEmpty: Record<string, any>[] = [];
+  const and: Record<string, any>[] = [];
+  /** Per column, the operator map its key holds, or would hold. */
+  const maps = new Map<string, Record<string, unknown> | undefined>();
   for (const f of filters) {
     if (isRecordReference(f.value)) continue;
     const condition = lookupFilterCondition(f);
     if (condition === NO_CONDITION) continue;
     if (f.orEmpty === true && OR_EMPTY_OPERATORS.has(f.operator)) {
-      orEmpty.push({ $or: [{ [f.field]: condition }, { [f.field]: { $null: true } }] });
-    } else {
+      and.push({ $or: [{ [f.field]: condition }, { [f.field]: { $null: true } }] });
+      continue;
+    }
+    const map = toOperatorMap(condition, f.operator);
+    if (!maps.has(f.field)) {
+      maps.set(f.field, map);
       result[f.field] = condition;
+      continue;
+    }
+    const held = maps.get(f.field);
+    if (held && map && !Object.keys(map).some((op) => op in held)) {
+      const merged = { ...held, ...map };
+      maps.set(f.field, merged);
+      result[f.field] = merged;
+    } else {
+      and.push({ [f.field]: condition });
     }
   }
-  if (orEmpty.length > 0) result.$and = orEmpty;
+  if (and.length > 0) result.$and = and;
   return result;
 }
 
@@ -803,6 +831,10 @@ export function RecordPickerDialog({
       ? undefined
       : (baseFilter as Record<string, any> | undefined);
     const combined = { ...lookupBase, ...userFilter, ...(recordBase ?? {}) };
+    // `$and` is a list of conditions, not a column: both sides' members apply.
+    if (Array.isArray(lookupBase.$and) && Array.isArray(recordBase?.$and)) {
+      combined.$and = [...lookupBase.$and, ...recordBase.$and];
+    }
     const record = Object.keys(combined).length > 0 ? combined : undefined;
     if (!rules) return { ok: true, node: record };
     const recordNode = toFilterNodeSafely(record);

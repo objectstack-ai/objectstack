@@ -162,18 +162,32 @@ All routes are mounted at `/api/v1/storage` (configurable via `basePath`).
 | GET | `/upload/chunked/:uploadId/progress` | Get upload progress |
 | GET | `/files/:fileId/url` | Get download URL |
 | GET | `/files/:fileId` | 302 to the same download URL (a browser link) |
-| GET | `/files/:fileId/preview/url` | Get the URL of the PDF preview of an Office file (`client.storage.getPreviewUrl`) |
-| GET | `/files/:fileId/preview` | 302 to the same PDF preview (a browser link) |
+| GET | `/files/:fileId/preview/url` | Get the URL of the PDF preview of an Office file, or that it is being generated (`client.storage.getPreviewUrl`) |
+| GET | `/files/:fileId/preview` | 302 to the same PDF preview (a browser link); `409 PREVIEW_GENERATING` while it is being generated |
 | PUT | `/_local/raw/:token` | Local raw upload (presigned) |
 | GET | `/_local/raw/:token` | Local raw download (presigned) |
 
 ### Office preview (optional converter)
 
 The two preview routes serve a PDF copy of a docx, xlsx, pptx, doc, xls or ppt
-file. They are gated exactly as the download routes; the copy is made on the
-first request by a Gotenberg 9 converter this deployment runs, and stored at
+file. They are gated exactly as the download routes; the copy is made by a
+Gotenberg 9 converter this deployment runs, and stored at
 `_derived/preview/<fileId>.pdf`. With no converter configured they answer
 `404 PREVIEW_NOT_CONFIGURED`, read nothing, and Office files stay download-only.
+
+Neither route waits for a conversion. The first request starts it in the
+background of the process, and while it runs:
+
+- `GET …/preview/url` answers `202` with
+  `{ status: 'generating', retryAfterSeconds, giveUpAfterSeconds }`. Ask again
+  after `retryAfterSeconds`; stop `giveUpAfterSeconds` after the first ask (the
+  conversion timeout plus 15 s) and offer the download. Once the copy is stored
+  the answer is `200` with `{ status: 'ready', url }`.
+- `GET …/preview` has no link to redirect to and answers
+  `409 PREVIEW_GENERATING` with `Retry-After`.
+
+Two conversions run at once per process and 20 more wait; past that a request
+is answered `PREVIEW_CONVERTER_BUSY`.
 
 The converter is host configuration only, never a `storage` setting. Each
 plugin option (`preview: { … }`, also accepted by `mountStorageRoutes` and
@@ -186,12 +200,45 @@ plugin option (`preview: { … }`, also accepted by `mountStorageRoutes` and
 | `maxSourceMb` | `OS_STORAGE_PREVIEW_MAX_SOURCE_MB` | 30 |
 | `timeoutSeconds` | `OS_STORAGE_PREVIEW_TIMEOUT_SECONDS` | 25 (keep the converter's `API_TIMEOUT` above it) |
 | `maxPages` | `OS_STORAGE_PREVIEW_MAX_PAGES` | 50 (the first pages only) |
+| `maxSheetRows` | `OS_STORAGE_PREVIEW_MAX_SHEET_ROWS` | 1000 (rows of each `.xlsx` sheet converted) |
+| `maxWorkbookRows` | `OS_STORAGE_PREVIEW_MAX_WORKBOOK_ROWS` | 10000 (rows of a whole `.xlsx` workbook converted) |
 
-A failure that is the document's own is recorded in the read-only
-`sys_file.preview_state` column and answered from it until the converter's
-version changes: a password (`PREVIEW_PASSWORD_PROTECTED`), the converter's 400
+An `.xlsx` is converted from a copy cut to the first `maxSheetRows` rows of
+each sheet and `maxWorkbookRows` in all, in the order of the sheet parts'
+numbers, `sheet1.xml`, `sheet2.xml`, … (not the tab order; a sheet met once
+the workbook's rows are spent keeps none): the converter lays out a whole
+workbook before its first page, so a long sheet would otherwise always time
+out. The cut drops only the row elements past the limit; every other part of
+the workbook is copied as stored, a workbook whose sheets are small is sent
+unchanged, and anything the cut does not understand is sent as it is
+(`preview-xlsx-cut.ts`). When rows were left out, `GET …/preview/url`
+adds `truncation: { maxSheetRows, maxWorkbookRows }` beside the link and the
+console says so above the preview. The download is always the original file.
+A formula in a kept row shows the value the file saved for it. A workbook
+with a formula that has no saved value (as some generators write) would be
+recalculated by the converter over the kept rows only, so when any sheet
+would be cut such a workbook is sent whole, as before. The bounds below count
+every sheet, cut or not, so one short sheet of more than 16 MiB of XML sends
+the whole workbook as it is. The cut keeps at most 16 MiB of any one sheet and 64 MiB
+across the workbook, and inflates at most 512 MiB of sheet XML per workbook;
+past any of them it sends the original.
+
+The read-only `sys_file.preview_state` column says `generating` from the moment
+a conversion starts, so a request that lands on another process starts nothing.
+A stamp older than the conversion timeout plus 15 s was left by a process that
+died, and the next request starts again.
+
+A failure that is the document's own is recorded in the same column and
+answered from it: a password (`PREVIEW_PASSWORD_PROTECTED`), the converter's 400
 or 500 or an answer that is not a PDF (`PREVIEW_CONVERSION_FAILED`). A busy or
-unreachable converter is never recorded.
+unreachable converter is never recorded; the process answers it from memory for
+10 s, so a client that keeps asking does not send the file again each time.
+
+A stored copy and a recorded failure hold until the converter's version, the
+page cap or (for an `.xlsx`) a row limit changes; the next request then
+converts the file once more. The version is read beside requests, never while
+one waits, so the first request after a converter upgrade may still be answered
+from the old copy.
 
 A timeout (`PREVIEW_CONVERTER_TIMEOUT`) is counted from sending, so it includes
 any time the file waited in the converter's queue, which this side cannot see.
@@ -199,7 +246,7 @@ It is recorded only on the file's second timeout in a row with the same
 converter version where no other conversion from this process was in flight at
 any moment; the count lives in process memory. A timeout beside another of
 this process's conversions, or a file's first, is answered and not recorded,
-and the next open tries again. Limit: processes sharing one converter cannot
+and an open more than 10 s later tries again. Limit: processes sharing one converter cannot
 see each other's work, so a file that waited behind another process's
 conversions for the whole timeout, twice in a row, is still recorded.
 

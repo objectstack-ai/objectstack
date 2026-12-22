@@ -47,6 +47,7 @@ import {
   writeCeremonyConnectionChannel,
   writeCeremonyDatabaseChannel,
 } from '../utils/internal-ceremony-database-channel.js';
+import { writeDefaultDatasourceChannel } from '../utils/internal-default-datasource-channel.js';
 import { startDevDeployKey, type DeployKeyHandle } from '../utils/dev-deploy-key.js';
 // The ONE dev-TLS contract, shared with the `serve` child this command spawns
 // (#16804). ⛔ Nothing about certificates is declared in this file, and ⛔ no
@@ -876,6 +877,9 @@ export default class Dev extends Command {
       // resolution above (the one this boot serves), never re-resolved. Same
       // channel as `os start` (#31488). `os dev` has no `--home`.
       writeCeremonyDatabaseChannel(localEnv, ceremonyDatabaseUrl(resolvedDb, { homeFlag: undefined }));
+      // [#41907] …and whether that URL is the project's declared default
+      // datasource, whose password the child reads from its own variable.
+      writeDefaultDatasourceChannel(localEnv, resolvedDb);
       writeCeremonyConnectionChannel(localEnv, {
         databaseDriver: flags['database-driver'],
         databaseAuthToken: flags['database-auth-token'],

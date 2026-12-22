@@ -13,6 +13,7 @@ import {
   CompleteChunkedUploadResponseSchema,
   UploadProgressSchema,
   FileDownloadUrlResponseSchema,
+  FilePreviewUrlResponseSchema,
   RawUploadResponseSchema,
   StorageApiContracts,
   UploadScopeSchema,
@@ -697,6 +698,38 @@ describe('FileDownloadUrlResponseSchema', () => {
 
   it('should reject a missing url', () => {
     expect(() => FileDownloadUrlResponseSchema.parse({ success: true, data: {} })).toThrow();
+  });
+});
+
+describe('FilePreviewUrlResponseSchema (objectstack#42573, objectstack#42570)', () => {
+  const parse = (data: unknown) => FilePreviewUrlResponseSchema.parse({ success: true, data }).data;
+
+  it('ready: the link, for a PDF holding the whole file', () => {
+    expect(parse({ status: 'ready', url: '/api/v1/storage/_local/raw/t.s' })).toEqual({ status: 'ready', url: '/api/v1/storage/_local/raw/t.s' });
+  });
+
+  it('ready: beside the limits a cut .xlsx copy was converted from', () => {
+    const data = { status: 'ready', url: 'https://cdn.example.com/p.pdf', truncation: { maxSheetRows: 1000, maxWorkbookRows: 10000 } };
+    expect(parse(data)).toEqual(data);
+  });
+
+  it('rejects a truncation that is not two positive whole numbers', () => {
+    for (const truncation of [{ maxSheetRows: 0, maxWorkbookRows: 10 }, { maxSheetRows: 1.5, maxWorkbookRows: 10 }, { maxSheetRows: 10 }]) {
+      expect(() => parse({ status: 'ready', url: 'u', truncation })).toThrow();
+    }
+  });
+
+  it('generating: when to ask again and when to stop, and no link', () => {
+    const data = { status: 'generating', retryAfterSeconds: 2, giveUpAfterSeconds: 40 };
+    expect(parse(data)).toEqual(data);
+    expect(() => parse({ status: 'generating', retryAfterSeconds: 2 })).toThrow();
+    expect(() => parse({ ...data, retryAfterSeconds: 0 })).toThrow();
+  });
+
+  it('rejects an answer that does not say which it is, and a third status', () => {
+    expect(() => parse({ url: 'u' })).toThrow();
+    expect(() => parse({ status: 'ready' })).toThrow();
+    expect(() => parse({ status: 'failed', url: 'u' })).toThrow();
   });
 });
 

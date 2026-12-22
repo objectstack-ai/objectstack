@@ -213,6 +213,30 @@ describe('showcase: ADR-0090 permission-model zoo', () => {
     await ql.delete('sys_business_unit_member', { where: { id: inside.id }, context: SYS });
   });
 
+  it('a position that carries no permission set is staffed by the administrator, never by the delegate', async () => {
+    // showcase_finance only routes approvals: it carries no permission set.
+    const position = 'showcase_finance';
+    const row = { user_id: targetId, position, business_unit_id: 'bu_field_ops' };
+    const report = await (await stack.apiAs(delegateTok, 'GET', '/security/my-delegable-scope')).json() as any;
+    const offered: string[] = (report.data ?? report).assignablePositions;
+    expect(offered).toContain('showcase_contributor');
+    expect(offered).not.toContain(position);
+
+    const assigned = await refusalEnvelope(await stack.apiAs(delegateTok, 'POST', '/data/sys_user_position', row));
+    expect([assigned.status, assigned.code], assigned.message).toEqual([403, 'DELEGATION_SCOPE_VIOLATION']);
+    expect(assigned.message).toContain(`position '${position}' distributes no permission set`);
+
+    const stored = () => ql.findOne('sys_user_position', { where: { user_id: targetId, position }, context: SYS });
+    expect(await stored(), 'nothing is written').toBeFalsy();
+    const byAdmin = await stack.apiAs(adminTok, 'POST', '/data/sys_user_position', row);
+    expect(byAdmin.status, await byAdmin.clone().text()).toBeLessThan(300);
+    const { id } = await stored();
+    const removed = await refusalEnvelope(await stack.apiAs(delegateTok, 'DELETE', `/data/sys_user_position/${id}`));
+    expect([removed.status, removed.code], removed.message).toEqual([403, 'DELEGATION_SCOPE_VIOLATION']);
+    expect(await stored(), 'the holder keeps it').toBeTruthy();
+    expect((await stack.apiAs(adminTok, 'DELETE', `/data/sys_user_position/${id}`)).status).toBeLessThan(300);
+  });
+
   it('the delegate cannot hand out a set OFF the allowlist (no self-escalation), on the scope-violation code', async () => {
     // showcase_auditor is not in assignablePermissionSets — direct grant refused.
     const r = await stack.apiAs(delegateTok, 'POST', '/data/sys_user_permission_set', {

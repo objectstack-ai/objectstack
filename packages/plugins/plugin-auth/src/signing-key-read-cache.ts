@@ -71,6 +71,12 @@
  * and a stream of `/jwks` requests to an idle system costs one read a second,
  * not one each.
  *
+ * The published document is held by others too: a relying party reads `/jwks`
+ * through HTTP caches, and re-fetching on an unknown key id does not help when
+ * the re-fetch meets the same cache. The `Cache-Control` of that answer follows
+ * the same rule ({@link jwksCacheControl}, #42875), so no cache may serve a
+ * document from before a rotation once the new key signs.
+ *
  * An engine without `registerMiddleware` (a test double), or one whose
  * registration threw, has no observable write seam, so half (a) cannot hold
  * and NOTHING is cached: every read goes to the table, as before.
@@ -189,6 +195,42 @@ function keyringHeldUntilMs(rows: readonly StoredJwk[], readAtMs: number): numbe
   const newestMintedAtMs = Math.max(...rows.map((row) => (row.createdAt == null ? -Infinity : new Date(row.createdAt).getTime())));
   const settling = expiries.some((at) => at <= readAtMs) && readAtMs - newestMintedAtMs < ROTATION_SETTLE_MS;
   return lastExpiryMs <= readAtMs || settling ? readAtMs + ROTATION_RECHECK_MS : lastExpiryMs;
+}
+
+/** How long an HTTP cache may serve `/jwks` when no key is about to stop signing. */
+export const JWKS_MAX_AGE_SECONDS = 300;
+
+/**
+ * The `Cache-Control` of a `/jwks` answer built from `rows` at `nowMs`: fresh for
+ * {@link JWKS_MAX_AGE_SECONDS}, but never past the moment the last live key stops
+ * signing, and not at all while a rotation is under way or no key exists yet.
+ *
+ * `must-revalidate`, and ⛔ no `stale-while-revalidate`: a stale copy may lack
+ * the key that signs now. The lifetime is shortened rather than dropped because
+ * every request it saves counts against the per-address rate limit of the auth
+ * endpoints. A key minted off schedule (its predecessor's row was deleted) has
+ * no moment to end the lifetime at, so there the full lifetime is the bound.
+ */
+export function jwksCacheControl(rows: readonly StoredJwk[], nowMs: number): string {
+  const heldForMs = rows.length === 0 ? 0 : keyringHeldUntilMs(rows, nowMs) - nowMs;
+  const maxAge = heldForMs <= ROTATION_RECHECK_MS ? 0 : Math.min(JWKS_MAX_AGE_SECONDS, Math.floor(heldForMs / 1000));
+  return `public, max-age=${maxAge}, must-revalidate`;
+}
+
+/**
+ * `read`, also setting {@link jwksCacheControl} on the answer when the read is
+ * the `/jwks` endpoint's own: the header is computed from the very rows the
+ * document is built from. The endpoint reads twice when it finds no key and
+ * mints the first; the last read's header stands.
+ */
+export function withJwksCacheControl(
+  read: (ctx: any) => Promise<StoredJwk[]>,
+): (ctx: any) => Promise<StoredJwk[]> {
+  return async (ctx: any): Promise<StoredJwk[]> => {
+    const rows = await read(ctx);
+    if (ctx?.path === '/jwks') ctx.setHeader?.('cache-control', jwksCacheControl(rows, Date.now()));
+    return rows;
+  };
 }
 
 /** The keyring object, as the jwt plugin's schema maps it (`buildJwtPluginSchema`). */

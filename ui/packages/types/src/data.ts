@@ -1204,9 +1204,14 @@ export interface DataSource<T = any> {
    * `typeof dataSource.downloadImportTemplate === 'function'`.
    *
    * @param resource - Object/table name
+   * @param options.fields - The template's columns, in order, when the caller
+   *   already fills one of them and wants a file without it (a related list's
+   *   import fills the relationship field, objectstack#42538). The server takes
+   *   a named list as sent, so it carries only columns an import can write.
+   *   Left out, the server's own column rule decides.
    * @returns Promise resolving to the template file as a Blob.
    */
-  downloadImportTemplate?(resource: string): Promise<Blob>;
+  downloadImportTemplate?(resource: string, options?: { fields?: readonly string[] }): Promise<Blob>;
 
   /**
    * Initiate an **asynchronous** import job — the large-file counterpart to

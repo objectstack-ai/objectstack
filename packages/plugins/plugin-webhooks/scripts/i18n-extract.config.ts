@@ -37,10 +37,12 @@
  */
 
 import { defineStack, type ObjectStackDefinition } from '@objectstack/spec';
-import { SysWebhook } from '../src/sys-webhook.object.js';
+import { SysHttpDeliveryWebhookLink, SysWebhook } from '../src/sys-webhook.object.js';
 // NOTE: sys_webhook_delivery moved to @objectstack/service-messaging
 // (sys_http_delivery, ADR-0018 M3) — this plugin no longer owns a delivery
-// object, so it is not extracted here.
+// object, so it is not extracted here. The `webhook_id` field it adds to that
+// object IS this plugin's (ADR-0029 D8): the walk emits an extension's own
+// fields, and nothing else of the target object.
 import { enObjects } from '../src/translations/en.objects.generated.js';
 import { zhCNObjects } from '../src/translations/zh-CN.objects.generated.js';
 import { jaJPObjects } from '../src/translations/ja-JP.objects.generated.js';
@@ -69,6 +71,7 @@ import { koObjects } from '../src/translations/ko.objects.generated.js';
  */
 const config: ObjectStackDefinition = defineStack({
   objects: [SysWebhook] as any,
+  objectExtensions: [SysHttpDeliveryWebhookLink] as any,
   translations: [
     { en: { objects: enObjects } },
     { 'zh-CN': { objects: zhCNObjects } },

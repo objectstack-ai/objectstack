@@ -95,6 +95,34 @@ describe('resolveServedCapabilities — which tokens a served boot mounts', () =
   });
 });
 
+/**
+ * The community edition prints out of the box: `print` is on the slate, so a
+ * served boot composes the print service for an app that never asks, and
+ * `--preset minimal` composes none.
+ */
+describe('resolveServedCapabilities — the print service', () => {
+  it('an app that declares nothing is served `print`, appended by the platform, not declared', () => {
+    const served = resolveServedCapabilities([]);
+    expect(served.tokens).toContain('print');
+    expect(served.declared.has('print')).toBe(false);
+  });
+
+  it('`--preset minimal` composes no print service; an app that declares it still gets it, as declared', () => {
+    expect(resolveServedCapabilities(['automation'], { preset: 'minimal' }).tokens).not.toContain('print');
+    const declared = resolveServedCapabilities(['print'], { preset: 'minimal' });
+    expect(declared.tokens).toEqual(['print']);
+    expect(declared.declared.has('print')).toBe(true);
+  });
+
+  it('is keyed at PrintServicePlugin, by its registered name and its class', () => {
+    expect(CAPABILITY_PROVIDERS.print).toEqual({
+      pkg: '@objectstack/service-print',
+      export: 'PrintServicePlugin',
+      identities: ['com.objectstack.service.print', 'PrintServicePlugin'],
+    });
+  });
+});
+
 describe('resolveCapabilityArgument — what each provider is constructed with', () => {
   it('`automation` is handed the app\'s root', () => {
     expect(resolveCapabilityArgument('automation', { stack: {}, packageRoot: '/srv/app' }).argument).toEqual({
@@ -210,7 +238,8 @@ describe('resolveCapabilityArgument — what each provider is constructed with',
   });
 
   it('any other token is constructed with no argument', () => {
-    for (const token of ['cache', 'queue', 'job', 'messaging', 'approvals', 'not-a-token']) {
+    // `print` reads its engine from `OS_PRINT_*` itself: the boot hands it nothing.
+    for (const token of ['cache', 'queue', 'job', 'messaging', 'approvals', 'print', 'not-a-token']) {
       expect(resolveCapabilityArgument(token, { stack: { analyticsCubes: [] }, packageRoot: '/app' }), token).toEqual({
         argument: undefined,
       });

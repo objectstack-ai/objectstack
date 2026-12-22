@@ -73,7 +73,6 @@ import {
     missingCredentialReason,
     probeConnectorCredential,
     resolveConnectorCredential,
-    rewrittenThrown,
     upstreamRefusalMessage,
     withoutCredentialThrown,
     type ClusterConnectorCredentialMutationPayload,
@@ -82,7 +81,7 @@ import {
     type ConnectorCredentialResolution,
 } from './connector-credentials.js';
 import { connectorReadWithheldText, type ConnectorFailureTextRewrite } from './connector-read-withheld-text.js';
-import { CONNECTOR_CREDENTIAL_SOURCE_SERVICE } from '@objectstack/types';
+import { CONNECTOR_CREDENTIAL_SOURCE_SERVICE, rewrittenThrown } from '@objectstack/types';
 import { createConnectorCredentialSource } from './connector-credential-source.js';
 import { connectorNameResolver, mappingNameResolver, packageScopedRegistryOf } from './connector-package-scope.js';
 import { functionResolverOf, packageScopedFunctionEngineOf } from './function-package-scope.js';
@@ -94,6 +93,7 @@ import {
     createAppCredentialHandle,
     createAuthorizationState,
     createOAuth2GrantHandle,
+    rememberingAnswered,
     createPkcePair,
     discoverMcpAuthorization,
     insecureOAuth2EndpointFields,
@@ -262,6 +262,12 @@ export interface AutomationServicePluginOptions {
      * — only its default-level narration is.
      */
     runSummaryLog?: RunSummaryLogLevel;
+    /**
+     * The longest chain of record-change runs, each started by a write the run
+     * before it made, forwarded to the engine unchanged — see
+     * {@link AutomationEngineOptions.maxRecordChangeChainDepth}. Defaults to 16.
+     */
+    maxRecordChangeChainDepth?: number;
     /**
      * [#19834] This kernel's scheduled-work policy, forwarded to the engine
      * unchanged — see {@link AutomationEngineOptions.scheduledWorkPolicy}.
@@ -844,6 +850,34 @@ function heldForWinner(engine: AutomationEngine, entry: FlowPrecedenceWinner): F
     return slots.length === 1 ? engine.getFlowSlot(slots[0].packageId, entry.name) : null;
 }
 
+/**
+ * [#42772] The package slots of `name` this plugin armed from the view
+ * (`synced`) whose package the view no longer serves the name for, while the
+ * view still serves it (`contenders`, never empty): a flow deleted from one of
+ * the packages that hold it, or one of them disabled. Read off the package
+ * each body is stamped with: a declared override is served in its base's
+ * envelope, so the base's slot stands for it. The one slot of a name served
+ * only by bodies naming no package is not one of them: such a body is armed in
+ * it.
+ */
+function slotsGoneFromView(
+    engine: AutomationEngine,
+    name: string,
+    contenders: readonly unknown[],
+    synced: ReadonlySet<string>,
+): string[] {
+    const served = new Set<unknown>();
+    for (const item of contenders) {
+        const packageId = (item as { _packageId?: unknown } | null | undefined)?._packageId;
+        if (typeof packageId === 'string' && packageId !== '') served.add(packageId);
+    }
+    if (served.size === 0 && engine.getFlowSlots(name).length < 2) return [];
+    return [...synced].filter((identity) => {
+        const slot = parseFlowSlotIdentity(identity);
+        return slot.name === name && slot.packageId !== null && !served.has(slot.packageId);
+    });
+}
+
 /** [#31696] The mutation sync's mark of a winner's slot (see `mutationArmedFlows`). */
 function winnerMark(entry: FlowPrecedenceWinner): string {
     return flowSlotIdentity(entry.holder ?? null, entry.name);
@@ -1185,13 +1219,17 @@ function declaredInstanceFingerprint(declared: readonly unknown[]): string {
 
 /**
  * `handlers` with every failure a call throws passed through `rewrite` (the
- * instance's {@link connectorReadWithheldText}) before any caller reads it —
- * a run's step error, the pull door, a log record. A result is returned as the
+ * instance's {@link connectorReadWithheldText}) and then stripped of `secret`
+ * (every spelling of the instance's resolved credential, from whichever arm it
+ * came, and of the ones its credential handle answered; asked for when a call
+ * fails) before any caller reads it — a run's step error, the pull door, a log
+ * record. A result is returned as the
  * handler answered it; a failure keeps its `code`, `status` and `name`.
  */
 function withFailureTextRewritten(
     handlers: Record<string, ConnectorMaterializationHandler>,
     rewrite: ConnectorFailureTextRewrite,
+    secret: () => readonly string[],
 ): Record<string, ConnectorMaterializationHandler> {
     const rewritten: Record<string, ConnectorMaterializationHandler> = {};
     for (const [key, handler] of Object.entries(handlers)) {
@@ -1199,7 +1237,7 @@ function withFailureTextRewritten(
             try {
                 return await handler(input, callCtx);
             } catch (err) {
-                throw rewrittenThrown(err, rewrite);
+                throw withoutCredentialThrown(rewrittenThrown(err, rewrite), secret());
             }
         };
     }
@@ -1970,7 +2008,7 @@ export class AutomationServicePlugin implements Plugin {
             this.syncRunLedgerAbsenceSaid = true;
             ctx.logger.warn(
                 `[Automation] pulls run with no run record: ${SYNC_RUN_OBJECT} ${this.syncRunObjectRegistered ? 'is registered, but no data engine serves it' : 'was never registered (no manifest service)'}. `
-                + 'A datasource pull keeps no read position, so every run reads from watermark.start and rewrites every row it reads, '
+                + 'A pull keeps no read position, so every run reads from the start and rewrites every row it reads, '
                 + 'and no run history is kept. Compose ObjectQLPlugin before AutomationServicePlugin.',
             );
         }
@@ -2240,6 +2278,7 @@ export class AutomationServicePlugin implements Plugin {
         this.engine = new AutomationEngine(ctx.logger, undefined, {
             maxLogSize: this.options.maxLogSize,
             runSummaryLog: this.options.runSummaryLog,
+            maxRecordChangeChainDepth: this.options.maxRecordChangeChainDepth,
             scheduledWorkPolicy: this.options.scheduledWorkPolicy,
             credentialResolver: this.options.credentialResolver,
         });
@@ -3899,6 +3938,10 @@ export class AutomationServicePlugin implements Plugin {
             let auth: ResolvedConnectorAuth | undefined;
             let requestSigner: ConnectorRequestSigner | undefined;
             let credentialHandle: OAuth2GrantHandle | undefined;
+            // What no failure of this instance may carry: every spelling of its
+            // resolved credential, and of those its handle answers per dispatch.
+            const resolvedForms = credentialForms(credential?.value, basicUsernameOf(entry.auth));
+            let withheldFromFailures = (): readonly string[] => resolvedForms;
             // The handle the provider is given while it materializes an `mcp`
             // `authorization_code` instance: see `askingDuringMaterializationAs`.
             let materializingHandle: ReturnType<typeof askingDuringMaterializationAs> | undefined;
@@ -3952,7 +3995,10 @@ export class AutomationServicePlugin implements Plugin {
                         continue;
                     }
                 }
-                credentialHandle = this.createGrantHandle(ctx, name, packageId, entry, entry.auth, credential?.value);
+                ({ handle: credentialHandle, forms: withheldFromFailures } = rememberingAnswered(
+                    this.createGrantHandle(ctx, name, packageId, entry, entry.auth, credential?.value),
+                    resolvedForms,
+                ));
                 const state = entry.auth.grant === 'authorization_code' && provider === 'mcp' ? connectionStates.get(key) : undefined;
                 if (state?.kind === 'read' && state.discovery !== undefined) {
                     materializingHandle = askingDuringMaterializationAs(credentialHandle, state.discovery);
@@ -3965,13 +4011,13 @@ export class AutomationServicePlugin implements Plugin {
                 // ADR-0143 D2.2 — the vendor exchange the closed `vendor` names,
                 // run from the app secret its `credentialRef` resolved to; the
                 // token lives in the handle's memory only (D3).
-                credentialHandle = createAppCredentialHandle({
+                ({ handle: credentialHandle, forms: withheldFromFailures } = rememberingAnswered(createAppCredentialHandle({
                     connector: name,
                     vendor: entry.auth.vendor,
                     appId: entry.auth.appId,
                     appSecret: credential?.value ?? '',
                     ...(typeof entry.requestTimeoutMs === 'number' ? { timeoutMs: entry.requestTimeoutMs } : {}),
-                });
+                }), resolvedForms));
             } else {
                 auth = resolveInstanceAuth(entry.auth, credential?.value);
             }
@@ -4063,7 +4109,7 @@ export class AutomationServicePlugin implements Plugin {
                 // `thrown`, never `err`.
                 const thrown = withoutCredentialThrown(
                     rewrittenThrown(err, connectorReadWithheldText(entry)),
-                    credentialForms(credential?.value, basicUsernameOf(entry.auth)),
+                    withheldFromFailures(),
                 );
                 // ADR-0143 D4 — the upstream refused the token borrowed from the
                 // discovery organization's connection while the instance listed
@@ -4204,11 +4250,16 @@ export class AutomationServicePlugin implements Plugin {
                     ? retryOnVendorTokenRefusal(name, entry.auth.vendor, credentialHandle, materialization.handlers)
                     : materialization.handlers;
             // A call's failure text is the provider's too: what the connector
-            // metadata read withholds from the entry never reaches a run's
-            // step error or a log record through it.
+            // metadata read withholds from the entry, and the credential the
+            // instance was materialized with, never reach a run's step error
+            // or a log record through it.
             engine.registerConnector(
                 def,
-                withFailureTextRewritten(handlers, connectorReadWithheldText(entry)),
+                withFailureTextRewritten(
+                    handlers,
+                    connectorReadWithheldText(entry),
+                    withheldFromFailures,
+                ),
                 'declarative',
                 { packageId },
             );
@@ -6203,6 +6254,7 @@ export class AutomationServicePlugin implements Plugin {
 
         const freshNames = new Set<string>();
         let resynced = 0;
+        this.withdrawSlotsGoneFromView(ctx, this.engine, defs);
         // [#20913] Same-named contenders in the view resolve through the ONE
         // precedence the boot pull used — never "last one registered wins".
         for (const entry of this.resolveFlowContenders(ctx, defs)) {
@@ -6488,7 +6540,9 @@ export class AutomationServicePlugin implements Plugin {
      *  - **gone from the view** (deleted) — it is unregistered, through
      *    `withdrawFlow` as the re-sync's teardown is. Only a flow this plugin
      *    armed from the view: a flow a caller registered straight into the
-     *    engine, with no stored row, is not the store's to take away.
+     *    engine, with no stored row, is not the store's to take away;
+     *  - **gone for one package, held by another** ([#42772]) — the same, for
+     *    that package's slot only: the other package's flow stays armed.
      *
      * The read names no organization, as the boot's does, so a mutation never
      * arms a flow beyond the reach the boot gives it. A definition the engine
@@ -6506,14 +6560,15 @@ export class AutomationServicePlugin implements Plugin {
         if (!defs) return;
         const reported = new Set(names);
         const contenders = defs.filter((def) => typeof def?.name === 'string' && reported.has(def.name));
+        const armed: string[] = [];
+        const unregistered: string[] = [];
+        unregistered.push(...this.withdrawSlotsGoneFromView(ctx, engine, contenders));
         // [#31696] A name two packages hold has a winner per package.
         const resolved = new Map<string, FlowPrecedenceWinner[]>();
         for (const entry of this.resolveFlowContenders(ctx, contenders)) {
             resolved.set(entry.name, [...(resolved.get(entry.name) ?? []), entry]);
         }
 
-        const armed: string[] = [];
-        const unregistered: string[] = [];
         for (const name of names) {
             const entries = resolved.get(name);
             if (!entries) {
@@ -6522,20 +6577,7 @@ export class AutomationServicePlugin implements Plugin {
                 for (const mark of [...this.mutationArmedFlows.keys()]) {
                     if (parseFlowSlotIdentity(mark).name === name) this.mutationArmedFlows.delete(mark);
                 }
-                for (const identity of synced) {
-                    this.syncedFlowNames.delete(identity);
-                    const { packageId } = parseFlowSlotIdentity(identity);
-                    if (engine.getFlowSlot(packageId, name) === null) continue;
-                    try {
-                        engine.withdrawFlowSlot(packageId, name);
-                        unregistered.push(name);
-                    } catch (err) {
-                        ctx.logger.warn('[Automation] a flow deleted from the metadata store could not be unregistered', {
-                            flow: name,
-                            ...describeThrownForLog(err),
-                        });
-                    }
-                }
+                unregistered.push(...this.withdrawSyncedSlots(ctx, engine, synced));
                 continue;
             }
             for (const entry of entries) {
@@ -6568,6 +6610,55 @@ export class AutomationServicePlugin implements Plugin {
                     + `${unregistered.length > 0 ? ` (${unregistered.join(', ')})` : ''}`,
             );
         }
+    }
+
+    /**
+     * [#42772] Withdraw every flow slot whose package `view` no longer serves
+     * the name for, while another package still holds it
+     * ({@link slotsGoneFromView}): the package's flow was deleted, or the
+     * package was disabled. Both syncs that take flows away call it, BEFORE they
+     * ask precedence and never after the winners register: while such a slot
+     * stands, the engine answers no one owner for the name, so the flow that is
+     * left ranks as a stored row and is refused over two slots. A name `view`
+     * does not serve at all is each sync's own teardown.
+     */
+    private withdrawSlotsGoneFromView(
+        ctx: PluginContext,
+        engine: AutomationEngine,
+        view: ReadonlyArray<{ name?: string }>,
+    ): string[] {
+        const contenders = new Map<string, unknown[]>();
+        for (const def of view) {
+            if (typeof def?.name !== 'string' || def.name === '') continue;
+            contenders.set(def.name, [...(contenders.get(def.name) ?? []), def]);
+        }
+        const gone = [...contenders].flatMap(([name, items]) => slotsGoneFromView(engine, name, items, this.syncedFlowNames));
+        for (const identity of gone) this.mutationArmedFlows.delete(identity);
+        return this.withdrawSyncedSlots(ctx, engine, gone);
+    }
+
+    /**
+     * Withdraw the slots `identities` name, which this plugin armed from the
+     * view and the view no longer serves. Answers the flow name of each slot
+     * withdrawn; one the engine no longer holds is only forgotten.
+     */
+    private withdrawSyncedSlots(ctx: PluginContext, engine: AutomationEngine, identities: readonly string[]): string[] {
+        const withdrawn: string[] = [];
+        for (const identity of identities) {
+            this.syncedFlowNames.delete(identity);
+            const { packageId, name } = parseFlowSlotIdentity(identity);
+            if (engine.getFlowSlot(packageId, name) === null) continue;
+            try {
+                engine.withdrawFlowSlot(packageId, name);
+                withdrawn.push(name);
+            } catch (err) {
+                ctx.logger.warn('[Automation] a flow the metadata store no longer serves could not be unregistered', {
+                    flow: name,
+                    ...describeThrownForLog(err),
+                });
+            }
+        }
+        return withdrawn;
     }
 
     async destroy(): Promise<void> {

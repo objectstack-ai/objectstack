@@ -48,7 +48,7 @@ interface Rig {
   driver: SqlDriver;
   /** Every holder of {@link ROLE} in {@link ORG}, sorted. */
   holders: string[];
-  /** The role reads the driver ran (`… from sys_member where role = ? …`). */
+  /** The role reads the driver ran (`… from sys_member where … role …`). */
   roleReads: () => number;
 }
 
@@ -99,7 +99,7 @@ async function boot(n: number, opts: { registerMember?: boolean } = {}): Promise
 
   let reads = 0;
   (driver as any).knex.on('query', (q: { sql: string }) => {
-    if (/from [`"]sys_member[`"] where .*[`"]role[`"] = \?/.test(q.sql)) reads += 1;
+    if (/from [`"]sys_member[`"] where .*[`"]role[`"]/.test(q.sql)) reads += 1;
   });
   return { engine, driver, holders: [...holders].sort(), roleReads: () => reads };
 }
