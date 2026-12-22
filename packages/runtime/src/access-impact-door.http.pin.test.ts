@@ -41,6 +41,35 @@ const ADMIN = { email: 'admin@objectos.ai', password: 'admin123' };
 const MEMBER = { email: 'pin-impact-member@example.com', password: 'pin-impact-member-123' };
 
 const SALES = { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false, allowExport: true };
+
+/**
+ * Row-level rules, one position per case. `base` is what a holder has today;
+ * `add` is the set the proposal adds; `limits` is whether the add brings a
+ * read rule onto `pin_task` where the holder had none.
+ */
+const OWN_ROWS = { name: 'pin_own_rows', object: 'pin_task', operation: 'select', using: 'assignee == current_user.email' };
+const RULE_SETS: Record<string, any> = {
+  pin_rule_reader: { objects: { pin_task: { allowRead: true } } },
+  pin_rule_view_all: { objects: { pin_task: { allowRead: true, viewAllRecords: true } } },
+  pin_rule_held: { objects: { pin_task: { allowRead: true } }, rowLevelSecurity: [{ ...OWN_ROWS, name: 'pin_team_rows', using: "team == 'a'" }] },
+  pin_rule_own: { objects: { pin_task: { allowRead: true } }, rowLevelSecurity: [OWN_ROWS] },
+  pin_rule_all_ops: { rowLevelSecurity: [{ ...OWN_ROWS, operation: 'all' }] },
+  pin_rule_off: { rowLevelSecurity: [{ ...OWN_ROWS, enabled: false }] },
+  pin_rule_writes: { rowLevelSecurity: [{ ...OWN_ROWS, operation: 'update' }] },
+  pin_rule_checks: { rowLevelSecurity: [{ name: 'pin_own_check', object: 'pin_task', operation: 'all', check: 'assignee == current_user.email' }] },
+  pin_rule_elsewhere: { rowLevelSecurity: [{ ...OWN_ROWS, positions: ['pin_manager'] }] },
+};
+const RULE_CASES = [
+  { id: 'first', what: 'the first read rule to reach a reader', base: 'pin_rule_reader', add: 'pin_rule_own', limits: true },
+  { id: 'all_ops', what: 'a rule for every operation', base: 'pin_rule_reader', add: 'pin_rule_all_ops', limits: true },
+  { id: 'view_all', what: 'a View All holder on an object that is not private', base: 'pin_rule_view_all', add: 'pin_rule_own', limits: true },
+  { id: 'second', what: 'a second rule beside one already held', base: 'pin_rule_held', add: 'pin_rule_own', limits: false },
+  { id: 'off', what: 'a rule switched off', base: 'pin_rule_reader', add: 'pin_rule_off', limits: false },
+  { id: 'writes', what: 'a rule for writes', base: 'pin_rule_reader', add: 'pin_rule_writes', limits: false },
+  { id: 'checks', what: 'a rule that only checks what is written', base: 'pin_rule_reader', add: 'pin_rule_checks', limits: false },
+  { id: 'elsewhere', what: 'a rule for a position the holder does not have', base: 'pin_rule_reader', add: 'pin_rule_elsewhere', limits: false },
+] as const;
+
 const PIN_APP: any = {
   // A namespace, so an adjustment can be saved to the app's `.custom` pair (ADR-0146 D3).
   manifest: { id: 'com.pin.impact', name: 'Access-impact door pins', version: '1.0.0', namespace: 'pin' },
@@ -52,6 +81,10 @@ const PIN_APP: any = {
     {
       name: 'pin_project', label: 'Project', sharingModel: 'private',
       fields: { name: { type: 'text', label: 'Name' }, budget: { type: 'number', label: 'Budget' } },
+    },
+    {
+      name: 'pin_task', label: 'Task', sharingModel: 'public_read',
+      fields: { assignee: { type: 'text', label: 'Assignee' }, team: { type: 'text', label: 'Team' } },
     },
   ],
   permissions: [
@@ -66,12 +99,18 @@ const PIN_APP: any = {
     { name: 'pin_project_finance', label: 'Project finance', fields: { 'pin_project.budget': { readable: true, editable: false } } },
     { name: 'pin_liaison', label: 'Liaison', fields: { 'pin_project.budget': { readable: false, editable: false } } },
     { name: 'pin_manager', label: 'Manager', objects: { pin_contact: { allowRead: true } } },
+    ...Object.entries(RULE_SETS).map(([name, body]) => ({ name, label: name, ...body })),
   ],
   positions: [
     { name: 'pin_finance_approver', label: 'Finance approver', permissionSets: ['pin_sales_user'] },
     { name: 'pin_sales_manager', label: 'Sales manager', permissionSets: ['pin_sales_user'] },
     { name: 'pin_contributor_role', label: 'Contributor role', permissionSets: ['pin_contributor'] },
     { name: 'pin_manager', label: 'Manager', permissionSets: ['pin_manager'] },
+    // Each case twice: as the position is today, and as the proposal would leave it.
+    ...RULE_CASES.flatMap(({ id, base, add }) => [
+      { name: `pin_rule_${id}_now`, label: `${id} now`, permissionSets: [base] },
+      { name: `pin_rule_${id}_after`, label: `${id} after`, permissionSets: [base, add] },
+    ]),
   ],
   sharingRules: [{
     type: 'criteria', name: 'pin_share_contacts_with_managers', label: 'Contacts to managers',
@@ -186,6 +225,11 @@ beforeAll(async () => {
   await engine.insert('sys_user_permission_set', { user_id: 'usr_project_liaison', permission_set: 'pin_liaison', organization_id: org }, sys);
   // S26: a manager.
   await seedPerson('usr_manager', 'Manager One', 'member', ['pin_manager']);
+  // Row-level rules: one holder of each case's position as it is, and one of it as proposed.
+  for (const { id } of RULE_CASES) {
+    await seedPerson(`usr_rule_${id}_now`, `Rule ${id} now`, 'member', [`pin_rule_${id}_now`]);
+    await seedPerson(`usr_rule_${id}_after`, `Rule ${id} after`, 'member', [`pin_rule_${id}_after`]);
+  }
 }, BOOT_TIMEOUT);
 
 afterAll(async () => {
@@ -382,6 +426,43 @@ describe('[ADR-0168] the access-impact door over HTTP', () => {
     const res = await as(memberToken, 'POST', DOOR, { positionExtension: { extend: 'pin_finance_approver', removeSets: ['pin_sales_user'] } });
     expect(res.status, JSON.stringify(res.body)).toBe(403);
     expect(res.body?.error?.code).toBe('PERMISSION_DENIED');
+  });
+});
+
+/**
+ * A row-level rule the change brings onto an object its holders read with none:
+ * the answer says they may see fewer records, before the save. The door reads
+ * which rules apply on its own, so every case is held against the enforcement:
+ * the explain door's `rls` layer for a person whose position carries what the
+ * proposal would leave.
+ */
+describe('[ADR-0168] the access-impact door names a row-level rule that starts or stops limiting records', () => {
+  const ruleNotices = (answer: any) => answer.notices.filter((n: any) => n.code.startsWith('record_rule'));
+
+  /** Whether the enforcement narrows this person's reads of tasks by a row-level rule. */
+  async function narrowed(userId: string): Promise<boolean> {
+    const res = await as(adminToken, 'POST', '/security/explain', { object: 'pin_task', operation: 'read', userId });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    return (res.body.data ?? res.body).layers.find((l: any) => l.layer === 'rls').verdict === 'narrows';
+  }
+
+  it.each(RULE_CASES)('$what: limits = $limits, both ways, as the enforcement reads it', async ({ id, add, limits }) => {
+    const [now, after] = [await narrowed(`usr_rule_${id}_now`), await narrowed(`usr_rule_${id}_after`)];
+    expect(!now && after).toBe(limits);
+
+    const adding = await impact({ positionExtension: { extend: `pin_rule_${id}_now`, addSets: [{ name: add }] } });
+    expect(adding.status, JSON.stringify(adding.body)).toBe(200);
+    expect(AccessImpactAnswerSchema.safeParse(adding.body.data).success).toBe(true);
+    const params = { object: 'pin_task', permissionSets: [add], people: 1 };
+    expect(ruleNotices(adding.body.data)).toEqual(limits ? [{ code: 'record_rule_limits_records', params }] : []);
+    expect(personOf(adding.body.data, `usr_rule_${id}_now`).lost.recordRules)
+      .toEqual(limits ? [{ object: 'pin_task', permissionSets: [add] }] : undefined);
+    expect(personOf(adding.body.data, `usr_rule_${id}_now`).changed).toBe(limits);
+
+    // The reverse: taking the same set off the position that carries it.
+    const removing = await impact({ positionExtension: { extend: `pin_rule_${id}_after`, removeSets: [add] } });
+    expect(removing.status, JSON.stringify(removing.body)).toBe(200);
+    expect(ruleNotices(removing.body.data)).toEqual(limits ? [{ code: 'record_rule_lifted', params }] : []);
   });
 });
 

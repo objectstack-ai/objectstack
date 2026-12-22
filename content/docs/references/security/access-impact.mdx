@@ -99,7 +99,7 @@ Who a proposed access change takes something from or gives something to, per per
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **permissionSets** | `string[]` | ✅ | The sets the change touches that carry row-level rules; this answer does not evaluate them |
+| **permissionSets** | `string[]` | ✅ | The sets the change touches that carry row-level rules; this answer does not evaluate which records they match |
 
 
 ---
@@ -117,6 +117,7 @@ What one person loses or gains
 | **apps** | `{ app: string; from: string \| null; to: string \| null }[]` | ✅ |  |
 | **systemPermissions** | `string[]` | ✅ |  |
 | **records** | `{ object: string; from: Enum<'private' \| 'read' \| 'public'>; to: Enum<'private' \| 'read' \| 'public'> }[]` | ✅ | The record baseline the person meets on the object, for a default visibility change |
+| **recordRules** | `{ object: string; permissionSets: string[] }[]` | optional | Objects the person reads before and after the change. Under `lost`: a row-level rule applies only after it, so they may see fewer records. Under `gained`: the only rules no longer apply, so they may see more. The rules are not evaluated, so no record count is given. Absent: none |
 
 ### Nested Shape: `AccessImpactDelta.objects[number]`
 
@@ -140,6 +141,13 @@ What one person loses or gains
 | **app** | `string` | ✅ |  |
 | **from** | `string \| null` | ✅ | The app's visibility before the change (null: no set names it) |
 | **to** | `string \| null` | ✅ | The app's visibility after it (null: no set names it) |
+
+### Nested Shape: `AccessImpactDelta.recordRules[number]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **object** | `string` | ✅ | The object, or `*` where the rule is written for every object |
+| **permissionSets** | `string[]` | ✅ | The held sets whose row-level rules apply |
 
 
 ---
@@ -167,6 +175,7 @@ What one person loses or gains
 | **apps** | `{ app: string; from: string \| null; to: string \| null }[]` | ✅ |  |
 | **systemPermissions** | `string[]` | ✅ |  |
 | **records** | `{ object: string; from: Enum<'private' \| 'read' \| 'public'>; to: Enum<'private' \| 'read' \| 'public'> }[]` | ✅ | The record baseline the person meets on the object, for a default visibility change |
+| **recordRules** | `{ object: string; permissionSets: string[] }[]` | optional | Objects the person reads before and after the change. Under `lost`: a row-level rule applies only after it, so they may see fewer records. Under `gained`: the only rules no longer apply, so they may see more. The rules are not evaluated, so no record count is given. Absent: none |
 
 ### Nested Shape: `AccessImpactPerson.gained`
 
@@ -177,6 +186,7 @@ What one person loses or gains
 | **apps** | `{ app: string; from: string \| null; to: string \| null }[]` | ✅ |  |
 | **systemPermissions** | `string[]` | ✅ |  |
 | **records** | `{ object: string; from: Enum<'private' \| 'read' \| 'public'>; to: Enum<'private' \| 'read' \| 'public'> }[]` | ✅ | The record baseline the person meets on the object, for a default visibility change |
+| **recordRules** | `{ object: string; permissionSets: string[] }[]` | optional | Objects the person reads before and after the change. Under `lost`: a row-level rule applies only after it, so they may see fewer records. Under `gained`: the only rules no longer apply, so they may see more. The rules are not evaluated, so no record count is given. Absent: none |
 
 
 ---
