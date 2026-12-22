@@ -96,12 +96,23 @@
  * neither refused nor held for confirmation, and this check's findings are
  * what the door refuses on. The boot report and its notice carry it.
  *
+ * ## The reader's language
+ *
+ * [#42711] Handed a `locale`, the check says each finding with the boot
+ * notice's sentence in that language, as the finding's `describe`
+ * (`access-upgrade-sentences.ts`). The `findingSet` token is taken from the
+ * English answer first, so it is the same whoever reads the findings: a token
+ * read in one language confirms the same findings in any other. With no
+ * locale, English, or a language this package has no pack for, the answer is
+ * the English one.
+ *
  * ## What it does not do
  *
  * It writes nothing and refuses nothing: the door decides. A read that did not
  * happen is `stopped`, never "no finding".
  */
 
+import type { II18nService } from '@objectstack/spec/contracts';
 import {
   appAccessSideOf,
   classifyAccessUpgradeAdjustments,
@@ -125,6 +136,7 @@ import {
   type DeclaredRuleLike,
   type DeclaredSharingRuleReader,
 } from './access-upgrade-report.js';
+import { accessSentencesFor, type DescribedAccessUpgradeReport } from './access-upgrade-sentences.js';
 import { enUpgradeReportTopicMessages as EN } from './translations/upgrade-report-topics.js';
 
 /** The service name the check is registered under. */
@@ -138,6 +150,8 @@ export interface AccessUpgradeCheckRequest {
   manifest: unknown;
   /** P's previous body, when the door holds it (its ledger entry). */
   previousManifest?: unknown;
+  /** [#42711] The reader's locale, as a BCP-47 tag; absent ⇒ the findings are worded in English. */
+  locale?: string;
 }
 
 /**
@@ -170,9 +184,10 @@ export type AccessUpgradeCheckResult =
   | { outcome: 'clean'; adjustments: DoorAccessAdjustment[] | null }
   /**
    * `findings` holds only what this upgrade would create, and in `adjustments`
-   * the listed findings it asks an acknowledgement for; `findingSet` is its digest.
+   * the listed findings it asks an acknowledgement for; `findingSet` is its
+   * digest, taken from the English wording whatever the `locale` asked.
    */
-  | { outcome: 'findings'; findings: AccessUpgradeReport; findingSet: string; adjustments: DoorAccessAdjustment[] | null }
+  | { outcome: 'findings'; findings: DescribedAccessUpgradeReport; findingSet: string; adjustments: DoorAccessAdjustment[] | null }
   | { outcome: 'stopped'; stop: AccessUpgradeReportStop | 'unbound'; reading: string; error?: string };
 
 /** The service the door reaches. */
@@ -190,6 +205,8 @@ export interface AccessUpgradeCheckSources {
   engine(): AccessUpgradeCheckEngine | undefined;
   metadata(): unknown;
   sharingRules(): DeclaredSharingRuleReader | undefined;
+  /** [#42711] The `i18n` service, which holds the translated labels; absent ⇒ the authored ones. */
+  i18n?(): Partial<II18nService> | undefined;
 }
 
 type Definition = Record<string, unknown>;
@@ -481,11 +498,24 @@ export function createAccessUpgradeCheck(sources: AccessUpgradeCheckSources): Ac
       } catch (e) {
         return { outcome: 'stopped', stop: 'adjustments-unreadable', reading: 'the access adjustments in the registry', error: (e as Error)?.message };
       }
-      const adjustments = read?.listed ?? null;
+      const listed = read?.listed ?? null;
+      const acknowledge = read?.acknowledge ?? [];
+      const sentences = accessSentencesFor(request.locale, {
+        i18n: sources.i18n?.(),
+        engine,
+        bodiesOf: (base) => [
+          packageBodiesById(request.manifest, request.packageId).get(base),
+          packageBodiesById(previous, request.packageId).get(base) ?? registeredManifest(engine, base),
+        ],
+      });
+      const adjustments = sentences && listed ? listed.map(sentences.adjustment) : listed;
       // [ruling 7882563871] The subset to acknowledge joins the delta, and so its token.
-      delta.adjustments = read?.acknowledge ?? [];
+      delta.adjustments = acknowledge;
       if (!hasAccessUpgradeFindings(delta)) return { outcome: 'clean', adjustments };
-      return { outcome: 'findings', findings: delta, findingSet: accessUpgradeDedupKey(delta), adjustments };
+      // [#42711] The token first, over the English wording: it digests each
+      // adjustment's `describe`, and must not depend on who reads it.
+      const findingSet = accessUpgradeDedupKey(delta);
+      return { outcome: 'findings', findings: sentences ? sentences.report(delta) : delta, findingSet, adjustments };
     },
   };
 }

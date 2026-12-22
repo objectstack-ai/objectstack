@@ -31,11 +31,25 @@ import type { ActionDef } from '@object-ui/core';
  * def the engine registered is the one the block dispatches on every click —
  * dispatched by name, a second click found `params` already overwritten with
  * the first run's values and opened no prompt at all.
+ *
+ * The bound OBJECT rides too, as `objectName`, when the action declares none —
+ * the field `DeclaredActionsBar` puts on its dispatch (objectstack#43062). The
+ * console's param prompt resolves a field-backed param (`{ field }`) against
+ * `action.objectName`, falling back to the ROUTE's object. On a page bound
+ * through `dataSource` the route names no object, so that fallback was `''`:
+ * the field was not found and the prompt refused the param. The block knows
+ * its object from the record context (`./recordBinding`); handing it over here
+ * is what the toolbar already does. An action's own `objectName` wins — it
+ * may retarget a different object on purpose.
  */
-export function recordActionDispatch(action: ActionDef, record: unknown): ActionDef {
-  if (!record || typeof record !== 'object' || Array.isArray(record)) return { ...action };
+export function recordActionDispatch(action: ActionDef, record: unknown, objectName?: string): ActionDef {
+  const own = (action as { objectName?: unknown }).objectName;
+  const bound = !(typeof own === 'string' && own) && typeof objectName === 'string' && objectName
+    ? { objectName }
+    : undefined;
+  if (!record || typeof record !== 'object' || Array.isArray(record)) return { ...action, ...bound };
   const { params: rawParams, ...rest } = action as ActionDef & { params?: unknown };
-  const dispatch: Record<string, unknown> = { ...rest };
+  const dispatch: Record<string, unknown> = { ...rest, ...bound };
   if (Array.isArray(rawParams)) {
     if (!dispatch.actionParams && rawParams.length > 0) dispatch.actionParams = rawParams;
     dispatch.params = { _rowRecord: record };
