@@ -6,7 +6,7 @@
 
 fix(service-messaging)!: a queued delivery keeps its place in a chain of record-change flows
 
-Clause-②: no (narrowing)
+Clause-②: yes (narrowing)
 Metadata-protocol: semantic
 Skills-docs: none — no skill teaches how many record-change runs may follow from one write; the flows docs page does, and it is updated here
 
