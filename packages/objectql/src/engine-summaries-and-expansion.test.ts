@@ -74,9 +74,12 @@ function makeStubDriver(opts: { delayMs?: number; failObject?: string } = {}) {
   let inFlight = 0;
   const matches = (row: Record<string, unknown>, where: any): boolean => {
     if (!where || typeof where !== 'object') return true;
-    if (Array.isArray(where.$and)) return where.$and.every((w: any) => matches(row, w));
     for (const [k, v] of Object.entries(where)) {
-      if (k.startsWith('$')) continue;
+      if (k === '$and') {
+        if (!Array.isArray(v) || !v.every((w: any) => matches(row, w))) return false;
+        continue;
+      }
+      if (k.startsWith('$')) throw new Error(`stub driver does not implement the '${k}' combinator`);
       if (v && typeof v === 'object' && Array.isArray((v as any).$in)) {
         if (!(v as any).$in.map(String).includes(String(row[k]))) return false;
         continue;
