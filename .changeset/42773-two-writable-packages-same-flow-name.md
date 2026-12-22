@@ -34,4 +34,6 @@ Also fixed for a stored flow whose name a second package takes later:
 - A run paused before that resumes after a restart. The run was stored without its package, so it resumed on no flow. A run stored by an earlier version resumes too: the first boot after the upgrade records its package while one package holds the name. Where two already do, it resumes on the flow whose definition it started on. If that definition was edited since, or both packages hold an identical one, the run is refused and never resumed on a guess: an approval answers `409 RESUME_TARGET_LOST`, and an administrator can recall the request.
 - A paused run resumes on the version it started on. Beside a second package's flow of the name, it resumed on the edited one.
 
+Also fixed: when moving a flow's draft into a package fails and is undone, the package's live flow keeps its credential.
+
 A name one package holds is unchanged.

@@ -678,6 +678,7 @@ export class ProtocolPackageMoveInFacet {
             await host.runMutationProjector({
                 type: item.type, name: item.name, state: 'deleted', organizationId: null,
                 ...projectorEventPackage(item.type, target),
+                ...(item.type === 'flow' && state === 'draft' ? { deletedState: 'draft' as const } : {}),
             });
             host.emitMetadataMutation({
                 type: item.type, name: item.name, state: 'deleted', organizationId: null, ...member,
