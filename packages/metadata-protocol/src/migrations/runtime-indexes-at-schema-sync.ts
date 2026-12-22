@@ -1,0 +1,223 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#42938] Three runtime-owned unique indexes, built where their tables' DDL is
+ * performed: `sys_setting`'s and `sys_notification_preference`'s NULL-safe keys
+ * and `sys_metadata_activation`'s package-less key.
+ *
+ * ## What was wrong
+ *
+ * They were built at `kernel:ready` alone, behind the assembly's
+ * `runPlatformMigrations` gate, which every one-shot CLI boot declares off. So
+ * `os migrate apply` created the three tables and left the indexes to the first
+ * serving boot. The order the documentation recommends for production, an owner
+ * role that runs `os migrate apply` and a server under a role without DDL
+ * rights, never got them: that server may not build them, so it reported three
+ * errors on every boot and admitted a second tenant-level row for one setting.
+ *
+ * ## When they are built now
+ *
+ * After each schema-sync pass (`objectql:schema-synced`), on every kernel and
+ * whatever that gate says, as `sys_user_permission_set`'s package-less guard is
+ * (`createUserPermissionSetGuardAtSchemaSync`, #32164): the declared indexes on
+ * these tables stand wherever the tables' DDL ran, so what completes them must
+ * too. `os migrate apply` triggers the event once its flush has performed the
+ * DDL. `kernel:ready` stays as the repair for a boot whose schema sync ran no
+ * pass (`skipSchemaSync`).
+ *
+ * A pass over a table an index already stands on reads the catalog and sends no
+ * DDL (`readIndexStanding`, `readIndexPresence`). MySQL is the exception for the
+ * two NULL-safe keys, whose check builds a probe index, so one build per kernel
+ * is enough there: only a SQLite table rebuild loses an index.
+ *
+ * ## What it never does
+ *
+ * It never writes a row. Rows that collide under a key refuse that one index
+ * (ADR-0120 D4), each migration names the key, the count and the query that
+ * lists the rows, and the other two are still built. It never throws.
+ */
+
+import { operatorFacingErrorText } from '@objectstack/types';
+import {
+    ACTIVATION_LEDGER_TABLE,
+    buildActivationLedgerPackagelessIndexPresenceSql,
+    ensureActivationLedgerPackagelessIndex,
+} from './activation-ledger-packageless-index.js';
+import {
+    NOTIFICATION_PREFERENCE_IDENTITY_INDEX_NAME,
+    NOTIFICATION_PREFERENCE_TABLE,
+    buildNotificationPreferenceIdentityIndexSql,
+    ensureNotificationPreferenceIdentityIndex,
+} from './notification-preference-identity-index.js';
+import {
+    isSchemaDdlHeldBackForTable,
+    logProblem,
+    readIndexStanding,
+    resolveIndexSeamForTable,
+    type IndexExec,
+    type IndexMigrationLogger,
+    type IndexStanding,
+    type PartialIndexStatus,
+} from './partial-index-probe.js';
+import {
+    SEAM_NO_ANSWER_DETAIL,
+    buildTablePresenceSql,
+    catalogFamilyOf,
+    isResultSet,
+    normalizeRows,
+    readTablePresence,
+} from './read-probe.js';
+import {
+    SYS_SETTING_IDENTITY_INDEX_NAME,
+    SYS_SETTING_TABLE,
+    buildSysSettingIdentityIndexSql,
+    ensureSysSettingIdentityIndex,
+} from './sys-setting-identity-index.js';
+
+interface RuntimeIndexMigration {
+    table: string;
+    ensure: (
+        exec: IndexExec | undefined,
+        logger: IndexMigrationLogger,
+        opts: { client?: string },
+    ) => Promise<{ status: PartialIndexStatus | 'absent' }>;
+    /** Whether the index already stands, on a table the caller has found present. */
+    standing: (exec: IndexExec, client?: string) => Promise<IndexStanding>;
+    /** What is not enforced when the build throws, for the one line that says so. */
+    unenforced: string;
+}
+
+/** Standing for a key that REPLACES the declared index under its own name, so the definition is what answers. */
+function tighterForm(
+    table: string,
+    indexName: string,
+    buildSql: (indexName: string, client?: string) => string,
+): RuntimeIndexMigration['standing'] {
+    return (exec, client) => readIndexStanding(exec, { table, indexName, wantedSql: buildSql(indexName, client), client });
+}
+
+/** Standing for the ledger's index, whose own name nothing else holds, so the name is what answers. */
+async function ledgerIndexStanding(exec: IndexExec, client?: string): Promise<IndexStanding> {
+    const sql = buildActivationLedgerPackagelessIndexPresenceSql(client);
+    if (sql === undefined) return { verdict: 'unreadable', detail: 'there is no catalog statement for this dialect' };
+    try {
+        const result = await exec(sql);
+        if (!isResultSet(result)) return { verdict: 'unreadable', detail: SEAM_NO_ANSWER_DETAIL };
+        return { verdict: normalizeRows(result).length > 0 ? 'stands' : 'missing' };
+    } catch (err: unknown) {
+        return { verdict: 'unreadable', detail: operatorFacingErrorText(err) };
+    }
+}
+
+const MIGRATIONS: readonly RuntimeIndexMigration[] = [
+    {
+        table: SYS_SETTING_TABLE,
+        ensure: ensureSysSettingIdentityIndex,
+        standing: tighterForm(SYS_SETTING_TABLE, SYS_SETTING_IDENTITY_INDEX_NAME, buildSysSettingIdentityIndexSql),
+        unenforced:
+            'the NULL-safe index that enforces the declared row identity on tenant and global settings rows ' +
+            '(user_id NULL there)',
+    },
+    {
+        table: NOTIFICATION_PREFERENCE_TABLE,
+        ensure: ensureNotificationPreferenceIdentityIndex,
+        standing: tighterForm(
+            NOTIFICATION_PREFERENCE_TABLE,
+            NOTIFICATION_PREFERENCE_IDENTITY_INDEX_NAME,
+            buildNotificationPreferenceIdentityIndexSql,
+        ),
+        unenforced:
+            'the NULL-safe index that allows one admin-global default (an empty User) per topic and channel in an ' +
+            'organization',
+    },
+    {
+        table: ACTIVATION_LEDGER_TABLE,
+        ensure: ensureActivationLedgerPackagelessIndex,
+        standing: ledgerIndexStanding,
+        unenforced: 'the index that keeps one row per (metadata_type, name) among rows naming no package',
+    },
+];
+
+/** {@link IndexStanding}, or that the table is not on this database. */
+export type RuntimeIndexStanding = IndexStanding | { verdict: 'table-absent'; detail?: undefined };
+
+/**
+ * Does the runtime-owned index of one of these three tables already stand? What
+ * `os migrate plan` and `os migrate apply` ask before they list it. Reads the
+ * catalog only, so a table this database does not have costs no refused
+ * statement in the driver's log.
+ */
+export async function readRuntimeIndexStanding(
+    exec: IndexExec,
+    table: string,
+    client?: string,
+): Promise<RuntimeIndexStanding> {
+    const migration = MIGRATIONS.find((m) => m.table === table);
+    if (!migration) throw new Error(`No runtime index is built on "${table}" at schema sync.`);
+    // A dialect with no catalog statement has no standing to read either.
+    if (buildTablePresenceSql(table, client) !== undefined) {
+        const presence = await readTablePresence(exec, { table, client, fallbackSql: '' });
+        if (presence.verdict === 'absent') return { verdict: 'table-absent' };
+        if (presence.verdict !== 'present') return { verdict: 'unreadable', detail: presence.detail };
+    }
+    return migration.standing(exec, client);
+}
+
+/**
+ * What one pass did about one table's index: the migration's own status, or
+ *
+ * - `'held-back'`: the driver behind the table holds this pass's DDL back (a dry
+ *   run, or `os migrate apply` before its confirmation); the next pass tries;
+ * - `'refused-earlier'`: this kernel already reported a refusal, so it is
+ *   neither tried nor reported again until the next boot;
+ * - `'built-earlier'`: this kernel already found or built it on a dialect that
+ *   loses no index to a later pass.
+ */
+export type RuntimeIndexPassOutcome =
+    | PartialIndexStatus
+    | 'absent'
+    | 'held-back'
+    | 'refused-earlier'
+    | 'built-earlier';
+
+/** The statuses that latch: each one was reported at `error`. */
+const REFUSALS: ReadonlySet<string> = new Set(['conflict', 'unsupported', 'failed']);
+
+/**
+ * One ensurer per kernel for the three indexes, run after each schema-sync pass
+ * and once more at `kernel:ready` (module doc). Answers each table's outcome.
+ */
+export function createRuntimeIndexesAtSchemaSync(
+    engine: unknown,
+    logger: IndexMigrationLogger,
+): () => Promise<Record<string, RuntimeIndexPassOutcome>> {
+    const settled = new Map<string, 'refused-earlier' | 'built-earlier'>();
+
+    const ensureOne = async ({ table, ensure, unenforced }: RuntimeIndexMigration): Promise<RuntimeIndexPassOutcome> => {
+        const earlier = settled.get(table);
+        if (earlier) return earlier;
+        try {
+            if (isSchemaDdlHeldBackForTable(engine, table)) return 'held-back';
+            const seam = resolveIndexSeamForTable(engine, table);
+            const { status } = await ensure(seam?.exec, logger, { client: seam?.client });
+            if (REFUSALS.has(status)) settled.set(table, 'refused-earlier');
+            else if (status === 'created' && catalogFamilyOf(seam?.client) === 'mysql') settled.set(table, 'built-earlier');
+            return status;
+        } catch (err: unknown) {
+            settled.set(table, 'refused-earlier');
+            logProblem(
+                logger,
+                `[metadata-protocol] the runtime index build on "${table}" stopped, so ${unenforced} was not ensured ` +
+                    'this boot. Fix the cause below and restart.',
+                operatorFacingErrorText(err),
+            );
+            return 'failed';
+        }
+    };
+
+    return async () => {
+        const outcomes: Record<string, RuntimeIndexPassOutcome> = {};
+        for (const migration of MIGRATIONS) outcomes[migration.table] = await ensureOne(migration);
+        return outcomes;
+    };
+}
