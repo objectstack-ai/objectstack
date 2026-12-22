@@ -66,6 +66,17 @@ describe('ObjectStackAdapter.downloadImportTemplate — the wire', () => {
     expect(init.credentials).toBe('include');
   });
 
+  it('names the columns when the caller already fills one of them (objectstack#42538)', async () => {
+    const fetchImpl: FetchSpy = vi.fn(async () => xlsxResponse());
+    const ds = makeDS(fetchImpl);
+
+    await ds.downloadImportTemplate('task', { fields: ['title', 'status'] });
+
+    expect([...new URL(fetchImpl.mock.calls[0][0]).searchParams.entries()]).toEqual([
+      ['template', 'true'], ['fields', 'title,status'],
+    ]);
+  });
+
   it('does not double the version segment when the base URL already ends in /api/v1', async () => {
     const fetchImpl: FetchSpy = vi.fn(async () => xlsxResponse());
     const ds = makeDS(fetchImpl, 'http://test.local/api/v1');
