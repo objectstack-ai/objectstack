@@ -370,3 +370,142 @@ describe('[ADR-0168 D4.7] an unreadable permission_extension row when the boot h
     });
   }
 });
+
+/**
+ * [#42497] The same doors for the two rows the cases above leave out:
+ *
+ *  - a body that PARSES and still cannot be read, because it names no target
+ *    or is not an object. The type's own reason function calls it unreadable,
+ *    so the Setup write replaces it as it replaces a body that does not parse;
+ *  - a row stored with NO STAMP (`checksum` null). No writer in this
+ *    repository leaves one, so it is made here by hand; its doors answer as a
+ *    stamped row's do.
+ *
+ * Until the repair lands the object is served `private`: read before every
+ * repair. The body the hand edit left names a wider `sharingModel`, so a door
+ * that took a value from it would show.
+ */
+describe('[ADR-0168 D4.7] each door repairs an unreadable pair row, whatever makes it unreadable', () => {
+  const WIDER = 'public_read_write';
+  const TARGETLESS = JSON.stringify({ sharingModel: WIDER, basedOn: '1.0.0', fields: { note__c: { type: 'text', label: 'Note' } } });
+  const BODIES = [
+    { label: 'a body that does not parse', bytes: CORRUPT },
+    { label: 'a body that names no target', bytes: TARGETLESS },
+    { label: 'a body that is not an object', bytes: '[1,2]' },
+  ] as const;
+  const STAMPS = [
+    { label: 'its stamp kept', patch: {} },
+    { label: 'no stamp', patch: { checksum: null } },
+  ] as const;
+  const ROWS = BODIES.flatMap((b) => STAMPS.map((s) => ({ label: `${b.label}, ${s.label}`, bytes: b.bytes, patch: s.patch })));
+
+  /** No case inherits another's row: what a refused repair left stored is taken off the store and the registry. */
+  afterEach(async () => {
+    const ql: any = await kernel.getServiceAsync('objectql');
+    const sys = { isSystem: true };
+    for (const [type, name] of [['object_extension', OBJECT], ['position_extension', POSITION], ['permission_extension', SET]] as const) {
+      const left = await ql.find('sys_metadata', { where: { type, name, package_id: PAIR }, context: sys });
+      for (const row of left ?? []) await ql.delete('sys_metadata', { where: { id: row.id }, context: sys });
+      if (type === 'object_extension') ql.registry.withdrawObjectExtension(name, PAIR);
+      else ql.registry.unregisterItem(type, name);
+    }
+  });
+
+  /** Overwrite the stored row of `type`/`name` in `state`, as a hand edit of the table does. */
+  async function handEdit(type: string, name: string, row: { bytes: string; patch: object }, state = 'active'): Promise<void> {
+    const ql: any = await kernel.getServiceAsync('objectql');
+    const sys = { isSystem: true };
+    const found = (await ql.find('sys_metadata', { where: { type, name, package_id: PAIR, state }, context: sys }))?.[0];
+    expect(found, `a stored ${state} ${type} row to edit`).toBeTruthy();
+    await ql.update('sys_metadata', { id: found.id, metadata: row.bytes, ...row.patch }, { where: { id: found.id }, context: sys });
+    const after = (await ql.find('sys_metadata', { where: { id: found.id }, context: sys }))?.[0];
+    expect(after.metadata).toBe(row.bytes);
+    if ('checksum' in row.patch) expect(after.checksum ?? null).toBeNull();
+  }
+  /** The object's default visibility, as the Setup door reads it. */
+  const visibility = async () => (await as('GET', VISIBILITY)).body?.data;
+  /** A stored, readable `private` adjustment of the object, then the hand edit of it. */
+  async function unreadableObjectRow(row: { bytes: string; patch: object }): Promise<void> {
+    const seeded = await as('PUT', VISIBILITY, { sharingModel: 'private' });
+    expect(seeded.status, JSON.stringify(seeded.body)).toBe(200);
+    await handEdit('object_extension', OBJECT, row);
+    await expectNamedUnreadable('object_extension', OBJECT);
+    expect(await visibility()).toMatchObject({ effective: 'private', unreadable: true });
+  }
+
+  for (const row of ROWS) {
+    it(`object_extension, ${row.label}: the Setup PUT replaces the row with a complete body`, async () => {
+      await unreadableObjectRow(row);
+      // The value the row held before the edit, so a kept stamp names the very body written.
+      const replaced = await as('PUT', VISIBILITY, { sharingModel: 'private' });
+      expect(replaced.status, JSON.stringify(replaced.body)).toBe(200);
+      expect(await storedBody('object_extension', OBJECT)).toEqual({ extend: OBJECT, sharingModel: 'private', basedOn: '1.0.0' });
+      expect((await storedRow('object_extension', OBJECT)).checksum).toEqual(expect.any(String));
+      const repaired = await visibility();
+      expect(repaired).toMatchObject({ effective: 'private', adjusted: true });
+      expect(repaired.unreadable).toBeUndefined();
+      expect((await as('PUT', VISIBILITY, { sharingModel: null })).status).toBe(200);
+      expect(await storedRow('object_extension', OBJECT)).toBeUndefined();
+      expect(await visibility()).toMatchObject({ effective: 'public_read', adjusted: false });
+    });
+
+    it(`object_extension, ${row.label}: a wider value is still confirmed, and restoring the app's value deletes the row`, async () => {
+      await unreadableObjectRow(row);
+      const unconfirmed = await as('PUT', VISIBILITY, { sharingModel: WIDER });
+      expect(unconfirmed.status, JSON.stringify(unconfirmed.body)).toBe(400);
+      expect(unconfirmed.body?.error?.code).toBe('VALIDATION_FAILED');
+      expect((await storedRow('object_extension', OBJECT)).metadata).toBe(row.bytes);
+      expect(await visibility()).toMatchObject({ effective: 'private', unreadable: true });
+
+      const restored = await as('PUT', VISIBILITY, { sharingModel: null });
+      expect(restored.status, JSON.stringify(restored.body)).toBe(200);
+      expect(await storedRow('object_extension', OBJECT)).toBeUndefined();
+      expect(await visibility()).toMatchObject({ effective: 'public_read', adjusted: false });
+    });
+
+    it(`object_extension, ${row.label}: the generic DELETE and the generic save repair it too`, async () => {
+      await unreadableObjectRow(row);
+      const deleted = await as('DELETE', `/meta/object_extension/${OBJECT}?package=${PAIR}`);
+      expect(deleted.status, JSON.stringify(deleted.body)).toBe(200);
+      expect(await storedRow('object_extension', OBJECT)).toBeUndefined();
+      expect(await visibility()).toMatchObject({ effective: 'public_read', adjusted: false });
+
+      await unreadableObjectRow(row);
+      const body = { extend: OBJECT, fields: { note__c: { type: 'text', label: 'Note' } } };
+      const saved = await as('PUT', `/meta/object_extension/${OBJECT}?package=${PAIR}`, body);
+      expect({ status: saved.status, code: saved.body?.code ?? saved.body?.error?.code }, JSON.stringify(saved.body)).toEqual({ status: 200, code: undefined });
+      expect((await as('DELETE', `/meta/object_extension/${OBJECT}?package=${PAIR}`)).status).toBe(200);
+    });
+
+    it(`position_extension, ${row.label}: the Setup door replaces the row, and restores the app's default`, async () => {
+      const difference = { addSets: [{ name: OTHER_SET, package: APP_ID }] };
+      for (const repair of [difference, {}]) {
+        const seeded = await as('PUT', POSITION_DOOR, difference);
+        expect(seeded.status, JSON.stringify(seeded.body)).toBe(200);
+        await handEdit('position_extension', POSITION, row);
+        await expectNamedUnreadable('position_extension', POSITION);
+        const repaired = await as('PUT', POSITION_DOOR, repair);
+        expect(repaired.status, JSON.stringify(repaired.body)).toBe(200);
+        const stored = await storedBody('position_extension', POSITION);
+        if (repair === difference) expect(stored).toEqual({ extend: POSITION, ...difference, basedOn: '1.0.0' });
+        else expect(stored).toBeUndefined();
+      }
+    });
+
+    it(`permission_extension, ${row.label}: the Setup door replaces the row, and restores the app's default`, async () => {
+      const tightened = { permissionSet: { objects: { [OBJECT]: { ...DEAL, allowExport: false } } }, confirmWidening: true };
+      const appsOwn = { permissionSet: { objects: { [OBJECT]: DEAL } }, confirmWidening: true };
+      for (const repair of [tightened, appsOwn]) {
+        const seeded = await as('PUT', SET_DOOR, tightened);
+        expect(seeded.status, JSON.stringify(seeded.body)).toBe(200);
+        await handEdit('permission_extension', SET, row);
+        await expectNamedUnreadable('permission_extension', SET);
+        const repaired = await as('PUT', SET_DOOR, repair);
+        expect(repaired.status, JSON.stringify(repaired.body)).toBe(200);
+        const stored = await storedBody('permission_extension', SET);
+        if (repair === tightened) expect(stored).toMatchObject({ extend: SET, objects: { [OBJECT]: { allowExport: false } } });
+        else expect(stored).toBeUndefined();
+      }
+    });
+  }
+});
