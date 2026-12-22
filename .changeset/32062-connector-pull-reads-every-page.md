@@ -21,3 +21,5 @@ A job's `pull` of a mapping with a `connectorSource` now follows the declared `p
 - **A source whose pages never end**: a cursor sent before (`paging_cursor_repeated`), a cursor that is neither text nor a number (`paging_cursor_invalid`), or a `page` / `offset` source that answers an earlier page again (`paging_not_advancing`), all 502 `INTEGRATION_ERROR`. An endpoint that repeats its last page past the end needs `paging.nextPath`, which says where the read stops.
 
 `connectorSource.paging` is `live` in the liveness ledger, so `os validate` and `os lint` no longer warn that nothing reads it.
+
+<!-- adr-0087: not-required (already-registered sourced-mapping-upserts-into-synced-object) the one refusal here that an authored key decides is `mode: 'insert'` on a mapping that pulls, which that entry already carries: `MappingSchema` has refused it at parse since, and the pull now refuses the same mapping when it was stored before and never parsed again. The other refusals answer what the source sent (a record with no watermark value, a page or a cursor sent again) or a `paging` block the schema never accepted, and name no key to rewrite. -->
