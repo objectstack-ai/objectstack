@@ -398,6 +398,31 @@ export function otherPackagesExtensionsOf(
     target: string,
     writtenPackage: string,
 ): StoredObjectExtension[] {
+    return publishedExtensionsOf(registry, target, (packageId) => packageId !== writtenPackage);
+}
+
+/**
+ * [#42541] The WRITTEN package's own published extension of an
+ * `object_extension` write's target: the entry the write replaces, which
+ * {@link objectExtensionWriteFold} leaves out of the target. The same registry
+ * read as {@link otherPackagesExtensionsOf}. `undefined` for a first
+ * extension, a disabled package, or a registry that cannot answer. A package
+ * holds one extension per target.
+ */
+export function ownPublishedExtensionOf(
+    registry: unknown,
+    target: string,
+    writtenPackage: string,
+): StoredObjectExtension | undefined {
+    return publishedExtensionsOf(registry, target, (packageId) => packageId === writtenPackage)[0];
+}
+
+/** The published `extend` contributions of `target` whose package `keep` admits, a disabled package's left out. */
+function publishedExtensionsOf(
+    registry: unknown,
+    target: string,
+    keep: (packageId: string | undefined) => boolean,
+): StoredObjectExtension[] {
     const reg = registry as {
         getObjectContributors?: (fqn: string) => readonly unknown[];
         isPackageDisabled?: (packageId?: string) => boolean;
@@ -412,7 +437,7 @@ export function otherPackagesExtensionsOf(
             const c = contributor as { ownership?: unknown; packageId?: unknown; priority?: unknown; definition?: unknown };
             if (c.ownership !== 'extend') continue;
             const packageId = typeof c.packageId === 'string' ? c.packageId : undefined;
-            if (packageId === writtenPackage || disabled(packageId)) continue;
+            if (!keep(packageId) || disabled(packageId)) continue;
             const definition = c.definition !== null && typeof c.definition === 'object'
                 ? c.definition as { fields?: unknown }
                 : {};
@@ -857,6 +882,10 @@ export async function judgeRuntimeAuthoringRules(
     const storedObjectExtensions = extensionWrite !== undefined
         ? otherPackagesExtensionsOf(this.engine.registry, extensionWrite.target, extensionWrite.options.withoutExtensionsOf)
         : undefined;
+    // [#42541] …and the written package's own, the entry this write replaces.
+    const liveObjectExtension = extensionWrite !== undefined
+        ? ownPublishedExtensionOf(this.engine.registry, extensionWrite.target, extensionWrite.options.withoutExtensionsOf)
+        : undefined;
 
     // [#33378] On an `object` write, the fields the written package's own
     // published extension of that object adds: the gate judges the body with
@@ -961,6 +990,8 @@ export async function judgeRuntimeAuthoringRules(
         ...(packagedRuleCopyRefusal !== undefined ? { packagedRuleCopyRefusal } : {}),
         // [#33494] With them the extension walk folds the written entry by priority.
         ...(storedObjectExtensions !== undefined ? { storedObjectExtensions } : {}),
+        // [#42541] With it a dataset already ungrouped before the write is not charged to it.
+        ...(liveObjectExtension !== undefined ? { liveObjectExtension } : {}),
         // [#33378] With them an object's own formula reads its package's extension fields.
         ...(ownObjectExtensionFields !== undefined ? { ownObjectExtensionFields } : {}),
         // [ADR-0109 M2 publish half] With it the gate judges a tool record's binding against its target.

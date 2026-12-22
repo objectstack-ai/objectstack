@@ -4167,7 +4167,22 @@
       "pinned": 1
     },
     {
+      "file": "packages/plugins/plugin-approvals/src/approval-service.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
       "file": "packages/plugins/plugin-approvals/src/approval-service/prior-values-restore-40399.test.ts",
+      "verb": "update",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-approvals/src/approval-step-has-a-branch.test.ts",
+      "verb": "delete",
+      "pinned": 1
+    },
+    {
+      "file": "packages/plugins/plugin-approvals/src/approval-step-has-a-branch.test.ts",
       "verb": "update",
       "pinned": 1
     },

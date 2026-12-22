@@ -255,6 +255,7 @@ import {
   type TransitionClaim, type TransitionHost,
 } from './approval-service/request-transition.js';
 import { attachCanSendBack, sendBackNodeOf } from './approval-service/send-back-offer.js';
+import { BranchMissingError, WAITING_REQUEST_FLOW } from './approval-service/decision-branch.js';
 import {
   type ApprovalJudgement,
   type ApprovalRunRead,
@@ -801,6 +802,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   /** Attach (or replace) the automation surface used to resume flow runs. */
   attachAutomation(automation: ApprovalResumeSurface): void {
     this.automation = automation;
+  }
+
+  /** Tell the log of registered flows whose approval step gives a rejection no path of its own (`ApprovalRuns.noticeRegisteredFlows`). */
+  async noticeRegisteredFlows(): Promise<void> {
+    await this.runs.noticeRegisteredFlows();
   }
 
   /**
@@ -3279,6 +3285,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         + `the deployment registers in code.`,
       );
     }
+    await this.runs.noticeOpeningStep(flowSlot, input.flowName, input.nodeId);
     const submitterId = input.submitterId !== undefined ? input.submitterId : (context.userId ?? null);
     // [#25573] `excludeSubmitter: true` (ruling 6377888641, letter B): the
     // submitter is taken off every slate this request can open on. It runs on
@@ -4345,6 +4352,10 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // resume is just as stuck, and catching it here keeps the tally honest.
     await this.runs.assertRunResumable(runId, requestId);
     await this.runs.assertRunWaitsOn(runId, requestId);
+    // Rule: a decision is taken only when the step has a branch for it. A vote
+    // that does not finish the step is judged too, as above.
+    const noBranch = await this.runs.missingBranch(raw, APPROVAL_BRANCH_LABELS[input.decision], this.display.readerLabels(context)?.sentence);
+    if (noBranch) throw noBranch;
 
     // Rule: an agent never moves another person's run — refused before any write.
     await refuseDelegatedMoveOfAnotherPersonsRun(context, raw, this.automation, decisionWhat);
@@ -4821,7 +4832,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * submitter abandons the revision window instead of resubmitting. The run
    * is then paused at the revise-window node (no reject edge), so it is
    * terminally cancelled via {@link ApprovalResumeSurface.cancelRun} rather
-   * than resumed.
+   * than resumed. A pending request whose step has no `reject` branch ends its
+   * run the same way, with the runs that wait on it.
    *
    * ## A tolerated resume failure is told in FIELDS too (#15970)
    *
@@ -4914,6 +4926,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const delegated = continuationDelegationOf(context, 'recall an approval request');
     // Rule: an agent never moves another person's run — refused before any write.
     await refuseDelegatedMoveOfAnotherPersonsRun(context, raw, this.automation, 'recall an approval request');
+    // A recall goes on down the step's `reject` branch, the out-edge that
+    // carries the label. Where the step has out-edges and none does, the recall
+    // is still the submitter's way out, so it is recorded and its run is ended,
+    // as from the revise window: it goes on along no other branch. Read before
+    // the first write; a flow that cannot be read refuses the recall, 409.
+    const noBranch = inReviseWindow ? undefined : await this.runs.missingBranch(raw, APPROVAL_BRANCH_LABELS.reject, undefined, true);
 
     // [Ruling record 7447207335, letter A] A recall ends the step as surely as
     // a rejection does, so the service that owns its flow judges it as it
@@ -5010,6 +5028,19 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           // [#28183] `cancelRun` never touches a parent, so a batch whose
           // `map` item this was would stay parked with nothing to wake it.
           if (cancelled === true) ({ resumeError, resumeFailure } = await this.runs.resumeBatchOfRecalledItem(runId, requestId, batch, 'recall', delegated));
+        }
+      }
+    } else if (runId && noBranch) {
+      resumeError = this.runs.missingRunCapability(runId, requestId, 'the recall', 'cancelRun')
+        ?? await this.runs.waitsElsewhere(runId, requestId, 'the recall');
+      if (!resumeError) {
+        const ended = await this.runs.cancelRunsOfVoidedRequest(
+          requestId, runId, raw.record_run_id ? String(raw.record_run_id) : undefined, delegated, noBranch,
+        );
+        ({ resumeError, resumeFailure } = ended);
+        if (ended.left.length > 0 || !ended.cancelled.includes(runId)) {
+          resumeError = `the recall was recorded on request ${requestId}, but the flow run(s) `
+            + `${(ended.left.length > 0 ? ended.left : [runId]).map((id) => `'${id}'`).join(', ')} behind it could not be cancelled and may stay parked`;
         }
       }
     } else if (runId) {
@@ -5372,6 +5403,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       });
       priorSendBacks = Array.isArray(siblings) ? siblings.length : 0;
     }
+    // Rule: a decision is taken only when the step has a branch for it, the
+    // reject a send-back past the revision budget records included.
+    const noBranch = priorSendBacks >= maxRevisions
+      ? await this.runs.missingBranch(raw, APPROVAL_BRANCH_LABELS.reject, this.display.readerLabels(context)?.sentence)
+      : undefined;
+    if (noBranch) throw noBranch;
     // [Ruling record 7344644972, option A] As in decideNode: the owning
     // service judges the send-back before anything is written. Asked as what
     // this call will record: a `revise`, or — past the revision budget, where
@@ -5607,6 +5644,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // never open (#4420).
     await this.runs.assertRunResumable(runId, requestId);
     await this.runs.assertRunWaitsOn(runId, requestId, 'resubmit');
+    // Rule: a resubmit is taken only when the revise window has a branch for it.
+    const noBranch = await this.runs.missingBranch(raw, APPROVAL_BRANCH_LABELS.resubmit, this.display.readerLabels(context)?.sentence);
+    if (noBranch) throw noBranch;
 
     // [#42744] A resubmit leaves the request `returned`, so its claim moves the
     // stamp: a second resubmit, or a recall, that read the same row is refused.
@@ -7015,15 +7055,16 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // ⛔ `recalled` is REFUSED on the rebuild path, deliberately, and this is
     // the one status where this verb declines rather than reconstructs.
     //
-    // Two status writers and THREE continuation behaviours, two of which issue
+    // Two status writers and FOUR continuation behaviours, three of which issue
     // no continuation at all: `recall` on a `pending` request resumes down
-    // `reject`; `recall` inside a revision window calls `cancelRun` instead
-    // (there is no reject edge at a revise-window node); and the dead-run sweep
-    // marks a request `recalled` for a run that is already gone. Nothing on the
-    // row distinguishes which of the three wrote it, and the two silent ones
-    // have no branch that SHOULD be walked — so any rebuild here is a guess
-    // whose failure mode is opening a fresh pending round on a request somebody
-    // deliberately withdrew, which was measured on the pre-guard build.
+    // `reject`, or cancels the run where the step has no edge labelled `reject`;
+    // `recall` inside a revision window calls `cancelRun` too (a revise-window
+    // node has no reject edge); and the dead-run sweep marks a request `recalled`
+    // for a run that is already gone. Nothing on the row distinguishes which of
+    // the four wrote it, and the three silent ones have no branch
+    // that SHOULD be walked — so any rebuild here is a guess whose failure mode
+    // is opening a fresh pending round on a request somebody deliberately
+    // withdrew, which was measured on the pre-guard build.
     //
     // A recall stranded by a build that HAS the journal replays exactly, from
     // the stash above; this refusal is the pre-journal population only, and it
@@ -7031,11 +7072,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     if (status === 'recalled') {
       throw new Error(
         `INVALID_STATE: request ${requestId} is 'recalled' and carries no journalled continuation, so the ` +
-        `signal cannot be rebuilt: a recall reaches this state three ways (resumed down 'reject', ` +
-        `terminally cancelled inside a revision window, or swept as a dead run) and two of them issue no ` +
-        `continuation at all — replaying the wrong one would re-open a request that was deliberately ` +
-        `withdrawn. Refusing to guess: cancel the run with the engine's cancelRun('${raw.flow_run_id}') if ` +
-        `the withdrawal should stand, or resume it by hand with the signal the flow expects.`,
+        `signal cannot be rebuilt: a recall reaches this state four ways (resumed down 'reject', ` +
+        `cancelled where the step has no edge labelled 'reject', cancelled inside a revision window, or ` +
+        `swept as a dead run) and three of them issue no continuation at all — replaying the wrong one ` +
+        `would re-open a request that was deliberately withdrawn. Refusing to guess: cancel the ` +
+        `run with the engine's cancelRun('${raw.flow_run_id}') if the withdrawal should stand, or resume it by hand with the signal the flow expects.`,
       );
     }
 
@@ -7599,18 +7640,56 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   }
 
   /**
+   * [#43144] The requests other approvals opened on `raw`'s record after
+   * `raw`, each with the status field its own node mirrors onto; empty for
+   * none. The record's values are those approvals' from then on, whatever
+   * became of them, so {@link abandonForDeadRun} closes `raw` and puts none
+   * back; the status field is theirs where one of them mirrors onto it
+   * (ADR-0162 D5). Asked for a `returned` request alone: it does not hold its
+   * record, and no request opens beside a `pending` one.
+   *
+   * Another approval is one of another root run; where either request records
+   * no root run, one of another run. A request of the same approval does not
+   * count: closing one of them abandons the approval as a whole.
+   *
+   * Read as the system, before the close's first write: a read that fails
+   * fails the close with nothing written, and the next sweep tries again.
+   */
+  private async newerApprovalsOnRecord(raw: any): Promise<Array<{ id: string; statusField: string | undefined }>> {
+    if (raw.status !== 'returned') return [];
+    const rows = await this.engine.find('sys_approval_request', {
+      where: { object_name: raw.object_name, record_id: raw.record_id, created_at: { $gt: raw.created_at } },
+      fields: ['id', 'flow_run_id', 'root_run_id', 'node_config_json'],
+      orderBy: [{ field: 'created_at', order: 'desc' }], limit: 500, context: SYSTEM_CTX,
+    });
+    return (Array.isArray(rows) ? rows : [])
+      .filter((r: any) => (r?.root_run_id && raw.root_run_id
+        ? String(r.root_run_id) !== String(raw.root_run_id)
+        : String(r?.flow_run_id ?? '') !== String(raw.flow_run_id ?? '')))
+      .map((r: any) => ({
+        id: String(r.id),
+        statusField: parseJson<ApprovalNodeConfig>(r.node_config_json, { approvers: [] } as any).approvalStatusField,
+      }));
+  }
+
+  /**
    * Finalise one pending request whose owning run is terminal. Mirrors the
    * shape of {@link recall} — the claim on the request, then its audit row,
    * approver-index sync and the optional status-field mirror. No resume/cancel of the run: it is already
    * terminal, which is precisely why we are here.
+   *
+   * [#43144] A `returned` request whose record another approval opened on
+   * since is closed the same way, and puts no value back; it writes its status
+   * field only where no such approval mirrors onto the same one.
    */
   private async abandonForDeadRun(raw: any, runId: string, runStatus: string): Promise<void> {
     const org = raw.organization_id ?? null;
     const nodeId: string | null = raw.flow_node_id ?? raw.current_step ?? null;
     const now = this.clock.now().toISOString();
+    const newerApprovals = await this.newerApprovalsOnRecord(raw);
     // [ADR-0019 R8 ▲9, #40399] A request swept in its revise window grows the
     // held set as a recall from the window does, and the restore reads it.
-    const windowHeld = raw.status === 'returned'
+    const windowHeld = raw.status === 'returned' && newerApprovals.length === 0
       ? await heldReadingsAtWindowClose(this.engine, raw, parseJson<any>(raw.node_config_json, {})?.approvalStatusField ?? null, this.logger)
       : undefined;
 
@@ -7646,7 +7725,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const config = parseJson<ApprovalNodeConfig>(
       raw.node_config_json, { approvers: [], behavior: 'first_response' } as any,
     );
-    if (config.approvalStatusField) {
+    if (config.approvalStatusField && !newerApprovals.some((r) => r.statusField === config.approvalStatusField)) {
       // No human did this — a sweep did. Left user-less on purpose (#3783): a
       // flow that wants to react to a dead-run release declares runAs:'system'.
       // [#24577] It abandons the request, as a recall does: a field whose
@@ -7659,15 +7738,18 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // [ADR-0019 amendment R1 ▲11, #40399] The platform abandons the approval:
     // the record is put back, a request in its revise window as a recall from
     // the window puts it back. Nobody is at the door.
-    await this.noticeRefusedRestore(raw, await this.restoreAt({
-      request: windowHeld !== undefined ? { ...raw, prior_values_json: windowHeld } : raw, movedTest: raw.status !== 'returned', actorId: null,
-    }, requestAgentChain(raw)));
+    if (newerApprovals.length === 0) {
+      await this.noticeRefusedRestore(raw, await this.restoreAt({
+        request: windowHeld !== undefined ? { ...raw, prior_values_json: windowHeld } : raw, movedTest: raw.status !== 'returned', actorId: null,
+      }, requestAgentChain(raw)));
+    }
     // [ADR-0162 Execution item 8] The sweep abandons the approval at its open
     // request: the marks its earlier decisions left are cleared.
     await this.clearEarlierMarks(raw);
 
     this.logger?.warn?.('[approvals] released a record held by a dead approval run', {
       request: raw.id, run: runId, runStatus, object: raw.object_name, record: raw.record_id,
+      ...(newerApprovals.length > 0 ? { valuesLeftTo: newerApprovals[0].id } : {}),
     });
   }
 
@@ -7962,6 +8044,18 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         // its resume failed is decided, and throws as it always did.
         if (!(await this.stillPending(raw.id, err))) throw err;
         notApplied = true;
+        // Nobody at the clock's door reads a refusal, and only a change of the
+        // flow ends this one. Said once: the marker above keeps every later
+        // sweep off the request.
+        if (err instanceof BranchMissingError) {
+          this.logger?.error?.(
+            `[approvals] SLA escalation '${action}' was not applied: the approval step has no branch for it. The `
+            + 'request stays pending past its deadline until a person acts on it, and every request of this flow meets '
+            + `the same. Give the step an out-edge with the missing label. ${WAITING_REQUEST_FLOW}`,
+            undefined,
+            { request: String(raw.id), node: err.nodeId, missingBranch: err.branch },
+          );
+        }
         await this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
           id: uid('aact'), request_id: raw.id, organization_id: raw.organization_id ?? null,
           step_name: raw.flow_node_id ?? raw.current_step ?? null, step_index: 0, action: 'comment',
@@ -8061,9 +8155,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const rows: any[] = Array.isArray(existing) ? existing : [];
     for (const row of rows) {
       if (desired.has(String(row.approver))) desired.delete(String(row.approver));
-      // [#42744] The predicate form: a row another call has already taken out is
-      // no rows, never a 404 that stops the door between its claim and its resume.
-      else await this.engine.delete('sys_approval_approver', { where: { id: row.id }, multi: true, context: SYSTEM_CTX });
+      // [#42744, #43193] A row another call has already taken out is no rows,
+      // never a 404 that stops the door between its claim and its resume. ⛔ Not
+      // a plain `where.id`: the engine reads that as a delete by id, `multi` or
+      // not, and answers an absent row with `RECORD_NOT_FOUND`.
+      else await this.engine.delete('sys_approval_approver', { where: { id: { $in: [row.id] } }, multi: true, context: SYSTEM_CTX });
     }
     for (const approver of desired) {
       await this.engine.insert('sys_approval_approver', {
@@ -8153,7 +8249,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       const have = seen.get(reqId) ?? seen.set(reqId, new Set()).get(reqId)!;
       // Orphan (request no longer pending), stale entry, or duplicate → drop.
       if (!want || !want.approvers.has(String(row.approver)) || have.has(String(row.approver))) {
-        await this.engine.delete('sys_approval_approver', { where: { id: row.id }, context: SYSTEM_CTX });
+        // [#43193] As in `syncApproverIndex`: a decision, or another process that
+        // starts now, may have taken the row out since the walk above read it.
+        await this.engine.delete('sys_approval_approver', { where: { id: { $in: [row.id] } }, multi: true, context: SYSTEM_CTX });
         deleted++;
         continue;
       }
