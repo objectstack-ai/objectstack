@@ -66,41 +66,35 @@
  * The switch routes are gated by the ONE §5 write-authority gate
  * (`packages/runtime/src/domains/activation-gate.ts`), so both carry the same
  * operator-only clause. Still absent: ADR-0126 §3's pre-charted `tool` /
- * `skill` / `position` — no clone or switch is built for them, and a row with no
- * route does not compile ({@link PackagedBaseRegimeCRoutes}). `position` has an
- * adjustment instead, below.
+ * `skill` / `position` — no sanctioned path is built for them, and a row with no
+ * route does not compile ({@link PackagedBaseRegimeCRoutes}).
  *
- * ## The types changed by a difference item
+ * ## The extended type
  *
- * [ADR-0126 §3 Regime E, ADR-0146 D10, ADR-0168 D3.2] An installed app's
- * `object` and `position` are neither cloned nor switched off: the customer's
- * change is a difference item in the app's paired `.custom` package, and the
- * base is never edited. {@link PACKAGED_BASE_DIFFERENCE} holds their remedies,
- * apart from the table, because a row's sentence is spoken for a save AND a
- * removal, and a difference item removes nothing. Its one reader is
- * {@link packagedBaseRegimePrescription}, so it speaks at the named-base
- * `ITEM_LOCKED` limb, which only a save reaches: before it, that limb told an
- * administrator to edit the source artifact and redeploy, which the
- * administrator of an installed app cannot do. The package-less write of such an
- * item, and its removal, keep {@link managedItemSealedSentence}'s own sentences.
+ * [ADR-0126 §3 Regime E, ADR-0146 D10] An installed app's `object` is neither
+ * cloned nor switched off: another package extends it, and the base is never
+ * edited. {@link PACKAGED_BASE_EXTENSION} holds that remedy, apart from the
+ * table, because a row's sentence is spoken for a save AND a removal, and an
+ * extension removes nothing. Its one reader is {@link
+ * packagedBaseRegimePrescription}, so it speaks at the named-base `ITEM_LOCKED`
+ * limb, which only a save reaches: that limb told an administrator to edit the
+ * source artifact and redeploy, which the administrator of an installed app
+ * cannot do. An object's package-less write, and its removal, keep {@link
+ * managedItemSealedSentence}'s own sentences.
  *
- *  - `object` — an `object_extension` saved under the object's name, through
- *    `PUT /meta/object_extension/:name`: it adds fields, validation rules and
- *    indexes and patches the base's display properties
- *    (`ObjectExtensionSchema`). The door admits it into any writable package
- *    whose dependencies reach the object; the paired `.custom` is the one an
- *    administrator has, and there the fields and rules it adds end in `__c`. A
- *    kernel package's object takes none (`objectExtensionItemRefusal`, step 5a),
- *    and the limb is told the package and not its scope, so the sentence says so.
- *  - `position` — the Setup adjustment door,
- *    `PUT /security/positions/:name/adjustment`, the only write of a
- *    `position_extension` row; the generic item doors refuse one, so the item
- *    type is not named.
+ * The route is an `object_extension` saved under the object's name, through
+ * `PUT /meta/object_extension/:name`: it adds fields, validation rules and
+ * indexes and patches the base's display properties (`ObjectExtensionSchema`).
+ * The door admits it into any writable package whose dependencies reach the
+ * object; the paired `.custom` is the one an administrator has, and there the
+ * fields and rules it adds end in `__c`. A kernel package's object takes none
+ * (`objectExtensionItemRefusal`, step 5a), and the limb is told the package and
+ * not its scope, so the sentence says so.
  *
- * Both keep the clause that limb's own sentence says about the
- * `OS_METADATA_WRITABLE` hatch, that it does not open a managed item: an
- * operator who set it reads why it did nothing. They cite no ADR, which would
- * not fit the REST door's bound beside it.
+ * It keeps what that limb's own sentence says about the `OS_METADATA_WRITABLE`
+ * hatch, that it does not open a managed item: an operator who set it reads why
+ * it did nothing. It cites no ADR, which would not fit the REST door's bound
+ * beside that.
  *
  * ## The one origin-gated row
  *
@@ -265,17 +259,14 @@ export const PACKAGED_BASE_REGIME: Readonly<Record<string, PackagedBaseRegimeRow
 };
 
 /**
- * The remedy of a type changed by a difference item in the app's paired
- * `.custom` package (module header), keyed by the canonical type. No type is in
- * both this and {@link PACKAGED_BASE_REGIME}.
+ * [ADR-0126 §3 Regime E] The remedy of a type that is extended (module header),
+ * keyed by the canonical type. No type is in both this and {@link
+ * PACKAGED_BASE_REGIME}.
  */
-const PACKAGED_BASE_DIFFERENCE: Readonly<Record<string, string>> = {
-    object: "To add fields or validation rules (names ending in `__c`) to an installed app's object, or relabel it, "
+const PACKAGED_BASE_EXTENSION: Readonly<Record<string, string>> = {
+    object: "To add fields or validation rules (named `…__c`) to an installed app's object, or relabel it, "
         + "save an `object_extension` under its name in the app's paired `.custom` package "
-        + '(PUT /api/v1/meta/object_extension/:name, body {extend, fields}). Kernel objects take none. '
-        + 'OS_METADATA_WRITABLE does not open a managed item.',
-    position: "To change which permission sets an installed app's position grants, adjust the position in Setup "
-        + '(PUT /api/v1/security/positions/:name/adjustment, body {addSets, removeSets}). '
+        + '(PUT /api/v1/meta/object_extension/:name, {extend, fields}). Kernel objects take none. '
         + 'OS_METADATA_WRITABLE does not open a managed item.',
 };
 
@@ -335,8 +326,8 @@ function rowPrescription(row: PackagedBaseRegimeRow, name?: string): string {
 
 /**
  * The regime prescription for `type` — the row's remedy and its citation, one
- * sentence pair, no opener — or, for a type changed by a difference item, that
- * remedy ({@link PACKAGED_BASE_DIFFERENCE}), or `undefined` when the type has
+ * sentence pair, no opener — or, for an extended type, that
+ * remedy ({@link PACKAGED_BASE_EXTENSION}), or `undefined` when the type has
  * neither and the emitter keeps its own remedy.
  *
  * Under the REST door's 500-character bound with the `ITEM_LOCKED` limb's
@@ -346,8 +337,8 @@ export function packagedBaseRegimePrescription(type: string): string | undefined
     const row = packagedBaseRegimeRow(type);
     if (row) return rowPrescription(row);
     const singular = pluralToSingular(type);
-    return Object.prototype.hasOwnProperty.call(PACKAGED_BASE_DIFFERENCE, singular)
-        ? PACKAGED_BASE_DIFFERENCE[singular]
+    return Object.prototype.hasOwnProperty.call(PACKAGED_BASE_EXTENSION, singular)
+        ? PACKAGED_BASE_EXTENSION[singular]
         : undefined;
 }
 

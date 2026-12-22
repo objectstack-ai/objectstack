@@ -774,57 +774,39 @@ describe('the override write gate — only the base\'s paired .custom declares a
         expect(stored()).toEqual([]);
     });
 
-    // ── [#43449] the types changed by a difference item: `object`, `position` ──
+    // ── [#43449] the extended type: `object` ──
 
-    /** Saves naming the read-only base, in both modes: one refusal each. */
-    const namedBaseRefusals = async (type: string, name: string, item: Record<string, unknown>) => {
-        const out: any[] = [];
-        for (const mode of ['draft', 'publish'] as const) {
-            const { protocol, stored } = gateProtocol();
-            out.push(await thrown(protocol.saveMetaItem({ type, name, packageId: BASE, item, mode })));
-            expect(stored()).toEqual([]);
-        }
-        return out;
-    };
     const LOCKED_ENVELOPE = { code: 'ITEM_LOCKED', status: 403, lockSource: 'package', packageId: BASE, docs: 'docs/adr/0010-metadata-protection-model.md' };
     const envelope = (e: any) => ({ code: e?.code, status: e?.status, lockSource: e?.lockSource, packageId: e?.packageId, docs: e?.docs });
 
     it('a save of an installed app\'s `object` in place is told the extension, never the source artifact', async () => {
-        for (const e of await namedBaseRefusals('object', 'crm_account', body('object', 'crm_account'))) {
+        for (const mode of ['draft', 'publish'] as const) {
+            const { protocol, stored } = gateProtocol();
+            const e = await thrown(protocol.saveMetaItem({
+                type: 'object', name: 'crm_account', packageId: BASE, mode, item: body('object', 'crm_account'),
+            }));
+            expect(stored()).toEqual([]);
             expect(envelope(e)).toEqual(LOCKED_ENVELOPE);
             expect(e.message).toBe(
                 `Cannot overlay 'object' in package '${BASE}': that package is read-only, and its packaged base is locked `
-                + 'against in-place edits. To add fields or validation rules (names ending in `__c`) to an installed app\'s '
+                + 'against in-place edits. To add fields or validation rules (named `…__c`) to an installed app\'s '
                 + 'object, or relabel it, save an `object_extension` under its name in the app\'s paired `.custom` package '
-                + '(PUT /api/v1/meta/object_extension/:name, body {extend, fields}). Kernel objects take none. '
+                + '(PUT /api/v1/meta/object_extension/:name, {extend, fields}). Kernel objects take none. '
                 + 'OS_METADATA_WRITABLE does not open a managed item.',
             );
         }
     });
 
-    it('a save of an installed app\'s `position` in place is told the Setup adjustment, never the source artifact', () => {
-        const registry = { getArtifactItem: (type: string, name: string) => (type === 'position' ? shipped(name) : undefined) };
-        const p = new ObjectStackProtocolImplementation(
-            { registry, manifests: new Map([[BASE, {}]]) } as never, () => new Map(), undefined,
-        );
-        const e: any = p.packagedBaseRefusal({ type: 'position', name: 'crm_rep', operation: 'save', packageId: BASE });
-        expect(envelope(e)).toEqual(LOCKED_ENVELOPE);
-        expect(e.message).toContain('adjust the position in Setup (PUT /api/v1/security/positions/:name/adjustment, body {addSets, removeSets}).');
-        expect(e.message).not.toMatch(/redeploy|source artifact|set OS_METADATA_WRITABLE/);
-    });
-
-    it('both sentences arrive whole through the REST door\'s 500-character bound for a 60-character package id', () => {
+    it('the `object` sentence arrives whole through the REST door\'s 500-character bound for a 60-character package id', () => {
         const longId = `com.example.${'x'.repeat(48)}`;
         expect(longId).toHaveLength(60);
         const registry = { getArtifactItem: (_type: string, name: string) => shipped(name) };
         const p = new ObjectStackProtocolImplementation(
             { registry, manifests: new Map([[longId, {}]]) } as never, () => new Map(), 'env_1',
         );
-        for (const type of ['object', 'position']) {
-            const e: any = p.packagedBaseRefusal({ type, name: 'held', operation: 'save', packageId: longId });
-            expect(e?.code, type).toBe('ITEM_LOCKED');
-            expect(String(e.message).length, type).toBeLessThan(500);
-        }
+        const e: any = p.packagedBaseRefusal({ type: 'object', name: 'held', operation: 'save', packageId: longId });
+        expect(e?.code).toBe('ITEM_LOCKED');
+        expect(String(e.message).length).toBeLessThan(500);
     });
 
     it('following the `object` sentence saves an `object_extension` draft in the pair', async () => {
