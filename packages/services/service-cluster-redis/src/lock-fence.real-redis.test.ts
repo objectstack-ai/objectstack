@@ -3,7 +3,8 @@
 /**
  * The life of a fence counter: `RedisLock` keeps one Redis key per lock key to
  * number its acquisitions, and that key must expire without ever letting a
- * token go backwards.
+ * token go backwards. And the order of the tokens it hands out: a later holder
+ * always has a higher one, however the callers' commands interleave.
  *
  * Every case runs twice: against a real `redis-server` (skipped, and saying
  * so, where the binary is not on PATH) and against `ioredis-mock`, so a runner
@@ -48,6 +49,34 @@ async function serverMicros(client: Redis): Promise<bigint> {
     return BigInt(seconds) * 1_000_000n + BigInt(micros);
 }
 
+/** A gate that a command waits at while it is shut. */
+function gate() {
+    let open = () => {};
+    let passed = Promise.resolve();
+    let arrived = () => {};
+    return {
+        /** Shut the gate; resolves once a command waits at it. */
+        shut(): Promise<void> {
+            passed = new Promise((r) => { open = r; });
+            return new Promise((r) => { arrived = r; });
+        },
+        open: () => open(),
+        pass: () => { arrived(); return passed; },
+    };
+}
+
+/** `client`, whose `command` waits at `at` before it is sent, as one queued across a reconnect does. */
+function delayed(client: Redis, command: 'set' | 'eval', at: ReturnType<typeof gate>): Redis {
+    return new Proxy(client, {
+        get(target, name) {
+            const value = Reflect.get(target, name, target) as unknown;
+            if (typeof value !== 'function') return value;
+            if (name !== command) return value.bind(target);
+            return async (...args: unknown[]) => { await at.pass(); return value.apply(target, args); };
+        },
+    });
+}
+
 function runFenceCases(connectTo: (db: number) => Redis): void {
     async function open() {
         const client = connectTo(0);
@@ -87,13 +116,13 @@ function runFenceCases(connectTo: (db: number) => Redis): void {
         await close();
     });
 
-    it('tokens count up while the counter lives, a refused acquire included', async () => {
+    it('tokens count up while the counter lives, and a refused acquire takes none', async () => {
         const { lock, close } = await open();
         const h1 = await lock.acquire('k');
         expect(await lock.acquire('k')).toBeNull();
         await h1!.release();
         const h2 = await lock.acquire('k');
-        expect(h2!.fencingToken).toBe(h1!.fencingToken + 2n);
+        expect(h2!.fencingToken).toBe(h1!.fencingToken + 1n);
         await h2!.release();
         await close();
     });
@@ -130,9 +159,10 @@ function runFenceCases(connectTo: (db: number) => Redis): void {
     it('an acquire with a short TTL does not shorten the life a long lease armed', async () => {
         const { client, prefix, lock, close } = await open();
         const long = await lock.acquire('k', { ttlMs: 7 * DAY_MS });
-        expect(await lock.acquire('k', { ttlMs: 1_000 })).toBeNull();
-        expect(await client.pttl(`${prefix}fence:k`)).toBeGreaterThan(7 * DAY_MS);
         await long!.release();
+        const short = await lock.acquire('k', { ttlMs: 1_000 });
+        expect(await client.pttl(`${prefix}fence:k`)).toBeGreaterThan(7 * DAY_MS);
+        await short!.release();
         await close();
     });
 
@@ -147,6 +177,67 @@ function runFenceCases(connectTo: (db: number) => Redis): void {
         const h2 = await lock.acquire('k');
         expect(h2!.fencingToken).toBeGreaterThan(42n);
         await h2!.release();
+        await close();
+    });
+
+    it('[#42867] a caller whose SET arrives after a later caller held the lock gets the higher token', async () => {
+        const { client, prefix, lock, close } = await open();
+        const at = gate();
+        const slow = new RedisLock({ client: delayed(client, 'set', at), counterClient: client, keyPrefix: prefix });
+        const waiting = at.shut();
+        const first = slow.acquire('k');
+        await waiting;
+        const second = await lock.acquire('k');
+        await second!.release();
+        at.open();
+        expect((await first)!.fencingToken).toBeGreaterThan(second!.fencingToken);
+        await close();
+    });
+
+    it('[#42867] a waiter that gets the lock after a later caller gets the higher token', async () => {
+        const { client, prefix, lock, close } = await open();
+        const at = gate();
+        const slow = new RedisLock({ client: delayed(client, 'set', at), counterClient: client, keyPrefix: prefix });
+        const held = await lock.acquire('k');
+        // The gate is open: the waiter's first SET goes out in this call.
+        const waiter = slow.acquire('k', { waitMs: 5_000 });
+        await at.shut(); // refused once; its next poll now waits at the gate
+        await held!.release();
+        const later = await lock.acquire('k');
+        await later!.release();
+        at.open();
+        const h = await waiter;
+        expect(h!.fencingToken).toBeGreaterThan(later!.fencingToken);
+        await h!.release();
+        await close();
+    });
+
+    it('[#42867] a caller whose lease ran out before its token arrived does not hold the lock', async () => {
+        const { client, prefix, lock, close } = await open();
+        const at = gate();
+        const slow = new RedisLock({ client, counterClient: delayed(client, 'eval', at), keyPrefix: prefix });
+        const waiting = at.shut();
+        const first = slow.acquire('k', { ttlMs: 30 });
+        await waiting;
+        await new Promise((r) => setTimeout(r, 60));
+        const second = await lock.acquire('k');
+        at.open();
+        // Its token is the higher one, so it must not get a handle beside the holder.
+        expect(await first).toBeNull();
+        expect(await client.exists(`${prefix}lock:k`)).toBe(1);
+        await second!.renew();
+        await second!.release();
+        const third = await lock.acquire('k');
+        expect(third!.fencingToken).toBeGreaterThan(second!.fencingToken);
+        await third!.release();
+        await close();
+    });
+
+    it('[#42867] a token that cannot be taken fails the acquire and leaves the lock free', async () => {
+        const { client, prefix, lock, close } = await open();
+        await client.set(`${prefix}fence:k`, 'not a number');
+        await expect(lock.acquire('k')).rejects.toThrow();
+        expect(await client.exists(`${prefix}lock:k`)).toBe(0);
         await close();
     });
 
