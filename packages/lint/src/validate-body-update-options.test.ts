@@ -164,7 +164,7 @@ describe('which calls are reported', () => {
     ['a logical assignment', 'let recordId = ctx.recordId; recordId ??= { id: 1 };'],
     ['an assignment in parentheses', "let recordId = ctx.recordId; (recordId) = { id: ctx.recordId, decision: 'x' };"],
     ['an assignment in nested parentheses', 'let recordId = ctx.recordId; ( (recordId) ) = { id: 1 };'],
-    ['a logical assignment in parentheses', 'let recordId = null; (recordId) ??= { id: 1 };'],
+    ['a logical assignment in parentheses', 'let recordId = ctx.recordId; (recordId) ??= { id: 1 };'],
     ['a step in parentheses', 'let recordId = 1; ++(recordId);'],
     ['a write to `globalThis`', "globalThis.recordId = { id: ctx.recordId, decision: 'x' };"],
     ['a write to `this`', "this.recordId = { id: ctx.recordId, decision: 'x' };"],
