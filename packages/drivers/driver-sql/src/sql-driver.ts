@@ -8051,9 +8051,8 @@ export class SqlDriver implements IDataDriver {
    * looking like a fix. `singleRowLookup` is how {@link findOne}'s own
    * `limit: 1` stays out of that reading; see {@link findRows}.
    *
-   * The tie-breaker goes on in the LAST requested key's direction (`asc` when
-   * there is none): determinism holds either way, but a same-direction suffix
-   * is the one a compound index can still walk in a single pass.
+   * The tie-breaker goes on in the LAST requested key's direction (`asc` when there is
+   * none): a compound index can still walk a same-direction suffix in a single pass.
    *
    * When the read is paged, unsorted, and {@link paginationTieBreaker} has no
    * column to offer, this warns once for that object. The behavior is unchanged
