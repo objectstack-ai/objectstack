@@ -17,4 +17,9 @@ A date-time is an instant, and the console shows it in the workspace's time zone
 - **Timeline.** Entries are printed and bucketed (Today, Tomorrow, This week, …) by the workspace's day, and the gantt variant's axis and its default "today" follow it. `dateFormat: 'iso'` now prints that same day; it printed the UTC day.
 - **Permission-set adjustment log.** The time of each adjustment is printed in the workspace's zone.
 
+For a host that renders the gantt itself:
+
+- `ObjectGantt` now hands `onBeforeTaskUpdate` dates in the workspace's zone also on a chart with no `timeZone`, as it already did in the chart's own zone on one that sets it: read with local getters, they give the day and hour the chart shows. They were in the browser's zone.
+- `makeTzShift`, which the package does not export from its entry point, now returns `identity: boolean` in place of `delta: number`, and its result has the type `TzShift`. Code that read `delta === 0` reads `identity`.
+
 A renderer mounted without a localization provider keeps the browser's zone. To keep a gantt view on another calendar, set its `timeZone`.

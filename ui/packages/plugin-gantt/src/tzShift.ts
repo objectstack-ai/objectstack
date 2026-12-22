@@ -30,6 +30,10 @@ const BROWSER_CLOCK = '';
 
 const DAY_MS = 86_400_000;
 
+/** The canonical name of a zone; of the browser's own when none is given. Throws on a name that is no zone. */
+const zoneName = (timeZone?: string): string =>
+  new Intl.DateTimeFormat('en-US', { timeZone }).resolvedOptions().timeZone;
+
 /** A chart's calendar as the browser's clock can draw it; see {@link makeTzShift}. */
 export interface TzShift {
   /** The chart's zone IS the browser's (or none was named): nothing is shifted. */
@@ -76,14 +80,14 @@ export function makeTzShift(timeZone?: string): TzShift {
   if (!timeZone) return identity;
   let named: string;
   try {
-    named = new Intl.DateTimeFormat('en-US', { timeZone }).resolvedOptions().timeZone;
+    named = zoneName(timeZone);
   } catch {
     console.warn(`[GanttView] invalid timeZone "${timeZone}" — falling back to the browser zone`);
     return identity;
   }
   // Judged by NAME, not by whether the two clocks agree today: London and UTC
   // do in December, and a July bar would be drawn an hour off.
-  if (named === new Intl.DateTimeFormat().resolvedOptions().timeZone) return identity;
+  if (named === zoneName()) return identity;
   const to = (d: Date) => fromDisplayWallClock(toDisplayWallClock(d, timeZone), BROWSER_CLOCK);
   const from = (d: Date) => {
     const wall = toDisplayWallClock(d, BROWSER_CLOCK);
