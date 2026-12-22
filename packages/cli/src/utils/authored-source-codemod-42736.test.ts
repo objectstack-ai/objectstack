@@ -1,0 +1,350 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * `os migrate meta --write` over the shape every scaffolded app has: objects
+ * built with `ObjectSchema.create` and `Field.*`, and each one handed to
+ * `defineSeed` by the module that holds its sample rows.
+ *
+ * ## What is pinned
+ *
+ *  1. An object handed to `defineSeed` of `@objectstack/spec` is written, under
+ *     every spelling of that import the walk resolves. A project's own function
+ *     of that name, a call where the name may be a local one, and any other
+ *     second use still refuse `[shared]`; so does an edit at a key the helper
+ *     reads. `SEED_HELPER_READS` is held to what the installed helper reads.
+ *  2. A field built by a `Field.*` helper that spreads its config last is
+ *     written in that config; the helpers that rewrite it are not followed.
+ *     `FIELD_CONFIG_ARGUMENT` is held to the installed `Field`.
+ *  3. A change reported at the place content moved TO is one unit with the
+ *     removal at the place it came FROM, read from the entry's `from`.
+ *  4. Elements a conversion adds after the ones an array had are written after
+ *     them, with nothing else of the array rewritten.
+ *
+ * In-process over the planner, against temp projects with no dependencies: no
+ * process is spawned and no kernel is booted.
+ */
+
+import { afterAll, describe, expect, it } from 'vitest';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { Field, defineSeed, seedFile } from '@objectstack/spec/data';
+import type { MigrationApplication } from '@objectstack/spec/migrations';
+import { diffStacks, FIELD_CONFIG_ARGUMENT, moveSource, planAuthoredSourceWrite, SEED_HELPER_READS } from './authored-source-codemod.js';
+
+const root = mkdtempSync(join(tmpdir(), 'os-codemod-42736-'));
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+let seq = 0;
+
+function writeProject(files: Record<string, string>): string {
+  const dir = join(root, `case-${++seq}`);
+  for (const [rel, text] of Object.entries(files)) {
+    const path = join(dir, rel);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, text);
+  }
+  return join(dir, 'objectstack.config.ts');
+}
+
+const entry = (path: string, from = 'a', to = 'b', conversionId = 'probe'): MigrationApplication =>
+  ({ toMajor: 19, conversionId, surface: 'probe', from, to, path });
+
+/** `text` with `from` replaced by `to`, where `from` occurs exactly once. */
+function edit(text: string, from: string, to: string): string {
+  const parts = text.split(from);
+  expect(parts.length, `expected exactly one occurrence of ${JSON.stringify(from)}`).toBe(2);
+  return parts.join(to);
+}
+
+const COMPANY = `import { ObjectSchema, Field } from '@objectstack/spec/data';
+
+export const Company = ObjectSchema.create({
+  name: 'company',
+  label: 'Company',
+  fields: {
+    name: Field.text({ label: 'Name' }),
+  },
+});
+`;
+const CONFIG = `import * as objects from './src/objects';
+import * as data from './src/data';
+
+export default { objects: Object.values(objects), data: Object.values(data) };
+`;
+const SEED = `import { defineSeed } from '@objectstack/spec/data';
+import { Company } from '../objects';
+
+export const companies = defineSeed(Company, { records: [{ name: 'Acme' }] });
+`;
+/** The loaded stack; `fields.name.type` is what \`Field.text\` writes. */
+const LOADED = {
+  objects: [{ name: 'company', label: 'Company', fields: { name: { type: 'text', label: 'Name' } } }],
+  data: [{ object: 'company', records: [{ name: 'Acme' }] }],
+};
+
+/** A copy of {@link LOADED} with its one object replaced. */
+const withCompany = (company: Record<string, unknown>) => ({ ...LOADED, objects: [{ ...LOADED.objects[0], ...company }] });
+
+async function planCompany(
+  files: Record<string, string>,
+  migrated: Record<string, unknown> = withCompany({ label: 'Firm' }),
+  path = 'objects[0].label',
+) {
+  return planAuthoredSourceWrite({
+    configPath: writeProject({
+      'objectstack.config.ts': CONFIG,
+      'src/objects/index.ts': "export { Company } from './company.object';\n",
+      'src/objects/company.object.ts': COMPANY,
+      ...files,
+    }),
+    config: LOADED,
+    namedExports: [],
+    normalized: LOADED,
+    migrated,
+    applied: [entry(path)],
+  });
+}
+
+const kinds = (p: Awaited<ReturnType<typeof planCompany>>) => p.manual.map((m) => m.refusal.kind);
+
+describe('an object handed to `defineSeed` of @objectstack/spec is not a second use', () => {
+  it.each([
+    ['as the scaffold writes it', SEED],
+    ['imported from the package root, under an alias', edit(edit(SEED,
+      "{ defineSeed } from '@objectstack/spec/data'", "{ defineSeed as seed } from '@objectstack/spec'"), 'defineSeed(', 'seed(')],
+    ['through a namespace import of the package', edit(edit(SEED,
+      '{ defineSeed }', '* as spec'), 'defineSeed(', 'spec.defineSeed(')],
+    ['bound to a name of the module', edit(edit(SEED,
+      'export const', 'const seed = defineSeed;\nexport const'), '= defineSeed(', '= seed(')],
+    ['the object read off a namespace import', edit(edit(SEED,
+      '{ Company }', '* as objects'), '(Company,', '(objects.Company,')],
+    ['the object under `as`', edit(SEED, '(Company,', '(Company as any,')],
+  ])('is written: %s', async (_name, seed) => {
+    const p = await planCompany({ 'src/data/index.ts': seed });
+    expect(kinds(p)).toEqual([]);
+    expect(p.rewrites.map((r) => r.file)).toEqual(['src/objects/company.object.ts']);
+    expect(p.rewrites[0]!.after).toBe(edit(COMPANY, "label: 'Company'", "label: 'Firm'"));
+  });
+
+  it.each([
+    ['a function of the project named `defineSeed`', {
+      'src/data/index.ts': edit(SEED, "'@objectstack/spec/data'", "'../seed'"),
+      'src/seed.ts': 'export function defineSeed(object: any, seed: any) { return { ...seed, object: object.name, title: object.label }; }\n',
+    }],
+    ['the helper called where its name may be a local one', {
+      'src/data/index.ts': `${edit(SEED, 'export const companies = defineSeed(Company, { records: [{ name: \'Acme\' }] });\n', '')}
+const build = (defineSeed: any) => [defineSeed(Company, { records: [] })];
+export const companies = build(() => ({ object: 'company', records: [{ name: 'Acme' }] }))[0];
+`,
+    }],
+    ['a second use beside the seed', { 'src/data/index.ts': `${SEED}\nconst title = Company.label;\nexport { title as default };\n` }],
+    ['the object passed as another argument', { 'src/data/index.ts': edit(SEED, "[{ name: 'Acme' }]", '[Company]') }],
+    ['a member of the object passed, not the object', { 'src/data/index.ts': edit(SEED, '(Company,', '(Company.fields.name,') }],
+  ])('is still refused [shared]: %s', async (_name, files) => {
+    const p = await planCompany(files);
+    expect(kinds(p)).toEqual(['shared']);
+    expect(p.rewrites).toEqual([]);
+  });
+
+  it('is still refused [shared] for an edit at a key the helper reads', async () => {
+    const literal = edit(COMPANY, "Field.text({ label: 'Name' })", "{ type: 'text', label: 'Name' }");
+    const files = { 'src/data/index.ts': SEED, 'src/objects/company.object.ts': literal };
+    const retyped = await planCompany(
+      files, withCompany({ fields: { name: { type: 'textarea', label: 'Name' } } }), 'objects[0].fields.name.type');
+    expect(kinds(retyped)).toEqual(['shared']);
+    expect(retyped.manual[0]!.refusal.reason).toContain('`fields.name.type`');
+    expect(kinds(await planCompany(files, withCompany({ fields: {} }), 'objects[0].fields.name'))).toEqual(['shared']);
+    // The control: the key beside it is written.
+    expect(kinds(await planCompany(
+      files, withCompany({ fields: { name: { type: 'text', label: 'Title' } } }), 'objects[0].fields.name.label'))).toEqual([]);
+  });
+
+  it('`SEED_HELPER_READS` is what the installed helper reads off the object', () => {
+    const reads = new Set<string>();
+    const record = (value: unknown, path: string[]): unknown => {
+      if (typeof value !== 'object' || value === null) {
+        reads.add(path.join('.'));
+        return value;
+      }
+      return new Proxy(value, {
+        get: (target, key) => (typeof key === 'string' && !(key in Object.prototype)
+          ? record((target as Record<string, unknown>)[key], [...path, path.at(-1) === 'fields' || path.at(-1) === 'systemFields' ? '*' : key])
+          : Reflect.get(target, key)),
+      });
+    };
+    const object = {
+      name: 'company', label: 'Company', description: 'A company', managedBy: undefined, ownership: 'user',
+      systemFields: { tenant: true, audit: true }, tenancy: { enabled: true }, fieldGroups: [], relatedLists: [],
+      fields: { name: { type: 'text', label: 'Name' }, logo: { type: 'image', label: 'Logo' } },
+    };
+    defineSeed(record(object, []) as typeof object, {
+      records: [{ name: 'Acme', logo: seedFile('logo.png') as any }],
+      columns: { name: { applyOn: 'create' } as any },
+      dependsOn: ['other'],
+    });
+    // `multiple` is read by the parameter's type alone (`SeedFieldValue`).
+    const typeOnly = 'fields.*.multiple';
+    expect([...reads, typeOnly].sort()).toEqual(SEED_HELPER_READS.map((r) => r.join('.')).sort());
+  });
+});
+
+describe('a field built by a `Field.*` helper is written in the config it spreads', () => {
+  const LOOKUP = edit(COMPANY, "name: Field.text({ label: 'Name' }),", "parent: Field.lookup('company', { label: 'Parent', title: 'Units' }),");
+  const loaded = {
+    objects: [{ name: 'company', label: 'Company', fields: { parent: { type: 'lookup', reference: 'company', label: 'Parent', title: 'Units' } } }],
+  };
+  const run = (source: string, field: Record<string, unknown>, path: string) => planAuthoredSourceWrite({
+    configPath: writeProject({
+      'objectstack.config.ts': "import * as objects from './src/objects';\n\nexport default { objects: Object.values(objects) };\n",
+      'src/objects/index.ts': "export { Company } from './company.object';\n",
+      'src/objects/company.object.ts': source,
+    }),
+    config: loaded,
+    namedExports: [],
+    normalized: loaded,
+    migrated: { objects: [{ ...loaded.objects[0], fields: { parent: field } }] },
+    applied: [entry(path)],
+  });
+
+  it('removes a key of the config', async () => {
+    const p = await run(LOOKUP, { type: 'lookup', reference: 'company', label: 'Parent' }, 'objects[0].fields.parent.title');
+    expect(p.manual).toEqual([]);
+    expect(p.rewrites[0]!.after).toBe(edit(LOOKUP, ", title: 'Units'", ''));
+  });
+
+  it('refuses a key the helper supplied, not the config', async () => {
+    const p = await run(LOOKUP, { ...loaded.objects[0]!.fields.parent, reference: 'firm' }, 'objects[0].fields.parent.reference');
+    expect(p.manual.map((m) => m.refusal.kind)).toEqual(['injected']);
+  });
+
+  it('refuses a helper that rewrites its config, and one of the project under the same name', async () => {
+    const without = { type: 'lookup', reference: 'company', label: 'Parent' };
+    const user = edit(LOOKUP, "Field.lookup('company', ", 'Field.user(');
+    const own = edit(edit(LOOKUP, 'ObjectSchema, Field', 'ObjectSchema'), '\nexport', "import { Field } from '../fields';\n\nexport");
+    for (const source of [user, own]) {
+      const p = await run(source, without, 'objects[0].fields.parent.title');
+      expect(p.manual.map((m) => m.refusal.kind)).toEqual(['helper']);
+    }
+  });
+
+  it('`FIELD_CONFIG_ARGUMENT` is every installed helper that spreads its config last, at its index', () => {
+    const own = (built: Record<string, unknown>) => Object.keys(built);
+    const found = Object.entries(Field as unknown as Record<string, (...args: unknown[]) => Record<string, unknown>>)
+      .flatMap(([name, build]) => [0, 1].flatMap((index) => {
+        const call = (config: Record<string, unknown>) => build(...(index === 0 ? [config] : ['probe', config]));
+        try {
+          // Every key the helper writes itself, plus one of the caller's own.
+          const config = Object.fromEntries([...own(call({})), 'probe_key'].map((k) => [k, `given_${k}`]));
+          const built = call(config);
+          return own(config).every((k) => built[k] === config[k]) && own(built).length === own(config).length
+            ? [[name, index] as const] : [];
+        } catch {
+          return [];
+        }
+      }));
+    expect(Object.fromEntries(FIELD_CONFIG_ARGUMENT)).toEqual(Object.fromEntries(found));
+    for (const rewriting of ['user', 'autonumber', 'select']) expect(FIELD_CONFIG_ARGUMENT.has(rewriting)).toBe(false);
+  });
+});
+
+describe('content reported where it moved TO is one unit with its removal where it came FROM', () => {
+  const normalized = { objects: [{ name: 'a' }, { name: 'b', fields: { a: { title: 'Bs', kind: 'x' } } }] };
+  const migrated = { objects: [{ name: 'a', lists: ['b'] }, { name: 'b', fields: { a: { kind: 'x' } } }] };
+
+  it('reads the source from `PATH: VALUE`, and from nothing else', () => {
+    const at = (from: string, path = 'objects[0].lists') => moveSource({ from, path }, normalized, migrated);
+    expect(at('objects[1].fields.a.title: "Bs"')).toEqual(['objects', 1, 'fields', 'a', 'title']);
+    expect(at('objects[1].fields.a.title')).toBeNull();
+    expect(at('objects[1].fields.a.kind: "x"')).toBeNull(); // the chain left it as it was
+    expect(at('objects[7].fields.a.title: "Bs"')).toBeNull();
+    expect(at('"Bs"')).toBeNull();
+    const inPackage = (stack: unknown) => ({ packages: [{ manifest: stack }] });
+    expect(moveSource(
+      { from: 'objects[1].fields.a.title: "Bs"', path: 'packages[0].manifest.objects[0].lists' },
+      inPackage(normalized), inPackage(migrated),
+    )).toEqual(['packages', 0, 'manifest', 'objects', 1, 'fields', 'a', 'title']);
+  });
+
+  const source = (b: string) => `export default {
+  objects: [
+    { name: 'a' },
+    { name: 'b', fields: { a: { ${b} } } },
+  ],
+};
+`;
+  const plan = (text: string) => planAuthoredSourceWrite({
+    configPath: writeProject({ 'objectstack.config.ts': text }),
+    config: normalized,
+    namedExports: [],
+    normalized,
+    migrated,
+    applied: [entry('objects[0].lists', 'objects[1].fields.a.title: "Bs"', 'an entry of the lists of \'a\'')],
+  });
+
+  it('writes both ends, and reports the source with the destination beside it', async () => {
+    const p = await plan(source("title: 'Bs', kind: 'x'"));
+    expect(p.unexplained).toEqual([]);
+    expect(p.rewrites[0]!.after).toBe(edit(source("kind: 'x'"), "{ name: 'a' }", "{ name: 'a', lists: ['b'] }"));
+    expect(p.written).toMatchObject([{ line: 4, movedFrom: 'objects[1].fields.a.title', movedTo: { line: 3 } }]);
+  });
+
+  it('writes neither when the source cannot be written', async () => {
+    const p = await plan(source("...{ title: 'Bs' }, kind: 'x'"));
+    expect(p.manual.map((m) => m.refusal.kind)).toEqual(['spread']);
+    expect(p.rewrites).toEqual([]);
+  });
+});
+
+describe('elements added after the ones an array had', () => {
+  it('are an `append`, with a change inside a standing element beside it', () => {
+    const before = [{ key: 'a', label: 'A' }, { key: 'b' }];
+    expect(diffStacks({ groups: before }, { groups: [{ key: 'a', label: 'Z' }, { key: 'b' }, { key: 'c' }] })).toEqual([
+      { op: 'set', path: ['groups', 0, 'label'], before: 'A', after: 'Z' },
+      { op: 'append', path: ['groups'], elements: [{ key: 'c' }] },
+    ]);
+    // Not after them: the array is rewritten whole, as it was.
+    const front = [{ key: 'c' }, ...before];
+    expect(diffStacks({ groups: before }, { groups: front })).toEqual([{ op: 'set', path: ['groups'], before, after: front }]);
+  });
+
+  /** The loaded groups carry a key the parse added, which the literal does not write. */
+  const loaded = { groups: [{ key: 'a', open: true }, { key: 'b', open: true }] };
+  const plan = (text: string) => planAuthoredSourceWrite({
+    configPath: writeProject({ 'objectstack.config.ts': text }),
+    config: loaded,
+    namedExports: [],
+    normalized: loaded,
+    migrated: { groups: [...loaded.groups, { key: 'c' }] },
+    applied: [entry('groups[2]')],
+  });
+
+  it('are written after them; the elements and comments that stand keep their bytes', async () => {
+    const source = (added: string) => `export default {
+  groups: [
+    // The first one.
+    { key: 'a' }, // kept
+    { key: 'b' },
+${added}  ],
+};
+`;
+    const p = await plan(source(''));
+    expect(p.manual).toEqual([]);
+    expect(p.rewrites[0]!.after).toBe(source("    { key: 'c' },\n"));
+    const inline = await plan("export default { groups: [{ key: 'a' }, { key: 'b' }] };\n");
+    expect(inline.rewrites[0]!.after).toBe("export default { groups: [{ key: 'a' }, { key: 'b' }, { key: 'c' }] };\n");
+  });
+
+  it('fill an array written empty', async () => {
+    const p = await planAuthoredSourceWrite({
+      configPath: writeProject({ 'objectstack.config.ts': 'export default { groups: [] };\n' }),
+      config: { groups: [] }, namedExports: [], normalized: { groups: [] }, migrated: { groups: ['a', 'b'] }, applied: [entry('groups')],
+    });
+    expect(p.rewrites[0]!.after).toBe("export default { groups: ['a', 'b'] };\n");
+  });
+
+  it('are refused where the literal is not the array that was loaded', async () => {
+    const p = await plan("export default { groups: [{ key: 'a' }] };\n");
+    expect(p.manual.map((m) => m.refusal.kind)).toEqual(['mismatch']);
+    expect(p.rewrites).toEqual([]);
+  });
+});

@@ -2146,7 +2146,8 @@ class Planner {
     if (members.length === 0) {
       if (!/^\s*$/.test(text.slice(open + 1, close))) refuse('layout', `a comment sits inside the empty literal at ${this.graph.at(file, members[0] ?? file.sf)}`);
       const indent = indentAt(text, open);
-      return [{ start: open + 1, end: close, text: ` ${adds.map((a) => spell(a, indent)).join(', ')} `, component }];
+      const pad = adds[0]!.key === undefined ? '' : ' ';
+      return [{ start: open + 1, end: close, text: `${pad}${adds.map((a) => spell(a, indent)).join(', ')}${pad}`, component }];
     }
     const kept = members.map((_, i) => i).filter((i) => !deleted.has(i));
     if (kept.length === 0) refuse('layout', 'every key of this literal is replaced; rewrite it by hand');
