@@ -3,6 +3,7 @@
 '@objectstack/objectql': patch
 '@objectstack/driver-sql': patch
 '@objectstack/driver-sqlite-wasm': patch
+'@objectstack/service-automation': patch
 ---
 
 fix(driver-sql,objectql)!: an external table's bigint key past 2^53 reaches its own row, never the neighbouring one
@@ -22,6 +23,8 @@ On an external object whose remote table is keyed by a `bigint`, a key past 2^53
 - FROM an in-process `engine.update(object, { id: 9007199254740992, ... })` writing whichever row the rounding named TO `VALIDATION_FAILED`, nothing written. The fix is the same: `id: "9007199254740992"`.
 - An update by id of an external object with a number key that carries no column to write (`PATCH` with `{}`) answers the current record. On a PostgreSQL `GENERATED ALWAYS AS IDENTITY` key it answered 500.
 - On MySQL, a filter list that mixes a number and a digit string is bound as one type. MySQL compares such a mixed list as doubles, so `id in (1, '9007199254740993')` also matched `9007199254740992`.
+- FROM a `datasourceSource` pull refusing the whole run (`source_key_not_exact`) on a source row whose integer key is past 2^53, on SQLite, MySQL and Oracle, TO copying that row, its key digit for digit. The build still refuses an integer key that declares no `precision`, or more than 15 digits, so this is a source holding wider keys than it declares, or a mapping no build judged.
+- FROM a pull rounding such a key into a number field of the target, where two source rows became one copy counted as success (a key the source sent as text), TO `source_key_not_exact`, that batch not written. The fix is to make the target field a text field.
 - A declared number field that is not the key keeps its reading: one JavaScript number, rounded past 2^53.
 
 `@objectstack/core` exports `exactNumberOf` and `isInexactInteger`, the shared answer to whether a number names a decimal text exactly.
