@@ -60,6 +60,7 @@ const EN = {
   'action.moveToNewName': 'Move to the new name',
   'action.deleteAdjustment': 'Delete this adjustment',
   'row.keep': 'Keep my settings',
+  'suggestions.open': 'Review',
 
   'confirm.adoptTitle': 'Adopt the app’s default?',
   'confirm.adoptBody': '{subject}: the app’s value “{app}” gives more than your setting “{mine}”. The people it applies to gain access as soon as you confirm.',
@@ -124,6 +125,7 @@ const ZH: Record<UpgradeNoticesCopyKey, string> = {
   'action.moveToNewName': '迁到新名字',
   'action.deleteAdjustment': '删除这份调整',
   'row.keep': '保持我的设置',
+  'suggestions.open': '去处理',
 
   'confirm.adoptTitle': '采用应用默认？',
   'confirm.adoptBody': '{subject}：应用的值「{app}」比你的设置「{mine}」更宽。确认之后，相关的人马上会多出这些权限。',
