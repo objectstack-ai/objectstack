@@ -22,4 +22,4 @@ The console opens the record in place, without reloading, and marks the entry on
 
 The entry is hidden while the read is pending, after it fails, and when the selected value is not an id. It never opens the object's list instead. Point `path` at the id itself: `{data.id}` is not a template variable. An entry that declares no `dataSource` behaves as before.
 
-`@object-ui/layout` exports `navRecordIdReadsData` and `navRecordIdFromData`, and `NavTemplateContext` takes an optional `entryData`, the function a host hands over so that `resolveHref` and `resolveActiveNavItem` can read an entry's bound value. A host that passes none draws no such entry.
+`@object-ui/layout` exports `navRecordIdReadsData` and `navRecordIdFromData`, and `NavTemplateContext` takes an optional `entryData`, the function a host hands over so that `resolveHref` and `resolveActiveNavItem` can read an entry's bound value. Without it such an entry has no address: `NavigationRenderer`'s default visibility hides the entry. A host that passes its own `evaluateVisibility`, and `AppSchemaRenderer`, whose default does not look at the entry, draw it with the link `#` unless the host hides it.
