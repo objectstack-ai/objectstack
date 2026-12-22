@@ -8,7 +8,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const wire = vi.hoisted(() => ({ fetch: vi.fn() }));
-vi.mock('@object-ui/auth', () => ({ createAuthenticatedFetch: () => wire.fetch }));
+vi.mock('@object-ui/auth', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  createAuthenticatedFetch: () => wire.fetch,
+}));
 
 import { clonePermissionSet } from './permission-set-clone';
 
