@@ -90,7 +90,8 @@ for (const cell of [...DIALECT_CELLS, MSSQL_CELL, ORACLE_CELL]) {
           expect(await refusalOf(() => driver.count('ext_field', { where }))).toMatchObject({ code: 'INVALID_FILTER', status: 400 });
           for (const run of [() => driver.updateMany('ext_field', { where }, { beta: 'x' }), () => driver.deleteMany('ext_field', { where })]) {
             // A comparison with the field is refused while the filter compiles, the others by the statement.
-            expect(await refusalOf(run)).toMatchObject({ code: 'beta' in where ? 'INVALID_FILTER' : 'INVALID_FIELD', status: 400 });
+            const comparesWithIt = 'beta' in where;
+            expect(await refusalOf(run)).toMatchObject({ code: comparesWithIt ? 'INVALID_FILTER' : 'INVALID_FIELD', status: 400 });
           }
         }
         expect(await stored()).toEqual(ROWS);
