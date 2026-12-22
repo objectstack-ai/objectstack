@@ -230,7 +230,11 @@ export class CrudFacet {
 
     // SELECT
     if (Array.isArray(query.fields) && query.fields.length > 0) {
-      builder.select(query.fields.map((f) => this.mapSortField(f)));
+      // [#42785] The column each field names, as WHERE and ORDER BY resolve it:
+      // the `external.columnMap` remote column on a federated object that maps
+      // it, `mapSortField`'s spelling otherwise. `formatOutput` renames the
+      // remote column back to the field.
+      builder.select(query.fields.map((f) => this.remoteColumn(object, f, this.mapSortField(f))));
     } else {
       builder.select('*');
     }

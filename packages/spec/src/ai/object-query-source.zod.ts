@@ -9,12 +9,15 @@ import { AggregationFunction } from '../data/query.zod';
  * The `source` block of the Ask data tools — how an answer computed over
  * object records was computed.
  *
- * Five tools answer it as a top-level `source` key of their result JSON, on
- * every successful call ({@link OBJECT_QUERY_SOURCE_TOOL_NAMES});
- * `visualize_data` carries it beside `chart`. An error result carries none, so
- * a reader treats the block as optional per tool call. The tool composes it
- * from the query it actually ran — the model never types it — and a chat
- * answer renders "how this was computed" from it.
+ * Four tools answer it as a top-level `source` key of their result JSON
+ * ({@link OBJECT_QUERY_SOURCE_TOOL_NAMES}), with a result that states a figure
+ * or a filtered read; `visualize_data` carries it beside `chart`. From the Ask
+ * data tools, a read of one record by its id carries none: `get_record`, or a
+ * list read whose whole filter is `id = X`. An error result carries none
+ * either, so a reader treats the block as optional per tool call. An older
+ * producer also sent it from `get_record`; that block still parses. The tool
+ * composes it from the query it actually ran — the model never types it — and
+ * a chat answer renders "how this was computed" from it.
  *
  * It is the object-query sibling of `query_dataset`'s `provenance`
  * (`DatasetProvenanceSchema`, ADR-0149 D3): the dataset tool names a governed
@@ -84,7 +87,7 @@ export const ObjectQuerySourceSchema = lazySchema(() => z.object({
   }).optional().describe('Present when the answer keeps only the latest row per group'),
   records: z.number().int().nonnegative().optional().describe(
     'How many records the figures cover — a count, never a list: the match total for a page read, the summed '
-    + 'group counts for an aggregate or a chart, 1 for `get_record`. Absent when unknown, never guessed',
+    + 'group counts for an aggregate or a chart. Absent when unknown, never guessed',
   ),
   line: z.string().min(1).describe(
     'The finished one-line citation, in the request language. The producer keeps it to at most 280 '
@@ -93,13 +96,15 @@ export const ObjectQuerySourceSchema = lazySchema(() => z.object({
 }));
 
 /**
- * The five Ask data tools whose successful result carries the
- * {@link ObjectQuerySourceSchema} block as its top-level `source` key.
+ * The four Ask data tools whose result carries the
+ * {@link ObjectQuerySourceSchema} block as its top-level `source` key when it
+ * states a figure or a filtered read. Membership is no promise per call: a
+ * list read whose whole filter is `id = X` carries none. `get_record` is not
+ * listed: it reads one record by its id.
  */
 export const OBJECT_QUERY_SOURCE_TOOL_NAMES = [
   'query_records',
   'query_data',
-  'get_record',
   'aggregate_data',
   'visualize_data',
 ] as const;

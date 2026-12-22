@@ -85,8 +85,8 @@ import type { GroupCountRequest } from './dataset-group-count.js';
  *
  * [Ruling #34894 = A] `list_datasets` answers `nextStep` whenever terms were
  * sent: the case of the D3 rule the terms are in, the terms it is about and
- * that case in words. `query_dataset` answers `sourceLine`, `provenance` as
- * one line to cite. Both are composed in `dataset-next-step.ts` from the
+ * that case in words. `query_dataset` answers `sourceLine`, `provenance` (the
+ * caller's `runtimeFilter` included) as one line to cite. Both are composed in `dataset-next-step.ts` from the
  * answer being served and nothing else, in the caller's language; that file
  * holds the per-term decision, the precedence among mixed cases and the
  * partial-answer rule.
@@ -768,8 +768,9 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
       ...rest,
       rows: served,
       provenance,
-      // [ADR-0149 M1 note] The same source as one line, from `provenance` alone.
-      sourceLine: composeDatasetSourceLine(provenance, sentence),
+      // [ADR-0149 M1 note] The same source as one line, from `provenance`; the
+      // fields its filter names are shown by the labels this caller may be told.
+      sourceLine: composeDatasetSourceLine(provenance, sentence, filterFieldLabels(dataset, admissions.get(dataset), locale)),
       rowCount: served.length,
       truncated,
       ...(totalGroups !== undefined ? { totalGroups } : {}),
@@ -879,6 +880,37 @@ function composeProvenance(
     })),
     ...(selection.runtimeFilter !== undefined ? { runtimeFilter: selection.runtimeFilter } : {}),
   } as DatasetProvenance;
+}
+
+/**
+ * [#42678] The label each field a `runtimeFilter` may name is shown by in the
+ * `sourceLine`, from the dataset's own dimensions, so nothing is read for it.
+ *
+ * A filter key names a FIELD of the dataset's object (`dataset-filter-field-binding.ts`),
+ * so a dimension labels the field it reads (`field`), never a field that only
+ * shares its name: the dimension named for the field when there is one, else
+ * the one dimension over it, unless that one groups the date into periods
+ * ("Issue month" is not the name of the date). Only a dimension this caller is
+ * admitted to gives its label (ADR-0100). A field no dimension labels keeps the
+ * name the caller sent.
+ */
+function filterFieldLabels(
+  dataset: Dataset,
+  admission: Extract<DatasetCatalogAdmission, { admitted: true }> | undefined,
+  locale: string | undefined,
+): Map<string, string> {
+  const usable = new Set(usableDeclaredMembers(dataset.dimensions, admission?.dimensions));
+  const byField = new Map<string, Dataset['dimensions']>();
+  for (const d of dataset.dimensions ?? []) {
+    if (usable.has(d.name)) byField.set(d.field, [...(byField.get(d.field) ?? []), d]);
+  }
+  const labels = new Map<string, string>();
+  for (const [field, dimensions] of byField) {
+    const only = dimensions.length === 1 && dimensions[0].dateGranularity === undefined ? dimensions[0] : undefined;
+    const label = text((dimensions.find((d) => d.name === field) ?? only)?.label, locale);
+    if (label) labels.set(field, label);
+  }
+  return labels;
 }
 
 /**
