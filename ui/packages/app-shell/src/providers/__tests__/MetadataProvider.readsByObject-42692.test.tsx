@@ -170,10 +170,17 @@ let undrawn = 0;
 /** The child tables the probe draws, as the approval page does; `null` for none. */
 let linksOf: string[] | null = null;
 
+/** What the probe last read, for the cases to look at. */
+function onProbe(metadata: ReturnType<typeof useMetadata>, children: Array<{ name: string }>) {
+  ctx = metadata;
+  childObjects = children;
+}
+
 function Probe({ objectName }: { objectName: string }) {
-  ctx = useMetadata();
-  childObjects = useObjectsReferencing(objectName);
-  useLinkTargets(linksOf === null ? [] : childObjects.filter((o) => linksOf!.includes(o.name)));
+  const metadata = useMetadata();
+  const children = useObjectsReferencing(objectName);
+  useLinkTargets(linksOf === null ? [] : children.filter((o) => linksOf!.includes(o.name)));
+  onProbe(metadata, children);
   return null;
 }
 
