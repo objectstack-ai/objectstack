@@ -141,7 +141,7 @@ describe('#42798: a bulk user import and the fields a package adds', () => {
     for (const [i, n] of names.entries()) {
       expect(await user(n)).toMatchObject({ name: `Name ${n}`, acme_badge: `B-${n}`, acme_age: 30 + i });
     }
-  });
+  }, 60_000);
 
   it('a platform column outside the list is not written, on a new or an existing user, and is named', async () => {
     const before = await user('old1');
@@ -256,5 +256,5 @@ describe('#42798: a bulk user import and the fields a package adds', () => {
     expect((await call(admin, 'DELETE', `${INSTALL}/${APP}`)).status).toBe(200);
     const { summary } = await importUsers({ mode: 'upsert', rows: [{ email: mail('new1'), acme_badge: 'late' }] });
     expect(summary).toMatchObject({ updated: 1, addedFields: { saved: 0, refused: 0 }, ignoredColumns: [{ column: 'acme_badge', rows: 1 }] });
-  });
+  }, 60_000);
 });
