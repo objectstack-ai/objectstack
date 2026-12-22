@@ -57,6 +57,7 @@
 import * as React from 'react';
 import { resolveI18nLabel } from '@objectstack/spec/browser-safe';
 import type { I18nLabel } from '@objectstack/spec/ui';
+import { columnIdentity } from '@object-ui/core';
 import { useMetadataClient } from '../useMetadata.js';
 import { t, useMetadataLocale } from '../i18n.js';
 import { useDatasetFieldCatalog, type DatasetFieldOption } from '../inspectors/useDatasetFields.js';
@@ -77,6 +78,14 @@ export interface DatasetDimensionInfo {
    * label a panel names it by.
    */
   field?: string;
+  /**
+   * The declared type of the object field the dimension reads (its `field`,
+   * else its name), from the dataset object's field catalog
+   * ({@link withSourceFieldTypes}). Absent until that catalog answers, or when
+   * it does not list the field. Distinct from {@link type}, the dimension's own
+   * analytics type: a dashboard filter's binding is judged on this one.
+   */
+  fieldType?: string;
 }
 
 export interface DatasetMeasureInfo {
@@ -291,6 +300,26 @@ export function withSourceFieldLabels<M extends { label?: string; field?: string
   });
 }
 
+/**
+ * Give each dimension the declared type of the object field it reads (its
+ * `field`, else its name: `columnIdentity()`, the one reader the
+ * column-identity ratchet allows) as `fieldType`, from the base object's field
+ * catalog. A dimension whose field the catalog does not list, or lists with no
+ * type, is returned as it is. Pure; the dimensions are never mutated.
+ */
+export function withSourceFieldTypes<D extends { name: string; field?: string; fieldType?: string }>(
+  dimensions: D[],
+  fieldOptions: readonly DatasetFieldOption[],
+): D[] {
+  if (fieldOptions.length === 0) return dimensions;
+  const byPath = new Map<string, string>();
+  for (const o of fieldOptions) if (o.type) byPath.set(o.value, o.type);
+  return dimensions.map((d) => {
+    const fieldType = byPath.get(columnIdentity(d) ?? d.name);
+    return fieldType ? { ...d, fieldType } : d;
+  });
+}
+
 export interface UseDatasetSemanticsResult {
   dimensions: DatasetDimensionInfo[];
   measures: DatasetMeasureInfo[];
@@ -362,7 +391,7 @@ export function useDatasetSemantics(
   // members read as before.
   const { fieldOptions } = useDatasetFieldCatalog(resolved?.object, resolved?.include ?? NO_INCLUDE);
   const dimensions = React.useMemo(
-    () => withSourceFieldLabels(resolved?.dimensions ?? [], fieldOptions),
+    () => withSourceFieldTypes(withSourceFieldLabels(resolved?.dimensions ?? [], fieldOptions), fieldOptions),
     [resolved, fieldOptions],
   );
   const measures = React.useMemo(

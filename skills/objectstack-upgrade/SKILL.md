@@ -106,10 +106,10 @@ os migrate meta --stored  # then --stored --apply --yes
    `applyConversionsToStoredItem`, and only while the installed release carries
    their conversions: 18.3 drops those retired at or below 16.x. ⛔ Before you
    move (on 18.2 or earlier for such a row) run `os migrate meta --stored`, a
-   preview, then `--stored --apply --yes` — without `--yes` any non-TTY is
-   refused, `confirmation_required` — until `--stored --json` exits 0. A
-   release that dropped the conversions answers 0 whatever the row holds.
-   Never hand-edit `sys_metadata`.
+   preview, then `--stored --apply --yes` (without `--yes` a non-TTY
+   exits 1; `--json`: `confirmation_required`) until `--stored --json`
+   exits 0. A release that dropped the conversions answers 0 whatever the row
+   holds. Never hand-edit `sys_metadata`.
 4. **Data migrations are not metadata migrations.** The run names each
    per-deployment gate, what leaving it un-run costs, and its only writing
    mode, `--apply`: read that output, do not re-derive it. Nothing in the
