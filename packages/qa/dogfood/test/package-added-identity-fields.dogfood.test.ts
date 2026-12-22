@@ -212,6 +212,7 @@ describe('#42790: fields a code package adds to Users and Organizations', () => 
     expect(columns.sys_user).toEqual(expect.arrayContaining(['email', 'role', 'banned', 'manager_id']));
     expect(columns.sys_organization).toEqual(expect.arrayContaining(['name', 'slug']));
     const target = { sys_user: () => uid.bob, sys_organization: () => org };
+    const rowOf = (object: 'sys_user' | 'sys_organization') => ql.findOne(object, { where: { id: target[object]() }, context: SYS });
     const notRefusedByTheGuard = async (object: 'sys_user' | 'sys_organization') => {
       const others: string[] = [];
       for (const field of columns[object]) {
@@ -236,19 +237,26 @@ describe('#42790: fields a code package adds to Users and Organizations', () => 
         expect(ql.getSchema(object).fields[columns[object][0]!].readonly).not.toBe(true);
         columns[object] = names;
       }
+      const before = { sys_user: await rowOf('sys_user'), sys_organization: await rowOf('sys_organization') };
       // Two of them another guard refuses first, and it refuses the whole write.
       expect([...(await notRefusedByTheGuard('sys_user')), ...(await notRefusedByTheGuard('sys_organization'))])
         .toEqual(SERVICE_ACCOUNT_COLUMNS.map((field) => `sys_user.${field}: 400 VALIDATION_FAILED`));
       columns.sys_user = columns.sys_user.filter((field) => !SERVICE_ACCOUNT_COLUMNS.includes(field));
 
-      const before = await ql.findOne('sys_user', { where: { id: uid.bob }, context: SYS });
-      const sent = Object.fromEntries(columns.sys_user.map((field) => [field, 'x']));
-      const beside = await patchUser('admin', 'bob', { ...sent, name: 'Bob Two' });
-      expect(beside.status).toBe(200);
-      expect(beside.dropped.flatMap((d) => d.fields).sort()).toEqual([...columns.sys_user].sort());
-      const after = await ql.findOne('sys_user', { where: { id: uid.bob }, context: SYS });
-      expect(after.name).toBe('Bob Two');
-      for (const field of columns.sys_user) expect(after[field], field).toEqual(before[field]);
+      for (const object of ['sys_user', 'sys_organization'] as const) {
+        const unchanged = async () => {
+          const row = await rowOf(object);
+          for (const field of columns[object]) expect(row[field], `${object}.${field}`).toEqual(before[object][field]);
+        };
+        await unchanged();
+        const [open, value] = { sys_user: ['name', 'Bob Two'], sys_organization: ['sort_order', 7] }[object] as [string, unknown];
+        const sent = Object.fromEntries(columns[object].map((field) => [field, 'x']));
+        const beside = await call('admin', 'PATCH', `/data/${object}/${target[object]()}`, { ...sent, [open]: value });
+        expect(beside.status).toBe(200);
+        expect(beside.dropped.flatMap((d) => d.fields).sort()).toEqual([...columns[object]].sort());
+        expect((await rowOf(object))[open]).toBe(value);
+        await unchanged();
+      }
     } finally {
       ql.registry.unregisterObjectsByPackage(again);
     }
