@@ -27,6 +27,19 @@ describe('describeAccessFindings', () => {
         ]);
     });
 
+    it('[#42711] keeps the sentence the check worded for the reader\'s locale, in every family', () => {
+        const describe = '（检查给出的句子）';
+        const findings = describeAccessFindings({
+            orphans: [{ type: 'permission', name: 'a', switchedOff: true, describe }],
+            reEnablements: [{ type: 'permission', name: 'b', packageId: 'p', candidates: [{ name: 'c', positions: ['d'] }], describe }],
+            collisions: [{ rule: 'e', rowId: 'r', organizationId: null, describe }],
+            brokenReferences: [{ type: 'permission', name: 'f', missing: [{ kind: 'object', name: 'g' }], describe }],
+            uncoveredDenies: [{ managedSet: 'h', customerSet: 'i', object: 'j', fields: [{ field: 'j.k', denies: 'read' }], describe }],
+        });
+        expect(findings.map((f) => f.kind)).toEqual(['re-enablement', 'orphan', 'collision', 'broken-reference', 'uncovered-deny']);
+        expect(new Set(findings.map((f) => f.describe))).toEqual(new Set([describe]));
+    });
+
     it('CONTROL — a report with no finding, from a check that sends no adjustments, words nothing', () => {
         expect(describeAccessFindings(NONE)).toEqual([]);
     });

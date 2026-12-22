@@ -384,3 +384,163 @@ describe('useGlobalUndo — an instance\'s own undo() still runs through that in
     expect(globalUndoManager.undoCount).toBe(0);
   });
 });
+
+/**
+ * A record behind `If-Match`, as the data door keeps it: every write stamps a
+ * new `updated_at`, and a write naming another version is refused unwritten.
+ */
+function makeRecordStore(initial: Record<string, unknown>) {
+  let clock = 1;
+  let record: Record<string, unknown> = { ...initial, updated_at: 'v1' };
+  const write = (data: Record<string, unknown>) => {
+    clock += 1;
+    record = { ...record, ...data, updated_at: `v${clock}` };
+    return { ...record };
+  };
+  const update = vi.fn(async (_o: string, _id: string, data: Record<string, unknown>, opts?: { ifMatch?: string }) => {
+    if (opts?.ifMatch && opts.ifMatch !== record.updated_at) {
+      throw Object.assign(new Error('Record was modified by another user'), { code: 'CONCURRENT_UPDATE' });
+    }
+    return write(data);
+  });
+  return { read: () => record, write, update };
+}
+
+/** Run an undoable update against `store` and stack it, as an action's success does. */
+function runUpdate(store: ReturnType<typeof makeRecordStore>, id: string, data: Record<string, unknown>) {
+  const before = store.read();
+  const after = store.write(data);
+  globalUndoManager.push({
+    id,
+    type: 'update',
+    objectName: 'account',
+    recordId: 'rec_1',
+    timestamp: 0,
+    description: id,
+    undoData: Object.fromEntries(Object.keys(data).map((k) => [k, before[k]])),
+    redoData: data,
+    version: after.updated_at as string,
+    priorVersion: before.updated_at as string,
+  });
+}
+
+describe('useGlobalUndo — a change made after the operation is kept (objectstack#42809)', () => {
+  function mount(initial: Record<string, unknown> = { status: 'open' }) {
+    const store = makeRecordStore(initial);
+    const options = { ...makeInstance(), onConflict: vi.fn() };
+    options.dataSource.update = store.update as never;
+    let ctl: Ctl | undefined;
+    render(<Probe options={options} onCtl={(c) => { ctl = c; }} />);
+    return { store, options, undo: () => ctl!.undo(), redo: () => ctl!.redo() };
+  }
+
+  it('refuses the undo, keeps the later value and drops the operation', async () => {
+    const { store, options, undo } = mount();
+    act(() => runUpdate(store, 'close', { status: 'closed' }));
+    store.write({ status: 'escalated' });
+
+    await act(undo);
+
+    expect(store.read().status).toBe('escalated');
+    expect(options.onConflict).toHaveBeenCalledTimes(1);
+    expect(options.onUndo).not.toHaveBeenCalled();
+    expect(globalUndoManager.canUndo).toBe(false);
+    expect(globalUndoManager.canRedo).toBe(false);
+  });
+
+  it('refuses the redo the same way', async () => {
+    const { store, options, undo, redo } = mount();
+    act(() => runUpdate(store, 'close', { status: 'closed' }));
+    await act(undo);
+    store.write({ status: 'escalated' });
+
+    await act(redo);
+
+    expect(store.read().status).toBe('escalated');
+    expect(options.onConflict).toHaveBeenCalledTimes(1);
+    expect(options.onRedo).not.toHaveBeenCalled();
+    expect(globalUndoManager.canUndo).toBe(false);
+    expect(globalUndoManager.canRedo).toBe(false);
+  });
+
+  it('rejects the call when the caller handles no conflict', async () => {
+    const store = makeRecordStore({ status: 'open' });
+    const options = makeInstance();
+    options.dataSource.update = store.update as never;
+    let ctl: Ctl | undefined;
+    render(<Probe options={options} onCtl={(c) => { ctl = c; }} />);
+    act(() => runUpdate(store, 'close', { status: 'closed' }));
+    store.write({ status: 'escalated' });
+
+    let caught: unknown;
+    await act(async () => { await ctl!.undo().catch((err) => { caught = err; }); });
+    expect(caught).toMatchObject({ code: 'CONCURRENT_UPDATE' });
+  });
+
+  it('undoes and redoes two updates of one record in a row, all of it guarded', async () => {
+    const { store, options, undo, redo } = mount({ status: 'open', owner: 'ada' });
+    act(() => {
+      runUpdate(store, 'close', { status: 'closed' });
+      runUpdate(store, 'reassign', { owner: 'bob' });
+    });
+
+    await act(undo);
+    await act(undo);
+    expect(store.read()).toMatchObject({ status: 'open', owner: 'ada' });
+    await act(redo);
+    await act(redo);
+    expect(store.read()).toMatchObject({ status: 'closed', owner: 'bob' });
+    await act(undo);
+    await act(undo);
+    expect(store.read()).toMatchObject({ status: 'open', owner: 'ada' });
+
+    expect(options.onConflict).not.toHaveBeenCalled();
+    expect(store.update).toHaveBeenCalledTimes(6);
+    expect(store.update.mock.calls.every(([, , , opts]) => !!opts?.ifMatch)).toBe(true);
+  });
+
+  it('two quick presses of Ctrl+Z undo both: the second waits for the first write', async () => {
+    const { store, options } = mount();
+    act(() => {
+      runUpdate(store, 'close', { status: 'closed' });
+      runUpdate(store, 'archive', { status: 'archived' });
+    });
+
+    pressUndo(document.body);
+    pressUndo(document.body);
+    await settle();
+
+    expect(store.read().status).toBe('open');
+    expect(options.onUndo).toHaveBeenCalledTimes(2);
+    expect(options.onConflict).not.toHaveBeenCalled();
+  });
+
+  it('a change between two updates refuses only the undo that would overwrite it', async () => {
+    const { store, options, undo } = mount();
+    act(() => runUpdate(store, 'close', { status: 'closed' }));
+    store.write({ status: 'escalated' });
+    act(() => runUpdate(store, 'archive', { status: 'archived' }));
+
+    await act(undo);
+    expect(store.read().status).toBe('escalated');
+    expect(options.onConflict).not.toHaveBeenCalled();
+    await act(undo);
+    expect(store.read().status).toBe('escalated');
+    expect(options.onConflict).toHaveBeenCalledTimes(1);
+  });
+
+  it('a record with no version is undone unguarded, as before', async () => {
+    const { store, options, undo } = mount();
+    act(() => {
+      runUpdate(store, 'close', { status: 'closed' });
+      const { version: _v, priorVersion: _p, ...op } = globalUndoManager.popUndo()!;
+      globalUndoManager.clear();
+      globalUndoManager.push(op);
+    });
+
+    await act(undo);
+
+    expect(store.update).toHaveBeenCalledWith('account', 'rec_1', { status: 'open' });
+    expect(options.onUndo).toHaveBeenCalledTimes(1);
+  });
+});
