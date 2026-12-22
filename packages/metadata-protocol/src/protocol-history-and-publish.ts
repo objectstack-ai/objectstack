@@ -924,14 +924,6 @@ export class ProtocolHistoryAndPublishFacet {
             const base = address.kind === 'ambiguous' && besideOwnItem === undefined
                 ? await packagelessRowHeldBaseAddress(host, singularType, request.name, request.member)
                 : undefined;
-            // [#42707, #38753] …and the address of active rows bound to a
-            // package that counts for nothing (a disabled one), beside the one
-            // enabled holder the read naming no package serves: the publish
-            // promotes that holder's draft, as the bare draft discard acts
-            // there, never the disabled package's draft.
-            const enabledBesideDisabled = address.kind !== 'ambiguous' && address.into !== null && !address.drafts.unbound
-                ? soleEnabledRowHolder(host, singularType, request.name, request.member, [address.into])
-                : undefined;
             if (besideOwnItem !== undefined) {
                 // The `_lock` gate below still judges the row it judged.
                 draftKey = address.kind === 'ambiguous' ? null : address.key;
@@ -959,9 +951,6 @@ export class ProtocolHistoryAndPublishFacet {
                         host, 'publish', request.type, singularType, request.name, request.member, address.candidates,
                     ) ?? packagelessAddressAmbiguityRefusal('publish', request.type, request.name, address.candidates);
                 }
-            } else if (enabledBesideDisabled !== undefined) {
-                draftKey = enabledBesideDisabled;
-                promoteInto = enabledBesideDisabled;
             } else {
                 draftKey = address.key;
                 promoteInto = address.into;
