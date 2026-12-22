@@ -21,7 +21,7 @@ plugins: [new PrintServicePlugin()];
 Configure one placement. The plugin probes the engine at startup and reports an
 absent, misconfigured or unreachable one once, with the setting to fix. A token
 with no remote endpoint, or beside a local executable, is misconfigured. The
-endpoint and the token are never logged.
+endpoint is logged by its scheme and host only; the token is never logged.
 
 The requesting user's session cookie, and the token, travel in the DevTools
 connection: use `wss://` for a remote browser, with `ws://` in two cases only —

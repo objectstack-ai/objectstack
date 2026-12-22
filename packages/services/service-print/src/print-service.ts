@@ -8,7 +8,7 @@ import type { EngineSchemaRegistryView, IDataEngine, IPrintDoorService } from '@
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { defaultRecordPageObject } from '@objectstack/spec/ui';
 import type { ChromiumDriver } from './chromium-driver.js';
-import type { PrintPlacement, PrintPlacementResolution } from './config.js';
+import { describeEndpoint, type PrintPlacement, type PrintPlacementResolution } from './config.js';
 import type { PrincipalSessionMinter, PrintSession } from './principal-session.js';
 
 /**
@@ -339,10 +339,19 @@ export class PrintService implements IPrintService, IPrintDoorService {
         // The driver redacts its own errors; this is the second line, so the
         // reason `status()` answers can never carry the endpoint or the token.
         const { placement } = this.deps;
-        // A local executable's path is no secret, and the driver names it on purpose.
+        // A local executable's path is no secret, and the driver names it on
+        // purpose. A remote endpoint is secret only beyond its scheme and host:
+        // the driver's own prefix names it by exactly that, so an endpoint that
+        // IS scheme and host (`ws://chrome:9222`) is left in place, or the
+        // reason would lose the one fact an operator needs.
         const secrets =
           placement.state === 'configured' && placement.resolved.placement === 'remote'
-            ? [placement.resolved.target, placement.resolved.token]
+            ? [
+                placement.resolved.target === describeEndpoint(placement.resolved.target)
+                  ? undefined
+                  : placement.resolved.target,
+                placement.resolved.token,
+              ]
             : [];
         const reason = secrets.reduce<string>(
           (text, secret) => (secret ? text.split(secret).join('[redacted]') : text),

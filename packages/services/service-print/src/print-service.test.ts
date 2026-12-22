@@ -215,6 +215,41 @@ describe('PrintService — the engine (step ②)', () => {
     const r = await refusalOf(h.service.printRecordToPdf(REQUEST, USER));
     expect([r.code, r.status]).toEqual(['SERVICE_UNAVAILABLE', 503]);
     expect(r.message).not.toContain(bearer);
+    expect(r.message).not.toContain('endpoint-secret-31c');
+  });
+
+  it('a path-less remote endpoint with no token keeps its host in status() and the refusal (the endpoint IS its scheme and host)', async () => {
+    const endpoint = 'ws://chrome:9222';
+    const h = await harness({
+      placement: { state: 'configured', resolved: { placement: 'remote', target: endpoint, consoleUrl: CONSOLE } },
+      probeError: new Error(`Chromium could not be reached at the remote endpoint ${endpoint}: connect ECONNREFUSED`),
+    });
+    const status = h.service.status();
+    expect(status.state).toBe('unavailable');
+    expect(status.reason).toContain('the remote endpoint ws://chrome:9222');
+    expect(status.reason).not.toContain('[redacted]');
+    const r = await refusalOf(h.service.printRecordToPdf(REQUEST, USER));
+    expect([r.code, r.status]).toEqual(['SERVICE_UNAVAILABLE', 503]);
+    expect(r.message).toContain('ws://chrome:9222');
+  });
+
+  it('a path-less remote endpoint with a token keeps its host, and the token never appears', async () => {
+    const bearer = 'bearer-token-9a1c-do-not-echo';
+    const endpoint = 'wss://browser.example.com';
+    const h = await harness({
+      placement: {
+        state: 'configured',
+        resolved: { placement: 'remote', target: endpoint, consoleUrl: CONSOLE, token: bearer },
+      },
+      probeError: new Error(`Chromium could not be reached at the remote endpoint ${endpoint}: 401 Bearer ${bearer}`),
+    });
+    const status = h.service.status();
+    expect(status.reason).toContain('the remote endpoint wss://browser.example.com');
+    expect(status.reason).not.toContain(bearer);
+    const r = await refusalOf(h.service.printRecordToPdf(REQUEST, USER));
+    expect([r.code, r.status]).toEqual(['SERVICE_UNAVAILABLE', 503]);
+    expect(r.message).toContain('wss://browser.example.com');
+    expect(r.message).not.toContain(bearer);
   });
 
   it('an unreachable engine is re-probed only AFTER step 4: an unknown page is refused 404 with no browser started', async () => {
