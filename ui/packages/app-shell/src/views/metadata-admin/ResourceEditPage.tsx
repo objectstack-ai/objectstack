@@ -135,8 +135,10 @@ import {
 import { settleDraftRead } from './draftVersionGuard.js';
 import { usePackageCreateAsk } from './PackageCreateAsk.js';
 // objectstack#36902 — Save takes effect at once; the AI draft's notice is the designers'.
-import { isAiDraft, publishDetailSave } from './detailSaveAtOnce.js';
+import { isAiDraft, publishDetailSave, type DetailPublishOutcome } from './detailSaveAtOnce.js';
+import { withHeldSaveAdvisories } from '../../providers/saveAdvisoryToast.js';
 import { agentSaveRefusalSentence } from './agentSaveRefusal.js';
+import { AgentPlanNotice, agentPlanSentence, isTypeWithheldByPlan } from './AgentPlanUpgrade.js';
 import { StudioAiDraftNotice, aiDraftDiscardConfirmUnsaved } from '../studio-design/StudioAiDraftNotice.js';
 import { publishFailureOf, publishRefusal, type StudioRefusal } from '../studio-design/metadataError.js';
 import { publishCreated } from '../studio-design/studioSaveBar.js';
@@ -2069,6 +2071,10 @@ function MetadataResourceEditPageImpl({
         ? !!entry?.allowEnvironmentOverlay
         : !!(entry?.allowEnvironmentOverlay || entry?.allowRuntimeCreate);
   const itemWritable = canWriteByType && (createMode || lockEditable);
+  // objectstack#43141 — the plan has no customer agents, so a new one cannot
+  // be saved: the page says so above the form and holds both save doors. An
+  // agent that exists still opens, and its save is the server's to answer.
+  const planWithheld = createMode && isTypeWithheldByPlan(type);
 
   // ── …and may THIS CALLER write it? The caller tier, decided here too ────
   //
@@ -2372,38 +2378,36 @@ function MetadataResourceEditPageImpl({
       // (`If-None-Match: *`): the door refuses it where the name already holds
       // a draft instead of writing over it, and reads it as a create. A save of
       // the item this editor loaded sends the pin its load or last save held.
-      let wroteDraft = true;
       // objectstack#37440 — the version this Save's own draft write returned, which pins its publish.
       let draftVersion: string | undefined;
-      if (createMode) {
-        // objectui#7611 — a type whose edit page writes the live item creates
-        // it live too (`createLive`): nothing is left in the draft to publish.
-        // objectstack#38149 — a create names a package now (the ask above), so
-        // such a type takes the draft-and-publish path like every other.
-        const live = !!config.createLive && !activePackage;
-        // objectstack#39998 — and states it IS a create (`createOnly`): the
-        // pin alone covers only this lifecycle's row, so a published item with
-        // no pending draft would pass it. The door refuses a name held in the
-        // package in either lifecycle, the race the check above cannot close.
-        pinnedCreateName = savedName;
-        const receipt = await client.save<any>(type, savedName, itemToSave, { ...(live ? { force } : saveOptions), ifNoneMatch: '*', createOnly: true });
-        pinnedCreateName = undefined;
-        wroteDraft = !live;
-        draftVersion = draftReceiptVersion(receipt);
-      } else if ((await saveDraftVersioned(type, savedName, itemToSave, saveOptions)) === 'reloaded') {
-        // The author chose the saved version; the load effect replaces the draft.
-        return;
-      } else {
-        draftVersion = heldDraftVersion(type, savedName, activePackage);
-      }
-      if (wroteDraft) {
+      // objectui#7611 — a type whose edit page writes the live item creates
+      // it live too (`createLive`): nothing is left in the draft to publish.
+      // objectstack#38149 — a create names a package now (the ask above), so
+      // such a type takes the draft-and-publish path like every other.
+      const createsLive = createMode && !!config.createLive && !activePackage;
+      const writeItem = async (): Promise<DetailPublishOutcome | 'live' | 'reloaded'> => {
+        if (createMode) {
+          // objectstack#39998 — and states it IS a create (`createOnly`): the
+          // pin alone covers only this lifecycle's row, so a published item with
+          // no pending draft would pass it. The door refuses a name held in the
+          // package in either lifecycle, the race the check above cannot close.
+          pinnedCreateName = savedName;
+          const receipt = await client.save<any>(type, savedName, itemToSave, { ...(createsLive ? { force } : saveOptions), ifNoneMatch: '*', createOnly: true });
+          pinnedCreateName = undefined;
+          draftVersion = draftReceiptVersion(receipt);
+        } else if ((await saveDraftVersioned(type, savedName, itemToSave, saveOptions)) === 'reloaded') {
+          // The author chose the saved version; the load effect replaces the draft.
+          return 'reloaded';
+        } else {
+          draftVersion = heldDraftVersion(type, savedName, activePackage);
+        }
+        if (createsLive) return 'live';
         // objectstack#34818 — a flow whose Problems tab lists the draft's
         // publish checks: the author has read them (`publishChecksShown.ts`).
         const reviewedChecks = type === 'flow' && (draftDiagnostics?.warnings?.length ?? 0) > 0;
         if (reviewedChecks) markPublishChecksShown(type, savedName);
-        let live: Awaited<ReturnType<typeof publishDetailSave>>;
         try {
-          live = await publishDetailSave(
+          return await publishDetailSave(
             client,
             {
               type,
@@ -2423,6 +2427,17 @@ function MetadataResourceEditPageImpl({
         } finally {
           if (reviewedChecks) clearPublishChecksShown(type, savedName);
         }
+      };
+      // objectstack#42980 — the draft write's advisories wait for the publish's
+      // answer: told once the item is live, dropped when the publish is refused.
+      // A create written live has no publish to wait for, so its toast is not held.
+      const written = createsLive
+        ? await writeItem()
+        : await withHeldSaveAdvisories({ type, name: savedName }, writeItem, (w) => typeof w === 'object' && w.kind === 'published');
+      if (written === 'reloaded') return;
+      const wroteDraft = written !== 'live';
+      if (written !== 'live') {
+        const live = written;
         // The published row moved and the author chose to reload it.
         if (live.kind === 'reloaded') return;
         if (live.kind === 'refused') {
@@ -3160,14 +3175,14 @@ function MetadataResourceEditPageImpl({
         e.preventDefault();
         // Second save door — the shortcut must respect the same gate as the
         // button (objectui#4306).
-        if (!saving && (createMode || isDirty) && inspectorBlocking === 0 && refusalBlocking === 0) {
+        if (!saving && !planWithheld && (createMode || isDirty) && inspectorBlocking === 0 && refusalBlocking === 0) {
           doSaveRef.current(false);
         }
       }
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [canWrite, readOnly, editing, createMode, saving, isDirty, inspectorBlocking, refusalBlocking]);
+  }, [canWrite, readOnly, editing, createMode, saving, isDirty, inspectorBlocking, refusalBlocking, planWithheld]);
 
   // Leave guard (objectui#13231) — registered with the shell's unsaved-edits
   // seam, which guards every departure it can see while the draft is dirty:
@@ -3402,20 +3417,22 @@ function MetadataResourceEditPageImpl({
   // withheld Save keeps its name "Save" and is described by it instead.
   const saveTitle = saving
     ? t('engine.edit.saving', locale)
-    : inspectorBlocking > 0
-      // Neutral: the inspector channel carries more than CEL faults (a
-      // dataset dimension with no field, for one), so the title names no one
-      // kind (objectui#6900, ruling 5831744213).
-      ? t('perm.inspector.saveBlocked', locale)
-      : refusalBlocking > 0
-        ? tFormat('engine.validation.serverRefused', locale, {
-            issue: saveRefusal?.summary ?? '',
-          })
-        : !createMode && !isDirty
-          ? t('engine.edit.noChanges', locale)
-          : `${t('engine.edit.save', locale)} (⌘S)`;
+    : planWithheld
+      ? agentPlanSentence(locale)
+      : inspectorBlocking > 0
+        // Neutral: the inspector channel carries more than CEL faults (a
+        // dataset dimension with no field, for one), so the title names no one
+        // kind (objectui#6900, ruling 5831744213).
+        ? t('perm.inspector.saveBlocked', locale)
+        : refusalBlocking > 0
+          ? tFormat('engine.validation.serverRefused', locale, {
+              issue: saveRefusal?.summary ?? '',
+            })
+          : !createMode && !isDirty
+            ? t('engine.edit.noChanges', locale)
+            : `${t('engine.edit.save', locale)} (⌘S)`;
   const saveDisabled =
-    saving || (!createMode && !isDirty) || inspectorBlocking > 0 || refusalBlocking > 0;
+    saving || planWithheld || (!createMode && !isDirty) || inspectorBlocking > 0 || refusalBlocking > 0;
   // Why Save is withheld, while it is: the same sentence as `saveTitle`. A save
   // in flight is no withholding, so it gives none.
   const saveReason = saveDisabled && !saving ? saveTitle : undefined;
@@ -3641,7 +3658,7 @@ function MetadataResourceEditPageImpl({
             : 'p-6 space-y-6 max-w-7xl'
         }
       >
-        {(error || publishRefused || readOnly || hasDraft || isLocked || walledDeciding) && (
+        {(planWithheld || error || publishRefused || readOnly || hasDraft || isLocked || walledDeciding) && (
           <div
             className={
               canvasOpen
@@ -3649,6 +3666,7 @@ function MetadataResourceEditPageImpl({
                 : 'space-y-3'
             }
           >
+            {planWithheld && <AgentPlanNotice locale={locale} />}
             {error && (
               // objectstack#33346 (row 147) — wraps anywhere: a refusal can be one
               // unbroken token (a Zod enum list `"text"|"textarea"|…`), which ran

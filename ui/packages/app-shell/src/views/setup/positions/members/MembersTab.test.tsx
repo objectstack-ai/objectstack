@@ -480,9 +480,9 @@ describe('Add members', () => {
     pick('u_5');
     fireEvent.click(screen.getByTestId('position-members-add-confirm'));
     const error = await screen.findByTestId('position-members-add-error');
-    expect(error).toHaveTextContent('1 people were not added:');
+    expect(error).toHaveTextContent('1 person was not added:');
     expect(error).toHaveTextContent('Zhang Wei: This is outside what you may manage; an administrator of the whole organization can change it. (Server: Access denied: business unit outside your delegated subtree)');
-    expect(toasts).toEqual(['Added 1 people, effective now']);
+    expect(toasts).toEqual(['Added 1 person, effective now']);
   });
 
   it("offers a delegated administrator only the departments their report lets them place people in", async () => {

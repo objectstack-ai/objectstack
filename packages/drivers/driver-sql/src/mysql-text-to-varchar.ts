@@ -25,6 +25,7 @@
  */
 
 import type { Knex } from 'knex';
+import { isMariaDbServerVersion } from './mysql-column-restatement.js';
 import { isTextFamilyColumn, type ManagedDriftEntry } from './schema-drift.js';
 
 type RunRaw = (sql: string, bindings: unknown[]) => Promise<unknown>;
@@ -130,7 +131,7 @@ export async function convertMysqlTextColumnToVarchar(
       const cat = rowsOf(
         await run(
           `SELECT is_nullable AS nl, column_default AS dv, extra AS ex, character_set_name AS cs,
-                  collation_name AS co, column_comment AS cm
+                  collation_name AS co, column_comment AS cm, version() AS sv
              FROM information_schema.columns
             WHERE table_schema = database() AND table_name = ? AND column_name = ?`,
           [table, column],
@@ -142,7 +143,13 @@ export async function convertMysqlTextColumnToVarchar(
       if (cat.cs) parts.push(`CHARACTER SET ${String(cat.cs)}`);
       if (cat.co) parts.push(`COLLATE ${String(cat.co)}`);
       parts.push(String(cat.nl).toUpperCase() === 'NO' ? 'NOT NULL' : 'NULL');
-      if (cat.dv !== null && cat.dv !== undefined) {
+      if (isMariaDbServerVersion(cat.sv)) {
+        // MariaDB reports a default as the SQL that states it: a string comes
+        // quoted, and a nullable column with none reads `NULL` (measured on
+        // 10.11.14). Quoting that again would store the text 'NULL' in every
+        // row that leaves the column out.
+        if (cat.dv !== null && cat.dv !== undefined && String(cat.dv) !== 'NULL') parts.push(`DEFAULT (${String(cat.dv)})`);
+      } else if (cat.dv !== null && cat.dv !== undefined) {
         // An expression default (MySQL 8.0.13+, the only form a TEXT column
         // can carry) is reported as its expression, with the catalog's
         // backslash escaping of quotes (measured on 8.0.46:

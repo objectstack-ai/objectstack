@@ -330,6 +330,12 @@ function RecordPickerSpecimen({ autoOpen }: { autoOpen: boolean }) {
  */
 const PRODUCT_BLOCKS_KEY = 'product_blocks';
 
+/** A square logo whose artwork reaches its corners, for `hero`'s square avatar. */
+const SQUARE_LOGO = `data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" fill="#0f766e"/>'
+    + '<path d="M0 0h16L0 16zM48 48H32l16-16z" fill="#facc15"/><circle cx="24" cy="24" r="10" fill="none" stroke="#fff" stroke-width="5"/></svg>',
+)}`;
+
 const PRODUCT_BLOCK_SPECIMENS: ReadonlyArray<{ title: string; node: DeclaredNode }> = [
   {
     title: 'hero',
@@ -452,6 +458,24 @@ const PRODUCT_BLOCK_SPECIMENS: ReadonlyArray<{ title: string; node: DeclaredNode
             title: 'Acme Corp',
             avatar: { name: 'Acme Corp' },
             subtitle: 'Organization · 12 members',
+            primary: { type: 'element:button', properties: { label: 'Invite' } },
+          },
+        },
+        {
+          type: 'hero',
+          properties: {
+            title: 'Globex',
+            avatar: { name: 'Globex', src: SQUARE_LOGO, shape: 'square' },
+            subtitle: 'Organization · 8 members',
+            primary: { type: 'element:button', properties: { label: 'Invite' } },
+          },
+        },
+        {
+          type: 'hero',
+          properties: {
+            title: 'Initech',
+            avatar: { name: 'Initech', shape: 'square' },
+            subtitle: 'Organization · 3 members',
             primary: { type: 'element:button', properties: { label: 'Invite' } },
           },
         },

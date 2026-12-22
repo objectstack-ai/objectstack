@@ -366,6 +366,8 @@ export { usePhoneViewport } from './hooks/usePhoneViewport.js';
 
 // Default page implementations (consumers can partial-override slots)
 export { AppContent as DefaultAppContent } from './console/AppContent.js';
+// objectstack#42692 — what a host's extra route reads, declared on the route.
+export type { AppRouteHandle } from './console/appRouteMetadataReads.js';
 export { MarketplacePage } from './console/marketplace/MarketplacePage.js';
 export { MarketplacePackagePage } from './console/marketplace/MarketplacePackagePage.js';
 export { LoginPage as DefaultLoginPage } from './console/auth/LoginPage.js';

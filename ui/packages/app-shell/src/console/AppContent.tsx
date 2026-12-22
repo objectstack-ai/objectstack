@@ -70,7 +70,7 @@ import {
 } from '../hooks/useNavMemberGates.js';
 import { resolveSetupAppPath } from './ConsoleShell.js';
 import { useSetupAliasApprovalsTarget } from './setupAliasApprovals.js';
-import { APP_ROUTE_METADATA_READS, collectRoutePaths, metadataReadsForAppRoute, recordPageRouteRecord } from './appRouteMetadataReads.js';
+import { APP_ROUTE_METADATA_READS, collectHostRoutes, hostRouteReadsNoObjects, metadataReadsForAppRoute, recordPageRouteRecord } from './appRouteMetadataReads.js';
 import { useRecordRouteFirstPaint } from '../views/recordPagePayload.js';
 import { enterAppBundle, objectViewRouteObject, prefetchObjectViewRows, readAppObjectScope } from './appObjectScope.js';
 import { keepEarlyBootAppBundle } from './earlyBootAppBundle.js';
@@ -356,13 +356,16 @@ export const RECORD_NAMED_PAGE_ROUTE = ':objectName/record/:recordId/page/:pageN
 const NO_EXPRESSION_DATA: Record<string, unknown> = {};
 export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = {}) {
   const [connectionState, setConnectionState] = useState<ConnectionState>('disconnected');
-  const { user, getAuthConfig, activeOrganization, isMembershipResolved } = useAuth();
-  // objectstack#37575 — built once per signed-in user, not once per render:
+  const { user, session, getAuthConfig, activeOrganization, isMembershipResolved } = useAuth();
+  // objectstack#37575 — built once per signed-in user and active organization, not once per render:
   // `ExpressionProvider` rebuilds its evaluator whenever `user` or `data` is a
   // new object, and every navigation row, action and field predicate under it
   // re-evaluates against the new evaluator. On a list page's first load this
   // component re-renders about ten times as boot reads land.
-  const expressionUser = useMemo(() => buildExpressionUser(user), [user]);
+  const expressionUser = useMemo(
+    () => buildExpressionUser(user, session?.activeOrganizationId),
+    [user, session?.activeOrganizationId],
+  );
   // objectui#4473 — read at the top (hooks are unconditional); consumed by the
   // no-app guard far below, where the comment explains what it decides.
   const { isAdmin: isWorkspaceAdmin, isResolved: isWorkspaceAdminResolved } = useWorkspaceAdminStatus();
@@ -542,12 +545,11 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
   // shows a skeleton in the route slot (below) instead of an empty list or a
   // "not found". The record-form overlay (`?form=`) edits a record of an object,
   // so it reads `object` on any route.
-  const hostRoutePaths = useMemo(
-    () => [...collectRoutePaths(extraRoutes), ...collectRoutePaths(extraRoutesNoApp)],
-    [extraRoutes, extraRoutesNoApp],
-  );
+  // objectstack#42692 — a host route declares its reads on the route itself.
+  const hostRoutes = useMemo(() => collectHostRoutes(extraRoutes, extraRoutesNoApp), [extraRoutes, extraRoutesNoApp]);
+  const hostRoutePaths = useMemo(() => hostRoutes.map(({ path }) => path), [hostRoutes]);
   const appSubPath = location.pathname.split('/').filter(Boolean).slice(2).join('/');
-  const routeReads = metadataReadsForAppRoute(appSubPath, hostRoutePaths);
+  const routeReads = metadataReadsForAppRoute(appSubPath, hostRoutes);
   // objectui#12980 — the route's element chunk loads beside its metadata reads,
   // so it is in hand when the splash gate below passes (see `preloadableLazy`).
   useEffect(() => {
@@ -574,6 +576,9 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
   // related lists read every object that points at the record's
   // (objectstack#36150), so the scope follows the width as the view does.
   const phoneViewport = usePhoneViewport();
+  // objectstack#42692 — on a host route that reads no objects, only the shell
+  // reads some: the scope of the app's root (`''`).
+  const shellReadsOnly = hostRouteReadsNoObjects(appSubPath, hostRoutes);
   const {
     candidate: scopeCandidate,
     scope: objectScope,
@@ -585,7 +590,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
   } = readAppObjectScope(
     readObjectScope,
     activeApp,
-    appSubPath,
+    shellReadsOnly ? '' : appSubPath,
     location.search,
     hostRoutePaths,
     (pageName) => {
@@ -640,8 +645,9 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
     phoneViewport,
   );
   // Until the app list has loaded, a scope candidate does not know its package
-  // yet, and reads nothing (the splash is up).
-  const readsWholeRegistry = !scopeCandidate || (!metadataLoading && !objectScope);
+  // yet, and reads nothing (the splash is up). With no app at all, a host route
+  // that reads no objects has none to read either (objectstack#42692).
+  const readsWholeRegistry = !scopeCandidate || (!metadataLoading && !objectScope && !shellReadsOnly);
   // objectstack#27626 — a record drawer (`?recordId=`) over a scoped route
   // reads the whole registry for its related lists, BESIDE the route's scope:
   // the route slot never waits on it, and once it has landed it joins the
@@ -1006,6 +1012,13 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
       toast.info(t('actions.redoneOperation', { description: op.description }), { duration: 3000 });
       setRefreshKey(k => k + 1);
       if (op?.objectName) notifyDataChanged({ objectName: op.objectName, recordId: op.recordId });
+    },
+    // objectstack#42809 — the record changed after the operation: nothing was
+    // written, and the re-read shows the values that were kept.
+    onConflict: (op) => {
+      setRefreshKey(k => k + 1);
+      notifyDataChanged({ objectName: op.objectName, recordId: op.recordId });
+      toast.error(t('form.conflictTitle'), { description: t('actions.undoConflict') });
     },
   });
 
