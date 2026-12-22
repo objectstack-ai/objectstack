@@ -52,6 +52,7 @@ import {
   resolveUserPermissionSetIndexSeam,
 } from '@objectstack/metadata-protocol';
 import { provisionRigUsers } from './__tests__/rig-users.testkit.js';
+import { GRANT_TERMS } from './__tests__/grant-terms.testkit.js';
 
 // ---------------------------------------------------------------------------
 // Fixture
@@ -198,7 +199,7 @@ function expectNotInCatalogRefusal(err: unknown, value: string): void {
 describe('the data door (a non-system writer)', () => {
   it('a grant naming a catalog set is stored by name alone, with zero sys_permission_set rows', async () => {
     const h = await boot();
-    await h.engine.insert('sys_user_permission_set', { user_id: 'u_1', permission_set: 'qa_alpha' }, { context: ADMIN } as any);
+    await h.engine.insert('sys_user_permission_set', { user_id: 'u_1', permission_set: 'qa_alpha', ...GRANT_TERMS }, { context: ADMIN } as any);
     const [row] = await grantsOf(h, 'u_1');
     expect(row).toMatchObject({ permission_set: 'qa_alpha' });
     expect(row).not.toHaveProperty('permission_set_id');
@@ -208,7 +209,7 @@ describe('the data door (a non-system writer)', () => {
   it('NEGATIVE — a name the catalog does not hold is refused 400 VALIDATION_FAILED, reference_not_found at permission_set; nothing is stored', async () => {
     const h = await boot();
     const err = await refusalOf(() => h.engine.insert(
-      'sys_user_permission_set', { user_id: 'u_2', permission_set: 'qa_nowhere' }, { context: ADMIN } as any,
+      'sys_user_permission_set', { user_id: 'u_2', permission_set: 'qa_nowhere', ...GRANT_TERMS }, { context: ADMIN } as any,
     ));
     expectNotInCatalogRefusal(err, 'qa_nowhere');
     expect(envelopeOf(err).fields[0].message).toBe(grantSetNotInCatalogMessage('qa_nowhere'));
@@ -218,7 +219,7 @@ describe('the data door (a non-system writer)', () => {
   it('NEGATIVE — a grant written with the retired id is refused 400 INVALID_FIELD: the column is no longer declared (C7b)', async () => {
     const h = await boot();
     const err = await refusalOf(() => h.engine.insert(
-      'sys_user_permission_set', { user_id: 'u_3', permission_set_id: 'ps_alpha', permission_set: 'qa_alpha' }, { context: ADMIN } as any,
+      'sys_user_permission_set', { user_id: 'u_3', permission_set_id: 'ps_alpha', permission_set: 'qa_alpha', ...GRANT_TERMS }, { context: ADMIN } as any,
     ));
     const env = envelopeOf(err);
     expect([env.code, env.status]).toEqual(['INVALID_FIELD', 400]);
@@ -240,7 +241,7 @@ describe('the data door (a non-system writer)', () => {
     const h = await boot();
     const err = await refusalOf(() => h.engine.insert(
       'sys_user_permission_set',
-      [{ user_id: 'u_4', permission_set: 'qa_alpha' }, { user_id: 'u_4', permission_set: 'qa_nowhere' }],
+      [{ user_id: 'u_4', permission_set: 'qa_alpha', ...GRANT_TERMS }, { user_id: 'u_4', permission_set: 'qa_nowhere', ...GRANT_TERMS }],
       { context: ADMIN } as any,
     ));
     expectNotInCatalogRefusal(err, 'qa_nowhere');
@@ -249,7 +250,7 @@ describe('the data door (a non-system writer)', () => {
 
   it('an update re-naming the grant to another catalog set lands; one naming no catalog set is refused and the row is untouched', async () => {
     const h = await boot();
-    await h.engine.insert('sys_user_permission_set', { id: 'ups_5', user_id: 'u_5', permission_set: 'qa_alpha' }, { context: ADMIN } as any);
+    await h.engine.insert('sys_user_permission_set', { id: 'ups_5', user_id: 'u_5', permission_set: 'qa_alpha', ...GRANT_TERMS }, { context: ADMIN } as any);
     await h.engine.update('sys_user_permission_set', { id: 'ups_5', permission_set: 'qa_beta' }, { context: ADMIN } as any);
     expect((await grantsOf(h, 'u_5'))[0]).toMatchObject({ permission_set: 'qa_beta' });
     const err = await refusalOf(() => h.engine.update(
@@ -279,7 +280,7 @@ describe('the data door (a non-system writer)', () => {
       if (name === 'qa_nowhere') throw new Error('metadata store down');
       return read(type, name);
     }) as never);
-    await h.engine.insert('sys_user_permission_set', { user_id: 'u_7', permission_set: 'qa_nowhere' }, { context: ADMIN } as any);
+    await h.engine.insert('sys_user_permission_set', { user_id: 'u_7', permission_set: 'qa_nowhere', ...GRANT_TERMS }, { context: ADMIN } as any);
     expect(await grantsOf(h, 'u_7')).toHaveLength(1);
     expect(h.ctx.logger.warn).toHaveBeenCalledWith(
       expect.stringContaining('was NOT checked'),
@@ -301,7 +302,7 @@ describe('the refusal says, in one line, what to pick instead', () => {
   async function refusedMessage(value: string): Promise<string> {
     const h = await boot();
     const err = await refusalOf(() => h.engine.insert(
-      'sys_user_permission_set', { user_id: 'u_msg', permission_set: value }, { context: ADMIN } as any,
+      'sys_user_permission_set', { user_id: 'u_msg', permission_set: value, ...GRANT_TERMS }, { context: ADMIN } as any,
     ));
     expectNotInCatalogRefusal(err, value);
     expect(await grantsOf(h, 'u_msg'), 'a refused grant stores nothing').toHaveLength(0);
@@ -352,7 +353,7 @@ describe('the refusal says, in one line, what to pick instead', () => {
     const h = await boot();
     const MEMBER = { userId: 'u_member', positions: [], permissions: ['member_default'] };
     const err = await refusalOf(() => h.engine.insert(
-      'sys_user_permission_set', { user_id: 'u_reach', permission_set: 'QA Alpha' }, { context: MEMBER } as any,
+      'sys_user_permission_set', { user_id: 'u_reach', permission_set: 'QA Alpha', ...GRANT_TERMS }, { context: MEMBER } as any,
     ));
     expect(envelopeOf(err)).toMatchObject({ status: 403, code: 'PERMISSION_DENIED' });
     expect((err as Error).message).not.toContain('qa_alpha');
@@ -364,7 +365,7 @@ describe('the refusal says, in one line, what to pick instead', () => {
     const metadata = h.ctx.getService('metadata');
     vi.spyOn(metadata, 'list').mockRejectedValue(new Error('metadata store down'));
     const err = await refusalOf(() => h.engine.insert(
-      'sys_user_permission_set', { user_id: 'u_list', permission_set: 'QA Alpha' }, { context: ADMIN } as any,
+      'sys_user_permission_set', { user_id: 'u_list', permission_set: 'QA Alpha', ...GRANT_TERMS }, { context: ADMIN } as any,
     ));
     expectNotInCatalogRefusal(err, 'QA Alpha');
     expect(envelopeOf(err).fields[0].message).toBe("There is no permission set named 'QA Alpha': choose one from the list.");
@@ -429,7 +430,7 @@ describe('one grant per user, set and organization — the declared key and the 
   it('NEGATIVE — a second organization-scoped grant is refused 409 (UNIQUE_VIOLATION on the wire); the revoke of the one leaves none in force', async () => {
     const h = await bootGuarded();
     await h.engine.insert('sys_member', { id: 'mem_d1', user_id: 'u_d1', organization_id: ORG, role: 'member' }, { context: SYS } as any);
-    await h.engine.insert('sys_user_permission_set', { id: 'ups_d1', user_id: 'u_d1', permission_set: 'qa_alpha', organization_id: ORG }, { context: ADMIN } as any);
+    await h.engine.insert('sys_user_permission_set', { id: 'ups_d1', user_id: 'u_d1', permission_set: 'qa_alpha', organization_id: ORG, ...GRANT_TERMS }, { context: ADMIN } as any);
     const err = await refusalOf(() => h.engine.insert(
       'sys_user_permission_set', { id: 'ups_d1b', user_id: 'u_d1', permission_set: 'qa_alpha', organization_id: ORG }, { context: SYS } as any,
     ));
@@ -446,7 +447,7 @@ describe('one grant per user, set and organization — the declared key and the 
   it('CONTROL — without the guard (driver-memory\'s declared limit; a SQL table before its guard is built): the engine refuses a second package-less grant (the one-grant check), the declared key alone admits it below the engine', async () => {
     const h = await boot();
     await h.engine.insert('sys_member', { id: 'mem_g1', user_id: 'u_d1', organization_id: ORG, role: 'member' }, { context: SYS } as any);
-    await h.engine.insert('sys_user_permission_set', { id: 'ups_g1', user_id: 'u_d1', permission_set: 'qa_alpha', organization_id: ORG }, { context: ADMIN } as any);
+    await h.engine.insert('sys_user_permission_set', { id: 'ups_g1', user_id: 'u_d1', permission_set: 'qa_alpha', organization_id: ORG, ...GRANT_TERMS }, { context: ADMIN } as any);
     const err = await refusalOf(() => h.engine.insert(
       'sys_user_permission_set', { id: 'ups_g2', user_id: 'u_d1', permission_set: 'qa_alpha', organization_id: ORG }, { context: SYS } as any,
     ));
@@ -457,7 +458,7 @@ describe('one grant per user, set and organization — the declared key and the 
 
   it('a second grant with no organization is NOT refused by the index on a pre-18 nullable column: the plain organization key part exempts it (ADR-0131 D1)', async () => {
     const h = await bootGuarded();
-    await h.engine.insert('sys_user_permission_set', { id: 'ups_p1', user_id: 'u_p1', permission_set: 'qa_alpha', organization_id: null }, { context: ADMIN } as any);
+    await h.engine.insert('sys_user_permission_set', { id: 'ups_p1', user_id: 'u_p1', permission_set: 'qa_alpha', organization_id: null, ...GRANT_TERMS }, { context: ADMIN } as any);
     await knexOf(h)('sys_user_permission_set').insert({ id: 'ups_p2', user_id: 'u_p1', permission_set: 'qa_alpha', organization_id: null });
     expect((await grantsOfSet(h, 'u_p1', 'qa_alpha')).map((g) => g.id).sort()).toEqual(['ups_p1', 'ups_p2']);
   });
@@ -486,8 +487,8 @@ describe('one grant per user, set and organization — the declared key and the 
   it('NEGATIVE — an update that makes an organization duplicate (re-naming the set) is refused 409 and the row is untouched', async () => {
     const h = await bootGuarded();
     await h.engine.insert('sys_member', { id: 'mem_u1', user_id: 'u_u1', organization_id: ORG, role: 'member' }, { context: SYS } as any);
-    await h.engine.insert('sys_user_permission_set', { id: 'ups_u1', user_id: 'u_u1', permission_set: 'qa_alpha', organization_id: ORG }, { context: ADMIN } as any);
-    await h.engine.insert('sys_user_permission_set', { id: 'ups_u2', user_id: 'u_u1', permission_set: 'qa_beta', organization_id: ORG }, { context: ADMIN } as any);
+    await h.engine.insert('sys_user_permission_set', { id: 'ups_u1', user_id: 'u_u1', permission_set: 'qa_alpha', organization_id: ORG, ...GRANT_TERMS }, { context: ADMIN } as any);
+    await h.engine.insert('sys_user_permission_set', { id: 'ups_u2', user_id: 'u_u1', permission_set: 'qa_beta', organization_id: ORG, ...GRANT_TERMS }, { context: ADMIN } as any);
     const err = await refusalOf(() => h.engine.update(
       'sys_user_permission_set', { id: 'ups_u2', permission_set: 'qa_alpha' }, { context: ADMIN } as any,
     ));
@@ -499,9 +500,9 @@ describe('one grant per user, set and organization — the declared key and the 
     const h = await bootGuarded();
     for (const org of ['org_c1', 'org_c2']) {
       await h.engine.insert('sys_member', { id: `mem_${org}`, user_id: 'u_c1', organization_id: org, role: 'member' }, { context: SYS } as any);
-      await h.engine.insert('sys_user_permission_set', { user_id: 'u_c1', permission_set: 'qa_alpha', organization_id: org }, { context: ADMIN } as any);
+      await h.engine.insert('sys_user_permission_set', { user_id: 'u_c1', permission_set: 'qa_alpha', organization_id: org, ...GRANT_TERMS }, { context: ADMIN } as any);
     }
-    await h.engine.insert('sys_user_permission_set', { id: 'ups_c1', user_id: 'u_c1', permission_set: 'qa_alpha' }, { context: ADMIN } as any);
+    await h.engine.insert('sys_user_permission_set', { id: 'ups_c1', user_id: 'u_c1', permission_set: 'qa_alpha', ...GRANT_TERMS }, { context: ADMIN } as any);
     await h.engine.insert(
       'sys_user_permission_set',
       [{ user_id: 'u_c2', permission_set: 'qa_alpha' }, { user_id: 'u_c3', permission_set: 'qa_alpha' }],

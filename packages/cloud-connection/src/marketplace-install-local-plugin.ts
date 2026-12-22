@@ -354,6 +354,7 @@ import {
     SCHEMA_UPGRADE_CONFIRMATION_STATUS,
     type SchemaUpgradeVerdict,
 } from '@objectstack/metadata-core';
+import { describeAccessFindings, type AccessFinding, type AccessUpgradeCheckAnswer } from './access-upgrade-findings.js';
 import { declaredNullableColumns, relaxInstallDeclaredNotNull, type InstallRelaxEngine } from './marketplace-install-declared-relaxations.js';
 import { resolveCloudUrl } from './cloud-url.js';
 import { resolveMarketplacePublicBaseUrl } from './marketplace-public-url.js';
@@ -727,8 +728,9 @@ const INSTALL_LOCAL_CAPABILITY = 'manage_metadata';
 /**
  * [#21489, #21585] The refusal of a package that declares code this door cannot
  * run — an enabled job with no `body`, with a `body` the declaration refuses or
- * with a `pull` that does not bind, a hook with no `body`: `VALIDATION_ERROR` /
- * 422.
+ * with a `pull` that does not bind, a pull job that declares no organization
+ * where the tenancy posture requires one (ADR-0153 D8), a hook with no `body`:
+ * `VALIDATION_ERROR` / 422.
  *
  * The code is the standard catalog's input-validation member. The condition is
  * that the install payload fails this door's acceptance rule — every enabled
@@ -840,9 +842,6 @@ function ledgerRecordUnavailableVerdict(
         });
 }
 
-/** A finding of the access upgrade check, as this door reads it (`access-upgrade-report.ts`). */
-type AccessFinding = Record<string, any>;
-
 /**
  * [ADR-0168 D2, S32] The `vendor_added_set` findings of the adjustments step
  * 2c listed, as the ledger entry records them; no key when there is none.
@@ -893,90 +892,10 @@ function accessUpgradeRecordOf(
         .map(({ position, set }) => ({ position, set }));
 }
 
-/** The check's answer, as this door reads it (`access-upgrade-check.ts` declares it). */
-type AccessUpgradeCheckAnswer =
-    | { outcome: 'clean'; adjustments?: AccessFinding[] | null }
-    | {
-        outcome: 'findings';
-        findingSet: string;
-        adjustments?: AccessFinding[] | null;
-        findings: {
-            orphans: AccessFinding[];
-            reEnablements: AccessFinding[];
-            collisions: AccessFinding[];
-            brokenReferences: AccessFinding[];
-            uncoveredDenies: AccessFinding[];
-            /** [ruling 7882563871] The listed adjustments this upgrade asks an acknowledgement for; absent from an older check. */
-            adjustments?: AccessFinding[];
-        };
-    }
-    | { outcome: 'stopped'; stop?: string; reading: string; error?: string };
-
 /** The service, narrowed per consumer: the one verb this door calls. */
 type AccessUpgradeCheckService = {
     check?(request: { packageId: string; manifest: unknown; previousManifest?: unknown }): Promise<AccessUpgradeCheckAnswer>;
 };
-
-/** One finding per line, for the refusal's `details.findings`: what it is and what un-made it. */
-function describeAccessFindings(report: Extract<AccessUpgradeCheckAnswer, { outcome: 'findings' }>['findings']): AccessFinding[] {
-    const out: AccessFinding[] = [];
-    const reEnabled = new Set(report.reEnablements.map((r) => `${r.type}:${r.name}`));
-    for (const r of report.reEnablements) {
-        const candidates = (r.candidates as Array<{ name: string; positions: string[] }>);
-        const through = candidates.flatMap((c) => c.positions ?? []);
-        out.push({
-            kind: 're-enablement', type: r.type, name: r.name, packageId: r.packageId, candidates,
-            describe: `${r.type} '${r.name}' is switched off in this system and the upgrade no longer ships it; `
-                + `the package ships ${candidates.map((c) => `'${c.name}'`).join(', ')} with no switch, `
-                + 'active by default — suspected to be its new name'
-                + (through.length > 0 ? `, granted through position(s) ${[...new Set(through)].map((p) => `'${p}'`).join(', ')}` : '')
-                + '.',
-        });
-    }
-    for (const o of report.orphans) {
-        if (reEnabled.has(`${o.type}:${o.name}`)) continue;
-        out.push({
-            kind: 'orphan', type: o.type, name: o.name, packageId: o.packageId, switchedOff: o.switchedOff,
-            describe: `${o.type} '${o.name}' carries a ${o.switchedOff ? 'switch-off' : 'switch'} in this system, `
-                + 'and the upgrade no longer ships it, so the switch would cover nothing.',
-        });
-    }
-    for (const col of report.collisions) {
-        out.push({
-            kind: 'collision', type: 'sharing_rule', name: col.rule, rowId: col.rowId, organizationId: col.organizationId,
-            describe: `the upgrade declares sharing rule '${col.rule}', whose name a sharing rule authored in this system `
-                + 'holds, so the declared rule would be served nowhere in that scope.',
-        });
-    }
-    for (const b of report.brokenReferences) {
-        const missing = (b.missing as Array<{ kind: string; name: string }>);
-        out.push({
-            kind: 'broken-reference', type: b.type, name: b.name,
-            ...(b.rowId !== undefined ? { rowId: b.rowId, organizationId: b.organizationId ?? null } : {}),
-            missing,
-            describe: `${b.type === 'permission' ? 'permission set' : 'sharing rule'} '${b.name}', authored in this system, `
-                + `names ${missing.map((m) => `${m.kind} '${m.name}'`).join(', ')}, which the upgrade no longer ships.`,
-        });
-    }
-    for (const u of report.uncoveredDenies) {
-        const fields = (u.fields as Array<{ field: string; denies: string }>);
-        out.push({
-            kind: 'uncovered-deny', type: 'permission', name: u.customerSet, managedSet: u.managedSet, object: u.object, fields,
-            describe: `the upgraded set '${u.managedSet}' denies ${fields.map((f) => `${f.denies} on '${f.field}'`).join(', ')}, `
-                + `and permission set '${u.customerSet}', authored in this system and granting '${u.object}', has no entry `
-                + 'for it, so the field stays open through it.',
-        });
-    }
-    // [ruling 7882563871] An adjustment this upgrade changes, as the check
-    // listed it: its sentence, and the one that says it needs acknowledging.
-    for (const a of report.adjustments ?? []) {
-        out.push({
-            kind: 'access-adjustment', ...a,
-            describe: `${String(a.describe ?? '')}${a.acknowledgement?.describe ? ` ${a.acknowledgement.describe}` : ''}`,
-        });
-    }
-    return out;
-}
 
 /** `type 'name', cell` — how the refusal names a listed adjustment. */
 const adjustmentLabel = (f: AccessFinding): string => `${f.type} '${f.name}'${f.cell ? `, ${f.cell}` : ''}`;
@@ -1394,6 +1313,11 @@ interface UnrunnableCode {
      * (`collectJobNameCollisions`): the sentence naming every job of the name and its holders.
      */
     sharedJobNames: ReadonlyArray<{ name: string; message: string }>;
+    /**
+     * [ADR-0153 D8] The runtime's own sentence for the enabled pull jobs that declare no `organization` under
+     * this deployment's walled tenancy posture (`collectPullJobsWithoutOrganization`); absent when none owes one.
+     */
+    pullsWithoutOrganization?: string;
     hooks: ReadonlyArray<{ name: string; handler?: string }>;
 }
 
@@ -1408,7 +1332,8 @@ const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1
  * The refusal sentence: everything the door cannot run, why, and the remedies,
  * one clause per kind — a job name two enabled jobs share, a job with no
  * `body`, a job whose `body` the declaration refuses, a job whose `pull` does
- * not bind, a hook with no `body` — in one answer, so the author fixes them all
+ * not bind, a pull job that declares no organization where the tenancy posture
+ * requires one, a hook with no `body` — in one answer, so the author fixes them all
  * in one pass. Each names the item and the function its `handler` declares (or
  * the refusal of its `body` or its `pull`); a shared name is named by the
  * binder's own refusal of it, quoted whole, so its jobs and their holders are
@@ -1463,6 +1388,10 @@ function describeUnrunnable(manifestId: string, what: UnrunnableCode): string {
             + 'a source (a `connectorSource`, or a `datasourceSource` naming the federated object it copies), or correct '
             + 'the `pull` as the refusal says — `os validate` refuses the same `pull`.',
         );
+    }
+    if (what.pullsWithoutOrganization !== undefined) {
+        // The runtime's sentence whole: the boot refuses the same package in the same words.
+        clauses.push(what.pullsWithoutOrganization);
     }
     if (what.hooks.length > 0) {
         const one = what.hooks.length === 1;
@@ -3879,6 +3808,12 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         //     (`manifestId`), and named by its refusal: every job of the name
         //     and its holders, the residual included. A disabled twin collides
         //     with nothing, as at bind.
+        //     [ADR-0153 D8] …and an enabled pull job that declares no
+        //     `organization` under a walled tenancy posture, whatever the
+        //     scheduled-work switch says: installed, a boot artifact of the
+        //     same shape refuses the boot, and this door's rehydrate never
+        //     arms the job. Judged by the runtime's one judge
+        //     (`collectPullJobsWithoutOrganization`), in the boot's sentence.
         //     The judgements are the runtime binder's own, so the door and the
         //     binder cannot disagree about what this door can run.
         //
@@ -3911,7 +3846,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             if (!refused) throw err;
             return c.json(refused.body, refused.status);
         }
-        if (unrunnable.jobs.length > 0 || unrunnable.sharedJobNames.length > 0 || unrunnable.hooks.length > 0) {
+        if (unrunnable.jobs.length > 0 || unrunnable.sharedJobNames.length > 0
+            || unrunnable.pullsWithoutOrganization !== undefined || unrunnable.hooks.length > 0) {
             return c.json({
                 success: false,
                 error: {
@@ -8640,7 +8576,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      * `body` runs sandboxed on its schedule, hot and after a restart. A
      * handler-only job never reaches here on an install — the install route
      * refuses it ({@link unrunnableCode}) — and on a rehydrate of an entry an
-     * older build installed it is reported at `warn` and not run.
+     * older build installed it is reported at `warn` and not run. [ADR-0153 D8]
+     * So is a pull job that declares no organization under a walled posture, at
+     * `error`: this door leaves the binder's `pullWithoutOrganization` at
+     * `'report'`, because a boot refused over an entry nobody can edit without
+     * booting would lock the deployment out.
      *
      * [#21585] This door carries no runtime module, and says so to the binder
      * (`withholdHooksWithoutBody`): a hook with no `body` is warned and NOT
@@ -8779,6 +8719,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      *     (`collectJobNameCollisions`, the binder's own refusal at bind, judged
      *     for `manifestId` — the id {@link bindArtifactHandlers} schedules the
      *     package's jobs under), each with that refusal's sentence;
+     *   - [ADR-0153 D8] the enabled pull jobs that declare no `organization`
+     *     under a walled tenancy posture (`collectPullJobsWithoutOrganization`),
+     *     judged whatever the scheduled-work switch says;
      *   - the hooks with no `body` (`collectHooksWithoutBody`, the judgement the
      *     binder withholds by on this door's rehydrate).
      *
@@ -8794,11 +8737,13 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
     ): Promise<UnrunnableCode> => {
         let collectJobs: typeof import('@objectstack/runtime')['collectJobsWithoutBody'] | undefined;
         let collectShared: typeof import('@objectstack/runtime')['collectJobNameCollisions'] | undefined;
+        let collectPulls: typeof import('@objectstack/runtime')['collectPullJobsWithoutOrganization'] | undefined;
         let collectHooks: typeof import('@objectstack/runtime')['collectHooksWithoutBody'] | undefined;
         try {
             const mod: any = await import('@objectstack/runtime');
             if (typeof mod?.collectJobsWithoutBody === 'function') collectJobs = mod.collectJobsWithoutBody;
             if (typeof mod?.collectJobNameCollisions === 'function') collectShared = mod.collectJobNameCollisions;
+            if (typeof mod?.collectPullJobsWithoutOrganization === 'function') collectPulls = mod.collectPullJobsWithoutOrganization;
             if (typeof mod?.collectHooksWithoutBody === 'function') collectHooks = mod.collectHooksWithoutBody;
         } catch { /* reported below */ }
         if (!collectJobs) {
@@ -8814,6 +8759,13 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 + 'Upgrade @objectstack/runtime alongside @objectstack/cloud-connection.',
             );
         }
+        if (!collectPulls) {
+            ctx.logger?.warn?.(
+                `[MarketplaceInstallLocal] this runtime has no collectPullJobsWithoutOrganization — the pull jobs of ${manifestId} are not judged, `
+                + 'so one that declares no `organization` installs under a walled tenancy posture. '
+                + 'Upgrade @objectstack/runtime alongside @objectstack/cloud-connection.',
+            );
+        }
         if (!collectHooks) {
             ctx.logger?.warn?.(
                 `[MarketplaceInstallLocal] this runtime has no collectHooksWithoutBody — the hooks of ${manifestId} are not judged, `
@@ -8825,6 +8777,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             sharedJobNames: collectShared
                 ? collectShared(manifest, manifestId).map(({ name, message }) => ({ name, message }))
                 : [],
+            pullsWithoutOrganization: collectPulls?.(manifest)?.message,
             hooks: collectHooks ? collectHooks(manifest) : [],
         };
     };

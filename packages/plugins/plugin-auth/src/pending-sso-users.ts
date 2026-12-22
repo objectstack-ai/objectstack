@@ -83,6 +83,7 @@
  * {@link PENDING_SSO_MESSAGES} so the wording can move in one place.
  */
 
+import { markAccountCreationGrant } from '@objectstack/core';
 import { parseCsvToRows } from '@objectstack/rest';
 import { INTERNAL_ERROR_MESSAGE, resolveThrownHttpError, validationFailureDetails } from '@objectstack/types';
 import {
@@ -439,7 +440,12 @@ async function addOnePendingPerson(
       }
       for (const permissionSet of person.permissionSets) {
         try {
-          await grantEngine.insert('sys_user_permission_set', { user_id: userId, permission_set: permissionSet }, { context });
+          // The set this account starts with, not an exception: no end date or reason is asked for.
+          await grantEngine.insert(
+            'sys_user_permission_set',
+            { user_id: userId, permission_set: permissionSet },
+            { context: markAccountCreationGrant(context, userId) },
+          );
         } catch (error) {
           throw new CreationRefused(grantRefused(`permission set ${permissionSet}`, error));
         }

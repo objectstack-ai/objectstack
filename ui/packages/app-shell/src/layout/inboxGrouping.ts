@@ -4,14 +4,22 @@
  * The inbox lists every notification individually, so a recurring notification
  * (e.g. `showcase_scheduled_digest`, which fires once a minute) floods the
  * surface with identical rows and inflates the bell badge to "9+". Coalescing
- * repeats of the same `(topic, title)` into one expandable group is the durable
- * fix — the demo-data cadence only makes the gap loud.
+ * repeats into one expandable group is the durable fix — the demo-data cadence
+ * only makes the gap loud.
+ *
+ * A repeat is the same topic and title about the same thing: the record (or
+ * approval request) the row's `action_url` names. A mention's title says who
+ * mentioned the user, not where, so two mentions on two records share both and
+ * stay two groups (objectstack#42810). Folded together, only the newest record
+ * could be opened and opening it marked the other mention read.
  *
  * Kept here (not in InboxPopover.tsx) so it stays a plain unit-testable module
  * and the popover file only exports its component (Fast Refresh friendly).
  *
  * @module
  */
+
+import { notificationSubject } from '../views/inbox/inboxPageModel.js';
 
 /**
  * One inbox row as the UI knows it: the shape `mergeInboxRows`
@@ -48,7 +56,7 @@ export interface InboxNotification {
   /** FK → sys_notification (L2 event) — keys the read-state receipt (ADR-0030). */
   notification_id?: string | null;
   receipt_id?: string | null;
-  /** The notification topic (e.g. `project.digest`) — the primary group key. */
+  /** The notification topic (e.g. `project.digest`) — the first part of the group key. */
   type: string;
   title: string;
   body?: string | null;
@@ -86,12 +94,12 @@ export interface InboxNotification {
 }
 
 /**
- * A coalesced run of notifications sharing the same `(topic, title)`. A group
- * of one renders as an ordinary row; a group of many collapses behind a count
- * pill and expands to reveal its members.
+ * A coalesced run of notifications sharing the same topic, title and linked
+ * record. A group of one renders as an ordinary row; a group of many collapses
+ * behind a count pill and expands to reveal its members.
  */
 export interface NotificationGroup {
-  /** Stable identity for React keys + expand state (topic + title, or a row id). */
+  /** Stable identity for React keys + expand state (topic + title + link target, or a row id). */
   key: string;
   type: string;
   title: string;
@@ -104,10 +112,26 @@ export interface NotificationGroup {
 }
 
 /**
- * Coalesce a (newest-first) notification list into `(topic, title)` groups,
- * preserving first-seen order so the newest group stays on top. Rows missing
- * both a topic and a title fall back to a per-id key so they stand alone
- * instead of collapsing into a catch-all bucket.
+ * What a row's link points at, as the third part of its group key. Read with
+ * `notificationSubject`, not compared as a string: two mentions on one record
+ * carry different links, because each names its own comment
+ * (`/OBJECT/ID?comments=ROOT&comment=ID`), and they are still one record. A
+ * link that names no record or request is compared whole, and a row with no
+ * link adds nothing, so repeats of it group by topic and title.
+ */
+function linkTarget(actionUrl: string | null | undefined): string {
+  const subject = notificationSubject(actionUrl);
+  if (!subject) return '';
+  if (subject.kind === 'record') return `record\u0000${subject.objectName}\u0000${subject.recordId}`;
+  if (subject.kind === 'approval') return `approval\u0000${subject.requestId}`;
+  return `link\u0000${(actionUrl ?? '').trim()}`;
+}
+
+/**
+ * Coalesce a (newest-first) notification list into groups of one topic, title
+ * and link target, preserving first-seen order so the newest group stays on
+ * top. Rows missing both a topic and a title fall back to a per-id key so they
+ * stand alone instead of collapsing into a catch-all bucket.
  */
 export function groupNotifications(list: InboxNotification[]): NotificationGroup[] {
   const groups: NotificationGroup[] = [];
@@ -115,9 +139,10 @@ export function groupNotifications(list: InboxNotification[]): NotificationGroup
   for (const n of list) {
     const topic = (n.type ?? '').trim();
     const title = (n.title ?? '').trim();
-    // Compose (topic, title) with a NUL separator that can't occur in either,
-    // so distinct pairs never collide. A row with neither keys off its id.
-    const key = topic || title ? `${topic}\u0000${title}` : `__row__${n.id}`;
+    // Compose the parts with a NUL separator that can't occur in any of them,
+    // so distinct keys never collide. A row with neither topic nor title keys
+    // off its id.
+    const key = topic || title ? `${topic}\u0000${title}\u0000${linkTarget(n.action_url)}` : `__row__${n.id}`;
     let group = byKey.get(key);
     if (!group) {
       group = { key, type: n.type, title: n.title, items: [], unreadCount: 0, latestCreatedAt: n.created_at };

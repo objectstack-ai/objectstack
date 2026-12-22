@@ -1015,6 +1015,13 @@ export default defineConfig({
         find: /^@objectstack\/service-record-context$/,
         replacement: path.resolve(__dirname, '../services/service-record-context/src/index.ts'),
       },
+      // `serve-capability-identity.test.ts` imports the package as the `print`
+      // provider and constructs `PrintServicePlugin` to read its registered
+      // name. Resolved to source for the reason its neighbours give.
+      {
+        find: /^@objectstack\/service-print$/,
+        replacement: path.resolve(__dirname, '../services/service-print/src/index.ts'),
+      },
       // `setup-integrations-order.pin.test.ts` reads `SLACK_SETUP_UI_BUNDLE`,
       // the Setup › Integrations › Slack contribution. Resolved to source for
       // the reason its neighbours give. `check:test-source-alias` names this

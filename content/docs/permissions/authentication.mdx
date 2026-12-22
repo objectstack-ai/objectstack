@@ -509,9 +509,9 @@ How each door answers:
   write to the user that leaves them inactive ends what remains, an identical
   `active: false` the identity provider sends again included. A write that
   leaves an already-inactive user inactive runs every step of the
-  deactivation again (the API keys, the AI service accounts, the OAuth
-  applications, the SCIM credentials and the local password); each step that
-  already finished changes nothing.
+  deactivation again (the API keys, the calendar links, the AI service
+  accounts, the OAuth applications, the SCIM credentials and the local
+  password); each step that already finished changes nothing.
 
 Known trade: a SCIM credential belongs to the administrator who minted it.
 When that administrator is banned, deactivated or removed, the credential is
@@ -939,7 +939,10 @@ often before the account-level lock engages.
 > enrollment is refused with the same `403 MFA_REQUIRED` and message on every
 > face that admits keys. `PASSWORD_EXPIRED` and `PASSWORD_RESET_REQUIRED` hold
 > *password sign-in* only, so the owner's API keys keep working. The refusal is
-> not a revocation: the same key works again the moment its owner enrolls. By
+> not a revocation: the same key works again the moment its owner enrolls. A
+> [calendar link](/docs/ui/calendar-subscriptions) follows the same scopes: it
+> stops serving while `MFA_REQUIRED` holds its owner in the link's organization,
+> and serves again once they enroll. By
 > default a request is judged by the credential that admitted it, so a session
 > cookie sent beside an API key never answers for the key. The storage routes
 > are the exception: there a gated session is refused whatever else the
@@ -1362,6 +1365,57 @@ Under a walled tenancy posture the other paths do not reach:
 That leaves this route. An administrator who does not know it exists reasonably
 concludes the platform cannot attach an existing user to an organization at all.
 </Callout>
+
+#### Removing a member, and adding them back
+
+Removing someone from an organization (**Remove Member**,
+`POST /api/v1/auth/organization/remove-member`), or their leaving it
+(`POST /api/v1/auth/organization/leave`), ends their access through that
+membership on the next request. It deletes the membership, the person's team
+memberships in the organization, their linked Slack account there, and the
+administrator permission set their `owner` or `admin` tier gave them. What the
+table lists as kept works again if they become a member again:
+
+| What the person held | While they are out | When they are a member again |
+|---|---|---|
+| API keys made in that organization | Refused (`401`), but not revoked | The same keys work again |
+| Positions, permission sets granted directly, business-unit memberships | Kept, not applied | Apply again |
+| Records shared with them by name | Share kept, not applied | Shared with them again |
+| Team memberships | Deleted | Not restored: add them to the team again |
+| Linked Slack account | Deleted | Not restored: the person links it again |
+
+This happens as soon as the membership exists, whether an administrator adds
+the person with `add-member` or they accept a new invitation, and the response
+does not list what came back. Only the membership tier is new: it is the one
+the request or the invitation names. A key or a grant that has reached its own
+end date stays ended, and so does a key left unused past the inactivity window
+(90 days by default). An API key belongs to one organization, so the person's
+keys for their other organizations keep working throughout.
+
+**When someone has left for good**, removing the member is not enough. A
+platform administrator should also:
+
+1. **Ban the user** (**Ban User**), which refuses their sign-in, API keys and
+   OAuth tokens in every organization. Skip this step if the person still
+   belongs to another organization of the deployment.
+2. **Revoke their API keys** for this organization, in **Setup → Integrations &
+   Developer → API Keys**. A ban does not revoke them: lifting it makes them
+   work again. A key a platform administrator revokes for someone else can be
+   restored only by a platform administrator.
+3. **Remove their positions, permission sets and business units**, on the
+   **Positions**, **Permission Sets** and **Business Units** tabs of the
+   person's user record, and stop sharing records with them by name.
+
+Steps 2 and 3 can also be done after the person was removed. Before you add back
+someone who was a member earlier, check the same places first and end what they
+should no longer have.
+
+Two cases differ. When the identity provider deactivates the person through
+SCIM, their API keys are revoked and nobody can restore them ([When the identity
+provider deactivates a user](#when-the-identity-provider-deactivates-a-user)).
+An AI service account the person is accountable for is suspended when they leave
+its organization, and their return does not resume it
+([Connect your AI](/docs/ai/agents#connect-your-ai-byo-ai-over-mcp)).
 
 #### Deleting an organization
 
@@ -1859,6 +1913,9 @@ like any banned account's, with one field added:
   administrator's are both refused `403 PERMISSION_DENIED`. The person creates
   a new key under **Account → Developer → API Keys** and replaces the old one
   wherever it is configured.
+- It also deletes every [calendar link](/docs/ui/calendar-subscriptions) the
+  user made, in every organization. A re-activation restores none of them: the
+  person makes a new link from the view and subscribes with it again.
 - It also suspends every AI service account the user is accountable for, with
   the reason that the directory deactivated its owner. Nothing is revoked: the
   account's keys are refused while it is suspended. A re-activation does not

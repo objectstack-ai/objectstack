@@ -157,6 +157,7 @@ import {
   ssoDomainTooLong,
   stageSsoProviderDeleteImpact,
 } from './sso-provider-lifecycle.js';
+import { unlinkedSignInWays } from './unlinked-sign-in.js';
 import { ssoDomainEntryNotBare } from './sso-account-at-proven-domain.js';
 import {
   applyUserBan,
@@ -273,6 +274,7 @@ import {
 import { McpClientLastUseStamper, mcpClientLastUseStoreFor, issuedAtOf } from './mcp-client-last-use.js';
 import { runAfterResponse } from './run-after-response.js';
 import { markDirectoryProvisionedUsers } from './scim-identity-source.js';
+import { endCalendarFeedsAtDirectoryDeactivation } from './calendar-feed-revocation.js';
 import {
   revokeDirectoryDeactivatedApiKeys,
   scimDeactivationKeyRevocationIncompleteMessage,
@@ -5303,6 +5305,11 @@ export class AuthManager {
    * already landed); it is reported once at `error`. The `active: true` branch
    * and an administrator's ban leave keys alone.
    *
+   * An inactive state also deletes every calendar link the user owns, in every
+   * organization (`calendar-feed-revocation.ts`), on the same terms: a
+   * re-activation restores none, and a deletion that does not finish never fails
+   * the deprovision and is reported once at `error`.
+   *
    * An inactive state also suspends every AI service account the user is
    * accountable for, with the reason that the directory deactivated its owner
    * (`service-account-owner-leaves.ts`, the owner-left writer with its own
@@ -5433,6 +5440,9 @@ export class AuthManager {
       await endOpenedAsAtDirectoryDeactivation(engine as never, state.userId, this.config.logger as never);
       const revocation = await revokeDirectoryDeactivatedApiKeys(engine as never, state.userId);
       if (!revocation.complete) this.logScimKeyRevocationIncomplete(state.userId, revocation);
+      // ...and deletes the user's calendar links, a standing read as a key is; a
+      // re-activation restores none of them.
+      await endCalendarFeedsAtDirectoryDeactivation(engine as never, state.userId, this.config.logger as never);
       // ...and suspends the AI service accounts the user is accountable for; a
       // re-activation resumes none of them.
       const suspension = await suspendAccountsOfDirectoryDeactivatedOwner(engine as never, state.userId);
@@ -6966,7 +6976,7 @@ export class AuthManager {
         });
       }
     }
-    const unreadable = await stageSsoProviderDeleteImpact(ctx, this.getDataEngine(), providerId);
+    const unreadable = await stageSsoProviderDeleteImpact(ctx, this.getDataEngine(), providerId, unlinkedSignInWays(this));
     if (unreadable) throw new APIError(unreadable.status, { code: unreadable.code, message: unreadable.message });
   }
 
@@ -6979,7 +6989,7 @@ export class AuthManager {
    */
   private async settleSsoProviderDelete(ctx: any): Promise<void> {
     if (ctx?.path !== SSO_PROVIDER_DELETE_PATH) return;
-    await settleDeletedSsoProvider(ctx, this.getDataEngine(), (message) => {
+    await settleDeletedSsoProvider(ctx, this.getDataEngine(), unlinkedSignInWays(this), (message) => {
       const sink = this.config.logger as { error?: (msg: string) => void } | undefined;
       if (typeof sink?.error === 'function') sink.error(message);
       else console.error(message);
@@ -7319,6 +7329,11 @@ export class AuthManager {
    */
   public isPhoneNumberEnabled(): boolean {
     return ((this.config.plugins ?? {}) as any).phoneNumber === true;
+  }
+
+  /** Is the emailed sign-in link mounted? The answer `buildPluginList()` mounts it by. */
+  public isMagicLinkEnabled(): boolean {
+    return this.config.plugins?.magicLink === true;
   }
 
   /**

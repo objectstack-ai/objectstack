@@ -218,10 +218,11 @@ const JOB_PULL_EXCLUSIVE =
  * context its `handler` is handed, and its `pull`'s target read and writes
  * alike. The value shape is the scheduled flow's
  * ({@link ScheduleOrganizationSchema}, `sys_organization.id`), reused, and so
- * is the deployment-posture rule that judges it: the maintainer's 2026-09-08
- * ruling on scheduled work across organizations, extended from scheduled flows
- * to jobs by ruling Q2-O1 on the connector-sync card. That rule is
- * `resolveScheduledWorkPolicy` (`@objectstack/types`), read by the job binder
+ * is the deployment-posture rule that judges a `body` or `handler` job: the
+ * maintainer's 2026-09-08 ruling on scheduled work across organizations,
+ * extended from scheduled flows to jobs by ruling Q2-O1 on the connector-sync
+ * card. ADR-0153 D8 narrows it for the `pull` form, which declares one under
+ * every walled posture. The rule is `resolveScheduledWorkPolicy` (`@objectstack/types`), read by the job binder
  * at BIND — never here: whether the key is required depends on the
  * deployment's tenancy posture and its scheduled-work switch, and neither is
  * knowable at authoring time (`automation/schedule-organization.zod.ts` says
@@ -230,12 +231,15 @@ const JOB_PULL_EXCLUSIVE =
 const JOB_ORGANIZATION_DESCRIPTION =
   'Organization id (sys_organization.id) this job runs as — its `body`\'s `ctx.api`, the execution '
   + 'context its `handler` is handed, and its `pull`\'s reads and writes alike, as a system run '
-  + 'carrying that organization. A scheduled run has no session to inherit one from. Judged at bind '
-  + 'by the posture rule scheduled flows use: required under the isolated tenancy posture (a job that '
-  + 'declares none is not scheduled); optional under group (undeclared, the run carries no '
-  + 'organization and a tenant-scoped write it makes is refused); not required under single (the '
-  + 'install\'s one organization is resolved beneath each write). Where declared, it is the '
-  + 'organization the run acts as on every posture.';
+  + 'carrying that organization. A scheduled run has no session to inherit one from. Whether it is '
+  + 'required depends on the run form and the deployment\'s tenancy posture. A `pull` job must declare it '
+  + 'under the isolated and group postures: with packaged scheduled work switched on the boot is refused, '
+  + 'naming the job, and an install of the package is refused whether or not it is switched on. A `body` or '
+  + '`handler` job is judged when it is scheduled, by the rule scheduled flows use: required under isolated '
+  + '(undeclared, it is not scheduled); optional under group (undeclared, the run carries no organization and '
+  + 'a tenant-scoped write it makes is refused). Not required under single for any form (the install\'s one '
+  + 'organization is resolved beneath each write). Where declared, it is the organization the run acts as on '
+  + 'every posture.';
 
 /**
  * The time limit of a body job has ONE spelling: the job's own `timeoutMs`.

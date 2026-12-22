@@ -17,6 +17,12 @@
  * identity (`listSlotNameOf`), so a stored `object_extension` is named by its
  * target (#29596).
  *
+ * Since #42314 item 2, `convertStoredItem` is its conversion followed by its
+ * warning half, `warnStoredItemConversion`, and a door that already holds a
+ * row's one-row result serves it through `serveStoredItemConversion`: the
+ * protocol's own read, with the one remedy text and the one warn-once set,
+ * minus the second run of the chain.
+ *
  * ## How the moved bodies reach the class
  *
  * The shape #23050 set for `rest-server.ts` (its `data-action-routes.ts`
@@ -40,6 +46,7 @@
 import { applyConversionsToStoredItem, storedBatchConversionIds, type ConversionNotice, type ConversionTodoNotice } from '@objectstack/spec';
 import { pluralToSingular } from '@objectstack/spec/shared';
 import type { ObjectStackProtocolImplementation } from './protocol.js';
+import type { ProtocolHost } from './protocol-host.js';
 import { withDeclaredPageTypeDefault } from './protocol.js';
 import { listSlotNameOf } from './protocol-object-extension-item.js';
 import { batchPassKeyOfNotice } from './stored-object-rows-batch.js';
@@ -90,14 +97,49 @@ function oneRowRemedy(singular: string, n: ConversionNotice, awaiting: readonly 
         `"os migrate meta --stored --apply") to persist the canonical shape.`;
 }
 
+/** A one-row conversion's result: the chain's item and its notices (`convertStoredItemDetailed`). */
+export interface StoredItemConversionResult {
+    readonly item: unknown;
+    readonly notices: readonly ConversionNotice[];
+}
+
+/**
+ * [#42314 item 2] A result already computed for the next one-row read of
+ * exactly this `type` and `data`, set only for the length of one
+ * {@link serveStoredItemConversion} call and taken by the first read that
+ * matches it. The read is synchronous, so no other read runs in between.
+ */
+let precomputed: { readonly type: string; readonly data: unknown; readonly result: StoredItemConversionResult } | undefined;
+
 /** The body of `ObjectStackProtocolImplementation#convertStoredItem`; the method's docblock there is its contract. */
 export function convertStoredItem(
     this: Pick<StoredItemConversionHost, 'convertStoredItemDetailed' | 'storedConversionWarned'>,
     type: string,
     data: unknown,
 ): unknown {
+    const ready = precomputed !== undefined && precomputed.type === type && precomputed.data === data
+        ? precomputed.result
+        : undefined;
+    precomputed = undefined;
+    return warnStoredItemConversion.call(this, type, data, ready ?? this.convertStoredItemDetailed(type, data));
+}
+
+/**
+ * [#42314 item 2] The warning half of {@link convertStoredItem}: each notice
+ * of a one-row conversion `result` of `data` warned once per conversion, row
+ * and process through the protocol's warn-once set, with the one-row remedy
+ * ({@link oneRowRemedy}), and the served item (a page's declared `type`
+ * default filled). `result` is the chain's answer for `data` alone, computed
+ * here or handed in by a door that already holds it.
+ */
+export function warnStoredItemConversion(
+    this: Pick<StoredItemConversionHost, 'storedConversionWarned'>,
+    type: string,
+    data: unknown,
+    result: StoredItemConversionResult,
+): unknown {
     const singular = pluralToSingular(type);
-    const { item: converted, notices } = this.convertStoredItemDetailed(type, data);
+    const { item: converted, notices } = result;
     // [#42392] Judged over the whole row before any line prints: the first
     // notice of an entry is the one warned, and it may not be the key the
     // door refuses over.
@@ -122,6 +164,31 @@ export function convertStoredItem(
         );
     }
     return withDeclaredPageTypeDefault(singular, converted);
+}
+
+/**
+ * [#42314 item 2] The host seam a door that already converted a row alone
+ * serves it through: the protocol's own one-row read (`host.convertStoredItem`)
+ * of `data`, which takes `result` instead of running the chain again, so the
+ * row warns through the protocol's warn-once set with the one-row remedy, as
+ * any read of it does. `result` must be the one-row conversion of `data`
+ * (`convertStoredItemDetailed(type, data)`); the boot hydration hands in the
+ * stored batch's answer for a row no move touches (`storedObjectRowsBatch`,
+ * `answerEveryObjectRow`). A host whose `convertStoredItem` is not the
+ * protocol's (a test double) answers as it would anyway.
+ */
+export function serveStoredItemConversion(
+    host: Pick<ProtocolHost, 'convertStoredItem'>,
+    type: string,
+    data: unknown,
+    result: StoredItemConversionResult,
+): unknown {
+    precomputed = { type, data, result };
+    try {
+        return host.convertStoredItem(type, data);
+    } finally {
+        precomputed = undefined;
+    }
 }
 
 /** The body of `ObjectStackProtocolImplementation#convertStoredItemDetailed`; the method's docblock there is its contract. */

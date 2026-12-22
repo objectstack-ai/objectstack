@@ -54,11 +54,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       valid_until: {
         label: "Válido até",
-        help: "A atribuição termina neste momento (UTC). Deixe em branco para não ter data de término. Obrigatório em acesso de emergência e em atribuição a um agente de IA. Ela termina na hora, sem esperar nenhuma tarefa agendada."
+        help: "A atribuição termina neste momento (UTC). Obrigatório ao dar um conjunto de permissões diretamente a uma pessoa. Ela termina na hora, sem esperar nenhuma tarefa agendada."
       },
       reason: {
         label: "Motivo",
-        help: "Por que esta atribuição existe. Obrigatório em atribuições delegadas e de acesso de emergência. Para um agente de IA, informe a tarefa para a qual ele recebeu acesso."
+        help: "Por que esta pessoa precisa deste conjunto de permissões. Obrigatório ao dar um conjunto de permissões diretamente a uma pessoa. Para um agente de IA, informe a tarefa para a qual ele recebeu acesso."
       },
       last_certified_at: {
         label: "Última certificação em",
@@ -77,7 +77,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
     },
     _validations: {
       validity_window_order: {
-        message: "\"Válido até\" precisa ser posterior a \"Válido a partir de\". A concessão vale de \"Válido a partir de\" até \"Válido até\", sem incluí-lo, então uma janela que termina no início ou antes dele não concede nada. Deixe qualquer um em branco para uma janela aberta."
+        message: "\"Válido até\" precisa ser posterior a \"Válido a partir de\". A concessão vale de \"Válido a partir de\" até \"Válido até\", sem incluí-lo, então uma janela que termina no início ou antes dele não concede nada. Deixe \"Válido a partir de\" em branco para uma concessão que começa imediatamente."
       }
     }
   },

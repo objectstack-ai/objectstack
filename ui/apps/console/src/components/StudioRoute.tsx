@@ -215,12 +215,16 @@ export function useStudioTabTitle(): void {
  * The subtree mounts outside every other error boundary, so it carries its own
  * (`StudioChunkRecovery`): a builder chunk that fails to load reloads once, and
  * any other error draws the app-shell fallback instead of an empty root.
+ *
+ * It also mounts outside the `/home` + `/apps` layout route, so it reads the
+ * caller's regional defaults itself (`readsLocalization`): without them every
+ * Studio time followed the browser's clock (objectstack#42609).
  */
 export function StudioRoute() {
   useStudioTabTitle();
   return (
     <StudioChunkRecovery>
-      <ProtectedRoute>
+      <ProtectedRoute readsLocalization>
         <RequireStudioAccess>
           <Outlet />
         </RequireStudioAccess>

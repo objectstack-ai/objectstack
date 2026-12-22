@@ -179,6 +179,34 @@ const TYPE_LABELS_ZH: Record<string, string> = {
 };
 
 /**
+ * The name of a registered type that has no row in the two tables above, for a
+ * caller that holds no served label (objectstack#42654): the Delete package
+ * dialog counts a package's items by type and read `position_extension` there.
+ *
+ * It answers only after the caller's own label: `/meta/types` serves these
+ * types' labels in the reader's language, and a row here covers English and
+ * Chinese alone. `position_extension` and `permission_extension` are what Setup
+ * calls an adjustment (`upgradeNoticesCopy.ts`, `permissionSetsCopy.ts`).
+ * `packageDeleteTypeNames-42654.test.tsx` holds that every registered type has
+ * a name in one of the three tables.
+ */
+const UNSERVED_TYPE_LABELS: Record<string, { en: string; zh: string }> = {
+  object_extension: { en: 'Object Extension', zh: '对象扩展' },
+  picklist_extension: { en: 'Picklist Extension', zh: '选项列表扩展' },
+  seed: { en: 'Seed Data', zh: '种子数据' },
+  form: { en: 'Form', zh: '表单' },
+  dataset: { en: 'Dataset', zh: '数据集' },
+  external_catalog: { en: 'External Catalog', zh: '外部目录' },
+  position_extension: { en: 'Position Adjustment', zh: '岗位调整' },
+  permission_extension: { en: 'Permission Set Adjustment', zh: '权限集调整' },
+  capability: { en: 'Capability', zh: '能力' },
+  queue: { en: 'Queue', zh: '队列' },
+  assignment_rule: { en: 'Assignment Rule', zh: '分配规则' },
+  ai_context: { en: 'AI Context Pack', zh: 'AI 上下文包' },
+  knowledge_source: { en: 'Knowledge Source', zh: '知识源' },
+};
+
+/**
  * The group name each registered metadata `domain` is drawn with, everywhere a
  * domain is named: the Studio menu, the All metadata directory's headings and
  * chips, and the domain badge on a type or item page (Setup's datasource pages
@@ -680,8 +708,12 @@ export function translateMetadataType(
   // even when the user's locale is zh-CN).
   const localized = pickTable(locale).types[type];
   if (localized) return localized;
-  // Fall back to caller-supplied label (typically the server's English one).
-  return fallback ?? type;
+  // Fall back to the caller-supplied label (typically the server's). The raw
+  // type id is not a label: callers pass it when the served entry has none.
+  if (fallback !== undefined && fallback !== type) return fallback;
+  const unserved = UNSERVED_TYPE_LABELS[type];
+  if (unserved) return isZhLocale(locale) ? unserved.zh : unserved.en;
+  return type;
 }
 
 export function translateMetadataDomain(

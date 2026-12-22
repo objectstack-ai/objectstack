@@ -363,6 +363,11 @@ const READERS: Record<string, Row> = {
     disposition: 'row-value',
     why: "reads the tenant column off the snapshotted root row; a federated row has none, so the entry takes the deleting context's organization",
   },
+  // [#42681] A purge says which organization the entry it removes belongs to, so the audit row lands there.
+  'recycle-bin/purge.ts#purgeRecycleBinEntry :: resolveTenantFieldName()': {
+    disposition: 'row-value',
+    why: "reads the tenant column off the recycle bin's own entry, a row of a platform table the engine provisions, never of the federated object the entry came from",
+  },
   // [#30237] A restore's unique probe scopes a per-organization value to the snapshotted row's own organization.
   'recycle-bin/restore.ts#judgeRestore :: resolveTenantFieldName()': {
     disposition: 'row-value',
@@ -425,11 +430,23 @@ const READERS: Record<string, Row> = {
   },
   'plugin.ts#registerAuditHooks :: created_by': {
     disposition: 'writer',
-    why: 'stamps the acting user onto a record the caller writes; it reads nothing',
+    why: 'stamps the acting user onto a record the caller writes, where the object has the column (`isStampableColumn`); it reads nothing',
   },
   'plugin.ts#registerAuditHooks :: updated_by': {
     disposition: 'writer',
-    why: 'stamps the acting user onto a record the caller writes; it reads nothing',
+    why: 'stamps the acting user onto a record the caller writes, where the object has the column (`isStampableColumn`); it reads nothing',
+  },
+  'plugin.ts#registerAuditHooks :: created_at': {
+    disposition: 'writer',
+    why: 'stamps the write instant onto a record the caller writes, where the object has the column (`isStampableColumn`); it reads nothing',
+  },
+  'plugin.ts#registerAuditHooks :: updated_at': {
+    disposition: 'writer',
+    why: 'stamps the write instant onto a record the caller writes, where the object has the column (`isStampableColumn`); it reads nothing',
+  },
+  'plugin.ts#registerAuditHooks :: isFederatedObject()': {
+    disposition: 'not-a-read',
+    why: '[#42787] picks which timestamps a write may stamp: a table the platform makes has both, a federated one is asked per column; it reads no row',
   },
   'engine-compatibility-api.ts#applyPublishedColumnChanges :: isFederatedObject()': {
     disposition: 'not-a-read',
@@ -493,6 +510,10 @@ const READERS: Record<string, Row> = {
   },
   // The update stamps an all-dropped update leaves unwritten: a set of payload KEYS, judged
   // against the payload in hand, never a column read.
+  'engine-update-payload-id.ts#withoutAddressOnFederatedWrite :: isFederatedObject()': {
+    disposition: 'not-a-read',
+    why: 'keeps the row address out of the SET payload of an external table; it reads and names no injected column',
+  },
   'engine-update.ts#<module> :: updated_at': { disposition: 'not-a-read', why: VOCABULARY },
   'engine-update.ts#<module> :: updated_by': { disposition: 'not-a-read', why: VOCABULARY },
   'declared-read-columns.ts#<module> :: created_at': { disposition: 'not-a-read', why: VOCABULARY },
@@ -648,6 +669,10 @@ const READERS: Record<string, Row> = {
   'federated-object.ts#isFederatedUnprovisionedInjectedColumn :: resolveInjectedColumnProvenance()': {
     disposition: 'definition',
     why: 'the general predicate reads the registry provenance and names no column',
+  },
+  'federated-object.ts#isStampableColumn :: isFederatedUnprovisionedInjectedColumn()': {
+    disposition: 'definition',
+    why: '[#42787] the write-side question: the general predicate, or a columnMap entry that names the remote column',
   },
 };
 

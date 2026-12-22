@@ -284,10 +284,10 @@ Complete, production-grade integration with external systems. Includes authentic
 >   job's `retryPolicy`), a pull whose rows the import runner refused records it
 >   `degraded` with the counts.
 > - **The organization it writes as.** The pull runs as the job's declared
->   `organization` (`{ isSystem: true, tenantId }`), judged at bind by the posture rule
->   scheduled flows use: required under the `isolated` tenancy posture (a job with none
->   is not scheduled), optional under `group` (undeclared, a tenant-scoped write is
->   refused), not required under `single`.
+>   `organization` (`{ isSystem: true, tenantId }`). Under the `isolated` and `group`
+>   tenancy postures a pull job must declare one: a boot with packaged scheduled work
+>   switched on is refused, naming the job, and so is an install of its package. Not
+>   required under `single`.
 > Already authored the retired keys? `os migrate meta --from 17` lists the mechanical edits.
 
 ### Use Cases
