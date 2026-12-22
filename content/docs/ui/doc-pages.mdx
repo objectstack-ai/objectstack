@@ -87,10 +87,14 @@ bare name and coexist — neither silently overwrites the other.
 > single-doc detail route resolves a name within a package id —
 > `getItem('doc', name, packageId)`, surfaced as
 > `?package=<packageId>` on `GET /api/v1/meta/doc/<name>`. A bare
-> `/docs/<name>` link is best-effort (first match), while a caller that
-> carries its package id resolves to its own package's doc. The earlier
-> "one global URL per doc" framing from ADR-0046 was superseded by
-> ADR-0048's package-scoped resolution.
+> `/docs/<name>` link names no package: if the environment has its own doc
+> of that name, that one opens; otherwise it opens the doc when one enabled
+> package ships the name. When two or more do, the read is refused with
+> `409 RESOURCE_CONFLICT` naming them, and the console asks the reader to
+> choose a package. To link to one package's doc however many ship the name,
+> write `/apps/<packageId>/docs/<name>`. The earlier "one global URL per
+> doc" framing from ADR-0046 was superseded by ADR-0048's package-scoped
+> resolution.
 
 ## Cross-references
 
