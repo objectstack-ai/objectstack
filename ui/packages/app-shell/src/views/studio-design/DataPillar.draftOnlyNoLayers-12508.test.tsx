@@ -174,8 +174,8 @@ describe('DataPillar — a draft-only object logs no failed read (objectui#12508
     server.draftHeaders = ['st_ticket'];
     await openPillar('st_ticket');
 
-    expect(reads('st_ticket', '')).toEqual([404]);
-    expect(reads('st_ticket', '/layers')).toEqual([404]);
+    await waitFor(() => expect(reads('st_ticket', '')).toEqual([404]));
+    await waitFor(() => expect(reads('st_ticket', '/layers')).toEqual([404]));
   });
 
   // objectstack#36904 — the address can name an object that is not there.
@@ -183,7 +183,7 @@ describe('DataPillar — a draft-only object logs no failed read (objectui#12508
     server.published = [kase];
     await openPillar('st_gone');
 
-    expect(reads('st_gone', '/layers')).toEqual([404]);
+    await waitFor(() => expect(reads('st_gone', '/layers')).toEqual([404]));
     expect(await screen.findByTestId('data-object-not-found')).toHaveTextContent('st_gone');
     // Not offered as a new object to design.
     expect(screen.queryByText(t('engine.studio.data.draftObjectTitle', 'en'))).toBeNull();
@@ -193,7 +193,7 @@ describe('DataPillar — a draft-only object logs no failed read (objectui#12508
     server.published = [kase];
     await openPillar('st_case');
 
-    expect(reads('st_case', '/layers')).toEqual([200]);
+    await waitFor(() => expect(reads('st_case', '/layers')).toEqual([200]));
     fireEvent.click(await screen.findByRole('button', { name: 'Field layout' }));
     expect(await screen.findByText('Title')).toBeInTheDocument();
   });
@@ -203,7 +203,7 @@ describe('DataPillar — a draft-only object logs no failed read (objectui#12508
     server.failLayers.add('st_case');
     await openPillar('st_case');
 
-    expect(reads('st_case', '/layers')).toEqual([500]);
+    await waitFor(() => expect(reads('st_case', '/layers')).toEqual([500]));
     expect(await screen.findByTestId('studio-refusal')).toBeInTheDocument();
   });
 });
