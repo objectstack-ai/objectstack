@@ -146,6 +146,21 @@ describe('AcceptInvitationPage — the not-the-recipient refusal offers a way to
     expect(signOutCalls).toHaveLength(1);
   });
 
+  // Read by code, not by text: the recipient refusal's message under another
+  // code offers no sign-out, and the code under unrelated text still does.
+  it('the not-the-recipient message under another code shows no sign-out action', async () => {
+    refusal.current = coded('INVITATION_NOT_FOUND', 403, 'You are not the recipient of the invitation');
+    renderPage();
+    expect(await screen.findByRole('button', { name: 'Go to organizations' })).toBeInTheDocument();
+    expect(screen.queryByTestId('accept-invitation-sign-out')).toBeNull();
+  });
+
+  it('the not-the-recipient code under unrelated text still shows the sign-out action', async () => {
+    refusal.current = coded('YOU_ARE_NOT_THE_RECIPIENT_OF_THE_INVITATION', 403, 'Something else went wrong');
+    renderPage();
+    expect(await screen.findByTestId('accept-invitation-sign-out')).toHaveTextContent('Sign out and switch account');
+  });
+
   it.each([
     ['the coded not-found', coded('INVITATION_NOT_FOUND', 400, 'Invitation not found')],
     ['the code-less lookup not-found', coded(undefined, 400, 'Invitation not found!')],
