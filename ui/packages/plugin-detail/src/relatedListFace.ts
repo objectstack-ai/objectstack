@@ -27,6 +27,8 @@ export interface RelatedListFace {
   emptyRoot: string;
   header: string;
   content: string;
+  /** Added to the phone's card gallery, which brings an inset of its own. */
+  gallery?: string;
 }
 
 const CARD_FACE: RelatedListFace = {
@@ -42,6 +44,7 @@ const BARE_FACE: RelatedListFace = {
   header: 'py-3 px-0 sm:py-3 min-h-12 sm:min-h-0',
   // The surrounding card's own padding closes the block.
   content: 'p-0',
+  gallery: 'p-0',
 };
 
 /** The classes `variant` draws with; anything but `bare` is the card. */

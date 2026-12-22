@@ -18,6 +18,7 @@ import * as React from 'react';
 import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import { ComponentRegistry } from '@object-ui/core';
 import { RecordContextProvider, SchemaRenderer } from '@object-ui/react';
 // Registers `page:card` and `record:related_list`.
 import '@object-ui/components';
@@ -117,5 +118,22 @@ describe('record:related_list.variant inside a page:card (objectstack#41482)', (
     const root = refusal.closest<HTMLElement>('[data-related-list-variant]')!;
     expect(root).toHaveClass('border-0');
     expect(refusal.parentElement).toHaveClass('p-0');
+  });
+
+  it.each([['bare', 'p-0'], ['card', undefined]])('phone, %s: the card gallery keeps its own inset only in a card', async (variant, className) => {
+    const seen = vi.fn();
+    const Gallery = ({ schema }: { schema: { className?: string } }) => {
+      seen(schema.className);
+      return <div data-testid="gallery" />;
+    };
+    ComponentRegistry.register('object-gallery', Gallery as never);
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
+    try {
+      mount({ variant });
+      await screen.findByTestId('gallery');
+      expect(seen).toHaveBeenLastCalledWith(className);
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 });
+    }
   });
 });
