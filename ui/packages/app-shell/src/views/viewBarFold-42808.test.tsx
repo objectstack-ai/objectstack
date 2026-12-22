@@ -18,6 +18,9 @@ import * as React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
+// The page's source loads these on demand: paid at collection, never inside a
+// case's clocked window (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 import '@object-ui/components';
 import { ActionProvider } from '@object-ui/react';
 import { ObjectViewBarTrailing } from './objectViewPageHeader';
