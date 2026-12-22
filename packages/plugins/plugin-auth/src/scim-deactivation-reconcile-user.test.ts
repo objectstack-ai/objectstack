@@ -135,11 +135,7 @@ import { SysMigration } from '@objectstack/platform-objects/system';
 import { FORCED_RESET_REVOKE_REASON } from './forced-reset-revocation.js';
 import { MEMBERSHIP_ENDED_REVOKE_REASON } from './membership-ended-session.js';
 import { SCIM_DEACTIVATION_REVOKE_REASON } from './scim-deactivation-key-revocation.js';
-import {
-  SERVICE_ACCOUNT_OWNER_BANNED_REASON,
-  SERVICE_ACCOUNT_OWNER_DEACTIVATED_REASON,
-  SERVICE_ACCOUNT_OWNER_LEFT_REASON,
-} from './service-account-owner-leaves.js';
+import { SERVICE_ACCOUNT_OWNER_LEFT_REASON } from './service-account-owner-leaves.js';
 import {
   runResumeServiceAccount,
   runSetServiceAccountOwner,
