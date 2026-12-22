@@ -177,7 +177,8 @@ describe.skipIf(!CHROMIUM)('the printed page, in a real Chromium', () => {
     const child = spawn(
       CHROMIUM!,
       ['--headless=new', '--no-sandbox', '--no-first-run', '--remote-debugging-address=127.0.0.1', '--remote-debugging-port=0', `--user-data-dir=${dir}`, 'about:blank'],
-      { stdio: ['ignore', 'ignore', 'pipe'] },
+      // Its own process group, so the teardown ends its helper processes too.
+      { stdio: ['ignore', 'ignore', 'pipe'], detached: true },
     );
     const endpoint = await new Promise<string>((resolve, reject) => {
       let stderr = '';
@@ -201,7 +202,9 @@ describe.skipIf(!CHROMIUM)('the printed page, in a real Chromium', () => {
         if (remote.child.exitCode !== null) resolve();
         else remote.child.once('exit', () => resolve());
       });
-      remote.child.kill();
+      // The whole group at once: a helper that outlives the browser keeps
+      // writing its profile, and the directory cannot be removed under it.
+      process.kill(-remote.child.pid!, 'SIGKILL');
       await exited;
       rmSync(remote.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }

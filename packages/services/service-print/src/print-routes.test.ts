@@ -303,6 +303,18 @@ describe('pdfContentDisposition — total over every name', () => {
 });
 
 describe('the print door — the refusals card ③ pins, relayed through the door', () => {
+  it('a record the caller cannot read, asked for in Chinese: RECORD_NOT_FOUND / 404 with its userMessage in Chinese', async () => {
+    const d = door();
+    await d.ready();
+    const answer = await d.call({
+      bearer: 'alice',
+      body: { ...INVOICE, recordId: 'inv_bob' },
+      headers: { 'accept-language': 'zh-CN,zh;q=0.9' },
+    });
+    expect(envelope(answer)).toEqual(['RECORD_NOT_FOUND', 404]);
+    expect(answer.body.error.userMessage).toBe(BUILTIN_OPERATION_MESSAGES['zh-CN']!.record_not_found);
+  });
+
   it('no render driver configured: SERVICE_UNAVAILABLE / 503, reported, before anything is minted or read', async () => {
     const d = door({ placement: { state: 'unconfigured', reason: 'No print engine is configured. Set OS_PRINT_CHROMIUM_PATH.' } });
     const logged = quietFaultLog();
