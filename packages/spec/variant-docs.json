@@ -155,6 +155,12 @@
       "reason": "API response envelope, not authored metadata."
     },
     {
+      "key": "status:generating|ready",
+      "label": "Office preview answer",
+      "exempt": "not-authorable",
+      "reason": "Wire protocol: the response body of GET /storage/files/:fileId/preview/url, saying whether the PDF copy is stored or being made. Nobody writes it into metadata. The service-storage README describes both answers."
+    },
+    {
       "key": "type:delete|insert|retain",
       "label": "collaboration op component",
       "exempt": "not-authorable",

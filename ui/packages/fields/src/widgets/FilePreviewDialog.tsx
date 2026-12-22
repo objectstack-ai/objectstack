@@ -25,8 +25,11 @@
  *     decides: a type off its list (`PREVIEW_TYPE_UNSUPPORTED`) or a
  *     deployment with no converter (`PREVIEW_NOT_CONFIGURED`) draws the
  *     "unsupported, please download" state, word for word as before the door
- *     existed. While the door converts, the dialog says it is generating the
- *     preview; a source past the door's cap, a password-protected document, a
+ *     existed. The door never waits for a conversion: while it converts it
+ *     answers "generating", and the dialog says so and asks again until the
+ *     copy is there, the door refuses, or the time the door gives it runs out
+ *     (then the busy state, with its retry); closing the dialog or moving to
+ *     another file stops the asking (objectstack#42570). A source past the door's cap, a password-protected document, a
  *     conversion that failed and a busy converter (with a retry) are their own
  *     states, each with the download. ⛔ The download always reads the original
  *     file, never the PDF copy.
@@ -99,13 +102,13 @@ export interface FilePreviewDialogProps {
    * A rejection whose `code` (or `cause.code`) is a `PREVIEW_*` code draws
    * that code's state; any other rejection is the refusal, its `message`
    * shown as it is, so pass the copy the download would have shown.
-   * Default: the door's redirecting route (`…/files/:fileId/preview`) beside
-   * the file's stable storage endpoint, probed without following the redirect.
-   * A host that reads the door's JSON answer may return `{ url, truncation }`
-   * as it came: a copy of a workbook cut to its first rows then says so above
-   * the view.
+   * Return the door's `data` as it came: a copy of a workbook cut to its first
+   * rows (`truncation`) then says so above the view, and a `generating` answer
+   * is asked again after its `retryAfterSeconds`, up to its
+   * `giveUpAfterSeconds`. A bare string is a whole copy's link.
+   * Default: that same route beside the file's stable storage endpoint.
    */
-  resolvePreviewUrl?: (file: FilePreviewItem, index: number) => Promise<string | FilePreviewCopy>;
+  resolvePreviewUrl?: (file: FilePreviewItem, index: number) => Promise<string | FilePreviewCopy | FilePreviewGenerating>;
   /** The download. Default: a link to the resolved URL with `download` set. */
   onDownload?: (file: FilePreviewItem, index: number) => void;
   /** The fetch used to read text and CSV, and to probe the default URL. */
@@ -118,8 +121,19 @@ export interface FilePreviewDialogProps {
  * each sheet holds at most `maxSheetRows` rows, the workbook `maxWorkbookRows`.
  */
 export interface FilePreviewCopy {
+  /** Absent on a link a host minted itself. */
+  status?: 'ready';
   url: string;
   truncation?: { maxSheetRows: number; maxWorkbookRows: number };
+}
+
+/** The door's other answer (objectstack#42570): the copy is being made, and there is no link yet. */
+export interface FilePreviewGenerating {
+  status: 'generating';
+  /** Ask again after this many seconds. */
+  retryAfterSeconds: number;
+  /** Stop asking this many seconds after the first ask. */
+  giveUpAfterSeconds: number;
 }
 
 /**
@@ -240,9 +254,9 @@ class PreviewDoorAnswer extends Error {
 }
 
 /**
- * The preview door's redirecting route for a file: beside its stable storage
- * endpoint (`…/storage/files/:id` → `…/storage/files/:id/preview`), else from
- * its id on the default storage base. `undefined` when neither is known.
+ * The preview door's JSON route for a file: beside its stable storage endpoint
+ * (`…/storage/files/:id` → `…/storage/files/:id/preview/url`), else from its id
+ * on the default storage base. `undefined` when neither is known.
  */
 function previewRouteOf(file: FilePreviewItem): string | undefined {
   const url = file.url?.trim();
@@ -250,13 +264,13 @@ function previewRouteOf(file: FilePreviewItem): string | undefined {
     try {
       const parsed = new URL(url, window.location.href);
       if (/\/storage\/files\/[^/]+$/.test(parsed.pathname) && !parsed.search && parsed.origin === window.location.origin) {
-        return `${url.replace(/\/+$/, '')}/preview`;
+        return `${url.replace(/\/+$/, '')}/preview/url`;
       }
     } catch {
       /* not a URL */
     }
   }
-  if (file.id) return `/api/v1/storage/files/${encodeURIComponent(file.id)}/preview`;
+  if (file.id) return `/api/v1/storage/files/${encodeURIComponent(file.id)}/preview/url`;
   return undefined;
 }
 
@@ -279,7 +293,7 @@ type BodyState =
   /** The browser could not read the bytes in the page (cross-origin without CORS). */
   | { status: 'blocked' }
   | { status: 'tooLarge' }
-  /** The preview door is converting an Office file. */
+  /** The preview door is converting an Office file, or is slow to answer. */
   | { status: 'generating' }
   /** The preview door answered a refusal instead of a PDF copy. */
   | { status: 'door'; refusal: PreviewDoorRefusal };
@@ -358,8 +372,8 @@ function useResolver(
 }
 
 /**
- * The preview door's link for an Office file, asked once per file and
- * remembered, like {@link useResolver}. A refusal by the door rejects with
+ * The preview door's answer for an Office file: a link is remembered, like
+ * {@link useResolver}; "generating" is not, so the next ask goes out. A refusal by the door rejects with
  * its code; a refusal by the download gate rejects with the download's copy.
  */
 function usePreviewResolver(
@@ -367,18 +381,18 @@ function usePreviewResolver(
   fetchImpl: typeof fetch,
   t: (key: string, params?: Record<string, unknown>) => string,
 ) {
-  const cache = React.useRef(new Map<string, Promise<FilePreviewCopy>>());
+  const cache = React.useRef(new Map<string, Promise<FilePreviewCopy | FilePreviewGenerating>>());
   const latest = React.useRef({ resolvePreviewUrl, fetchImpl, t });
   React.useEffect(() => {
     latest.current = { resolvePreviewUrl, fetchImpl, t };
   });
   return React.useCallback(
-    (file: FilePreviewItem, index: number): Promise<FilePreviewCopy> => {
+    (file: FilePreviewItem, index: number): Promise<FilePreviewCopy | FilePreviewGenerating> => {
       const { resolvePreviewUrl, fetchImpl, t } = latest.current;
       const key = fileKey(file, index);
       const hit = cache.current.get(key);
       if (hit) return hit;
-      const run = (async (): Promise<FilePreviewCopy> => {
+      const run = (async (): Promise<FilePreviewCopy | FilePreviewGenerating> => {
         if (resolvePreviewUrl) {
           const answer = await resolvePreviewUrl(file, index);
           return typeof answer === 'string' ? { url: answer } : answer;
@@ -387,23 +401,22 @@ function usePreviewResolver(
         if (!route) throw new PreviewDoorAnswer('PREVIEW_NOT_CONFIGURED');
         let res: Response;
         try {
-          // Not followed: a grant is the redirect to the PDF copy's signed
-          // link, and the frame (or the phone's new tab) follows it itself.
-          res = await fetchImpl(route, { redirect: 'manual', credentials: 'same-origin' });
+          res = await fetchImpl(route, { credentials: 'same-origin' });
         } catch {
           throw new PreviewRefusal(t('fields.filePreview.loadFailed'));
         }
-        if (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400) || res.ok) {
-          void res.body?.cancel().catch(() => undefined);
-          return { url: route };
-        }
-        let code: string | undefined;
+        let body: { code?: string; error?: { code?: string }; data?: FilePreviewCopy | FilePreviewGenerating } | null = null;
         try {
-          const body = (await res.json()) as { code?: string; error?: { code?: string } } | null;
-          code = body?.error?.code ?? body?.code;
+          body = await res.json();
         } catch {
           /* not JSON */
         }
+        if (res.ok) {
+          const data = body?.data;
+          if (data?.status === 'generating' || typeof data?.url === 'string') return data;
+          throw new PreviewRefusal(t('fields.filePreview.loadFailed'));
+        }
+        const code = body?.error?.code ?? body?.code;
         if (code?.startsWith('PREVIEW_')) throw new PreviewDoorAnswer(code);
         if (res.status === 401 || res.status === 403) throw new PreviewRefusal(t('fields.filePreview.denied'));
         // A server older than the preview door has no such route: its 404 is
@@ -412,8 +425,13 @@ function usePreviewResolver(
         throw new PreviewRefusal(t('fields.filePreview.loadFailed'));
       })();
       cache.current.set(key, run);
-      // A refusal is not remembered: a retry asks the door again.
-      run.catch(() => cache.current.delete(key));
+      // Neither a refusal nor "generating" is remembered: the next ask goes to the door.
+      run.then(
+        (answer) => {
+          if (answer.status === 'generating') cache.current.delete(key);
+        },
+        () => cache.current.delete(key),
+      );
       return run;
     },
     [],
@@ -521,12 +539,26 @@ export function FilePreviewDialog({
       const slow = setTimeout(() => {
         if (live) setState({ status: 'generating' });
       }, GENERATING_AFTER_MS);
-      (async () => {
+      let nextAsk: ReturnType<typeof setTimeout> | undefined;
+      const askedAt = Date.now();
+      const ask = async () => {
         try {
-          const { url, truncation } = await resolvePreview(file, index);
-          // The PDF copy's link is the view's own, never the download's:
-          // the remembered URL stays the original file's.
-          if (live) setState({ status: 'ready', url, sheetRows: truncation?.maxSheetRows });
+          const answer = await resolvePreview(file, index);
+          if (!live) return;
+          if (answer.status !== 'generating') {
+            // The PDF copy's link is the view's own, never the download's:
+            // the remembered URL stays the original file's.
+            setState({ status: 'ready', url: answer.url, sheetRows: answer.truncation?.maxSheetRows });
+            return;
+          }
+          const left = answer.giveUpAfterSeconds * 1000 - (Date.now() - askedAt);
+          if (left > 0) {
+            setState({ status: 'generating' });
+            // The last ask falls on the ceiling itself, never past it.
+            nextAsk = setTimeout(() => void ask(), Math.min(answer.retryAfterSeconds * 1000, left));
+          } else {
+            setState({ status: 'door', refusal: 'converterBusy' });
+          }
         } catch (err) {
           if (!live) return;
           const code = previewCodeOf(err);
@@ -539,10 +571,12 @@ export function FilePreviewDialog({
         } finally {
           clearTimeout(slow);
         }
-      })();
+      };
+      void ask();
       return () => {
         live = false;
         clearTimeout(slow);
+        clearTimeout(nextAsk);
       };
     }
     (async () => {
