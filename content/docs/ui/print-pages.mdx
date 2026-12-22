@@ -168,6 +168,14 @@ to read the record. A user who may read a record but not edit it prints it as
 anyone else does; a user who cannot read it is refused, and never learns
 whether it exists.
 
+The page is opened in that user's language and time zone, so the PDF reads as
+the page does on their own screen. The language is the one saved on their
+profile; else the request's `Accept-Language`, when the app lists that language;
+else the organization's (**Setup → Localization**), then the app's
+`i18n.defaultLocale`. The time zone is the organization's: the platform saves
+none per user. A value the browser refuses is dropped and logged, and the print
+goes on.
+
 ## Print from the console
 
 `PrintServicePlugin` also mounts one HTTP route on the kernel's HTTP server,
