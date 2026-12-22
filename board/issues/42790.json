@@ -1,0 +1,30 @@
+{
+  "number": 42790,
+  "kind": "issue",
+  "title": "feat(plugin-auth): the identity write guard admits the __c fields the platform pair declares on sys_user and sys_organization, and nothing else",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-22T00:33:13Z",
+  "updated_at": "2026-12-22T00:39:20Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42790",
+  "body": "repo:objectstack@os-jerry-ai · os-jerry-ai · session_01TsNV8EWcSTv4vDVCQuBnhx\n\nFiling gate: ③ a direct order · Source: topic #38172 — zhuangjianguo (Jerry), project thread 「规划平台定制包和内核白名单任务」, 2026-12-22T00:04Z, verbatim: 「只处理 阶段一到三，用 fable立卡」; before it 「用fable调研具体需要开发的任务清单，准备开专题」 (2026-12-21T23:41Z) and 「并按照业务价值划分阶段」 (2026-12-21T23:42Z). ⛔ Not a claim.\nParent: #38172 · stage 2, custom fields on Users and Organizations · card 2.5. All 17 cards of stages 1 to 3 are filed in one round on the order above; the default rule files only the current milestone (seat-lifecycle, Epic).\nDedupe: searched issues, open and closed, on 2026-12-22: `\"platform pair\"` 171 hits (first 30 read), `\"platform customization package\"` 26, `\"com.objectstack.kernel.custom\"` 5, `\"sys_custom\"` 8, `\"kernel whitelist\"` 17, `\"kernel allow-list\"` 5, `平台定制包` 414 and `内核白名单` 216 (loose matches, first 30 read each); `\"identity write guard\" \"__c\"` 1 hit (#38172 itself), `\"registerManagedUpdateWhitelist\"` 3 hits, all delivered (#2816 built the guard). No open or closed card carries this work; #38172 lists it as a table row.\nGrade: area:data · Feature · p3 (the topic's grade; no named customer) · without it the new column cannot be filled in · evidence: read from the code at `origin/main` `4ca3a8cb`, nothing run\nIf-never-done: customer-visible — an administrator types an employee number on a user's page, saves, and the value is dropped\nBlocked-by: #42788\n\n## Why\n\nThe identity write guard lets a user-context update touch registered fields only. A custom field declared by the platform customization package is not registered, so its value is stripped: `packages/plugins/plugin-auth/src/identity-write-guard.ts:209` deletes the key and logs a warning. That stripping is what ADR-0092 D2 prescribes today; it is not a defect. Stage 2 adds the declared `__c` fields to what the guard admits.\n\nReader: one dev, one PR, after #42788.\n\n## Scope and files (lines at `4ca3a8cb`)\n\n- `packages/plugins/plugin-auth/src/identity-write-guard.ts`: the whitelist is a static set registered at start (`registerManagedUpdateWhitelist`, line 80; called at `packages/plugins/plugin-auth/src/auth-plugin.ts:2396` and `:2412`). At judgement time, add the fields that (a) the platform customization package contributes to that object, read from the registry's contributors, and (b) end in `__c`. No wildcard, no cached list that outlives a change.\n- Export the reader as one function; #42798 uses the same one.\n- `packages/plugins/plugin-auth/src/managed-extension-fields.ts` and its test: the D7 collision assertion gains \"at the pinned version the auth library has no column ending in `__c`\".\n- Default access: write for administrators, read-only for the person themselves, unless field-level permission grants more, as ruled on #42783. Touches the default permission sets in `packages/plugins/plugin-security/src/objects/default-permission-sets.ts`.\n\nNot in scope: registering `__c` fields as the auth library's `additionalFields`; any change to `SESSION_SNAPSHOT_MIRRORED_FIELDS`.\n\n## Acceptance\n\n- An administrator's `PATCH` of `sys_user` with `employee_no__c` answers 200 and reads back; sent together with `name`, both are stored.\n- Negative: `PATCH` of `email`, `role` or `banned` behaves exactly as today (existing tests untouched).\n- Negative: `foo__c`, declared by nobody, is refused or stripped as an unregistered key is today.\n- Negative: `nickname__c`, left on the object by an App's pair before PR #41132, is not admitted.\n- Negative: an ordinary member changing another person's `__c` value is refused by permissions; with the field set read-only, a non-administrator's write is refused.\n- Negative: after the extension item is deleted, the next write of that field is refused.\n- `getSession` returns no `__c` key, before and after an edit.\n\n## Tier, review, changeset\n\n- Default judgement tier unless `--tier` says otherwise. Security review: required; this widens what can be written to an identity table, and the regression tests above are part of the change.\n- `Clause-②: yes` (a guarded write set widens). Changesets: `plugin-auth`, `plugin-security`.\n\nSize: M, 1 PR. Ships in one release with #42788.\n"
+}

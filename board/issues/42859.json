@@ -1,0 +1,32 @@
+{
+  "number": 42859,
+  "kind": "issue",
+  "title": "First-run checklist: the default currency still looks editable while it is locked by use",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:ui",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T01:22:27Z",
+  "updated_at": "2026-12-22T02:14:35Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42859",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbZW2anvQhc5Unw2en\n\nFiling gate: ① a product defect, reproduced · Source: fleet\nreach: public entry (Console, Setup settings page, first-run checklist, organization basics form) — measured on a running CRM app: with an exchange rate present and USD then chosen, the form shows Default currency as an ordinary editable input, while `PUT` currency=EUR answers 400 `SETTINGS_VALIDATION`.\nGrade: area:data · Bug · p3 · size XS · a wrong display on a form most organizations use once; the server refuses the change, so no data is wrong\nIf-never-done: customer-visible — an administrator edits the currency in the first-run form and learns only at Save that it is locked, with no reason shown beforehand\nBusiness reason: administrators setting up an organization that already has an exchange rate or home-currency amounts. The main Localization page says the currency is locked after PR #42830; this form would say the opposite.\nReader: the data zone or a console developer, one small PR after #42830 merges.\nDedupe: searched issues, open and closed, on 2026-12-22: `OrganizationBasicsEditor` 2 hits, `checklist currency locked` 5 or more hits (first 6 read). #41037 is the same lock on the main page and its PR does not touch this form; #39043 (closed) prefilled the form. No card carries this.\n\n## What happens\n\n`OrganizationBasicsEditor` in `ui/apps/console/src/pages/settings/FirstRunChecklist.tsx` decides from `resolved.locked` alone. That flag is false until the server has recorded the currency in the database, so in the state above the field is editable.\n\n## Ask\n\nWhile the server says the default currency is in use, the field in this form reads as locked, as the same field does on the Localization page. PR #42830 adds `isCurrencyLockedInUse` in `ui/apps/console/src/pages/settings/currencyInUseLock.ts` and the badge and note texts; reuse them.\n\n## Done when\n\n- The field is disabled with the \"Locked while in use\" badge while the lock is on, and editable when nothing uses the currency. A test pins both.\n- The rest of the form still saves while the lock is on.\n- Screenshots at 1280 and 390 px.\n\nBlocked-by: #42830"
+}

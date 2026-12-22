@@ -14,18 +14,20 @@
     "area:ai",
     "domain:server",
     "enhancement",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-18T04:42:25Z",
-  "updated_at": "2026-12-18T05:16:20Z",
+  "updated_at": "2026-12-22T01:58:36Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41891",
   "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\n## Problem\n\n`UninstallDeclared` (the names a package declared, handed to each registered uninstall cleanup) types permission sets but not agents. A host cleanup that keys on the package's declared agents (the AI agent-binding cleanup) has to pass `declared.agent` through an untyped structural map. It works today only because `runUninstallCleanups` forwards `declared` whole; if the framework ever narrows what it forwards, that cleanup silently loses its input.\n\n## Ask\n\n- Add `agent?: string[]` to `UninstallDeclared` and have `captureUninstallDeclared` fill it from the package's agent metadata, so every uninstall door (framework and host) hands the same names.\n- Test: a package declaring an agent reaches a registered cleanup with `declared.agent` set, on the framework's own uninstall door.\n\nFound in the L2 of objectstack-ai/cloud#5949 (cloud#5925)."

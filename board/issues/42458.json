@@ -13,18 +13,18 @@
   "labels": [
     "area:workflow",
     "domain:docs",
-    "pm:queue",
+    "pm:blocked",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-20T19:16:12Z",
-  "updated_at": "2026-12-20T23:41:37Z",
+  "updated_at": "2026-12-22T02:09:51Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 3,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42458",
   "body": "repo:objectstack@sunhaolin · sunhaolin · session_017xRBcUsEURfmKw8dh47LwP\n\n## What is stale\n\nPR #42454 (card #42172) adds the ADR-0019 addendum on the decision-admission seam, scoped against the code by three contract-review rounds. Three texts outside that PR still say the older, wider thing. Each was found in those reviews and kept out of the PR on purpose.\n\n1. `packages/spec/src/contracts/approval-service.ts` (about lines 1233–1243), the contract jsdoc. It still says without scope that a refused decision means \"nothing is recorded … no one is notified\". The addendum scopes that to the doors. The SLA sweep writes its escalate marker first, and on a refused auto-decision it writes a comment row and notifies approvers and the submitter. The action link consumes its token and writes a failed `action_invocation` audit row.\n2. `packages/plugins/plugin-approvals/src/decision-admission.test.ts`, the header (about lines 35–37), which restates the old description.\n3. The ADR-0019 status line still reads \"declared and not yet built\" for a seam #42169 built. That is a `docs/adr/**` edit at the mandatory tier.\n\n## Ask\n\nBring the three in line with the addendum's wording once #42454 merges. Prose only, no behaviour change. Item 1 is a spec docblock and needs a patch changeset.\n\nBlocked-by: #42454"

@@ -1,0 +1,35 @@
+{
+  "number": 42645,
+  "kind": "pull_request",
+  "title": "fix(ci): publish the Starter listing's name and one-liner in every language it is translated into",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T20:53:43Z",
+  "updated_at": "2026-12-21T21:34:25Z",
+  "closed_at": "2026-12-21T21:34:23Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-21T21:34:23Z",
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42645",
+  "body": "## What changes for a person\n\nA zh-Hans reader's start wizard offers the Starter as 「入门示例」 with its Chinese one-liner, instead of \"Starter\" in English. The same holds for every language the Starter is translated into. Staging and production show it after the next first-party Starter publish.\n\nFixes #41655.\n\n## Change\n\n`scripts/ci/publish-starter-marketplace.mjs`: the package upsert now carries `translations`, a locale map of `{ displayName, description }`, one entry per locale. It is read from the built artifact's own rows for the package (`translations[*][locale].packages['com.example.starter']`, name and description). `listingTranslations()` builds it, and the run prints the locales it sends.\n\n- English has no row in the artifact, so it has no entry: the base `display_name` / `description` are the English copy.\n- An artifact that translates neither sends no `translations`, and the run says so.\n- The upsert writes `translations` even when the version answers 409, so a re-run is enough to fix an existing listing.\n- No other first-party scenario publish exists in this repository: the project-management scenario (#39875) was closed as not planned.\n\n## Verified\n\n- `node scripts/ci/publish-starter-marketplace.mjs --self-test`: 29 cases pass. The new case pins zh-Hans on the upsert body; with the `body.translations` line removed it fails.\n- `--dry-run` on the built Starter prints ten entries: zh-Hans, zh-Hant, es, ar, fr, pt-BR, ru, de, ja, ko.\n- Local cloud stack (cloud 319b5fb, framework pin 90ab22c1, `run-stack.sh --seed --with-ui --prod-like`), `GET /api/v1/marketplace/start-scenarios?locale=zh-Hans`:\n  - published by the pin's script: `Starter`, name locale `null`;\n  - after this branch's script ran against the same stack (version already there, 409): `入门示例`, name locale `zh-Hans`, Chinese one-liner. `zh-CN` answers the same; `en` still answers `Starter` from the base columns.\n- `pnpm e2e:workbench-journey --segment start-wizard --locale zh-Hans` on that stack: all 8 steps pass, and it logs 「the Starter is offered as 「入门示例」 (name locale zh-Hans)」, the card's acceptance line.\n\n## Declarations\n\nClause-②: no\nMetadata-protocol: none\n\n`skip-changeset`: the diff is one CI script and publishes nothing from any released package.\n\n## Acceptance notes\n\n`PackageLocaleSchema` (`packages/spec/src/marketplace/package.zod.ts`) accepts only `ll` and `ll-RR`, so it refuses `zh-Hans` and `zh-Hant`, which are the platform's own locale tags and which this listing sends. Nothing on the publish or read path parses with it today: the cloud upsert stores the map as sent, and `resolvePackageL10nField` documents `zh-Hans` as a variant it accepts. Not changed here. Also seen: the start wizard answers `zh-TW` with the zh-Hans entry, because the control plane takes the first `zh-*` variant; that is cloud code.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Lft5DkKGjqBrpzWgyr8mDM\n\n<!-- signed: repo:cloud@zhuangjianguo · zhuangjianguo · session_01Lft5DmR2nyMYd6pAFo1mLP -->"
+}

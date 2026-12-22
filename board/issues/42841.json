@@ -1,0 +1,32 @@
+{
+  "number": 42841,
+  "kind": "pull_request",
+  "title": "fix(app-shell): a danger action's param dialog draws its submit destructive",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T01:01:05Z",
+  "updated_at": "2026-12-22T01:02:32Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42841",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9T5KV3WkYgf4ZFUsV1iXsiB)_\n\nFixes #41603\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:用户点开一个标为危险、需要填写参数的操作(例如申请注销组织)时,弹窗里的提交按钮由普通蓝色变为红色,与不带参数的确认框一致。\n- 为什么做:修操作弹窗的体验缺陷,替云端「申请注销组织」这类危险操作把警示色补齐,元数据无需改动。\n- 出错会怎样:只影响按钮颜色,提交行为与传出的值不变;普通操作的按钮保持原样,改动可直接撤回。\n- 要你做什么:无\n\n## What changes\n\n- `ActionParamDialog` (`ParamDialogState`) gains an optional `destructive` flag. When it is set, the submit `Button` takes `variant=\"destructive\"`. When it is absent, the button keeps the default style. The cancel button does not change.\n- Both param-collection handlers set the flag from the action's existing `variant: 'danger'`. These are `useConsoleActionRuntime` and `RecordDetailView`'s own handler, which builds its own runtime and must stay in step with the hook. This is the same signal, under the same name, that `ActionRunner`'s `confirmOptions` already gives the confirm dialog that has no params. No spec key, no new authorable key, and no change to the runner or to the action renderers' forward lists. `variant` already reaches the runner for the confirm path.\n- The row-table sibling (the same ask for row-table rows) is a separate card and is not touched here.\n\n## Tests\n\n- `ActionParamDialog.test.tsx` has a new top-level describe with four cases. (1) `destructive: true` gives a submit with `bg-destructive` and no `bg-primary`. (2) When `destructive` is absent, the submit keeps `bg-primary`. (3) `destructive: false` also keeps `bg-primary`. (4) The cancel button is never destructive.\n- `useConsoleActionRuntime.submitText-28158.test.tsx` and `RecordDetailView.paramSubmitText-28158.test.tsx` each have a new describe. For `variant: 'danger'`, the handler gives the dialog `destructive: true`. For `variant: 'primary'`, it gives no `destructive`. Both files now import `@objectstack/formula/eval-permissions` at module top, because `check:test-source-alias` asks this of edited test files.\n- Local run at 35fa9b38c9: the four touched dialog and handler files gave 4 files and 82 tests passed. `pnpm --filter @object-ui/app-shell run type-check` (src and test tsconfig) exited 0.\n- Ablation: the variant line in the dialog and the flag line in both handlers were removed on disk. Exactly the three new danger cases failed (3 failed, 74 passed), one per file. The fix was restored from HEAD after the run.\n\n## Screenshots\n\nThese are 1280 px. Each one is a throwaway page holding the DOM that the real `ActionParamDialog` rendered in jsdom, styled with the Console's own compiled Tailwind sheet (no app boot). The action is a danger action with one required param and the submit text \"Submit cancellation request\". No i18n provider is mounted, so the cancel button shows its key.\n- Before (fix reverted), light: the submit is the default primary colour. `card-41603/before-danger-light-1280.png`\n- Before (fix reverted), dark: the submit is the default primary colour. `card-41603/before-danger-dark-1280.png`\n- After, light: the submit is destructive red. `card-41603/after-danger-light-1280.png`\n- After, dark: the submit is the dark-theme destructive red. `card-41603/after-danger-dark-1280.png`\n- After, an action that is not a danger action, light: the submit keeps the default colour. `card-41603/after-plain-light-1280.png`\n\nOnly the submit button's colour changes. Layout, size and text stay the same.\n\n## Acceptance notes\n\n- Read first: the submit `Button` in `ActionParamDialog.tsx`, which is the risk hunk. Then the `destructive` spread line in each handler (`useConsoleActionRuntime.tsx` and `RecordDetailView.tsx`), which sits right after `cancelText`.\n- Two-minute check: `pnpm --dir ui exec vitest run packages/app-shell/src/views/ActionParamDialog.test.tsx` should pass, including the \"a danger action's submit is destructive\" describe.\n\n## Verification\n\nThe gates that `dispatch-gates --commands` derived were run locally at this head and reconciled with `--ran`: 39 derived, 36 run with exit 0, and 3 cut off by the local time limit on the shared box (`check:comment-mask-corpus`, `check:changeset-gate-self-tests`, `check:type-check-debt`). Those three have no local verdict, and CI runs them. `check-platform-checklist --changed-from origin/main` passed. CI runs the full set.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmRs1djSg59eH4MHV8Z\n"
+}

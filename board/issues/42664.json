@@ -1,0 +1,36 @@
+{
+  "number": 42664,
+  "kind": "pull_request",
+  "title": "fix(app-shell): the position Add permission dialog offers only the record scopes the deployment enforces",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T22:29:46Z",
+  "updated_at": "2026-12-21T23:35:22Z",
+  "closed_at": "2026-12-21T23:35:20Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-21T23:35:20Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42664",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nFixes #42649\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 岗位「添加权限」窗口的「记录范围」，现在只列当前环境真正支持的档位：不支持层级时只有「按对象默认」「本人」「全组织」，和权限集「调整」一致。\n- 如果补充权限集里早就存了层级档位，再添加仍会被服务器拒绝；窗口里现在用中文或英文说清原因和怎么改，不再显示原始报错。\n- 服务器规则没动。\n- 要你做什么：无。\n\n## What changes\n\n- `AddPermissionSetDialog.tsx`: `SinglePermissionFlow` reads `useHierarchyScopesEnforced` and the dialog lists `scopeChoicesOf(undefined, …)`, the gate the permission-set editor already uses in adjust mode (ADR-0168 R12: only enforced tiers are listed). It is fail-closed: a missing key, an unreadable discovery or no adapter offers the default, Own and Whole organization.\n- A publish refused only for `hierarchy-scope-capability-required` issues is worded by the new `single.scopeNotEnforced` copy (en and zh). A refusal that names any other rule keeps the server's sentence.\n- Changeset: `@object-ui/app-shell` patch.\n\n## Why\n\nThe dialog listed all five scopes on every deployment. The publish gate refuses the three hierarchy ones when no resolver is mounted, so choosing one ended in a raw 422. The gate judges the whole supplemental set, so a hierarchy scope stored while a resolver was mounted still refuses every later single permission. That is the case the new copy covers.\n\n## Tests\n\n- `SetupPositionsPage.test.tsx`, new `[#42649]` block (8): all five scopes offered when discovery says enforced, and `unit` is written; only the enforced ones for `enabled: false`, a missing key, an unreadable discovery and no adapter; the localized refusal in zh-CN and en-US; the control with a second rule.\n- Setup positions and permission-sets folders plus the write census: 22 files, 538 tests passed.\n- Ablations, each restored to the committed blob afterwards: gate always on, 4 red; refusal wording removed, 2 red; `some` instead of `every`, only the control red.\n\n<details><summary>Local runs</summary>\n\n- app-shell `type-check` (both programs): exit 0 at this head.\n- eslint on the touched files: 0 errors, 1 existing fast-refresh warning.\n- `ui-style-ratchet` and 22 further gates picked from `dispatch-gates`: exit 0.\n- `check:changeset-gate-self-tests` and `check:query-options-erasure` hit my 200 s limit locally and gave no verdict there; CI runs both.\n\n</details>\n\n## Screenshots\n\nFresh showcase (`objectstack dev --seed-admin`, no hierarchy resolver), console from `ui/` proxied to it, seeded admin, light theme. A native select menu is not captured by a screenshot, so in 01 and 02 the select was given a `size` in the page to show its options in place.\n\nTwo states were staged. 02: the browser's discovery answer was rewritten to `enabled: true`. 03: the set the browser sent was rewritten in flight to carry `readScope: 'unit'`, standing in for a stored one; the 422 is the real server's.\n\n| State | Desktop 1440, zh-CN | Phone 390, zh-CN | Desktop 1440, en-US |\n|---|---|---|---|\n| 01 Hierarchy not enforced | `/mnt/project-files/objectstack-seat-os-yushun/card-42649/01-not-enforced-zh-CN-desktop1440.png` | `/mnt/project-files/objectstack-seat-os-yushun/card-42649/01-not-enforced-zh-CN-phone390.png` | `/mnt/project-files/objectstack-seat-os-yushun/card-42649/01-not-enforced-en-US-desktop1440.png` |\n| 02 Hierarchy enforced | `/mnt/project-files/objectstack-seat-os-yushun/card-42649/02-enforced-zh-CN-desktop1440.png` | `/mnt/project-files/objectstack-seat-os-yushun/card-42649/02-enforced-zh-CN-phone390.png` | `/mnt/project-files/objectstack-seat-os-yushun/card-42649/02-enforced-en-US-desktop1440.png` |\n| 03 Refused | `/mnt/project-files/objectstack-seat-os-yushun/card-42649/03-refusal-zh-CN-desktop1440.png` | `/mnt/project-files/objectstack-seat-os-yushun/card-42649/03-refusal-zh-CN-phone390.png`; toast closed: `/mnt/project-files/objectstack-seat-os-yushun/card-42649/03b-refusal-toast-closed-zh-CN-phone390.png` | `/mnt/project-files/objectstack-seat-os-yushun/card-42649/03-refusal-en-US-desktop1440.png` |\n\nQuality lines:\n- ① Pass: the dialog's layout is unchanged; only the select's contents and the error text differ.\n- ② Pass: no control moved.\n- ③ Pass: no list or container added.\n- ④ Pass: no status or role text added.\n- ⑤ Pass: the dialog keeps its width on both viewports.\n- ⑥ Pass: no new type size or colour; `ui-style-ratchet` green.\n\n## Acceptance notes\n\n- The dialog offers only the scopes the publish accepts, and the remaining hierarchy refusal is localized: both pinned.\n- Not changed here: in the stored-scope case the draft save still raises the shared advisory toast, titled \"Saved — the authoring check raised 1 advisory finding\" with an English diagnostic body, although nothing was published. On a phone it covers the dialog's own message until it is closed (shot 03). New picks no longer reach it.\n- Not changed here: the permission-set editor gates these scopes only while an app's set is adjusted; a customer's own set still lists all five.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzH93EKegiS6cpipsrhh\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzH93EKegiS6cpipsrhh -->\n"
+}

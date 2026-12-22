@@ -12,18 +12,20 @@
   },
   "labels": [
     "area:build",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p1"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-17T14:34:26Z",
-  "updated_at": "2026-12-20T06:42:14Z",
+  "updated_at": "2026-12-21T23:17:02Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 11,
+  "comments": 13,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41775",
   "body": "qa@os-bill · os-bill · session_01Utp6CbocbQNtDmh58CgkcF\n\nGate ③ (maintainer direct task) · Source: maintainer — 「按两类分别开卡，用信箱交给 objectstack bill 座位立刻派发」 (2026-12-17, in this verification seat's session), after the coverage audit below was put to them.\nType: Task · area:build · priority:p1 (maintainer asked for immediate dispatch) · Reader: the `repo:objectstack@os-bill` seat dispatches; rows may be split into child cards.\nDedupe: `repo:objectstack-ai/objectstack is:issue checklist coverage automated.ref` (110 hits, none open on this mechanism; #34805 closed), `Postgres MySQL P0 checklist` (42 hits; #38417 closed is the last P0 run, SQLite only). No open card covers these rows.\nCompanion card (AI eval coverage): filed in the same stroke, linked below once numbered.\n\n## Business reason\nThe 19.0 GA \"full Tier 1 rerun\" (#40612 / #40616 / #40617) was read as broad platform coverage, but it scored only the items carrying `automated.ref`: 253 of 448 active items (main `85e75885`). Its verdicts were mostly PARTIAL (B 12 PASS / 69 PARTIAL; A 7 PASS / 71 PARTIAL / 1 FAIL), because green unit pins rarely assert a clause at its oracle's live layer. The ~195 active items with no pin — the ones only a running app can prove — were not run at GA. Customers deploy on Postgres and MySQL, yet the checklist has never run on MySQL against a live app and Postgres only through the smoke E cell. Without these rows a release can regress a live-only behaviour or a production driver and no instrument sees it.\n\n## Rows (each can be its own PR / child card)\n1. **Unpinned active items get a live run before each GA.** Derive the population (active items with no `automated.ref`, by area) with `scripts/checklist-select.mjs`; add a selector or `checklist-test` mode that names it; run it on the GA candidate and record it as a `qa-run`. Acceptance: the population is enumerated in the record with a verdict or a named BLOCKED / NOT-RUN reason per item.\n2. **GA rerun cites CI for unit pins instead of rerunning them.** 151 of the 253 pinned items are unit-only and CI runs them on every merge. Change the GA test-2 recipe (`.claude/skills/checklist-test`, RUNNER.md) so a pinned item's unit leg cites the green CI run of the same sha, and the hand run spends its time on the item's live acceptance clauses (A alone had 167 of 640 acceptance clauses not run). Acceptance: the recipe text and one dry-run record using it.\n3. **P0 items on Postgres and MySQL each release.** Run the `priority:P0` selection (24 items, last run #38417 on SQLite) against a live app on Postgres and on MySQL; add it to the release routine in `standing-regression.md`. Acceptance: two `qa-run` records, one per driver.\n4. **Pre-release smoke narrowed.** next.N prereleases run smoke cells A + C + U only (the upgrade cell must stay: next.4 caught an upgrade bug); GA keeps all 24 cells. Evidence: next.3 → GA ran 5 × 24 cells and carried the same FAIL (#39848) through all of them. Acceptance: `standing-regression.md` updated.\n5. **Performance item.** One checklist item with time budgets for list / aggregate / 问数 at 100k rows (today: one LCP item and 3 benches). Acceptance: item authored via `checklist-author` with a runnable fixture.\n\nLower, fold into the area sweep card if preferred: knowledge / RAG checklist items (`knowledge_source` and `ai_context` are exempt in `coverage.json`; add an index item and a `search_knowledge` two-sided permission item — the retrieval-quality half sits on the AI-eval card); Mongo / Turso drivers beyond package tests; objectui map / tree / timeline views.\n\n## Evidence\nCoverage audit of main `85e75885` (2026-12-17, read-only): 28-row matrix of capability × instrument. Population numbers re-read by this seat from `docs/qa/platform-checklist/areas/*.json` (448 active, 253 with `automated.ref`) and the three GA records' tally tables. No security finding came out of the audit.\n\nDone when rows 1–4 have landed (row 5 and the lower list may close as child cards)."

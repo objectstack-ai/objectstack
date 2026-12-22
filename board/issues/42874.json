@@ -1,0 +1,35 @@
+{
+  "number": 42874,
+  "kind": "pull_request",
+  "title": "fix(runtime)!: the publish-drafts door's own seed apply refuses a clash with a package ahead in the load order",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:contract-review",
+    "needs:dogfood-battery",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-jerry-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T01:42:21Z",
+  "updated_at": "2026-12-22T02:19:58Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42874",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"zhuangjianguo\"} -->\n_Requested by **Jerry** · [project thread](https://claude.ai/code/project/chan_01TDs6FKQBEu7hXLqvQLaLep?thread=cmsg_01TDs6FKQBEu7hXLqvQLaLepT9D2h1RyVApPAryrWcYgYR)_\n\nFixes #42142\n\nClause-②: no (narrowing) — the route-level seed apply refuses a record that clashes with a package ahead in the load order, as every other door does\nMetadata-protocol: none\nRuling-ref: 7865226946 (Tesla, tap on the decision card, 2026-12-19T10:13Z, record on #42086): 「按环境里的装载顺序算」 — 「安装、启动、新建组织、发布时都同样拒绝并点名两个应用,不改数据库。」 What is taken away: publishing a package no longer writes a seed value over the one an earlier package in the load order set for the same record.\nSkills-docs: none — no page or skill describes this door apart from the others; the refusal's words and its cure are the ones the other seed doors already give, and only a host with a custom protocol service reaches it\n\n## 维护者速读\n\n- 两个应用包给同一行初始数据填了不同的值时，在自带发布实现的部署上点「发布草稿」，以前会用后一个包的值盖掉前一个包的；现在会拒绝并点名两个包，保留先装载的那个包的值。\n- 为什么做：初始数据冲突「按环境里的装载顺序算」、每道门都拒绝，这是最后一道还没照做的门。\n- 出错会怎样：只有自带发布实现的部署会走到这里，标准部署不受影响；若判断有误，只是那一行初始数据没写入；不改存储结构，可直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n`applyPublishedSeeds` (`packages/runtime/src/domains/packages.ts`) built its own seed loader and called `load` without the packages the environment loads ahead. It now hands them over, read off the shared `seed-datasets` list with `SeedLoaderService.datasetsAhead`, as the in-protocol publish does. The ruling (7865226946 on #42086, reading 7859461694 on #41986): a clash between two packages is refused at every door, naming both, and the package standing earlier in the load order keeps its value.\n\n**Reach, stated narrowly.** This function runs only as the fallback of `POST /packages/:id/publish-drafts`, when the host's protocol service answers `publishPackageDrafts` without `seedApplied`. The shipping protocol applies its own seeds, already refuses the clash, and never gets here. No shipped composition is known to reach it.\n\n**The package id is handed too, in two places, and both are needed.** `seedDatasetsAhead` finds a load's own place on the list by reference, then by the owner index an install files entries under, then by the `_packageId` stamp. This door reads fresh bodies, so the reference never matches.\n\n| Own datasets on the list | Served body | What keeps the package from clashing with itself |\n|---|---|---|\n| stamped | stamped | the stamps alone |\n| stamped, merged by a configured app (no owner index) | unstamped | this door stamps the body with the route's package |\n| unstamped, filed by an install | either | the package id passed as `owner` |\n\nThe stamp goes on a copy, only where the body carries none, and also lets the refusal name the published package. The loader reads it for nothing but naming the source.\n\nADR-0087: no new entry. The refusal is the one `seed-key-repeated-record-refused` stands for, cited as `already-registered` exactly as #42086's landing did; that entry's wording is still owed on #42063.\n\nRead first, by risk: 1) the three hunks in `applyPublishedSeeds`; 2) the own-dataset cases of the new test.\n\n## Tests\n\n`packages-seed-apply-ahead-42142.test.ts` drives the real door, loader, ObjectQL over SQLite and shared list; only the protocol is a stand-in that omits `seedApplied`. It is a new file: the four existing `packages-seed-apply-*` files each keep their own harness on purpose, so there is no shared one to join.\n\n- Red before green, at `d6f762b1`: 2 failed (both refusal cases: `success: true, updated: 1`), 5 passed. With the fix: 7 passed.\n- Refused: A ahead with n = 10, B publishing n = 20, body stamped and unstamped. One error, both packages named, the row keeps 10.\n- Controls: no list, the row takes 20; A behind B, B's value is written; the three own-dataset rows above, not refused.\n\n<details><summary>Ablations, one argument each, restored to the HEAD blob</summary>\n\n| Removed | Result |\n|---|---|\n| `{ ahead }` | 2 failed, 5 passed: both refusal cases |\n| the `owner` argument | 1 failed, 6 passed: the unstamped entry filed by its install |\n| the stamp on an unstamped body | 2 failed, 5 passed: the refusal no longer names B; the configured app's own entry clashes |\n</details>\n\n<details><summary>Targeted runs at head 3968c1c0</summary>\n\n- `@objectstack/runtime`, files matching seed-apply / publish-drafts / protocol-handle-typing / seed-datasets / seed-cross-package-42086: `Test Files 12 passed`, `Tests 102 passed`.\n- `@objectstack/runtime` typecheck, test layer included: exit 0.\n- Derived gates: 78 derived, 73 run and green, 5 NOT MEASURED.\n- NOT MEASURED: `check:changeset-gate-self-tests`, `check:query-options-erasure`, `check-adr-0087-registration --self-test`, `check-comment-mask-corpus`, reason: killed at a local time cap with no verdict. `check-plugin-teardown-shape --self-test`, reason: its pinned control commit is outside this shallow clone. Left to CI.\n- Left to CI, declared: the full `@objectstack/runtime` suite.\n</details>\n\n## Acceptance notes\n\n- The known limits of the refusal stated in #42086's changeset apply here unchanged.\n- `content/docs/deployment/validating-metadata.mdx` still says author time never judges a seed clash across two package bodies, while #42086's changeset says it now does. Not touched here.\n\n## Verification\n\nAfter `pnpm exec turbo run build --filter='@objectstack/runtime^...'`, run `pnpm --filter @objectstack/runtime exec vitest run src/domains/packages-seed-apply-ahead-42142.test.ts`. Expect `7 passed`.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01TsNV8D5uca6UheecPPWeEA)_\n\n<!-- signed: repo:objectstack@os-jerry-ai · os-jerry-ai · session_01TsNV8D5uca6UheecPPWeEA -->\n"
+}

@@ -2,8 +2,8 @@
   "number": 42467,
   "kind": "issue",
   "title": "An object save that adds a lookup to a parent with a stored dangling related-list name is refused for that old finding",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,24 @@
     "area:ux",
     "domain:server",
     "finding",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-20T21:22:50Z",
-  "updated_at": "2026-12-20T22:15:32Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T01:57:33Z",
+  "closed_at": "2026-12-22T01:57:33Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42467",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmR4dbfZ4aKgeMjU4Rh\n\nFiling gate: ① product defect with named sites (reach: measured by the os-dev on PR #42456 at the runtime gate function, report 7894397787; the same family as L2 S1 7893714361, which PR #42456 fixes for the `object_extension` door only) · Source: topic #41407\nSuggested-grade: priority:p3 · it needs a parent that already stores a dangling `relatedLists` name; the save is refused loudly, nothing is lost.\n\nIf-never-done: customer-visible — Studio's add-field (object save door) refuses a save that adds a lookup to object P because P already stores a dangling `relatedLists` entry, a finding the save did not cause; the author cannot save until P is fixed.\n\n## Problem\n- `related-list-ref-unknown`'s message spells the parent's inbound relationships. The runtime gate's differential compares whole finding messages between the stored baseline and the candidate.\n- An object update of `leave_task` that adds a lookup to `pm_project`, whose stored `relatedLists[0]` is a dangling `ghost_list`, changes that finding's sentence (\"it has none\" → \"'leave_task'\"). It reads as new, and the save is refused at `objects.pm_project.relatedLists[0]`.\n- PR #42456 fixed this for `object_extension` writes with an `extensionWrite` option in `validateRelatedListRefs` (a finding on another object's own entry that the entry already earns without the write is not reported). The object door has no such leg.\n\n## Change\nDo not report, at the object door, a finding on ANOTHER object's entry that that entry already earns with the written object's new relationship left out, or make the message stable (not spelling the inbound list in the fingerprint). Choose by measurement; do not loosen the differential for every rule (`lintDuplicateFieldLabels` relies on it).\n\n## Done when\nAn object save adding a lookup to a parent with a stored dangling related-list name saves clean (pin), and a save that makes a parent's entry newly dangling is still refused (control pin).\n\n## For the dev\nSites: `packages/lint/src/validate-related-list-refs.ts`, `packages/lint/src/runtime-gate.ts`. Start after PR #42456 merges (same file). Duplicate search: `repo:objectstack-ai/objectstack is:issue related-list-ref-unknown inbound respelled` (none open)."

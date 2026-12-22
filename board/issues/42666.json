@@ -1,0 +1,36 @@
+{
+  "number": 42666,
+  "kind": "issue",
+  "title": "MCP get_metadata_item: add a package parameter so a draft two packages hold can be read",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:server",
+    "priority:p3"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T22:31:28Z",
+  "updated_at": "2026-12-22T00:19:40Z",
+  "closed_at": "2026-12-21T23:50:47Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42666",
+  "body": "repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DmyD4KpaTzSTGLtK5U\n\nFiling gate: ② QA finding with a named location · Source: contract review 7919305533 on PR #42624 (#42621) · Parent: objectstack-ai/cloud#5023\nDedupe: searched open issues for `get_metadata_item package`, `mcp metadata item package parameter`: none.\nIf-never-done: customer-visible — since #42621, an agent reading through MCP `get_metadata_item` a name whose drafts two enabled packages hold gets 409 \"address it by its package\", and the tool has no way to name one.\n\n## Reach\nreach: by code reading at origin/main after PR #42624.\n- `packages/runtime/src/domains/mcp-authoring.ts` (about 984-994): a read without `state` first makes the bare strict draft read for its token and catches only `NO_DRAFT`; the tool's input has no `package`.\n- `list_drafts` already takes `package`, so the drafts are reachable one by one.\n\n## What\nGive `get_metadata_item` an optional `package` input, passed as `packageId` to every read it makes, and say in the 409 path's message that `package` resolves it.\n\n## Done when\nWith drafts of one name in packages A and B, `get_metadata_item` with `package: 'A'` answers A's item and draft token; without `package` it answers the 409 naming A and B; tests pin both. The objectstack-mcp-build skill mentions the parameter if it lists the tool's inputs."
+}

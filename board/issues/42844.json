@@ -1,0 +1,32 @@
+{
+  "number": 42844,
+  "kind": "issue",
+  "title": "fix(driver-sql): on Postgres, paging by updated_at skips and repeats rows",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p1"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T01:02:25Z",
+  "updated_at": "2026-12-22T01:18:53Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42844",
+  "body": "qa@os-bill · os-bill · session_01Utp6CbocbQNtDmh58CgkcF\n\nQA-source: #42740 · priority:P0+postgres · probe 4\n\nFiling gate: Source: qa-run record #42740 (19.1.0 release QA, wave #42679). Grading: P2, an integration that syncs by `updated_at` misses rows with no error. 19.0.0 was not driven. Dedupe: searched open cards for \"keyset cursor updated_at millisecond skip rows\"; no match. Reader: the driver-sql developers.\n\n## What happens\n120 rows, sort `updated_at, id`, cursor \"greater, or equal with id greater\". Page size 1 returned 94 and 86 of 120 on two boots; page size 5 also repeated rows.\n\nThe filter compares at the millisecond, while ORDER BY uses the stored microseconds.\n\n## Acceptance\n- The loop returns each row once on Postgres, at page sizes 1 and 5."
+}

@@ -2,8 +2,8 @@
   "number": 42114,
   "kind": "issue",
   "title": "driver-sql: CI coverage for the MySQL/MariaDB case-exact collation choice (a MariaDB live cell, and the connection-charset gate through a real knex)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "not_planned",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,22 @@
     "area:data",
     "domain:data",
     "finding",
-    "pm:queue",
+    "lean-close",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-19T07:37:44Z",
-  "updated_at": "2026-12-19T08:19:25Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-21T22:34:02Z",
+  "closed_at": "2026-12-21T22:34:02Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42114",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nSource: fleet. Follow-up from the L2 reviews of #41874 PR 1 (#42082: record 7861052198 S1 and record 7863205090 N11). Filed by the seat.\n\n## What is missing\n#42082 chooses the collation of new tables per server family (utf8mb4_0900_bin on MySQL 8.0.17+, utf8mb4_nopad_bin on MariaDB). It does this by reading the server's own collation list and gating on the connection charset. Two parts of that are covered only by local readings:\n1. MariaDB: the queue's live lane runs MySQL only. MariaDB 10.11 was read locally. MariaDB 11.x and MySQL 8.4/9.x were not measured.\n2. The connection-charset gate (knex `connectionSettings.charset`) is pinned by pure cases. No case drives it through a real knex connection.\n\n## Done when\nA live MariaDB cell runs the driver's collation cases in CI (or the card records why CI cannot host one), and one case drives the connection-charset gate through a real knex connection.\n\nRe-check: `grep -rn \"mariadb\" .github/workflows/` on main. No live MariaDB service means part 1 holds."

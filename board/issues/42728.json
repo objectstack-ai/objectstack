@@ -1,0 +1,32 @@
+{
+  "number": 42728,
+  "kind": "issue",
+  "title": "Record open: the first open after a fresh page load still waits on the record route's object-scope presence read",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "finding",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-21T23:59:20Z",
+  "updated_at": "2026-12-22T00:25:14Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42728",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPJwWXPcQnSZpfnsgx\n\nFiling gate: ① product defect, noted by the #42428 card thread at close (7930956165) · Source: fleet (record-open speed family: #42428 PR #42443 + PR #42671, #42591 PR #42631)\nSuggested-grade: priority:p3 · area:ux · the warm-path open is fixed (586 ms → 87 ms press-to-title, measured in-app on #42671); only the first open after a fresh page load is left.\n\n## Observation\nAfter #42671, an in-app record open from a list paints its title from the list row. On the first open after a fresh page load, the record route still waits on its object-scope presence read (the stream objects' `GET /meta/object?names=…`) before it paints. #42443 warms that read only while a list route is idle. Not measured as a separate number; to be measured before building.\n\n## Done when\n- The first open after a fresh page load does not wait on the object-scope presence read before the title is visible, or the card records a measurement showing the wait is under the existing budget and closes."
+}

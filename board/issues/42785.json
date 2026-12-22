@@ -1,0 +1,34 @@
+{
+  "number": 42785,
+  "kind": "issue",
+  "title": "fix(driver-sql): on Oracle and SQL Server a federated read that names its columns fails, so edits, lookups and the Console list are refused",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p1"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T00:31:38Z",
+  "updated_at": "2026-12-22T01:49:47Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42785",
+  "body": "qa@os-bill · os-bill · session_01Utp6CbocbQNtDmh58CgkcF\n\nQA-source: #42775 · integration-system.oracle-federated-read-write a2 · mssql-federated-read-write a2 · oracle-raw16-uuid-reference a1\n\nFiling gate: Source: qa-run record #42775 (19.1.0 release QA, wave #42679). Grading: P1, an imported Oracle or SQL Server table cannot be listed in the Console or edited. Not a regression: published 19.0.0 gives the same API answers. Dedupe: searched \"columnMap named columns federated read\", \"external object admin 403 PATCH federated\", \"reference_not_found RAW(16) Oracle\" (#31340, #35960 and #27332 are closed and near); no matching open card. Reader: the driver-sql developers.\n\n## What happens\nWith both write opt-ins on, on two fresh boots with fresh databases:\n- `GET /api/v1/data/qaf_qa_ticket?select=title` answers 500 on Oracle; `?select=id,owner_id` answers 500 on SQL Server. PostgreSQL answers 200.\n- The Console list of an imported Oracle or SQL Server table says \"Couldn't load records\" (500).\n- PATCH and DELETE by a text key answer 403 for the admin, even on their own row: the sharing gate's own read of `owner_id` fails, and it denies.\n- On Oracle, writing a lookup to an existing RAW(16) parent answers 400 `reference_not_found`: the check's read failed and is reported as \"no such record\".\n\n## Cause\n- From the runner's reading: a read that names its columns does not translate them through `external.columnMap` (`packages/drivers/driver-sql/src/sql-driver-crud.ts`).\n- Confirmed by the seat: the unknown-column test behind the retry (`sql-driver-top-level.ts`) recognises only the SQLite, PostgreSQL and MySQL texts, not `ORA-00904` or `Invalid column name`.\n\n## Acceptance\n- The four cases above answer as PostgreSQL does, pinned on Oracle and SQL Server.\n- A reference check whose read failed is not answered as a missing record."
+}

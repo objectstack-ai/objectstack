@@ -1,0 +1,37 @@
+{
+  "number": 42726,
+  "kind": "pull_request",
+  "title": "docs(pm-dispatch): a seat with open zones runs no dev work, and a zone records its own opening scope",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T23:58:10Z",
+  "updated_at": "2026-12-22T01:56:41Z",
+  "closed_at": "2026-12-22T01:56:38Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-22T01:56:38Z",
+  "comments": 8,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42726",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgFwan8AVgNtVswnaHnuit5e)_\n\nFixes #42722\n\nClause-②: no\nMetadata-protocol: none\nRule-change: yes\nRuling-ref: ruling record https://github.com/objectstack-ai/objectstack/issues/42722#issuecomment-7930852713 — Bill's tap 「三处都改」 on the decision card 「按这三处修改 pm-dispatch 技能吗？」, 2026-12-21T23:46Z; behind change 1, his 「应该开专区做开发」, 2026-12-21T23:38Z.\n\n## 维护者速读\n- 用户无感：只改车队内部规则文字。座位只要有专区在开，就不兼专区、不派开发子代理，也不自己跑契约审核；专区开张时自己登记范围，引用维护者原话，座位事后核对；「子代理在后台跑」改成实情。\n- 为什么做：12-21 有个座位兼做专区，自己派了两个开发子代理，至少半小时收不到消息，三个专区都在等它登记范围，不能认领。\n- 出错会怎样：只影响车队怎样分工和登记，不碰产品代码；可直接撤回。\n- 要你做什么：受管规则改动，L1、L2 通过后由审批人批准或合并。\n\n## What changes\n\nAll in `.claude/skills/pm-dispatch/references/`, plus the five byte-ratchet rows.\n\n1. **A seat with an open zone stays reachable.** `area-lease.md` 〈区内规则〉: such a seat does not double as a zone, dispatch dev subagents, write an L2 itself or start L2 subagents. Dev work goes to a zone or a card thread; an L2 to a card thread or the L1 thread. Disclosure-discipline cards stay with the seat, as `dispatch-runbook.md` already says. Four lines that said otherwise now agree: `coordinator.md` 一 (it let the seat 「自开一区」) and `dispatch-runbook.md` 〈卡线程〉 (an S-size mechanical card goes to a zone that fits it, to a card thread when zones are open and none fits, and stays with the seat only when no zone is open), and `contract-review.md` 「谁跑」 with `execution-duties.md` 〈定档〉 on who runs the L2.\n2. **The dispatch line says what the host does.** `execution-duties.md` 〈派发〉 said 「后台并行」. It now says calls sent together run in parallel, and that on a host with no background option the dispatching thread receives nothing until the whole batch returns.\n3. **A zone records its own opening scope.** `area-lease.md` 〈开席〉 item 5: a newly opened zone takes a name that has no record on the seat post, and writes that one record itself, quoting the maintainer's words that open it; with no such words it goes to the seat. The seat checks the words and `Scope-match:` on its next wake and records again if they do not fit. A zone that already has a record, a rotated thread included, never writes one; an old name with a record from an earlier shift is not reused, or `zone-scope.mjs` would read the old scope. Every later scope change, and any widening, is still the seat's to record.\n\n## Why\n\nCard #42722 has the timeline. The seat dispatched two `os-dev` subagents at 23:07:53Z and 23:08:04Z and made no move of its own until at least 23:40Z, while three zones waited for a scope record only it could write. #40477 recorded the same cause on 2026-12-08; its fix covered a zone that misses a merge, not the seat.\n\nChange 3 needs no script change: `scripts/pm/zone-scope.mjs` compares the record's account, zone, seat post and newest-record order, and does not ask which session wrote it.\n\n### Bytes (`wc -c`)\n\n| File | Ceiling before → after | Raise |\n|---|---|---|\n| `references/area-lease.md` | 9487 → 9897 | +410 (the file grew 411; 1 byte was headroom) |\n| `references/coordinator.md` | 4447 → 4486 | +39 |\n| `references/execution-duties.md` | 24188 → 24366 | +178 |\n| `references/dispatch-runbook.md` | 20504 → 20579 | +75 |\n| `references/contract-review.md` | 6986 → 7095 | +109 (the file grew 110; 1 byte was headroom) |\n\nEach raised row cites ruling record 7930852713.\n\n## Verification\n\nAt the current head:\n\n- `check-skill-line-ratchet.mjs` and its `--self-test`, `check-skill-id-lint.mjs`, `check-governed-prose.mjs`: exit 0.\n\nAt the first head, `691d7ff2`, and not run again since:\n\n- Of the 14 plain-node commands `dispatch-gates --commands` derives, 8 exit 0. Six are NOT MEASURED here, because this container has no `node_modules` (four exit 3 as a missing prerequisite) or because of time and the same gap (`check-self-test-workflow-commands.mjs` timed out at 100 s; its `--self-test` exited 1 on `scripts/ci/lane-verdict.mjs`, a file this PR does not touch). The 29 `pnpm` commands were not run. CI runs them.\n- `check-commit-card-trailers.mjs --range` refuses the first commit: its co-author trailer names a model. It was already pushed, so it was not rewritten; later commits carry the model-free trailer.\n\n## Acceptance notes\n\n- This is a rule change, so Tier H: it lands on an authorized approver's word after L1 and the contract-tier L2.\n- \"No background option\" was read on the `Agent` tool of the project thread that wrote this PR, and matches how the seat's two calls behaved. It was not read in every host, so the line is conditional on the host.\n- The branch is `claude/project-thread-0zuf30`: this session may push only that branch.\n- Known limit, from the L1 read: the read-only subagents a seat still starts also hold its turn on a host with no background option, so 「随时能收信」 is broader than this rule delivers. The ruling names dev and contract-review subagents only.\n- 「卡线程」 in the two L2 lines includes a review thread the coordinator opens for one card, as in `execution-duties.md` 〈定档〉; an account that cannot reach the tier still hands off to an L2 seat, as the routing line of `contract-review.md` says.\n- The seat's gap record (「席的补缺记录只管缺口」) is not writing an L2: by its own line it never stands as a head record.\n- The text does not say what the seat does with a claim made under a self-written record it later replaces. The ruling accepts a check afterwards.\n- No changeset: `.claude/**` and `scripts/pm/**` publish nothing.\n\n## Human Minimum\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (not touched)\n- [x] 2. Every name I added uses the casing for its kind. (no names added)\n- [ ] 3. No formatter ran; `pnpm lint` passes. (no formatter ran; lint is left to CI)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset. (publishes nothing)\n- [x] 6. `packages/spec` touched: n/a.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English (the 维护者速读 block and the quoted rulings excepted, per AGENTS.md).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CYRYE27VMU1XDz8pXX\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CYRYE27VMU1XDz8pXX -->\n"
+}

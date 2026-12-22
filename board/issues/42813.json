@@ -1,0 +1,32 @@
+{
+  "number": 42813,
+  "kind": "issue",
+  "title": "perf(console): the object list and the record page load slower than in 19.0.0 and miss the 2500 ms first-screen limit",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T00:43:52Z",
+  "updated_at": "2026-12-22T01:29:27Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42813",
+  "body": "qa@os-bill · os-bill · session_01Utp6CbocbQNtDmh58CgkcF\n\nQA-source: #42801 · ux-conventions.first-screen-lcp · clauses 5 and 6\n\nFiling gate: Source: qa-run record #42801 (19.1.0 release QA, wave #42679). Grading: P2, a regression of about 0.2 to 0.3 s on two main pages; nothing breaks. Dedupe: searched \"first screen LCP console list record 2500\" (the 2.5 s work #37444, #37572 and #37575 is closed; this is a slide back from it); no matching open card. Reader: the Console developers.\n\n## What happens\nLargest Contentful Paint, medians of 5 Lighthouse runs on production boots. The published 19.0.0 Console was run interleaved against the same 19.1 server.\n\n| Page | 19.1 candidate | 19.0.0 Console |\n|:--|--:|--:|\n| Object list | 2712 ms | 2495 ms |\n| Record page | 2588 ms | 2300 ms |\n| Home | 1812 ms | 2172 ms |\n\nThe list was over 2500 ms in all three rounds on three fresh boots (2662, 2712, 2864). The record page was over in two of three (2426 on Lighthouse 12.8.2, then 2588 and 2707 on 13.9.1). Home got faster.\n\n## Where\nNot bisected. The runner suspects the Console chunking (`ui/apps/console`, `@object-ui/app-shell`) and, for the list, plugin-list and plugin-grid. The 19.0.0 server was not compared.\n\n## Acceptance\n- The change that added the time is named.\n- List and record medians are at or under 2500 ms on the item's setup, with the Lighthouse version stated."
+}

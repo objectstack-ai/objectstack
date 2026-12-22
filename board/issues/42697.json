@@ -1,0 +1,31 @@
+{
+  "number": 42697,
+  "kind": "issue",
+  "title": "The access overview and the permission-set usage read recompute on every request, 0.2-1.0 s of server time each",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-21T23:22:05Z",
+  "updated_at": "2026-12-22T00:29:37Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42697",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n_Measured in the browser on 2026-12-22 (network level: Resource Timing and Server-Timing); cause read against `origin/main` d6f762b1e2._\n\n## Observed\nHosted environment (staging runtime, build reporting 19.0.0), 2026-12-22, Setup, signed in as an administrator, tiny data volume:\n- `GET /api/v1/security/access-overview`: `Server-Timing` `runtime` 0.70-0.78 s.\n- `GET /api/v1/meta/permission?include=usage`: 0.17-0.98 s across readings.\n- Ordinary reads on the same environment report 1-57 ms.\n\n## Cause\n- `packages/plugins/plugin-security/src/security-plugin-position-access.ts#describeAccessOverview` walks the positions in a `for` loop, awaiting `resolvePositionPrincipalSets` and then `describeObjectAccessOfSets` for each, before the holder and exception counts. Serial work, linear in positions x permission sets.\n- `packages/plugins/plugin-security/src/security-plugin.ts#describePermissionSetUsage` reads the reach (`describePermissionSetReach`) and the holders (`permissionSetHoldersByName`) from stored records on every request. `packages/rest/src/meta-list-memo.ts#listMemoDeclines` excludes `permission?include=usage` (and `position?include=grants`) from the list memo because those counts come from stored rows, so a revalidation rebuilds the whole answer.\n- Which step dominates is not established from source; the 0.17-0.98 s spread suggests store round trips.\n\nScales with positions and permission sets, and with membership rows for the counts.\n\n## Expected\nBoth reads answer in the low hundreds of ms on a small tenant, with the slow step named.\n\n## Fix direction\n- Recommended (no contract change): first add a `Server-Timing` member per step to both reads, as #42434 did for the record page. Then resolve the positions' sets concurrently, or once per distinct set, in `describeAccessOverview`.\n- Alternative: memoize both answers on the engine write epoch the security service's permission memo already keys on. This must stay per caller and move on any membership or grant write; it needs a maintainer decision against ADR-0127 D7 / ADR-0156.\n- Expected: access overview under 300 ms on HotCRM.\n\n## Re-check\n`curl -s -D - -o /dev/null -H \"Authorization: Bearer <admin token>\" \"<base>/api/v1/security/access-overview\" | grep -i server-timing`, and the same for `/api/v1/meta/permission?include=usage`, three times each on a showcase server with HotCRM: read `runtime` and the new per-step members."
+}

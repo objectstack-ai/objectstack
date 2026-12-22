@@ -1,0 +1,32 @@
+{
+  "number": 42817,
+  "kind": "issue",
+  "title": "fix(plugin-detail, fields): on a phone the record stage control and several form inputs are smaller than 44 px",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T00:44:56Z",
+  "updated_at": "2026-12-22T01:32:19Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42817",
+  "body": "qa@os-bill · os-bill · session_01Utp6CbocbQNtDmh58CgkcF\n\nQA-source: #42801 · ux-conventions.phone-main-operations · clause 3\n\nFiling gate: Source: qa-run record #42801 (19.1.0 release QA, wave #42679). Grading: P2, main operations are hard to tap on a phone; they still work. No regression for the stage, location and tag controls; checkbox and image were not compared. Dedupe: searched \"phone 44 px controls record header stage form checkbox\"; no matching open card. Reader: the ui developers.\n\n## What happens\nAt 390x844, on two fresh boots:\n\n| Control | Size |\n|:--|:--|\n| Stage control in the record header | 58x20 |\n| Checkbox | 16x16 |\n| Use my location | 32x32 |\n| Latitude, Longitude | 128x40 |\n| Upload image | 358x40 |\n| Tag input | 344x28 |\n\nThe existing pin stays green because its fixture holds none of these.\n\n## Where, from the runner's reading\n`@object-ui/plugin-detail` (RecordStageMenu); `@object-ui/fields` (LocationField, TagsField, checkbox, image).\n\n## Acceptance\n- Each control has a tap area of at least 44x44 px at phone width.\n- The pin's fixture holds a stage control and a form with these fields."
+}

@@ -1,0 +1,38 @@
+{
+  "number": 42814,
+  "kind": "pull_request",
+  "title": "fix(metadata-protocol)!: a disabled package's only draft is no pending draft in the preview and the layered draft layer",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T00:44:05Z",
+  "updated_at": "2026-12-22T01:56:40Z",
+  "closed_at": "2026-12-22T01:56:38Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-22T01:56:38Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42814",
+  "body": "Fixes #42708\n\n## What changes\n\nA draft that a disabled package withholds is now no pending draft on all three draft doors, judged by one function, `withheldByDisable` (`protocol-meta-item-face.ts`). The function is the withholding judgment the by-name read already made in `readMetaItemFace`, moved out unchanged so the other two doors can ask it.\n\n| Name whose only draft sits in a disabled package | `?state=draft` | `?preview=draft` | `/layers` draft layer |\n|---|---|---|---|\n| no published item | `404 NO_DRAFT`, unchanged | no item, unchanged | **was** the disabled package's draft; **now** `null` |\n| beside a published item bound to no package | `404 NO_DRAFT`, unchanged | **was** no item at all; **now** the published item | **was** the disabled package's draft; **now** `null` |\n| the read names the disabled package, nothing published there | `404 NO_DRAFT`, unchanged | no item, unchanged | **was** the disabled package's draft; **now** `null` |\n\n- `protocol-meta-layered-reads.ts`: the `withDraft` layer asks the judgment for the row it read, for the package the caller named (if any).\n- `protocol-meta-item-reads.ts`: the preview arm serves no withheld draft and falls through to the published read. The item face hands it the judgment, so an authoring read that bypasses the face is unchanged.\n- `protocol-draft-holders.ts`: a docblock note on where a lone draft is judged.\n\nThe stored row is untouched: every door serves the draft again once the package is enabled.\n\n## Why\n\n#42708, from contract review 7930218626 on #42672. A name with one unambiguous draft never reaches `judgeAmbiguousDraftHolders`, so the layered read served a disabled package's lone draft while the strict read answered `NO_DRAFT`, and Studio offered to review a draft the other door says does not exist. The premise was re-read on `main` after #42672 merged, and holds. The preview had a second form of it: the face withheld the draft after the read had chosen it, so the published item beside it was hidden.\n\n## Verification\n\n- `protocol.packageless-save-address.test.ts`: two new `[#42708]` cases, each over the three doors: the lone disabled draft (bare and naming the package, then served again on enable), and the same draft beside a published row. Both fail with the three read files reverted to `main`.\n- `@objectstack/metadata-protocol` full suite: 24,778 passed, none failed. The `objectql` tests that touch disables or drafts (57 files, 2,628 passed) and the `rest` tests that read `/meta` items (239 files, 6,497 passed), run against a build of this diff.\n- A throwaway probe over the real `SchemaRegistry` (not committed) read `dashboard` and `app` drafts, bare and package-addressed, enabled and disabled: the three doors agreed in every cell.\n- `tsc --noEmit`, eslint on the touched files and `check-adr-0087-registration` pass locally. 16 path-matched repo gates pass; `check:slot-lookup` passed its self-test, then hit my 200 s limit on a loaded machine, so CI is its reference.\n\nClause-②: no (narrowing)\nMetadata-protocol: none\n\n**BREAKING** narrowing of the layered read with drafts and the draft preview (changeset carries `adr-0087: not-required (no-migration-prescription)`). No switch restores the old behaviour; the remedy is enabling the package.\n\n## Acceptance notes\n\n- An `object` draft in a disabled package, for an object never published, is still served by all three doors, the strict read included: the by-name read judges an object by its registered name only. The doors agree, so it is left as it is here.\n- Not covered by a test: a member-scoped name, and an `action` draft that launches into a disabled package (it takes the same judgment).\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes. (eslint run on the touched files; CI runs the whole.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\nhttps://claude.ai/code/session_01Lft5Dk9tSKmMu6rXDFFmWr\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n"
+}

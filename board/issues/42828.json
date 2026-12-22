@@ -1,0 +1,33 @@
+{
+  "number": 42828,
+  "kind": "pull_request",
+  "title": "feat(plugin-security)!: a new position or permission set starts with no holders",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "sunhaolin",
+    "id": 6194896,
+    "type": "User"
+  },
+  "labels": [
+    "documentation",
+    "size/xl",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T00:54:57Z",
+  "updated_at": "2026-12-22T02:09:13Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42828",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjs5YJXjtUHmcabXMcEf75hn2)_\n\n## 维护者速读\n\n- **用户能看到什么变化**：新建岗位或权限集时，如果这个名字还有分配记录或待接受的邀请，保存、发布、版本回滚和撤销提交都会被拒绝，提示会列出操作人有权看到的人员（最多五位）；操作人能看到全部记录时，还会写明数量。草稿仍可保存，会提前说明名字仍被占用。\n- **为什么做**：新建的岗位或权限集应当从零人员开始，这是您在 12 月 21 日两次选定的规则。\n- **出错会怎样**：最坏情况是该放行的新建被拦下，什么都不会写入；移除分配、取消邀请或换个名字即可继续。安装应用（包括装成可编辑的副本）、升级和卸载都不受影响。\n- **要你做什么**：审核后批准并合并。\n\n## What changes\n\nA new position or permission set starts with no holders. The metadata door refuses, with `409 RESOURCE_CONFLICT` and nothing written, to create one under a name that stored assignments or pending invitations still carry. A commit revert reports the refused item in its result's `failed[]` and reverts the commit's other items.\n\n- **Where it is asked**: the publish-mode save, the draft promotion (per-item and package publish), and the shared restore path (version rollback, commit revert). The organization customization package's import saves through the same door, so it stops at such an item and names it; the items before it stay published, as for any refused item.\n- **What is counted**: for a position, every `sys_user_position` row that names it, in every organization, and pending unexpired invitations that would assign it, told apart. For a permission set, only the grant rows that would read the new set, so a position can still be declared before its sets.\n- **What the refusal says**: both ways on, and up to five holders the caller may read. It gives the number only when the caller's own read reaches every counted row, the rule `DELETE_RESTRICTED` follows, and the same holds for pending invitations. Otherwise it says that assignments still name it. The draft verdict gives no number and no names.\n- **How it counts**: the database counts, per package for a permission set. The invitation read drops expired and unplaced rows in the database; the positions list is read in the application, because no predicate reads a stored list the same way on every driver.\n- **Not judged**: editing an item that exists, whoever holds it; installing an app, managed or as an editable copy, and its upgrade and uninstall; a package move-in; the organization-ownership migration. The editable copy, the move-in and the migration are stated by server code only, and tests show that no HTTP body reaches those fields.\n- **Seam**: `bindCatalogNameHolderReaders` and `catalogNameHolderReaderOf` in `@objectstack/core`. plugin-security, which owns the tables, binds the counts; the metadata door reads them. If the door reads another engine than the one bound, plugin-security warns at boot. `protocol.ts` is at its line ceiling (11705) and not over it.\n- The boot report of assignments that resolve nowhere now advises removing them, or installing the package again.\n\n## Why\n\nThe rule is the maintainer's of 2026-12-21, whose words on apps are 「应用安装卸载不变」 (installing and uninstalling an app stay as they are). That installing an app as an editable copy counts as an install is this PR's reading of those words. There is no card for it.\n\nClause-②: yes (narrowing)\nMetadata-protocol: narrowed\nSkills-docs: none — `skills/objectstack-data/rules/security.md` already says never to delete and re-add a position, and no skill teaches the refused create\n\n## Tests\n\n- `plugin-security/src/held-catalog-name.test.ts` (30 cases), over a real engine and metadata protocol: every door above, both types, the number and names told to the writer, invitations, and the exemptions. With each door's judgement removed in turn (save, publish, verdict, restore, move-in exemption, invitations) the matching cases go red.\n- `dogfood/test/new-position-starts-with-no-holders.dogfood.test.ts` (8 cases): the same rule over a booted showcase's HTTP doors, rollback included.\n- `runtime/src/domains/meta-save-destructive-remedy.test.ts`: one new case, server-only fields never reach the save request.\n\n## Acceptance notes\n\n- Installing an app, managed or as an editable copy, is not judged: the maintainer's rule of 2026-12-21, read as above for the editable copy.\n- Reviewers: this needs a contract review, because the save, publish and restore doors accept less than before.\n- The deletion half of the same order is a later PR. It builds on #42647, which edited the same file.\n- The rollback route takes no `package`, so a permission set it brings back lands with no package. It is judged against the grants that would read it there.\n\n## Verification\n\nAt the current head (two commits):\n\n- Gates: the diff derives 136. After the second commit 129 were run again, all exit 0. The other 7 are long-running or do not read the changed lines: they passed on the first commit (`check:changeset-gate-self-tests` as its three parts) and are left to CI here.\n- Tests, all passing: the new unit file and the related plugin-security files (1491 tests), the metadata-protocol save, rollback, revert and draft-verdict files (114), and the new dogfood file (8). The full suites are left to CI.\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_"
+}

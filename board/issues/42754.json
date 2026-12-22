@@ -1,0 +1,37 @@
+{
+  "number": 42754,
+  "kind": "pull_request",
+  "title": "fix(service-cluster-redis): the lock's fence counter expires, and restarts above every token it issued",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T00:20:43Z",
+  "updated_at": "2026-12-22T02:02:59Z",
+  "closed_at": "2026-12-22T02:02:57Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T02:02:57Z",
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42754",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgAAv6G6udBwNdr7oWpGMHtv)_\n\nFixes #41718\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：自己部署多副本并用 Redis 的运维人员，以前每锁过一个名字，Redis 里就永久留下一条计数；现在最后一次使用约一天后自动清掉。\n- 为什么做：替按记录加锁的后台任务清障，否则 Redis 占用只增不减。\n- 出错会怎样：只影响用 Redis 做集群锁的部署，最坏是某把锁拿不到；可以直接撤回，但撤回后旧代码会让计数约一天后过期并从 1 重新开始，本仓没有代码比较这个编号，自己记住最大编号的外部系统会拒绝新的持锁者。\n- 要你做什么：无\n\n## What changes\n\n- `RedisLock` takes its fencing token with one Lua script on the counter client instead of a bare `INCR`. The script counts up and arms an expiry of one day plus the acquire's TTL, in the same round trip. An acquire with a shorter TTL never shortens it.\n- A counter that is absent (new or lapsed) starts from the Redis server's clock in microseconds, not from 1. So a token taken after a lapse is higher than every token issued before it.\n- `LockHandle.fencingToken` says what the order means once a counter may lapse, and §7.5 of `cluster.mdx` no longer says the counter never expires.\n\n## Why\n\nEvery distinct lock key left one Redis key for good, and a lease per record makes that one key per agent and record. The card's plain route (an expiry alone) would restart a lapsed counter at 1. A resource that remembers the highest token it has seen would then refuse every later, legitimate holder.\n\n**The exact limit of the promise.** The order across a lapse rests on the Redis server's clock. It breaks only if that clock is set back, between the lapse and the next acquire, to before the key's last token was issued. The contract text and §7.5 say so. This limit is by reading, not by test.\n\n**The points the card and the claim raised, checked:**\n\n- *Precision.* The start value is joined as text and the token is returned as text, so no token goes through a Lua number.\n- *A lock renewed for longer than the window.* Its counter may lapse while the lock is held; the next holder still gets a higher token (pinned).\n- *Existing counters.* `41` becomes `42`, gains an expiry, and later restarts far above it. A counter whose key is never locked again stays; the changeset says how to find those.\n- *Memory driver.* It counts per lock instance and grants tokens in order, so it needs no change; the contract text now says its tokens start again with the process.\n\n## Tests\n\n`lock-fence.real-redis.test.ts` (new) runs eight cases on a real `redis-server` (7.0.15 here; skipped where the binary is missing) and again on `ioredis-mock`, plus the existing lock contract on the real server.\n\n- `@objectstack/service-cluster-redis`: 73 of 73 pass, `typecheck` clean. `@objectstack/service-cluster`: 190 of 190 pass.\n- 40 distinct keys on a real server: 40 counters without an expiry before, 0 after.\n\n<details><summary>Each part of the script removed in turn, new test file only</summary>\n\n| Removed | Result |\n|---|---|\n| the start from the clock (restart at 1) | 12 of 26 fail |\n| the zero padding of the microseconds | 2 of 26 fail |\n| the expiry | 8 of 24 fail |\n| the \"never shorten\" condition | 2 of 24 fail |\n\nThe last two ran before the leading-zeros case was added to both runs, hence 24.\n</details>\n\n## Verification\n\n- Read first: the script and its comment in `packages/services/service-cluster-redis/src/lock.ts` (the risky part), then the `fencingToken` text in `packages/spec/src/contracts/cluster-service.ts`.\n- Run `pnpm --filter @objectstack/service-cluster-redis exec vitest run src/lock-fence.real-redis.test.ts` after building the package's dependencies. Expect 26 passed, or 8 passed and 18 skipped without `redis-server`.\n- `check:generated` on `@objectstack/spec`: 14 of 14 up to date, nothing to regenerate. The docs, changeset, spec and test gates that read these files pass locally.\n- NOT MEASURED: `check:type-check-debt` and `check-comment-mask-corpus` (each passed my local time limit on a shared machine); CI runs both.\n\n## Acceptance notes\n\n- **Token size.** Tokens of a key first locked after the upgrade are about 1.8e15. The one place that stores them, the audit checkpoint's `fencing_token`, is a text field.\n- **Redis needs.** The script writes after `TIME`, which needs Redis 5 or newer. A Redis ACL that lists commands one by one has to allow the ones the changeset names.\n- **Mixed versions.** A replica still on the old version neither renews the expiry nor starts from the clock. If only old replicas used a key for more than a day during a rollout, its counter would restart at 1 for them.\n- **Found, not changed: a waiter's token is taken when it starts to wait, not when it gets the lock.** With `waitMs`, a caller that waited can get the lock after a later caller and hold a lower token. Measured on a real server, before and after this change alike: waiter 2, later caller 3, and the waiter acquired last. No caller in this repository both waits on the cluster lock and uses the token, so nothing gives a wrong answer today. Filed as #42867.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes. (eslint run on the touched files; CI runs the whole tree)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (checked; none changed)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\nhttps://claude.ai/code/session_01Utp6CbZW2anvQhc5Unw2en\n\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_"
+}

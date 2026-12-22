@@ -1,0 +1,33 @@
+{
+  "number": 42682,
+  "kind": "pull_request",
+  "title": "fix(security): a save of a permission set adjustment keeps every stored cell the request leaves alone",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T23:14:25Z",
+  "updated_at": "2026-12-22T02:16:43Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42682",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsUQo2BzFbBMWwmeG7UrVdX4)_\n\nGHSA-gg63-qm3g-fqmh\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：管理员在「设置」里调整已安装应用的权限集时，保存只改这次动过的格子，之前调整过、这次没动的格子一律原样保留，应用升级后也一样；管理员关掉的格子保存后一定是关的，保存前的影响预览与保存结果一致。\n- 为什么做：访问调整的设计规定客户的设置逐格以客户为准，保存要照这条规则执行。\n- 出错会怎样：只影响调整已安装应用权限集的管理员，最多是调整记录里多留几格，点「全部恢复」即可清掉；撤回本次改动即回到原行为。\n- 要你做什么：无\n\n## What changes\n\nThe rule: a save of a permission set adjustment keeps every stored cell the request leaves alone (ADR-0168 D2).\n\n- **`packages/core/src/security/permission-set-adjustment-kept-cells.ts`** (new): `keepStoredCells()` takes the derivation of an edit and the stored row, and answers the derivation with the untouched stored cells in it, for all four cell kinds. Whether a cell is untouched is the edit against the set in force, and a kept field entry reads as the edit says. It is the one new export of `@objectstack/core`, which is the widening declared above.\n- **`packages/core/src/security/permission-set-adjustment-diff.ts`**: after a save the set reads as the edit says. A cell the edit closes on an entry the app's set does not carry is stored when the set would otherwise give it; for a platform object such an entry is refused, as one that opens a cell already was.\n- **`packages/runtime/src/domains/access-impact.ts`**: the preview asks `keepStoredCells()` with the same stored row as the door, so it answers what the save does.\n- **`packages/runtime/src/domains/permission-set-adjustment.ts`**: the door asks it after `derivePermissionSetAdjustment()`, on a save and a dry run alike. The hierarchy-depth check still judges only what the request derives. `acknowledge` still changes no cell, so it lists no widening.\n- **`packages/spec/src/security/set-adjustment-door.zod.ts`**: the module text says the rule, what an entry the app's set does not carry stores, and what takes a stored cell out, and its reference page is regenerated. No schema, key or accepted value changes.\n\nRead first: `permission-set-adjustment-kept-cells.ts`, then the one call in the door.\n\n## Tests\n\n- `packages/core`: the new unit file and new cases in `permission-set-adjustment-diff.test.ts`, each red before its fix. Whole `core` suite: `4302 passed`.\n- `packages/runtime`: 4 new cases in two existing harness files, over the real engine and over HTTP, one of them for the preview, the confirmation and a closed entry. The two adjustment files and the access-impact file: `43 passed | 1 skipped`.\n- Ablation of the preview's `keepStoredCells()` call and of the `acknowledge` line that answers the set in force: no case fails on this head. Since the derivation itself reads as the edit says, both answer the same grants with or without them; they stay so that the preview, the save and the answer use one composition.\n- `core` typecheck and `runtime` `tsc --noEmit` pass. Repository gates: 122 derived, 115 run locally and exit 0, seven slow or full-build ones left to CI.\n\n## Acceptance notes\n\n- A security item is with the owner seat.\n\n## Verification\n\n`pnpm --filter @objectstack/runtime exec vitest run --maxWorkers=2 src/domains/permission-set-adjustment.test.ts`: every case passes, the two under \"a save keeps every stored cell the request leaves alone\" included.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcTU9PDXnyfxzB2uaZc\n\n<!-- signed: security@sunhaolin · sunhaolin · session_017xRBcTU9PDXnyfxzB2uaZc -->\n\n"
+}

@@ -1,0 +1,33 @@
+{
+  "number": 42652,
+  "kind": "issue",
+  "title": "After every upgrade, the dry run and Upgrade Notices list the customer's own added sets as wider on positions the app did not change",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T21:27:10Z",
+  "updated_at": "2026-12-21T23:37:02Z",
+  "closed_at": "2026-12-21T23:35:22Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42652",
+  "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nFiling gate: ① · Source: seat (#41807 phase-2 walkthrough, summary 7926936953)\nType: Bug · area:ux · Grade: p2 — Impeded × administrators reviewing an app upgrade: unchanged positions are reported as widened, which hides the real findings.\nIf-never-done: customer-visible wrong behaviour — upgrading CRM 4.0.0 → 4.1.0, the upgrade dry run and the Upgrade Notices page list the customer's own `addSets` as \"wider\" on positions the new app version did not touch; the real install stop lists only the 2 positions that changed.\nreach: measured on an installed CRM upgraded through local fixture versions at origin/main b2c908f355 (walkthrough, upgrade leg).\nDedupe: `upgrade notices wider addSets unchanged position`, `dry run position extension wider false positive` — none found.\n\n## What is owed\nThe dry run and Upgrade Notices report a position only when the app's own definition of it changed, matching the install stop."
+}

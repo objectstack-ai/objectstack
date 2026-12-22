@@ -1,0 +1,36 @@
+{
+  "number": 42675,
+  "kind": "pull_request",
+  "title": "fix(plugin-detail): field history names an AI employee's write in the reader's language",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T22:58:59Z",
+  "updated_at": "2026-12-22T02:14:51Z",
+  "closed_at": "2026-12-22T02:14:49Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T02:14:49Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42675",
+  "body": "Fixes #42232\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：AI 员工改过某个字段后，在该字段的「修改历史」小卡片里和记录页的「历史」列表里，中文用户看到的是「AI 员工 工单摘要员（以 Dev Admin 身份） · 运行 编号」；之前字段历史是英文，历史列表只显示代为操作的人。\n- 为什么做：AI 员工写回记录这件事里，记录动态已经说中文，字段历史还说英文，这里补齐。\n- 出错会怎样：最坏是这一行又显示回英文，不影响数据，直接撤回这个改动即可。\n- 要你做什么：无\n\n## What changes\n\n- `FieldHistory` (`useFieldHistory`) now reads the translated `detail.agentActor` / `detail.agentRun` templates and passes them to `activityActorLine`, exactly as `record:activity` does. An AI employee's write in a field's change history (the change lines and the 「created by」 line) now reads in the reader's language. A person's own write, and an MCP client's write (`performed_by` with no agent mark), read as before.\n- Changeset: `@object-ui/plugin-detail` patch.\n\n- `record:history` (`renderers/record-history.tsx`): when `activityAgentPerformer(row)` names an agent, the entry's `user_name` is `activityActorLine` with the same translated templates (claim amendment 7929831226). A subject the line cannot name falls back to System / Unknown as before; a person's, an MCP client's and an app's write take the old path. Test `renderers/__tests__/record-history.agentActor-42232.test.tsx` (zh, en, chat write with no run, two controls), ablation 3 red / 2 controls green. Dev report 7932059271.\n\n## Tests\n\n- `ui/packages/plugin-detail/src/__tests__/FieldHistory-36290.test.tsx`: a new top-level `describe` in the existing harness, four cases: zh change line, en change line, zh 「created by」 line, and a CONTROL (a person's write and an MCP client's write read as the person).\n\n<details><summary>Run: FieldHistory harness (17 passed)</summary>\n\n```\ncd ui && pnpm exec vitest run --maxWorkers=2 packages/plugin-detail/src/__tests__/FieldHistory-36290.test.tsx\n Test Files  1 passed (1)\n      Tests  17 passed (17)\n```\n</details>\n\n<details><summary>Ablation: the template pass removed, the zh cases go red; restored</summary>\n\nMutation via `scripts/ablation-replace.mjs` (anchor hit 1 -> 0, blob c075fc05444c -> 087c39399471), the call back to `activityActorLine(row, systemActorLabel, impersonatedActorTemplate, unknownUserLabel)`:\n\n```\n× a zh reader reads the agent line in Chinese: 「AI 员工 工单摘要员（以 Dev Admin 身份） · 运行 run_try_7」\n× a record an agent created names the agent in the 「created by」 line, in the reader's language\nReceived: \"... 创建人 AI employee 工单摘要员 (as Dev Admin) · run run_bg_8 · ...\"\nTests  2 failed | 15 passed (17)\nok restored: blob == HEAD (c075fc05444c) and `git diff HEAD` is empty\n```\n\nThe en case and the CONTROL stay green under the mutation, as expected: the English fallback equals the en pack.\n</details>\n\n<details><summary>Typecheck</summary>\n\n`pnpm --filter @object-ui/plugin-detail run type-check` (both `tsc --noEmit` and `tsc -p tsconfig.test.json`; the test file is in the second program, counted with `--listFiles`): exit 0.\n</details>\n\n## Screenshots\n\nDesktop, light theme, the field's change history card opened on a record an AI employee wrote twice (a background run and a try-run) and a person wrote once. Text-only change: one shot per language, checked that the line fits (it wraps inside the card).\n\n- en, 480 px: https://raw.githubusercontent.com/objectstack-ai/objectstack/claude/issue-42232-screenshots/field-history-agent-en.png\n- zh-CN, 480 px: https://raw.githubusercontent.com/objectstack-ai/objectstack/claude/issue-42232-screenshots/field-history-agent-zh-CN.png\n\n![en](https://raw.githubusercontent.com/objectstack-ai/objectstack/claude/issue-42232-screenshots/field-history-agent-en.png)\n![zh-CN](https://raw.githubusercontent.com/objectstack-ai/objectstack/claude/issue-42232-screenshots/field-history-agent-zh-CN.png)\n\nThe record page's history list (`record:history`) with the same agent row:\n\n![en](https://raw.githubusercontent.com/objectstack-ai/objectstack/claude/issue-42232-screenshots/record-history-agent-en.png)\n![zh-CN](https://raw.githubusercontent.com/objectstack-ai/objectstack/claude/issue-42232-screenshots/record-history-agent-zh-CN.png)\n\nThe stub serves no `sys_activity` metadata, so the action badge reads UPDATED in zh too; that is the stub, not this change. The avatar initials come from the composed line (noted, out of scope).\n\n## Acceptance notes\n\n- Observation, not filed: `useFieldHistory` composes each actor line when the batch is read and keeps the string, so a reader who switches language while the card is open keeps the old language on the lines already read (the system label and the impersonation line behave the same way today). In the product the card opens on a click, after the language pack has loaded. Seen only while preparing the screenshot preview, which mounted the card before the pack had loaded.\n\n## Verification\n\nRead first: `ui/packages/plugin-detail/src/FieldHistory.tsx` (the `activityActorLine` call and its effect's dependency list).\n\nTwo minutes: `cd ui && pnpm exec vitest run packages/plugin-detail/src/__tests__/FieldHistory-36290.test.tsx` — expect `17 passed`, including the four cases under 「an AI employee's write names the agent and the run」.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmRpjD1aRkbpKmp9mZW\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmRpjD1aRkbpKmp9mZW -->\n"
+}

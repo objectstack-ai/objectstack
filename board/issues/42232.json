@@ -2,8 +2,8 @@
   "number": 42232,
   "kind": "issue",
   "title": "Record field history: an AI employee's write reads in English in FieldHistory, and record:history ignores the agent keys",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,23 @@
   "labels": [
     "area:ai",
     "domain:ui",
-    "pm:queue",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-19T16:27:59Z",
-  "updated_at": "2026-12-19T23:13:31Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T02:15:39Z",
+  "closed_at": "2026-12-22T02:14:50Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42232",
   "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxAeioTB7gqQsRwegs\n\nFound in the L1 review of PR #42163 (#41776 UI half, L1 7870555501), recorded in its Acceptance notes and left out of that PR's surface.\n\nIf-never-done: customer-visible — after an AI employee writes back, the record's field history shows the agent line untranslated (FieldHistory) or not at all (record:history), while the activity feed names the agent and the run.\n\n## 维护者速读\n\n记录页的「动态」已能显示「AI 员工 X（以 Y 身份）· 运行 N」（PR #42163）。但同一条改动在「字段历史」里：一处智能体那行是英文（没传译文模板），另一处 `record:history` 根本不认智能体，只显示操作人。补齐两处，让三个地方说法一致。\n\n## What\n\n1. `FieldHistory` calls `activityActorLine` (`ui/packages/plugin-detail/src/renderers/recordActivityFeed.ts`) without the translated agent templates PR #42163 adds (`agentActor` / `agentRun`), so an agent row there reads in English. Pass the same templates.\n2. `record:history` builds its own actor text and reads none of `performed_by` / `performed_by_name` / `agent_run_id` on the row. Make it name the agent and run the way the feed does (reuse the feed helper rather than a second dialect).\n\nRe-check: after PR #42163 merges, `grep -n \"activityActorLine\" ui/packages/plugin-detail/src` — FieldHistory's call passes no agent templates.\nDependencies: lands after PR #42163 (the templates and keys arrive with it).\nSize: S, UI only."

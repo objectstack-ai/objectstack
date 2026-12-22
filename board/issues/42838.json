@@ -1,0 +1,32 @@
+{
+  "number": 42838,
+  "kind": "pull_request",
+  "title": "fix(app-shell): the search page lists only the navigation entries the sidebar shows",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T01:00:53Z",
+  "updated_at": "2026-12-22T01:02:04Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42838",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9T5KV3WkYgf4ZFUsV1iXsiB)_\n\nFixes #42098\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:在应用里打开全页搜索时,列出的导航入口和左侧菜单一致,应用作者用显示条件隐藏的入口(以及被隐藏分组里的入口)不再出现,也不再按它们去搜索记录。\n- 为什么做:搜索页自己摊平整棵导航、从不看显示条件,和侧边栏、手机菜单、命令面板对不上;现在改用侧边栏同一套判断。\n- 出错会怎样:只影响搜索页列出哪些导航入口;记录和对象的访问权限不变,改动可直接撤回。\n- 要你做什么:无\n\n## What changes\n\n`SearchResultsPage` built its list from the app's raw navigation tree (`flattenNavigation`) and never read `visible`, so it listed and linked entries the sidebar, the phone menu and the command palette hide: a leaf whose `visible` is false, and every entry inside a group whose `visible` is false.\n\nThe page now reads the tree through the sidebar's own gates, the same pair the command palette uses: `useNavMemberGates(activeApp)` and `navEntriesShownToMember(...)`, then flattens what survives. Both the listed navigation results and the record-search object scope (`searchableObjectNames`) come from those shown leaves, so a hidden object entry is neither listed nor searched for records. No second copy of the visibility logic is written.\n\n`visible` stays a display rule. What a member may open is still judged where the record or page is served; this PR changes no permission.\n\nBecause the shared gates are the sidebar's whole judgement, the page now also drops what the sidebar drops for other reasons: an entry the member cannot read (object-read prune), an unmet `requiredPermissions`, and a runtime-capability gate. That is the card's expected outcome (\"the navigation leaves the sidebar would show for the same user\").\n\n## Tests\n\n- New `SearchResultsPage.navVisible.test.tsx`, four cases on one mocked app: a leaf with `visible: false` is not listed; the two children of a group with `visible: false` are not listed; the record search is scoped to `account` and `deal` only; CONTROL, a leaf with `visible: true`, a leaf with no `visible`, and the child of a `visible: true` group are listed.\n- Reach: the new test run against unmodified `origin/main` (4336fdeae6) failed: the page listed `Payroll` (hidden leaf) and `Audit entries` / `Ops board` (hidden group), and searched records in `payroll` and `audit_entry`.\n- Ablation: with `SearchResultsPage.tsx` set back to `origin/main`, three cases fail (hidden leaf, hidden group, record scope) and the control passes (3 failed, 1 passed). Restored, 4 passed.\n\n<details><summary>Local runs</summary>\n\n- `pnpm --dir ui exec vitest run packages/app-shell/src/views/__tests__/SearchResultsPage packages/app-shell/src/views/__tests__/global-search packages/app-shell/src/hooks/__tests__/navGateUnionScope-12980.test.tsx` at 2cb9fd74bd: 10 files, 70 tests passed.\n- `pnpm --filter @object-ui/app-shell type-check`: exit 0.\n- `eslint` on the two changed source/test files: 0 errors (9 warnings, all on lines that predate this change).\n\n</details>\n\n## Screenshots\n\n1280 px, light theme, on a throwaway page: the real `SearchResultsPage` rendered with the test's mocked app (no app boot, no i18n provider, so headings show their keys), styled with the console's compiled Tailwind sheet.\n- Before (origin/main): lists Accounts, Payroll, Audit entries, Deals, Team Home, Ops board. `card-42098/search-nav-visible-before-1280.png`\n- After: lists Accounts, Deals, Team Home. `card-42098/search-nav-visible-after-1280.png`\n\nLayout is unchanged; only which entries are listed changes.\n\n## Acceptance notes\n\n- Read first: `SearchResultsPage.tsx`, the new `shownLeaves` memo (the risk hunk: every list on the page now derives from it). Then the new test file.\n- Two-minute check: `pnpm --dir ui exec vitest run packages/app-shell/src/views/__tests__/SearchResultsPage.navVisible.test.tsx` should pass 4 tests.\n- Noted, not filed: the `allItems` memo's dependency list omits `activeOrganization?.id`, which it reads for `{current_org_id}` hrefs (eslint `react-hooks/exhaustive-deps` warning, predates this change); left as is to keep scope.\n\n## Verification\n\n`dispatch-gates --commands` derived 38 families for this tree; all were run locally and exited 0 (three that hit a 300 s cap on the shared box were rerun to completion; `check:test-source-alias` was red on the first test commit and is green after adding the module-top `@objectstack/formula/eval-permissions` import it prescribes). `--ran` reconciliation: 38 derived, 38 run, 0 unrun. `check:new-line-citations`: 0 new. CI runs the full set.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmRs1djSg59eH4MHV8Z\n"
+}

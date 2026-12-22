@@ -1,0 +1,31 @@
+{
+  "number": 42662,
+  "kind": "pull_request",
+  "title": "docs(qa): access administration checklist — 31 items, qa-access-personas recipe, run-1221 corrections",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "domain:devx",
+    "size/xl",
+    "skip-changeset"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T22:20:48Z",
+  "updated_at": "2026-12-21T22:37:45Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42662",
+  "body": "Refs #41276\n\nAdds the access-administration surface to the platform test checklist, then folds in what its first two runs measured.\n\n**What changes** (`docs/qa/platform-checklist/` only; no package code)\n- `areas/access-security.json`: 31 new items (18 Setup UI, 10 server doors, 3 persona) covering positions, members, delegated admin, permission sets, personal exceptions, access overview, explain, and the ADR-0168 phase-2 adjustment doors (object default visibility, position adjustment, permission-set adjustment, access-impact preview, explain provenance, upgrade plan and boot report, pair disable, grant expiry). New area recipe `qa-access-personas` provisions M / N / R / D / T / O / ops / X from an empty database. `setup-nav-role-audience` goes to rev 4 (ops clause).\n- Run corrections: the API run and the UI run (fresh databases, framework `main` `5e53fe554e`, 2026-12-21) corrected 19 items in place, each at revision 2 with a history row naming its source.\n- `FOLLOW-UPS.md` §23 maps expected-fail clauses to #42406, #42586, #42587; §24 maps the measured non-security defects to #42593–#42598 and #42586.\n- `RUNNER.md`: new trap `native-dialog-hang`.\n\n**Verification**\n- `node scripts/check-platform-checklist.mjs` → OK — 16 areas, 503 items (487 active, 7 planned); 20 traps documented, 20 in use; 13/13 recipes referenced.\n\nClause-②: no\nMetadata-protocol: none\nChangeset: none — test documentation only, nothing publishes (`skip-changeset`).\n\nSession: `session_2d709547c1624199b93584a53fbaaca2`\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n"
+}

@@ -1,0 +1,36 @@
+{
+  "number": 42708,
+  "kind": "issue",
+  "title": "Layered read: a single disabled package draft is still served as the draft layer while the strict draft read withholds it",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:server",
+    "priority:p3"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-21T23:31:07Z",
+  "updated_at": "2026-12-22T01:58:26Z",
+  "closed_at": "2026-12-22T01:56:40Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42708",
+  "body": "repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DmyD4KpaTzSTGLtK5U\n\nFiling gate: ② QA finding with a named location · Source: contract review 7930218626 on PR #42672 (#42667) · Parent: objectstack-ai/cloud#5023\nDedupe: searched open issues for `layers disabled package draft`: none.\nIf-never-done: wrong-data — a name whose only draft sits in a disabled package shows that draft as the layered read's draft layer in Studio, while the strict draft read answers no draft, so Studio offers to review a draft the doors say does not exist.\n\n## Reach\nreach: by code reading at origin/main after PR #42672 (not yet merged; re-check after it lands).\n- `packages/metadata-protocol/src/protocol-meta-layered-reads.ts` `withDraft` layer: an unambiguous single draft never reaches `judgeAmbiguousDraftHolders`, so a lone disabled package's draft is read as the layer.\n- The item face withholds it on the strict read (`isItemOfDisabledPackage` in `protocol-meta-item-face.ts`).\n\n## What\nWithhold a disabled package's draft from the layered draft layer as the strict read does (and from `?preview=draft` if it shows the same), so \"only disabled packages hold drafts ⇒ no pending draft\" holds in every cell.\n\n## Done when\n`/layers`, `?state=draft` and `?preview=draft` agree for a lone disabled-package draft; tests pin it.\n\nBlocked-by (history): #42667\n"
+}

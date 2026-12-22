@@ -1,0 +1,39 @@
+{
+  "number": 42677,
+  "kind": "pull_request",
+  "title": "fix(plugin-security)!: a delegated assignment is held to its target user as well as its unit",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "pm:awaiting-merge",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T23:02:21Z",
+  "updated_at": "2026-12-22T01:56:40Z",
+  "closed_at": "2026-12-22T01:56:38Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-22T01:56:38Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42677",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsEWu3Htt6QcpGWwFvSQf9SH)_\n\nGHSA-8g84-mvf2-37w4\n\nClause-②: no (narrowing) — a delegated administrator's position assignment is judged on the user it is given to, and an edit that moves it on both users, as a direct grant already is, so an assignment to a user outside the delegate's subtree is refused. Nothing is widened: no export, error code or status is added.\nMetadata-protocol: none\nSkills-docs: updated here — `content/docs/permissions/delegated-administration.mdx`; no page under `skills/` teaches a delegate's position assignment.\n\n## 维护者速读\n\n- 分级管理员给人分配岗位时,被分配的人也必须属于他管辖的部门,和直接授权的规则一致。\n- 为了让分级管理的实际判定与公开文档写明的规则一致。\n- 分级管理员给管辖范围外或还没有部门的人分配岗位会收到明确拒绝,先把人加进部门即可;改动可直接撤回。\n- 要你做的事:无。\n\n## What changes\n\n`DelegatedAdminGate` holds a delegated administrator's `sys_user_position` write to the documented rule on both sides (ADR-0090 D12): the row's `business_unit_id` names a unit of the delegate's subtree, and the row's user sits inside the subtree through one of the user's own business units.\n\n- The user is judged through the same read and answered with the same `403 DELEGATION_SCOPE_VIOLATION` sentence as a direct grant's user. The answer is one whether or not the user exists or can be read by the caller.\n- Insert, update and restore are judged on the user the row names or keeps. An update that moves a row to another user is judged on both users.\n- Removing an assignment stays judged on its unit alone.\n- The invitation dry run has no user id yet. It now says so as an argument of the call (`inviteePending`), never as part of the operation or payload. Everywhere else an assignment that names no user is refused.\n- Unchanged: tenant-level administrators, organization administrators inside the organization boundary, and self-service delegation of duty.\n\n`content/docs/permissions/delegated-administration.mdx` states the edit and removal rules, and who can staff a person who holds no business unit yet.\n\nRead first: `assertAssignmentWrite` in `packages/plugins/plugin-security/src/delegated-admin-gate.ts` (the risk is a legitimate assignment refused), then `invitation-placement.ts`.\n\n## Tests\n\n- `delegated-admin-gate.test.ts`: a new describe over five write shapes and four target states, both ends of a move, self-assignment, removal, the invitation argument, and controls for a tenant-level administrator and a readable user inside the subtree. Against the gate before this change the new pins are red (8, then 2 for the move); with it the file is 216 passed.\n- `showcase-permission-zoo.dogfood.test.ts`: the rule over the real HTTP door, refused and then admitted once the user joins a unit of the subtree.\n- Fixtures corrected, not weakened: the assignees of ten existing pins, in four unit files, now belong to a unit of the delegate's subtree; `can-write-object-admission.test.ts` also spelled the user column `user`, now `user_id`. One dogfood setup adds the same membership.\n\n## Acceptance notes\n\n- Removal is not narrowed. Judging it on the user too would newly refuse a delegate's removal of an assignment in its own unit whose holder has no unit, has left the subtree, or cannot be read.\n- Accepting an invitation with a placement writes the assignments and no unit membership, so a delegate can remove those assignments but not edit them until the person is added to a unit. The docs say so.\n\n## Verification\n\n`pnpm --filter @objectstack/plugin-security exec vitest run src/delegated-admin-gate.test.ts` should print 216 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcVKBBmii6U9EpN87sE\n\n<!-- signed: security@sunhaolin · sunhaolin · session_017xRBcVKBBmii6U9EpN87sE -->\n"
+}

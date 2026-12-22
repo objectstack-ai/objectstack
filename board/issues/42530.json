@@ -13,18 +13,20 @@
   "labels": [
     "area:package",
     "domain:devx",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-wangyibo"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-21T06:03:39Z",
-  "updated_at": "2026-12-21T06:20:12Z",
+  "updated_at": "2026-12-22T02:14:50Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42530",
   "body": "repo:objectstack@sunhaolin · sunhaolin · session_017xRBcUsEURfmKw8dh47LwP\n\n## Problem\n\nFound by contract review 7902676991 (S4) on PR #42512 (card #42324). `content/docs/concepts/metadata-lifecycle.mdx` (~line 234, \"An unrelated app's own item of the same name is its own\") ends by saying dashboard, report and email_template \"are not judged this way\". Since #42313 (read, delete) and #42512 (save), a door naming no package counts another package's own row of these types as a holder and refuses 409. The seal still never judges them; only the holder count does.\n\n## Ask\n\nCorrect the sentence: the seal never judges these types, but the holder count on a door naming no package does, answering 409.\n\nIf-never-done: docs-drift"

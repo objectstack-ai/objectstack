@@ -13,18 +13,20 @@
   "labels": [
     "area:ai",
     "domain:ui",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-17T16:46:51Z",
-  "updated_at": "2026-12-17T17:14:04Z",
+  "updated_at": "2026-12-22T00:31:15Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41812",
   "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\n## Problem\n\nFollow-up of objectstack#41779 (card objectstack-ai/cloud#5879), from its L2 delta review (S1).\n\nThe agent skill picker in Studio reads only the served skill list. When a package holds its own stored skill row under the same name as a built-in platform skill, the served read hides the platform row, so the picker and the publish door disagree:\n\n- Holder is a declared dependency of the agent's app: the picker shows the skill resolving to the dependency, while the door refuses it as two holders.\n- Holder is a package the app does not depend on: the picker says \"not available to this app\" and offers no way to pick the built-in skill, while the door admits it and the run uses the platform skill. If it is already stored, the hint tells the author to add that app as a dependency, which would make the name ambiguous and fail every run.\n\nDoor and run agree in both cases; only the picker is wrong. The precondition is narrow (another package must store a row under a built-in skill's name).\n\n## Fix\n\nEither stop the served read hiding a platform skill behind a same-named package row, or give the picker the door's unfolded read of platform rows (the same read `protocol-agent-skill-platform-rows` gives the door). Add a picker test for both directions above.\n\n## Acceptance\n\n- In both scenarios the picker's state and hint match the door's verdict.\n- The built-in skill can be picked when the door would admit it."

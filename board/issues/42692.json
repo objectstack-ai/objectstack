@@ -1,0 +1,31 @@
+{
+  "number": 42692,
+  "kind": "issue",
+  "title": "The approvals inbox and Setup settings pages wait on whole metadata collections they read a few items of",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-21T23:21:05Z",
+  "updated_at": "2026-12-22T00:29:03Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42692",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n_Measured in the browser on 2026-12-22 (network level: Resource Timing and Server-Timing); cause read against `origin/main` d6f762b1e2._\n\n## Observed\nHosted environment (staging runtime, build reporting 19.0.0), 2026-12-22, in-app navigation:\n- HotCRM -> My approvals: 6 requests, 1.9 MB: `GET /meta/object` with no names (1.5 MB) and `GET /meta/page` (429 KB).\n- Setup -> Company information (a settings form): 5 requests, 2.0 MB, including whole `/meta/page` and `/meta/report`.\n- Other list pages that read by name (`/meta/object?names=`) transfer 4-70 KB.\n\n## Cause\n`ui/packages/app-shell/src/console/appRouteMetadataReads.ts#APP_ROUTE_METADATA_READS` names the lazy buckets each route waits for, and `AppContent#useLazyMetadataSettled` loads each named bucket whole (`ensureType`):\n- `inbox` and `inbox/:inboxTab` declare `['object', 'page']`, for the embedded record view and the rows' object names.\n- `system/settings/:namespace` is a host route (`ui/apps/console/src/AppContent.tsx`), unknown to the table, so `metadataReadsForAppRoute` gives it `ALL_LAZY_METADATA_TYPES`.\n\nRecord, page and dashboard routes were already narrowed to the app bundle or by-name reads (#41809, #42128, #28784). Scales with installed metadata, not with record count.\n\n## Expected\nThe inbox reads the objects its items name; a settings form reads no lazy bucket.\n\n## Fix direction\n- Recommended (no contract change): let a host route declare its reads (default stays \"all\"), and declare none for `system/settings` and `system/settings/:namespace`; have the inbox read the objects its items name through the by-name scope (`readObjectScope`) and each opened record's pages through `readRecordPages`.\n- Alternative: keep the table and make `ensureType('object')` / `ensureType('page')` answer from the held app bundle when it covers the route. Smaller change, but the inbox spans apps, so it covers less.\n- Expected: inbox from 1.9 MB to under 100 KB; settings pages from 2 MB to a few KB.\n\n## Re-check\nOn main, open HotCRM -> My approvals and Setup -> Company information in-app with DevTools Network: no `GET /api/v1/meta/object`, `/meta/page`, `/meta/report` or `/meta/dashboard` without `names=`. Open an inbox item and confirm the embedded record page, its labels and actions still draw."
+}

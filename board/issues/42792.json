@@ -1,0 +1,30 @@
+{
+  "number": 42792,
+  "kind": "issue",
+  "title": "feat(console,platform-objects): custom fields on Users and Organizations show on their record pages and forms, and Studio offers Add field on the two objects",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-22T00:33:48Z",
+  "updated_at": "2026-12-22T00:39:23Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42792",
+  "body": "repo:objectstack@os-jerry-ai · os-jerry-ai · session_01TsNV8EWcSTv4vDVCQuBnhx\n\nFiling gate: ③ a direct order · Source: topic #38172 — zhuangjianguo (Jerry), project thread 「规划平台定制包和内核白名单任务」, 2026-12-22T00:04Z, verbatim: 「只处理 阶段一到三，用 fable立卡」; before it 「用fable调研具体需要开发的任务清单，准备开专题」 (2026-12-21T23:41Z) and 「并按照业务价值划分阶段」 (2026-12-21T23:42Z). ⛔ Not a claim.\nParent: #38172 · stage 2, custom fields on Users and Organizations · card 2.6. All 17 cards of stages 1 to 3 are filed in one round on the order above; the default rule files only the current milestone (seat-lifecycle, Epic).\nDedupe: searched issues, open and closed, on 2026-12-22: `\"platform pair\"` 171 hits (first 30 read), `\"platform customization package\"` 26, `\"com.objectstack.kernel.custom\"` 5, `\"sys_custom\"` 8, `\"kernel whitelist\"` 17, `\"kernel allow-list\"` 5, `平台定制包` 414 and `内核白名单` 216 (loose matches, first 30 read each); `\"custom fields\" Users Organizations` 5 hits and `\"record:details\" extension fields` 24 hits (first 30 read): #37802 and #33229 (both delivered) changed the details block; none shows extension fields on these two pages. No open or closed card carries this work; #38172 lists it as a table row.\nGrade: area:data · Feature · p3 (the topic's grade; no named customer) · the thing cannot be done today, so the area is the feature's, not `area:ux` · evidence: read from the code at `origin/main` `4ca3a8cb`, nothing run\nIf-never-done: customer-visible — a field added to Users exists in the database and appears nowhere on the user's page\nBlocked-by: #42788, #42790, #42776\n\n## Why\n\nAdding the column is not enough. The user record page is declared in code (`packages/platform-objects/src/pages/sys-user.page.ts`); its `record:details` block (line 226) draws only the sections written there, and the comment at lines 217–221 says a field no section names is not on the page. The organization page (`packages/platform-objects/src/pages/sys-organization.page.ts`) has no `record:details` block at all.\n\nReader: one dev, two PRs (pages and forms; then Studio), after #42788 and #42790.\n\n**Mockup owed.** Before code, this card's thread shows the maintainer: the section that carries custom fields on the user page and on the organization page, and Add field in Studio on the two objects.\n\nRoute: the platform's own pages gain one section that lists the fields the platform customization package contributes. Letting the package override the two pages is stage 4 of #38172 and is not filed.\n\nContract gate: Studio shows Add field from the served `customizable` verdict, never from the object's name. If `record:details` cannot list \"fields no section names\", that ability is a spec contract and is filed as its own card first; say so on #38172 before starting.\n\n## Scope\n\n- The two page files above: one section for contributed fields.\n- The edit forms of the two objects: confirm which form path they take; `__c` fields appear and save.\n- List views: the column picker and the filter builder offer `__c` fields (expected from the generic object page; verify).\n- Studio: Add field on `sys_user` and `sys_organization` only.\n- Texts in every shipped locale.\n\nNot in scope: the member's own Account page (not promised in this stage); overrides of the shipped views and pages (stage 4).\n\n## Acceptance\n\n- In the browser: in Studio add 「工号」 to Users and publish. On Setup › Users the record page shows it, an administrator saves `E1024`, the list takes it as a column and filters by it. The same for a field on Organizations.\n- The shared view of stage 1 (「在职用户」) takes the new column and another user sees it.\n- Negative: Sessions, Accounts and API keys offer no Add field.\n- Negative: a member without the permission sees the field read-only or not at all, as its field-level permission says.\n- Screenshots in Chinese and English on the PR.\n\n## Tier, review, changeset\n\n- Default judgement tier. Changesets: `platform-objects` and the touched `ui` packages.\n\nSize: L, 2 PRs. Unread, and each can grow the card: whether `record:details` has a \"remaining fields\" ability; which form path the two objects use; whether the column picker lists extension fields by itself."
+}

@@ -13,18 +13,18 @@
   "labels": [
     "area:workflow",
     "domain:skills",
-    "pm:queue",
+    "pm:blocked",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-21T00:51:32Z",
-  "updated_at": "2026-12-21T01:16:45Z",
+  "updated_at": "2026-12-21T23:17:04Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42480",
   "body": "repo:objectstack@sunhaolin · sunhaolin · session_017xRBcUsEURfmKw8dh47LwP\n\n## Problem\n\n`skills/objectstack-platform/references/operations.md` line 216 (\"Login works but Setup / Studio missing\") tells the reader to \"check `sys_user_permission_set` for a cross-tenant (`organization_id = NULL`) `admin_full_access` link on your user\".\n\nOn main, the first-human grant is written with `organization_id: defaultOrganizationId`, the Default Organization (`packages/plugins/plugin-security/src/bootstrap-platform-admin.ts` around lines 1095–1101). When the Default Organization cannot be resolved, no grant is written at all (`reason: 'default_organization_unresolved'`). An admin or an AI following the skill looks for a NULL row that never exists, and concludes the grant is missing when it is not.\n\nFound by the contract review of PR #42479 (record 7897986112, nit N3). The sentence predates that PR; it is on main.\n\n## Ask\n\nCorrect the sentence: the link is owned by the Default Organization, and a boot that logs `default_organization_unresolved` granted nothing. Follow the skills ratchet rules (cut restatements first)."

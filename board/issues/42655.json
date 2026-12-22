@@ -1,0 +1,36 @@
+{
+  "number": 42655,
+  "kind": "pull_request",
+  "title": "docs(permissions): administrator page for adjusting an installed app's access, with checklist items",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T21:39:49Z",
+  "updated_at": "2026-12-21T22:41:48Z",
+  "closed_at": "2026-12-21T22:41:47Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-21T22:41:47Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42655",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nPart of #41807\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：系统管理员在文档站「权限与身份」下多了一页，讲怎样就地调整已安装应用的岗位、权限集和默认可见范围，以及应用升级、停用或删除定制包时会发生什么；测试清单多了五条对应的检查项。\n- 为什么做：阶段二（客户对已安装应用的权限拥有完全控制）功能已全部合入，管理员需要一份照着做的说明；这是阶段二收尾卡的文档部分。\n- 出错会怎样：只是文档和测试清单，不影响任何运行行为；写错了照常再改一次即可撤回。\n- 要你做什么：无\n\n## What changes\n- New page `content/docs/permissions/adjusting-installed-apps.mdx` (nav label \"Adjusting Installed Apps\"), written for the administrator of an installed app: who can adjust; adjusting default visibility, positions (add or remove sets, a single permission) and permission sets (cells); what \"Adjusted\" / 已调整 marks; restoring the app's value; the upgrade stop and Setup → Upgrade Notices with each action and its confirmation; the two-step route for taking a permission away from one position only; disabling and deleting the `.custom` customization package; moving work to another environment as it works today.\n- `content/docs/permissions/meta.json` lists the page right after the administrator guide.\n- `content/docs/permissions/administrator-guide.mdx`: one short paragraph at the end of the \"adjusted in place\" passage points to the new page (nothing duplicated).\n- `docs/qa/platform-checklist/areas/access-security.json`: five new items (`since: v19.1`) for the same surfaces: `installed-app-default-visibility-adjustment`, `installed-app-position-adjustment`, `installed-app-permission-set-adjustment`, `upgrade-notices-decisions`, `customization-pair-disable-delete`. Sources are file + symbol anchors, no line numbers.\n\nRead first, by risk:\n1. `content/docs/permissions/adjusting-installed-apps.mdx`, sections \"When the app upgrades\" and \"Move adjustments to another environment\": the two places where the page states a current limit instead of a promise.\n2. `docs/qa/platform-checklist/areas/access-security.json`, the five appended items (the tail of the file).\n3. `content/docs/permissions/administrator-guide.mdx`, the added pointer paragraph.\n\n## Tests\nDocs and checklist only; no code changed, no package test owed.\n\n<details><summary>Local gates (head afd244c878)</summary>\n\n- `node scripts/pm/dispatch-gates.mjs --commands`: 48 commands derived over the 4 changed paths, all run locally, plus `pnpm check:docs-nav-label`. 43 exit 0 first time; 4 refused on an unbuilt prerequisite (exit 3: `check:doc-formula-expressions`, `check:doc-security-posture`, `check:skill-examples`, `check:docs-transcript-drift`) and exit 0 after building `@objectstack/lint`, `@objectstack/formula`, `@objectstack/client-react` (and `@objectstack/spec` first).\n- `pnpm check:platform-checklist`: exit 0, \"477 items (461 active, 7 planned) … symbol anchors: 1936/1946 resolved\" (was 472 items, 1925/1935: the 11 new anchors resolve).\n- `pnpm check:doc-anchors`, `check:docs-single-h1`, `check:docs-redirects`, `check:doc-frontmatter`, `check:doc-authoring`, `check:nul-bytes`: exit 0.\n- At afd244c878 two gates were red because a new page must also be listed in two files outside the original surface: `node scripts/check-section-landing-index.mjs` and `pnpm check:docs-audit-scope`. Claim amendment 7927651506 added `content/docs/permissions/index.mdx` and `scripts/docs-audit/handwritten-docs.json`; commit c80556b08b adds the row and the entry, both gates exit 0 locally, and CI is green at that head.\n</details>\n\n## Acceptance notes\n- Wording follows part A's walkthrough (summary comment 7926936953, run record F-numbers). Findings that shaped it, so the page documents no broken behaviour as working:\n  - F2 (position \"Add permission\" offers department scopes that the save refuses): the page tells admins to choose the object default, Own or Whole organization, and says the department levels are refused without the enterprise hierarchy.\n  - F3 (adding a set with an own-records row rule narrowed what members saw): the page says a set brings its record access rules to every holder and asks the admin to check a member with Explain after adding a set.\n  - F5 (the customer's own added sets are listed as wider after every upgrade): the page does not claim the notices list only what the upgrade changed; the upgrade-notices checklist item records it as a known gap and judges the actions, not the list.\n  - F8 (an exported `.custom` pair is refused at install elsewhere, while the exporter prints install steps for it): the page says plainly that adjustments do not move by export and install today and are made again in Setup; only the organization customization package (positions and sets the admin created) is described as moving. The package delete dialog's own sentence (\"do not come back unless you exported the package first\") is not repeated, for the same reason.\n  - F9 (raw type ids in the delete dialog) and F4 (a missing space in the impact dialog): no dialog text from those places is quoted.\n- Not described because part A did not measure it: the vendor two-step toggle case of S35, and the public-read-write leg of section 3.1.\n- When F8 is fixed, the \"Move adjustments to another environment\" section is the paragraph to update.\n- The zh-CN half: this folder carries English pages only, so no zh page is owed.\n\n## Verification\nTwo-minute check: `pnpm docs:dev`, open `/docs/permissions/adjusting-installed-apps`. Expect the page in the \"Permissions & Identity\" sidebar right under \"Administrator Guide\", one title, and every link on it resolving (the two anchors into `/docs/deployment/cli` and the one into the administrator guide).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzH8jmMEw8fGYX8kVHw1\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzH8jmMEw8fGYX8kVHw1 -->"
+}

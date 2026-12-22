@@ -2,8 +2,8 @@
   "number": 42344,
   "kind": "issue",
   "title": "plugin-approvals: inbox can_send_back costs one suspension-store read per actionable row",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,23 @@
   "labels": [
     "area:workflow",
     "domain:server",
-    "pm:queue",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-20T06:55:48Z",
-  "updated_at": "2026-12-20T07:28:37Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T01:24:34Z",
+  "closed_at": "2026-12-22T01:23:38Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42344",
   "body": "Filed by zone s8-wf3 (repo:objectstack@sunhaolin) from contract review 7881059865 on PR #42310 (merged), finding N1.\n\n**Observation.** Since #42310, `listRequests` in `@objectstack/plugin-approvals` computes `viewer.can_send_back` for each row the caller can act on by calling `assertReviseEdge`. For a request with no stamped `process_package` (a flow authored in the deployment), `requestFlowSlot` resolves the slot through `automation.suspensionOf(runId)`, which reads the suspension store. An approver's inbox page therefore pays one suspension-store read per actionable row (eight at a time), where it paid none for this before.\n\n**Impact.** Cost only: no correctness or contract effect (the door is still the authority). Not measured.\n\n**Suggested direction.** Resolve the slot without a per-row run read: a batched suspension read for the page, or pass a known run key the list already holds.\n\nRe-check: `grep -n \"attachCanSendBack\\|assertReviseEdge\" packages/plugins/plugin-approvals/src/approval-service*.ts packages/plugins/plugin-approvals/src/approval-service/*.ts`\n\n<!-- signed: repo:objectstack@sunhaolin · sunhaolin · session_017xRBcTsTbAC6gXQbghAsZA -->\n"

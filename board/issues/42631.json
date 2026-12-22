@@ -2,7 +2,7 @@
   "number": 42631,
   "kind": "pull_request",
   "title": "fix(app-shell): the first record open after a page load joins the opening related tab to the follow-up /page read",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
   "draft": false,
   "author": {
@@ -21,10 +21,14 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-21T18:02:26Z",
-  "updated_at": "2026-12-21T20:12:48Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
+  "updated_at": "2026-12-21T20:32:57Z",
+  "closed_at": "2026-12-21T20:32:55Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-21T20:32:55Z",
   "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/42631",

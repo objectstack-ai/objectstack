@@ -1,0 +1,31 @@
+{
+  "number": 42699,
+  "kind": "issue",
+  "title": "An administrator with an unfinished first-run checklist sends about ten extra reads on every full page load",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-21T23:22:35Z",
+  "updated_at": "2026-12-22T00:30:09Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42699",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n_Measured in the browser on 2026-12-22 (network level: Resource Timing and Server-Timing); cause read against `origin/main` d6f762b1e2._\n\n## Observed\nHosted environment (staging runtime, build reporting 19.0.0), 2026-12-22, direct open (reload or deep link) as an administrator:\n- Beside the 12 shell requests, about 10 more go out that the page on screen does not use: settings `mail`, `ai` and `localization`, the member list, the invitation list, authorized clients, API keys, `packages/summary`, and one `sys_activity` query whose filter names 60+ objects.\n- They repeat on every full load.\n\n## Cause\n`ui/apps/console/src/pages/settings/firstRunChecklistState.tsx#FirstRunChecklistProvider` reads each checklist row's done state from the server so the sidebar pill can show \"Get started n/m\". The reads are already limited: administrators only, after the first paint (`whenBootPainted`), and not at all once the checklist is dismissed, complete (`wasStoodAside`) or answered \"not shown\" within a day (`wasAnsweredNotShown`, #37182). What is left is an open, unfinished checklist: no answer is kept between loads, so the whole set is read again each time. The first-record probe (`readFirstRecordCreated`) filters `sys_activity` with `object_name $in` every object of the organization's own apps.\n\nConstant per load; the `sys_activity` filter grows with the objects of installed apps.\n\n## Expected\nAn unfinished checklist costs at most one request per load, or none until it is opened.\n\n## Fix direction\n- Recommended (no contract change): keep the last answer per device, organization, user and capability set, as the not-shown answer is kept; draw the pill from it and re-read only when the checklist is opened, after a write to a row's source, or past a short age. A row already done is not asked again.\n- Alternative (needs a maintainer decision: a new served read): the server answers the checklist's progress in one response.\n- Expected: about 10 fewer requests on each administrator page load while onboarding is unfinished.\n\n## Re-check\nOn main, as an administrator of a fresh organization with the checklist not dismissed, reload any app page twice with DevTools Network: on the second load count requests to `/settings/`, the member and invitation lists, the authorized-client and API-key lists, and `sys_activity`. Then complete a row (send an invitation) and confirm the pill's count moves."
+}

@@ -1,0 +1,31 @@
+{
+  "number": 42743,
+  "kind": "issue",
+  "title": "Remove the deprecated approvals-family lock read at the next protocol major",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:spec",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-22T00:08:16Z",
+  "updated_at": "2026-12-22T01:18:07Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42743",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CZQ1xyJzZf4uJEjuaj\n\nFiling gate: ② (the second half of a ruled two-step) · Source: ruling 7879734535 on #37774: keep the old lock read, mark it deprecated and point it at the one read, remove it at the next protocol major. #37774 carries the marking; this card carries the removal.\nType: Task · area:data · Suggested-grade: p3\nIf-never-done: internal — two reads of one question stay published after the major that was ruled to drop one.\nDedupe: `approvals lock route removal`, `deprecated getRecordLock` — only #37774 itself.\n\n## What\nRemove `GET` and `POST` of the approvals-family lock read, `client.approvals.getRecordLock` / `getRecordLocks`, and the `IApprovalService` members behind them. The replacement is `client.data.getRecordLock` / `getRecordLocks` (ADR-0162).\n\nFirst-party askers to move first, read on `main` e753691f:\n- `ui/packages/app-shell/src/hooks/useRecordApprovals.ts`\n- `packages/rest/src/record-page-routes.ts`\n- `packages/services/service-storage/src/record-file-access.ts`\n\nThe old read answers for a pending request only, while the new one answers for closed states too, so each asker is judged, not renamed.\n\n## Done when\n- The askers above read the new one, with their behaviour pinned.\n- The routes, client methods and contract members are gone in the major, with the migration entry AGENTS.md asks for.\n\nOrder: not before the next protocol major opens. Moving the askers may go earlier.\nBlocked-by: #37774"
+}

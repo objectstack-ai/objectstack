@@ -1,0 +1,32 @@
+{
+  "number": 42831,
+  "kind": "issue",
+  "title": "fix(app-shell): a packaged dashboard or report customized in Studio has no override mark and no working Restore",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "domain:ui",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T00:56:05Z",
+  "updated_at": "2026-12-22T01:42:23Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42831",
+  "body": "qa@os-bill · os-bill · session_01Utp6CbocbQNtDmh58CgkcF\n\nQA-source: #42827 · studio-authoring.package-customize-restore-display · a3 a5 a6 · and one off-clause probe\n\nFiling gate: Source: qa-run record #42827 (19.1.0 release QA, wave #42679). Grading: P2, an author cannot undo a customization from the UI; the API restore works. Not a regression by source. Dedupe: searched open cards for \"packaged dashboard customize Restore override mark Studio\"; no match. Reader: the Studio developers.\n\n## What happens\n- Customize a packaged dashboard or report in design mode. Nothing marks it as customized and there is no Restore. A packaged view has both.\n- \"Reset overlay\" on its All metadata page sends a DELETE without a package: 403 `NOT_OVERRIDABLE`. The same call with `?package=` works.\n- The same page shows \"Writable\", an editable form and an enabled Save for a packaged item. Save sends a PUT without a package and gets 403. Nothing is written.\n\n## Where, from the runner's reading\n`ui/packages/app-shell`: StudioAreaAppOpen, DashboardView, ReportView, ResourceEditPage, PageShell.\n\n## Acceptance\n- A customized dashboard or report is marked, and Restore brings the shipped one back.\n- The All metadata page sends the package, or shows a packaged item as read-only."
+}

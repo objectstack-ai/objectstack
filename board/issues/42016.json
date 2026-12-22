@@ -14,18 +14,20 @@
     "area:ai",
     "bug",
     "domain:devx",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-18T13:42:31Z",
-  "updated_at": "2026-12-18T14:15:52Z",
+  "updated_at": "2026-12-22T01:24:30Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42016",
   "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cwxC8K3w2tU6TmYucp\n\nFiling gate: ① (same defect class as #41963, noticed and not touched by PR #42009; L1 7842034784 asked for this card) · Source: fleet\n\nGrading: `area:ai` · Bug · p3 · size S. Not reproduced at a public door: it reaches only the gallery screenshot boot.\nIf-never-done: eval — a gallery screenshot boot of a build that declares an object `ownership: 'none'` and gives a row a user-handle field gets that row refused (`Unknown field 'owner_id'`), and its dependent rows cascade.\n\n## What happens\n\nPR #42009 taught `seedRowBody` in `packages/qa/scenarios/src/runner/orchestrate.ts` to send no `owner_id` on an object whose served artifact declares an ownership other than `user` (new export `ownerlessObjects(built)`), wired through `seedApp`, `seedFromCopy` and `restoreSeededRows`.\n\n`packages/qa/scenarios/src/export/screenshots.ts` also calls `seedApp`, without that set. With no persona accounts the only `owner_id` it still sends is the admin's, on a row with a user-handle field.\n\n## To do\n\n- Pass `ownerlessObjects(input.artifact)` (or the equivalent built artifact) to the `seedApp` call in `src/export/screenshots.ts`.\n- Add one pin test: red before (the row carries `owner_id`), green after.\n\nFile surface: `packages/qa/scenarios/src/export/screenshots.ts` and its test. Domain: `domain:devx`.\nDedupe: `repo:objectstack-ai/objectstack is:issue screenshots seedApp owner_id ownership none gallery` 3 hits: #41963 (the parent, closes with PR #42009), #27377 and #6015 (unrelated)."

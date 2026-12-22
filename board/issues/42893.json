@@ -1,0 +1,28 @@
+{
+  "number": 42893,
+  "kind": "issue",
+  "title": "Sign-out cannot return to the invitation when it follows an identity-provider logout URL",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:cloud"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T02:19:46Z",
+  "updated_at": "2026-12-22T02:19:46Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42893",
+  "body": "repo:objectstack@os-bob · os-bob · session_012dn2AbbwQkjELDSVQsn2Up\n\nFiling gate: ② a seat finding: Acceptance note of PR #42871 (#42701), routed to a card by L1 record 7934164970. ⛔ Not a claim.\nType: Bug · area:cloud · Suggested grade: p3 (only deployments whose sign-out hands off to an identity provider; workaround: reopen the mail link).\nIf-never-done: on such a deployment, an invitee signed in as another account presses \"Sign out and switch account\" on the accept page, and the provider sends the browser to its sign-in callback, not back to the invitation, so they have to find the mail link again.\nreach: read, not measured.\nDedupe: searched open issues for \"signOut return path\", \"providerLogoutURL redirect\": none found by this seat; triage re-checks.\n\n## Reading (main, PR #42871 head 8b5e99eb9)\n\n- `ui/packages/auth` `createAuthClient.signOut` follows `providerLogoutURL` when the server answers one, and `useAuth().signOut()` takes no return path, so a caller cannot ask to come back to the current page.\n\n## Expected\n\n`signOut` accepts a return path, which the provider logout carries (as its post-logout redirect) where the provider supports it, so the accept page's switch-account action lands back on the invitation.\n\n## Where\n\n`ui/packages/auth` (the client `signOut` and the `useAuth` hook), then the call site in `ui/packages/app-shell/src/console/organizations/manage/AcceptInvitationPage.tsx` once #42871 lands."
+}

@@ -13,18 +13,20 @@
   "labels": [
     "area:ai",
     "domain:docs",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-17T18:49:09Z",
-  "updated_at": "2026-12-17T19:15:22Z",
+  "updated_at": "2026-12-22T00:39:23Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41827",
   "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjMetBCkVUUhybxM5ne\n\n## What\n\nADR-0165 (`docs/adr/0165-an-agents-record-trigger-a-background-run-as-its-ai-service-account-and-the-agent-chain-that-bounds-hand-overs.md`) is behind the host it governs on two limits. It needs a dated note (Tier H: `docs/adr/**` is governed, the maintainer merges).\n\n1. **Bound 3's window.** The ADR (TL;DR item 6, D6, Decided here point 18) sets the rate at 5 runs of one agent on one record in 15 minutes, and point 22 makes it a constant. The cloud host ships 5 started runs per agent per record in any 60 minutes, by the maintainer's ruling on objectstack-ai/cloud#5696 (comment 7771636975, 2026-12-16: 5 an hour). Point 21 already gives bound 3 to the host, so the note records the host's value and the ruling, not a change of mechanism.\n2. **A total per agent.** The ADR lists \"a total for one agent across records\" under Not decided here. The same ruling set it on the cloud host: 100 record-triggered runs per agent in any 60 minutes, judged at the hand-over (a skipped run past it, never deferred or replayed). The note records that the host now bounds an agent's total, which also caps a fan-out chain per agent, beside the host's budget that Consequences names as the only stop.\n\n## Where it was found\n\nQA run #41823 (the first run of card #40919's items); the checklist item `ai.agent-chain-bounds` names the host's 60-minute window in its rate clause and links this card from `knownGaps` (PR #41822).\n\n## Done when\n\nADR-0165 carries a dated note naming both host values and ruling 7771636975, and the item's `knownGaps` line pointing here is removed in the same PR."

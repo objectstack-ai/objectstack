@@ -1,0 +1,37 @@
+{
+  "number": 42656,
+  "kind": "pull_request",
+  "title": "fix(app-shell): the marketplace reads org packages and suggested sets in the reader's language",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T21:46:13Z",
+  "updated_at": "2026-12-21T22:50:27Z",
+  "closed_at": "2026-12-21T22:50:25Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-21T22:50:25Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42656",
+  "body": "Fixes #40900\n\n## What changes\n\nTwo places in the marketplace still read a package's default language when the package ships the reader's:\n\n- **\"Your organization\" cards** (`MarketplacePage.tsx`). The name and description now go through `localizePackage`, as the public cards do. So do the name in an org install's messages, the wait for the deployed app, and the confirm's title. `OrgPackageSummary` declares the `translations` the control plane serves since objectstack-ai/cloud#6070.\n- **The suggested permission set in the install confirm** (`installPreview.ts`, `MarketplacePackagePage.tsx`). The preview keeps `permissions.<name>.label` from the translation bundles in the served manifest, and `suggestedGrantLabel` names the set in the reader's language: 「CRM 用户」, not \"CRM User\".\n\nBoth use one locale rule, `matchingLocales`, taken out of `usePackageL10n.ts`: exact tag, then bare language, then a regional variant. With no match, a card reads `en` and then the base columns, as before. A set reads its declared label, then its machine name.\n\nThe card's other parts need no code here. The public list and the detail page already read Chinese (measured on #39705). The `marketplace-handbook.mdx` line about HotCRM's translations was corrected in #40312.\n\n## Why\n\nA Chinese administrator met English names for their own organization's packages. The confirm also named a permission set differently from the name it carries after the install.\n\n## Verification\n\n- `vitest run packages/app-shell/src/console/marketplace` (from `ui/`): 78 files, 762 tests pass, re-run after merging `main`.\n- New cases: `MarketplacePage.cardHeader-12616` (a zh console, another language, a package with no translations) and `installPreview.sampleForLocale-39802` (a `packages[]` body with a locale spread over two bundles, a bare `zh`, a blank label, both fallbacks). With `MarketplacePage.tsx` put back to `main`, the zh card case fails.\n- `tsc --noEmit` for `@object-ui/app-shell`: clean. eslint on the touched files: 0 errors. `check:test-source-alias`, `check:doc-authoring`, `check:adr-0087-registration`, `check:empty-changeset`: pass.\n- Real console, two setups. Organization cards: a local cloud stack on cloud#6070, with its console built from this branch. Install confirm: app-showcase with this branch's console dev server and HotCRM from the public catalog, opened and not accepted.\n\n## Screenshots\n\nLight theme, under `/mnt/project-files/evidence/objectstack-40900/`:\n\n- `org-card-zh-CN-desktop.png` (1440), `org-card-zh-CN-phone.png` (390): one organization package, in Chinese\n- `org-card-en-US-desktop.png` (1440): the same package in its default language\n- `install-confirm-zh-CN-desktop.png` (1440), `install-confirm-zh-CN-phone.png` (390): 「CRM 用户」\n- `install-confirm-en-US-desktop.png` (1440): \"CRM User\"\n\nOnly text values change; the layout is as it was.\n\n## Acceptance notes\n\n- The visibility badge on an organization card draws the raw value (`org`, `private`) in every language.\n- The language filter can draw two chips with one name (`zh-CN` and `zh-Hans` both read 简体中文) when listings spell a language differently.\n- The Starter example ships 11 languages but no listing `translations`, so its card reads English.\n\nClause-②: no\nMetadata-protocol: none\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (not touched)\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes. (run on the touched files)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (not touched)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Lft5DmCS1aiyrfE2g6AhQx\n\n<!-- signed: repo:cloud@zhuangjianguo · zhuangjianguo · session_01Lft5DmR2nyMYd6pAFo1mLP -->\n"
+}

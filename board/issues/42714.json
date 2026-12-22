@@ -1,0 +1,32 @@
+{
+  "number": 42714,
+  "kind": "pull_request",
+  "title": "docs(skills): the platform skill names the Office file preview variables",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bob"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T23:46:18Z",
+  "updated_at": "2026-12-22T01:50:19Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42714",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bob\"} -->\n_Requested by **bob** · [project thread](https://claude.ai/code/project/chan_013Ae3mTPsPLvKnjVpJF7Hgc?thread=cmsg_013Ae3mTPsPLvKnjVpJF7Hgc7oowr16786brL298fAEiTo)_\n\nFixes #42550\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感,改的是发给客户 AI 的平台技能说明:部署一节新增一段,说明 Office 文件预览要自己部署转换服务,不配置就只能下载,并列出六个环境变量和默认值,指向自建部署文档。\n- 属于文件预览专题,补上专题卡里最后一项(前三项文档已合入)。\n- 写错的后果是 AI 给出错的变量名或默认值;只改说明文字,平台行为不变,可直接撤回。\n- 要你做什么:技能说明的字数上限还差 112,需席位补一行上限调整后再请你审阅合并。\n\n## What changes\n\n`skills/objectstack-platform/references/operations.md`, under `## Deployment targets`: one paragraph saying Office file preview needs a converter the host runs (Gotenberg 9.x), that an unconfigured deployment keeps Office files download only, and naming the six variables exactly as `packages/services/service-storage/src/preview-converter.ts` on main spells them, with the defaults its `DEFAULT_PREVIEW_*` constants carry: `OS_STORAGE_PREVIEW_CONVERTER_URL`, `OS_STORAGE_PREVIEW_CONVERTER_USERNAME`, `OS_STORAGE_PREVIEW_CONVERTER_PASSWORD` (all or none), `OS_STORAGE_PREVIEW_MAX_SOURCE_MB` (30), `OS_STORAGE_PREVIEW_MAX_PAGES` (50), `OS_STORAGE_PREVIEW_TIMEOUT_SECONDS` (25). It links to the self-hosting guide's `## File preview (Word, Excel, PowerPoint)` section (landed in PR #42556).\n\nDeleted first, same file (restatement): the Setup / Studio pitfalls row's \"(`--seed-admin`/`--fresh` does this)\", which restates the `os dev` row's `--seed-admin` / `--fresh` description (-37 B).\n\nA patch changeset for `@objectstack/skills`.\n\n## Known gap: the token ratchet is red\n\n`check-skills-token-ratchet`: the file is 16497 -> 16947 bytes (+450 net: -37 cut, +487 added) = 4237 tokens against the row's 4125 (headroom 0), over by 112. The row lives in `scripts/check-skills-token-ratchet.mjs`, outside this card's declared file surface, so it is not moved here. The recognised path is the standing maintainer ruling 「A:先削重复,余额按实测提高」 (2026-10-27, ruling record 6513306068 on #27847, letter B): restatement deleted first in the same file (above), then the row raised by the measured remainder, +112, to 4237, pinned at the measurement, as PR #42479 did for this row.\n\n## Tests\n\nNo runtime behaviour changes; the verification is the derived gate families on head `d3daa3231dc`.\n\n<details><summary>Local gate readings</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands` derived 52 families for this diff; all 52 run, reconciled with `--ran`.\n\n- 43 exit 0, including `check:skill-links`, `check:skill-refs`, `check:skill-frame-sync`, `check:skill-identifier-liveness`, `check:skill-compatibility`, `check:pm-skill-id-lint`, `check:doc-authoring`, `check:nul-bytes`, `check:published-files`, `check-empty-changeset --base origin/main`, `check-changeset-no-major --base origin/main`, `check-adr-0087-registration --base origin/main`, `ui/scripts/check-skill-eval-tokens.mjs`.\n- 1 exit 1: `check-skills-token-ratchet` (the gap above).\n- 5 exit 3, NOT MEASURED (no `dist/` in this worktree): `check:dts-closure`, `check:dual-build-cjs-loads`, `check:lean-entry-closure`, `check:sourcemap-no-sources-content`, `check:doc-formula-expressions`. CI measures them.\n- 3 timed out locally, NOT MEASURED: `check-comment-mask-corpus` (120 s), `check-adr-0087-registration --self-test` and `check:changeset-gate-self-tests` (150 s; checker self-tests).\n\n</details>\n\n## Acceptance notes\n\nNone.\n\n## Verification\n\nRead first: `skills/objectstack-platform/references/operations.md`, the new paragraph after the Deployment targets table (the six names and defaults are the risk).\n\nTwo minutes: `grep -n \"OS_STORAGE_PREVIEW_\" skills/objectstack-platform/references/operations.md packages/services/service-storage/src/preview-converter.ts` shows the same six names in both files, and the defaults 30, 50, 25 beside `DEFAULT_PREVIEW_*`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_012dn2AdUkNYaBQYasLKz9sV\n"
+}

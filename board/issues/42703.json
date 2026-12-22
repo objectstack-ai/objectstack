@@ -1,0 +1,31 @@
+{
+  "number": 42703,
+  "kind": "issue",
+  "title": "zh-Hans required-field error has a stray space after the label",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "hotlong",
+    "id": 50353452,
+    "type": "User"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-21T23:23:39Z",
+  "updated_at": "2026-12-22T00:38:48Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42703",
+  "body": "Filing gate: ① · Source: fleet (new-user browser walkthrough, 2026-12-21)\nType: Bug · area:ux · Grade: p2: UX rule (stray spacing in a zh-Hans message every action dialog shows).\nIf-never-done: every zh-Hans action dialog shows e.g. 「组织名称 为必填项」.\nreach: measured once in the browser UI on a local hosted stack (cloud 6493634652, framework pin 90ab22c114), zh-Hans, as a new owner and an invited member.\nReader: ui seat owning ui/packages/i18n.\nDedupe: `组织名称 为必填项`: 0 hits.\n\n## Repro\nCreate organization → leave the name empty → submit.\n\n## Expected\n「组织名称为必填项」.\n\n## Where\n`ui/packages/i18n/src/locales/zh-Hans.ts:4744` `actionDialog.requiredError: '{{label}} 为必填项'`.\n"
+}

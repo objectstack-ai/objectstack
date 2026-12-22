@@ -1,0 +1,33 @@
+{
+  "number": 42860,
+  "kind": "pull_request",
+  "title": "fix(scenarios): the gallery screenshot boot sends no owner_id on an object with no owner",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T01:23:05Z",
+  "updated_at": "2026-12-22T01:25:01Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42860",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9CA3cRDAF9zV217CtZXwkyz)_\n\nFixes #42016\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:内部给场景作品集截图时,没有归属人的对象(比如共享目录)的示例数据现在能正常装入,记录页截图不再因此缺失。\n- 补上场景评测运行器同类修复漏掉的截图这一处。\n- 只影响作品集截图这一步,不影响评测打分和线上产品;可以直接撤回。\n- 无。\n\n## What changes\n\n`captureScreenshots` now passes `ownerlessObjects(input.artifact)` to `seedApp`, the set the runner's own seed already passes. An object the build declares with an `ownership` other than `user` has no `owner_id` column. This boot still sent the admin's id there for a row holding a user-handle field, and the platform refused the whole row.\n\nOne call and its import change in `packages/qa/scenarios/src/export/screenshots.ts`. No export or type changes.\n\n## Tests\n\nRun at 385bf569.\n\n- New pin in `test/export/screenshots.test.ts`: the CRM card, whose `account.owner` holds a user handle, against a build that declares the account `ownership: 'none'` and an app double that refuses an unknown `owner_id`. It asserts that nothing is refused, the object is named in `seed.unowned`, the row has no `owner_id`, `owner` is still the admin, and the list and record shots are taken.\n- Red with the argument removed: 1 failed, 16 passed. `ac1`, `ac2` and `ac3` were refused with `Unknown field 'owner_id' on object 'democrm_account'`.\n- Green with it: `@objectstack/scenarios` `test`, 50 files and 1581 tests passed. `typecheck` exit 0.\n- NOT MEASURED: a real gallery boot with a browser. The refusal is the double's, worded as the platform's.\n\n<details><summary>Gates</summary>\n\n54 of the 64 derived local commands exit 0, among them `check-adr-0087-registration --base origin/main`, `check-changeset-no-major --base origin/main`, `check-empty-changeset --base origin/main`, `check:doc-authoring`, `check:published-files`, `check:engine-double-contract` and `check:nul-bytes`. The rest are NOT MEASURED locally and left to CI: some hit the time limit, some need a full workspace build, and `check-plugin-teardown-shape --self-test` needs a commit this shallow clone lacks.\n\n</details>\n\n## Acceptance notes\n\n- The same call still passes no required-lookup set. It is a separate gap, reported on the card and not changed here.\n\n## Verification\n\nRead first: `packages/qa/scenarios/src/export/screenshots.ts`, the `seedApp` call in `captureScreenshots`.\n\nTwo-minute check: `pnpm --filter @objectstack/scenarios exec vitest run --maxWorkers=2 test/export/screenshots.test.ts`, after `pnpm --filter '@objectstack/scenarios^...' build`. Expect 17 tests to pass.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmQSwkFdygdELMzKMdd\n"
+}

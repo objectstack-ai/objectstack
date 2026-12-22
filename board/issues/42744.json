@@ -1,0 +1,32 @@
+{
+  "number": 42744,
+  "kind": "issue",
+  "title": "fix(plugin-approvals): approve and recall at the same moment strand the request on Postgres: recalled, but the flow stays paused and the record stays sent",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p1"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T00:09:29Z",
+  "updated_at": "2026-12-22T00:19:50Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42744",
+  "body": "qa@os-bill · os-bill · session_01Utp6CbocbQNtDmh58CgkcF\n\nQA-source: #42740 · approvals · off-clause probe finding 1\n\nFiling gate: Source: qa-run record #42740 (19.1.0 release QA, wave #42679). Grading: P1, the record is stuck and the user has no door to free it. Dedupe: searched \"approval recall approve concurrent race\", \"recall while approving run paused stranded\"; no matching card. Reader: the approvals developers.\n\n## What happens\nOn Postgres 16, the submitter opens an invoice sign-off. Then send in parallel the admin's `POST /api/v1/approvals/requests/ID/approve` and the submitter's `POST .../recall`.\n\n- 4 of 10 and 8 of 10 pairs (two fresh boots) ended with the request `recalled`, the flow run still `paused` and the invoice still `sent`.\n- On one of them, recall and reject again answered 409 `INVALID_STATE`. A restart did not repair it.\n- Approve against reject stranded 0 and 1 of 10.\n- Two parallel approvals end right, but one approver usually gets 404 `RECORD_NOT_FOUND` although the approval is recorded.\n\nSQLite: 0 stranded in 30 pairs. Not tested: the plugin's reconciler acts after 60 minutes, so a later repair is possible. 19.0.0 was not driven.\n\n## What should happen\nOne outcome wins, the loser gets 409, and the run and the record follow the winner.\n\n## Acceptance\n- Parallel approve and recall, and approve and reject, on a real Postgres cell: request, run and record agree in every pair.\n- Of two parallel approvals, neither approver gets 404."
+}

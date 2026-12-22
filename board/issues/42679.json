@@ -1,0 +1,31 @@
+{
+  "number": 42679,
+  "kind": "issue",
+  "title": "19.1.0 release QA: full platform checklist on the candidate, P0 on Postgres and MySQL, upgrade from 19.0.0, and the AI evals (wave anchor)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "priority:p1",
+    "tests",
+    "tracking"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T23:04:31Z",
+  "updated_at": "2026-12-22T01:07:47Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42679",
+  "body": "qa@os-bill · os-bill · session_01Utp6CbocbQNtDmh58CgkcF\n\nFiling gate: ③ a task the maintainer dispatched · Source: maintainer. In the verification seat's session on 2026-12-21: 「准备发版本，开始跑完整额QA」, then 「可以用云卡片跑」.\n\nGrading: `tracking` · area:build · p1. A coordination node, never dispatched. Product defects the wave finds are filed as their own cards.\nDedupe: `repo:objectstack-ai/objectstack is:issue is:open in:title 19.1.0` read 2026-12-21, 0 hits. #38907 is the 19.0.0 card and stays with its own release.\nReader: the verification seat (`qa@os-bill` #40611, `eval@os-bill` #40609) and the maintainer, who rules the release.\n\n## Subject\n\n- Main `ed469819`: the head of the newest green scheduled full-battery `ci.yml` run, 50887089761 (2026-12-21T20:02Z). `unit` pins are cited from that run (RUNNER rule 6, release-candidate paragraph).\n- Next version: 19.1.0 (Version PR #40633). No changeset is a major bump.\n\n## Wave A · platform QA (cloud sessions, one `qa-run` record each)\n\n| Unit | Items | Record |\n|:--|--:|:--|\n| access-security-1 | 24 | #42723 · 20P 2Pa 1F 1B |\n| access-security-2 | 24 | #42715 · 21P 1Pa 2F |\n| platform-core-1 | 25 | #42739 · 25P |\n| platform-core-2 (+ ux-conventions) | 29 | #42801 · 25P 2Pa 2F |\n| records-forms-1 | 29 | #42800 · 23P 3Pa 3F |\n| records-forms-2 | 28 | #42727 · 23P 5F |\n| studio-authoring-1 | 25 | #42827 · 21P 4F |\n| studio-authoring-2 | 24 | #42812 · 20P 4F |\n| identity-auth-1 (+ dashboards) | 32 | #42815 · 31P 1F |\n| identity-auth-2 (+ i18n) | 27 | #42782 · 26P 1Pa |\n| ai | 29 | #42751 · 16P 4Pa 6F 3B |\n| api-backend | 34 | #42712 · 29P 3Pa 2F |\n| approvals-storage | 33 | #42765 · 32P 1F |\n| automation-search | 32 | #42764 · 31P 1F |\n| cli | 32 | #42819 · 30P 2F |\n| integration-system | 29 | #42775 · 21P 2Pa 6F |\n| priority:P0+postgres | 24 | #42740 · 21P 2Pa 1F |\n| priority:P0+mysql | 24 | #42725 · 20P 3Pa 1F (corrected) |\n| upgrade 19.0.0 to the candidate | 2 | #42734 · 1Pa 1F |\n\nWave A is complete, 2026-12-22: 506 item verdicts · 435 PASS · 24 PARTIAL · 43 FAIL · 4 BLOCKED · 0 NOT-RUN. P = PASS, Pa = PARTIAL, F = FAIL, B = BLOCKED.\n\nThe 16 area units hold all 456 active and blocked checklist items at the subject. An area split in two alternates its items by priority order.\n\n## Wave B · AI evaluation\n\n- [ ] The weekly ask round due 2026-12-22, with-skill arm, on the subject.\n- [ ] Scenario cards: scratch, template and door.\n- [ ] Skill evals for the bundles that changed since `85e75885` (#41976).\n\n## After publish\n\n- [ ] `smoke:npm-19.1.0`, all cell groups, plus `priority:P0` on Postgres and MySQL at the tag.\n\n## Close-out\n\nChecklist-accuracy findings, fixture gaps and named PARTIAL gaps from the wave are parked here as comments. The card closes when every record is closed out and the maintainer has ruled the release.\n"
+}

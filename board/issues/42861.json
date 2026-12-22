@@ -1,0 +1,33 @@
+{
+  "number": 42861,
+  "kind": "pull_request",
+  "title": "fix(runtime): the adjustment doors answer 400 not_adjustable for an item authored in the organization's own package",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T01:23:40Z",
+  "updated_at": "2026-12-22T02:05:14Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42861",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nFixes #42598\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：管理员对自己建的岗位或权限集调用「调整」接口时，会得到「请直接编辑」的准确提示，不再是冲突或服务不可用；没有权限的人读默认可见范围时，提示说的是「读取」而不是「保存」。\n- 为什么做：接口文档承诺的错误码和实际返回不一致，按文档对接的集成会判断错。\n- 出错会怎样：只影响拒绝时的状态码和文字，这些请求改前改后都不写任何数据，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nAn item authored in a package the organization made itself has an owning package, as an app's item does, so the adjustment doors took it for an app's and failed later with an answer about something else.\n\n- **Position door** (`PUT /security/positions/:name/adjustment`): `409 RESOURCE_CONFLICT` from the pair ensure becomes the documented `400 VALIDATION_ERROR`, `reason: 'not_adjustable'`. When the request would store a row and no pair is installed, the door asks `isWritablePackage`, the same predicate the ensure uses, before it goes on.\n- **Permission-set door** (`PUT /security/permission-sets/:name/adjustment`): the same gap one door over, reproduced first. It answered `503 SERVICE_UNAVAILABLE` (\"Cannot read the set … as … ships it\"); it now answers the same `400`. A set that a read-only package should ship but that cannot be read is still `503`.\n- **Default-visibility door** (`GET /security/object-default-visibility`): a refused read says \"Reading the default visibility of installed apps' objects requires the `manage_metadata` capability.\" A refused `PUT` keeps its text. Status and code are unchanged.\n\nNo request that succeeded is refused, and none that was refused now succeeds.\n\n## Tests\n\nEach new assertion was run on the unfixed code first and failed with the answers described above (409, 503, and the \"Saving…\" sentence).\n\n- `position-adjustment.test.ts` (+3): the refusal, with no row stored and no pair installed; the clearing request on the same position still answers `unchanged`; an app's position whose pair is not installed yet is still adjusted and installs the pair.\n- `permission-set-adjustment.test.ts` (+1): the refusal for a set saved through the protocol into the organization's own package.\n- `object-default-visibility.test.ts`: the refused read and the refused write each name their own act.\n\n<details><summary>Local runs</summary>\n\n- 9 files, 88 passed: the three suites above, the other permission-set adjustment suites, `access-impact`, and the HTTP pins of the default-visibility, permission-set and unreadable-row doors.\n- `tsc --noEmit` for `@objectstack/runtime` is clean. `check:test-typecheck` reports one error in `organization-ownership-boot-guard.turso-remote.kernel.test.ts`, a file this PR does not touch: it imports `@objectstack/driver-turso`, which was not built here. CI decides it.\n- Green: ADR-0087 registration, changeset gates, issue citations, `adr-anchors`, `closed-ceremony-text`, `dispatcher-error-vocabulary`, `doc-authoring`, `route-envelope`, `system-context-census`, `cross-package-test-inputs`, `test-source-alias`, `undeclared-dep-imports`.\n- Not measured locally, left to CI: `check:engine-double-contract`, `check:query-options-erasure` and the comment-mask corpus check (each ran past its local time limit), and the full runtime suite.\n\n</details>\n\n## Acceptance notes\n\n- `POST /security/access-impact` answers an impact for a position authored in the organization's own package, although no adjustment of it can be saved. Refusing it would turn a `200` into a `400`, so it is noted here and not changed.\n- For the same reason the clearing request (both lists empty) on such a position still answers `200 unchanged`.\n\n## Verification\n\nRead first: the guard after `outcome === 'unchanged'` in `position-adjustment.ts`, and the `!isRecord(app)` branch in `permission-set-adjustment.ts`.\n\nTwo-minute check: `pnpm --filter @objectstack/runtime exec vitest run src/domains/position-adjustment.test.ts -t 42598` shows 3 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzH7qHTz6e5H52sWweWa\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzH7qHTz6e5H52sWweWa -->\n"
+}

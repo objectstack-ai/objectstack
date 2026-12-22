@@ -2,8 +2,8 @@
   "number": 42140,
   "kind": "issue",
   "title": "service-settings: harden how the home-currency boot guard keeps and shares an early judgement (follow-up of #42005)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "not_planned",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,22 @@
     "area:data",
     "domain:server",
     "finding",
-    "pm:queue",
+    "lean-close",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-19T11:07:36Z",
-  "updated_at": "2026-12-19T11:25:21Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-21T22:35:23Z",
+  "closed_at": "2026-12-21T22:35:23Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42140",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nSource: fleet. A follow-up from the L2 reviews of PR #42005 (#41036; record 7865604047, together with the round-6 record 7864242698). Filed by the seat. One note was sent privately to the seat. It carries the reasoning and the fix shape, and the claimer gets it from the seat in-session.\n\n## What is missing\nAfter #42005 the home-currency boot guard in `packages/services/service-settings` (`localization-currency-boot.ts`, `judge` / `earlyVerdict`) keeps and shares an early judgement between writes. The review recommends a stricter order and scope for which answers are kept and shared. It is not graded on #42005, and it is not done there because it would move a handed-off head.\n\n## Done when\nThe seat's private note is answered in code with pins, and the guard's docblock states the rule it then follows.\n\nRe-check: read `judge` in `packages/services/service-settings/src/localization-currency-boot.ts` on main against the seat's private note."

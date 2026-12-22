@@ -1,0 +1,35 @@
+{
+  "number": 42752,
+  "kind": "pull_request",
+  "title": "fix(rest)!: publishing a package follows the walled-catalog rule every other package write follows",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "pm:awaiting-merge",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T00:18:32Z",
+  "updated_at": "2026-12-22T01:31:29Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42752",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsBcCXZTEWjvVC4SeDk5ZMXz)_\n\nGHSA-m4hm-9m7j-x5gc\n\nClause-②: no (narrowing) — under a walled tenancy posture (`isolated`, `group`) `POST /api/v1/packages/publish` asks, after the `manage_metadata` capability, the rule the other package write doors ask, so it admits the platform operator only. Nothing is widened: no export, error code or status is added.\nMetadata-protocol: none\nSkills-docs: updated here — `content/docs/api/metadata-api.mdx` and `content/docs/permissions/system-context.mdx`; no page under `skills/` teaches this door.\n\n## 维护者速读\n\n- 多个组织共用一个环境时,发布软件包和其他软件包操作一样,只有平台管理员可以做。\n- 为了让这个入口和公开文档写明的规则一致。\n- 其他账号发布会收到明确拒绝,换平台管理员账号即可;单组织部署没有变化;改动可直接撤回。\n- 要你做的事:无。\n\n## What changes\n\n`POST /packages/publish` asks the shared walled-catalog rule, `walledCatalogWriteVerdict` (ADR-0131 D3, D11, D12 items 7–8), after the `manage_metadata` capability and before the body and the `package` service are looked at.\n\n- A refusal is `403 PERMISSION_DENIED` with the rule's own sentence, the answer of the sibling `/packages` write doors.\n- The posture is the one in force, read per request from the kernel the door's service comes from. When it cannot be read, or the registrar was mounted without a reader, the door answers `503 SERVICE_UNAVAILABLE`.\n- The reader the datasource federation routes already used is now one shared module, `direct-mount-tenancy-posture.ts`, used by both registrars. Its behavior is unchanged.\n- Unchanged: the platform operator under any posture, every caller under `single` or with no `tenancy` service, and the capability refusal, which still answers first.\n\nRead first: `refusePackageRequest` in `packages/rest/src/package-routes.ts` (the risk is a legitimate publish refused).\n\n## Tests\n\n- `package-publish-mount.test.ts`: a new describe through the composition production calls, over both walled postures, the environment-scoped mount, an unreadable posture, and controls for the operator, `single` and no `tenancy` service. Against the sources before this change 5 are red; with it the file passes.\n- `wall-environment-metadata-refusal.dogfood.test.ts`: the rule over the real HTTP door on a booted stack, with operator and `single` controls. 2 red before, green after.\n- Fixtures: the unit files that mount this registrar directly now state its posture reader. No assertion changed.\n\n## Acceptance notes\n\n- A host that mounts the registrar must hand it a posture reader. The only production caller is `direct-mount-composition.ts`, and the registrar is not exported from the package.\n- The rule and its remedy are already in the upgrade guide (`walled-environment-metadata-writes-retired`), so no new entry is added.\n- This narrows an accept set on an HTTP door, so the dogfood battery is worth running on the landing head.\n\n## Verification\n\n`pnpm --filter @objectstack/rest exec vitest run src/package-publish-mount.test.ts` should print 18 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcRU5cG7w6AKQceKeHD\n"
+}

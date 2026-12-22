@@ -12,18 +12,20 @@
   },
   "labels": [
     "area:ux",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-16T10:42:11Z",
-  "updated_at": "2026-12-16T11:15:41Z",
+  "updated_at": "2026-12-22T01:03:26Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41603",
   "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\nFound on the cloud#5744 staging walk (build f1c60011), read at pin b9bcc375; the cloud page cannot express it in metadata, so cloud#5799 records the gap and does not work around it. Requested for this seat by the maintainer via director#1 (cloud#5744 comment 7766073741).\n\n**Where:** `ui/packages/app-shell/src/views/ActionParamDialog.tsx:1302-1310` (pin b9bcc375) draws the submit\n`<Button>` with no variant. The param-less confirm dialog already honours it: `ActionRunner.confirmOptions`\n(`ui/packages/core/src/actions/ActionRunner.ts:2336-2350`) passes `destructive` and\n`ActionConfirmDialog.tsx:73` paints the button with `buttonVariants({ variant: 'destructive' })`.\n\n**Seen:** cloud `sys_environment.request_organization_cancellation` declares `variant: 'danger'` and\n`submitText` 「提交注销申请」. Its trigger is red; the dialog's submit is the default blue.\n\n**Ask:** a registered action with `variant: 'danger'` and a param dialog draws its submit button\ndestructive, as the confirm dialog does. No new key. Sibling: objectstack#41480 (same ask for row-table rows).\n\n**Acceptance:** a danger action with params: the submit is destructive in light and dark; a non-danger\naction's submit is unchanged; a test on `ActionParamDialog` pins both."

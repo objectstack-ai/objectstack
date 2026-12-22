@@ -1,0 +1,37 @@
+{
+  "number": 42721,
+  "kind": "pull_request",
+  "title": "fix(service-analytics): the draft preview reads each pending seed by its package",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T23:52:20Z",
+  "updated_at": "2026-12-22T00:45:44Z",
+  "closed_at": "2026-12-22T00:45:42Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T00:45:42Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42721",
+  "body": "Fixes #42669\n\n## What changes\n\nThe dataset draft preview (`previewDrafts`) reads each pending seed draft by the package that holds it. `AnalyticsServicePlugin`'s `draftRowsResolver` walks the `previewDrafts` seed list, which serves one entry per holding package with its `_packageId`, and passes that id as `packageId` to the strict draft read.\n\nOnly `NO_DRAFT` now means \"no pending draft\". Any other failure of the draft read is thrown to `queryDataset`, whose existing handler logs a warning and answers from live data, instead of a preview silently missing that seed's rows.\n\n## Why\n\nThe read named no package and `.catch(() => null)` took every failure as \"nothing pending\". Three arrangements lost rows with no message:\n\n- drafts of one seed name in two packages (the card's case): refused `409` since #42621, so both packages' rows were missing;\n- the name published in package A and drafted in package B: the bare read answers `404 NO_DRAFT` at A's address, so B's draft was missing;\n- drafted in A beside a draft in a disabled package B: refused `409`, so A's draft was missing.\n\n## Verification\n\n- `preview-evaluator.test.ts`, new `[#42669]` describe through the real plugin: two packages' drafts are both charted; a draft beside another package's published seed is charted alone; a draft read that fails for another reason is reported. All three fail with the `plugin.ts` change reverted.\n- One-off run, not committed, over the real metadata protocol on SQLite: all three arrangements above answer the right total with the change, and all three fail without it. The package has no dependency on `@objectstack/metadata-protocol`, so the committed pins use a protocol double that gives the answers measured there.\n- Full `@objectstack/service-analytics` suite: 239 files, 6216 passed, 373 skipped. `tsc --noEmit` passes; eslint on the two touched source files: 0 problems.\n\nClause-②: no\nMetadata-protocol: none\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; eslint passes on the touched files.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Lft5DjtTjrwSq3qiKtt547\n\n<!-- signed: repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DjtTjrwSq3qiKtt547 -->\n"
+}

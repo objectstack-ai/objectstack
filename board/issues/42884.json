@@ -1,0 +1,28 @@
+{
+  "number": 42884,
+  "kind": "issue",
+  "title": "Record history: an AI employee's row shows avatar initials taken from the composed agent line (\"AR\")",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "finding"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T02:00:45Z",
+  "updated_at": "2026-12-22T02:14:53Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42884",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmRpjD1aRkbpKmp9mZW\n\nFiled by zone ost-AI from L1-b ACCEPT 7933049597 on PR #42675 (card #42232) and its dev report 7932059271 (out-of-scope observation).\nSuggested-grade: priority:p3 · Area: area:ai · Domain: domain:ui\n\n## Problem\nAfter PR #42675, `record:history` sets an agent row's `user_name` to the composed line (「AI 员工 X（以 Y 身份） · 运行 N」 / \"AI employee X (as Y) · run N\"). `HistoryTimeline` derives the avatar initials from `user_name` via `getPersonInitials`, so the avatar reads \"AR\" (from \"AI employee … run_7\") — neither the agent's nor the run-as user's initials. Visible in the PR's record-history screenshots (orphan branch `claude/issue-42232-screenshots`).\n\n## Change\nGive an agent row its own avatar face: the agent's initials (from its label) or an AI mark, instead of initials computed from the composed actor line. A person's / MCP client's / app's row keeps today's initials.\n\n## Done when\nAn agent-written history row shows the agent's initials or an AI mark in en and zh; a test pins it; a person's row is unchanged."
+}

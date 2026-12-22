@@ -1,0 +1,38 @@
+{
+  "number": 42722,
+  "kind": "issue",
+  "title": "pm-dispatch: a seat that runs dev subagents goes deaf and blocks its zones; let zones record their own opening scope",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:skills",
+    "pm:dispatched",
+    "priority:p1",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T23:52:24Z",
+  "updated_at": "2026-12-22T01:56:40Z",
+  "closed_at": "2026-12-22T01:56:40Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42722",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYRYE27VMU1XDz8pXX\n\nFiling gate: category ③ (a task the maintainer assigned) · Source: maintainer — Bill (os-bill), in this account's fleet project: 「是技能没有写清楚嘛？需要优化吗」 (2026-12-21T23:38:26Z), then his tap 「三处都改」 (2026-12-21T23:46:37Z) on the decision card 「按这三处修改 pm-dispatch 技能吗？」.\nGrade: `area:fleet · Task · p2 · reach: every seat that has zone threads, and every zone waiting on it · read (the seat's session transcript, the seat post #39128 and the project threads)`\n\n## What happened\n\n- On 2026-12-21 seat `repo:objectstack@os-bill` was also acting as workflow zone 1. At 23:07:53Z and 23:08:04Z it dispatched two `os-dev` subagents (#42517, #42184) with no background option. Its main loop made no move from then until at least 23:40Z.\n- Three zones asked it for a scope record on #39128 (workflow zone 2 at 23:12Z, data zone 1 at 23:22Z, data zone 2 at 23:30Z). None could claim a card without one, and only the seat may write it. They were freed at 23:37Z, when the maintainer let them write their own records, once.\n- #40477 recorded the same cause on 2026-12-08: a foreground `Agent` batch holds the turn, and thread messages wait for its end. Its fix covered a zone that misses a merge, not the seat.\n\n## The gaps in the skill text\n\n1. Nothing says a seat with open zones may not also be a zone or run dev work itself. `references/coordinator.md` even lets the seat 「自开一区」, while `references/area-lease.md` 〈开席〉 gives each zone its own thread.\n2. `references/execution-duties.md` 〈派发〉 says dev subagents run 「后台并行」; `references/area-lease.md` 〈区内规则〉 says a foreground batch holds the turn. The `Agent` tool in the project thread that filed this card has no background parameter.\n3. `references/area-lease.md` 〈开席〉 item 5 has only the seat write a zone's scope record, with no fallback when the seat is busy.\n\n## Done when\n\n1. A seat with an open zone does not double as a zone, dispatch dev subagents or start L2 subagents; the coordinator opens zone and review threads for that. Disclosure-discipline cards stay with the seat.\n2. The dispatch line states what the host does: with no background option, the dispatching thread receives nothing until the batch returns.\n3. A zone writes its own opening scope record, quoting the maintainer's words that open it; the seat checks it on its next wake. Every later scope change stays the seat's to record.\n\n## Readers\n\nSeat threads (〈开席〉, 〈区内规则〉, 〈派发〉), zone threads at opening, and the coordinator when the maintainer names another `area:*`.\n\n## Dedupe\n\nSearched issues, open and closed, for \"area-lease\", \"scope record\", \"area-lease.md foreground\", \"seat busy mailbox pm-dispatch\" and all open `area:fleet` cards: no open card on this. Closed neighbours: #40477 (zone misses a merge), #40254 (scope records introduced), #42137 (idle PR after CI)."
+}

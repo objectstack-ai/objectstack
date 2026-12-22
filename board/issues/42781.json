@@ -1,0 +1,33 @@
+{
+  "number": 42781,
+  "kind": "pull_request",
+  "title": "fix(analytics,metadata-protocol): offer duration measures in a refusal, and hand reinstalled view rows over in store order",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-jerry-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T00:30:22Z",
+  "updated_at": "2026-12-22T02:14:22Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42781",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"zhuangjianguo\"} -->\n_Requested by **Jerry** · [project thread](https://claude.ai/code/project/chan_01TDs6FKQBEu7hXLqvQLaLep?thread=cmsg_01TDs6FKQBEu7hXLqvQLaLepT9D2h1RyVApPAryrWcYgYR)_\n\nPart of #39769\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:做报表的人选错「时长」指标时,报错里会列出这张数据集其他能用的时长指标(以前写「无」);重装一个应用后,同名列表不再在视图清单里出现两份。\n- 为什么做:清扫卡里三条评审遗留的小问题,一次收掉。\n- 出错会怎样:只影响一句报错里的建议名单和重装后的列表显示,可以直接撤回。\n- 要你做什么:无\n\n## What changes\n\nOne commit per row. The card stays open for its other rows.\n\n| Row | Site | Before | After |\n| --- | --- | --- | --- |\n| N13 | `AnalyticsService.assertMeasureFields` (`service-analytics/src/analytics-service.ts`) | A duration measure's refusal said `Valid measures: (none)` although the dataset had a working duration measure. | The list also names the dataset's duration measures. Every name it offers is judged as the asked one is, so a measure whose column the object does not have, or that a disabled package withholds, is not offered. |\n| N12 | the draft-preview call site in the same file, test only | Dropping `compiled.durations` there kept every test green. | A pin drives two duration measures over drafted seed rows. Dropping the argument turns it red. |\n| N5 | `healLentEnvelopes` (`metadata-protocol/src/protocol-lent-envelope-heal.ts`) | On the declined arm the bound row was handed over first and the carried package-less row second. | They are handed over in store order: package-less first, bound second. |\n\n**The N5 order does matter.** Two stored view containers share the name `account`, one package-less and stored first, one bound to another app. Both add a list the shipping app does not have. After the app is uninstalled and installed again, that list held the package-less row's copy, where a restart holds the bound row's. The next list of views then answered the name twice, where a restart answers it once.\n\n**N13 also narrows the offered list of plain measures.** The old filter dropped only the broken measures the query asked for. An unasked plain measure over a missing column was still offered; it no longer is. The code, status and fields of the refusal are unchanged.\n\nRow B of the card was measured only, and nothing for it is committed. The reading is in the report comment on the card.\n\n## Tests\n\n- `withheld-extension-field-40959.test.ts`: `THE DURATION LIST PIN` (N13) and `THE DURATION PREVIEW PIN` (N12), on both strategies.\n- `package-uninstall-lent-envelope-heal.test.ts` (`objectql`, where the real registry's heal tests live): the `N5` pin compares the in-turn answer with a restart, in both store orders.\n\n<details><summary>Ablations and suite readings</summary>\n\n- N12, argument dropped: 4 failed, 36 passed. Restored: green.\n- N13, duration names dropped from the list: 2 failed, 38 passed (`(none)` where `lifetime_hours` is expected). Restored: green.\n- N5, old order in the built `metadata-protocol`: 1 failed, 105 passed (the package-less-first case). Restored: 106 passed.\n- `service-analytics`, whole suite in two shards: 239 files, 6217 passed, 373 skipped.\n- `metadata-protocol`: the 5 view-expansion and hydration files pass; the rest of its suite is left to CI.\n- `typecheck` passes for `service-analytics`, `metadata-protocol` and `objectql`.\n\n</details>\n\n## Acceptance notes\n\n- The offered list is judged by the object's served fields, not by the caller's field permissions. The old list was the same, and discovery already lists these measure names to every caller.\n- Observed next to N5, unchanged by it: in the same two-container reinstall, once the reconcile's background walk ends, the registry holds the shipping app's own lists under the names it ships until the next list of views. The read by name and the list both answered as a restart did, so no wrong public answer was found.\n\n## Verification\n\n- Read first: `assertMeasureFields` in `analytics-service.ts`, then the one-line order change in `protocol-lent-envelope-heal.ts`.\n- `pnpm --filter @objectstack/service-analytics exec vitest run src/__tests__/withheld-extension-field-40959.test.ts` should report 40 passed.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01TsNV8D5uca6UheecPPWeEA)_\n"
+}

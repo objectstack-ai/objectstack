@@ -1,0 +1,35 @@
+{
+  "number": 42802,
+  "kind": "pull_request",
+  "title": "fix(client)!: shares.grant takes only what the direct-grant door accepts",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "pm:awaiting-merge",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T00:38:04Z",
+  "updated_at": "2026-12-22T02:06:32Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42802",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgAAv6G6udBwNdr7oWpGMHtv)_\n\nFixes #34034\n\nClause-②: no (narrowing)\nMetadata-protocol: none\nSkills-docs: none — no page under `skills/**` mentions `shares.grant` or its `source` / `sourceId` options.\nRuling-ref: https://github.com/objectstack-ai/objectstack/issues/34034#issuecomment-7001648105 (maintainer Sales, 2026-11-19T06:26Z) 「现在收窄」 — drops `sourceId` and types `source` as 'manual' on the `shares.grant` options\n\n## 维护者速读\n\n- 用户能看到什么变化:用客户端开发包写代码的开发者,在直接共享一条记录时不再看到两个必被服务器拒绝的选项;误用会在编译时报错。应用用户无感。\n- 为什么做:服务器早已规定直接授予的共享一律是手动共享,开发包却还摆着填了必失败的选项,会把人引向错误写法。\n- 出错会怎样:传过这两个选项的代码升级后编译不过,按说明删掉即可;运行时行为不变,可直接撤回。\n- 要你做什么:无\n\n## What changes\n\nA share granted through `POST /api/v1/data/:object/:id/shares` is always a manual share: the service already refuses any other `source`, and any `sourceId`, from a non-system caller. The typed surface now says so.\n\n- **`@objectstack/client`**: the `shares.grant` options no longer declare `sourceId`, and `source` is `'manual'` (still optional). Breaking at compile time only.\n- **`@objectstack/spec`**: the doc comment on `ISharingService.grant` names that refusal beside the others. No type change; `GrantShareInput` keeps both fields for the system path.\n- Two changesets, both `patch`. The client one carries BREAKING and \"Who moves\". ADR-0087 disposition `not-required (no-migration-prescription)`, as in the precedent, PR #34031; no migration entry or upgrade note is added.\n\nAn untyped caller (plain JavaScript, or a cast) is answered as before: the SDK sends the fields and the server returns 400 `VALIDATION_FAILED`.\n\n## Why\n\nAn option that is declared but always refused invites a call that can only fail. The maintainer ruled to narrow now (linked above).\n\n## Tests\n\n- New case in `packages/client/src/client.test.ts`: `source: 'manual'` compiles and is sent; `source: 'rule'` and `sourceId` each sit under a `@ts-expect-error`; both, when forced through, still reach the wire and surface a stubbed 400 as `VALIDATION_FAILED`.\n- Reverse check: with `packages/client/src/index.ts` put back to its base version, the test program fails with TS2578 (unused directive) on both lines. Restored, it exits 0.\n- `@objectstack/client`: `typecheck` exit 0; 63 test files, 861 tests passed (head `a7789aa94e`).\n\n## Acceptance notes\n\n- Callers in this repository (`packages`, `ui`, `examples`, `content`, `skills`, `docs`): the only calls to `shares.grant` are in the client's own tests, and before this change none passed `source` or `sourceId`.\n- TypeScript reports a dropped `sourceId` only when the options are written as an object literal. An options object built elsewhere that carries an extra `sourceId` still compiles, and still gets the server's 400.\n\n## Verification\n\n<details><summary>Gates</summary>\n\n`dispatch-gates.mjs --commands` derived 96 commands. 89 exited 0, and 7 are NOT MEASURED here and left to CI. Most ran on `b8fbe3db`, before the merge of `main`. The changeset, doc and spec surface gates were run again on `a7789aa94e`.\n\n- NOT MEASURED, timed out on a shared machine: `check-adr-0087-registration.mjs --self-test`, `check-comment-mask-corpus.mjs`, `check:changeset-gate-self-tests`, `check:query-options-erasure`.\n- NOT MEASURED, prerequisite missing (a shallow clone, or packages not built here): `check-plugin-teardown-shape.mjs --self-test`, `check:skill-examples`, `check:dual-build-cjs-loads`.\n- `check:page-declaration-shape` failed once on a temporary file that another gate, running at the same time, had removed. It passed when run again.\n\n</details>\n\nTwo-minute check: `pnpm --filter @objectstack/client exec vitest run src/client.test.ts -t \"shares.grant\"`. Expect 2 passing tests.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (No formatter ran; `pnpm lint` is left to CI.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (None went stale.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [ ] 8. Title, body and comments are in English. (The maintainer summary is in Chinese, as this repository's agent rules ask.)\n\nhttps://claude.ai/code/session_01Utp6CbZW2anvQhc5Unw2en\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_"
+}

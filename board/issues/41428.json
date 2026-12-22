@@ -12,18 +12,20 @@
   },
   "labels": [
     "area:data",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-yushun"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-15T08:18:27Z",
-  "updated_at": "2026-12-15T09:21:00Z",
+  "updated_at": "2026-12-22T00:29:13Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 2,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41428",
   "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzh2ua5ZyvGvGnMaTvi\n\nSource: fleet — follow-up of PR #41422 (card #41343), carried from its L1 R1 (7728218122) and its contract review nits (7728305699).\n\n## What is stale\n\nPR #41422 adds `trim`, `uppercase`, `lowercase` to the spec `TransformType` and makes a saved import mapping apply them. Five texts that enumerate \"what the import path runs\" still name only the earlier set. None is false about a past value; each is now incomplete:\n\n1. `skills/objectstack-upgrade/references/examples-upgrade.md:208` — lists the transforms the import path executes (`none`/`constant`/`map`/`split`/`join`, `lookup` passed through, `javascript` refused). Governed surface (`skills/**`), so it needs its own PR. This is the PR's `Skills-docs:` follow-up.\n2. `packages/spec/src/stack.zod.ts:6590` — the `javascript` build refusal's prescription.\n3. `packages/spec/src/shared/mapping.zod.ts:101` — the tombstone guidance, and its generated `packages/spec/docs/references/shared/mapping.md:73`.\n4. `packages/spec/liveness/mapping.json:32` — the evidence string.\n5. `packages/services/service-automation/src/connector-pull.ts:281` — the `watermarkTarget` jsdoc lists the transformed entries as `map, split, join, constant, lookup` (the code below it, `transform !== 'none'`, is already right).\n\n## Done when\n\nEach of the five names the full set the import path runs on `main` after #41422 merges (or reads from one exported list where that is the existing pattern). Item 1 lands as its own skills PR; items 2–5 may share one PR.\n\nIf-never-done: shipped-text — the published objectstack-upgrade skill page and the spec build-refusal prescription tell an author (or an AI) that the import path runs no case or trim transform, so a mapping that needs one is written as a `javascript` or `map` workaround.\nBlocked-by: #41343\nRe-check: `git grep -n \"constant/map/split/join\\|map, split, join, constant\" -- skills packages/spec packages/services`"

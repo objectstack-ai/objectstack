@@ -20,11 +20,11 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-19T16:50:27Z",
-  "updated_at": "2026-12-19T17:18:09Z",
+  "updated_at": "2026-12-22T02:17:53Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42235",
   "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nSource: fleet · card #42133 (PR #42230), out-of-scope finding from the dev report 7870407290 and L1 record 7870839386, zone oy-agent\nIf-never-done: customer-visible — a zh-CN admin sees an English suspension reason on a suspended AI service account.\n\n## What\nAfter an org admin suspends an AI service account, the zh-CN record shows ban_reason \"AI service account suspended\" in English: the suspend door writes that literal into the record.\n\n## Done when\n- The suspension reason shows in the reader's locale (a stored key or code rendered through i18n, not a stored English sentence), or the field is documented as a raw log value and not shown as user text.\n\nDedupe words: ban_reason, AI service account suspended, suspend door literal, zh-CN."

@@ -1,0 +1,33 @@
+{
+  "number": 42863,
+  "kind": "pull_request",
+  "title": "fix(objectql): the recycle bin overview no longer checks every object before it finds the bin empty",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T01:27:05Z",
+  "updated_at": "2026-12-22T02:16:55Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42863",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nFixes #42695\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：管理员在设置里打开回收站，空的或内容少的时候不再等系统逐个检查所有对象，页面显示的内容不变。\n- 为什么做：以前回收站是空的也要把每个对象查一遍，对象越多越慢，托管环境上量到过一到两秒半。\n- 出错会怎样：最坏是总览里少列或多列某个对象的删除记录，恢复和清空不受影响，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n`listRecycleBinOverview` asked `admit` about every object whose bin the caller manages, one awaited call at a time, before it read the bin. At the REST door each ask is a metadata read, so an empty bin cost time in proportion to the number of objects.\n\nIt now counts the entries over the managed set first, and asks `admit` only about objects that have entries. Counts of refused objects are dropped, and the page read names only admitted objects. An empty bin runs the one count, asks nothing and reads no entries.\n\nThe answer is the same. The grant still comes before any bin read. What differs underneath: the count query now names managed objects the API gate later refuses; their counts are dropped in the engine. The docblock that said both reads name exactly the admitted set is rewritten.\n\n## Tests\n- `list.test.ts`: two new cases. An empty bin, with and without `?object=`, makes one count, no `admit` call and no entry read. With mixed objects, `admit` is asked only about the ones with entries, and the entries of the refused one are never read.\n- `packages/objectql/src/recycle-bin`: 209 passed. `packages/rest` `recycle-bin-routes.test.ts`: 49 passed. objectql `typecheck`: exit 0.\n- Local gates derived for this diff: 63 of 81 passed. The other 18 gave no verdict here (60 s cap, or they need CI's event files, full history or a full build) and are left to CI.\n- Reverse check: with `list.ts` put back to the base version, exactly the two new cases fail and 48 pass. Restored to `HEAD`.\n\nMeasured on a local showcase over SQLite as the seeded admin, empty bin, `Server-Timing` `total`, 15 requests each:\n\n| Business objects | Before, median (min to max) | After, median (min to max) |\n|---|---|---|\n| 24 (showcase as shipped) | 33 ms (27 to 39) | 16 ms (13 to 28) |\n| 144 (120 scratch objects added, not committed) | 87 ms (76 to 115) | 16 ms (14 to 20) |\n\nBefore, the time grew with the object count; after, it does not.\n\nThe card's re-check, over HTTP: one record deleted from each of two objects, then the server restarted with one object's `apiMethods` leaving out `delete`, from which `restore` derives. Only the other object is listed and counted; `?object=` naming the narrowed one answers no entries, and its own recycle-bin door answers 405.\n\n## Acceptance notes\n- NOT MEASURED: the hosted staging environment, where the card read 1.0 to 2.5 s. A local metadata read is far cheaper than that figure implies, so these numbers show the per-object cost is gone, not what staging will report. HotCRM was not installed for the local run; the scratch objects stood in for a larger environment. Whoever has staging access can run the card's `curl` after the deploy.\n- A bin holding entries of many objects still asks `admit` once per such object, in order.\n\n## Verification\nRead first, by risk:\n1. `packages/objectql/src/recycle-bin/list.ts`: the body of `listRecycleBinOverview`, where refused counts are dropped before the page read.\n\nTwo-minute check: `pnpm --filter @objectstack/objectql exec vitest run src/recycle-bin/list.test.ts`, 50 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzHAdT9NsNzFJDExT7jE\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzHAdT9NsNzFJDExT7jE -->\n"
+}

@@ -1,0 +1,37 @@
+{
+  "number": 42657,
+  "kind": "pull_request",
+  "title": "feat(spec): name a run whose answer does not fit the write-back fields, write_back_answer_invalid",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T21:51:02Z",
+  "updated_at": "2026-12-21T22:57:59Z",
+  "closed_at": "2026-12-21T22:57:57Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-21T22:57:57Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42657",
+  "body": "Fixes #42636\n\n## What changes\n\n`AiAgentRunFailureReasonSchema` gains `write_back_answer_invalid`: the model's final answer was not one JSON object or did not fit the agent's `writeBack` target (its keys, a value's type, a number's bounds, a select's options or the `allowedValues` it lists), so nothing was written and the run's `writeBack` is `none`. Which value failed, and why, stays in `error.message`. The word sits next to the other words about how the run itself ended, right after `empty_reply`, and is placed beside the model-error words from #42608.\n\nThe Studio runs panel (`AgentRunsPanel.tsx` `FAILURE_KEY`) says it through `engine.agentRun.failure.writeBackAnswerInvalid` in studio en and zh. `packages/spec/docs/references/api/ai-agent-run.md` is regenerated.\n\n## Why\n\nCloud's multi-field run (cloud#6069, for cloud#5805) fails an answer that does not fit the write-back fields with code `WRITE_BACK_ANSWER_INVALID` and `writeBack: 'none'`, and has no contract word to record. Without one, the Runs tab shows a bare failure that an admin cannot act on.\n\n## Verification\n\n- `packages/spec`: `ai-agent-run.test.ts` and `type-alias-convention.pin.test.ts`, 60/60. The word count moves from 31 to 32, plus a pin that the run and the runs list parse the new word.\n- `packages/spec`: `check:generated`, `check:docs`, `check:spec-changes`, `check:authorable-surface`, `check:api-surface`, `check:declaration-map`, `check:export-origins` and `check:upgrade-guide` all exit 0 after `pnpm --filter @objectstack/spec build`.\n- ui: `AgentRunsPanel.test.tsx` plus `packages/i18n`, 117 files and 2073 tests passed. A new pin renders the word's sentence in English and in Chinese. The existing every-word test covers both locales.\n- `@object-ui/app-shell` `tsc --noEmit` exit 0. eslint on the touched files: 0 errors (5 warnings that were there before). `scripts/check-adr-0087-registration.mjs --base origin/main` exit 0.\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Lft5DoE8WJBycn6NX1zaGU\n\n<!-- signed: repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DoE8WJBycn6NX1zaGU -->\n"
+}

@@ -13,18 +13,20 @@
   "labels": [
     "area:ai",
     "domain:spec",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-21T02:43:51Z",
-  "updated_at": "2026-12-21T03:20:02Z",
+  "updated_at": "2026-12-22T00:47:11Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42494",
   "body": "repo:cloud@zhuangjianguo · zhuangjianguo · session_01Lft5DmR2nyMYd6pAFo1mLP\n\nFiling gate: ② doc/roster drift, read from code · Source: objectstack-ai/cloud#5112 (PR cloud#6017). Grade: priority:p3 · area:ai.\nDedupe: searched open issues for `OBJECT_QUERY_SOURCE_TOOL_NAMES`, `ObjectQuerySourceSchema get_record`. No hits.\n\n## 维护者速读\n\n- cloud 不再给「按 id 读单条记录」的回答附「来源：… 条件 id = …」（cloud#5112）。框架规范里的工具名单和文档还写着 `get_record` 每次成功都带来源块，说多了。\n- 只改名单和文档措辞，不改任何读取方：读取方本来就把 `source` 当可选。\n- 要你做什么：无。\n\n## What\n\n- Take `get_record` out of `OBJECT_QUERY_SOURCE_TOOL_NAMES`, or mark it as the one that may omit the block. Pick whichever the readers of the roster need.\n- Reword the `ObjectQuerySourceSchema` doc: the block comes with a result that states a figure or a filtered read. A read of one record by its id (`get_record`, or a list read whose whole filter is `id = X`) carries none.\n\n## Acceptance\n\n1. The roster and the doc match cloud's behaviour at PR cloud#6017.\n2. No reader changes behaviour. Tests that pin the roster move with it.\n\n## Size\n\nXS."

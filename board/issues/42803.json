@@ -1,0 +1,33 @@
+{
+  "number": 42803,
+  "kind": "pull_request",
+  "title": "feat(metadata-protocol): UninstallDeclared carries the package's declared agents",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T00:39:06Z",
+  "updated_at": "2026-12-22T01:58:36Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42803",
+  "body": "Fixes #41891\n\nClause-②: yes\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:卸载一个声明了智能体的包时,框架交给各清理步骤的\"该包声明了什么\"清单里,除权限集外现在也正式带上智能体名单。\n- 替云端的智能体绑定清理解决输入来源问题:它原本靠未声明的结构顺带拿到智能体名单,框架将来一收窄就会静默丢失。\n- 出错的话,卸载后可能残留指向已删除智能体的绑定;改动只是新增一个可选成员,直接撤回即可。\n- 无。\n\n## What changes\n\n- `UninstallDeclared` (`packages/metadata-protocol/src/protocol-package-lifecycle-types.ts`) gains `agent?: string[]` beside `permission?: string[]`. This is an exported type that gets wider. Nothing an author can write changes.\n- `captureUninstallDeclared` fills `agent` from two sources, merged, following the same two-source rule `permission` already uses:\n  - the registry: `registry.listItems('agent', packageId, { includeDisabledPackages: true })`. A disabled package is still installed and its agents are still bound, so its agents are included.\n  - the stored `sys_metadata` rows the door already read, `type === 'agent'`. These cover agents authored into a writable base, which the registry holds in the bare slot with no `_packageId`.\n- `agent` is set only when at least one agent name was found. If neither type has a name, the result is still `undefined`, so a package with no sets and no agents passes its cleanups exactly the request they got before.\n- Both uninstall doors call this one capture: `deletePackage` and install-local's `DELETE` in `@objectstack/cloud-connection`. So both now pass the same `declared.agent`. `protocol-package-uninstall.ts` needs no edit because it already calls the capture before the withdrawal.\n\n## Tests\n\n- `packages/metadata-protocol/src/protocol.uninstall-declared-capture.test.ts` has four new cases:\n  - the capture reads agent names through `listItems('agent', id, { includeDisabledPackages: true })`;\n  - it returns both types together and merges in stored `agent` rows (a `skill` row is ignored);\n  - an empty or throwing agent read adds no `agent` member, and `permission` stays as it was;\n  - on the framework's own door: a package declaring an agent reaches a registered cleanup with `declared: { agent: ['tasks_triage'] }`, and the order is capture, then withdraw, then cleanup.\n- Package run at head 27aea6077: `vitest run src/protocol.uninstall-declared-capture.test.ts` gives 10 passed (10). `pnpm --filter @objectstack/metadata-protocol typecheck` exits 0. The package's tsconfig includes `src/**/*`, so the test file is type-checked too.\n- Ablation (test imports `./index.js`, i.e. source, so no `dist/` is involved): `scripts/ablation-replace.mjs` replaced the registry-read `agent.add(name)` line. The anchor count went 1 to 0. The three agent cases went red (3 failed, 7 passed). The file was restored to the HEAD blob fb56b1953205, and `git diff HEAD` came back empty.\n- One-off check against a real `SchemaRegistry`, not committed: an ObjectKernel with ObjectQLPlugin registered a manifest with `agents: [alpha_triage]`. `captureUninstallDeclared(registry, id)` returned `{\"agent\":[\"alpha_triage\"]}`, and an unrelated id returned `undefined`. After `registry.uninstallPackage(id)` it returned `undefined`, which confirms the capture must run before the withdrawal.\n- `@objectstack/cloud-connection` reads `UninstallDeclared` in `marketplace-install-local-plugin.ts`. I did not edit it. `pnpm --filter @objectstack/cloud-connection typecheck` (both tsc programs) exits 0 against the rebuilt closure.\n\n<details><summary>Derived gates (dispatch-gates --ran: 67 derived, 60 run, 7 NOT MEASURED, 0 UNRUN)</summary>\n\n- 60 derived families exited 0. `check:test-source-alias` was red on the first pass because the edited test reached a dynamic `import('@objectstack/lint')` at collection time. I fixed it by adding a module-top `import '@objectstack/lint'`, following the package precedent, and it is green at 27aea6077. The other 59 were read at a7510f29c. The later commit only adds that import line to the test file.\n- NOT MEASURED (CI runs these): `check-adr-0087-registration.mjs --self-test`, `check-comment-mask-corpus.mjs`, `check:changeset-gate-self-tests`, `check:engine-double-contract`, `check:query-options-erasure` and `check:type-check-debt` all timed out under a 90 to 270 s cap on the shared box. `check:dual-build-cjs-loads` hit PREREQUISITE NOT MET (exit 3) because 38 packages had no `dist`.\n\n</details>\n\n## Acceptance notes\n\n- Stored rows match `type === 'agent'` only. I did not add the plural `agents` spelling that the `permission` branch tolerates as `permissions`, because adding a consumer-side alias is what the contract-first rule forbids.\n- No generated baseline changed. `@objectstack/metadata-protocol` has no api-surface snapshot, and `packages/spec` is untouched.\n\n## Verification\n\nRead first: `captureUninstallDeclared` in `protocol-package-lifecycle-types.ts`. The risky part is the `listItems` call and its `includeDisabledPackages: true` option.\n\nTwo-minute check: `pnpm --filter @objectstack/metadata-protocol exec vitest run --maxWorkers=2 src/protocol.uninstall-declared-capture.test.ts` should report 10 passed, including the `deletePackage` case that hands `declared.agent`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmRpjD1aRkbpKmp9mZW\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmRpjD1aRkbpKmp9mZW -->\n"
+}

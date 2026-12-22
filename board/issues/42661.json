@@ -1,0 +1,39 @@
+{
+  "number": 42661,
+  "kind": "pull_request",
+  "title": "fix(plugin-security)!: refuse a new permission-set grant whose end date has already passed",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "pm:awaiting-merge",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T22:17:47Z",
+  "updated_at": "2026-12-22T00:33:53Z",
+  "closed_at": "2026-12-22T00:33:51Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-22T00:33:51Z",
+  "comments": 9,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42661",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nPart of #42648\nClause-②: no (narrowing)\nMetadata-protocol: none\nSkills-docs: none — `skills/objectstack-data/rules/security.md` describes `valid_until` as the window's bound, which stays true; the refusal is documented in `content/docs/permissions/permission-sets.mdx`\n\n## 维护者速读\n\n- 用户能看到什么变化：通过接口新建个人授权时，如果结束时间已经过去，现在会被拒绝，并提示选择更晚的时间；以前会显示成功，但对方拿不到任何权限。\n- 为什么做：属于岗位与权限管理改版，走查时发现服务器不检查这一点。\n- 出错会怎样：只影响新建授权时填了过去时间的请求；可以直接撤回，不改已有数据。\n- 要你做什么：批准这个收窄。\n\n## What changes\n\nA new `sys_user_permission_set` row whose `valid_until` is at or before now can never grant anything (ADR-0091 D1/D2: a grant is inactive at and after its end), yet the server answered 201. It is now refused with `400 VALIDATION_FAILED`, `invalid_value` at `valid_until`, in the caller's language (the 11 platform locales, English as the fallback).\n\nThe check is one `beforeInsert` engine hook in `grant-exception-terms.ts`. Both `POST /data/:object` and a `create` op of `POST /batch` insert through the same `createData` path, so one hook covers both. \"Passed\" is core's `isGrantExpired`, the reading the permission resolver uses, asked of the instant the row will be stored with: a datetime written with no zone is stored as UTC, so it is judged as UTC whatever zone the server runs in.\n\nUnchanged, each pinned by a test:\n- a grant with no `valid_until` still means \"never expires\";\n- an update that sets `valid_until` to now or earlier still lands, because that is how Setup ends an exception;\n- a system write stores the window it is given;\n- a window that ends before it starts, and a value that is not a datetime, keep their existing refusals.\n\n**What stays open on the card:** a grant with no end date or no reason. It was ruled on 2026-12-21 (option B, comment 7928442220) and follows as part 2 in its own PR: the grant table's own doors will refuse such a grant, while Create User and Add SSO users keep working through a server-set mark that callers cannot send. This PR changes none of that.\n\nRead first: `storedInstant`, `endHasPassed` and `onInsert` in `grant-exception-terms.ts`. The risk is refusing a write that used to do something useful; the four cases above are the guard.\n\n## Tests\n\n- `@objectstack/plugin-security`: 337 files, 9,555 passed, 52 skipped, at `0f28ee0d`. Since then, `56557fbc` changed how the hook reads a datetime with no zone. At that head the two test files below were re-run (25 passed); the full suite is left to CI.\n- New `grant-exception-terms.test.ts` runs a real ObjectQL engine, SQL driver and `SecurityPlugin`. Its zone cases run in a process zone east and west of UTC; 4 of those 6 fail on the hook as it was before `56557fbc`.\n- `sys-user-permission-set-window-order.test.ts`: its fixture dates were in the past, so they moved to 2098–2099. Its assertions are unchanged.\n- `typecheck`: passes.\n\n## Acceptance notes\n\n- `content/docs/permissions/system-context.mdx` gains row 23i and its register line. `check:system-context-census` requires a row for every place that treats a system writer differently.\n- Not driven over HTTP: the data door and `/batch` coverage is read from code (`crud-routes.ts` and `batch-routes.ts` both call `createData`), and the refusal is measured at the engine.\n- Local gates, at `b4923fb2`: 100 of the 108 derived commands were run. 93 passed after the census row was added. NOT MEASURED locally, left to CI: 7 that timed out or lacked a prerequisite (shallow clone, unbuilt packages) and 8 heavy ones that were not started.\n\n## Verification\n\n`pnpm --filter @objectstack/plugin-security exec vitest run --maxWorkers=2 src/grant-exception-terms.test.ts` — expected: 14 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzHBBTjPsfQ6tDx9wVYz\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzHBBTjPsfQ6tDx9wVYz -->"
+}

@@ -13,19 +13,21 @@
   "labels": [
     "area:fleet",
     "domain:spec",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2",
     "tooling"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-jerry-ai"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-21T14:35:38Z",
-  "updated_at": "2026-12-21T15:29:27Z",
+  "updated_at": "2026-12-22T01:45:19Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42615",
   "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nFiling gate: ③ — maintainer 「设计这个红的目的是什么？除了吓人」 then 「立卡」 (Yunshun, this seat's project chat, 2026-12-21 14:34 UTC) · Source: seat\nType: Task · area:fleet · Grade: p2 — Impeded × every reader of a PR's checks: a PR that is ready to land shows a red Check Changeset.\nreach: PR #42540 (#40998) at `f2a92689` has three red `Check Changeset` runs, all on `check-empty-changeset` for `.changeset/36083-record-mode-measure-ungrouped-refused.md`. That is the DELIBERATE CORRECTION class: the PR rewrote another PR's still-pending release note because its own change made that note false. The correction was declared (7904619730) and confirmed by the L2 delta (7904774108) and the L1 (7912640200), and the check is still red.\nDedupe: `DELIBERATE CORRECTION red by design`, `check-empty-changeset declared correction` — none found.\n\n## What happens today\n`scripts/check-empty-changeset.mjs` refuses a PR that edits a changeset another PR added and that has not been released yet. It names two classes, COLLISION (an accident, restore the note) and DELIBERATE CORRECTION (keep the edit, declare it on the PR). For the second class the remedy text says the declaration plus the seat's ACCEPT or same-head PASS settles it. Yet the job stays red (`.github/workflows/pr-automation.yml` around lines 731 and 966, \"RED BY DESIGN\"). The landing rules then need a \"red by design\" exception, and every reader of the PR sees a failure that is not one.\n\n## What the maintainer asked\nWhether this red serves any purpose beyond alarming people, and that it be carded.\n\n## Shape of a fix (for the analysis, not decided)\n- Let a machine-readable declaration on the PR (the corrected note named) plus the seat's same-head record turn the job green or neutral for that file, the way `skip-changeset` does for its case.\n- Or keep the refusal but make the job pass with a visible notice (summary or annotation) instead of failing.\n- Or drop the DELIBERATE CORRECTION refusal and keep only COLLISION.\n\n`.github/workflows/**` is governed, so a fix that touches the workflow is Tier H. A fix in the script alone is not. The seat reads which option keeps the protection that COLLISION gives before anyone builds it.\n\nRelated: a label-timing red on PR #42568 (Check Changeset ran before `skip-changeset` landed, and a labeled run does not clear the opened run's red) needed a manual rerun. That is a sibling symptom, noted here and not in scope unless the analysis folds it in."

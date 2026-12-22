@@ -1,0 +1,38 @@
+{
+  "number": 42680,
+  "kind": "pull_request",
+  "title": "fix(plugin-auth): end calendar links with their owner's access",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "security",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T23:11:46Z",
+  "updated_at": "2026-12-22T00:57:24Z",
+  "closed_at": "2026-12-22T00:57:22Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T00:57:21Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42680",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsS54EfAEDKrVebuaw27tdaU)_\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：成员的日历订阅链接跟随成员本人的访问状态：组织要求多因素认证而成员尚未设置时，链接暂停，设置完成后自动恢复；企业目录停用或删除成员时，其所有日历链接一并删除，重新启用后需要重新创建。\n- 为什么做：日历链接的作废规则沿用接口密钥的规则（安全公告 GHSA-2mc8-pmvm-pwcx）。\n- 出错会怎样：删除链接失败不影响目录停用本身，服务日志会有一行 error 写明处理办法；撤回本次改动即回到原行为，但已删除的链接不能恢复。\n- 要你做什么：无\n\n## What changes\n\nGHSA-2mc8-pmvm-pwcx. Two rules, each the one the owner's API keys keep to:\n\n- **A calendar link serves only while no account-scope authentication policy holds its owner** in the link's organization (`calendar-feed-routes.ts`, step ⑤ of `readCalendarFeed`). The door asks the same per-user posture computation the API-key door asks (`userAuthGateSourceOf`, `accountScopeAuthGate`). A held owner's link answers the one `404 RESOURCE_NOT_FOUND`; nothing is deleted, and it serves again once the owner meets the policy. A `credential`-scope posture leaves it serving. A computation that rejects answers `503`.\n- **A directory deactivation ends the user's calendar links** (SCIM `active: false` and `DELETE /Users/{id}`), in every organization, beside the revocation of their API keys (`endCalendarFeedsAtDirectoryDeactivation` in `calendar-feed-revocation.ts`, one call in `auth-manager.ts`). Each delete is the SCIM connection's write. A re-activation restores none. A deletion that does not finish never fails the SCIM request: it is logged once at `error` with the remedy, and the next inactive write runs it again.\n\nThe two docs pages that list when a link stops working and what a deactivation ends say so, the authorization matrix row names the rule, and the write-call-site census is regenerated (one delete now takes its context from the caller).\n\n## Tests\n\n- `calendar-feed.integration.test.ts` (real engine, real SecurityPlugin, the real posture computation of `AuthManager`): 4 new cases, 1 of them a control. Before the source change: `3 failed | 19 passed (22)`.\n- `scim-deactivation-reconcile-user.test.ts` (through the vendor's SCIM endpoints): 4 new cases, 1 of them a control. Before the source change: `3 failed | 1 passed`.\n- With the change: `90 passed (90)` for the SCIM file, `45 passed (45)` for the calendar and unchanged-write files. `pnpm typecheck` of the package: exit 0.\n\n## Acceptance notes\n\n- A security item is with the owner seat.\n- An administrator's ban keeps the links, which do not serve while it holds, as before.\n- ADR-0138's dated note on the calendar feed lists the refusals and does not name the policy rule. `docs/adr/**` is governed, so it is not edited here.\n\n## Verification\n\nRead first: `packages/plugins/plugin-auth/src/calendar-feed-routes.ts` (`ownerHeld` and its call), then `calendar-feed-revocation.ts`.\n\n`pnpm --filter @objectstack/plugin-auth exec vitest run --maxWorkers=2 src/calendar-feed.integration.test.ts` answers `22 passed`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcW2DkDzFNTeRHcyqQc\n\n<!-- signed: security@sunhaolin · sunhaolin · session_017xRBcW2DkDzFNTeRHcyqQc -->\n"
+}

@@ -1,0 +1,29 @@
+{
+  "number": 42869,
+  "kind": "issue",
+  "title": "Approvals: a returned request beside a parallel sibling is never closed when its flow run ends and stays listed as returned",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T01:39:38Z",
+  "updated_at": "2026-12-22T01:42:47Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42869",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CZsnpGrjkKQKqEjTXt\n\nFiling gate: ① product defect with a named location and a reproduction. Source: fleet\nGrade: p3. Approvals is a core surface, but the shape is narrow: a flow stored before the fan-out refusal, plus the timing below.\nIf-never-done: customer-visible\n\n## 维护者速读\n- 是什么：同一流程里两条并行审批分支，其中一条被退回修改后流程结束了，那条被退回的审批没人关闭，一直挂着。\n- 为什么：关闭逻辑只看这次运行里最新的一条审批，而最新的是另一条分支的。\n- 影响谁：只涉及早先保存的并行审批流程，新流程保存时已被拒绝。\n- 要你做什么：无。\n\n## Defect\n#40803 closes a `returned` request whose run ends in the revise window. Both of its paths ask for the newest request of the RUN and stop when that is another one:\n\n- `closeReturnedForEndedRun` in `packages/plugins/plugin-approvals/src/approval-service.ts` reads the request that `latestRequestIdOfRun` names;\n- `releaseDeadReviseWindows` in `packages/plugins/plugin-approvals/src/approval-service/run-liveness.ts` skips a request that is not `latestRequestIdOfRun`.\n\nBeside a parallel sibling the newest request is the sibling's, so the returned one is closed by neither.\n\nMeasured by the #42184 dev (report 7931696110, case S7) with the real engine: step a is sent back, the slower branch then opens step b's request on the same run, and the run is cancelled. The dead-run sweep scanned 1 request and released 0; the request stayed `returned`.\n\nAfter PR #42768 the submitter can still recall it by hand, which was refused before.\n\nreach: named producer, a flow stored before `flow-concurrent-branch-durable-pause-refused`; it still arms, with a finding. New flows of this shape are refused when saved.\n\n## Done when\n- Both paths judge the returned request by the rule in `approval-service/superseded.ts` (PR #42768) instead of the run's newest request, with a pin for each path.\n- A returned request that a later round or a later step superseded is still left alone.\n- In the same change: `latestRequestIdOfRun` orders by `created_at` alone; order by `created_at`, then `id`, as `superseded.ts` does (L1 record 7933223857).\n\nDedupe: searched open and closed issues for \"returned request never closed run ends\", \"viewer.superseded\" and \"resubmit parallel branches\"; the related cards are #40803 (closed, the single-branch case) and #42184 (the doors).\nReader: the area:workflow seat's next batch.\nBlocked-by: #42768"
+}

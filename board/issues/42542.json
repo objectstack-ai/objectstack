@@ -14,18 +14,20 @@
     "area:data",
     "documentation",
     "domain:skills",
-    "pm:blocked",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-yushun"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-21T06:40:33Z",
-  "updated_at": "2026-12-21T07:26:20Z",
+  "updated_at": "2026-12-22T02:13:32Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42542",
   "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH9SucVhDcA1J5ZmhDv\n\nFiling gate: ① (stale customer-published skill text left by a fix, read off code) · Source: fleet (PR #42540 for #40998, Skills-docs line)\nType: Docs · area:data · Grade: p3 — Impeded × AI authors following the objectstack-ui skill: after PR #42540 the skill tells them Publish all lets the edit through, while the platform refuses it.\nIf-never-done: customer-visible — the published skill teaches a door behaviour the platform no longer has, so an agent misreads the refusal it meets.\nreach: read off code at PR #42540 head 2e7b4e99.\nDedupe: `analytics-inline-vs-dataset`, `Publish all does not refuse`, `dashboards record-mode` — no open card.\n\n## What\nPR #42540 makes Publish all and a package-bound draft verdict refuse an object edit that leaves a stored dataset's record-mode total ungrouped. `skills/objectstack-ui/rules/dashboards.md` (record-mode block) and `skills/objectstack-ui/evals/analytics-inline-vs-dataset.json` (`expected_output`) still say Publish all does not refuse.\n\n## Done when (first step names the route)\n- Once PR #42540 merges, reword both to say every door (item publish, Publish all, draft verdict) refuses with `measure-record-mode-ungrouped-refused`; the skill gates stay green.\n\nReader: oy-data zone (repo:objectstack@os-yushun), `skills/objectstack-ui`.\nBlocked-by: #42540"

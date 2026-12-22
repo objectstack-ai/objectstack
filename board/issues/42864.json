@@ -1,0 +1,33 @@
+{
+  "number": 42864,
+  "kind": "pull_request",
+  "title": "fix(plugin-auth): deleting an SSO provider also deletes the calendar links of users it leaves with no way to sign in",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T01:29:28Z",
+  "updated_at": "2026-12-22T02:16:31Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42864",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsS54EfAEDKrVebuaw27tdaU)_\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：删除单点登录提供方时，因此失去所有登录方式的成员，其日历订阅链接会一并删除，重新登录后可以新建；确认框单独写明将删除几个链接，并说明无法恢复。\n- 为什么做：维护者 2026-12-21 在决策卡上选择「B 一起删除」（安全公告 GHSA-2mc8-pmvm-pwcx）。\n- 出错会怎样：链接数量读不出来时拒绝删除提供方，什么都不改；链接删除失败时，结果里会写明没有完成，日志有一行 error 写明处理办法；撤回本次改动即回到原行为，但已删除的链接不能恢复。\n- 要你做什么：无\n\n## What changes\n\nGHSA-2mc8-pmvm-pwcx. Deleting an SSO provider already suspends the access of every user it leaves with no password and no other linked provider. The same step now deletes that user's calendar links, in every organization.\n\n- `forced-reset-revocation.ts`: the suspension (`accessOnly`) ends the calendar links as every other revocation does; the comment that explained keeping them states the new rule.\n- `sso-provider-lifecycle.ts`: the confirmation counts the links apart from the suspended keys (`calendarLinksDeleted`) and says they cannot be restored; the answer adds `deletedCalendarLinks`. Links that cannot be counted refuse the delete `503`, as the other counts do; a database that never created the table counts none.\n- `sys-sso-provider.object.ts` and its 11 translation files: the confirmation text and the new count's label.\n- `sso.mdx` and `calendar-subscriptions.mdx` state the rule.\n\nA user who keeps a password or another linked provider keeps their links. A user who holds a sign-in method again by the time the delete settles is left untouched, as before. Links left by earlier deletions are not cleaned up.\n\n## DELIBERATE CORRECTION\n\n`.changeset/39920-calendar-subscription-feed.md` is a pending release note, and this change makes one of its sentences false. `check-empty-changeset` is red on it by design; the dispatching seat approved the correction.\n\n- Was: \"A password change keeps them, and so does a deleted SSO provider's suspension of a user it left with no sign-in method: that suspension is one the owner restores after signing in again, and a deleted link cannot be restored.\"\n- Now: \"A password change keeps them. A deleted SSO provider's suspension of a user it left with no sign-in method deletes them too: the owner restores the suspended API keys after signing in again, and makes new links, since a deleted link cannot be restored.\"\n\n## Tests\n\n- `sso-provider-lifecycle.test.ts` (real engine, real `AuthManager` with the `sso()` plugin, real routes): 5 new cases; the exact-answer cases carry the new fields and text.\n- `password-reset-ends-added-access.test.ts`: the case that pinned the links being kept now pins their deletion.\n- Before the source change: 8 failed. With it: `186 passed (186)` over the five related files. `@objectstack/platform-objects`: `3370 passed (3370)`.\n\n## Acceptance notes\n\n- ADR-0138's sentence on this event is governed text and is not edited here; the security seat carries it.\n- A security item is with the owner seat.\n\n## Verification\n\nRead first: `packages/plugins/plugin-auth/src/sso-provider-lifecycle.ts`, `countSsoProviderDelete` and `suspendStrandedUsers`.\n\n`pnpm --filter @objectstack/plugin-auth exec vitest run --maxWorkers=2 src/sso-provider-lifecycle.test.ts` passes.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcW2DkDzFNTeRHcyqQc\n\n<!-- signed: security@sunhaolin · sunhaolin · session_017xRBcW2DkDzFNTeRHcyqQc -->\n"
+}

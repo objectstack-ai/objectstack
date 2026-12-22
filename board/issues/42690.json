@@ -1,0 +1,31 @@
+{
+  "number": 42690,
+  "kind": "issue",
+  "title": "Setup's installed-apps page reads every writable metadata type whole (34 requests, 9 MB) to count loose items",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:ui",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-21T23:20:35Z",
+  "updated_at": "2026-12-22T00:23:38Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42690",
+  "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n_Measured in the browser on 2026-12-22 (network level: Resource Timing and Server-Timing); cause read against `origin/main` d6f762b1e2._\n\n## Observed\nHosted environment (staging runtime, build reporting 19.0.0), 2026-12-22, Setup -> Installed apps, in-app navigation:\n- 34 API requests, 8.8 MB decoded, 2.66 s; the heaviest page of 55 measured.\n- The requests are whole-collection reads such as `GET /meta/page` (429 KB) and `GET /meta/seed` (106 KB).\n- They carry `ETag`s, so a repeat visit is 34 revalidations; a first visit downloads everything.\n\n## Cause\n`ui/packages/app-shell/src/views/metadata-admin/LooseItemsBanner.tsx#useLooseItemCounts`, mounted by `PackagesPage`, sends one `client.list(type)` per type from `looseCountTypes` (every type that takes a runtime write) and counts rows passing `isLooseRow` in the browser. The module header states the trade: \"one `GET /meta/:type` per type ... No new server read\". The banner draws nothing when the count is zero, which is the usual case.\n\nScales with the number of metadata types and the total size of installed metadata; every installed app adds to it.\n\n## Expected\nThe page learns the loose-item counts without downloading the items.\n\n## Fix direction\n- Recommended (needs a maintainer decision: a new served read): the server answers the per-type loose counts in one response, behind the same gate as the list reads.\n- Alternative (no contract change): start the banner's reads after the page's own list has painted and the tab is idle, so they stop competing with it; bytes are unchanged.\n- Expected: recommended, 34 requests / 8.8 MB down to about 3 requests and under 100 KB; alternative, the same bytes off the critical path.\n\n## Re-check\nOn main, sign in as an administrator, open Setup -> Installed apps with DevTools Network: count `/api/v1/meta/<type>` requests without a name and sum their decoded size. Create one loose item first to confirm the banner still shows the right count and links."
+}

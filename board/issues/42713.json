@@ -1,0 +1,38 @@
+{
+  "number": 42713,
+  "kind": "pull_request",
+  "title": "fix(security): an unreadable permission set adjustment keeps its set's denials",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "security",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T23:37:45Z",
+  "updated_at": "2026-12-22T01:57:33Z",
+  "closed_at": "2026-12-22T01:57:32Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T01:57:32Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42713",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsEb9pVhia3wWhwyx9MgWvBa)_\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：客户对已安装应用的权限集做过调整、而这条调整记录读不出来时，该权限集在修复前不授予任何权限，同时应用隐藏或锁定的字段、应用隐藏的页签，以及调整里点名的字段和页签都保持关闭；连字段名都读不出来时，应用权限集点名的全部字段都保持关闭；访问说明会点名是哪个权限集的调整读不出来。\n- 为什么做：按维护者 2026-12-21 的裁定加固「读不出来的访问调整按最严处理」这条规则。\n- 出错会怎样：只影响存储内容损坏的调整记录；修复前，能查看全部字段的管理员仍能看这些字段但暂时不能编辑，在「设置 → 权限集」重新调整或恢复应用默认即可恢复。撤回本次改动即回到原行为。\n- 要你做什么：无\n\n## What changes\n\nThe rule: an unreadable adjustment keeps its set's denials (ADR-0168 D4.7).\n\n- **The closed set** (`packages/core/src/security/permission-set-adjustment.ts`): a set whose adjustment cannot be read grants nothing and carries a closing row, `readable: false, editable: false`, for every field the app's set hides or locks and every field the adjustment names, and `hidden` for every tab the app's set hides and every tab the adjustment names. Names count as read only when `fields` (or `tabPermissions`) is present and is a record. When the field names cannot be read, every field the app's set names is closed; when the tab names cannot be read, the app's hidden tabs stay hidden. No object is denied as a whole.\n- **The names** (`packages/metadata-protocol`): a row registered under the unreadable mark carries the field and tab names its body still holds, never a cell. The boot and the list read register the same names.\n- **The explanation** (`explain-engine.ts`): the `fls` layer's `detail` names the permission set and the adjustment that cannot be read, with the fields it keeps closed. No schema change.\n\nExported surface: `@objectstack/core` gains `fieldsClosedByUnreadableAdjustment`; `closedPermissionSet` takes an optional second argument; `ExplainAdjustmentProvenance` gains `unreadable`. Called with one argument, `closedPermissionSet` now also returns a closing row for every field the app's set names and `hidden` for its hidden tabs. `@objectstack/metadata-protocol`: `registerStoredPermissionExtension` takes an optional fifth argument, the names an unreadable body still carries. That is the widening declared above.\n\n## Tests\n\n- `permission-extension-authz.test.ts` (real registry, started security plugin), 10 new cases: names read, four shapes of names not read, the app's hidden tab, a tab the row names, a holder with `viewAllFields` and its explanation, and two controls. On `origin/main` `d6f762b1`: 7 of the first 9 red, the 2 controls green; the tab case was red before its own commit. With the fix: all green.\n- `permission-set-adjustment.test.ts`, `access-impact.test.ts`: the closing rule per entry shape, and the provenance read.\n- `protocol-diff-delete-load.unreadable-pair-row.test.ts`, `protocol-unreadable-pair-row.test.ts`: when the names count as read, and what the boot registers.\n- `unreadable-pair-row-doors.http.pin.test.ts` (real kernel): the boot and then a list read serve the same closed fields and tabs, and Setup restores the app's set. 8 passed.\n- Full suites of `core`, `metadata-protocol` and `plugin-security`: green at the first head; the current head is measured by this PR's checks. `typecheck` of the three packages: exit 0 at the current head.\n\n## Acceptance notes\n\n- A security item is with the owner seat.\n- The explanation names the unreadable adjustment only in the field layer's detail; an object-level denial and the Setup dialog do not name it yet. The seat accepted that for now.\n- The wording of ADR-0168 D4.7 and R3 is not edited here.\n- `describePermissionSetAdjustment` still answers an empty `composed` for an unreadable adjustment: its contract is the granting part of the set, and closing rows grant nothing.\n\n## Verification\n\nRead first: `closedFieldNames` in `packages/core/src/security/permission-set-adjustment.ts`.\n\nTwo-minute check, expecting every case green: `pnpm --filter @objectstack/plugin-security exec vitest run src/permission-extension-authz.test.ts` (build `@objectstack/core` first).\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcVaEZXwzRPRwZivSSq\n\n<!-- signed: security@sunhaolin · sunhaolin · session_017xRBcVaEZXwzRPRwZivSSq -->\n"
+}

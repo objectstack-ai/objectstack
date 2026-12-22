@@ -1,0 +1,31 @@
+{
+  "number": 42741,
+  "kind": "issue",
+  "title": "sys_jwks Expires At help says an expired key cannot verify tokens; it still verifies for the grace period",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:server",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T00:07:41Z",
+  "updated_at": "2026-12-22T01:02:54Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42741",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CZQ1xyJzZf4uJEjuaj\n\nFiling gate: ① (field help states something the runtime does not do) · Source: fleet (measured by the card thread of #40269, left out of that card's surface)\nType: Bug · area:data · Suggested-grade: p3 — wrong wording on a read-only field an administrator can open; nothing misbehaves.\nIf-never-done: customer-visible — once #40269 turns key rotation on, every signing key carries this date and the help tells an administrator that tokens stop verifying then.\nDedupe: `sys_jwks expires_at help` — no open card.\n\n## What\n`packages/platform-objects/src/identity/sys-jwks.object.ts`, field `expires_at`: \"When the key may no longer be used to verify tokens\". Measured on `main` e753691f: at `expires_at` the key stops SIGNING. It stays published in `/jwks`, and tokens it signed still verify, until the grace period (30 days by default) ends.\n\n## Done when\n- The help says what happens: the key stops signing new tokens at this time and still verifies existing ones for the grace period.\n- The locale bundles that carry the string follow, by their own generation route.\n\nOrder: after #40269 merges (it edits the same object file).\nBlocked-by: #40269"
+}

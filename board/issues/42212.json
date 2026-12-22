@@ -2,8 +2,8 @@
   "number": 42212,
   "kind": "issue",
   "title": "Primary-record reads: lift the tasks/notes legacy namespace__name parent exclusion once every driver's ReadableIds leaf resolves storage names",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "not_planned",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,22 @@
   "labels": [
     "area:data",
     "domain:server",
-    "pm:queue",
+    "lean-close",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-19T15:04:17Z",
-  "updated_at": "2026-12-19T18:46:13Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-21T22:37:14Z",
+  "closed_at": "2026-12-21T22:37:14Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42212",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qiby95aScmsHkapui6q1\n\nFollow-up of #41965, bullet 2. The seat files it from the out-of-scope finding in os-dev report 7869279587 (measured scope, not built).\n\nPR #41068 (#40887) leaves out legacy `namespace__name` parents from tasks/notes primary-record reads, because some drivers' ReadableIds leaf read the parent by object name. The SQL drivers are fixed by #41896. driver-memory and the turso remote face are fixed by PR #42211 (#41965 item 1). Once that lands, the exclusion has no reason left.\n\nMeasured surface, about 20 lines in 4 files across 3 packages:\n- `packages/core/src/security/primary-record-read-parents.ts`: drop the storage-name check (1 line) and the `'storage-name'` member of the exported `PrimaryRecordParentWithheld` type, plus its doc (about 9 lines), and possibly the `StorageNameMapping` import.\n- `packages/plugins/plugin-sharing/src/primary-record-read-arm.ts`: boot-notice wording (1 line).\n- `packages/core/src/security/primary-record-read-parents.test.ts`: fixture (about 3 lines).\n- `packages/plugins/plugin-security/src/task-note-primary-record-read.test.ts`: `qa_prr__legacy` / `t_on_legacy` expectations (about 4 lines).\n\nDropping a member of an exported union narrows a published type. The claim declares `Clause-②` and the narrowing arm, and the review tier follows contract-review.md.\n\nAcceptance: a task/note on a legacy `namespace__name` parent reads under the same rule as any other parent, on every driver. Pins sit in the existing plugin-security and core tests. The exclusion and its boot notice are gone.\n\nResponsibility: platform code in objectstack (core primary-record read parents + plugin-sharing notice) | none: an app cannot opt a legacy parent in | users of tasks/notes on objects with a legacy `namespace__name` name\nBlocked-by: #42211"

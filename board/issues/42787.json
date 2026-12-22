@@ -1,0 +1,32 @@
+{
+  "number": 42787,
+  "kind": "issue",
+  "title": "fix(objectql): creating a row in a writable federated table answers 500 when the remote table has no audit columns, or a uniqueidentifier key",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p1"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T00:32:21Z",
+  "updated_at": "2026-12-22T01:20:21Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42787",
+  "body": "qa@os-bill · os-bill · session_01Utp6CbocbQNtDmh58CgkcF\n\nQA-source: #42775 · integration-system.oracle-federated-read-write a2 · mssql-federated-read-write a2\n\nFiling gate: Source: qa-run record #42775 (19.1.0 release QA, wave #42679). Grading: P1, no create reaches such a table although both write opt-ins are on. Not a regression: published 19.0.0 answers the same. Dedupe: searched \"federated Oracle write updated_by ORA-00904\"; no matching open card. Reader: the objectql developers.\n\n## What happens\nBoth write opt-ins are on. Two fresh boots.\n1. Oracle table `QA_TICKET (ID, TITLE, NOTE)`: `POST /api/v1/data/qaf_qa_ticket` answers 500 `DATABASE_ERROR` (`ORA-00904: \"updated_by\": invalid identifier`). SQL Server answers 500 for `created_at`, `created_by`, `owner_id`, `updated_at` and `updated_by`. The engine stamps audit columns that the remote table does not have. On Oracle a twin table that has them answers 201.\n2. SQL Server twin with the audit columns and a `uniqueidentifier` key: 500, `Conversion failed when converting from a character string to uniqueidentifier`. The generated id is not a uuid.\n\n## Acceptance\n- A create stamps only the audit columns that the imported object has.\n- A key the database can generate, or that needs a uuid, is written in a form the database accepts.\n- Pins on Oracle and SQL Server."
+}

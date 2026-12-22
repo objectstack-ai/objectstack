@@ -1,0 +1,37 @@
+{
+  "number": 42668,
+  "kind": "pull_request",
+  "title": "fix(security): access adjustments an app upgrade leaves unchanged are not reported as changed",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T22:32:04Z",
+  "updated_at": "2026-12-21T23:35:22Z",
+  "closed_at": "2026-12-21T23:35:20Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-21T23:35:20Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42668",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nFixes #42652\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：应用升级后，管理员只会在“应用升级提示”里看到应用真正改动过的地方；自己以前加的、这次升级没碰到的权限调整不再被当成变化。升级预演仍全部列出，但没变的单独成一组，写明不需要确认。\n- 为什么做：以前每次升级都把客户自己加的权限集报成“比应用更宽”，真正的变化被埋在里面。\n- 出错会怎样：最坏是升级提示页少列或多列一条，权限本身不受影响，实际安装时的确认规则也没有变；可以直接撤回。\n- 要你做什么：无\n\n## What changes\n- **One judgement, in `@objectstack/core`.** `classifyAccessUpgradeAdjustments` classifies the customer's adjustments against the incoming version, judges the same rows against the installed version, and marks each finding the installed version already gave `unchanged: true`. It covers every cell: added sets, object and field permissions, system permissions, default visibility. The upgrade plan and the install door both use it. With no installed version to compare with, nothing is marked.\n- **Dry run** (`os package install --dry-run`, `os deploy --dry-run`). Unchanged findings stay listed, in a new group \"Access adjustments this upgrade does not change (no acknowledgement needed)\", and say \"the app's value is\", not \"becomes\". Only changed ones are under \"need your acknowledgement\".\n- **The real install asks for exactly what it asked for before.** `accessAdjustmentsToAcknowledge` moved from plugin-security to core and is still exported from the same place.\n- **Setup → Upgrade Notices.** The install door records in its ledger entry the cells the upgrade left as they were. `GET /security/access-adjustment-findings` marks those findings `unchanged` and still lists them; the page and its banners leave them out.\n- **A change nobody dealt with is not lost by the next upgrade.** If 4.1.0 changed a cell and 4.2.0 did not, the cell is unchanged by 4.2.0 but still owed a notice. A cell is recorded only when nothing was owed on it before: its row was written or kept under the version being replaced, or the previous entry had already recorded it.\n- `content/docs/deployment/cli.mdx` says this; changeset: patch on the seven packages.\n\nWhy additive: `unchanged` is a new optional key on three answers, with `basedOn` and `installedVersion` beside it on the install door's. No existing key changes and no adjustment row is rewritten.\n\n## Tests\n- New cases in the six existing test files: core classification, upgrade plan, install door record across several upgrades, findings door, dry-run rendering, and the notices model.\n- Ablation, one per layer, each restored to `HEAD` by `scripts/ablation-replace.mjs`: never marking in core (1 failed / 24 passed); recording without the \"nothing owed before\" condition (1 / 57); not reading the record at the findings door (1 / 11); leaving unchanged findings in the acknowledgement group (1 / 11); showing unchanged findings on the page (1 / 15).\n- Full suites run locally: core 4174 passed, cloud-connection 1672 passed. Type-check exit 0 for all seven packages.\n\n**Live run**, on `examples/app-showcase` with a CRM app at 4.0.0, 4.1.0 and 4.2.0, where 4.1.0 only changes Account's default visibility. The customer had added a set to a CRM position and set Account's visibility.\n1. The dry run to 4.1.0 put only Account under \"need your acknowledgement\", and the added set in the unchanged group.\n2. The real install stopped for confirmation naming only Account.\n3. After 4.1.0, and again after 4.2.0, the findings door marked the added set `unchanged` and Account not. Upgrade Notices listed only Account.\n\n## Screenshots\nUpgrade Notices after the upgrade to 4.2.0 in the live run above, real data. Image upload is not available to this relay; the files are at:\n- `/mnt/project-files/objectstack-seat-os-yushun/card-42652/upgrade-notices-desktop1440.png`\n- `/mnt/project-files/objectstack-seat-os-yushun/card-42652/upgrade-notices-phone390.png`\n\nNo component, class or copy changed on the page; only which rows it lists.\n\n## Acceptance notes\n- The boot report and its notification still list every adjustment: ruling 7910347415 filters the notices page only.\n- Without a record everything is listed as before. That is the case for an app loaded from code, one installed by a hosted control plane, and one last upgraded before this release. The next upgrade through the install door writes the record.\n- An app that changes a cell and later changes it back leaves that cell listed until the administrator handles it.\n- The live run did not cover a customer-added cell inside a permission set (the setup request was refused as malformed); unit tests cover that arm.\n- The route ledger's note for the findings door does not mention `unchanged`; that file was outside the claimed surface.\n\n## Verification\nRead first, by risk:\n1. `packages/cloud-connection/src/marketplace-install-local-adjustment-record.ts`: what is recorded as settled. A mistake here hides a notice.\n2. `packages/core/src/security/access-adjustment-findings.ts`: how a finding is judged unchanged.\n3. `packages/runtime/src/domains/access-adjustment-findings.ts`: the mark applies only while the row's `basedOn` is the recorded one.\n\nTwo-minute check: `pnpm --filter @objectstack/cloud-connection exec vitest run src/marketplace-install-local-access-upgrade.test.ts`, then read the case \"a change not dealt with stays out of the record across later upgrades\".\n\nLocal gates: the derived gate list ran at this head's sources. Not measured locally, left to CI: `check-adr-0087-registration --self-test` (exceeded the local time limit), `check-plugin-teardown-shape --self-test` (needs full history), `check:dual-build-cjs-loads` (needs a full build), `check:type-check-debt`, and `ui` `vitest run scripts/`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzHACftQxmEU4jAA5eTi\n"
+}

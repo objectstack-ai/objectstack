@@ -1,0 +1,38 @@
+{
+  "number": 42694,
+  "kind": "pull_request",
+  "title": "fix(metadata-protocol): the default visibility in a stored object extension row is judged on its own",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "security",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T23:21:32Z",
+  "updated_at": "2026-12-22T01:37:23Z",
+  "closed_at": "2026-12-22T01:37:21Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T01:37:21Z",
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42694",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsMxM99ddSu7ZUZuXkYrLz6s)_\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\nGHSA-r46q-mmgx-6xx8\n\n## 维护者速读\n\n用户看到什么：管理员给某个对象设定的默认可见范围，系统重启后继续按管理员设的值生效。\n为什么做：这个设定应当独立判断，不受同一份自定义里其他内容的影响。\n出错会怎样：设定本身读不懂时，对象只对记录所有者开放，直到有人修好它；日志和升级报告会点名。\n你需要做什么：看过后批准并合并。\n\n## What changes\n\n- The default visibility stored in an app's paired `object_extension` row is judged on its own wherever stored rows are loaded. A readable value stays in force as the customer set it. A value that cannot be read serves the object `private` until the row is corrected (ADR-0168 D4.7).\n- A row's fields and arrangement are still accepted or refused as one declaration; none is served alone.\n- The log line naming a stored row that is not registered also says which default visibility is in force.\n- The access upgrade report names each such object with the customer's value (`keptDefaultVisibility`, present only when there is one, so other digests do not change). A value counts only where it is in force. `keptDefaultVisibility` is a new optional member of an exported report type.\n\n## Why\n\nAn administrator's default visibility is an access setting, so it follows its own rule and does not depend on the rest of the row it is stored in (ADR-0168 D4.7). Closing work for the advisory named above.\n\n## Tests\n\n- `protocol-refused-extension-row-access-key.test.ts` (new, 44 cases): 33 red on `main`, all green here; the other 11 are controls.\n- `object-default-visibility-door.http.pin.test.ts`: one new case over HTTP, red on `main`, green here. It reads as a member and as the administrator, then changes, restores and deletes the setting.\n- `access-upgrade-report.test.ts`: two new cases: the report entry and its absence, and that only a value in force is named.\n\n## Acceptance notes\n\n- Saving a row is checked as before; no authorable key, accepted value or stored row changes.\n- On upgrade, a readable stored value is back in force, wider or tighter than the app's, and the report names it.\n- No migration is needed.\n\n## Verification\n\nRead first:\n1. `packages/metadata-protocol/src/protocol-stored-access-key.ts`\n2. `registerStoredObjectExtension` in `packages/metadata-protocol/src/protocol-class-head.ts`\n3. `packages/objectql/src/protocol-refused-extension-row-access-key.test.ts`\n\nTwo-minute check: `cd packages/objectql && pnpm exec vitest run --project local src/protocol-refused-extension-row-access-key.test.ts`\n\n## Human Minimum\n\n- [x] 1. No schema change; `packages/spec` is untouched.\n- [x] 2. Every added name uses the casing for its kind.\n- [x] 3. No formatter ran; `eslint` passes on the changed files.\n- [x] 4. One advisory, one branch, one pull request.\n- [x] 5. The changeset carries both declaration lines, as here.\n- [x] 6. `packages/spec` is untouched.\n- [x] 7. No hand edits to generated docs, changelogs or release notes.\n- [x] 8. Title, body and comments are in English, except the maintainer summary.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcSHCnqph4NYZeYhswm\n\n<!-- signed: security@sunhaolin · sunhaolin · session_017xRBcSHCnqph4NYZeYhswm -->\n"
+}

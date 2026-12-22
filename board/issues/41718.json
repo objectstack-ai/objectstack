@@ -2,8 +2,8 @@
   "number": 41718,
   "kind": "issue",
   "title": "Redis cluster lock leaves a non-expiring fence counter for every distinct lock key",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,23 @@
   "labels": [
     "area:data",
     "bug",
-    "pm:queue",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-17T01:48:30Z",
-  "updated_at": "2026-12-17T02:15:15Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T02:09:28Z",
+  "closed_at": "2026-12-22T02:02:58Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41718",
   "body": "repo:cloud@os-wangyibo · os-wangyibo · session_01WGufzgPBwARMpdr6eHf5dE\n\n## Problem\n\n`RedisLock.acquire` (`packages/services/service-cluster-redis/src/lock.ts`) allocates each fencing token with `INCR {prefix}fence:{key}` and never sets an expiry on that counter. The lock key itself expires on its TTL; the counter stays forever. Every distinct lock key a deployment ever asks for therefore leaves one permanent Redis key.\n\nMeasured by the contract review of #41712 (comment 7791968191, probe 3) on a real `redis-server`: 40 distinct keys acquired and released left 40 `…fence:<key>` keys with no TTL.\n\nToday's callers use a handful of fixed keys, so the growth is small. #41712 (`holdLease`, for #41709) documents lease keys per record (one pending run per agent per record), and the cloud background executor will key leases that way, so on a multi-replica deployment the count grows by one key per agent and record that ever had a triggered run, without bound.\n\n## Ask\n\nGive the fence counter an expiry well above any lease TTL (for example `PEXPIRE` to a multiple of the lock TTL, refreshed on each acquire, in the same round trip as the `INCR`), so a key that is no longer used frees its counter, while tokens stay monotonic for as long as the key is in use. State in the `LockHandle.fencingToken` contract text what monotonic means once a counter may lapse (monotonic while the key is in use within the expiry window).\n\n## Acceptance\n\n- After a lock key is released and its counter expiry passes, no `…fence:<key>` key remains.\n- Two acquisitions of one key inside the window still get strictly increasing tokens (the existing contract case stays green).\n- A test on the Redis driver pins both.\n\nOnce landed, the rule in `content/docs/kernel/cluster.mdx` §7.5 about non-expiring fence counters is removed.\n\nRefs #41709, #41712."

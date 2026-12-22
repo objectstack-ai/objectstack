@@ -1,0 +1,32 @@
+{
+  "number": 42871,
+  "kind": "pull_request",
+  "title": "fix(console): offer sign-out and switch account when an invitation is not for this account",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bob"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T01:40:56Z",
+  "updated_at": "2026-12-22T02:17:49Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42871",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bob\"} -->\n_Requested by **bob** · [project thread](https://claude.ai/code/project/chan_013Ae3mTPsPLvKnjVpJF7Hgc?thread=cmsg_013Ae3mTPsPLvKnjVpJF7HgcGnRYd7hE4ACug7TNfCHbrF)_\n\nFixes #42701\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 被邀请人在浏览器里登着别的账号打开邀请链接时，邀请页现在会说明当前登录的是哪个账号，并给出「退出并切换账号」主按钮，退出后回到登录页，登录或注册受邀邮箱后回到接受邀请页。\n- 属于托管版新用户上手与组织邀请体验，替被邀请人解决「看到不是收件人却不知道该退出」的死路。\n- 出错时最坏是按钮不起作用、被邀请人仍可手动退出，与改动前相同；改动可直接撤回。\n- 无\n\n## What changes\n\n- `AcceptInvitationPage`: when the invitation lookup is refused with `YOU_ARE_NOT_THE_RECIPIENT_OF_THE_INVITATION`, the error state adds a sentence naming the signed-in address (and the invited address, masked as the public invitation preview serves it, when the preview answers) and a primary **Sign out and switch account** button. It calls the existing `useAuth().signOut()`; signed out, the page's own redirect effect sends the visitor to `/login?redirect=` this invitation (sign-up is offered there for an invitation redirect), or shows the one-step form when the link carried the mailbox proof. **Go to organizations** stays, now as the secondary action. Every other refusal renders as before.\n- `orgErrorMessage.ts`: the code is named once as `NOT_THE_INVITATION_RECIPIENT_CODE` (the map entry now keys on it) with an `isNotTheInvitationRecipient(err)` predicate, read by code only.\n- Organization i18n namespace: three keys under `organization.accept` (`signOutToSwitch`, `wrongAccountDescription`, `wrongAccountInvitedDescription`) in every locale; zh-Hant regenerated with `gen:zh-hant`.\n- Patch changeset for `@object-ui/app-shell` and `@object-ui/i18n`.\n\n## Tests\n\nNew `acceptInvitationWrongAccount-42701.test.tsx` (6 cases): the not-the-recipient refusal shows both addresses, the sign-out button before Go to organizations, the current-address-only sentence when the preview fails, and that clicking signs out once and then navigates to `/login?redirect=%2Faccept-invitation%2Finv-1`; the coded not-found, the code-less lookup not-found and `ORGANIZATION_NOT_FOUND` show no sign-out action.\n\n<details><summary>Readings</summary>\n\n- `pnpm --dir ui exec vitest run packages/app-shell/src/console/organizations/ packages/i18n/`: Test Files 140 passed (140), Tests 2281 passed, 13 skipped.\n- New file alone, verbose: Tests 6 passed (6).\n- Ablation: page restored to the base revision, new file: Tests 3 failed, 3 passed (the three positive cases red, the three other-refusal cases green); restored.\n- `pnpm --filter @object-ui/app-shell run type-check` and `pnpm --filter @object-ui/i18n run type-check`: exit 0.\n- Derived gate list (`dispatch-gates.mjs --commands`) run locally; readings in the dev report.\n\n</details>\n\n## Screenshots\n\nTaken in headless Chrome on a throwaway dev-server harness that mounts the real page with a faked auth context (removed before commit; not in the diff). Image files could not be attached through the write relay; the dev report carries the readings.\n\n- 1280px, light, not-the-recipient with preview: card with the refusal sentence, the hint naming the masked invited address and the signed-in address, primary \"Sign out and switch account\", secondary outline \"Go to organizations\" below it, both full width.\n- 390px, light, zh-Hans, same state: text wraps inside the card, both buttons fit, no clipping.\n- 390px, light, en, same state; 1280px preview unanswered (hint names the signed-in address only); 1280px coded not-found (unchanged: refusal sentence and the outline \"Go to organizations\" alone).\n- Quality self-check: content in a card (1); actions sit under the refusal they answer (2); no list (3); no inline status punctuation (4); centred auth-style card, as the page was (5); only existing type sizes and the destructive and muted colours the state already used (6).\n\n## Acceptance notes\n\n- A deployment whose sign-out answers an identity-provider logout URL returns the browser to the sign-in page chosen by the provider callback, not to this invitation; `signOut()` takes no return path today. The invitee then reopens the link from the mail. Noted, not filed.\n- The accept and decline buttons can also be refused with the same code (they toast it); only the lookup reaches the error state, and that is the path this card covers.\n\n## Verification\n\nRead first: `AcceptInvitationPage.tsx` (the `error ?` branch and `handleSignOutToSwitch`), then `orgErrorMessage.ts`.\n\nTwo-minute check: `pnpm --dir ui exec vitest run packages/app-shell/src/console/organizations/__tests__/acceptInvitationWrongAccount-42701.test.tsx` shows 6 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_012dn2AbbwQkjELDSVQsn2Up\n\n<!-- signed: repo:objectstack@os-bob · os-bob · session_012dn2AbbwQkjELDSVQsn2Up -->\n"
+}

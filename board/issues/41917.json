@@ -2,8 +2,8 @@
   "number": 41917,
   "kind": "issue",
   "title": "QA run · unpinned:attachments-storage (1/1) · ce0c0e20 · 2026-12-18 · 1 PASS / 0 PARTIAL / 0 FAIL / 0 BLOCKED / 0 NOT-RUN",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "not_planned",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -11,17 +11,22 @@
     "type": "Bot"
   },
   "labels": [
+    "lean-close",
     "qa-run"
   ],
   "assignees": [],
   "milestone": null,
   "type": null,
   "created_at": "2026-12-18T06:39:52Z",
-  "updated_at": "2026-12-18T06:39:52Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T01:27:25Z",
+  "closed_at": "2026-12-22T01:27:25Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 0,
+  "comments": 1,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41917",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CYqk19xApH2Mp8SSzu\n\nWave: live run of the `unpinned` population (active checklist items with no `automated.ref`) on the GA candidate, card #41850 (row 1 of #41775); the wave's anchor card is #41850, where checklist-accuracy findings and fixture gaps close out. Runners were parallel subagents of the #41850 card thread (session_01Utp6CYRFN1Yi5afSLCft5F), each on its own ports and databases, against tree ce0c0e20 (origin/main 2026-12-18T01:02Z) plus 80e313eb, a commit that only adds the `unpinned` selector to scripts/checklist-select.mjs (PR #41858).\n\n## Environment fingerprint\n\n- Run kind: parallel runner of the #41850 wave (unit \"small\": search, ux-conventions, i18n, attachments-storage, one record per area); three other runners shared the container on ports 42030-42059 and 42140-42149.\n- Framework: tree /home/user/objectstack-issue-41850 at ce0c0e20 (origin/main 2026-12-18T01:02Z) plus 80e313eb, which only adds a selector to scripts/checklist-select.mjs; ui/ in-tree at the same sha. Built with pnpm build + pnpm console:build at 02:1xZ; showcase artifact compiled at 02:18Z (02:18:11Z mtime, unchanged at the end of the run).\n- App: examples/app-showcase, booted with objectstack dev --ui --seed-admin --no-compile --no-watch (debug log level).\n- Servers (all started and stopped by this runner): A localhost:42150 on db/a.db (main server, pinyin flag unset); OFF localhost:42151 on db/off.db (OS_SEARCH_PINYIN_ENABLED=false); prod localhost:42152 (objectstack start, NODE_ENV=production, db/prod.db = VACUUM INTO copy of a.db) behind an HTTP/2 TLS front on localhost:42153; Lighthouse Chrome debug port 42154; ws localhost:42155 = scratch copy of the showcase under WORK/ws compiled for its own port (OS_PORT=42155, db/ws.db).\n- Seed: stock showcase seed with --seed-admin (admin@objectos.ai); member personas: phone.demo@example.com (seeded), a contributor-bound member minted by scripts/qa/qa-fixture.mjs contributor-member, and an EN-locale recipient minted through the admin user door.\n- Browser: Playwright 1.63.0 Chromium (headless), 1440-1800 px desktop widths, 390 px phone where an item asked.\n- Timestamps: run start 2026-12-18T05:14:15Z, last verdict 06:30Z, all servers stopped 06:31Z.\n\n## Scope\n\nSelector: unpinned:attachments-storage (1 item, judged; none planned-only).\n\n- attachments-storage.field-accept-maxsize-server-enforced, revision 8 (P1)\n\n## Per-clause verdicts\n\n| item | clause | verdict | evidence (text oracle) |\n|---|---|---|---|\n| attachments-storage.field-accept-maxsize-server-enforced | 0 | pass | recipe replayed into com.example.qa.media (substituted id); meta reads back poster accept image/png, image/jpeg and maxSize 1048576, doc accept .pdf; a pdf into poster answers 400, the re-list holds 0 rows and the sys_file stays unclaimed |\n| attachments-storage.field-accept-maxsize-server-enforced | 1 | pass | a 2097152-byte png into poster answers 400; re-list 0 rows; its sys_file ref_id stays null |\n| attachments-storage.field-accept-maxsize-server-enforced | 2 | pass | both refusals carry code ERR_FILE_CONSTRAINT naming the field and the declared accept list or the size limit; no server log line for either, as knownGaps states |\n| attachments-storage.field-accept-maxsize-server-enforced | 3 | pass | PATCH of the control record with the pdf, then with the oversize png, each answers 400 ERR_FILE_CONSTRAINT; the poster still reads ok.png and claims are unchanged |\n| attachments-storage.field-accept-maxsize-server-enforced | 4 | pass | control create with a 10240-byte png answers 201 and its sys_file is claimed (ref_object qamedia_media, ref_field poster) |\n| attachments-storage.field-accept-maxsize-server-enforced | 5 | pass | with mime_type and size cleared on the run's own DB rows, the same pdf and png are accepted (201): the documented metadata-trusting boundary |\n| attachments-storage.field-accept-maxsize-server-enforced | 6 | pass | dotless 'README' (octet-stream) into doc answers 201 and is claimed; 'report.txt' (text/plain) answers 400 ERR_FILE_CONSTRAINT naming the .pdf accept list; re-list 0 rows |\n\n## Reproduction rules\n\nNo clause failed in this area.\n\n## Derived item verdicts\n\n- attachments-storage.field-accept-maxsize-server-enforced: PASS (7 of 7 clauses pass)\n\n## Fixture gaps\n\n- The recipe's package id com.objectstack.qa.media is refused (400, reserved platform prefix); the run used com.example.qa.media with the namespace qamedia unchanged (accuracy A2).\n\n## Off-clause probe line\n\nAbout 2 minutes on the field-constraint door as admin on server A: a byte stream that is not an image declared as image/png (10 KB) into poster answers 201, which is the declaration-based boundary the item already states, not a finding. Uploads went through both cookie and bearer sessions. Nothing found."

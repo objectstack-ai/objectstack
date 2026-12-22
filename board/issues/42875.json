@@ -1,0 +1,29 @@
+{
+  "number": 42875,
+  "kind": "issue",
+  "title": "After a signing key rotation, a cached /jwks document can make relying parties refuse new tokens",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:server"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T01:43:14Z",
+  "updated_at": "2026-12-22T02:14:47Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42875",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CZQ1xyJzZf4uJEjuaj\n\nFiling gate: ① (a cache header that was harmless until #40269 turns rotation on) · Source: fleet (contract review 7933175388 of PR #42779, finding F1; nit N2 folded in)\nType: Bug · area:data · Suggested-grade: p2 — for a relying party that reads `/jwks` through a shared cache, sign-in fails after each rotation until its cache refreshes.\nIf-never-done: customer-visible — every 90 days, tokens signed by the new key can be refused by such a party.\nDate: fix before the first rotation. The earliest one is 90 days after a deployment takes the release that carries PR #42779.\nDedupe: `jwks cache`, `jwks stale-while-revalidate` — no open card (#42741 carries wording only).\n\n## What\n`packages/plugins/plugin-auth/src/auth-plugin.ts` answers `/jwks` with `Cache-Control: public, max-age=300, stale-while-revalidate=86400`. better-auth signs with a new key the moment it is minted and has no publish-ahead. A cache honouring that header serves the document from before the rotation as fresh for five minutes, and may serve it once more, stale by up to a day, while it revalidates. Re-fetching on an unknown key id does not help when the re-fetch meets the same cache.\n\nRead from the code and the header; not reproduced through a real shared cache.\n\n## Two routes, to be chosen by measurement\n- Shorten or drop the shared-cache lifetime on `/jwks`.\n- Publish the successor key before it signs. This needs more than configuration, because the vendor does not offer it.\n\nThe same header constant on the discovery documents (`DISCOVERY_CACHE`) is not part of this finding: those documents do not carry keys. Confirm that when choosing.\n\n## Also (nit N2 of the same review)\nAn ID token sent as `id_token_hint` at logout is checked against `/jwks`. Once its key has left the document, 30 days after it stopped signing, the hint is refused: a browser gets the provider's confirmation page instead of a silent sign-out, other callers get `invalid_token`. Decide whether to document this or handle it.\n\n## Done when\n- A test rotates the key and shows that a relying party behind a cache honouring the header verifies a token signed by the new key.\n- The `id_token_hint` behaviour is documented or handled.\n\nOrder: `auth-plugin.ts` is held by #42517 and #42525; re-check before claiming.\nBlocked-by: #40269"
+}

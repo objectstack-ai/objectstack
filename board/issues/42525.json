@@ -13,18 +13,20 @@
   "labels": [
     "area:workflow",
     "domain:server",
-    "pm:queue",
-    "priority:p3"
+    "pm:dispatched",
+    "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-21T05:36:39Z",
-  "updated_at": "2026-12-21T06:20:09Z",
+  "updated_at": "2026-12-22T02:17:36Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42525",
   "body": "repo:objectstack@sunhaolin · sunhaolin · session_017xRBcUsEURfmKw8dh47LwP\n\n## Problem\n\nFound by contract review 7902679137 on PR #42508 (card #42448), confirmed by the card thread: at `calendar-feed-source.ts:242-244` the calendar feed door swallows a failed object-metadata read and serves a 200 feed without field types or a name field. Everywhere else the door answers a fault, never a degraded calendar. It shows only during a metadata service outage and exposes no extra data; the ADR-0138 D2 note (#42508) states it as current behaviour.\n\n## Ask\n\nMake a failed object-metadata read answer the door's ordinary fault, pin it, and update the note's sentence.\n\nIf-never-done: degraded-output"

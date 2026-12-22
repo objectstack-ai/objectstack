@@ -2,8 +2,8 @@
   "number": 42333,
   "kind": "issue",
   "title": "Agent activation: the package-less row hand-over does not count a disabled package's agent, so a switch-off can be lost",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,23 @@
   "labels": [
     "area:ai",
     "domain:server",
-    "pm:queue",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-20T06:09:22Z",
-  "updated_at": "2026-12-20T08:17:28Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T02:21:37Z",
+  "closed_at": "2026-12-22T02:19:46Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42333",
   "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4czza5qEUKE2dZyGwfv\n\nFound in the TIER_DEFAULT L2 review of PR #42328 (#41117), finding S2 of record 7881618934, filed on L1-a's word (L1 REWORK 7881612964); left out of that PR.\n\nIf-never-done: narrow — only with a package-less off row already stored (written before PR #42328). Switching package A's agent while package B (same agent name) is disabled lets A take that row over; when B is re-enabled it comes back ON, where ADR-0150 D8 keeps it off. One switch-off is lost.\n\n## 维护者速读\n\n很窄的边角：老的「按名字关」记录还在时，如果另一个同名包正好被停用，切换这个包会把老记录据为己有，等那个包重新启用，它的 AI 员工就意外变成开着。webhook 那边已经把停用的包算进去了，agent 这边照做即可。\n\n## What\n\n- `adoptPackageless` (agent arm, from PR #42328 — `agentAdoptsPackageless` in `packages/runtime/src/domains/catalog-activation-agent.ts`) counts only the agent items the registry serves, so a disabled package's agent is not a holder.\n- The webhook arm counts disabled holders through `holdersOf`; give the agent arm the same holder count (the agent registry has no equivalent yet).\n- Pin: package-less off row stored; disable B; switch A; re-enable B ⇒ B stays off.\n\nRe-check: read the agent arm's holder count in `catalog-activation-agent.ts` on main after PR #42328 — disabled packages are absent from it.\nSize: S."

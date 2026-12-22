@@ -2,8 +2,8 @@
   "number": 41655,
   "kind": "issue",
   "title": "Start wizard names the Starter in English for zh-Hans: publish-starter-marketplace sends no translations",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,18 +12,24 @@
   },
   "labels": [
     "area:cloud",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "zhuangjianguo"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-16T15:48:23Z",
-  "updated_at": "2026-12-20T02:03:28Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-21T21:34:24Z",
+  "closed_at": "2026-12-21T21:34:24Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41655",
   "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\nFiled by the cloud seat from cloud#5850 (PR cloud#5854). Framework lane.\n\n\nFound by cloud#5850 (local cloud stack at cloud pin dd4fb02b, 2026-12-16).\n\n## What a person sees\nA zh-Hans person's first Workbench offers the Starter as 「Starter」 with the English one-liner\n\"Companies, contacts and help articles, with the platform's tasks and notes in the menu.\"\nThe rest of the wizard is Chinese; once installed, the app is 「入门应用」 and its menu is Chinese.\nScreenshot: in the evidence of cloud PR #5854.\n\n## Why\nThe control plane's `GET /api/v1/marketplace/start-scenarios?locale=zh-Hans` answers\n`display_name: \"Starter\", display_name_locale: null`: it names a scenario from the listing's\n`sys_package.translations` (cloud `start-wizard-scenarios.ts`, `localeChain`), and the Starter's\nlisting has none. `scripts/ci/publish-starter-marketplace.mjs` `packageBody()` sends\n`display_name` / `description` from the manifest and no `translations`, although the bundle's own\ntranslations carry `packages['com.example.starter'] = { name: '入门示例', description: '…' }` for every\nplatform locale. The cloud package upsert already takes `translations` (a locale map of\n`{ displayName, tagline?, description }`, cloud#5717).\n\n## Suggested fix (framework lane)\n`packageBody()` sends `translations`, built from the bundle's `translations[*].packages[STARTER_MANIFEST_ID]`\n(name → displayName, description → description), one entry per locale; its self-test pins zh-Hans.\nSame for any other first-party scenario publish (project-management scenario, objectstack#39875) if it\nhas the same gap. Production's Starter listing would pick it up on the next first-party publish.\n\n## Acceptance\nOn the local cloud stack, `pnpm e2e:workbench-journey --segment start-wizard --locale zh-Hans` logs\n「the Starter is offered as 「入门示例」 (name locale zh-Hans)」.\n"

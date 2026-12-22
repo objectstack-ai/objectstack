@@ -14,18 +14,20 @@
     "area:data",
     "bug",
     "domain:ui",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-20T08:25:08Z",
-  "updated_at": "2026-12-20T09:20:45Z",
+  "updated_at": "2026-12-22T00:55:55Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42352",
   "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH9SucVhDcA1J5ZmhDv\n\nFiling gate: ① (shipped text that disagrees with the server, measured by grep) · Source: fleet (PR #42339 for #39764 sweep run 11: os-dev-report 7882041499 out-of-scope finding; L1 7882356469)\nType: Bug · area:data · Grade: p3 — Impeded × end users restoring a deleted record: the console's refusal sentence names a different cause than the server's.\nIf-never-done: shipped-text — the console shows \"and that approval was cancelled\" for `RESTORE_APPROVAL_CANCELLED`, while the server message, the client JSDoc and the spec docs (PR #42006 round 5, PR #42339) say \"and the delete ended that approval\".\nreach: read off code at main 1bd50515, not measured live.\nDedupe: `approvalCancelled`, `recycle bin restore copy`, `delete ended that approval` — no open card.\n\n## What\n`git grep -n \"approval was cancelled\" -- 'ui/**'` answers three lines at main:\n- `ui/packages/i18n/src/locales/en.ts:5422` (key `recycleBin.refusal.approvalCancelled`)\n- `ui/packages/plugin-view/src/ObjectView.tsx:696` (the fallback string)\n- `ui/packages/i18n/src/__tests__/recycle-bin-delete-copy-30239.test.ts:114` (the pin)\n\n## Done when\n- The en copy, the fallback and the pin say what the server says (\"…, and the delete ended that approval. …\"); other locales carrying the same sentence are checked and follow.\n\nReader: an area:data lane seat (oy-data zone of repo:objectstack@os-yushun), `ui/**` remainder per the execution duties."

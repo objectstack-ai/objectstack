@@ -1,0 +1,37 @@
+{
+  "number": 42658,
+  "kind": "issue",
+  "title": "Permission-set editor lists hierarchy row scopes on a customer's own set even where the scopes are not enforced",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-21T21:53:45Z",
+  "updated_at": "2026-12-22T01:37:22Z",
+  "closed_at": "2026-12-22T01:37:22Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42658",
+  "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nFiling gate: ① · Source: seat (pre-claim reading of #42649; ruling 7868917464 item 3 left this case \"not ruled here\" for a separate card, none found)\nType: Bug · area:ux · Grade: p2 — Impeded × administrators editing their own permission set: they can pick a hierarchy row scope that publish then refuses.\nIf-never-done: customer-visible wrong behaviour — the permission-set editor gates the hierarchy scopes (\"Own department\" and the like) only in adjust mode; on a customer's own set it lists all five, and picking one the environment does not enforce ends in a refusal at publish.\nreach: read at origin/main 0611163d (`PermissionSetEditorTabs.tsx` ~320 gates only the adjust path); same family as #42649, measured live there by the #41807 walkthrough.\nDedupe: `own set editor hierarchy scope`, `scopeChoicesOf own permission set` — none found.\n\n## What is owed\nThe editor offers only the scopes the door accepts on a customer's own set too (the same `useHierarchyScopesEnforced` / `scopeChoicesOf` gate), and a remaining refusal shows localized copy."
+}

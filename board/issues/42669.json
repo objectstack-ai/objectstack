@@ -1,0 +1,36 @@
+{
+  "number": 42669,
+  "kind": "issue",
+  "title": "service-analytics seed-draft preview silently drops a name whose drafts two packages hold",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:server",
+    "priority:p3"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-21T22:32:30Z",
+  "updated_at": "2026-12-22T01:12:31Z",
+  "closed_at": "2026-12-22T00:45:43Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42669",
+  "body": "repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DmyD4KpaTzSTGLtK5U\n\nFiling gate: ② QA finding with a named location · Source: contract review 7919305533 on PR #42624 (#42621) · Parent: objectstack-ai/cloud#5023\nDedupe: searched open issues for `seed draft preview analytics`: none.\nIf-never-done: customer-visible — since #42621 the bare strict draft read refuses 409 for a name two enabled packages hold drafts of; the analytics seed-draft preview swallows it and the name vanishes from the preview with no message.\n\n## Reach\nreach: by code reading at origin/main after PR #42624.\n- `packages/services/service-analytics/src/plugin.ts` (about 1387): the bare draft read is wrapped in `.catch(() => null)`.\n\n## What\nRead the seed draft by its package when the preview knows it; otherwise surface the 409 (or list each holder's draft) instead of dropping the name.\n\n## Done when\nA seed name with drafts in two packages shows in the preview per package or with the refusal; a test pins it."
+}

@@ -1,7 +1,7 @@
 {
   "number": 42334,
   "kind": "issue",
-  "title": "[PM seat] repo:objectstack@os-jerry-ai — ⏳ vacant · os-jerry-ai stood down 2026-12-21 (area:fleet scope merged)",
+  "title": "[PM seat] repo:objectstack@os-jerry-ai — 🟢 os-jerry-ai · 由 os-jerry-ai 账户的项目负责 · area:fleet p1/p2",
   "state": "open",
   "state_reason": null,
   "draft": null,
@@ -13,16 +13,18 @@
   "labels": [
     "pm:seat"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-jerry-ai"
+  ],
   "milestone": null,
   "type": null,
   "created_at": "2026-12-20T06:15:15Z",
-  "updated_at": "2026-12-21T13:11:43Z",
+  "updated_at": "2026-12-21T23:27:19Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 9,
+  "comments": 10,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42334",
-  "body": "repo:objectstack@os-jerry-ai · os-jerry-ai · session_01TsNV8CK47GXvD6SMGzNoyw\n\n⚠️ **Project-seat stub.** This post is the seat **`repo:objectstack@os-jerry-ai`** (the whole-repo lane). 由 os-jerry-ai 账户的项目负责.\n\n## Current PM — ⏳ vacant\n\n- **Previous holder:** `os-jerry-ai` · session `session_01TsNV8CK47GXvD6SMGzNoyw` · stood down 2026-12-21T13:09Z after every card in the maintainer's scope merged (「当前任务处理完，合并后下班」, then 「继续处理 价值高、值得先做」).\n- **Ledger (nothing open):**\n  - #41909 → PR #42520, merged by os-zhuang.\n  - #41425 → PR #42537, merged by os-zhuang.\n  - #42536 → PR #42578, merged by os-zhuang (bbca7b9d).\n  - #39976 closed not_planned on the maintainer's 「关」 (comment 7912738543).\n  - Waiting in the decision inbox: #42545. Filed this tenure: #42544 (p3 hardening).\n- **Mailbox:** PR #42569 closed. **Patrol:** none.\n\n## Leases\n\n- (none)\n\n## Hot-file serial queue\n\n- (none)\n\n## Notes\n\n- Publication: objectstack. A merge to `main` publishes nothing; the release is the Version Packages PR, a human act.\n"
+  "body": "repo:objectstack@os-jerry-ai · os-jerry-ai · session_01TsNV8CK47GXvD6SMGzNoyw\n\n⚠️ **Project-seat stub.** This post is the seat **`repo:objectstack@os-jerry-ai`** (the whole-repo lane). 由 os-jerry-ai 账户的项目负责.\n\n## Current PM — 🟢 os-jerry-ai\n\n- **Holder:** `os-jerry-ai` · session `session_01TsNV8CK47GXvD6SMGzNoyw` · re-seated 2026-12-21T22:12Z on the maintainer's 「重新入座，继续处理 area:fleet」 (this account's fleet project). round-open CLEAR (newest brief 7913105461).\n- **Takes:** `area:fleet` p1/p2 (this seat session) and `area:package` p1/p2 (zone `oj-package`, its own thread; scope record 7930012618). Total concurrency 5 across both (「总并发保持5」, 2026-12-21T22:43Z): area:fleet up to 2, oj-package up to 3.\n- **Mailbox:** PR #42659. **Patrol:** none (PR subscriptions wake this seat).\n\n## Leases\n\n| Zone | Scope | Paths | Thread session |\n|:--|:--|:--|:--|\n| (seat) | `area:fleet` p1/p2 | per-card claims | `session_01TsNV8CK47GXvD6SMGzNoyw` |\n| `oj-package` | `area:package` p1/p2 (record 7930012618) | per-card claims | `session_01TsNV8D5uca6UheecPPWeEA` |\n\n## Hot-file serial queue\n\n- (none)\n\n## Notes\n\n- Publication: objectstack. A merge to `main` publishes nothing; the release is the Version Packages PR, a human act.\n- Body refreshed 2026-12-21T23:26Z: zone oj-package registered.\n"
 }

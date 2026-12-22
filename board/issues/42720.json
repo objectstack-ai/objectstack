@@ -1,0 +1,37 @@
+{
+  "number": 42720,
+  "kind": "pull_request",
+  "title": "fix(mcp): aggregate_records describes withheldFields, which its forbidden refusal carries",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T23:52:16Z",
+  "updated_at": "2026-12-22T02:14:51Z",
+  "closed_at": "2026-12-22T02:14:49Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T02:14:49Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42720",
+  "body": "Fixes #42284\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:通过 MCP 接入的 AI 在读汇总统计工具的说明时,现在会知道拒绝里列出的字段是\"对你隐藏\",不是\"空\"。\n- 属于 AI 问数的可信回答;补上字段级权限修复后漏掉的那一句说明,替接入 MCP 的 AI 客户端解决。\n- 只改工具说明文字,不改行为;出错最多是 AI 读到的说明不准,可以直接撤回。\n- 无\n\n## What changes\n\n- `packages/mcp/src/mcp-http-tools.ts`, the `aggregate_records` tool description only: it now carries `WITHHELD_FIELDS_DESCRIPTION` (\"A field named in withheldFields is hidden from you, not empty.\"), the same sentence `query_records` and `get_record` already carry. After #42257, a forbidden (403) `aggregate_records` refusal can name `withheldFields` + `withheldFieldsNote` (pinned in `mcp-not-recorded.test.ts`'s `[#42105]` block), so the shared sentence is accurate for this tool; no aggregate-specific variant was needed.\n- Paid for under the `tools/list` byte ceiling (`tools-list-weight-34689.test.ts`, 39,510; 39,508 measured on main, 2 bytes slack) by deletion inside the same description, not by raising the ceiling: the opening sentence drops \" over an object\" (15 bytes) and the parenthetical \" (dates bucketed by day/week/month/quarter/year)\" (48 bytes). The buckets are still served to the client by the input schema (`groupBy[].dateGranularity`, enum `day|week|month|quarter|year`, described \"Bucket a date field into uniform periods\"). The new sentence plus its separator is 63 bytes: net 0.\n- `WITHHELD_FIELDS_DESCRIPTION`'s doc comment names `aggregate_records` too.\n- `packages/mcp/src/mcp-not-recorded.test.ts`: a new `it.each` over `query_records` / `aggregate_records` / `get_record` in the `[#42105]` block pins that each description names `withheldFields` and says such a field is hidden from the caller. The file's `toolDescriptions` helper moved from inside the `[#35429]` describe to module scope (unchanged) so both blocks use it.\n- Changeset: `@objectstack/mcp` patch.\n\n## Tests\n\n<details><summary>tools/list weight, before and after (src/tools-list-weight-34689.test.ts)</summary>\n\n```text\nmain d6f762b1e:  tools/list: 18 tools, 39508 bytes (descriptions 14441, input schemas 21751)\n                 | aggregate_records | 1087 | 3943 | 5030 |\nthis branch:     tools/list: 18 tools, 39508 bytes (descriptions 14441, input schemas 21751)\n                 | aggregate_records | 1087 | 3943 | 5030 |\nceiling 39,510 unchanged\n```\n</details>\n\n<details><summary>Package suite and typecheck (@objectstack/mcp)</summary>\n\n```text\npnpm --filter @objectstack/mcp test        Test Files 91 passed (91) · Tests 1731 passed (1731)\npnpm --filter @objectstack/mcp typecheck   tsc --noEmit exit 0; check:test-typecheck OK (6 files / 53 errors / 8 pinned signatures held)\n```\n</details>\n\n<details><summary>Ablation (one-shot, not committed)</summary>\n\n`node scripts/ablation-replace.mjs` removed the `WITHHELD_FIELDS_DESCRIPTION + ' ' +` line from the `aggregate_records` description (anchor x1 -> x0, marker x0 -> x1, blob fb6810343a35 -> fcfa0f20ef2f), then ran `vitest run src/mcp-not-recorded.test.ts -t 'names withheldFields'`:\n\n```text\n× aggregate_records's description names withheldFields and says such a field is hidden from the caller\nAssertionError: expected false to be true\nTests  1 failed | 2 passed | 35 skipped (38)\nrestored: blob == HEAD (fb6810343a35) and `git diff HEAD` is empty\n```\n\nThe test imports `./mcp-http-tools.js` relatively (source, no dist), so no rebuild was needed for the mutation to reach the run. A first attempt was refused by the tool itself (its replacement text already occurred in the file, so the marker count could not rise); it ran nothing and is not counted.\n</details>\n\n## Live check\n\nNOT MEASURED: live check, reason: the container's `claude` CLI is not signed in (`claude auth status` answers `loggedIn: false`), a credential this container does not have. To be measured by the eval seat (a `query`-style question that hits a forbidden aggregate with a field the caller's schema shows).\n\n## Acceptance notes\n\n- Nothing in the description sentence is new prose: it is the constant two other tools already serve.\n\n## Verification\n\nTwo-minute check: `pnpm --filter @objectstack/mcp exec vitest run src/mcp-not-recorded.test.ts -t 'names withheldFields'` shows three passing cases, `aggregate_records` among them; `src/tools-list-weight-34689.test.ts` prints 39508 bytes, under 39,510.\n\nRead first (by risk):\n1. `packages/mcp/src/mcp-http-tools.ts`, the `aggregate_records` description hunk: the two deletions are agent-facing text; check the date buckets are still visible from the input schema.\n2. `packages/mcp/src/mcp-not-recorded.test.ts`, the new `it.each` in the `[#42105]` block.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmRpjD1aRkbpKmp9mZW)_\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmRpjD1aRkbpKmp9mZW -->\n"
+}

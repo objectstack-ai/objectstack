@@ -2,8 +2,8 @@
   "number": 41965,
   "kind": "issue",
   "title": "ReadableIds leaf: driver-memory and the turso remote face still read a legacy namespace__name object by name, so PR #41068 cannot lift its legacy-name exclusion",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,21 @@
     "area:data",
     "bug",
     "domain:data",
-    "pm:queue",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-18T08:12:56Z",
-  "updated_at": "2026-12-19T17:26:16Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-21T22:23:40Z",
+  "closed_at": "2026-12-21T22:23:40Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 4,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41965",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibvXh3NayDq6TDxX263\n\nFiling gate: ① (product defect, named location) · Source: fleet (PR #41896 for #41071: os-dev-report 7831097533 out-of-scope finding 2; L1-a ACCEPT 7831969790 asked the zone to file it)\nType: Bug · area:data · Grade: p3 — Impeded × readers on two drivers: a sharing-scoped read over a legacy-named parent silently returns 0 rows (memory) or names a missing table (turso remote); SQL drivers are fixed by #41896.\nIf-never-done: customer-visible — on driver-memory or the turso remote face, a controlled_by_parent detail over a legacy `namespace__name` master reads 0 rows or fails, and tasks/notes keep withholding legacy-named parents (PR #41068's exclusion).\nreach: named producer, read from code, not measured — `packages/drivers/driver-memory` `readableParentIds` reads `this.readTable(leaf.object)`; driver-turso remote `toRemoteWhere` uses `remoteTableFor(leaf.object)` and `remoteTenantScope(leaf.object)` by name.\nDedupe: `ReadableIds legacy memory driver`, `readTable leaf.object`, `turso remoteTableFor ReadableIds` — no open card. Parent: #41071 (driver-sql half, PR #41896).\n\n## Done when\n- driver-memory and the turso remote face resolve the leaf object's storage name (as #41896 does with `StorageNameMapping.resolveTableName`); the #41896 pins gain memory and turso-remote cells.\n- Then PR #41068's legacy-name exclusion for tasks/notes (#40887) is lifted, with its boot notice removed, in the same PR or a named follow-up.\n\nReader: ot-data zone (os-tesla seat)."

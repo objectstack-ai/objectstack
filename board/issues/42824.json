@@ -1,0 +1,31 @@
+{
+  "number": 42824,
+  "kind": "issue",
+  "title": "Draft doors: a disabled package's draft of a never-published object is still served by the strict read, the preview and the layered read",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T00:50:56Z",
+  "updated_at": "2026-12-22T02:11:36Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42824",
+  "body": "repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DmyD4KpaTzSTGLtK5U\n\nFiling gate: ② QA finding with a named location · Source: contract review on PR #42814 (#42708), note 1 · Parent: objectstack-ai/cloud#5023\nDedupe: searched open issues for `disabled package draft object never published`: none.\nIf-never-done: wrong-data — a disabled package's draft of a brand-new object is served by all three draft doors (and Studio offers it for review), against ruling 6893582352 \"a disabled package is not a holder\", while the list read filters it by `_packageId`.\n\n## Reach\nreach: by code reading at merge-base 4ca3a8cb plus PR #42814 (not yet merged; re-check after it lands).\n- `packages/metadata-protocol/src/protocol-meta-item-face.ts`: the face refuses an `object` only by registered name (`isObjectOfDisabledPackage`); `withheldByDisable` never asks `isItemOfDisabledPackage` for `object`. A never-published object has no registered name, so its disabled-package draft passes on `?state=draft`, `?preview=draft` and `/layers`.\n- The list read filters every non-`package` type by `_packageId` (`protocol-meta-list-reads.ts`), so list and by-name reads likely disagree (object list path not traced).\n\n## What\nMeasure first. If it holds, withhold a disabled package's draft of a never-published object on all three by-name doors, the way other types are withheld, and make the list and by-name reads agree.\n\n## Done when\nFor a draft-only object in a disabled package, `?state=draft` answers `NO_DRAFT`, `?preview=draft` no item, `/layers` a null draft layer, and the list preview agrees; tests pin it.\n\nBlocked-by: #42708"
+}

@@ -2,8 +2,8 @@
   "number": 42621,
   "kind": "issue",
   "title": "Strict draft read naming no package: judge name ambiguity on draft holders too (409 when two packages hold a draft)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:ai",
     "domain:server",
-    "pm:dispatched",
     "priority:p3"
   ],
   "assignees": [
@@ -22,9 +21,13 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-21T16:11:01Z",
-  "updated_at": "2026-12-21T17:18:06Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-21T22:30:29Z",
+  "closed_at": "2026-12-21T22:21:32Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
   "comments": 3,
   "locked": false,

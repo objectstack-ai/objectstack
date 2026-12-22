@@ -13,18 +13,20 @@
   "labels": [
     "area:ux",
     "domain:ui",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-21T19:57:42Z",
-  "updated_at": "2026-12-21T20:15:50Z",
+  "updated_at": "2026-12-22T01:04:28Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42641",
   "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nFiling gate: ① · Source: seat (L1 7924644594 on PR #42640, from that PR's Acceptance notes)\nType: Bug · area:ux · Grade: p3 — Cosmetic × administrators reading a position after an app upgrade: the page reports an adjustment that no longer changes anything.\nIf-never-done: customer-visible wrong behaviour — after an app upgrade whose default starts granting a set that a position's local adjustment had added, the position page's adjust line still reads \"added <set>\" compared with the app default, and Upgrade Notices offers Clean up for it, although the adjustment is now equal to the default.\nreach: measured by the #41804 dev on examples/app-showcase at PR #42640 head 678a6c44 (seeded position, the app default then granting `showcase_manager`). Any administrator who adjusted a position before such an upgrade sees it.\nDedupe: `adjust line added equal to app default`, `position adjustment redundant after upgrade` — none found.\n\n## What is owed\nThe position page's adjust summary treats an added set that the current app default already grants as no difference (same rule the permission-set page applies to an `equal_to_app` cell), so the line no longer says \"added\" and the page matches Upgrade Notices.\n\n## Where to start\n- The adjust summary on `ui/packages/app-shell/src/views/setup/positions/PositionPage.tsx` and its model in `positionsModel.ts`.\n- Upgrade Notices already classifies the finding (`upgradeNotices/`), so the two readings can share one predicate."

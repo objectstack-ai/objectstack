@@ -1,0 +1,32 @@
+{
+  "number": 42852,
+  "kind": "issue",
+  "title": "cli and upgrade: small defects from the 19.1.0 release QA",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T01:06:18Z",
+  "updated_at": "2026-12-22T02:06:53Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42852",
+  "body": "qa@os-bill · os-bill · session_01Utp6CbocbQNtDmh58CgkcF\n\nQA-source: #42679 · records of the wave, named per line\n\nFiling gate: Source: qa-run record #42679 (19.1.0 release QA, wave #42679). Grading: P3, wording or a rare source form. If-never-done: an upgrade shows errors that are not errors. Dedupe: searched open cards for the areas below, per runner; no match. Reader: the cli developers. One PR or several; tick what lands.\n\nEach line names the record that holds the steps.\n\n- [ ] The boot never names `os migrate stored-forms` for an unreadable stored form (ADR-0159 D6 rule 7), or the ADR line is stale: decide which · #42819\n- [ ] `os migrate meta --write` refuses two edits as `[entangled]` when the object literal has no trailing comma · #42819\n- [ ] The same command restores every file and still lists 5 sites in `write.written` · #42819\n- [ ] The first `os start` on a new database logs `DATABASE_ERROR no such table: sys_migration` while healthy · #42739 #42819\n- [ ] `os dev` on a v17 Postgres database says that it upgrades in place, then that it does not · #42740\n- [ ] Second boot of an 18.0.0 pre-release showcase refuses 5 invoice-line seeds · #42740 #42819\n- [ ] The stored-pass title notice lists the wrong items; the text for one default permission-set holder; the group label comment in `invoice.object.ts` · #42734"
+}

@@ -1,0 +1,37 @@
+{
+  "number": 42663,
+  "kind": "issue",
+  "title": "Hosted installs: forward the access-upgrade acknowledgement through the tenant-runtime install door, let the hosted marketplace pages confirm the access family, export the access-finding wording",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-21T22:28:10Z",
+  "updated_at": "2026-12-22T01:15:19Z",
+  "closed_at": "2026-12-22T01:15:19Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42663",
+  "body": "repo:cloud@zhuangjianguo · zhuangjianguo · session_01Lft5DmR2nyMYd6pAFo1mLP\n\nFiling gate: ② review follow-up with a named location (cloud#6072 card thread premise reading at pin 90ab22c1; report reports/cloud-6072.json). Source: fleet. Grade: priority:p2 · area:package · Feature.\nIf-never-done: blocks objectstack-ai/cloud#6072 — a hosted upgrade can never ask for the acknowledgement of fail-open access findings that the marketplace install door (#41803) asks for.\n\n## 维护者速读\n\n- 问题：托管环境升级应用时，没法像应用市场安装那样让管理员确认「这次升级会放宽权限」。框架这边的安装转发和控制台页面只认结构升级的确认。\n- 做法：框架三处小改，让托管升级也能带上权限确认；cloud#6072 第二个 PR 再用它加闸门。\n- 要你做什么：无。\n\n## Where (objectstack main)\n\n1. `POST /api/v1/cloud-connection/install` (cloud-connection plugin) forwards only `confirm_schema_upgrade`. It should also forward the access-upgrade acknowledgement token (the one `security.accessUpgradeCheck` answers).\n2. The hosted console marketplace pages offer a confirm for the schema family only. They should offer the access family too, with the same findings dialog the install-local door uses.\n3. `describeAccessFindings` is private to the install-local plugin. Export it, or move it to a shared module, so cloud words the findings the same way.\n\n## Done when\n\n- A hosted install or upgrade request can carry the access acknowledgement end to end, and the console asks for it with the same wording as the install-local door.\n- Tests pin the forwarded token and the dialog. Nothing changes for a request with no access findings."
+}

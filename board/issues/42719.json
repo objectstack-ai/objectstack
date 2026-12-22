@@ -1,0 +1,37 @@
+{
+  "number": 42719,
+  "kind": "pull_request",
+  "title": "fix(security): a Modify All holder can hand over a record they own but did not create",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-21T23:51:37Z",
+  "updated_at": "2026-12-22T01:32:36Z",
+  "closed_at": "2026-12-22T01:32:34Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T01:32:34Z",
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42719",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nFixes #40217\nClause-②: yes (widening)\nMetadata-protocol: none\nSkills-docs: follow-up #42755\nRuling-ref: 7879726543 「都按你的推荐」 — sunhaolin, project thread, 2026-12-20T03:21Z: a Modify All holder may transfer a row they own but did not create\n\n## 维护者速读\n- 用户能看到什么变化：有“修改全部”权限的人，现在能把自己名下、但不是自己创建的记录转给别人；以前保存会报没有权限，而普通负责人反而能转。\n- 为什么做：权限更大的人不该做不了普通负责人能做的事，重新分配客户、交接离职同事的记录时会碰到。这一条已经裁定放开。\n- 出错会怎样：最坏是这类人多转或少转自己名下的记录；别人名下的记录、应用写明的保存校验都不受影响，可以直接撤回。\n- 要你做什么：无，契约复审还没做。\n\n## What changes\nOn a `private` or `public_read` object with an authored `update` policy and no declared `check`, a Modify All holder's update was checked again on its new image: it had to match the policy, or stay a row the holder owns or created. Handing over an owned row breaks \"owns\", so it answered 403.\n\n- **A row the holder owns gets no stand-in check, as a plain owner's row gets none.** `security-plugin-sharing-verdicts.ts` already asked, per row, what record access gives the holder without the bit, and left owned rows out on purpose, pointing at this card. It now answers with a basis: `owned`, or `granted` (an `edit` share or the queue).\n- **By id**, the post-image check reads both bases. The pre-image gate is unchanged: the owner term still admits an owned row there.\n- **By filter**, an owner or queue change asks the question for every matched row, but without an explicit `allowTransfer` only `owned` rows use the answer.\n- **The transfer Modify All implies is enough** on an owned row; no separate `allowTransfer` is needed.\n- An object whose owner column its declaration does not prove gives no `owned` answer; the owner term asks the same, and also needs the loaded field list to carry the column.\n\nIn practice only writes that change the owner of an owned row change. While the holder stays the owner, the owner term already admitted the new image.\n\n**Unchanged, each pinned:** a declared `check` still bounds the write; a row someone else owns is still refused, taken or handed on; a share or queue row still needs `allowTransfer`; a delegated write keeps its refusal, with the holder as the acting user or as the one acted for. Delete is not asked and its path is not touched.\n\nDocs: two passages in `rls.mdx` and one in `sharing-rules.mdx` stated the old rule.\n\n## Tests\n- `modify-all-holder-share-queue-beside-authored-update-40216.test.ts`, on a real kernel over SQLite with the real security and sharing plugins: 177 passed. The pin that recorded the refusal is replaced by the hand-over cases, by id and by filter, on both sharing models, with the implied and the explicit transfer. A mixed filter update moves the owned row and leaves shared, queued and unrelated rows.\n- Ablation, restored to `HEAD` each time by `scripts/ablation-replace.mjs`: owned rows dropped by id, 8 failed; dropped by filter, 9 failed; granted rows let through without `allowTransfer`, 13 failed. With every guard that keeps delegated writes out removed, the two cases where the holder acts for someone else failed (landed instead of 403).\n- `tsc --noEmit` on the package: exit 0.\n\n## Acceptance notes\n- Two notes under ADR-0058 D4 (2026-12-07 and 2026-12-08) still call this an open question. That text and one sentence in `skills/objectstack-data/rules/security.md` are governed and follow in #42755.\n- `security/explain` is not changed: it answers whether the row can be updated, not whether a given new owner would be accepted, and an owned row already answered yes.\n- A filter update that changes owner or queue now asks the sharing service about each matched row for a holder without `allowTransfer`. It uses the existing batch call and the existing cap on matched rows.\n- The card's reading was done from code and tests; the change was not driven in a browser.\n\n## Verification\nRead first, by risk:\n1. `packages/plugins/plugin-security/src/security-plugin-sharing-verdicts.ts`: `recordAccessBases`, which decides that a row is owned.\n2. `packages/plugins/plugin-security/src/security-plugin-authz-middleware.ts`: step 2.7 (by id) and `predicateWriteFloorRelief` (by filter).\n\nTwo-minute check: run the test file above and read the block \"a holder hands over a row it owns but did not create\".\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzHACftQxmEU4jAA5eTi\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzHACftQxmEU4jAA5eTi -->"
+}

@@ -1,0 +1,31 @@
+{
+  "number": 42650,
+  "kind": "issue",
+  "title": "Adding a set that carries a select row rule silently narrows rows its members already saw",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-21T21:25:06Z",
+  "updated_at": "2026-12-21T22:21:43Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42650",
+  "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nFiling gate: ① · Source: seat (#41807 phase-2 walkthrough, summary 7926936953)\nType: Bug · area:ux · Grade: p3 — Impeded × administrators adding a set to a position: members can lose rows they already saw, with no warning.\nIf-never-done: customer-visible wrong behaviour — adding a permission set that carries a select row rule to a position narrowed a member's visible `showcase_task` rows from 10 to 0, and neither the add flow nor the impact dialog warned. Triage may read it as a design gap rather than a defect.\nreach: measured on examples/app-showcase at origin/main b2c908f355 (walkthrough scenario S10).\nDedupe: `row rule narrows rows add set warning`, `select row rule impact dialog` — none found.\n\n## What is owed\nTriage decides whether this is the intended combination rule; if so, the impact dialog names the narrowing before save, otherwise the combination is fixed."
+}

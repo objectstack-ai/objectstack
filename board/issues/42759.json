@@ -1,0 +1,37 @@
+{
+  "number": 42759,
+  "kind": "pull_request",
+  "title": "fix(approvals): a waiting run's steps come from the flow body it resumes on",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T00:25:24Z",
+  "updated_at": "2026-12-22T01:37:23Z",
+  "closed_at": "2026-12-22T01:37:21Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T01:37:21Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42759",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgJqeQxjvVdWvoj7xYhj9CbX)_\n\nFixes #40337\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：审批人或提交人打开一条正在等待的审批，如果流程在等待期间改过并发布，步骤线上还没走到的步骤，以前显示新流程的名称和顺序，现在显示这条审批实际会走的步骤。\n- 为什么做：以前同一条步骤线前半段是旧名称、后半段是新名称，还可能少一步或多一步，看的人会判断错下一步是谁。\n- 出错会怎样：只影响步骤线的显示，不影响谁能审批和流程怎么走；读不到时退回以前的显示，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nA run keeps the flow body it started on when a changed flow is published while it waits. The single-request read named the steps the run had reached by the labels its requests stored, but drew the steps still ahead from the body armed now: the new names, the new order and the new end.\n\n- **The engine answers which body a waiting run is on.** `AutomationEngine.suspendedRunFlow(runId)` returns the flow body the run suspended under that id resumes on. It asks `resolveResumeTarget`, the classification the resume itself uses, so the two cannot disagree. It returns `undefined` when no run waits under the id or the run can never resume, consumes nothing, and throws when the run store or the metadata history cannot be read. The body is in `engine-suspension.ts`; `engine.ts` gains one delegate and stays at 2963 lines.\n- **The route and the steps are drawn from that body.** `attachFlowSteps` takes it through `stepLineBody` (new leaf module `approval-service/waiting-run-body.ts`), and `flow_route` and `flow_steps` both use its labels and its graph.\n\nWhat stays as it was:\n\n- Naming order: the reader's language pack, then the label a request of the run stored, then the flow's own label.\n- `outcome.ended`: the witness is still asked about the armed body, so a run of an older body is never \"ended\".\n- A run that is not waiting, an engine without the read, a read that throws, and a flow lookup that is refused today: today's answer.\n- List reads: they do not ask the engine for a run's body. The single-request read makes one more keyed read of the run store.\n\n## Tests\n\n- `flow-route.integration.test.ts` (real SQL driver, real engine, real approval node). The override renames every step, drops the last one and adds a gateway.\n  - Every step of a waiting run, reached or ahead, and the end of its route come from its own body, at the first step, at the second, and on the already passed request; the run then takes that route.\n  - Two runs side by side, one on each body, are each drawn from their own.\n  - A label in the reader's language pack comes first on a step ahead too.\n  - Fallback when the read throws; no such read on a list; a finished run of the older body is not \"ended\".\n- `flow-version-pinning.test.ts`: the engine read after a republish, after a restart through the history, on a history outage, with a lost body, with a missing flow or node, and for an unknown or finished run.\n\nRed before: against the engine build without the new read, the two pins on the steps ahead fail. A run waiting at its first step is served `Manager`, `Director (override)` and stops there; its own body has `Manager`, `Director`, `General Manager`.\n\n<details><summary>Local readings</summary>\n\n- `@objectstack/plugin-approvals`: 179 files, 3250 tests passed; typecheck exit 0.\n- `@objectstack/service-automation`: 317 files, 4897 tests passed; typecheck exit 0.\n- Derived gates: 76 of 79 exit 0. NOT MEASURED locally, left to CI: `check:dual-build-cjs-loads` and `check:i18n` (they need every package built), `check-plugin-teardown-shape --self-test` (it needs unshallowed history).\n\n</details>\n\n## Acceptance notes\n\n- A run whose own body can no longer be found anywhere (a code package upgraded under it, then a restart) resumes on the armed body, so its steps ahead are drawn from the armed body. That is the route it will take.\n- Two requests of one run opened side by side, and requests inside a `subflow` or `map` child run, read their own run's body by the same rule; nothing about them changes otherwise.\n\n## Verification\n\n- Read first: `packages/plugins/plugin-approvals/src/approval-service.ts`, `attachFlowSteps`: the route is drawn from the waiting run's body while the \"ended\" witness keeps the armed one. Then `packages/services/service-automation/src/engine-suspension.ts`, `suspendedRunFlow`.\n- Two-minute check: `pnpm --filter @objectstack/plugin-approvals exec vitest run --maxWorkers=2 src/flow-route.integration.test.ts`, after building `@objectstack/service-automation`. Expected: 67 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6Cb59x7Ei8uHcz8poAv\n"
+}

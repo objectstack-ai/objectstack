@@ -1,0 +1,37 @@
+{
+  "number": 42757,
+  "kind": "pull_request",
+  "title": "feat(marketplace): a hosted install can carry the acknowledgement of an upgrade's access findings",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T00:22:02Z",
+  "updated_at": "2026-12-22T01:15:18Z",
+  "closed_at": "2026-12-22T01:15:17Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T01:15:17Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42757",
+  "body": "Fixes #42663\n\n## What changes\n\n- `POST /api/v1/cloud-connection/install` accepts `confirm_access_upgrade`, the finding set's token from an `ACCESS_UPGRADE_CONFIRMATION_REQUIRED` refusal, and forwards it to the control plane beside `confirm_schema_upgrade`. A value that is no token (`true`, an empty string, a number) answers 400 `INVALID_REQUEST`, and nothing is forwarded.\n- The Console's two hosted install surfaces, the package page's dialog and the organization card, show the access findings such a refusal lists and send their token on confirm. They use the list the install-local confirm already uses. A schema confirmation asked for afterwards keeps the access token. Fresh findings replace stale ones.\n- The refusal line says the control plane asks, not this runtime: two new keys in all 11 locale packs.\n- `describeAccessFindings` moves out of the install-local plugin into `access-upgrade-findings.ts`, sentences unchanged, and `@objectstack/cloud-connection` exports it with its types.\n\nAn install nobody refuses sends the request it always sent. A unique-scope refusal on a hosted install still shows the door's own message, since that door forwards no key for it.\n\n## Why\n\nA hosted upgrade cannot carry the acknowledgement the marketplace install door asks for: the tenant-runtime door drops the key and the hosted dialogs confirm the schema family only. The hosted gate (the second half of objectstack-ai/cloud#6072) needs both first. No control plane sends this refusal to a hosted install until that gate lands.\n\n## Verification\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\nOn `fb9a091`, base `e753691`:\n\n- `@objectstack/cloud-connection`: 112 files, 1677 tests passed. New: the key forwarded alone and beside the schema one, the CONTROL (absent or null sends no key), the 400, and the exported sentences.\n- `ui`: marketplace and i18n suites, 194 files, 2792 tests passed, 13 skipped. New: both hosted surfaces confirm access and then schema, a stale token, a refusal that lists nothing, and two CONTROLs.\n- `ui/scripts` suite: 175 files, 5256 tests passed, 2 skipped.\n- Typecheck of the three changed packages: 74/74 turbo tasks. ESLint on the changed files: 0 errors.\n- Gates named by `dispatch-gates --commands`: 82 of 84 green. The other two, `check-adr-0087-registration.mjs --self-test` and `check:changeset-gate-self-tests` (which runs it), did not finish within 9.5 minutes in this container. They test the gate script itself, which this PR does not touch, and the real `check-adr-0087-registration.mjs --base origin/main` run is green.\n\nOne earlier pin changed on purpose: the organization card's CONTROL said a hosted access refusal opens no confirm. It now holds for the unique-scope refusal.\n\n## Screenshots\n\nIn the project's shared folder, light theme. The branch's Console build runs over a real local hosted environment. **The control plane's refusal is stubbed**, because its gate does not exist yet; the organization card's package listing is stubbed too.\n\n- `/mnt/project-files/evidence/objectstack-42663/page-zh-CN-desktop.png`: 1440 px, package page dialog, two findings\n- `/mnt/project-files/evidence/objectstack-42663/page-en-US-desktop.png`: 1440 px, same state in English\n- `/mnt/project-files/evidence/objectstack-42663/page-zh-CN-phone.png`: 390 px, same state\n- `/mnt/project-files/evidence/objectstack-42663/card-zh-CN-desktop.png`: 1440 px, organization card's confirm, two findings\n\nQuality lines: ① the findings sit in the existing bordered block; ② directly above the button that confirms them; ③ a bullet list, the block the install-local confirm already uses; ④ no status punctuation; ⑤ no blank area; ⑥ no new font size or color.\n\nThe finding sentences are English in every locale, as at the install-local door.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (Not touched.)\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (No formatter ran. ESLint ran on the changed files only.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Lft5DkB5NZ2BecFiZcSQQJ\n\n<!-- signed: repo:cloud@zhuangjianguo · zhuangjianguo · session_01Lft5DmR2nyMYd6pAFo1mLP -->\n"
+}
