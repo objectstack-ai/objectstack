@@ -252,7 +252,7 @@ export interface EndpointResult {
     success: boolean;
     data?: Record<string, unknown>;
     /** `fields`: the per-field envelopes of a `VALIDATION_FAILED` refusal, passed through. */
-    error?: { code: string; message: string; fields?: unknown[]; details?: { cause: string } };
+    error?: { code: string; message: string; fields?: unknown[]; details?: Record<string, unknown> };
   };
 }
 

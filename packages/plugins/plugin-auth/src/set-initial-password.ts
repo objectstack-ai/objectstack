@@ -37,7 +37,7 @@ export interface SetInitialPasswordResult {
   /** HTTP status to return to the caller. */
   status: number;
   /** JSON body; mirrors the `{ success, error: { code, message } }` envelope the client parses. */
-  body: { success: boolean; error?: { code: string; message: string; details?: { cause: string } } };
+  body: { success: boolean; error?: { code: string; message: string; details?: Record<string, unknown> } };
 }
 
 /**
