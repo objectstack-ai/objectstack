@@ -382,12 +382,12 @@ const ROW_ACTION_NAME_RE = /^[a-z_][a-z0-9_]*$/;
 const ROW_ACTION_API_TARGET_RE = /^(?:\/(?![/\\])|https?:\/\/)/i;
 
 /**
- * The `values` keys the action runner keeps for itself: a key opening with `_`
+ * The request keys (`values`, `bodyExtra`) the action runner keeps for itself: a key opening with `_`
  * (`_rowRecord`, the row stash the block writes last, `_selectedIds`) and
  * `recordId`. A body key spelled so would be overwritten, or read as the
  * runner's own.
  */
-const isReservedValuesKey = (key: string): boolean => key.startsWith('_') || key === 'recordId';
+const isReservedBodyKey = (key: string): boolean => key.startsWith('_') || key === 'recordId';
 
 /** An input's `name`: the request body key it fills. */
 const ROW_ACTION_PARAM_NAME_RE = /^[A-Za-z][A-Za-z0-9_]*$/;
@@ -405,7 +405,7 @@ export const RowTableRowActionParamSchema = z
       .regex(ROW_ACTION_PARAM_NAME_RE, {
         error: () => 'A row action input `name` is the request key it fills: letters, digits and `_`, starting with a letter.',
       })
-      .refine((name) => !isReservedValuesKey(name), {
+      .refine((name) => !isReservedBodyKey(name), {
         error: () => '`recordId` is a key the action runner keeps for itself: name the input otherwise.',
       })
       .describe('The request body key the input fills.'),
@@ -436,7 +436,8 @@ export const RowTableRowActionParamSchema = z
  * (`action:button`) `url` and `api` vocabulary, run through the same action
  * runner; a `url` target is judged by `@objectstack/spec`'s
  * `navigationTargetRefusal`, the grammar a page button's url target is judged
- * by, by reference. `successMessage` is the object action's success toast
+ * by, by reference. `bodyExtra` is the object action's constant body fields
+ * (objectstack#41479). `successMessage` is the object action's success toast
  * (objectstack#41403), its `{{ }}` holes filled by that runner. `visible` is the action family's row predicate, and
  * `variant: 'danger'` the object action's destructive mark (objectstack#41480),
  * the one value of its `variant` a menu entry draws. The
@@ -475,6 +476,16 @@ export const RowTableRowActionSchema = z
         + 'an action\'s `params` (the input list a dialog collects). A key opening with `_` and `recordId` are the '
         + 'runner\'s own and are refused.',
       ),
+    bodyExtra: z
+      .record(z.string(), z.unknown())
+      .optional()
+      .describe(
+        'For `type: \'api\'`: constant request body fields, `{ key: value }`, sent beside `values`, such as '
+        + '`{ role: \'admin\' }`. The object action\'s own key (`@objectstack/spec` `ActionSchema.bodyExtra`). A key that '
+        + 'is also a `values` key or an input\'s `name` is refused, since the body would hold only one of them; so are a '
+        + 'key opening with `_`, `recordId`, and a `${…}` token, which would be sent as written: a row value goes in '
+        + '`values`.',
+      ),
     confirmText: label(
       'Asked before the action runs. With `params`, the question heading the dialog the inputs are drawn in.',
     ).optional(),
@@ -498,7 +509,7 @@ export const RowTableRowActionSchema = z
       .optional()
       .describe(
         'For `type: \'api\'`: inputs the person fills in before the action runs, in one dialog headed by '
-        + '`confirmText`; what they type is sent beside `values`.',
+        + '`confirmText`; what they type is sent beside `values` and `bodyExtra`.',
       ),
   })
   .superRefine((action, ctx) => {
@@ -579,8 +590,33 @@ export const RowTableRowActionSchema = z
         });
       }
     }
+    if (action.bodyExtra !== undefined && action.type !== 'api') {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['bodyExtra'],
+        message: '`bodyExtra` is read only by a row action of `type: \'api\'`.',
+      });
+    }
+    for (const [key, value] of Object.entries(action.bodyExtra ?? {})) {
+      const refuse = (message: string) => ctx.addIssue({ code: 'custom', path: ['bodyExtra', key], message });
+      if (isReservedBodyKey(key)) {
+        refuse(
+          `\`bodyExtra.${key}\` is a key the action runner keeps for itself (a key opening with \`_\`, or `
+            + '`recordId`): name the request key otherwise.',
+        );
+      } else if (action.values && Object.prototype.hasOwnProperty.call(action.values, key)) {
+        refuse(`\`bodyExtra.${key}\` is a \`values\` key too: the request body would hold only one of them.`);
+      } else if (paramNames.has(key)) {
+        refuse(`\`bodyExtra.${key}\` is an input's \`name\` too: the request body would hold only one of them.`);
+      } else if (JSON.stringify(value)?.includes('${')) {
+        refuse(
+          `\`bodyExtra.${key}\` holds a \`\${…}\` token, which is sent as written there: put a row value in \`values\`, `
+            + 'as a dotted path into the row.',
+        );
+      }
+    }
     for (const key of Object.keys(action.values ?? {})) {
-      if (isReservedValuesKey(key)) {
+      if (isReservedBodyKey(key)) {
         ctx.addIssue({
           code: 'custom',
           path: ['values', key],
