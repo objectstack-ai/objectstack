@@ -22,6 +22,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { PluginContext } from '@objectstack/core';
+import { assertEngineFindOnePredicate } from '@objectstack/metadata-core';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { resolvePrintLocale } from './caller-locale.js';
 import { createChromiumDriver, type ChromiumLauncher } from './chromium-driver.js';
@@ -67,8 +68,8 @@ function servicesOver(held: Held): Map<string, unknown> {
     [
       'objectql',
       {
-        find: async (object: string, query: { where?: Record<string, unknown> } = {}) =>
-          (rows[object] ?? []).filter((row) =>
+        find: async (object: string, query: { where?: Record<string, unknown>; limit?: number } = {}) => {
+          const matched = (rows[object] ?? []).filter((row) =>
             Object.entries(query.where ?? {}).every(([key, value]) => {
               // Scalar equality only: anything else is refused, never read as "no match".
               if (key.startsWith('$') || (value !== null && typeof value === 'object')) {
@@ -76,8 +77,13 @@ function servicesOver(held: Held): Map<string, unknown> {
               }
               return row[key] === value;
             }),
-          ),
-        findOne: async () => ({ id: 'inv_1' }),
+          );
+          return typeof query.limit === 'number' ? matched.slice(0, query.limit) : matched;
+        },
+        findOne: async (object: string, query: { where: { id: string } }) => {
+          assertEngineFindOnePredicate(object, query);
+          return object === 'invoice' && query.where.id === 'inv_1' ? { id: 'inv_1' } : null;
+        },
         getSchema: (name: string) =>
           name === 'sys_user'
             ? { validations: [{ type: 'format', field: 'locale', regex: '^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{1,8})*$' }] }
