@@ -208,7 +208,7 @@ const en = {
           refusedUnreadableLocal: 'This runtime asks you to confirm changes to fields that already hold data, but its answer did not list them, so this install cannot be confirmed from the console.',
           undescribed: 'A change the control plane did not describe.',
         },
-        // objectstack#39183 — the install-local door's two other confirmations (InstallConfirmFindings).
+        // objectstack#39183 — the two other confirmations (InstallConfirmFindings). The control plane asks the access one too (objectstack#42663).
         uniqueScope: {
           heading: "Some values must be unique across the whole installation",
           intro: "These uniqueness rules apply across every organization in this installation, not within each one. Confirm them only if they are meant to be platform-wide; otherwise change the package so each is unique per organization.",
@@ -221,6 +221,8 @@ const en = {
           intro: "Review each finding below. Confirming installs the update with these changes as listed.",
           refused: "This runtime asks you to confirm the access findings listed below before this update. Review them, then confirm again.",
           refusedUnreadable: "This runtime asks you to confirm changes to what access choices made here cover, but its answer did not list them, so this update cannot be confirmed from the console.",
+          refusedControlPlane: "The control plane asks you to confirm the access findings listed below before this update. Review them, then confirm again.",
+          refusedUnreadableControlPlane: "The control plane asks you to confirm changes to what access choices made here cover, but its answer did not list them, so this update cannot be confirmed from the console.",
           confirm: "Confirm findings and update",
         },
         targetNamespace: {

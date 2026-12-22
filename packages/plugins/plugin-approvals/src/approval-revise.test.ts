@@ -13,7 +13,7 @@
  * sorts by created_at) and a ticking clock (rounds must not share timestamps).
  */
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { AutomationEngine, registerScreenNodes } from '@objectstack/service-automation';
 import { APPROVAL_REVISE_NODE_TYPE } from '@objectstack/spec/automation';
 import { BUILTIN_OPERATION_MESSAGES } from '@objectstack/spec/system';
@@ -1077,6 +1077,110 @@ describe('Send back for revision (ADR-0044)', () => {
           resubmitWindow: { ok: 'wait_revision' }, sendBack: { ok: 'returned' }, status: 'returned',
         });
       }
+    });
+  });
+
+  // `viewer.can_send_back` asks the send-back door's flow check once per row
+  // the caller may decide, so what that check reads is paid per row of an inbox.
+  describe('[#42344] an inbox page reads no run to learn which flow a request belongs to, unless the run decides it', () => {
+    const P1 = 'com.acme.alpha';
+    const P2 = 'com.acme.beta';
+    const FLOW = 'expense_approval';
+    /** A flow of the name with no `revise` edge: reading it answers `can_send_back: false`, where the revise flow answers `true`. */
+    const registerPlainFlow = (packageId?: string) => automation.registerFlow(FLOW, {
+      name: FLOW, label: 'Plain Expense', type: 'autolaunched',
+      nodes: [
+        { id: 'start', type: 'start', label: 'Start' },
+        { id: 'manager_review', type: 'approval', label: 'Plain Review', config: { approvers: [{ type: 'user', value: 'u1' }] } },
+        { id: 'end', type: 'end', label: 'End' },
+      ],
+      edges: [
+        { id: 'e1', source: 'start', target: 'manager_review' },
+        { id: 'e2', source: 'manager_review', target: 'end', label: 'approve' },
+        { id: 'e3', source: 'manager_review', target: 'end', label: 'reject' },
+      ],
+    }, ...(packageId ? [{ source: 'package' as const, packageId, holder: packageId }] : []));
+    const open = async (recordId: string, packageId?: string) => {
+      const ctx = { object: 'fin_expense', record: { id: recordId }, userId: 'submitter' };
+      const paused = packageId ? await automation.executeSlot(packageId, FLOW, ctx) : await automation.execute(FLOW, ctx);
+      expect(paused.status).toBe('paused');
+      return (await fake.find('sys_approval_request', { where: { record_id: recordId } }))[0];
+    };
+    /** A request opened before the package stamp existed names no package. */
+    const unstamp = (id: string) => fake.update('sys_approval_request', { id, process_package: null });
+    /** One inbox read by the approver: each row's `can_send_back`, and the runs it read. */
+    const inbox = async () => {
+      const suspension = vi.spyOn(automation, 'suspensionOf');
+      const run = vi.spyOn(automation, 'getRun');
+      try {
+        const rows = await service.listRequests({ object: 'fin_expense' }, asUser('u1'));
+        expect(rows.every((r) => r.viewer?.can_act === true)).toBe(true);
+        return {
+          canSendBack: Object.fromEntries(rows.map((r) => [r.record_id, r.viewer?.can_send_back])),
+          runReads: suspension.mock.calls.length + run.mock.calls.length,
+        };
+      } finally {
+        suspension.mockRestore();
+        run.mockRestore();
+      }
+    };
+
+    it('a flow authored in the deployment: a page of 12 decidable requests reads no run, and every row is answered', async () => {
+      registerReviseFlow();
+      for (let i = 0; i < 12; i += 1) await open(`x${i}`);
+      const page = await inbox();
+      expect(Object.values(page.canSendBack)).toEqual(Array(12).fill(true));
+      expect(page.runReads).toBe(0);
+    });
+
+    it('a run filed under a withdrawn package\'s key, the name since authored in the deployment: the deployment\'s flow answers, with no run read', async () => {
+      registerReviseFlow({ packageId: P1 });
+      registerPlainFlow(P2);
+      const req = await open('x1', P1);
+      await unstamp(req.id);
+      expect((await automation.suspensionOf(req.flow_run_id))?.flowName).toBe(`${P1}/${FLOW}`);
+      automation.withdrawFlowSlot(P1, FLOW);
+      automation.withdrawFlowSlot(P2, FLOW);
+      registerReviseFlow();
+      expect(automation.getFlowSlots(FLOW)).toEqual([{ packageId: null, name: FLOW }]);
+      expect(await inbox()).toEqual({ canSendBack: { x1: true }, runReads: 0 });
+    });
+
+    it('CONTROL: two packages hold the name: a request naming no package is still answered by its own run\'s flow, one read each', async () => {
+      registerReviseFlow({ packageId: P1 });
+      registerPlainFlow(P2);
+      for (const [id, pkg] of [['x1', P1], ['x2', P2]]) await unstamp((await open(id, pkg)).id);
+      expect(await inbox()).toEqual({ canSendBack: { x1: true, x2: false }, runReads: 2 });
+    });
+
+    it('CONTROL: one package holds the name: a request naming no package still reads its run', async () => {
+      registerReviseFlow({ packageId: P1 });
+      await unstamp((await open('x1')).id);
+      expect(await inbox()).toEqual({ canSendBack: { x1: true }, runReads: 1 });
+    });
+
+    it('CONTROL: the stamped package withdrew: not offered, whoever holds the name now, and no run is read', async () => {
+      registerReviseFlow({ packageId: P1 });
+      expect((await open('x1')).process_package).toBe(P1);
+      automation.withdrawFlowSlot(P1, FLOW);
+      registerReviseFlow();
+      expect(await inbox()).toEqual({ canSendBack: { x1: false }, runReads: 0 });
+    });
+
+    it('CONTROL: the bare read refuses the name of the one package-less slot: the run still decides, row by row', async () => {
+      registerReviseFlow();
+      const [, unread] = [await open('x1'), await open('x2')];
+      await fake.update('sys_approval_request', { id: unread.id, flow_run_id: 'run_nobody' });
+      // The registry holds the name under two packages, neither of them armed here.
+      const refused = {
+        status: 'refused' as const, reason: 'ambiguous-in-environment' as const, type: 'flow' as const, name: FLOW, callerPackageId: null,
+        candidates: [{ kind: 'package' as const, packageId: P1 }, { kind: 'package' as const, packageId: P2 }], message: `${P1} and ${P2} hold it`,
+      };
+      automation.setFlowNameResolver(() => refused);
+      await expect(automation.getFlow(FLOW)).rejects.toThrow(P1);
+      const page = await inbox();
+      expect(page.canSendBack).toEqual({ x1: true, x2: false });
+      expect(page.runReads).toBeGreaterThan(0);
     });
   });
 });

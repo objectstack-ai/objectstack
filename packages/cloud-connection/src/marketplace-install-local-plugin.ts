@@ -354,6 +354,7 @@ import {
     SCHEMA_UPGRADE_CONFIRMATION_STATUS,
     type SchemaUpgradeVerdict,
 } from '@objectstack/metadata-core';
+import { describeAccessFindings, type AccessFinding, type AccessUpgradeCheckAnswer } from './access-upgrade-findings.js';
 import { declaredNullableColumns, relaxInstallDeclaredNotNull, type InstallRelaxEngine } from './marketplace-install-declared-relaxations.js';
 import { resolveCloudUrl } from './cloud-url.js';
 import { resolveMarketplacePublicBaseUrl } from './marketplace-public-url.js';
@@ -841,9 +842,6 @@ function ledgerRecordUnavailableVerdict(
         });
 }
 
-/** A finding of the access upgrade check, as this door reads it (`access-upgrade-report.ts`). */
-type AccessFinding = Record<string, any>;
-
 /**
  * [ADR-0168 D2, S32] The `vendor_added_set` findings of the adjustments step
  * 2c listed, as the ledger entry records them; no key when there is none.
@@ -894,90 +892,10 @@ function accessUpgradeRecordOf(
         .map(({ position, set }) => ({ position, set }));
 }
 
-/** The check's answer, as this door reads it (`access-upgrade-check.ts` declares it). */
-type AccessUpgradeCheckAnswer =
-    | { outcome: 'clean'; adjustments?: AccessFinding[] | null }
-    | {
-        outcome: 'findings';
-        findingSet: string;
-        adjustments?: AccessFinding[] | null;
-        findings: {
-            orphans: AccessFinding[];
-            reEnablements: AccessFinding[];
-            collisions: AccessFinding[];
-            brokenReferences: AccessFinding[];
-            uncoveredDenies: AccessFinding[];
-            /** [ruling 7882563871] The listed adjustments this upgrade asks an acknowledgement for; absent from an older check. */
-            adjustments?: AccessFinding[];
-        };
-    }
-    | { outcome: 'stopped'; stop?: string; reading: string; error?: string };
-
 /** The service, narrowed per consumer: the one verb this door calls. */
 type AccessUpgradeCheckService = {
     check?(request: { packageId: string; manifest: unknown; previousManifest?: unknown }): Promise<AccessUpgradeCheckAnswer>;
 };
-
-/** One finding per line, for the refusal's `details.findings`: what it is and what un-made it. */
-function describeAccessFindings(report: Extract<AccessUpgradeCheckAnswer, { outcome: 'findings' }>['findings']): AccessFinding[] {
-    const out: AccessFinding[] = [];
-    const reEnabled = new Set(report.reEnablements.map((r) => `${r.type}:${r.name}`));
-    for (const r of report.reEnablements) {
-        const candidates = (r.candidates as Array<{ name: string; positions: string[] }>);
-        const through = candidates.flatMap((c) => c.positions ?? []);
-        out.push({
-            kind: 're-enablement', type: r.type, name: r.name, packageId: r.packageId, candidates,
-            describe: `${r.type} '${r.name}' is switched off in this system and the upgrade no longer ships it; `
-                + `the package ships ${candidates.map((c) => `'${c.name}'`).join(', ')} with no switch, `
-                + 'active by default — suspected to be its new name'
-                + (through.length > 0 ? `, granted through position(s) ${[...new Set(through)].map((p) => `'${p}'`).join(', ')}` : '')
-                + '.',
-        });
-    }
-    for (const o of report.orphans) {
-        if (reEnabled.has(`${o.type}:${o.name}`)) continue;
-        out.push({
-            kind: 'orphan', type: o.type, name: o.name, packageId: o.packageId, switchedOff: o.switchedOff,
-            describe: `${o.type} '${o.name}' carries a ${o.switchedOff ? 'switch-off' : 'switch'} in this system, `
-                + 'and the upgrade no longer ships it, so the switch would cover nothing.',
-        });
-    }
-    for (const col of report.collisions) {
-        out.push({
-            kind: 'collision', type: 'sharing_rule', name: col.rule, rowId: col.rowId, organizationId: col.organizationId,
-            describe: `the upgrade declares sharing rule '${col.rule}', whose name a sharing rule authored in this system `
-                + 'holds, so the declared rule would be served nowhere in that scope.',
-        });
-    }
-    for (const b of report.brokenReferences) {
-        const missing = (b.missing as Array<{ kind: string; name: string }>);
-        out.push({
-            kind: 'broken-reference', type: b.type, name: b.name,
-            ...(b.rowId !== undefined ? { rowId: b.rowId, organizationId: b.organizationId ?? null } : {}),
-            missing,
-            describe: `${b.type === 'permission' ? 'permission set' : 'sharing rule'} '${b.name}', authored in this system, `
-                + `names ${missing.map((m) => `${m.kind} '${m.name}'`).join(', ')}, which the upgrade no longer ships.`,
-        });
-    }
-    for (const u of report.uncoveredDenies) {
-        const fields = (u.fields as Array<{ field: string; denies: string }>);
-        out.push({
-            kind: 'uncovered-deny', type: 'permission', name: u.customerSet, managedSet: u.managedSet, object: u.object, fields,
-            describe: `the upgraded set '${u.managedSet}' denies ${fields.map((f) => `${f.denies} on '${f.field}'`).join(', ')}, `
-                + `and permission set '${u.customerSet}', authored in this system and granting '${u.object}', has no entry `
-                + 'for it, so the field stays open through it.',
-        });
-    }
-    // [ruling 7882563871] An adjustment this upgrade changes, as the check
-    // listed it: its sentence, and the one that says it needs acknowledging.
-    for (const a of report.adjustments ?? []) {
-        out.push({
-            kind: 'access-adjustment', ...a,
-            describe: `${String(a.describe ?? '')}${a.acknowledgement?.describe ? ` ${a.acknowledgement.describe}` : ''}`,
-        });
-    }
-    return out;
-}
 
 /** `type 'name', cell` — how the refusal names a listed adjustment. */
 const adjustmentLabel = (f: AccessFinding): string => `${f.type} '${f.name}'${f.cell ? `, ${f.cell}` : ''}`;
