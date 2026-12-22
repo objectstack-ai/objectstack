@@ -45,6 +45,7 @@ import { primeFixedReadLeafKeyTypes } from './fixed-read-leaf-key-type.js';
 import { writeValueRefusal } from './sql-driver-value-refusal.js';
 import { assignInsertKey, insertKeySource, insertLearningKeys } from './sql-driver-federated-key.js';
 import { instantColumnsRetyped, orderAtPresentedInstant, presentedInstantColumns } from './sql-driver-instant-order.js';
+import { assertExactKeys, primeKeyColumnTypes } from './sql-driver-federated-key-text.js';
 
 /**
  * [`DriverOptions.lockRows`] Lock the rows a `find()` returns until its
@@ -175,6 +176,8 @@ export class CrudFacet {
     if (this.isMssql) await this.primeMssqlGuidColumns(object, query.where);
     // [ADR-0155 O2] PostgreSQL: the key type a fixed-read leaf's inner read is cast to.
     await primeFixedReadLeafKeyTypes(this, object, query.where, options);
+    // [#43013] The key columns' types, for a key text the database would round.
+    await primeKeyColumnTypes(this, object, query.where, options);
     // The whole ORDER BY, decided once: the caller's keys plus whatever this
     // driver has to add to make a paged read deterministic. Derived out here
     // rather than inside `buildBase` so the recovery ladder below can ask
@@ -362,6 +365,8 @@ export class CrudFacet {
       assignInsertKey(toInsert, await insertKeySource(this, object, options));
     }
 
+    // [#43013] An external table's key text the database would round names another row.
+    await assertExactKeys(this, object, [toInsert.id], options);
     this.auditMissingTenant(object, 'create', options, [toInsert]);
     this.injectTenantOnInsert(object, toInsert, options);
 

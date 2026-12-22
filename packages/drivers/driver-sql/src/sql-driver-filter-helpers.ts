@@ -71,6 +71,7 @@ import {
 import type { OracleUuidBindingRole } from './sql-driver-oracle-dialect.js';
 import { jsonMembershipUnsupportedOnOracleError } from './sql-driver-predicate-emitters.js';
 import { oneTypeList, presentRecordKey } from './exact-integer-read.js';
+import { assertExactKeyText } from './sql-driver-federated-key-text.js';
 import type { ReadPresentationKind } from './sql-driver-top-level.js';
 import { objectOf } from './builder-object.js';
 import type { SqlDriver } from './sql-driver.js';
@@ -628,7 +629,7 @@ export class FilterHelpersFacet {
   }
 
   /** The body of `SqlDriver#compileFilters`; the method's docblock there is its contract. */
-  static compileFilters(this: Pick<FilterHelpersHost, 'applyFilterCondition' | 'applyNormalizedComparison' | 'assertOperatorAppliesToColumn' | 'coerceFilterValue' | 'coercionKey' | 'filterColumnExpr' | 'isOracle' | 'knex' | 'oracleRawUuidFieldsByObject' | 'remoteColumn' | 'temporalFieldKind'>, builder: Knex.QueryBuilder, filters: any, options?: DriverOptions) {
+  static compileFilters(this: Pick<FilterHelpersHost, 'applyFilterCondition' | 'applyNormalizedComparison' | 'assertOperatorAppliesToColumn' | 'coerceFilterValue' | 'coercionKey' | 'filterColumnExpr' | 'isOracle' | 'knex' | 'oracleRawUuidFieldsByObject' | 'remoteColumn' | 'temporalFieldKind' | 'managedObjectFields' | 'valueShapeFields'>, builder: Knex.QueryBuilder, filters: any, options?: DriverOptions) {
     if (!filters) return;
 
     // [#5158] `where` is a `FilterCondition` OBJECT. It always was — the spec
@@ -706,6 +707,8 @@ export class FilterHelpersFacet {
         if (this.isOracle && this.oracleRawUuidFieldsByObject.get(table ?? '')?.has(key) === true) {
           assertOracleUuidComparand('=', key, value, refusalSubtree(value, filters));
         }
+        // [#43013] A key text the column would round is refused, never compared.
+        assertExactKeyText(this, table, key, column, '=', value, refusalSubtree(value, filters));
         const coerced = this.coerceFilterValue(table, key, value);
         const expr = this.filterColumnExpr(table, key, column);
         // [#41733] An instant on a `datetime` column is compared at the
@@ -738,7 +741,7 @@ export class FilterHelpersFacet {
   }
 
   /** The body of `SqlDriver#applyFilterCondition`; the method's docblock there is its contract. */
-  static applyFilterCondition(this: Pick<FilterHelpersHost, 'applyContainsLike' | 'applyCrossFieldComparison' | 'applyEmptyOperator' | 'applyFalseConstant' | 'applyFilterCondition' | 'applyJsonMembership' | 'applyLike' | 'applyLikePattern' | 'applyNormalizedComparison' | 'applyNowAnchorComparison' | 'applyNullSafeNegative' | 'applyTextOperatorOverNonTextColumn' | 'assertOperatorAppliesToColumn' | 'coerceFilterValue' | 'coercionKey' | 'filterColumnExpr' | 'isJsonColumn' | 'isMssql' | 'isNonTextColumn' | 'isOracle' | 'knex' | 'mapSortField' | 'mssqlGuidColumnsByObject' | 'oracleRawUuidFieldsByObject' | 'readableIdsSubquery' | 'remoteColumn' | 'withWithheldFilterLog' | 'fixedReadLeafSubquery' | 'readableIdsDriverName' | 'temporalFieldKind'>,
+  static applyFilterCondition(this: Pick<FilterHelpersHost, 'applyContainsLike' | 'applyCrossFieldComparison' | 'applyEmptyOperator' | 'applyFalseConstant' | 'applyFilterCondition' | 'applyJsonMembership' | 'applyLike' | 'applyLikePattern' | 'applyNormalizedComparison' | 'applyNowAnchorComparison' | 'applyNullSafeNegative' | 'applyTextOperatorOverNonTextColumn' | 'assertOperatorAppliesToColumn' | 'coerceFilterValue' | 'coercionKey' | 'filterColumnExpr' | 'isJsonColumn' | 'isMssql' | 'isNonTextColumn' | 'isOracle' | 'knex' | 'mapSortField' | 'mssqlGuidColumnsByObject' | 'oracleRawUuidFieldsByObject' | 'readableIdsSubquery' | 'remoteColumn' | 'withWithheldFilterLog' | 'fixedReadLeafSubquery' | 'readableIdsDriverName' | 'temporalFieldKind' | 'managedObjectFields' | 'valueShapeFields'>,
     builder: Knex.QueryBuilder,
     condition: any,
     logicalOp: 'and' | 'or' = 'and',
@@ -987,6 +990,8 @@ export class FilterHelpersFacet {
               assertOracleUuidComparand(op, localField, opValue, refusalSubtree(value, condition));
             }
           }
+          // [#43013] A key text the column would round is refused, never compared.
+          assertExactKeyText(this, table, localField, field, op, opValue, refusalSubtree(opValue, condition));
           const coerced = this.coerceFilterValue(table, localField, opValue);
           // [#41733] The equality family on an instant compares at the
           // millisecond a read presents (`sql-driver-instant-grain.ts`); a list
@@ -1194,6 +1199,8 @@ export class FilterHelpersFacet {
         if (this.isOracle && this.oracleRawUuidFieldsByObject.get(table ?? '')?.has(localField) === true) {
           assertOracleUuidComparand('=', localField, value, refusalSubtree(value, condition));
         }
+        // [#43013] A key text the column would round is refused, never compared.
+        assertExactKeyText(this, table, localField, field, '=', value, refusalSubtree(value, condition));
         const coerced = this.coerceFilterValue(table, localField, value);
         const columnExpr = this.filterColumnExpr(table, localField, field);
         // [#41733] As the top-level loop: an instant compares at the presented millisecond.
