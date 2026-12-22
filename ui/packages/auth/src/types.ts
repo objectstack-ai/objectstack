@@ -533,6 +533,20 @@ export interface LinkSocialAccountOptions {
   errorCallbackURL?: string;
 }
 
+/** Options for signing out. */
+export interface SignOutOptions {
+  /**
+   * The page the person who signs in next goes on to, when the sign-out leaves
+   * the app through the identity provider's logout (objectstack#42893): an
+   * in-app path as the router spells it, without the SPA basename
+   * (`/accept-invitation/ID`), the same shape as the sign-in page's
+   * `?redirect=`. It is kept in this tab for at most ten minutes and is never
+   * sent to the provider. Anything but an in-app path is dropped. A sign-out
+   * that stays in the page does not use it: the caller routes from there.
+   */
+  returnTo?: string;
+}
+
 /** Auth client interface - abstracts the underlying auth library */
 export interface AuthClient {
   /**
@@ -551,8 +565,8 @@ export interface AuthClient {
   ) => Promise<{ user: AuthUser; session: AuthClientSession }>;
   /** Sign up with email/password. `session` is null when email verification is required. */
   signUp: (data: SignUpData) => Promise<{ user: AuthUser; session: AuthClientSession | null; requiresVerification: boolean }>;
-  /** Sign out */
-  signOut: () => Promise<void>;
+  /** Sign out. `options.returnTo`: see {@link SignOutOptions}. */
+  signOut: (options?: SignOutOptions) => Promise<void>;
   /** Get current session */
   getSession: () => Promise<{ user: AuthUser; session: AuthClientSession } | null>;
   /** Reset password request */
