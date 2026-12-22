@@ -446,6 +446,8 @@
     "FieldStillShownBySchema": "api/FieldStillShownBy",
     "FileDownloadUrlResponse": "api/FileDownloadUrlResponse",
     "FileDownloadUrlResponseSchema": "api/FileDownloadUrlResponse",
+    "FilePreviewUrlResponse": "api/FilePreviewUrlResponse",
+    "FilePreviewUrlResponseSchema": "api/FilePreviewUrlResponse",
     "FileTypeValidation": "api/FileTypeValidation",
     "FileTypeValidationSchema": "api/FileTypeValidation",
     "FileUploadResponse": "api/FileUploadResponse",
