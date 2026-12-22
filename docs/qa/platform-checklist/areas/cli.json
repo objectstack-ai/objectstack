@@ -823,7 +823,7 @@
       "title": "Wrong flags and unknown commands error with usage and a nonzero exit — never silently ignored, never executed anyway",
       "since": "v16",
       "status": "active",
-      "revision": 4,
+      "revision": 5,
       "priority": "P2",
       "surface": "cli",
       "personas": ["operator (local shell)"],
@@ -862,7 +862,7 @@
         {
           "clause": "--help exits 0 with a usage block for the root and for EVERY registered command and topic — per-variant, none inferred",
           "oracle": "log",
-          "verify": "the sweep records exit 0 + a USAGE section for EVERY variant: 36 at 87330e89 (21 top-level command files, deploy among them; 14 topic directories, audit and mcp among them; and the `g` alias of generate), as QA runs #33058 and #33081 measured at ee9ad834 and 8e3d4a54 (33 at framework 1fb274e61c). The count is DERIVED, never a constant. Before the sweep, enumerate packages/cli/src/commands (each top-level command file, each topic directory) and every `static aliases` entry; if the count differs from the variants list, the list is stale, so record the measured count and the drift",
+          "verify": "the sweep records exit 0 + a USAGE section for EVERY variant: 39 (21 top-level command files, deploy among them; 17 topic directories, knowledge, skills and user the newest; and the `g` alias of generate), as QA record #42819 measured (36 in QA runs #33058 and #33081, before those three topics; 33 at framework 1fb274e61c). The count is DERIVED, never a constant. Before the sweep, enumerate packages/cli/src/commands (each top-level command file, each topic directory) and every `static aliases` entry; if the count differs from the variants list, the list is stale, so record the measured count and the drift",
           "evidence": "the sweep's exit-code/usage table"
         }
       ],
@@ -906,10 +906,13 @@
         "storage (topic)",
         "secret (topic)",
         "audit (topic)",
-        "mcp (topic)"
+        "mcp (topic)",
+        "knowledge (topic)",
+        "skills (topic)",
+        "user (topic)"
       ],
       "source": [
-        "packages/cli/src/commands/ (the 21 top-level commands + 14 topics enumerated as variants, plus generate.ts's `g` alias — oclif pattern discovery per package.json oclif.commands)",
+        "packages/cli/src/commands/ (the 21 top-level commands + 17 topics enumerated as variants, plus generate.ts's `g` alias — oclif pattern discovery per package.json oclif.commands)",
         "packages/cli/package.json (no oclif.plugins at all — no plugin manager, no help command and no not-found plugin, so unknown commands hard-error)",
         "@oclif/core parse contract (Nonexistent flag / enum FailedFlagValidation / command-not-found, exit 2)"
       ],
@@ -917,7 +920,8 @@
         { "revision": 1, "date": "2026-08-07", "change": "new item: flag/command error UX with the full registered command surface enumerated from src/commands/ as variants, and never-executed-anyway as the load-bearing negative", "ref": "claude/platform-test-checklist-ocwugl" },
         { "revision": 2, "date": "2026-10-02", "change": "source: package.json no longer declares oclif.plugins — the two listed plugins sat in devDependencies and never loaded, so the array was dropped; the registered surface and the unknown-command hard-error are unchanged (os --help and the full command table read byte-identical before and after)", "ref": "claude/issue-21285-drop-dead-oclif-plugins" },
         { "revision": 3, "date": "2026-10-06", "change": "partial-coverage gap of QA run #21721 parked on #22017 (row 23), re-pointed clause. A4 pinned 30 variants; the run measured 33 registered (20 commands, 12 topics with secret and storage new, and g), all exiting 0 with a USAGE block. Verified in source: package.json oclif.commands uses the pattern strategy over dist/commands; src/commands holds 20 command files and 12 topic directories; generate.ts declares static aliases ['g']. The variants gain the three, source says 12 topics, and A4's count is derived per run instead of pinned", "ref": "#22017" },
-        { "revision": 4, "date": "2026-11-14", "change": "variants and acceptance[3].verify recounted (stale list, card #33330, row 163 of the #32908 close-out ledger; QA run #33058 comment 6846283471 and QA run #33081 comment 6850173588 on #32908). packages/cli/src/commands holds 21 command files (deploy.ts new beside the 20 listed) and 14 topic directories (audit and mcp new beside the 12), plus generate.ts's static alias g: 36 variants, not 33. variants gains deploy, audit (topic) and mcp (topic); the source row's counts follow. The clause still derives its count per run. Read from source at base 87330e89; both runs swept all 36 live", "ref": "#33330" }
+        { "revision": 4, "date": "2026-11-14", "change": "variants and acceptance[3].verify recounted (stale list, card #33330, row 163 of the #32908 close-out ledger; QA run #33058 comment 6846283471 and QA run #33081 comment 6850173588 on #32908). packages/cli/src/commands holds 21 command files (deploy.ts new beside the 20 listed) and 14 topic directories (audit and mcp new beside the 12), plus generate.ts's static alias g: 36 variants, not 33. variants gains deploy, audit (topic) and mcp (topic); the source row's counts follow. The clause still derives its count per run. Read from source at base 87330e89; both runs swept all 36 live", "ref": "#33330" },
+        { "revision": 5, "date": "2026-12-22", "change": "variants, acceptance[3].verify and source[0]: three topics joined, knowledge, skills and user (packages/cli/src/commands), so the sweep has 39 variants. QA record #42819 read it: 39 answer --help 0 with a USAGE section. Not re-run", "ref": "#42853" }
       ]
     },
     {
@@ -925,7 +929,7 @@
       "title": "os migrate meta replays the spec migration chain over authored sources and PRINTS the mechanical edit list the retirement messages prescribe — by default it rewrites no source file, and --write rewrites in place exactly the edits it can prove, held to a re-run of the chain; its --out snapshot is schema-valid, replay is idempotent, and a below-floor --from is refused",
       "since": "v14.7",
       "status": "active",
-      "revision": 8,
+      "revision": 9,
       "priority": "P1",
       "surface": "cli",
       "personas": ["build-time author (no session)"],
@@ -944,12 +948,12 @@
       "steps": [
         "enumerate the migration registries and record their sizes: packages/spec/src/migrations/entries/{retired-defs,retired-keys,semantic}",
         "collect the command's advertised contract from the SHIPPED retirement messages: grep the spec for the house sentence they carry — `Run \\`os migrate meta --from <N>\\` to list the mechanical edits for existing sources; \\`--write\\` applies the ones it can prove, and you apply the rest by hand.` (shared text in packages/spec/src/shared/retired-key.ts, reworded class-wide by #9529 and given its `--write` clause by #9591) — and record which majors are named. ⚠️ The sentence promises a LIST by default and an in-place write only for the edits --write can prove: the default run is judged on the listing being complete and honest, the --write run on writing exactly the provable edits and nothing else",
-        "copy an authored source tree to a scratch dir and plant retired spellings sampled from the retired-keys registry (at minimum one ui/ key and one data/ key), choosing entries retired AT 18, whose conversion sits in packages/spec/src/conversions/entries/18/: `--from 17` replays only the 17 → 18 step (packages/spec/src/migrations/chain.ts takes the majors above --from up to --to), so a key retired at 17 or earlier is not converted by it and reads as an unlisted spelling (QA run #33025); record a per-file checksum of the scratch tree BEFORE the run",
+        "copy an authored source tree to a scratch dir and plant retired spellings sampled from the retired-keys registry (at minimum one ui/ key and one data/ key), choosing entries retired AT 18 or AT 19, whose conversions sit in packages/spec/src/conversions/entries/18/ and entries/19/: `--from 17` replays the 17 → 18 and 18 → 19 steps (packages/spec/src/migrations/chain.ts takes the majors above --from up to --to), so a key retired at 17 or earlier is not converted by it and reads as an unlisted spelling (QA run #33025); record a per-file checksum of the scratch tree BEFORE the run",
         "run `os migrate meta --from <previous major>` and capture stdout + the exit code",
         "confirm every planted spelling appears in the printed `Would apply <N> mechanical change(s) (a dry run: …` block as `<path>: <from> → <to> (<conversionId>)`, naming the successor the registry declares",
         "re-checksum the scratch tree and confirm every authored file is byte-identical — the run's only file write is --out",
         "re-run with `--out <snapshot>.json`, read the snapshot back, and confirm the run states its schema verdict honestly: `Migrated stack is schema-valid` when it is, and, when the migrated stack still fails the schema, the `Migrated stack does not yet pass schema validation — <n> refusal(s) left after the chain. Resolve them, then run \\`os validate\\`:` warning, followed by each refusal (packages/cli/src/commands/migrate/meta.ts#printSchemaVerdict)",
-        "idempotence: replay a CANONICAL source — one carrying no shape the 17 → 18 chain converts; the tree the WRITE MODE leg wrote is one, while the stock showcase tree is NOT (two edge-branched decisions omit `mode`, needs_exec and any_found in examples/app-showcase/src/automation/flows/index.ts, each with two conditioned out-edges, so flow-decision-mode-inclusive-explicit lists two edits over it; QA runs #33025, #33081 and #33092 read two) — over a real range — `os migrate meta --from 17` (--to defaults to 18, CHAIN_TERMINUS_MAJOR: the higher of the runtime's PROTOCOL_MAJOR and the highest major the registries carry a step for, 18 on both counts since PROTOCOL_VERSION moved to 18 (#22215); the run's `Chain:` line prints both) — and confirm NO `Would apply <N> mechanical change(s) (a dry run: …` block and exit 0; the step-18 semantic advisories are still listed (every hop lists its semantic entries unconditionally), so `Nothing to migrate …` is NOT the expected line here. Then run the identical `--from <previous major>` command on the planted tree a second time and diff the two stdouts with the verdict line's elapsed-time stamp (`(<n>ms)`) normalized away — it is a timing, not report content. Separately record the EMPTY-RANGE answer: `--from 18` (range 18 → 18, no step) prints `⚠ No migration step exists for protocol 18 → 18, so this run replayed nothing — that is not a finding that the metadata is canonical.` — never the canonical success line. A --to above the chain terminus (e.g. `--from 17 --to 19`) replays the 17 → 18 step and says nothing about 18 → 19 having no step (QA run #33092): read it as the 17 → 18 run, never as 18 → 19 coverage",
+        "idempotence: replay a CANONICAL source — one carrying no shape the 17 → 19 chain converts; the tree the WRITE MODE leg wrote is one, while the stock showcase tree is NOT (two edge-branched decisions omit `mode`, needs_exec and any_found in examples/app-showcase/src/automation/flows/index.ts, each with two conditioned out-edges, so flow-decision-mode-inclusive-explicit lists two edits over it; QA runs #33025, #33081 and #33092 read two) — over a real range — `os migrate meta --from 17` (--to defaults to 19, CHAIN_TERMINUS_MAJOR: the higher of the runtime's PROTOCOL_MAJOR and the highest major the registries carry a step for, 19 on both counts; the run's `Chain:` line prints both) — and confirm NO `Would apply <N> mechanical change(s) (a dry run: …` block and exit 0; the semantic advisories of steps 18 and 19 are still listed (every hop lists its semantic entries unconditionally), so `Nothing to migrate …` is NOT the expected line here. Then run the identical `--from <previous major>` command on the planted tree a second time and diff the two stdouts with the verdict line's elapsed-time stamp (`(<n>ms)`) normalized away — it is a timing, not report content. Separately record the EMPTY-RANGE answer: `--from 19` (range 19 → 19, no step) prints `⚠ No migration step exists for protocol 19 → 19, so this run replayed nothing — that is not a finding that the metadata is canonical.` — never the canonical success line. A --to above the chain terminus (e.g. `--from 18 --to 20`) replays the 18 → 19 step and says nothing about 19 → 20 having no step (QA run #33092 read the same one major earlier): read it as the 18 → 19 run, never as 19 → 20 coverage",
         "run it with a --from BELOW the supported floor and capture the MigrationFloorError path (`Cannot migrate from protocol <N>: the chain's support floor is <F>`)",
         "run it with --json where supported and check the exit code in the same way #4873 required of every other migrate subcommand",
         "confirm the semantic-only entries behave as ADVISORIES: they are reported under `<N> manual change(s) require your judgment:` with their why/verify text, never silently 'fixed' (a semantic change has no mechanical rewrite by definition)",
@@ -975,9 +979,9 @@
           "evidence": "the snapshot, the verdict line, and the --json schemaValid field"
         },
         {
-          "clause": "replay is IDEMPOTENT: replaying a canonical source over a range that CONTAINS steps lists zero mechanical edits and exits 0, and two identical runs print the same thing — while an EMPTY range (--from equal to the --to default, 18) is answered as an empty range ('⚠ No migration step exists for protocol N → N …'), never as a green 'already canonical' verdict over a check that never ran",
+          "clause": "replay is IDEMPOTENT: replaying a canonical source over a range that CONTAINS steps lists zero mechanical edits and exits 0, and two identical runs print the same thing — while an EMPTY range (--from equal to the --to default, 19) is answered as an empty range ('⚠ No migration step exists for protocol N → N …'), never as a green 'already canonical' verdict over a check that never ran",
           "oracle": "log",
-          "verify": "the canonical-source replay `--from 17` (default --to 18) over a canonical source (the written tree, never the stock showcase — see the step) prints no `Would apply <N> mechanical change(s) (a dry run: …` block (only the step-18 advisories) and exits 0; `--from 18` prints `⚠ No migration step exists for protocol 18 → 18, so this run replayed nothing — that is not a finding that the metadata is canonical.` (meta.ts printEmptyRangeAnswer) and NOT `Nothing to migrate — …`; the two identical planted-tree runs diff empty once the elapsed-time stamp is normalized. An upgrader re-runs this command, and a chain reporting fresh work on clean input cannot be trusted",
+          "verify": "the canonical-source replay `--from 17` (default --to 19) over a canonical source (the written tree, never the stock showcase — see the step) prints no `Would apply <N> mechanical change(s) (a dry run: …` block (only the advisories of steps 18 and 19) and exits 0; `--from 19` prints `⚠ No migration step exists for protocol 19 → 19, so this run replayed nothing — that is not a finding that the metadata is canonical.` (meta.ts printEmptyRangeAnswer) and NOT `Nothing to migrate — …`; the two identical planted-tree runs diff empty once the elapsed-time stamp is normalized. An upgrader re-runs this command, and a chain reporting fresh work on clean input cannot be trusted",
           "evidence": "the canonical-replay output + exit code, the empty-range output, and the diff of the two identical-run stdouts"
         },
         {
@@ -1077,6 +1081,12 @@
           "date": "2026-11-14",
           "change": "steps[2], steps[7] and negative[6] re-pointed (stale count, stale fixture and a negative that failed the step's own expected output; card #33330, row 65 of the #32908 close-out ledger; QA run #33025 comment 6844741021, QA run #33081 comment 6850173588 and QA run #33092 comment 6850793622 on #32908). steps[7]: the stock showcase has two edge-branched decisions with no mode (needs_exec and any_found, examples/app-showcase/src/automation/flows/index.ts), the shape flow-decision-mode-inclusive-explicit (packages/spec/src/conversions/entries/18/) rewrites, not three; and a --to past the terminus is read as the 17 to 18 run. steps[2]: plant keys retired at 18, since chain.ts replays only the majors above --from. negative[6] fails a schema-valid line over a stack that still fails the schema, not one printed beside the unconditional semantic advisories, which steps[7] expects. No clause weakened. Read from source at base 87330e89, not driven live",
           "ref": "#33330"
+        },
+        {
+          "revision": 9,
+          "date": "2026-12-22",
+          "change": "steps[2], steps[7], acceptance[3]: PROTOCOL_VERSION is 19.0.0 (packages/spec/src/kernel/protocol-version.ts) and the registries carry a step for 19, so the chain ends at 19: --from 18 is the newest single hop, --from 19 the empty range, and --from 17 replays two hops. QA record #42819 read it. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -1085,7 +1095,7 @@
       "title": "The documented newcomer verification loop closes on a FRESHLY SCAFFOLDED project: os validate passes and the Console actually paints at /_console/ — the seam between the scaffold item and the showcase boot item",
       "since": "v17",
       "status": "active",
-      "revision": 8,
+      "revision": 9,
       "priority": "P1",
       "surface": "mixed",
       "personas": ["a brand-new developer following the published docs, with no prior project (content/docs/getting-started/quick-start.mdx carries the validate/dev check but no create-objectstack command; the scaffold line is the scaffolder's own published usage)"],
@@ -1096,7 +1106,7 @@
           "for an unreleased candidate (steps[0]'s pre-release route): a localhost npm registry with NO upstream for @objectstack/* and create-objectstack, exactly as cli.scaffold-first-run's pre-release variant prescribes — the container image carries none (QA run #24551 installed verdaccio@6 into the run dir with npm and packed the public workspace packages, ~1 min)"
         ],
         "knownGaps": [
-          "This item deliberately does NOT re-prove what two existing items already cover. The scaffold→install→validate→build→artifact-boot chain belongs to cli.scaffold-first-run (automated by .github/workflows/scaffold-e2e.yml); the console-on-a-populated-app half belongs to cli.dev-boot-contract, which drives examples/app-showcase. What is untested is the SEAM: the Console rendering against a freshly scaffolded BLANK project — one object and no seed data. Score only the seam; cite the two siblings for the halves.",
+          "This item deliberately does NOT re-prove what two existing items already cover. The scaffold→install→validate→build→artifact-boot chain belongs to cli.scaffold-first-run (automated by .github/workflows/scaffold-e2e.yml); the console-on-a-populated-app half belongs to cli.dev-boot-contract, which drives examples/app-showcase. What is untested is the SEAM: the Console rendering against a freshly scaffolded project: the default Starter template, three objects (company, contact, article). Score only the seam; cite the two siblings for the halves.",
           "A blank scaffold DOES have a loginable identity out of the box: `seed-admin` is default-ON in dev (commands/dev.ts: flags['seed-admin'] ?? true, 'Default: on (idempotent — it acts only while no account holds the seed address and no local password login exists anywhere, never overwrites an existing account)'), so bare `objectstack dev` seeds admin@objectos.ai / admin123 on an empty DB and the banner prints the credentials. Clause 4 therefore scores whether the newcomer can COMPLETE the documented visual check with that identity, not whether one exists. Still do not import showcase credentials.",
         "the scaffold serves the console its OWN install put in node_modules. On the PUBLISHED path that is @objectstack/console from the registry at the scaffold's version, not this repository's workspace Console build: the seam is then the published console against a blank project, and a console change merged in ui/apps/console but not yet released is not exercised (cli.dev-boot-contract on examples/app-showcase is where the workspace build is served). Under the PRE-RELEASE variant it is the candidate's own packed @objectstack/console — its dist is the copy packages/console/build-dist.sh makes of ui/apps/console's build, so build it (`pnpm console:build`) before packing or the tarball carries no dist/index.html — and an unreleased console change IS exercised. The run record names which path it took"
         ]
@@ -1131,7 +1141,7 @@
         {
           "clause": "a newcomer can complete the documented visual check, or the run states precisely what stops them — the docs promise 'create a record, watch an action show/hide, confirm the nav and filters' on this project",
           "oracle": "dom",
-          "verify": "attempt the documented visual check: sign in with the seeded dev admin and create a record on the scaffold's object (a 201 that reads back). The nav half is drivable: the default Starter template ships an app, Starter, whose Companies entry opens the company object's list (its source is examples/app-starter/src/apps/starter.app.ts, laid over the blank shell at scaffold time; `os validate` counts 1 Apps 3 Views 1 Dashboards), so confirm the nav, and the list's filters, from it. The action half ('watch an action show/hide') has NOTHING to act on — the template's src/actions/index.ts exports no action — so it is a stated LIMIT of this item, recorded as not-applicable and never as a FAIL or a PASS; the in-console continuation that authors an app and lands it in the launcher is studio-authoring.first-run-loop (it does not author an action either). If no identity exists to sign in with on a blank scaffold, that is the finding — record it rather than substituting showcase credentials",
+          "verify": "attempt the documented visual check: sign in with the seeded dev admin and create a record on one of the scaffold's objects, e.g. a company (a 201 that reads back). The nav half is drivable: the default Starter template ships an app, Starter, whose Companies entry opens the company object's list (its source is examples/app-starter/src/apps/starter.app.ts, laid over the blank shell at scaffold time; `os validate` counts 1 Apps 3 Views 1 Dashboards), so confirm the nav, and the list's filters, from it. The action half ('watch an action show/hide') has NOTHING to act on — the template's src/actions/index.ts exports no action — so it is a stated LIMIT of this item, recorded as not-applicable and never as a FAIL or a PASS; the in-console continuation that authors an app and lands it in the launcher is studio-authoring.first-run-loop (it does not author an action either). If no identity exists to sign in with on a blank scaffold, that is the finding — record it rather than substituting showcase credentials",
           "evidence": "what the newcomer sees, including any sign-in wall, plus the record create + read-back"
         }
       ],
@@ -1177,6 +1187,12 @@
           "date": "2026-11-15",
           "change": "acceptance[3].verify re-pointed (rows 90 and 216 of ledger 6896511848 on #33761; QA runs #33853 at a557fa38 and #33914 at b914e724): 'a blank scaffold ships no app' is stale, since the blank template ships src/apps/main.app.ts (app Main, a Notes nav entry), so the nav half is drivable; the action half stays a stated limit, as the template ships no action. No clause weakened. Read from source at base 0ac112fc",
           "ref": "#34004"
+        },
+        {
+          "revision": 9,
+          "date": "2026-12-22",
+          "change": "fixtures.knownGaps[0], acceptance[3].verify: the default template is starter, with three objects (examples/app-starter/src/objects: company, contact, article), and it ships seed data; the record the check creates is a company. QA record #42819 read it. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -1185,7 +1201,7 @@
       "title": "os doctor: every check emits an attributed row, an unparseable posture is an ERROR not a swallow, ledger rows print under every posture, the ✓ is withheld when the read was incomplete — and the two monorepo-anchored scans announce a named skip in a user app instead of blessing a tree they never walked",
       "since": "v16",
       "status": "active",
-      "revision": 5,
+      "revision": 6,
       "priority": "P1",
       "surface": "cli",
       "personas": ["operator (local shell)"],
@@ -1203,7 +1219,7 @@
       },
       "steps": [
         "baseline: from the untouched scaffold run `os doctor; echo $?` and `os doctor -v; echo $?` — capture both full reports (the environment rows print first: the unconditional Node.js, pnpm, TypeScript, Dependencies, Git, Environment files and Package-authored scheduled work, with whichever finding-only rows are live in their places — then the extended checks, then, when a config loads, the config block, which opens with its Platform protocol row)",
-        "stage the config findings in the scratch copy: a view whose object does not exist (orphan), two objects whose lookup fields point at each other (circular), and one object nothing references (unused); run `os doctor` and capture the three warning rows — then restore and capture the three ✓ rows (Dependencies / Object usage / View integrity). The untouched blank scaffold is NOT that clean baseline: its starter object — the template's blank_note, renamed to the project's namespace (qa_doctor_note for the qa-doctor scaffold) — is referenced by no view, app or flow (its src/views, src/apps and src/flows barrels are empty), so findUnusedObjects warns on it and the report never reaches its healthy line. Add one view over it to the scratch copy (e.g. views: [{ name: 'qa_doctor_note', object: 'qa_doctor_note', list: { columns: ['title'] } }]) before the clean run. Stage the orphan as a WELL-FORMED view container whose name equals its object key and whose object does not exist, e.g. views: [{ name: 'qa_missing', object: 'qa_missing', list: { columns: [...] } }]: the default defineStack load accepts it and all three checks run. A malformed view body (e.g. a single view's viewKind/config keys on a container) is refused by the default load, and doctor then prints '⚠ Config load  Could not load config for analysis (config checks skipped)' and runs none of the three — a staging fault, not a doctor finding; defineStack(…, { strict: false }) loads any shape, and is the route when the staging itself needs a shape the closed schema refuses",
+        "stage the config findings in the scratch copy: a view whose object does not exist (orphan), two objects whose lookup fields point at each other (circular), and one object nothing references (unused); run `os doctor` and capture the three warning rows — then restore and capture the three ✓ rows (Dependencies / Object usage / View integrity). The blank template declares no object (its src/objects barrel exports none, and its app lists the platform's own tasks and notes), so the staged objects are the scratch copy's own. Read the three ✓ rows on a scratch copy that declares at least one object and one view over it, because doctor runs each of these checks only where the config declares something to check. Stage the orphan as a WELL-FORMED view container whose name equals its object key and whose object does not exist, e.g. views: [{ name: 'qa_missing', object: 'qa_missing', list: { columns: [...] } }]: the default defineStack load accepts it and all three checks run. A malformed view body (e.g. a single view's viewKind/config keys on a container) is refused by the default load, and doctor then prints '⚠ Config load  Could not load config for analysis (config checks skipped)' and runs none of the three — a staging fault, not a doctor finding; defineStack(…, { strict: false }) loads any shape, and is the route when the staging itself needs a shape the closed schema refuses",
         "unparseable posture: `OS_TENANCY_POSTURE=isolatd os doctor; echo $?` — the Tenancy posture ERROR row must print naming the variable and the allowed set, the REST of the report must still run, and the exit must be 1 (#5382: report-not-refuse, resolved OUTSIDE the config-analysis try at doctor.ts, row pushed)",
         "env provenance: put the same bad posture in a .env FILE (not the shell) and re-run — the finding must still fire (#5387 dotenv cascade) and the Environment files row must attribute the value to the file that supplied it",
         "ledger: write .objectstack/installed-packages/broken.json holding non-JSON; run `os doctor` with NO posture set (default `single`) and capture the Installed packages row; then with a valid config and OS_TENANCY_POSTURE=isolated, confirm the run does NOT print the 'Unique scope ✓' success line while that entry is unreadable",
@@ -1242,9 +1258,9 @@
           "evidence": "the two isolated-run transcripts diffed on that line"
         },
         {
-          "clause": "config-analysis rows both ways: the staged orphan view, circular lookup and unused object each produce a warning row naming the offender, and the restored config, plus one view over the blank scaffold's starter note object, produces the three ✓ rows",
+          "clause": "config-analysis rows both ways: the staged orphan view, circular lookup and unused object each produce a warning row naming the offender, and a clean config, one object with one view over it, produces the three ✓ rows",
           "oracle": "log",
-          "verify": "detectCircularDependencies / findUnusedObjects / findOrphanViews rows (called at doctor.ts) name the staged shapes; the clean run prints the 'Dependencies', 'Object usage' and 'View integrity' successes — an Object usage ⚠ naming the starter note object on that run is the missing staging view, not a doctor finding",
+          "verify": "detectCircularDependencies / findUnusedObjects / findOrphanViews rows (called at doctor.ts) name the staged shapes; the clean run prints the 'Dependencies', 'Object usage' and 'View integrity' successes — an Object usage ⚠ naming the scratch object on that run is the missing staging view, not a doctor finding",
           "evidence": "the staged and clean transcripts"
         },
         {
@@ -1280,7 +1296,8 @@
         { "revision": 2, "date": "2026-08-23", "change": "text refresh only, no capability change: #10679 landed the fix this item's expected-fail predicted, so that clause inverts into an ordinary pass. findMissingTests/findDeprecatedUsages now return a MonorepoTreeScan and the ✓ is reachable only from the scanned arm; outside a monorepo each check prints 'ℹ <name> Skipped — no packages/spec/src in this directory (monorepo-only check)', with the resolved directory under -v. Rewritten against a REAL run of the shipped CLI in a `create-objectstack -t blank` scaffold and again from a monorepo checkout, not from source: (a) the expected-fail clause, step 7 and the item title inverted; (b) the row enumeration in acceptance[0] and step 1 corrected — measurement falsified the premise that only @objectstack/spec became conditional: `Installed packages` was ALREADY findings-only (installedPackageLedgerChecks returns [] on a clean ledger) and had never been an unconditional row, and NODE_ENV/Tenancy posture are finding-only too, so the enumeration now splits unconditional from finding-only rather than naming one exception; (c) the '@objectstack/spec Not built' negative flipped from an accepted note into a regression, its probe being gated; (d) two negatives added for the skip row's own wrong shapes (a ⚠ instead of a ℹ, and the row vanishing); (e) doctor-unexamined-spec-tree.test.ts added to the pins; (f) every line anchor in the item re-derived at this base — doctor.ts grew ~90 lines, so every number quoted at revision 1 had moved", "ref": "#10798" },
         { "revision": 3, "date": "2026-10-17", "change": "steps[1] said how to stage the three config findings but not that the staged config must load (checklist-accuracy finding, #23878 close-out: 'orphan-view staging needs defineStack strict:false, the default load refuses it, and doctor then skips config analysis'). Re-measured on main c91af8ed6, the finding holds for a malformed view body only: a well-formed container bound to a missing object loads under the default defineStack and doctor reports it, so strict:false is an option, not a requirement. The step names the well-formed shape, the skip row a refused load prints, and the strict:false route; knownGaps[0] says the staged config must load. Re-run on a scratch config (circular lookup pair qa_a/qa_b, unreferenced qa_unused): with the container { name: 'qa_missing', object: 'qa_missing', list } under the default load, os doctor exit 0 with '⚠ Circular dependency: qa_a → qa_b → qa_a', '⚠ Object \"qa_unused\" is defined but not referenced …' and '⚠ View \"qa_missing\" references non-existent object \"qa_missing\"'; the same three under strict:false with a mismatched-name container; a container carrying viewKind/config → '⚠ Config load  Could not load config for analysis (config checks skipped) — defineStack validation failed …' and none of the three rows; the restored config → '✓ Dependencies No circular references detected', '✓ Object usage All objects are referenced', '✓ View integrity All views reference valid objects', exit 0", "ref": "#24036" },
         { "revision": 4, "date": "2026-10-19", "change": "steps[1] and acceptance[5] (clause, verify) name the clean baseline — checklist-accuracy finding of the 18.0 QA sweep (QA run #24551, cli.doctor-health-report fixtures; wave anchor #24579 §3): the stock blank scaffold always carries an Object usage ⚠, so the restored config never reached the three ✓ rows. Re-derived at base 9a7838edf5: the blank template ships src/objects/note.object.ts (blank_note, renamed to the project namespace at scaffold) and empty views/apps/flows barrels (packages/create-objectstack/src/templates/blank), and findUnusedObjects (doctor.ts) counts only view, flow and app references. The clean run now adds one view over that object", "ref": "#24649" },
-        { "revision": 5, "date": "2026-10-20", "change": "steps[0] and acceptance[0] (clause, verify) name every unconditional row — checklist-accuracy finding C6 of QA run #24786 (wave anchor #24579 round 13). At base 7697ddcf94 doctor.ts's run body pushes seven rows under no condition: the six the item named and Package-authored scheduled work (scheduledWorkCheck, ON or OFF, #17396); and once a config loads, the config block prints its own Platform protocol row (checkProtocolVersionGap). The clause names that row beside the others, and the verify names the rows by their push sites and checks rather than by a count. The finding-only rows are unchanged", "ref": "#24850" }
+        { "revision": 5, "date": "2026-10-20", "change": "steps[0] and acceptance[0] (clause, verify) name every unconditional row — checklist-accuracy finding C6 of QA run #24786 (wave anchor #24579 round 13). At base 7697ddcf94 doctor.ts's run body pushes seven rows under no condition: the six the item named and Package-authored scheduled work (scheduledWorkCheck, ON or OFF, #17396); and once a config loads, the config block prints its own Platform protocol row (checkProtocolVersionGap). The clause names that row beside the others, and the verify names the rows by their push sites and checks rather than by a count. The finding-only rows are unchanged", "ref": "#24850" },
+        { "revision": 6, "date": "2026-12-22", "change": "steps[1], acceptance[5]: the blank template declares no object (packages/create-objectstack/src/templates/blank/src/objects/index.ts exports none), so there is no starter note to leave unused and the untouched scaffold is the clean baseline. QA record #42819 read it. Not re-run", "ref": "#42853" }
       ]
     },
     {
@@ -1766,7 +1783,7 @@
       "title": "os lint: the three-severity vocabulary is closed, exit is 1 exactly on errors, --json is the declared lint shape with duration inside the payload, the #4409 registry keeps lint and build in agreement, and the i18n fold hides platform noise honestly",
       "since": "v16",
       "status": "active",
-      "revision": 2,
+      "revision": 3,
       "priority": "P2",
       "surface": "cli",
       "personas": ["operator (local shell)", "metadata author (pre-build hygiene)"],
@@ -1788,7 +1805,7 @@
         "md5sum the config; run `os lint --fix; echo $?` and capture the '→ fix:' suggestions and the 'Dry-run mode: no files were modified.' line; md5sum again",
         "`os lint --json; echo $?` on both the error-bearing and warnings-only configs — capture the full payloads and exits",
         "the registry-parity pair: on the broken-approver config run BOTH `os lint; echo $?` and `os build; echo $?` and compare which findings each reports",
-        "the i18n fold: on the scaffold run bare `os lint` (capture the dim 'platform built-ins: N i18n issue(s) hidden — rerun with --include-platform' line when it appears), then `os lint --include-platform` (the metadataForm findings surface), then `os lint --skip-i18n` (the fold is absent entirely)",
+        "the i18n fold: on the scaffold run bare `os lint` (capture the dim 'platform built-ins: N i18n issue(s) hidden — rerun with --include-platform' line when it appears), then `os lint --include-platform --i18n-strict` (the metadataForm findings surface one row each; without --i18n-strict they stay summarized), then `os lint --skip-i18n` (the fold is absent entirely)",
         "load failure: in the throwing-config dir run `os lint; echo $?` and `os lint --json; echo $?` — capture the message/payload and exits"
       ],
       "acceptance": [
@@ -1817,9 +1834,9 @@
           "evidence": "the paired lint/build transcripts"
         },
         {
-          "clause": "the i18n fold separates platform from app findings honestly: metadataForm (platform-registry) coverage issues are hidden by default BUT counted — the dim disclosure line names how many were hidden and how to see them — --include-platform surfaces them as i18n/missing-metadataForm issues at translations.<locale>.<key> paths, and --skip-i18n removes the fold entirely; hiding must never be silent (the 15.1 third-party eval drowned 848 user findings in platform noise, which is why the fold exists)",
+          "clause": "the i18n fold separates platform from app findings honestly: metadataForm (platform-registry) coverage issues are hidden by default BUT counted — the dim disclosure line names how many were hidden and how to see them — --include-platform with --i18n-strict surfaces them as i18n/missing-metadataForm issues at translations.<locale>.<key> paths, and --skip-i18n removes the fold entirely; hiding must never be silent (the 15.1 third-party eval drowned 848 user findings in platform noise, which is why the fold exists)",
           "oracle": "log",
-          "verify": "the bare run's hiddenPlatform count (payload) and disclosure line (human) match the --include-platform run's surfaced metadataForm issue count; the --skip-i18n payload carries no i18n/* rules (foldCoverageIssues at lint.ts; disclosure)",
+          "verify": "the bare run's hiddenPlatform count (payload) and disclosure line (human) match the --include-platform --i18n-strict run's surfaced metadataForm issue count; the --skip-i18n payload carries no i18n/* rules (foldCoverageIssues at lint.ts; disclosure)",
           "evidence": "the three runs' payloads/transcripts diffed"
         },
         {
@@ -1851,7 +1868,8 @@
       ],
       "history": [
         { "revision": 1, "date": "2026-08-20", "change": "new — scoped scan-functionality sweep (扫描功能), authored VERIFY-FIRST as the brief required since the hunter had lower confidence here. Source confirmed the three-severity split and errors-only gating; two sketch claims were corrected against lint.ts before authoring: (1) the --json shape is lint's own {passed,total,errors,warnings,suggestions,issues,duration}, not the os validate #3782 parity shape — the parity lint actually owes is the #4409 shared-registry agreement with os build, encoded as its own clause; (2) the exit contract is 0/1 on both paths (process.exit(1), CliExitCode slot), not build's human-path oclif-2 split. The i18n platform fold with its hiddenPlatform disclosure is covered as the third load-bearing surface", "ref": "claude/new-session-0pv25p" },
-        { "revision": 2, "date": "2026-11-15", "change": "fixtures.requires[0] re-pointed (row 47 of ledger 6896511848 on #33761; QA run #33829 at a557fa38). A camelCase object or field name is refused by ObjectSchema at load, so it never reaches lint's naming/snake-case rule; the error finding is now the missing label. The i18n fold needs a second declared locale: with the default locale alone the coverage step has nothing to judge and step 5's fold never prints. No clause changed. Read from source at base 0ac112fc", "ref": "#34004" }
+        { "revision": 2, "date": "2026-11-15", "change": "fixtures.requires[0] re-pointed (row 47 of ledger 6896511848 on #33761; QA run #33829 at a557fa38). A camelCase object or field name is refused by ObjectSchema at load, so it never reaches lint's naming/snake-case rule; the error finding is now the missing label. The i18n fold needs a second declared locale: with the default locale alone the coverage step has nothing to judge and step 5's fold never prints. No clause changed. Read from source at base 0ac112fc", "ref": "#34004" },
+        { "revision": 3, "date": "2026-12-22", "change": "steps[5], acceptance[4]: by default the coverage findings of a non-source locale are summarized, and --i18n-strict prints one row for each (packages/cli/src/commands/lint.ts), so counting platform rows needs both flags. QA record #42819 read it. Not re-run", "ref": "#42853" }
       ]
     },
     {
@@ -2123,7 +2141,7 @@
       "title": "`os migrate meta` on v18: `--from 17 --write` rewrites the provable mechanical edits in place (byte-preserving otherwise), lists what it cannot write with a reason and restores + exits 1 when a re-run disagrees; `--stored` lists a TODO per refused stored shape; and provably-absent semantic notices collapse into one line that `--all` expands",
       "since": "v18",
       "status": "active",
-      "revision": 4,
+      "revision": 5,
       "priority": "P1",
       "surface": "cli",
       "personas": [
@@ -2142,7 +2160,7 @@
       },
       "steps": [
         "checksum the sources; `os migrate meta --from 17` (report only); checksum again",
-        "`os migrate meta --from 17 --write --json`; read write.manual[]; diff the sources — on a showcase copy expect, beside the planted sites, the three edge-branched decisions the stock tree carries without `mode` (flow-decision-mode-inclusive-explicit, src/automation/flows/index.ts), which --write writes too; re-run (idempotent)",
+        "`os migrate meta --from 17 --write --json`; read write.manual[]; diff the sources — on a showcase copy expect, beside the planted sites, the two edge-branched decisions the stock tree carries without `mode` (needs_exec and any_found; flow-decision-mode-inclusive-explicit, src/automation/flows/index.ts), which --write writes too. A showcase copy written this way may no longer compile: the report then says so, and that is its answer, not a fault of the write; re-run (idempotent)",
         "`os migrate meta --from 17` vs `--all` on a stack without jobs/agents",
         "`os migrate meta --stored --json` against the scratch DB"
       ],
@@ -2214,6 +2232,12 @@
           "date": "2026-11-15",
           "change": "acceptance[0].verify names `--reporter=tree`, the reporter that prints the one line per pin file this is scored on: in a runner's non-TTY shell vitest's default reporter prints the run's totals only (RUNNER.md's environment facts; QA run #33784's note 10, comment 6893243542). No clause or threshold changed. Card #33969",
           "ref": "#34068"
+        },
+        {
+          "revision": 5,
+          "date": "2026-12-22",
+          "change": "steps[1]: the stock showcase carries two edge-branched decisions without mode, needs_exec and any_found (examples/app-showcase/src/automation/flows/index.ts), not three; after the write the run says the showcase copy no longer compiles. QA record #42819 read it. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -2222,7 +2246,7 @@
       "title": "`os migrate organization-ownership` upgrades a database 17.x or an 18.0 pre-release (18.0.0-next.*) created (18.x): a bare run writes the reviewed plan and changes nothing; `--apply --plan-file PLAN --backup-taken` runs every step — attribution through the moves, the declared webhook and sharing-rule settlements, the column drops and NOT NULL — and certifies the marker at this release's ownership shape generation; the served boot refuses an uncertified database, naming the command, and boots a certified one; `os migrate apply --allow-destructive` still withholds every organization_id drop the ceremony owns, and `os migrate comment-reactions --apply` stays pinned",
       "since": "v18",
       "status": "active",
-      "revision": 17,
+      "revision": 18,
       "priority": "P0",
       "surface": "cli",
       "personas": [
@@ -2287,7 +2311,7 @@
         {
           "clause": "an 18.0 pre-release database (one an 18.0.0-next.* release created and served) takes the same path as a v17 one and keeps its data: the served boot refuses it, the reviewed apply completes, and the next boot serves it with its identity mail, its global setting audit, its pending mail jobs and its declared webhook carried over",
           "oracle": "build",
-          "verify": "steps[5], each leg read at its own layer. Boot output: the first `os serve` exits 1 before any listening line, opening \"This database carries no organization-ownership marker\" and naming the tables still carrying organization_id (sys_flow_credential and sys_secret on 18.0.0-next.5); a database an 18.0.0-next.3 ceremony already certified at shape generation 0 is refused instead with \"… certified by an organization-ownership ceremony of shape generation 0, and this release requires generation 1 …\". The apply exits 0 with complete true and blocking 0, and the second boot reaches its serving line. Row reads, before the plan and after the second boot: every identity mail row (related_object sys_user, which is the reset and verification mail, and any magic-link mail) is in sys_identity_email under its original id, equal over the columns both tables hold, and gone from sys_email, while organization invitations stay in sys_email (packages/cli/src/utils/organization-ownership-apply.ts#SIBLING_MOVES); every sys_setting_audit row with scope 'global' is in sys_platform_setting_audit and gone from sys_setting_audit; every pending or running email.send.async or email.attachment.reclaim job naming a moved mail carries object sys_identity_email in its payload and metadata, while completed jobs and the organization-invitation job are unchanged; and no row disappears outside the apply report: every row id read before the plan is still in its table after the second boot, except the rows the report's steps say they moved (read in their new table, above) or deleted, whose numbers match the report. A row read in the telemetry sibling before the plan counts as still in its table when the primary's table of the same name holds it after the second boot: the first boot's copy (the recipe's requires[2]) is no move the report lists. A count may grow: the second boot serves this release's composition, whose seed and bookkeeping add rows (on the cli-18-prerelease-db restore, QA runs #33784 and #33909: showcase_invoice_line 5 → 10, sys_user_position 5 → 10, sys_exchange_rate 0 → 4, sys_seed_landed_key 0 → 141, sys_migration 4 → 6, sys_oauth_resource 1 → 2, sys_metadata_activation 0 → 1), and an added row is no loss. On the cli-18-prerelease-db restore, sys_automation_run (read in the sibling before the first boot, in the primary after it) keeps its count across the second boot but not two of its ids: the recipe's knownGaps[3] says why, and those two ids are not data the apply lost. Two more carve-outs on the same restore, neither of them data the apply lost (QA run #38417, at ff69bcab): (i) sys_record_share loses its one rule-sourced row at the second boot and gains its replacement, equal on object, record, recipient and access level, with source_id share_key_account_qualified_contacts_with_managers (the rule's name in the 18.0.0-next.5 dump) replaced by showcase_share_key_account_qualified_contacts_with_managers (examples/app-showcase/src/security/sharing-rules.ts): the showcase renamed the rule since, so the sharing engine drops the share of a rule that no longer exists and materialises the renamed rule's. Score it as a re-key, by those four columns, never as a lost row; a plain restart of a database this release created does not re-key shares. (ii) the fixture ages: the restore re-dates the shard names, not the rows' timestamps, so once the dump's rows are older than a retention window the second boot's reaper removes them, sys_activity at 14 days (packages/plugins/plugin-audit/src/objects/sys-activity.object.ts, retention.maxAge '14d') and terminal sys_automation_run rows at 30 days (packages/services/service-automation/src/sys-automation-run.object.ts, maxAge '30d'). On the 2026-10-27 dump the run read the 66 sys_activity rows and 4 terminal runs present at the second boot's ready and at ready plus 60 s, and gone a minute after the door calls. Read the row set at the second boot's ready, before any door call; a row past its window that is gone later is a reap, not a loss. On the same restore, the telemetry sibling's sys_activity shard is re-dated by the restore to the day before the run, so the first, refused boot keeps it, copying it into the primary (the recipe's knownGaps[4] and requires[2]), and sys_activity is read like any table: in the sibling before that boot, in the primary after it. The door's answer: each pre-release user signs in with its 18.0 password (200; a wrong one 401); the token read from the moved reset mail resets (200); and the one showcase_task PATCH writes exactly one sys_http_delivery row whose ref_id is declared:com.example.showcase/showcase_task_changed (the declaring package's id, then the name: packages/qa/dogfood/test/upgrade-18x-harness.dogfood.test.ts pins it)",
+          "verify": "steps[5], each leg read at its own layer. Boot output: the first `os serve` exits 1 before any listening line, opening \"This database carries no organization-ownership marker\" and naming the tables still carrying organization_id (sys_flow_credential and sys_secret on 18.0.0-next.5); a database an 18.0.0-next.3 ceremony already certified at shape generation 0 is refused instead with \"… certified by an organization-ownership ceremony of shape generation 0, and this release requires generation 1 …\". The apply exits 0 with complete true and blocking 0, and the second boot reaches its serving line. Row reads, before the plan and after the second boot: every identity mail row (related_object sys_user, which is the reset and verification mail, and any magic-link mail) is in sys_identity_email under its original id, equal over the columns both tables hold, and gone from sys_email, while organization invitations stay in sys_email (packages/cli/src/utils/organization-ownership-apply.ts#SIBLING_MOVES); every sys_setting_audit row with scope 'global' is in sys_platform_setting_audit and gone from sys_setting_audit; every pending or running email.send.async or email.attachment.reclaim job naming a moved mail carries object sys_identity_email in its payload and metadata, while completed jobs and the organization-invitation job are unchanged; and no row disappears outside the apply report: every row id read before the plan is still in its table after the second boot, except the rows the report's steps say they moved (read in their new table, above) or deleted, whose numbers match the report. A row read in the telemetry sibling before the plan counts as still in its table when the primary's table of the same name holds it after the second boot: the first boot's copy (the recipe's requires[2]) is no move the report lists. A count may grow: the second boot serves this release's composition, whose seed and bookkeeping add rows (on the cli-18-prerelease-db restore, QA runs #33784 and #33909: showcase_invoice_line 5 → 10 (QA record #42819 read it stay at 5: a count that does not grow is no fault either), sys_user_position 5 → 10, sys_exchange_rate 0 → 4, sys_seed_landed_key 0 → 141, sys_migration 4 → 6, sys_oauth_resource 1 → 2, sys_metadata_activation 0 → 1), and an added row is no loss. On the cli-18-prerelease-db restore, sys_automation_run (read in the sibling before the first boot, in the primary after it) keeps its count across the second boot but not two of its ids: the recipe's knownGaps[3] says why, and those two ids are not data the apply lost. Two more carve-outs on the same restore, neither of them data the apply lost (QA run #38417, at ff69bcab): (i) sys_record_share loses its one rule-sourced row at the second boot and gains its replacement, equal on object, record, recipient and access level, with source_id share_key_account_qualified_contacts_with_managers (the rule's name in the 18.0.0-next.5 dump) replaced by showcase_share_key_account_qualified_contacts_with_managers (examples/app-showcase/src/security/sharing-rules.ts): the showcase renamed the rule since, so the sharing engine drops the share of a rule that no longer exists and materialises the renamed rule's. Score it as a re-key, by those four columns, never as a lost row; a plain restart of a database this release created does not re-key shares. (ii) the fixture ages: the restore re-dates the shard names, not the rows' timestamps, so once the dump's rows are older than a retention window the second boot's reaper removes them, sys_activity at 14 days (packages/plugins/plugin-audit/src/objects/sys-activity.object.ts, retention.maxAge '14d') and terminal sys_automation_run rows at 30 days (packages/services/service-automation/src/sys-automation-run.object.ts, maxAge '30d'). On the 2026-10-27 dump the run read the 66 sys_activity rows and 4 terminal runs present at the second boot's ready and at ready plus 60 s, and gone a minute after the door calls. Read the row set at the second boot's ready, before any door call; a row past its window that is gone later is a reap, not a loss. On the same restore, the telemetry sibling's sys_activity shard is re-dated by the restore to the day before the run, so the first, refused boot keeps it, copying it into the primary (the recipe's knownGaps[4] and requires[2]), and sys_activity is read like any table: in the sibling before that boot, in the primary after it. The door's answer: each pre-release user signs in with its 18.0 password (200; a wrong one 401); the token read from the moved reset mail resets (200); and the one showcase_task PATCH writes exactly one sys_http_delivery row whose ref_id is declared:com.example.showcase/showcase_task_changed (the declaring package's id, then the name: packages/qa/dogfood/test/upgrade-18x-harness.dogfood.test.ts pins it)",
           "evidence": "the refused boot's excerpt and exit code, the apply report's complete and blocking, the serving line; the before and after reads of sys_email, sys_identity_email, sys_setting_audit, sys_platform_setting_audit and the mail jobs, with per-table counts; the sign-in, reset and delivery answers"
         }
       ],
@@ -2412,6 +2436,12 @@
           "date": "2026-12-21",
           "change": "fixtures.requires[1], requires[2], provisioning.why, knownGaps[2] and steps[5] name the server-database routes, with the cli-18-prerelease-db recipe's new `server` arm. These were the fixture gaps of QA runs #41870 and #41871 at ce0c0e20, parked on #41775 by comment 7828266788: the 17.7.0 blank scaffold boots on Postgres or MySQL only once pg / mysql2 are added, and an 18.0 pre-release database on those servers had no recipe. The server arm builds it from the tag commit 820fd5aef0 through the generator's doors and copies it per leg. Every recipe line was driven on 2026-12-21 on PostgreSQL 16.16 and MySQL 8.0.46 in the run container: the tag build, both boots and their 18 doors, the census, the copies' row counts and the token re-date, plus the 17.7.0 scaffold's failed boot without the drivers and its boots with them. The run subject's boots and ceremony over those copies were not driven. No clause changed. Re-read against main 35f08b1c",
           "ref": "#41775"
+        },
+        {
+          "revision": 18,
+          "date": "2026-12-22",
+          "change": "acceptance[5].verify: the row-growth numbers of the restore are the earlier runs' readings, not an expectation. QA record #42819 read it: showcase_invoice_line stays at 5 on the second boot. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -3361,7 +3391,7 @@
       "title": "os validate --target judges the stack against a target's restriction profile: each refused item printed as [rule] where: message with exit 1, a profile that cannot be read refused and never judged as no restriction, and a version drift warned only",
       "since": "v18.4",
       "status": "active",
-      "revision": 2,
+      "revision": 3,
       "priority": "P2",
       "surface": "cli",
       "personas": [
@@ -3372,14 +3402,14 @@
         "requires": [
           "a scratch copy of the showcase outside examples/ (it declares hooks with handlers, sandboxed bodies and flows)",
           "a profile file qa-profile.json: { allowCode: false, allowSandboxedJs: false, allowScheduledAutomation: false, allowedFlowNodeTypes: ['assignment', 'decision'], versions: { spec: '0.0.1', skills: '0.0.1' } }, and a copy with every allow true and every node type listed. 'Every node type' is the profile's vocabulary, packages/spec/src/system/restriction-profile.zod.ts#RestrictionProfileNodeType: the FlowNodeAction built-ins PLUS the plugin node types approval and approval_revise. The showcase's flows use both, and the list judges them (packages/cli/src/utils/restriction-profile.ts, reader rule 2), so a copy listing the FlowNodeAction built-ins alone still refuses the showcase's approval nodes and acceptance[1] cannot pass (QA run #32940)",
-          "a running showcase boot for the URL leg: no open-tree server serves the profile route, so it answers 404"
+          "a host for the URL leg's 404 arm that serves no profile route: any plain local HTTP server that answers 404 to every path. A showcase boot is not one: it publishes its own profile, GET /api/v1/discovery/restriction-profile answers 200 (packages/rest/src/discovery-routes.ts)"
         ]
       },
       "steps": [
         "run `os validate --target ./qa-profile.json`; record the exit and the list",
         "run it with the permissive copy",
         "run it with --target ./missing.json, with a file holding `{`, and with a profile missing allowCode",
-        "run it with --target ftp://example.com and with --target http://localhost:PORT"
+        "run it with --target ftp://example.com and with --target http://localhost:PORT, PORT being the 404 host of fixtures.requires[2]"
       ],
       "acceptance": [
         {
@@ -3403,7 +3433,7 @@
         {
           "clause": "a URL target is fetched from the profile route; a non-http scheme and a 404 are refused, never judged as no restriction",
           "oracle": "log",
-          "verify": "ftp: 'only an http:// or https:// environment URL can be fetched'; the boot: 'answered HTTP 404' with ' — no environment is served at this host' and 'never judged as \"no restriction\"' (packages/cli/src/utils/restriction-profile.ts#RESTRICTION_PROFILE_ROUTE)",
+          "verify": "ftp: 'only an http:// or https:// environment URL can be fetched'; the 404 host: 'answered HTTP 404' with ' — no environment is served at this host' and 'never judged as \"no restriction\"' (packages/cli/src/utils/restriction-profile.ts#RESTRICTION_PROFILE_ROUTE)",
           "evidence": "both outputs"
         }
       ],
@@ -3434,6 +3464,12 @@
           "date": "2026-11-14",
           "change": "fixtures.requires[1] names the permissive copy's node-type list (under-specified fixture, card #33330, row 48 of the #32908 close-out ledger; QA run #32940 runner R5 comment 6839694279, C2 and section 6). The run passed C2 only after adding approval and approval_revise: RestrictionProfileNodeType (packages/spec/src/system/restriction-profile.zod.ts) is the FlowNodeAction built-ins plus that plugin pair, the restriction-profile judge's reader rule 2 judges the pair by the list (packages/cli/src/utils/restriction-profile.ts), and the showcase's flows use them. No clause changed. Read from source at base 87330e89, not driven live",
           "ref": "#33330"
+        },
+        {
+          "revision": 3,
+          "date": "2026-12-22",
+          "change": "fixtures.requires[2], steps[3] and acceptance[3].verify: a server of this release publishes its own restriction profile (packages/rest/src/discovery-routes.ts, #36198), so a showcase boot answers the fetch 200 and the 404 arm needs a host without the route. QA record #42819 read it. Not re-run",
+          "ref": "#42853"
         }
       ]
     },

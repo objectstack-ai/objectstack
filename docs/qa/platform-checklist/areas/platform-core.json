@@ -1374,7 +1374,7 @@
       "title": "Shell nav personalization: sidebar collapse, pins and the user's pinned order, favorites and recents each persist and stay navigable across reload; the header's crumbs follow the route and rebuild on reload; the authored menu keeps the app's order",
       "since": "v16",
       "status": "active",
-      "revision": 4,
+      "revision": 5,
       "priority": "P2",
       "surface": "browser",
       "personas": ["seeded admin (admin@objectos.ai / admin123)"],
@@ -1386,18 +1386,18 @@
         ]
       },
       "steps": [
-        "sidebar collapse: toggle the sidebar to icon (collapsed) mode; confirm nav items still NAVIGATE in icon mode; reload — the collapsed state persists (cookie sidebar_state, packages/components/src/ui/sidebar.tsx SIDEBAR_COOKIE_NAME)",
+        "sidebar collapse, at 768 px or wider: collapse the sidebar (its head's 'Collapse sidebar' button, or Ctrl+B): it hides and takes no width, and there is no icon mode. Open its floating menu from the window's left edge or the page header's expand button and confirm an item still NAVIGATES from it; reload — the collapsed state persists (cookie sidebar_state, packages/components/src/ui/sidebar.tsx SIDEBAR_COOKIE_NAME)",
         "nav pin/unpin: pin a nav item through that entry's own More actions menu → 'Add to favorites' (there is no hover pin button on the row) (UnifiedSidebar → useNavPins.togglePin → favorite id nav:<navId>, backed by FavoritesProvider/UserDataAdapter); it appears in the Pinned section; reload — the pin persists (syncs via UserDataAdapter; migrates the legacy objectui-nav-pins key); unpin through the same menu's 'Remove from favorites' removes it",
         "pinned order (desktop only): with at least three entries pinned, reorder them inside the Pinned section — the group NavigationRenderer draws above the menu, headed console.nav.favorites ('Favorites' in en, 「收藏」 in zh, a star icon), not the content-favorites group UnifiedSidebar draws below Recent. By pointer: drag a pinned row by the row itself (no grip at rest; the row's link carries cursor-grab; a press becomes a drag only after 5px of travel; a 2px insertion line, data-drop-indicator, marks where it lands). By keyboard: focus a pinned row's link, Space picks it up, the arrow keys move it, Space drops it, Escape cancels; Enter is not a drag key, it follows the link. Reload — the pinned order persists: NavigationRenderer onPinnedReorder → useNavPins.reorderPins → FavoritesProvider reorderNavPins stores it as the order of the type 'nav' favorites (nav:<navId>) in the UserDataAdapter-backed favorites list. A new pin joins the end; an unpin leaves the others in order",
-        "favorites star/unstar: favorite a record through its record header's More actions menu → 'Add to favorites' (there is no star button in the header) (useFavorites / FavoritesProvider); it appears in favorites; reload — persists; 'Remove from favorites' in the same menu removes it",
+        "favorites star/unstar: favorite a record with the star button in its record header (useFavorites / FavoritesProvider); it appears in favorites; reload — persists; the same star removes it",
         "recents rail: visit several records/objects/dashboards; the sidebar Recent section (collapsed by default, top 5 — useTrackRouteAsRecent → RecentItemsProvider, localStorage objectui-recent-items scoped by userId, hydrates UserDataAdapter) lists them; reload — recents survive",
-        "header crumbs follow the route (objectui AppHeader at the console pin, objectui#12461 / #12526 / #12273), at a viewport at least 640px wide (the crumbs are drawn from `sm` up): open a report (the sidebar's Hours by Status entry, …/report/showcase_hours_by_status) — after the app pill and its PREVIEW chip the bar draws exactly ONE crumb, the report's label, and no 「Reports」 type crumb; open a system route (…/system/settings) — 'System' then 'Settings'; open a record detail (…/<object>/record/<id>) — NO separator and no crumb after the chip, while the record's page header names it. The crumbs are plain text, none of them a link (the app pill's switcher is the way back to the app). Reload each route — the same crumbs rebuild from the route",
+        "header crumbs follow the route (objectui AppHeader at the console pin, objectui#12461 / #12526 / #12273), at a viewport 640 to 767 px wide (the crumbs are drawn from `sm` up, and from 768 px up an app page draws no top bar to carry them): open a report (the sidebar's Hours by Status entry, …/report/showcase_hours_by_status) — after the app pill and its PREVIEW chip the bar draws exactly ONE crumb, the report's label, and no 「Reports」 type crumb; open a system route (…/system/settings) — 'System' then 'Settings'; open a record detail (…/<object>/record/<id>) — NO separator and no crumb after the chip, while the record's page header names it. The crumbs are plain text, none of them a link (the app pill's switcher is the way back to the app). Reload each route — the same crumbs rebuild from the route",
         "authored menu (any viewport): the app's own menu — every row outside the Pinned section — offers no reorder: no drag grip, no aria-roledescription=\"sortable\", no aria-describedby=\"nav-pinned\" (the pinned list's DndContext id, which names dnd-kit's drag instructions) and no cursor-grab on its links, and dragging a menu row moves nothing (a browser's native link-drag ghost is not a reorder). Its order is the app's authored navigation order: each level sorted by order, lower first, ties in authored array order (objectui packages/layout/src/navOrder.ts byNavOrder). Then plant the retired per-user key — localStorage objectui-nav-order-<app name> holding a JSON map of __root__ and each group id to that level's ids reversed, the shape the retired useNavOrder read — and reload: the menu order does not change, because UnifiedSidebar no longer reads the key",
         "record which persistence each feature uses: pins and their order, favorites and recents are UserDataAdapter-backed (cross-device sync; pins, their order and favorites are one sys_user_preference row, key ui.favorites), collapse is local (cookie sidebar_state)"
       ],
       "acceptance": [
         {
-          "clause": "collapsing the sidebar to icon mode still NAVIGATES — clicking an icon routes correctly — and the collapsed state survives reload (cookie sidebar_state)",
+          "clause": "a collapsed sidebar takes no width and still NAVIGATES — an item of its floating menu routes correctly — and the collapsed state survives reload (cookie sidebar_state)",
           "oracle": "screenshot",
           "verify": "collapsed screenshot + a nav click that routes + the collapsed state present after reload",
           "evidence": "collapsed screenshot + post-reload state + the routed click"
@@ -1429,7 +1429,7 @@
         {
           "clause": "the header's crumbs follow the route type: a report route draws exactly one crumb after the app pill and its PREVIEW chip — the report's label, no 「Reports」 type crumb — and a system/* route draws 'System' then its section; an object route (its list, a view, a record) draws NO crumb after the chip, its page header being the one place the page is named; every route's crumbs rebuild from the route after reload",
           "oracle": "screenshot",
-          "verify": "a settled screenshot of the header on each of the three routes (report, system/settings, a record) at a viewport at least 640px wide, then read the bar's left group after the PREVIEW chip: report → one text crumb equal to the report's label; system/settings → 'System', 'Settings'; record → no separator and no crumb, while the record's page header shows its title. Reload each and read again — identical. The report and system reads are the control that the probe sees crumbs at all. Source: objectui packages/app-shell/src/layout/AppHeader.tsx at the console pin (its module doc, and the extraSegments block with its 'Plain text: none of them links' render note)",
+          "verify": "a settled screenshot of the header on each of the three routes (report, system/settings, a record) at a viewport 640 to 767 px wide, then read the bar's left group after the PREVIEW chip: report → one text crumb equal to the report's label; system/settings → 'System', 'Settings'; record → no separator and no crumb, while the record's page header shows its title. Reload each and read again — identical. The report and system reads are the control that the probe sees crumbs at all. Source: objectui packages/app-shell/src/layout/AppHeader.tsx at the console pin (its module doc, and the extraSegments block with its 'Plain text: none of them links' render note)",
           "evidence": "per-route crumb labels after the chip, before and after reload, + the record page header's title"
         },
         {
@@ -1475,6 +1475,12 @@
           "date": "2026-10-16",
           "change": "steps[1] and [3] name the affordances that exist (checklist-accuracy residual of QA run #23939, wave #23878; QA run #23998 drove them). A nav entry is pinned through its own More actions menu ('Add to favorites') and a record is favorited through the record header's More actions menu — there is no hover pin button and no star button, so the steps described gestures a runner could not find. The clauses are unchanged",
           "ref": "#24036"
+        },
+        {
+          "revision": 5,
+          "date": "2026-12-22",
+          "change": "steps[0], steps[1], steps[3], steps[5], acceptance[0], acceptance[3], acceptance[5]: from 768 px up a collapsed sidebar is hidden and floats its whole menu over the content, there being no icon rail (ui/packages/app-shell/src/layout/UnifiedSidebar.tsx, railOverlay); a record is starred with its header's star button; an app page draws no top bar from 768 px up (#36112), so header crumbs exist only from 640 to 767 px. QA record #42801 read it. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -2975,7 +2981,7 @@
       "title": "Keyboard shortcut surface: `?` and ?shortcuts=1 open the dialog and Esc closes it, typing in an input never triggers it, the dialog lists exactly the shortcuts whose handler is mounted and every listed one fires (⌘K, ⌘/Ctrl+B shown as ⌘B, ⌘⇧H, Esc, ?), the five formerly advertised dead accelerators (⌘/, N, R, ⌘E, ⌘D) are neither listed nor bound, and the AI-chat pair ⌘⇧O / ⌘⇧S is listed only on the page that handles it (objectui#11674)",
       "since": "v16",
       "status": "active",
-      "revision": 8,
+      "revision": 9,
       "priority": "P2",
       "surface": "browser",
       "personas": ["seeded admin (admin@objectos.ai / admin123)"],
@@ -2993,8 +2999,8 @@
         "press `?` on a settled app page, e.g. an object list (focus NOT in an input; the dialog is mounted only inside app content, ui/packages/app-shell/src/console/AppContent.tsx, so on /_console/home neither `?` nor ?shortcuts=1 opens it and the Home Help menu offers no shortcuts entry) — the shortcuts dialog opens (overlay data-testid overlay:keyboard-shortcuts) and the URL carries ?shortcuts=1; press Esc — it closes and the param clears",
         "deep-link: open any app route with ?shortcuts=1 cold — the dialog is open on load (URL-addressable, ADR-0054)",
         "input guard: focus a text input (on the stock object list, click the toolbar Search icon to open its `Search…` box, which writes uf__search; no text input is visible until then), type `?` — the character lands in the input and NO dialog opens (the handler returns early for INPUT/TEXTAREA/contentEditable). ⚠️ The typed term stays: the list carries it as uf__search (ui/packages/app-shell/src/views/userFilterUrlState.ts) and keeps it across navigation and reloads in the same browser context, so a later probe on that list runs on a filtered 'No matching records' list. Clear the box afterwards, or run each probe set in a fresh browser context (QA run #33914)",
-        "inventory the dialog: capture every listed accelerator. The rows are derived from the handlers mounted at that moment (advertisedShortcuts.ts, objectui#11674), so on a stock page at the console pin the dialog lists exactly (read at objectui 1fb1ced36243, and again at daeb77fc84dd by QA run #23939): General — Close dialog/panel `Esc`, Open command palette `⌘ K`, Show keyboard shortcuts `?`; Navigation — Toggle sidebar `⌘ B`, Back to home `⌘ ⇧ H` (GO_HOME_SHORTCUT, advertised by AppHeader's useGoHomeShortcut beside its listener, on app pages only; added by objectui#12605 and read by QA run #33058). No AI-chat group appears off the chat page, and nothing else is listed",
-        "fire the WIRED set: ⌘K (or Ctrl+K) opens the command palette (depth of the palette itself belongs to search.console-global-search — here only that the accelerator fires); ⌘/Ctrl+B toggles the sidebar; ⌘⇧H and Ctrl+Shift+H each navigate to /_console/home; ⌘⇧I is NOT probed here — its gated/entitled matrix belongs to ai.console-ai-surface-gating",
+        "inventory the dialog: capture every listed accelerator. The rows are derived from the handlers mounted at that moment (advertisedShortcuts.ts, objectui#11674), so on a stock page at the console pin the dialog lists exactly (read at objectui 1fb1ced36243, and again at daeb77fc84dd by QA run #23939): General — Close dialog/panel `Esc`, Open command palette `⌘ K`, Show keyboard shortcuts `?`; Navigation — Toggle sidebar `⌘ B`, `⌘ ⇧ H`, named for where it goes: 'Back to home' below 768 px, and from 768 px up the app switcher's words for the last-used app's start page (GO_HOME_SHORTCUT and GO_TO_APP_START_SHORTCUT, advertised by useGoHomeShortcut beside its listener, on app pages only). No AI-chat group appears off the chat page, and nothing else is listed",
+        "fire the WIRED set: ⌘K (or Ctrl+K) opens the command palette (depth of the palette itself belongs to search.console-global-search — here only that the accelerator fires); ⌘/Ctrl+B toggles the sidebar; ⌘⇧H and Ctrl+Shift+H each open the last-used app's start page (below 768 px, /_console/home); ⌘⇧I is NOT probed here — its gated/entitled matrix belongs to ai.console-ai-surface-gating",
         "display-equals-binding probe for the sidebar: the dialog shows `⌘ B` (a mod chord), never bare B — press bare B (no modifier) outside any input: NOTHING happens (the handler requires metaKey||ctrlKey); press ⌘B and Ctrl+B: the sidebar toggles each time. Display and binding agree",
         "unlisted-key probes, one by one on the object list, focus on the page body: ⌘/ (once advertised as focus-search), N (create record), R (refresh data), ⌘E (edit record), ⌘D (toggle dark mode). First confirm none of the five is listed in the dialog; then, for each, capture that NO corresponding effect occurs (no focused search box, no create overlay, no refetch on the wire, no edit mode, no theme class change). None of the five has a handler, and since objectui#11674 none is advertised: the advertised set equals the wired set. A key here that now ACTS while unlisted, or one that is listed again with no effect, breaks that equality",
         "Esc closes the dialog from every open path; re-run `?` after the probes to confirm the dialog itself still works"
@@ -3094,6 +3100,12 @@
           "date": "2026-11-15",
           "change": "steps[2] warns that the search term persists (row 214 of ledger 6896511848 on #33761; QA run #33914 at b914e724): the `?` typed into the list search box stays as uf__search across reloads in the same browser context, and later probes there ran on a filtered empty list. No clause changed. Read from source at base 0ac112fc",
           "ref": "#34004"
+        },
+        {
+          "revision": 9,
+          "date": "2026-12-22",
+          "change": "steps[0], steps[3], steps[4]: from 768 px up the platform home page is retired and the chord opens the last-used app's start page, under the app switcher's own words (ui/packages/app-shell/src/chrome/goHomeShortcut.ts, advertisedShortcuts.ts, #36732). QA record #42801 read it. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -3620,7 +3632,7 @@
       "title": "Console installability + connectivity indicators: the PWA manifest is a runtime-branded blob injected at boot, the offline pill appears on connectivity loss and clears on restore, the connection status chip shows transient/error states honestly — and NO service worker is registered on a stock console (caching is opt-in via useETagCache)",
       "since": "v16",
       "status": "active",
-      "revision": 1,
+      "revision": 2,
       "priority": "P2",
       "surface": "browser",
       "personas": ["seeded admin (admin@objectos.ai / admin123)"],
@@ -3631,8 +3643,8 @@
       "steps": [
         "after console load, read document.head: exactly one link[rel=manifest] whose href is a blob: URL (the static /manifest.json link is REMOVED and replaced at boot); fetch the blob from page context and parse it — name/short_name/description/theme_color carry the runtime branding (the values GET /api/v1/runtime/config served), icons point at the branded favicon",
         "confirm the branded favicon: the #favicon link's href/type follow the runtime config's faviconUrl",
-        "emulate offline: the header renders the Offline pill (yellow, pulsing dot, 'Offline' label — gated on useOffline().isOnline); screenshot; restore connectivity: the pill clears",
-        "connection status chip: on an app surface, observe the transient 'Connected' flash auto-hiding after ~2s; then stop the backend briefly (or emulate request failure) and confirm the chip shows the reconnecting/error state prominently instead of hiding",
+        "emulate offline: the banner over the content reads 'Offline' (data-testid console-connection-banner, gated on useOffline().isOnline; below 768 px the top bar draws an Offline pill instead); screenshot; restore connectivity: it clears",
+        "connection status: on an app surface with the server up, confirm nothing is drawn for it; then stop the backend briefly (or emulate request failure) and confirm the banner reads Reconnecting…, Disconnected or Connection Error and stays while that is true",
         "service-worker honesty: in page context run navigator.serviceWorker.getRegistrations() → EMPTY on a stock console (no SW is registered anywhere in the boot path; ETag caching is an opt-in hook, useETagCache, which no stock surface arms) — assert the absence so no run or doc claims offline-first caching the product does not ship"
       ],
       "acceptance": [
@@ -3643,15 +3655,15 @@
           "evidence": "the parsed manifest beside the runtime-config body"
         },
         {
-          "clause": "the offline pill is live both ways: appears under emulated offline, clears on restore — connectivity state is surfaced, not silently swallowed",
+          "clause": "the offline notice is live both ways: it appears under emulated offline and clears on restore — connectivity state is surfaced, not silently swallowed",
           "oracle": "screenshot",
           "verify": "the offline/online screenshot pair bracketing the emulation toggle",
           "evidence": "both screenshots"
         },
         {
-          "clause": "the connection chip is honest about states: connected shows briefly then hides (no permanent green noise); reconnecting/error show prominently and persist while true",
+          "clause": "the connection notice is honest about states: a connected console draws nothing for it; reconnecting, disconnected and error show in the banner and persist while true",
           "oracle": "screenshot",
-          "verify": "the transient flash observed on load; the error/reconnecting state provoked and captured; if the error state cannot be provoked cheaply, record that leg skipped rather than assumed",
+          "verify": "no notice on a settled load; the error/reconnecting state provoked and captured; if the error state cannot be provoked cheaply, record that leg skipped rather than assumed",
           "evidence": "the state screenshots (or the explicit skip note)"
         },
         {
@@ -3663,9 +3675,9 @@
       ],
       "negative": [
         "a static unbranded /manifest.json surviving as the effective manifest (white-label deployments would install under the framework's name) is a FAIL of the injection",
-        "an offline pill that never clears after restore, or never appears when offline, fails its respective direction — test both",
+        "an offline notice that never clears after restore, or never appears when offline, fails its respective direction — test both",
         "a service worker found registered on stock is a CHANGE to the shipped posture, not automatically a bug — capture and file for a maintainer decision rather than ticking or failing",
-        "reading the offline pill's absence immediately after the emulation toggle is a race — settle first (the hook listens to browser online/offline events)"
+        "reading the offline notice's absence immediately after the emulation toggle is a race — settle first (the hook listens to browser online/offline events)"
       ],
       "traps": ["absence-inference", "hydration-race", "stale-console-bundle"],
       "source": [
@@ -3681,6 +3693,12 @@
           "date": "2026-08-30",
           "change": "new — authored in the 2026-08-30 sweep (console-UI angle, optional-P2 register row; kept rather than dropped because every clause carries a real oracle: the blob manifest is parseable, the offline pill is drivable via CDP emulation, and the no-service-worker posture is a one-line in-page read). The service-worker clause is deliberately an ABSENCE assertion — it keeps installability claims honest about what ships",
           "ref": "#sweep-2026-08-30"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-22",
+          "change": "steps[2], steps[3], acceptance[1], acceptance[2]: from 768 px up the Offline pill and the connection chip left with the top bar (#36112) and one banner over the content says both (ui/packages/app-shell/src/layout/ConnectionBanner.tsx); it is silent while connected, and no 'Connected' flash is drawn at any width (ConnectionStatus.tsx). QA record #42801 read it. Not re-run",
+          "ref": "#42853"
         }
       ]
     },

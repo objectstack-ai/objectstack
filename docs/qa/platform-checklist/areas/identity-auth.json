@@ -488,7 +488,7 @@
       "title": "Admin user-lifecycle operations (ban/unban, set-password, impersonate, create/set-role/remove, revoke-sessions) enforce, persist, and stay closed to non-admins",
       "since": "v16",
       "status": "active",
-      "revision": 12,
+      "revision": 13,
       "priority": "P1",
       "surface": "mixed",
       "personas": ["platform admin", "target user", "non-admin forger"],
@@ -514,7 +514,7 @@
         "set the target's password via the admin set-password (out-of-band recovery); verify the NEW password signs in and the OLD one is refused",
         "RULED (#9969, closed not_planned): sign the target in to establish a LIVE session, then as platform admin POST /api/v1/auth/admin/revoke-user-sessions for that target and record the refusal, 403 YOU_ARE_NOT_ALLOWED_TO_REVOKE_USERS_SESSIONS. Then re-drive the target's PROTECTED authed request (e.g. GET /api/v1/data/OBJECT for an object the target could read a moment ago): it still answers 2xx, because the refused call moved nothing. If the route is ever re-mounted for an ObjectStack consumer, the same request must instead be refused mid-flight (acceptance[4]'s re-mount contract). Either way, do NOT score this off get-session's status code: an anonymous OR revoked get-session answers 401 with the ADR-0112 refusal envelope (code UNAUTHENTICATED, packages/plugins/plugin-auth/src/anonymous-session-refusal.ts), while a live session still answers 200 with { user, session }. One auth-route seam's status is not proof the AUTHORIZATION layer refuses the target's protected reads",
         "RULED (#9968, ruled B): as platform admin, POST /api/v1/auth/admin/set-role for the target and record the refusal, 403 YOU_ARE_NOT_ALLOWED_TO_CHANGE_USERS_ROLE. Then re-read the target's sys_user row: the role scalar and positions[] are unchanged",
-        "impersonate the target from the admin surface — Impersonate is offered only in the Setup → Users LIST's row menu (the target's ⋯), not on the user's record page; verify via the API that the impersonation session carries impersonated_by, and screenshot the console's impersonation state; stop impersonating and verify the admin's own session is restored. While impersonating, the admin's ORIGINAL bearer answers 401 on get-session and data reads, because the rotation deletes it (packages/plugins/plugin-auth/src/impersonation-bearer-rotation.ts): read sys_session.impersonated_by from a second admin session, and stop through the set-admin-session-token recovery value sent as x-admin-session-token",
+        "impersonate the target from the admin surface — run Impersonate from the target's user record page (Setup → Users → the target; QA record #42815 found it there and not in the list's row menu); verify via the API that the impersonation session carries impersonated_by, and screenshot the console's impersonation state; stop impersonating and verify the admin's own session is restored. While impersonating, the admin's ORIGINAL bearer answers 401 on get-session and data reads, because the rotation deletes it (packages/plugins/plugin-auth/src/impersonation-bearer-rotation.ts): read sys_session.impersonated_by from a second admin session, and stop through the set-admin-session-token recovery value sent as x-admin-session-token",
         "RULED (#9969, closed not_planned): as platform admin, POST /api/v1/auth/admin/remove-user for a throwaway user that OWNS at least one showcase row (a showcase_task needs its project, or the create answers 400 VALIDATION_FAILED: examples/app-showcase/src/data/objects/task.object.ts) and record the refusal, 403 YOU_ARE_NOT_ALLOWED_TO_DELETE_USERS. Then confirm the user and the owned row are both still there. The engine cascade exemption the old step drove (#3023/#3048) has no public door left, so acceptance[5] scores it from its pin",
         "as a NON-admin, fire each of /admin/ban-user, /admin/list-users, /admin/create-user, /admin/set-role, /admin/remove-user, /admin/revoke-user-sessions directly and capture every refusal",
         "run the audit-trail pin and capture its output for the attribution clause",
@@ -673,6 +673,12 @@
           "date": "2026-11-14",
           "change": "fixtures.requires[2] re-pointed (stale spec, card #33353; batch A's out-of-scope note in report 6881502398 on #33328, QA run #33093 comment 6850899929). It said the walled admin starts with no active organization. Re-measured on main: ensure-default-organization.ts binds the OS_PLATFORM_OWNER_EMAIL admin owner of the Default Organization under a walled posture, and selectActiveOrg (auth-manager-database-hooks.ts) starts a new session on the owned organization, as QA run #33093 found and identity-auth.workspace-org-switch already says. The line now says Create User needs a current organization, which one the admin starts on, and that scripts/qa/qa-fixture.mjs walled-boot creates and sets one by default. No clause changed. Read from source at base bd439f17",
           "ref": "#33353"
+        },
+        {
+          "revision": 13,
+          "date": "2026-12-22",
+          "change": "steps[9]: Impersonate is run from the target's user record page. The action declares location record (packages/platform-objects/src/identity/sys-user.object.ts), and the step had sent the runner to the list's row menu alone. QA record #42815 read it on the record page. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -1573,7 +1579,7 @@
       "title": "Admin CSV identity import: password-policy auto/temporary drive per-row credentials, imported users sign in, non-admins denied",
       "since": "v17",
       "status": "active",
-      "revision": 4,
+      "revision": 5,
       "priority": "P2",
       "surface": "mixed",
       "personas": ["platform admin (running the import)", "an imported user (signing in afterwards)", "a non-admin (forger)"],
@@ -1582,11 +1588,11 @@
         "requires": [
           "platform-admin access to the identity Import Wizard (objectui app-shell identityImport.ts wraps the wizard onto POST /api/v1/auth/admin/import-users — the sys_user import cannot use the generic /data import because it must go through better-auth password hashing + credential creation)",
           "a small scratch CSV of users (email required; the wizard parses it client-side into rows[])",
-          "for the `auto` invite-reachable path: an email/SMS transport so an invitation can be issued. The dev `log` transport shows only that a mail was sent: LogTransport logs to and subject, never the body or its set-password link (packages/plugins/plugin-email/src/email-service.ts), so following an invitation (steps[3]) needs an SMTP sink, as in identity-auth.email-verification-loop; unreachable rows fall back to a one-time password"
+          "for the `auto` invite-reachable path: an email/SMS transport so an invitation can be issued. The dev `log` transport does not count as one: with it a row is not email-deliverable and no invitation is issued, so the invite path and following an invitation (steps[3]) need an SMTP sink, as in identity-auth.email-verification-loop; unreachable rows fall back to a one-time password"
         ],
         "knownGaps": [
-          "observing the `auto` INVITE path needs a transport to capture the invitation; with the dev log transport the send is observable but the link is not (an SMTP sink carries it), otherwise the invite-vs-fallback split is blocked(fixture). The one-time passwords (auto-fallback + all of temporary) are returned ONLY in the response — the result step must reveal them; they are never persisted",
-          "the `auto` policy's TEMPORARY-FALLBACK branch is UNREACHABLE on `objectstack dev` (run #7663) — do not score it as a missing behaviour and do not re-derive this next sweep. `auto` falls back only when a row is neither email- nor SMS-deliverable (admin-import-users.ts), and on dev neither can be made false: service-email / service-sms always register (a log transport is the no-provider fallback: packages/services/service-sms/src/sms-plugin.ts#resolveInitialTransport answers LogSmsTransport, and init logs 'no provider configured'), so isEmailServiceAvailable() is a bare 'is a service wired?' check (auth-manager.ts) and returns true; and isPhoneOtpDeliverable() (auth-manager.ts) only returns false for an unconfigured transport when NODE_ENV === 'production', which `objectstack dev` rules out (cli/src/commands/dev.ts spawns with NODE_ENV='development'; serve.ts sets it under --dev). So every email row takes the invite path, and a phone-only row without the phoneNumber plugin fails PHONE_NOT_ENABLED before any plan is chosen. To exercise the fallback, boot WITHOUT an email service (or with NODE_ENV=production + an unconfigured SMS transport) — otherwise score the fallback via the `temporary` policy, which forces the same credential path for every row"
+          "observing the `auto` INVITE path needs a transport to capture the invitation; with the dev log transport no invitation is issued at all, so without an SMTP sink the invite half is blocked(fixture). The one-time passwords (auto-fallback + all of temporary) are returned ONLY in the response — the result step must reveal them; they are never persisted",
+          "RESOLVED: the `auto` policy's TEMPORARY-FALLBACK branch, unreachable on `objectstack dev` in run #7663, is what a stock dev boot now shows. A row is email-deliverable only when the wired email service delivers (isConfigured() true), and the log transport does not, so `auto` answers a one-time password per email row and `invite` refuses the row EMAIL_SERVICE_REQUIRED (packages/plugins/plugin-auth/src/admin-import-users.ts). The `temporary` policy forces the same credential path for every row"
         ]
       },
       "steps": [
@@ -1602,7 +1608,7 @@
         {
           "clause": "policy `auto` splits per row: deliverable rows get an invitation, unreachable rows fall back to a one-time password revealed once — the result step reveals the one-time passwords; the invite outcome is in the response's rows[].delivery and at the transport, not drawn by the result step (ui/packages/app-shell/src/views/IdentityImportPanels.tsx)",
           "oracle": "api",
-          "verify": "the import response's per-row results show action + rows[].delivery ('email' | 'sms' | 'temporary'); deliverable rows show an invitation outcome (observed at the dev transport). On `objectstack dev` the fallback HALF of this clause is not reachable — see the fixture note: every row is deliverable there, so score the invite half and record the fallback half as not-exercised-by-fixture (NOT as a defect); the fallback credential path itself is covered by the `temporary` clause below",
+          "verify": "the import response's per-row results show action + rows[].delivery ('email' | 'sms' | 'temporary'); deliverable rows show an invitation outcome (observed at the dev transport). On a stock `objectstack dev` boot no transport delivers, so every email row takes the fallback: score that half there, and the invite half on a boot whose mail goes to an SMTP sink (fixtures.requires[2])",
           "evidence": "the import response + the transport capture + the reveal screenshot"
         },
         {
@@ -1658,7 +1664,8 @@
         { "revision": 1, "date": "2026-08-08", "change": "new item: admin CSV identity import with password-policy matrix (auto/temporary/invite/none), imported-user sign-in, upsert idempotency, response-only one-time passwords, non-admin denied, grounded in objectui identityImport.ts + admin-user-endpoints.ts (PENDING-GAPS §G)", "ref": "claude/platform-test-checklist-ocwugl" },
         { "revision": 2, "date": "2026-08-11", "change": "from run #7663: recorded the fixture note that the `auto` policy's temporary-fallback branch cannot occur on `objectstack dev` — both transports always register (log fallback) and dev pins NODE_ENV='development', so neither deliverability gate can be made false and every row takes the invite path. The clause now says score the invite half and record the fallback half as not-exercised-by-fixture rather than as a defect, and names the boot that WOULD exercise it. Recorded so the next sweep does not re-derive it", "ref": "#7740" },
         { "revision": 3, "date": "2026-10-20", "change": "line citations re-pointed — the comma-range spelling that round 7 of wave anchor #24579 named (18.0 sweep; round 7's report 6281433885, out_of_scope_findings[1]). fixtures.knownGaps[1] cited line 169 of sms-plugin.ts and source[2] line 4074 of auth-manager.ts in the comma-range spelling (authored in 3bb9340974 as the lists 149 and 169, and 4054 and 4074). At that commit 149 and 169 were the LogSmsTransport fallback in resolveInitialTransport and its 'no provider configured' log in init, and 4054 and 4074 were isEmailServiceAvailable and isPhoneOtpDeliverable; at this base all four have moved. knownGaps[1] now anchors sms-plugin.ts#resolveInitialTransport, and source[2] anchors auth-manager.ts#isEmailServiceAvailable and #isPhoneOtpDeliverable, the two gates its words already name. The spelling is what #13786's strip left when it removed only the first range of a ':A,B' list, and the line-citation limb reads only the colon spellings, so no gate caught it. Where the surrounding words still describe the range the strip removed, the new citation names that code too. No clause's assertion changed", "ref": "#24752" },
-        { "revision": 4, "date": "2026-11-14", "change": "fixtures.requires[2], knownGaps[0], steps[4] and acceptance[0].clause re-pointed (stale spec, QA runs #33058 and #33093, comments 6846283471 and 6850899929; ledger row 169 of #32908). The result step draws the one-time passwords only (IdentityImportPanels.tsx), so the clause no longer promises a UI for the invite outcome; its api oracle is unchanged. LogTransport logs no link (email-service.ts). The wizard defaults to insert, so the upsert step names the match mode to pick (ImportWizard.tsx). Read at base 82838e83", "ref": "#33328" }
+        { "revision": 4, "date": "2026-11-14", "change": "fixtures.requires[2], knownGaps[0], steps[4] and acceptance[0].clause re-pointed (stale spec, QA runs #33058 and #33093, comments 6846283471 and 6850899929; ledger row 169 of #32908). The result step draws the one-time passwords only (IdentityImportPanels.tsx), so the clause no longer promises a UI for the invite outcome; its api oracle is unchanged. LogTransport logs no link (email-service.ts). The wizard defaults to insert, so the upsert step names the match mode to pick (ImportWizard.tsx). Read at base 82838e83", "ref": "#33328" },
+        { "revision": 5, "date": "2026-12-22", "change": "acceptance[0].verify, fixtures.knownGaps: the import decides a row's channel by whether the wired email service delivers, not by whether one is wired (packages/plugins/plugin-auth/src/admin-import-users.ts, auth-manager.ts isEmailDeliveryLive), so on a stock dev boot the fallback half is what auto shows and the invite half needs an SMTP sink. QA record #42782 read it. Not re-run", "ref": "#42853" }
       ]
     },
     {
@@ -2112,7 +2119,7 @@
       "title": "Zero-user first-run: the /setup owner wizard serves even under OS_DISABLE_SIGNUP, creates the owner + names the personal org through a full-document exit, and every bootstrap bypass closes the moment an owner exists",
       "since": "v16",
       "status": "active",
-      "revision": 6,
+      "revision": 7,
       "priority": "P1",
       "surface": "mixed",
       "personas": ["anonymous visitor on a zero-user boot (the would-be owner)", "the created owner (post-bootstrap)", "a second anonymous visitor (post-bootstrap forger)"],
@@ -2134,9 +2141,9 @@
         "open /_console/setup in a fresh browser context (the console is served under /_console; /setup is its router's route): the first-run wizard renders (SetupRoute mode 'first-run'; the verdict comes from useSetupEntryMode over the same bootstrap-status probe, gated on being unauthenticated — objectui#2794)",
         "fill owner name/email/password AND an organization name — run at least once with a CJK-or-emoji-only org name (slugify('') guard: the DISPLAY rename must still apply, SetupPage keeps the slug) — and submit",
         "capture the network: the wizard drives POST /api/v1/auth/sign-up/email and it SUCCEEDS despite OS_DISABLE_SIGNUP=true — the before-hook flips disableSignUp off for exactly this request when isBootstrapCreation() (auth-manager.ts; comment), and the audience gate's isBootstrap arm admits it under the default invite_only posture (audience-posture.ts)",
-        "capture the exit: a FULL-DOCUMENT navigation (window.location.assign), never a SPA route change — the exit assigns the console root, /_console/ (POST_BOOTSTRAP_EXIT = '/', ui/apps/console/src/pages/auth/SetupPage.tsx), and the owner's landing after it is a client route the root landing resolves (RootLandingRedirect), so no document request goes to /_console/home (QA runs #33058 and #33093 saw only /_console/ document loads) — the landing console renders the owner's world, not the anonymous-era empty app list (the objectui#4181 hazard, SetupPage.tsx)",
+        "capture the exit: a FULL-DOCUMENT navigation (window.location.assign), never a SPA route change — the exit assigns /_console/setup (POST_BOOTSTRAP_EXIT = '/setup', ui/apps/console/src/pages/auth/SetupPage.tsx), and the owner's landing after it is a client route the root landing resolves from that address, so no document request goes to /_console/home — the landing console renders the owner's world, not the anonymous-era empty app list (the objectui#4181 hazard, SetupPage.tsx)",
         "verify server state: GET /api/v1/auth/get-session identifies the owner; GET /api/v1/auth/organization/list shows the auto-provisioned org carrying the TYPED display name (the wizard renames the bootstrap org — it must NOT create a second one; single-org mode forbids createOrganization)",
-        "bypass closed, door 1: on the same OS_DISABLE_SIGNUP=true boot, now that a human user exists, forge POST /api/v1/auth/sign-up/email from TWO addresses: an UNINVITED anonymous address is refused first by the audience gate, 403 SELF_REGISTRATION_CLOSED (invite_only), so it cannot show the toggle; have the owner invite a second address and forge that one — it passes the audience gate and the re-enforced toggle refuses it, 400 EMAIL_PASSWORD_SIGN_UP_DISABLED. The invited address is the one that proves door 1",
+        "bypass closed, door 1: on the same OS_DISABLE_SIGNUP=true boot, now that a human user exists, forge POST /api/v1/auth/sign-up/email from TWO addresses: an UNINVITED anonymous address is refused first by the audience gate, 403 SELF_REGISTRATION_CLOSED (invite_only), so it cannot show the toggle; have the owner invite a second address and forge that one, sending the invitation's id as invitationId (the address alone is refused like the first) — it passes the audience gate and the re-enforced toggle refuses it, 400 EMAIL_PASSWORD_SIGN_UP_DISABLED. The invited address is the one that proves door 1",
         "bypass closed, door 2: on the stock contrast boot (owner exists, no OS_DISABLE_SIGNUP), the same forge refuses 403 SELF_REGISTRATION_CLOSED — the default audience posture invite_only closes it (audience-posture.ts); record WHICH door refused on each boot",
         "wizard never re-renders: GET bootstrap-status → {hasOwner:true}; anonymous /_console/setup redirects through the login contract (/_console/login?redirect=%2Fsetup: the redirect value is read off the router's location, so it carries no /_console prefix, ui/apps/console/src/components/ProtectedRoute.tsx LoginRedirect); the signed-in owner's /_console/setup resolves to the platform-administration deep link (the route's SECOND meaning, objectui#2794 — not a RouteNotFound, not the wizard)"
       ],
@@ -2216,6 +2223,12 @@
           "date": "2026-11-14",
           "change": "steps[5] re-pointed (stale spec, QA runs #33058 and #33093, comment 6850899929; ledger row 141 of #32908). SetupPage exits with window.location.assign of POST_BOOTSTRAP_EXIT '/', and /home is reached as a client route, so the step no longer expects a /_console/home document load. The full-document exit it tests is unchanged. Read at base 82838e83",
           "ref": "#33328"
+        },
+        {
+          "revision": 7,
+          "date": "2026-12-22",
+          "change": "steps[5], steps[7]: the wizard's exit assigns /_console/setup (POST_BOOTSTRAP_EXIT = '/setup', ui/apps/console/src/pages/auth/SetupPage.tsx), and an invited sign-up presents its invitationId, because the audience gate admits it by the invitation and not by the address. QA record #42815 read it. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -2434,10 +2447,10 @@
     },
     {
       "id": "identity-auth.workspace-org-switch",
-      "title": "Workspace switcher: org chrome follows posture × membership count (nothing under single; read-only indicator at one membership; switcher at two), and a switch is a full-document reload after which every tenant-scoped read answers from the new org",
+      "title": "Workspace switcher: org chrome follows posture × membership count (nothing under single; read-only organization name at one membership or more; a switcher in the avatar menu at two), and a switch is a full-document reload after which every tenant-scoped read answers from the new org",
       "since": "v17",
       "status": "active",
-      "revision": 8,
+      "revision": 9,
       "priority": "P2",
       "surface": "mixed",
       "personas": ["a member with one org membership", "the same member after gaining a second membership", "admin, the walled boot's platform operator (OS_PLATFORM_OWNER_EMAIL): mints the member with POST /api/v1/auth/admin/create-user (RUNNER.md 'A walled boot is a fixture of its own'). On a walled boot Create User joins the administrator's CURRENT organization (ADR-0093 D3 amendment). The walled admin already holds a Default Organization (the walled default-organization bootstrap, packages/plugins/plugin-auth/src/ensure-default-organization.ts; QA run #33093), so make the intended organization active (POST /api/v1/auth/organization/set-active), creating one first (POST /api/v1/auth/organization/create) if the admin has none; with no active organization create-user answers 400 NO_ACTIVE_ORGANIZATION and mints nobody. The member lands as `member` of that organization, its one membership. The admin does not provision the second org: the member creates that itself (fixtures.requires[1])"],
@@ -2455,7 +2468,7 @@
         "posture precheck per boot: GET /api/v1/auth/config and record features.tenancyPosture and features.multiOrgEnabled (derived from the same postureEnforcesWall call as the org-create gate — auth-manager.ts)",
         "stock (`single`) boot, any membership count: confirm the top bar shows NEITHER the switcher NOR the organization indicator — under single the wall is inert and the chrome must not imply a scope (CurrentOrganizationIndicator returns null unless postureHasOrgWall, objectui CurrentOrganizationIndicator.tsx; the predicate's spec-parity is test-locked, useTenancyPosture.ts)",
         "wall-posture boot, ONE membership: the read-only CurrentOrganizationIndicator renders the org name with NO click target, no menu (objectui#5287 — the name is context, not navigation); the switcher renders nothing (WorkspaceSwitcher.tsx orgList.length <= 1)",
-        "provision the second org + membership; reload: the switcher renders (data-testid workspace-switcher) and the indicator yields (it renders ONLY at exactly one membership, CurrentOrganizationIndicator.tsx)",
+        "provision the second org + membership; reload: the avatar menu gains Switch organization (data-testid header-switch-organization, its list workspace-switcher-menu) and the read-only name stays (it renders at any membership count, CurrentOrganizationIndicator.tsx)",
         "under `group` posture, open the dropdown and capture the labeling: 'Working organization' + the writes-here/reads-span-all hint (data-testid workspace-switcher-group-hint, WorkspaceSwitcher.tsx); under `isolated` it reads 'Switch organization'",
         "switch to the second org: the client calls switchOrganization (POST /api/v1/auth/organization/set-active, auth-route-ledger.ts) and then performs a FULL-DOCUMENT navigation to the console root (window.location.href = resolveRootUrl(), WorkspaceSwitcher.tsx) — capture that it is a document reload, not a SPA transition",
         "after the reload: GET /api/v1/auth/organization/get-active-member confirms the new active org (a NEW sign-in session does not resume it: it starts on the user's owned organization, else the oldest membership, packages/plugins/plugin-auth/src/auth-manager-database-hooks.ts selectActiveOrg, so read get-active-member before picking a switch target); re-drive one tenant-scoped data read and confirm it answers from the NEW org. Under `isolated`, pick one ROW id that exists only in the OLD org and prove its absence. Under `group` the active org bounds WRITES, not reads (reads span every org the user belongs to — the switcher's own hint), so the old-org row is legitimately still readable: there, create one row after the switch, in an org where the member can write (the member's own org; showcase_task requires a project of that org), and prove it lands in the NEW org (its organization column), instead of an absence check. Re-drive one /meta read too: it must answer the SAME as before the switch. Since ADR-0131 D6/D7 metadata is deployment-level — no metadata write is organization-scoped (packages/metadata-protocol/src/protocol.ts) — so no org-only metadata id exists to use as a sentinel; what the switch must still do on the meta side is drop the console's metadata cache (objectui#4486, MetadataProvider.tsx) so nothing stale is served",
@@ -2463,10 +2476,10 @@
       ],
       "acceptance": [
         {
-          "clause": "the affordance matrix holds: single posture → no org chrome at any membership count; wall posture + one membership → the read-only indicator only (no control, no menu); wall posture + two or more → the switcher only, never both",
+          "clause": "the affordance matrix holds: single posture → no org chrome at any membership count; wall posture + one membership → the read-only organization name only (no control, no menu); wall posture + two or more → the same read-only name, plus the switcher in the avatar menu",
           "oracle": "screenshot",
-          "verify": "screenshot the top bar in each of the three cells (screenshot first, then DOM for the data-testids); cross-check the posture from /auth/config features.tenancyPosture",
-          "evidence": "the three top-bar screenshots + the config reads"
+          "verify": "screenshot the avatar menu, open, in each of the three cells, and the top bar at a phone width, where current-organization-indicator is drawn (from 768 px up an app has no top bar and the menu carries the name, account-menu-current-organization); screenshot first, then DOM for the data-testids; cross-check the posture from /auth/config features.tenancyPosture",
+          "evidence": "the screenshots of the three cells + the config reads"
         },
         {
           "clause": "a switch is server-real: set-active answers 2xx and get-active-member subsequently reports the new organization as active",
@@ -2544,6 +2557,12 @@
           "date": "2026-11-15",
           "change": "acceptance[3] names a role-neutral /meta read: GET /api/v1/meta/app differed across the switch because it filters apps by the caller's per-org grade, not because metadata is org-scoped; QA scored the meta half on /meta/object/showcase_task (QA run #33853, comment 6894307378; ledger 6896511848 of #33761 row 105). The clause's requirement is unchanged: metadata is deployment-level. Read at base bc6b7ffd",
           "ref": "#34016"
+        },
+        {
+          "revision": 9,
+          "date": "2026-12-22",
+          "change": "title, acceptance[0], steps[1], steps[3], steps[4]: switching lives in the avatar menu and the read-only name stays at any membership count (objectstack#34591; ui/packages/app-shell/src/layout/CurrentOrganizationIndicator.tsx, AccountMenu.tsx). QA record #42782 read it on both wall postures. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -2881,7 +2900,7 @@
       "title": "A cookie session past its updateAge is renewed ONLY by GET /auth/get-session: in-process reads (data, meta, me/permissions, SSO admin) leave sys_session.expires_at unchanged and set no cookie, while bearer-only calls still renew",
       "since": "v18",
       "status": "active",
-      "revision": 3,
+      "revision": 4,
       "priority": "P2",
       "surface": "api",
       "personas": [
@@ -2891,7 +2910,7 @@
         "app": "showcase",
         "requires": [
           "a fresh boot of the showcase: `pnpm dev -- --fresh -p PORT --seed-admin` (ephemeral DB; the seeded admin is printed)",
-          "a session aged past `updateAge` — either a boot with a short session updateAge or a session row whose updated_at is moved back in the scratch DB"
+          "a session aged past `updateAge` — either a boot with a short session updateAge or a session row whose updated_at is moved back in the scratch DB with the server STOPPED (a running server answers the session from its read cache for up to an hour, so a direct write is not seen)"
         ]
       },
       "steps": [
@@ -2951,6 +2970,12 @@
           "date": "2026-11-15",
           "change": "acceptance[0].verify names `--reporter=tree`, the reporter that prints the one line per pin file this is scored on: in a runner's non-TTY shell vitest's default reporter prints the run's totals only (RUNNER.md's environment facts; QA run #33784's note 10, comment 6893243542). No clause or threshold changed. Card #33969",
           "ref": "#34068"
+        },
+        {
+          "revision": 4,
+          "date": "2026-12-22",
+          "change": "fixtures.requires[1]: the session row is aged with the server stopped, because the session read is cached for up to an hour and hides a direct write. QA record #42815 read it. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -3066,7 +3091,7 @@
       "title": "Identity import sends the dedicated account-invitation mail whose link opens the console set-password page, and the SSO domain-verification doors answer 404 for an unknown provider when enabled and 400 DOMAIN_VERIFICATION_DISABLED when off",
       "since": "v18",
       "status": "active",
-      "revision": 5,
+      "revision": 6,
       "priority": "P2",
       "surface": "api",
       "personas": [
@@ -3076,7 +3101,7 @@
         "app": "showcase",
         "requires": [
           "a fresh boot of the showcase: `pnpm dev -- --fresh -p PORT --seed-admin` (ephemeral DB; the seeded admin is printed)",
-          "a way to read the sent message: identity mail (the account invitation, the password reset) is persisted in sys_identity_email, not sys_email — read its subject, body and set-password link there as the seeded admin (GET /api/v1/data/sys_identity_email; the object requires manage_platform_settings). The dev LogTransport logs only the recipient, sender and subject, never a body or a link (packages/plugins/plugin-email/src/email-service.ts, LogTransport), so the boot log alone cannot carry the link (QA run #27438)",
+          "a mail transport that delivers, e.g. an SMTP sink on localhost, for steps[0] and steps[1]: on the stock log transport the import sends no invitation (policy auto falls back to a one-time password, policy invite answers EMAIL_SERVICE_REQUIRED per row). And a way to read the sent message: identity mail (the account invitation, the password reset) is persisted in sys_identity_email, not sys_email — read its subject, body and set-password link there as the seeded admin (GET /api/v1/data/sys_identity_email; the object requires manage_platform_settings). The dev LogTransport logs only the recipient, sender and subject, never a body or a link (packages/plugins/plugin-email/src/email-service.ts, LogTransport), so the boot log alone cannot carry the link (QA run #27438)",
           "OS_SSO_DOMAIN_VERIFICATION toggled per leg (two boots), with OS_SSO_ENABLED=true on both: the domain doors are @better-auth/sso's, mounted only when SSO is wired (packages/plugins/plugin-auth/src/auth-manager-plugin-list.ts)"
         ]
       },
@@ -3152,6 +3177,12 @@
           "date": "2026-11-15",
           "change": "acceptance[0].verify names `--reporter=tree`, the reporter that prints the one line per pin file this is scored on: in a runner's non-TTY shell vitest's default reporter prints the run's totals only (RUNNER.md's environment facts; QA run #33784's note 10, comment 6893243542). No clause or threshold changed. Card #33969",
           "ref": "#34068"
+        },
+        {
+          "revision": 6,
+          "date": "2026-12-22",
+          "change": "fixtures.requires[1]: an import row is invited by mail only where the wired email service delivers (packages/plugins/plugin-auth/src/admin-import-users.ts), so the invitation leg needs an SMTP sink; on the stock log transport policy auto answers a one-time password and policy invite 400 EMAIL_SERVICE_REQUIRED. QA record #42782 read it. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -3248,7 +3279,7 @@
       "title": "The SSO Providers record shows and edits the groups claim: get-groups-claim answers only the provider id and its claim, set-groups-claim stores it (blank clears it) and changes nothing else in the provider's mapping",
       "since": "v18.4",
       "status": "active",
-      "revision": 3,
+      "revision": 4,
       "priority": "P2",
       "surface": "mixed",
       "personas": ["platform administrator", "an organization administrator: the 403 leg"],
@@ -3261,7 +3292,7 @@
         "POST /api/v1/auth/admin/sso/get-groups-claim {\"providerId\": P}; record the body",
         "POST /api/v1/auth/admin/sso/set-groups-claim {\"providerId\": P, \"groupsClaim\": \"groups\"}; read it back; then set it to blank and read it back",
         "repeat the get as the organization administrator",
-        "in the console, open the provider record in SSO Providers and run Map: Groups claim; record what it shows"
+        "in the console, open the provider record in SSO Providers and run Show Groups Claim, then open Edit Groups Claim; record what each shows"
       ],
       "acceptance": [
         {
@@ -3319,6 +3350,12 @@
           "date": "2026-11-15",
           "change": "fixtures.requires[0] re-pointed (found while doing #33967, from the #33968 report 6897030673): it said a local IdP's origin must be in OS_TRUSTED_ORIGINS, but a dev boot (`os dev`) already trusts http://localhost:* (packages/cli/src/commands/serve.ts), so the setting is needed only on a production boot or another private origin. No clause changed. Read at base bc6b7ffd",
           "ref": "#34016"
+        },
+        {
+          "revision": 4,
+          "date": "2026-12-22",
+          "change": "steps[3]: the record's two actions are labelled Show Groups Claim and Edit Groups Claim (packages/platform-objects/src/identity/sys-sso-provider.object.ts). QA record #42815 read it. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -3595,7 +3632,7 @@
       "title": "A directory deactivation through SCIM revokes the user's API keys: each key then answers 403 API_KEY_REVOKED, a re-activation re-arms none, and no one restores them",
       "since": "v18.4",
       "status": "active",
-      "revision": 2,
+      "revision": 3,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -3619,7 +3656,7 @@
         "deactivate through the directory: PATCH /api/v1/auth/scim/v2/Users/SCIM_ID {\"schemas\": [\"urn:ietf:params:scim:api:messages:2.0:PatchOp\"], \"Operations\": [{\"op\": \"replace\", \"path\": \"active\", \"value\": false}]} with the bearer; expect 200",
         "call the same data read with the same key; then, as admin, read the key row: GET /api/v1/data/sys_api_key filtered to the user (revoked, revoked_reason)",
         "re-activate: the same PATCH with value true; call the data read with the old key again",
-        "restore attempts: as the re-activated owner, and then as admin, PATCH /api/v1/data/sys_api_key/KEY_ID {revoked: false} (the Restore API Key action's write); record both answers and re-read the row",
+        "restore attempts: the deactivation removed the owner's local password, so as admin set one again (POST /api/v1/auth/admin/set-user-password, then the owner's change-password) and sign the owner in. As the re-activated owner, and then as admin, PATCH /api/v1/data/sys_api_key/KEY_ID {revoked: false} (the Restore API Key action's write); record both answers and re-read the row",
         "the new-key road: as the re-activated user POST /api/v1/keys and call the data read with the NEW key"
       ],
       "acceptance": [
@@ -3668,6 +3705,12 @@
           "date": "2026-11-14",
           "change": "fixtures.knownGaps[1] added (environment, ledger row 238 of #32908): SCIM adopts an SSO account only on a DNS-verified domain, which a QA runner cannot prove, so the SSO just-in-time variant records blocked(environment)",
           "ref": "#33351"
+        },
+        {
+          "revision": 3,
+          "date": "2026-12-22",
+          "change": "steps[4]: the deactivation removes the owner's local password, so after the re-activation the admin sets one again before the owner's leg. QA record #42815 read it. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -3771,7 +3814,7 @@
       "title": "Sign-out leaves none of the signed-out user's browser state but their list layout, and no return link, while a session that ended on the server sends the next in-app navigation to sign-in with its return link",
       "since": "v18.4",
       "status": "active",
-      "revision": 4,
+      "revision": 5,
       "priority": "P1",
       "surface": "browser",
       "personas": [
@@ -3787,7 +3830,7 @@
       },
       "steps": [
         "sign in as the admin; open a showcase list and one record; in the page's devtools write localStorage 'qa-probe-<run>' and sessionStorage 'qa-probe-<run>'; list both stores' keys",
-        "on that list drag one column's width and pick another row height; open the record page's related tab and drag one of its column widths; read the value of every list-layout:* and grid-columns-* key",
+        "on that list drag one column's width and pick another row height; open a related list on a tab of its own (an account's Projects tab: a list embedded among the details stores no width) and drag one of its column widths; read the value of every list-layout:* and grid-columns-* key",
         "sign out from the user menu; on the login page list both stores' keys again with the value of every list-layout:* and grid-columns-* key, and read the URL",
         "sign in as the admin again; reopen the list and the record's related tab; read the column widths and row height",
         "sign out; sign in as the org member; read where the Console lands; list localStorage's keys; open the same list",
@@ -3798,7 +3841,7 @@
         {
           "clause": "sign-out sweeps both stores down to the device keys before the sign-in page shows",
           "oracle": "dom",
-          "verify": "after sign-out no key the signed-out user's session wrote survives in either store (the same test as negative[1]): every key left is in the kept set (SIGNED_OUT_KEPT_KEYS: auth-session-token, auth-session-user-id, vite-ui-theme, objectui-locale, objectui-locale-seed and objectui:auth:signed-out-via-provider), is the signed-out user's list layout (a list-layout:<user>:<object> key holding only viewOrder and perView widths / rowHeight, or a grid-columns-<object>[-<view>] key holding only order and widths: SIGNED_OUT_KEPT_LAYOUT_FAMILIES, #36110) or is anonymous-shell state that a never-signed-in visit to /_console/login writes too, which today is exactly flow-palette-recents holding [] (the unscoped key ui/packages/app-shell/src/context/FlowPaletteRecentsProvider.tsx#FlowPaletteRecentsProvider writes when it re-hydrates with no user after the sweep); qa-probe-<run>, every objectui:metadata:* key and every user-scoped :u:<id> key are gone from both, and flow-palette-recents holding anything but [] is the signed-out user's. A key outside both lists is judged against a fresh never-signed-in context opening /_console/login: written there with the same value, it is anonymous-shell state to name in the run record for this verify to list; otherwise it is a FAIL (ui/packages/auth/src/ActiveOrganizationStorage.ts#purgeSignedOutUserClientState, run by ui/packages/auth/src/AuthProvider.tsx#AuthProvider on every sign-out path)",
+          "verify": "after sign-out no key the signed-out user's session wrote survives in either store (the same test as negative[1]): every key left is in the kept set (SIGNED_OUT_KEPT_KEYS: auth-session-token, auth-session-user-id, vite-ui-theme, objectui-locale, objectui-locale-seed and objectui:auth:signed-out-via-provider), is the signed-out user's list layout (a list-layout:<user>:<object> key holding only viewOrder and perView widths / rowHeight, or a grid-columns-<object>[-<view>] key holding only order and widths: SIGNED_OUT_KEPT_LAYOUT_FAMILIES, #36110) or is anonymous-shell state that a never-signed-in visit to /_console/login writes too, which today is os:boot:lang and flow-palette-recents holding [] (the unscoped key ui/packages/app-shell/src/context/FlowPaletteRecentsProvider.tsx#FlowPaletteRecentsProvider writes when it re-hydrates with no user after the sweep); qa-probe-<run>, every objectui:metadata:* key and every user-scoped :u:<id> key are gone from both, and flow-palette-recents holding anything but [] is the signed-out user's. A key outside both lists is judged against a fresh never-signed-in context opening /_console/login: written there with the same value, it is anonymous-shell state to name in the run record for this verify to list; otherwise it is a FAIL (ui/packages/auth/src/ActiveOrganizationStorage.ts#purgeSignedOutUserClientState, run by ui/packages/auth/src/AuthProvider.tsx#AuthProvider on every sign-out path)",
           "evidence": "the two key lists before and after, with the value of every key outside the kept set"
         },
         {
@@ -3810,7 +3853,7 @@
         {
           "clause": "an explicit sign-out carries no return link, so the next person lands on their own home",
           "oracle": "dom",
-          "verify": "the login URL after sign-out carries no ?redirect=; the member's sign-in lands on the member's own root landing (the deployment's isDefault app, else its single visible non-Setup app, else /home: ui/apps/console/src/components/RootLandingRedirect.tsx), not on the admin's record (ui/apps/console/src/components/ProtectedRoute.tsx#LoginRedirect, sessionEndedBySignOut)",
+          "verify": "the login URL after sign-out carries no ?redirect=; the member's sign-in lands on the member's own root landing (the deployment's isDefault app, else the workbench, else its first product app, and /home only where there is none of these: ui/apps/console/src/components/RootLandingRedirect.tsx), not on the admin's record (ui/apps/console/src/components/ProtectedRoute.tsx#LoginRedirect, sessionEndedBySignOut)",
           "evidence": "the two URLs"
         },
         {
@@ -3866,6 +3909,12 @@
           "date": "2026-11-24",
           "change": "the list layout now survives a sign-out for the same person (#36110, maintainer ruling on #35955 point 1: after #35955 there is no server copy of column widths, row height and tab order). Title, acceptance[0].verify and negative[1] admit the kept layout families (list-layout:*, grid-columns-*) holding layout only; new acceptance[1] and negative[2] check that the same person gets it back and the next person does not; steps add the layout drag, the re-sign-in and the member's key list. Read at base f46ce5b4a",
           "ref": "#36110"
+        },
+        {
+          "revision": 5,
+          "date": "2026-12-22",
+          "change": "steps[1], acceptance[0].verify, acceptance[1].verify and acceptance[2].verify: a dragged width is kept for a related list on its own full tab and not for one embedded among the details; a never-signed-in visit writes os:boot:lang too (ui/apps/console/src/main.tsx); the root landing puts the workbench ahead of /home (#39872, ui/apps/console/src/components/RootLandingRedirect.tsx). QA record #42815 read it. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -3874,12 +3923,12 @@
       "title": "On a cloud-managed environment an admin adds people who sign in only through single sign-on: add-sso-user and import-sso-users create a pending person (source idp_pending, no credential) with positions, permission sets and a manager; every password door refuses that person 409; ban and unban work without the admin plugin; the password-based add doors answer 409 pointing to Setup → Users; and an environment that is not cloud-managed refuses the new doors",
       "since": "v18.5",
       "status": "active",
-      "revision": 1,
+      "revision": 2,
       "priority": "P2",
       "surface": "api",
       "personas": [
         "admin (the seeded admin, admin@objectos.ai): authors the fixture and makes every admin call",
-        "a non-admin member of the Default Organization, created by the admin and past its first password change, for the platform-admin gate"
+        "a non-admin member of the Default Organization, created by the admin and past its first password change, for the platform-admin gate; make it on a boot of the same database without the cloud-managed variables, because the managed environment refuses create-user 409 (steps[5])"
       ],
       "fixtures": {
         "app": "showcase",
@@ -3896,8 +3945,8 @@
       "steps": [
         "as admin POST /api/v1/auth/admin/add-sso-user {email (mixed case), name, positions: [P], permissionSets: [S], manager: the admin's email}; read that person's sys_user, sys_account, sys_user_position, sys_user_permission_set and sys_member rows",
         "add the same email again with positions; add the admin's own email; add with an extra password key; add with a position nobody declares",
-        "POST /api/v1/auth/admin/import-sso-users {csv} whose rows hold a manager defined on a later row, a malformed email, a manager no one is, a permission set nobody declares and the admin's email; send the same CSV again",
-        "against the pending person: POST /api/v1/auth/admin/set-user-password; POST /api/v1/auth/request-password-reset, then /reset-password with the token read from sys_verification; POST /api/v1/auth/sign-in/email",
+        "POST /api/v1/auth/admin/import-sso-users {csv}, its grant and manager columns named permission_sets and manager_id, whose rows hold a manager defined on a later row, a malformed email, a manager no one is, a permission set nobody declares and the admin's email; send the same CSV again",
+        "against the pending person: POST /api/v1/auth/admin/set-user-password; POST /api/v1/auth/request-password-reset (refused here, so no token is written and /reset-password has nothing to present); POST /api/v1/auth/sign-in/email",
         "ban a member (POST /api/v1/auth/admin/ban-user), read its sys_user row and sessions, call with its old token and sign in as it; unban it and sign in; ban it with banExpiresIn 2, sign in at once and again after 4 s",
         "as admin POST /api/v1/auth/admin/create-user, /admin/import-users and /organization/invite-member; as the non-admin member POST add-sso-user, import-sso-users and ban-user",
         "on the second boot: POST add-sso-user and import-sso-users as admin"
@@ -3930,7 +3979,7 @@
         {
           "clause": "every password door refuses a pending person, and no credential appears",
           "oracle": "api",
-          "verify": "set-user-password and /reset-password each answer 409 RESOURCE_CONFLICT saying the person signs in with single sign-on and nothing was set; sign-in/email answers 401; no sys_account row exists afterwards (packages/plugins/plugin-auth/src/pending-sso-marker.ts#pendingSsoPasswordRefusal)",
+          "verify": "set-user-password and request-password-reset each answer 409 RESOURCE_CONFLICT saying the person signs in with single sign-on and nothing was set; sign-in/email answers 401; no sys_account row exists afterwards (packages/plugins/plugin-auth/src/pending-sso-marker.ts#pendingSsoPasswordRefusal)",
           "evidence": "the three answers and the sys_account read"
         },
         {
@@ -3980,6 +4029,12 @@
           "date": "2026-11-15",
           "change": "initial — new coverage for #33181's pending single-sign-on people (ledger 6896511848 of #33761, row 15): no item cited pending-sso-users.ts, admin-ban-endpoints.ts, user-session-admission.ts, pending-sso-marker.ts, user-ban-write.ts, environment-user-host.ts or cloud-managed.ts. Steps and answers follow QA run #33785's live run at a557fa38 (comment 6893199839); its two blocked legs are knownGaps. Sources re-read at main 159757ab. Card #33969",
           "ref": "#34068"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-22",
+          "change": "steps[2], steps[3], acceptance[4].verify and personas[1]: on a cloud-managed environment request-password-reset itself answers 409, so there is no token to read and /reset-password is not reached; the CSV columns are permission_sets and manager_id; the non-admin member is made on an unmanaged boot of the same database, because the managed one refuses create-user. QA record #42815 read it. Not re-run",
+          "ref": "#42853"
         }
       ]
     }

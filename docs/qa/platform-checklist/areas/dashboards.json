@@ -9,7 +9,7 @@
       "title": "A widget authored with a stray/legacy key fails loud, never renders blank",
       "since": "v16",
       "status": "active",
-      "revision": 3,
+      "revision": 4,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -18,12 +18,12 @@
       "fixtures": {
         "app": "showcase",
         "requires": [
-          "a WRITABLE package for dashboard drafts — the metadata draft door (PUT /api/v1/meta/dashboard/<name>?mode=draft) accepts a scratch dashboard name, so no showcase file needs touching; if the deployment blocks runtime metadata writes, record that as a fixture requirement"
+          "a WRITABLE package for dashboard drafts — the showcase's customization pair serves (POST /api/v1/packages/com.example.showcase/ensure-customization once): PUT /api/v1/meta/dashboard/<name>?mode=draft&package=com.example.showcase.custom takes a scratch dashboard name, so no showcase file needs touching, and the same PUT with no package answers 422 WRITABLE_PACKAGE_REQUIRED; if the deployment blocks runtime metadata writes, record that as a fixture requirement"
         ]
       },
       "steps": [
         "boot the showcase app, sign in as admin, and pick a scratch dashboard name (e.g. qa_stray_key_probe) so no shipped dashboard is mutated",
-        "for each variant in `variants`, author a dashboard draft via PUT /api/v1/meta/dashboard/qa_stray_key_probe?mode=draft whose single widget carries a valid dataset binding (dataset: showcase_task_metrics, dimensions: ['status'], values: ['task_count']) PLUS the stray key (e.g. \"categoryField\": \"status\")",
+        "for each variant in `variants`, author a dashboard draft via PUT /api/v1/meta/dashboard/qa_stray_key_probe?mode=draft&package=com.example.showcase.custom whose single widget (its id at least two characters) carries a valid dataset binding (dataset: showcase_task_metrics, dimensions: ['status'], values: ['task_count']) PLUS the stray key (e.g. \"categoryField\": \"status\")",
         "capture the full response status and error body for each variant",
         "additionally author one widget with a wrong-layer key INSIDE chartConfig (e.g. chartConfig.dataset or chartConfig.aggregate) — ChartConfigSchema carries per-key guidance for these — and capture that error text too",
         "at the Studio dashboard designer's widget inspector (browser door), confirm it offers NO free-key path: it is a structured form whose legacy inline-analytics fields were removed (objectui app-shell metadata-admin/inspectors/DashboardWidgetInspector.tsx: 'its fields are gone so no Studio surface can emit the dead shape'), so the stray key cannot be typed there and there is no error to capture. A raw-JSON door that does take one — the metadata editor's Source tab — saves through the same PUT; if you use it, capture the 422 it surfaces",
@@ -112,6 +112,12 @@
           "date": "2026-10-19",
           "change": "steps[4] corrected from QA run #24573 (18.0 sweep, 5b14b7f3; carried by #24612 at ba4afcc2), re-read at the console pin 4016370af3c9: the Studio widget inspector is a structured form with no free-key or JSON entry (DashboardWidgetInspector.tsx removed the legacy fields), so 'attempt the same stray-key widget through the inspector and capture the surfaced error' could not be executed. The step now asks the run to confirm the inspector offers no free-key path. The same record's second note, that a pending draft is unreadable until publish, does not hold and is not taken: GET /meta/dashboard/NAME?state=draft reads the draft (META_ITEM_READ_PARAMS includes `state`); only `?mode=draft`, a save-door parameter, is refused on the read. No clause changed. Wave anchor #24579 §3",
           "ref": "#24671"
+        },
+        {
+          "revision": 4,
+          "date": "2026-12-22",
+          "change": "fixtures.requires[0] and steps[1]: the scratch dashboard is drafted into the showcase's customization pair. A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts), and a widget id needs at least two characters. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -292,7 +298,7 @@
       "title": "Every ChartTypeSchema member renders a real chart with the correct marks and series count",
       "since": "v15",
       "status": "active",
-      "revision": 7,
+      "revision": 8,
       "priority": "P1",
       "surface": "browser",
       "personas": [
@@ -302,8 +308,8 @@
         "app": "showcase",
         "requires": [
           "the Chart Gallery dashboard (showcase_chart_gallery) — one widget per DISTINCTLY-rendered family, bound to showcase_task_metrics / showcase_project_metrics (ADR-0021)",
-          "a scratch draft dashboard (via PUT /api/v1/meta/dashboard/qa_single_value_gallery?mode=draft) for the four single-value synonym types the gallery deliberately does not duplicate",
-          "a scratch draft dashboard for the period-over-period compareTo probe (via PUT /api/v1/meta/dashboard/qa_compareto_probe?mode=draft) — NO showcase widget authors compareTo, so this is authored fresh exactly like the strict-widget probes. Two things the probe needs, both measured by QA run #23927: (a) a DATED WINDOW — compareTo shifts the selection's date range, so the dashboard declares one, dateRange: { field: 'issued_on', defaultRange: 'last_90_days' }; without it the dataset query answers a loud, correct 400 'compareTo needs a dated window to shift…' (packages/services/service-analytics/src/dataset-executor.ts) instead of a render; (b) data in BOTH windows — bind a line widget on the issued_on time dimension and a metric widget, each to dataset showcase_invoice_metrics with values ['invoice_count'] and compareTo: { kind: 'previousPeriod' }. The invoice seed spreads issued_on across ~6 months (examples/app-showcase/src/data/seed/index.ts: 7 dated invoices in the last 90 days, 3 in the 90 days before), so the comparison is non-zero and differs from the base. ⛔ Not showcase_task_metrics on created_at: every seeded task is created inside the current window, so the previous period is empty and a flat-zero comparison barely discriminates"
+          "a scratch draft dashboard (via PUT /api/v1/meta/dashboard/qa_single_value_gallery?mode=draft&package=com.example.showcase.custom, after POST /api/v1/packages/com.example.showcase/ensure-customization; widget ids of at least two characters) for the four single-value synonym types the gallery deliberately does not duplicate",
+          "a scratch draft dashboard for the period-over-period compareTo probe (via PUT /api/v1/meta/dashboard/qa_compareto_probe?mode=draft&package=com.example.showcase.custom) — NO showcase widget authors compareTo, so this is authored fresh exactly like the strict-widget probes. Two things the probe needs, both measured by QA run #23927: (a) a DATED WINDOW — compareTo shifts the selection's date range, so the dashboard declares one, dateRange: { field: 'issued_on', defaultRange: 'last_90_days' }; without it the dataset query answers a loud, correct 400 'compareTo needs a dated window to shift…' (packages/services/service-analytics/src/dataset-executor.ts) instead of a render; (b) data in BOTH windows — bind a line widget on the issued_on time dimension and a metric widget, each to dataset showcase_invoice_metrics with values ['invoice_count'] and compareTo: { kind: 'previousPeriod' }. The invoice seed spreads issued_on across ~6 months (examples/app-showcase/src/data/seed/index.ts: 7 dated invoices in the last 90 days, 3 in the 90 days before), so the comparison is non-zero and differs from the base. ⛔ Not showcase_task_metrics on created_at: every seeded task is created inside the current window, so the previous period is empty and a flat-zero comparison barely discriminates"
         ],
         "knownGaps": [
           "kpi / gauge / solid-gauge / bullet have NO distinct renderer today — all four route to the SAME single-value renderer as `metric` (chart.zod.ts NOTE: '`metric`/`kpi` are kept as honest single-value synonyms; `gauge`/`solid-gauge`/`bullet` render a value today and gain a dial when a gauge renderer lands'; examples/app-showcase/test/coverage.test.ts SAME_AS_METRIC = {kpi, gauge, solid-gauge, bullet}). Two consequences a run must hold BOTH of: (a) the demonstrable claim is 'renders the value, not blank', NOT 'renders a dial' — do not tick a dial that does not exist; and (b) ⚠️ the four scratch tiles are expected to be VISUALLY IDENTICAL to each other and to show the same value as the metric tile (the gallery's metric card differs only in its own title and placement — compare values, not chrome). Four indistinguishable tiles is the CORRECT observation, not evidence that the renderer ignored the declared type and not a per-variant FAIL — re-confirmed on 17.1.0 (#10560). The type IS being honoured; there is simply one renderer behind five names, which is what makes them synonyms rather than families"
@@ -460,6 +466,12 @@
           "date": "2026-10-31",
           "change": "Two findings of QA run #27441. acceptance[4].verify now says the metric tile's chrome differs from the synonyms' even on one dashboard, so only the value is compared. The run read '10 Tasks' on all four synonym tiles. The comparison was already by value, so no verdict moves. steps[4] now says the stock seed gives only 2 month buckets, or 3 when the 40-day created_at spread (daysAgo(1)..daysAgo(40), seed/index.ts) crosses two month boundaries. The run counted 2 line/area points. The count is still taken from the step-2 read. No clause's assertion changed. Read from source at base 22ce3d13. Wave anchor #27377, wave-3 accuracy slice S5 (#28339); finding parked in anchor comment 6490438726",
           "ref": "#27441"
+        },
+        {
+          "revision": 8,
+          "date": "2026-12-22",
+          "change": "fixtures.requires[1] and fixtures.requires[2]: the scratch dashboard is drafted into the showcase's customization pair. A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts), and a widget id needs at least two characters. Not re-run",
+          "ref": "#42853"
         }
       ],
       "enumSource": {
@@ -473,7 +485,7 @@
       "title": "Dataset-only authoring works end to end: layout-less designer drafts save/publish, and every ReportType renders from the same semantic datasets",
       "since": "v16",
       "status": "active",
-      "revision": 4,
+      "revision": 5,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -489,7 +501,7 @@
         ]
       },
       "steps": [
-        "author a designer-shaped dashboard draft via PUT /api/v1/meta/dashboard/qa_designer_probe?mode=draft: columns set, widgets binding dataset + dimensions/values BY NAME and carrying NO layout (exactly what the Studio designer's addWidget writes) — e.g. a metric on task_count, a bar on status, a donut on priority",
+        "author a designer-shaped dashboard draft via PUT /api/v1/meta/dashboard/qa_designer_probe?mode=draft&package=com.example.showcase.custom (after POST /api/v1/packages/com.example.showcase/ensure-customization; widget ids of at least two characters): columns set, widgets binding dataset + dimensions/values BY NAME and carrying NO layout (exactly what the Studio designer's addWidget writes) — e.g. a metric on task_count, a bar on status, a donut on priority",
         "publish the draft and load the published dashboard in the browser",
         "read the published metadata back via GET /api/v1/meta/dashboard/qa_designer_probe and inspect the stored widget shape",
         "open each seeded report from the Analytics nav: Hours by Status (summary), Status × Priority (matrix), Task Overview (joined), Hours by Status (Chart)",
@@ -600,6 +612,12 @@
           "date": "2026-10-20",
           "change": "automated.ref narrowed per clause — checklist-accuracy finding of QA run #24840 (18.0 sweep round 4, Tier 1 at 307ce4c4: a bare ref over-implies coverage), round 15 of wave anchor #24579. The dogfood pin drives the draft-save and publish doors (acceptance[0]), and reads the dashboard back for its widget count and missing layout only. Read at base b1676441ba. No clause changed",
           "ref": "#24891"
+        },
+        {
+          "revision": 5,
+          "date": "2026-12-22",
+          "change": "steps[0]: the scratch dashboard is drafted into the showcase's customization pair. A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts), and a widget id needs at least two characters. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -1056,7 +1074,7 @@
       "title": "The showcase_delivery analytics cube serves /api/v1/analytics/*: meta discovers its measures/dimensions, a query answers a known aggregate that reconciles against a direct /data aggregate, and an unwired analytics slot degrades honestly to 404",
       "since": "v16",
       "status": "active",
-      "revision": 5,
+      "revision": 6,
       "priority": "P2",
       "surface": "api",
       "personas": [
@@ -1070,7 +1088,7 @@
         ]
       },
       "steps": [
-        "probe the slot first: GET /api/v1/analytics/meta and record the status — a 404 (handled:false) means the analytics service slot is empty or filled by a self-declared stub; go straight to the degradation clause and record the honest absence. On a stock boot the slot is always filled: `analytics` is on PLATFORM_ALWAYS_ON_CAPABILITIES (packages/spec/src/kernel/platform-capabilities.ts), which every served boot mounts unless it is booted with `--preset minimal` (packages/core/src/capability-composition.ts#resolveServedCapabilities). So the absent-slot arm (acceptance[4]'s 404 half, negative[1]) has no stock door: a run that stages no minimal-preset boot records that arm skipped with this reason, never a pass and never a FAIL",
+        "probe the slot first: GET /api/v1/analytics/meta and record the status — a 404 (handled:false) means the analytics service slot is empty or filled by a self-declared stub; go straight to the degradation clause and record the honest absence. On a stock boot the slot is always filled: `analytics` is on PLATFORM_ALWAYS_ON_CAPABILITIES (packages/spec/src/kernel/platform-capabilities.ts), which every served boot mounts unless it is booted with `--preset minimal` (packages/core/src/capability-composition.ts#resolveServedCapabilities). So the absent-slot arm (acceptance[4]'s 404 half, negative[1]) needs a boot of its own: a scratch app whose requires lists auth, job, queue, messaging, sharing and settings, booted with --preset minimal. A run that stages none records that arm skipped with this reason, never a pass and never a FAIL",
         "GET /api/v1/analytics/meta?cube=showcase_delivery and record the returned cube descriptor",
         "establish ground truth: POST /api/v1/data/showcase_task/query with a status group-by count (and a SUM of estimate_hours per status), recording each bucket's count and hour total",
         "POST /api/v1/analytics/query { cube: 'showcase_delivery', measures: ['showcase_delivery.count'], dimensions: ['showcase_delivery.status'] } and record rows",
@@ -1106,11 +1124,11 @@
         {
           "clause": "DEGRADATION: an empty analytics slot (or a self-declared stub) answers 404 handled:false on BOTH /analytics/query and /analytics/meta — the honest 'install service-analytics' signal (#3891/#4000) — never a 500 and never a silent 200-empty masquerading as an answer",
           "oracle": "api",
-          "verify": "on stock showcase the slot is filled (verify by the served meta above and record this clause as served-not-absent); to exercise the 404 arm, drive an environment without the analytics capability and confirm the 404 rather than a 500/empty-200",
+          "verify": "on stock showcase the slot is filled (verify by the served meta above and record this clause as served-not-absent); to exercise the 404 arm, drive the --preset minimal boot of steps[0] and confirm the 404 rather than a 500/empty-200",
           "evidence": "the served-meta status, plus the 404 body if the absent-slot arm is exercised"
         },
         {
-          "clause": "a malformed AnalyticsQuery is rejected AT THE ENTRY with a 400 that names what is wrong — `filters` is told to use `where`, and the retired { query } / { format } envelope carries its migration hint — never forwarded to the engine to die as a `SELECT  FROM` SQL error",
+          "clause": "a malformed AnalyticsQuery is rejected AT THE ENTRY with a 400 that names what is wrong — `filters` is told to use `where`, and the retired { query } / { format } envelope is refused by the key's name with a pointer to the protocol upgrade guide — never forwarded to the engine to die as a `SELECT  FROM` SQL error",
           "oracle": "api",
           "verify": "the `filters` body answers 400 VALIDATION_FAILED naming `where` (analytics.ts assertAnalyticsQueryBody); the { query } envelope is rejected via the retiredKey tombstone (analytics.zod.ts AnalyticsQueryRequestSchema.strict())",
           "evidence": "the two refusal bodies"
@@ -1171,6 +1189,12 @@
           "date": "2026-11-15",
           "change": "steps[0] says the absent-slot arm has no stock door: analytics is always on (PLATFORM_ALWAYS_ON_CAPABILITIES) unless a boot uses --preset minimal, so QA could not reach negative[1] and the step did not say how to record that (QA run #33829, negative[1] skipped; ledger 6896511848 of #33761 row 66). Whether the showcase boots under --preset minimal is not measured here. No clause changed. Read at base bc6b7ffd",
           "ref": "#34016"
+        },
+        {
+          "revision": 6,
+          "date": "2026-12-22",
+          "change": "steps[0] and acceptance[4].verify: the empty-slot arm has a door, a scratch app booted with --preset minimal that lists the capabilities its sign-in needs. acceptance[5].clause: the retired envelope's refusal names the key and points at the protocol upgrade guide. QA record #42815 read it: 404 ENDPOINT_NOT_FOUND on both routes. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
