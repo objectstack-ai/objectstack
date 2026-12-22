@@ -59,7 +59,7 @@ interface Ending {
 function start(argv: string[], stdout: 'pipe' | number) {
   const child = spawn(process.execPath, [RUN_JS, ...argv], {
     cwd: dir,
-    env: childEnv({ NO_COLOR: '1' }),
+    env: childEnv({ NO_COLOR: '1', NODE_ENV: undefined }),
     stdio: ['ignore', stdout, 'pipe'],
   });
   let stderr = '';
