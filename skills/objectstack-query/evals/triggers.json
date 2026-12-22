@@ -40,7 +40,7 @@
     {
       "id": 7,
       "prompt": "In our ObjectStack app, add a list view on `ticket` that shows only the signed-in user's open tickets.",
-      "should_trigger": false,
+      "should_trigger": true,
       "files": []
     }
   ]

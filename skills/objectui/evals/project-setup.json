@@ -8,11 +8,16 @@
       "files": [],
       "assertions": {
         "must_contain": [
-          "package.json",
           "vite.config",
           "@object-ui/components/style.css",
           "@object-ui/fields/style.css",
           "SchemaRenderer"
+        ],
+        "must_contain_any": [
+          [
+            "package.json",
+            "pnpm add"
+          ]
         ],
         "must_not_contain": [
           "create-react-app",

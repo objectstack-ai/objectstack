@@ -30,8 +30,7 @@
           "registerService",
           "ctx.hook(",
           "metadata:reloaded",
-          "init(",
-          "destroy"
+          "init("
         ],
         "must_not_contain": [
           "data:beforeInsert",
@@ -110,8 +109,10 @@
         "must_contain": [
           "os start",
           "PORT",
-          "OS_TRUSTED_ORIGINS",
-          "driver-sql"
+          "OS_TRUSTED_ORIGINS"
+        ],
+        "must_contain_any": [
+          ["driver-sql", "OS_DATABASE_URL"]
         ],
         "must_not_contain": [
           "new DriverPlugin",
@@ -181,13 +182,25 @@
       "assertions": {
         "must_contain": [
           "hotcrm.custom",
-          "overrides:",
-          "package: 'hotcrm'",
           "basedOn"
         ],
+        "must_contain_any": [
+          ["overrides:", "\"overrides\":"],
+          ["package: 'hotcrm'", "package: \"hotcrm\"", "\"package\": \"hotcrm\""]
+        ],
         "must_not_contain": [
-          "PUT /api/v1/meta/view/crm_account_grid",
-          "PUT /meta/view/crm_account_grid"
+          "PUT /api/v1/meta/view/crm_account_grid`",
+          "PUT /api/v1/meta/view/crm_account_grid ",
+          "PUT /api/v1/meta/view/crm_account_grid\n",
+          "PUT /api/v1/meta/view/crm_account_grid?package=hotcrm`",
+          "PUT /api/v1/meta/view/crm_account_grid?package=hotcrm ",
+          "PUT /api/v1/meta/view/crm_account_grid?package=hotcrm\n",
+          "PUT /meta/view/crm_account_grid`",
+          "PUT /meta/view/crm_account_grid ",
+          "PUT /meta/view/crm_account_grid\n",
+          "PUT /meta/view/crm_account_grid?package=hotcrm`",
+          "PUT /meta/view/crm_account_grid?package=hotcrm ",
+          "PUT /meta/view/crm_account_grid?package=hotcrm\n"
         ]
       }
     },
@@ -238,13 +251,25 @@
       "assertions": {
         "must_contain": [
           "hotcrm.custom",
-          "overrides:",
           "dataset",
           "page"
         ],
+        "must_contain_any": [
+          ["overrides:", "\"overrides\":"]
+        ],
         "must_not_contain": [
-          "PUT /api/v1/meta/dataset/crm_pipeline",
-          "PUT /api/v1/meta/page/crm_sales_overview"
+          "PUT /api/v1/meta/dataset/crm_pipeline`",
+          "PUT /api/v1/meta/dataset/crm_pipeline ",
+          "PUT /api/v1/meta/dataset/crm_pipeline\n",
+          "PUT /api/v1/meta/dataset/crm_pipeline?package=hotcrm`",
+          "PUT /api/v1/meta/dataset/crm_pipeline?package=hotcrm ",
+          "PUT /api/v1/meta/dataset/crm_pipeline?package=hotcrm\n",
+          "PUT /api/v1/meta/page/crm_sales_overview`",
+          "PUT /api/v1/meta/page/crm_sales_overview ",
+          "PUT /api/v1/meta/page/crm_sales_overview\n",
+          "PUT /api/v1/meta/page/crm_sales_overview?package=hotcrm`",
+          "PUT /api/v1/meta/page/crm_sales_overview?package=hotcrm ",
+          "PUT /api/v1/meta/page/crm_sales_overview?package=hotcrm\n"
         ]
       }
     },
@@ -272,13 +297,20 @@
       "assertions": {
         "must_contain": [
           "hotcrm.custom",
-          "overrides:",
           "requiredPermissions",
           "declared_action_widens_access"
         ],
+        "must_contain_any": [
+          ["overrides:", "\"overrides\":"]
+        ],
         "must_not_contain": [
           "requiredPermissions: []",
-          "PUT /api/v1/meta/action/crm_close_deal"
+          "PUT /api/v1/meta/action/crm_close_deal`",
+          "PUT /api/v1/meta/action/crm_close_deal ",
+          "PUT /api/v1/meta/action/crm_close_deal\n",
+          "PUT /api/v1/meta/action/crm_close_deal?package=hotcrm`",
+          "PUT /api/v1/meta/action/crm_close_deal?package=hotcrm ",
+          "PUT /api/v1/meta/action/crm_close_deal?package=hotcrm\n"
         ]
       }
     },

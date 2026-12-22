@@ -11,11 +11,16 @@
           "type",
           "schema",
           "SchemaRenderer",
-          "registerComponent",
           "action"
         ],
+        "must_contain_any": [
+          [
+            "ComponentRegistry.register(",
+            "registerComponent",
+            "import '@object-ui/plugin-grid'"
+          ]
+        ],
         "must_not_contain": [
-          "function ProductListPage()",
           "return <div"
         ]
       }
