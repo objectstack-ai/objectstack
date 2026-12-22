@@ -11,6 +11,10 @@
  * flow depends on: a draft names a navigation whose target is not imported as
  * a review entry with `remoteType` `navigation → <entity set>`, and the same
  * draft taken after the target's save carries the lookup instead.
+ *
+ * objectstack#42791: both the dialog and "Import selected" save through the
+ * server's import door. The mocked `/meta/object` door refuses a save naming no
+ * package, as the server's does, so an import that goes back to it fails here.
  */
 
 import * as React from 'react';
@@ -33,9 +37,12 @@ const NAVIGATIONS: Record<string, Array<{ nav: string; target: string; column: s
   Categories: [],
 };
 
-const objectName = (entitySet: string) => entitySet.toLowerCase();
+/** The name a draft suggests: the datasource's own package prefix. */
+const draftName = (entitySet: string) => `erp_${entitySet.toLowerCase()}`;
+/** The name an import saves under: the datasource's package is read-only, so its customization package's prefix. */
+const objectName = (entitySet: string) => `erp_custom_${entitySet.toLowerCase()}`;
 
-/** The object definition a PUT /meta/object/:name carried. */
+/** The object definition an import saved. */
 interface SavedBody {
   fields: Record<string, unknown>;
   external: { remoteName?: string; writable?: boolean };
@@ -67,10 +74,11 @@ function mockService(opts: { refuse?: string } = {}): Service {
       if (method === 'GET' && url.endsWith('/api/v1/datasources/erp/external/tables')) {
         return jsonResponse({ success: true, data: { tables: ENTITY_SETS } });
       }
-      const draft = /\/api\/v1\/datasources\/erp\/external\/tables\/([^/]+)\/draft$/.exec(url);
-      if (method === 'POST' && draft) {
-        const set = decodeURIComponent(draft[1]!);
-        service.drafts.push(set);
+      const door = /\/api\/v1\/datasources\/erp\/external\/tables\/([^/]+)\/(draft|import)$/.exec(url);
+      if (method === 'POST' && door) {
+        const set = decodeURIComponent(door[1]!);
+        const importing = door[2] === 'import';
+        const name = importing ? objectName(set) : draftName(set);
         const fields: Record<string, unknown> = { id: { type: 'number' } };
         const review: Array<{ column: string; remoteType: string; note: string }> = [];
         for (const n of NAVIGATIONS[set] ?? []) {
@@ -81,27 +89,37 @@ function mockService(opts: { refuse?: string } = {}): Service {
             review.push({ column: n.nav, remoteType: `navigation → ${n.target}`, note: 'navigation left out of the draft' });
           }
         }
-        return jsonResponse({
-          success: true,
-          data: {
-            draft: {
-              name: objectName(set),
-              datasource: 'erp',
-              definition: { name: objectName(set), datasource: 'erp', external: { remoteName: set }, fields },
-              source: '',
-              review,
+        if (!importing) {
+          service.drafts.push(set);
+          return jsonResponse({
+            success: true,
+            data: {
+              draft: {
+                name,
+                datasource: 'erp',
+                definition: { name, datasource: 'erp', external: { remoteName: set }, fields },
+                source: `export const ${set} = ObjectSchema.create({ name: '${name}' });`,
+                review,
+              },
             },
-          },
-        });
-      }
-      const put = /\/api\/v1\/meta\/object\/([^/]+)$/.exec(url);
-      if (method === 'PUT' && put) {
-        const name = decodeURIComponent(put[1]!);
-        if (name === opts.refuse) {
-          return jsonResponse({ success: false, error: { code: 'FORBIDDEN', message: 'manage_metadata is required' } }, 403);
+          });
         }
-        service.saved.push({ name, body: JSON.parse(String(init?.body)) });
-        return jsonResponse({ success: true });
+        if (set === opts.refuse) {
+          return jsonResponse({ success: false, error: { code: 'PERMISSION_DENIED', message: 'manage_metadata is required' } }, 403);
+        }
+        const { writable } = JSON.parse(String(init?.body)) as { writable?: boolean };
+        const body: SavedBody = { fields, external: { remoteName: set, ...(writable ? { writable: true } : {}) } };
+        service.saved.push({ name, body });
+        return jsonResponse({ success: true, data: { object: { name, definition: { name, ...body }, review } } }, 201);
+      }
+      if (method === 'PUT' && url.includes('/api/v1/meta/object/')) {
+        return jsonResponse(
+          {
+            success: false,
+            error: { code: 'WRITABLE_PACKAGE_REQUIRED', message: 'Name a writable package.', details: { writablePackages: [] } },
+          },
+          422,
+        );
       }
       throw new Error(`mock federation service: no route for ${method} ${url}`);
     }),
@@ -136,31 +154,31 @@ describe('importRemoteTables — targets are saved before the tables that refere
     const service = mockService();
     const results = await importRemoteTables('erp', [ENTITY_SETS[2]!, ENTITY_SETS[1]!, ENTITY_SETS[0]!]);
 
-    expect(service.saved.map((s) => s.name)).toEqual(['categories', 'products', 'order_details']);
-    expect(service.saved[1]!.body.fields.category_id).toEqual({ type: 'lookup', reference: 'categories' });
-    expect(service.saved[2]!.body.fields.product_id).toEqual({ type: 'lookup', reference: 'products' });
+    expect(service.saved.map((s) => s.name)).toEqual(['erp_custom_categories', 'erp_custom_products', 'erp_custom_order_details']);
+    expect(service.saved[1]!.body.fields.category_id).toEqual({ type: 'lookup', reference: 'erp_custom_categories' });
+    expect(service.saved[2]!.body.fields.product_id).toEqual({ type: 'lookup', reference: 'erp_custom_products' });
     expect(results.map((r) => [r.table.name, r.name, r.error])).toEqual([
-      ['Categories', 'categories', undefined],
-      ['Products', 'products', undefined],
-      ['Order_Details', 'order_details', undefined],
+      ['Categories', 'erp_custom_categories', undefined],
+      ['Products', 'erp_custom_products', undefined],
+      ['Order_Details', 'erp_custom_order_details', undefined],
     ]);
   });
 
   it('does not wait on a target outside the selection: the navigation stays left out and named', async () => {
     const service = mockService();
     const [result] = await importRemoteTables('erp', [ENTITY_SETS[1]!]);
-    expect(service.saved.map((s) => s.name)).toEqual(['products']);
+    expect(service.saved.map((s) => s.name)).toEqual(['erp_custom_products']);
     expect(result!.review).toEqual([
       { column: 'Category', remoteType: 'navigation → Categories', note: 'navigation left out of the draft' },
     ]);
   });
 
-  it('reports a refused save by its own words and goes on with the rest', async () => {
-    const service = mockService({ refuse: 'categories' });
+  it('reports a refused import by its own words and goes on with the rest', async () => {
+    const service = mockService({ refuse: 'Categories' });
     const results = await importRemoteTables('erp', [ENTITY_SETS[0]!, ENTITY_SETS[1]!]);
-    expect(results.find((r) => r.table.name === 'Categories')?.error).toBe('manage_metadata is required (FORBIDDEN)');
+    expect(results.find((r) => r.table.name === 'Categories')?.error).toBe('manage_metadata is required (PERMISSION_DENIED)');
     // The target never landed, so its referrer is saved without the lookup.
-    expect(service.saved.map((s) => s.name)).toEqual(['products']);
+    expect(service.saved.map((s) => s.name)).toEqual(['erp_custom_products']);
     expect(service.saved[0]!.body.fields.category_id).toEqual({ type: 'number' });
   });
 
@@ -188,11 +206,11 @@ describe('SchemaBrowser — the datasource page lists the entity sets and import
     fireEvent.click(screen.getByRole('button', { name: 'Import selected (2)' }));
     await flush();
 
-    expect(service.saved.map((s) => s.name)).toEqual(['categories', 'products']);
+    expect(service.saved.map((s) => s.name)).toEqual(['erp_custom_categories', 'erp_custom_products']);
     expect(service.saved.every((s) => s.body.external.writable === undefined)).toBe(true);
     const summary = screen.getByTestId('schema-browser-batch-results');
     expect(summary.textContent).toContain('Imported 2 of 2 tables as objects.');
-    expect(summary.textContent).toContain('Products→products');
+    expect(summary.textContent).toContain('Products→erp_custom_products');
   });
 
   it('select-all picks every listed entity set', async () => {
@@ -202,7 +220,7 @@ describe('SchemaBrowser — the datasource page lists the entity sets and import
     fireEvent.click(checkbox('Select all tables'));
     fireEvent.click(screen.getByRole('button', { name: 'Import selected (3)' }));
     await flush();
-    expect(service.saved.map((s) => s.name)).toEqual(['categories', 'products', 'order_details']);
+    expect(service.saved.map((s) => s.name)).toEqual(['erp_custom_categories', 'erp_custom_products', 'erp_custom_order_details']);
   });
 
   it('offers the write opt-in when the datasource allows writes, off until ticked', async () => {
@@ -222,5 +240,54 @@ describe('SchemaBrowser — the datasource page lists the entity sets and import
     fireEvent.click(screen.getByRole('button', { name: 'Import selected (1)' }));
     await flush();
     expect(service.saved[1]!.body.external).toEqual({ remoteName: 'Products' });
+  });
+});
+
+describe('ImportObjectDialog — one table, through the server\'s import door (objectstack#42791)', () => {
+  const dialogImport = () => screen.getByRole('button', { name: 'Import as Object' });
+
+  async function openDialog(set: string) {
+    fireEvent.click(screen.getAllByRole('button', { name: 'Import' })[ENTITY_SETS.findIndex((t) => t.name === set)]!);
+    await flush();
+  }
+
+  it('saves the object and names it as the server did, not as the draft suggested', async () => {
+    const service = mockService();
+    mount(false);
+    await flush();
+    await openDialog('Categories');
+
+    expect(screen.getByText('erp_categories')).toBeTruthy();
+    fireEvent.click(dialogImport());
+    await flush();
+
+    expect(service.saved.map((s) => [s.name, s.body.external])).toEqual([
+      ['erp_custom_categories', { remoteName: 'Categories' }],
+    ]);
+    expect(screen.getByRole('dialog').textContent).toContain('Imported object erp_custom_categories.');
+  });
+
+  it('carries the write opt-in when it is ticked', async () => {
+    const service = mockService();
+    mount(true);
+    await flush();
+    await openDialog('Categories');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Allow writes to this object (read-only otherwise)' }));
+    fireEvent.click(dialogImport());
+    await flush();
+    expect(service.saved[0]!.body.external).toEqual({ remoteName: 'Categories', writable: true });
+  });
+
+  it('keeps the draft on screen with the refusal, so the import can be sent again', async () => {
+    const service = mockService({ refuse: 'Categories' });
+    mount(false);
+    await flush();
+    await openDialog('Categories');
+    fireEvent.click(dialogImport());
+    await flush();
+    expect(service.saved).toEqual([]);
+    expect(screen.getByRole('dialog').textContent).toContain('manage_metadata is required (PERMISSION_DENIED)');
+    expect(screen.getByText('erp_categories')).toBeTruthy();
+    expect(dialogImport().hasAttribute('disabled')).toBe(false);
   });
 });

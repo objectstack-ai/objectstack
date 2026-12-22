@@ -416,6 +416,75 @@ describe('pending person approvers as user references (objectstack#39438)', () =
   });
 });
 
+// ── a request that waits on no one (objectstack#42901) ────────────────────
+
+/**
+ * objectstack#42901 — a step can be left with no approver at all (its one
+ * approver is the submitter it excludes, and no one else administers the
+ * organization). The panel offers no reminder then, and says what the reader
+ * can do: the submitter whom to ask, an administrator to hand it on.
+ */
+describe('a pending request that waits on no one (objectstack#42901)', () => {
+  const STUCK: ApprovalRequestLite = {
+    ...REQ_L2,
+    id: 'req_stuck',
+    pending_approvers: [],
+    pending_approver_names: null,
+    pending_approver_groups: null,
+    decision_progress: undefined,
+    viewer: { can_act: false, is_submitter: true, can_override: false },
+  };
+  const as = (viewer: ApprovalRequestLite['viewer'], over: Partial<ApprovalRequestLite> = {}): ApprovalRequestLite =>
+    ({ ...STUCK, viewer, ...over });
+  const ADMIN = { can_act: false, is_submitter: false, can_override: true };
+  const READER = { can_act: false, is_submitter: false, can_override: false };
+  const en = builtInLocales.en;
+
+  it('tells the submitter whom to ask, and offers no reminder', async () => {
+    renderPanel({ requests: [STUCK] });
+    const notice = await screen.findByTestId('approval-no-approver-notice');
+    expect(notice.textContent).toContain(en.approvalsInbox.noApproverNotice);
+    expect(screen.getByTestId('approval-no-approver-next').textContent).toBe(en.approvalsInbox.noApproverAsk);
+    expect(screen.queryByRole('button', { name: /Send reminder/ })).toBeNull();
+  });
+
+  it('tells an administrator to hand it on, their own request included', async () => {
+    renderPanel({ requests: [as({ ...ADMIN, is_submitter: true })] });
+    expect((await screen.findByTestId('approval-no-approver-next')).textContent).toBe(en.approvalsInbox.noApproverHandOn);
+  });
+
+  it('tells any other reader the fact alone', async () => {
+    renderPanel({ requests: [as(READER)] });
+    await screen.findByTestId('approval-no-approver-notice');
+    expect(screen.queryByTestId('approval-no-approver-next')).toBeNull();
+  });
+
+  it('CONTROL: a request that waits on a person draws no notice and keeps the reminder', async () => {
+    renderPanel({ requests: [as(STUCK.viewer, { pending_approvers: ['u_boss'] })] });
+    expect(await screen.findByRole('button', { name: /Send reminder/ })).toBeTruthy();
+    expect(screen.queryByTestId('approval-no-approver-notice')).toBeNull();
+  });
+
+  it('offers no reminder on a slate of positions alone, which names no person', async () => {
+    renderPanel({ requests: [as(STUCK.viewer, { pending_approvers: ['position:legal'] })] });
+    expect(await screen.findByTestId('approver-chip')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Send reminder/ })).toBeNull();
+  });
+
+  it('the record header tag gives each reader their own next step, in every pack', () => {
+    for (const [locale, pack] of Object.entries(builtInLocales)) {
+      const packT = (key: string) => key.split('.').reduce((at: any, part) => at[part], pack);
+      const texts = [ADMIN, STUCK.viewer, READER].map((viewer) => adminRescueTagText(packT, as(viewer), 'Legal'));
+      expect(texts, locale).toEqual([
+        pack.detail.approvalNoApproverHandOn, pack.detail.approvalNoApproverAsk, pack.detail.approvalNoApprover,
+      ]);
+      expect(new Set(texts).size, locale).toBe(3);
+    }
+    // CONTROL: a request that waits on a person keeps the header's own tag.
+    expect(adminRescueTagText(() => 'x', as(ADMIN, { pending_approvers: ['u_boss'] }), 'Legal')).toBeUndefined();
+  });
+});
+
 // ── a request that went to the administrators (objectstack#39801) ──────────
 
 /**

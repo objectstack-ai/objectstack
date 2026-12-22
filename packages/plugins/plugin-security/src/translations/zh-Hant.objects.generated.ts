@@ -48,6 +48,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "授予者",
         help: "授予此權限集的使用者。"
       },
+      granted_at_account_creation: {
+        label: "建立帳號時授予",
+        help: "表示該使用者在帳號建立時（透過建立使用者或新增 SSO 使用者）取得此權限集。這類指派不需要失效時間或原因。由平台填寫；其他方式的指派，以及開始記錄之前的指派，此項為空。"
+      },
       valid_from: {
         label: "生效時間",
         help: "指派從此時間起生效。留空則立即生效。時間一到即生效，不需等待任何排程工作。"
