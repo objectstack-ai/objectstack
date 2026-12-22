@@ -4,6 +4,7 @@
 '@objectstack/core': minor
 '@objectstack/spec': patch
 'create-objectstack': patch
+'@objectstack/scenarios': patch
 ---
 
 feat(plugin-security)!: a permission set given to a person directly must state its end date and its reason
@@ -28,3 +29,5 @@ What to change: send `valid_until` and `reason` with every grant your scripts, f
 The last-administrator guard's refusal now says how to leave a platform administrator with no end date: create another user with the `admin_full_access` set, or declare a platform owner in `OS_PLATFORM_OWNER_EMAIL`.
 
 `@objectstack/core` exports `ACCOUNT_CREATION_GRANT`, `markAccountCreationGrant` and `isAccountCreationGrantFor`, the server-side mark the two account-creation routes set on their own write. A request cannot set it.
+
+The scenario runner (`@objectstack/scenarios`) now sends both values when it gives a persona its permission set.
