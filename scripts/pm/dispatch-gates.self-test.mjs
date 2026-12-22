@@ -12611,6 +12611,11 @@ export function selfTest({ tier = 'full' } = {}) {
   const noneLine = changedLineLines(null).join('\n');
   t('an explicit path list is NOT MEASURED, said out loud, never a silent under', noneLine.includes('NOT MEASURED') && !noneLine.includes('under.') && noneLine.includes('--pr'), noneLine);
   t('the threshold is read from the gate — no second copy here — and it is the ruled 3000', HUMAN_MERGE_LINE_THRESHOLD === 3000 && changedLineLines({ additions: 3001, deletions: 0 }).join('\n').includes('OVER'));
+  const namedBase = { ref: 'origin/trunk', mergeBase: 'abcdef0123456789' };
+  t('⭐ a run that named its base carries that ref and its merge base on the changed-lines line, under and over the threshold alike',
+    [1, HUMAN_MERGE_LINE_THRESHOLD + 1].every((additions) => changedLineLines({ additions, deletions: 0 }, namedBase)[0].includes("measured against --base 'origin/trunk' (merge base abcdef012)")),
+    changedLineLines({ additions: 1, deletions: 0 }, namedBase)[0]);
+  t('CONTROL: a run that named none says nothing of a base flag', ![overLine, atLine, noneLine].some((line) => line.includes(BASE_FLAG)));
   t('a text buffer counts its lines, an unterminated last line included', lineCountOf(Buffer.from('a\nb\n')) === 2 && lineCountOf(Buffer.from('a\nb')) === 2 && lineCountOf(Buffer.alloc(0)) === 0);
   t('a buffer with a NUL in its first 8000 bytes is binary: null, which the caller counts as zero lines', lineCountOf(Buffer.from([0x61, 0, 0x62])) === null);
   // #30718: the size count is RENAME-AWARE, as GitHub's additions + deletions
@@ -15408,11 +15413,27 @@ export function selfTest({ tier = 'full' } = {}) {
       `${BASE_FLAG} beside explicit paths is refused by argv — paths carry no diff, so the flag is never dropped silently`,
       basePathsRun.status === 2 && (basePathsRun.stderr ?? '').includes(`${BASE_FLAG} names the ref the change set is derived against`),
     );
+    // The ref reaches STDOUT through the real CLI. On a tree with nothing to derive the same no-diff refusal
+    // answers; the plain `--tier` run below is the unnamed control.
+    const noDiff = (run) => run.status === 2 && (run.stderr ?? '').includes(NO_DIFF_REFUSAL);
+    const namedTierRun = runCli(['--tier', BASE_FLAG, DEFAULT_BASE_REF]);
+    t(
+      `⭐ --tier with ${BASE_FLAG} names the ref on stdout — or the exit-2 no-diff refusal`,
+      noDiff(namedTierRun) || (namedTierRun.status === 0 && (namedTierRun.stdout ?? '').includes(`measured against ${BASE_FLAG} '${DEFAULT_BASE_REF}' (merge base `)),
+      { status: namedTierRun.status, out: (namedTierRun.stdout ?? '').slice(0, 300) },
+    );
+    // `--ran` renders through `derive`, a whole-tree derivation: its wiring is read off the source, not bought with one.
+    const engineText = readFileSync(fileURLToPath(ENGINE_URL), 'utf8');
+    t(
+      `⭐ …and ${RAN_FLAG} is handed the same named base: the CLI passes it to derive, and derive to the verdict lines`,
+      engineText.includes('mode, runRecord, size, base });') && engineText.includes('jobFilteredJobs: jobFiltered.rows.length,\n    }, base)) console.log(line);'),
+    );
     const tierDerivedRun = runCli(['--tier']);
     t(
       '--tier with no paths derives the change set and prints the MEASURED changed-lines line beside the tier verdict'
         + ' — or the exit-2 no-diff refusal on a tree that has nothing to derive',
       (tierDerivedRun.status === 0 && (tierDerivedRun.stdout ?? '').includes('Changed lines — ')
+        && !(tierDerivedRun.stdout ?? '').includes(BASE_FLAG)
         && !(tierDerivedRun.stdout ?? '').includes('NOT MEASURED') && (tierDerivedRun.stderr ?? '').includes('changed lines:'))
         || (tierDerivedRun.status === 2 && (tierDerivedRun.stderr ?? '').includes(NO_DIFF_REFUSAL)),
       { status: tierDerivedRun.status, out: (tierDerivedRun.stdout ?? '').slice(0, 300), err: (tierDerivedRun.stderr ?? '').slice(0, 300) },
@@ -16069,6 +16090,17 @@ export function selfTest({ tier = 'full' } = {}) {
     t(
       'and the green verdict is the same line in the same place, still naming the derived total and the two counts',
       greenLines[greenLines.length - 1].startsWith('✓ dispatch-gates --ran: 3 derived famil(ies) accounted for — 3 run, 0 NOT-MEASURED'),
+    );
+    const NAMED_BASE = { ref: 'origin/trunk', mergeBase: 'abcdef0123456789' };
+    t(
+      '⭐ a run that named its base carries that ref and its merge base on BOTH verdict lines',
+      [full, short].every((recon) => runReconciliationLines(recon, {}, NAMED_BASE).at(-1).includes("derived famil(ies) against --base 'origin/trunk' (merge base abcdef012) ")),
+      runReconciliationLines(full, {}, NAMED_BASE).at(-1),
+    );
+    t(
+      'CONTROL: …every other line is the unnamed run\'s, byte for byte, and an unnamed run names no base',
+      runReconciliationLines(full, {}, NAMED_BASE).slice(0, -1).join('\n') === greenLines.slice(0, -1).join('\n')
+        && !greenText.includes(BASE_FLAG) && !redLines.join('\n').includes(BASE_FLAG),
     );
     t('the rendering discloses what this number does NOT cover', greenText.includes('always-runs tail'));
 

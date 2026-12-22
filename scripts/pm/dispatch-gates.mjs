@@ -14165,9 +14165,11 @@ export function tierLines(result) {
  * line: an absent line would mean both "under" and "this build has no size
  * derivation", and a claim comment is written from whatever the run said. An
  * explicit path list carries no diff, so it is NOT MEASURED — said out loud,
- * never a silent "under". Pure.
+ * never a silent "under". `base` is the ref a run passed with `BASE_FLAG`, named
+ * on the measured line (`derivationBasePhrase`); without one the line is as it
+ * always was. Pure.
  */
-export function changedLineLines(size) {
+export function changedLineLines(size, base = null) {
   const s = sizeVerdict(size);
   const t = s.threshold;
   if (!s.measured) {
@@ -14177,7 +14179,7 @@ export function changedLineLines(size) {
         ' and at landing by `node scripts/pm/check-governed-merges.mjs --pr <n>`.',
     ];
   }
-  const reading = `Changed lines — ${s.changedLines} (+${s.additions} / -${s.deletions}; generated files INCLUDED) vs the human-merge threshold ${t}:`;
+  const reading = `Changed lines — ${s.changedLines} (+${s.additions} / -${s.deletions}; generated files INCLUDED${base === null ? '' : `; measured against ${derivationBasePhrase(base)}`}) vs the human-merge threshold ${t}:`;
   if (!s.exceeds) {
     return [
       `${reading} under. Read off THIS worktree's diff against the merge base, not off the PR; the landing pre-check` +
@@ -16166,8 +16168,12 @@ export function runReconciliation({
  * derivation beside it (the self-test's fixtures) naming exactly the two blocks
  * that print unconditionally, which is the true answer for a run with none of
  * the other three (#16795).
+ *
+ * `base` is the ref a run passed with `BASE_FLAG`. The verdict line names it
+ * (`derivationBasePhrase`), because the derived total it states is a total
+ * against THAT ref; without one the line is as it always was.
  */
-export function runReconciliationLines(recon, outside = {}) {
+export function runReconciliationLines(recon, outside = {}, base = null) {
   const lines = [];
   const marker = RUN_RECORD_UNMEASURED_MARKER;
   lines.push(
@@ -16306,11 +16312,12 @@ export function runReconciliationLines(recon, outside = {}) {
     '  ⛔ This answers ONE link: what this card DERIVES against what you RAN. It is not a complete account of what CI runs on the PR —' +
       ` ${outsideBlocksPhrase(outside)} are each outside the derived total, each printed under its own heading by a run without --ran.`,
   );
+  const against = base === null ? '' : ` against ${derivationBasePhrase(base)}`;
   lines.push(
     recon.ok
-      ? `✓ dispatch-gates --ran: ${recon.derivedTotal} derived famil(ies) accounted for — ${recon.ran.length} run,`
+      ? `✓ dispatch-gates --ran: ${recon.derivedTotal} derived famil(ies)${against} accounted for — ${recon.ran.length} run,`
         + ` ${recon.notMeasured.length} ${marker}${notMeasuredEvidenceTerm(recon)}.`
-      : `✗ dispatch-gates --ran: ${recon.unrun.length} of ${recon.derivedTotal} derived famil(ies) UNRUN.`,
+      : `✗ dispatch-gates --ran: ${recon.unrun.length} of ${recon.derivedTotal} derived famil(ies)${against} UNRUN.`,
   );
   return lines;
 }
@@ -16648,7 +16655,7 @@ export function machineReadableOutput(mode, { paths, size = null, matchedRows, k
   );
 }
 
-function derive(paths, { showResidue = false, mode = 'human', runRecord = [], size = null } = {}) {
+function derive(paths, { showResidue = false, mode = 'human', runRecord = [], size = null, base = null } = {}) {
   // The reachability sweep runs BEFORE a line is printed, so its refusals
   // (#4690: an empty corpus, or an all-unreachable answer) come out as a
   // failed derivation rather than as a footnote under an answer that already
@@ -16835,7 +16842,7 @@ function derive(paths, { showResidue = false, mode = 'human', runRecord = [], si
       widePopulation: widePopulationRows.length,
       pendingChangeset: pending.length,
       jobFilteredJobs: jobFiltered.rows.length,
-    })) console.log(line);
+    }, base)) console.log(line);
     return recon.ok ? 0 : 1;
   }
 
@@ -16893,7 +16900,7 @@ function derive(paths, { showResidue = false, mode = 'human', runRecord = [], si
   for (const line of tierLines(deriveTier(paths))) console.log(line);
   // The changed-line reading beside it (2026-09-18 ruling), on every run for
   // the same reason the tier verdict is.
-  for (const line of changedLineLines(size)) console.log(line);
+  for (const line of changedLineLines(size, base)) console.log(line);
   console.log('');
   // The block a dev PASTES carries only families a dev can run (#14004). The
   // CI-measured ones are not dropped — they get their own heading below, past
@@ -17299,8 +17306,10 @@ function gitPathList([subcommand, ...rest], cwd) {
  * nobody checks.
  *
  * A warning in the docs cannot close that, because the wrong list is produced
- * OUTSIDE this tool by whoever typed the range. So the tool computes it, and
- * the range it uses is not a caller's to get wrong. The explicit-path form is
+ * OUTSIDE this tool by whoever typed the range. So the tool computes it. A
+ * caller may name the REF the merge base is taken with (`BASE_FLAG`), and then
+ * the `--tier` and `--ran` answers name that ref on stdout; the shape of the
+ * range is always this function's, never a caller's. The explicit-path form is
  * untouched and is still the PM's form: at dispatch time the card's file
  * surface is a HYPOTHESIS about files that do not exist yet, and no git range
  * can answer that. Derivation is what the no-path invocation means, never an
@@ -17430,6 +17439,16 @@ export function lineCountOf(bytes) {
 }
 
 /**
+ * The base a run named with `BASE_FLAG`, as the answer on stdout names it. A
+ * ref can sit anywhere on the branch, its own pushed tip included, so a tier or
+ * a run verdict measured against one has to carry the ref, and the merge base
+ * beside it because a ref moves. Pure.
+ */
+function derivationBasePhrase({ ref, mergeBase }) {
+  return `${BASE_FLAG} '${ref}' (merge base ${mergeBase.slice(0, 9)})`;
+}
+
+/**
  * Provenance for a derived run, on STDERR.
  *
  * `--tier` output is pasted verbatim into a claim comment, so stdout has to
@@ -17550,7 +17569,8 @@ export const RAN_FLAG = '--ran';
  * `overlap-check.mjs --base=REF` does; with no `--base` nothing changes. It
  * names a DERIVATION base, so beside explicit paths (which carry no diff) it
  * is refused rather than silently ignored. `--ran` derives through the same
- * call, so it reads the same base.
+ * call, so it reads the same base. The `--tier` and `--ran` answers name the
+ * ref on stdout, since both lines are quoted away from stderr's provenance.
  */
 export const BASE_FLAG = '--base';
 
@@ -18612,6 +18632,8 @@ if (invokedDirectly) {
     // The changed-line reading travels with a DERIVED change set only; an
     // explicit path list carries no diff and prints NOT MEASURED.
     let size = null;
+    // Set only when the caller passed `BASE_FLAG`: a default run's stdout names no base and stays as it was.
+    let base = null;
     if (argvPaths.length > 0) {
       paths = declaredPaths;
     } else {
@@ -18641,6 +18663,7 @@ if (invokedDirectly) {
       console.error('');
       paths = derived.paths;
       size = derived.size;
+      if (argv.base !== null) base = { ref: derived.base, mergeBase: derived.mergeBase };
     }
     try {
       // `--tier` answers the claim-time question alone: it reads no workflow and
@@ -18648,14 +18671,14 @@ if (invokedDirectly) {
       // cannot run — and a claim comment is written before any of that matters.
       if (process.argv.includes('--tier')) {
         for (const line of tierLines(deriveTier(paths))) console.log(line);
-        for (const line of changedLineLines(size)) console.log(line);
+        for (const line of changedLineLines(size, base)) console.log(line);
       } else {
         // The only mode with a VERDICT in it, so the only one whose exit code
         // carries an answer rather than "the derivation completed". A run that
         // names unrun families must not exit 0: this mode exists because a
         // report claiming coverage it did not have read exactly like one that
         // did, and an exit code is the half of that a caller cannot paraphrase.
-        const status = derive(paths, { showResidue: process.argv.includes('--residue'), mode, runRecord, size });
+        const status = derive(paths, { showResidue: process.argv.includes('--residue'), mode, runRecord, size, base });
         if (status) process.exit(status);
       }
     } catch (err) {
