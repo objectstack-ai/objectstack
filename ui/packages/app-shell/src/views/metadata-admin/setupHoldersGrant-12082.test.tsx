@@ -15,8 +15,11 @@
  *  - Add (a junction row created): `relatedNew`, the create grant;
  *  - Remove (a junction row deleted): `relatedRowDelete`, the delete grant.
  *
- * The permission set's empty state follows Add: its sentence telling the
- * reader to click Add is said only where Add is offered.
+ * objectstack#43085 — the permission set's section has since dropped Add: a
+ * new grant needs an end date and a reason, which only Setup's Usage tab asks
+ * for. So it offers no Add and no picker under any grant, its Remove still
+ * follows the delete grant, and its empty state never says to click Add. The
+ * position's section is unchanged.
  *
  * Real subjects: both sections under the REAL `MePermissionsProvider` holding
  * the caller's `/me/permissions` answer. The adapter and the metadata store
@@ -156,6 +159,8 @@ const SECTIONS = [
     object: GRANT_OBJECT,
     holder: 'Direct Dana',
     add: 'Add user',
+    /** objectstack#43085 — no Add under any grant (module doc). */
+    offersAdd: false,
     element: <AssignedUsersSection permissionSetName="showcase_contributor" />,
   },
   {
@@ -163,6 +168,7 @@ const SECTIONS = [
     object: HOLDING_OBJECT,
     holder: 'Held Henry',
     add: 'Add holder',
+    offersAdd: true,
     element: <PositionHoldersSection name="auditor" />,
   },
 ] as const;
@@ -182,6 +188,10 @@ const offered = (section: Section) => ({
   remove: screen.queryAllByRole('button', { name: 'Remove' }).length > 0,
 });
 
+/** What a section offers under a grant that opens `add` / `remove`: Add only where the section has one. */
+const expectedOf = (section: Section, open: { add: boolean; picker: boolean; remove: boolean }) =>
+  section.offersAdd ? open : { ...open, add: false, picker: false };
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
@@ -189,9 +199,9 @@ afterEach(() => {
 });
 
 describe.each(SECTIONS)("Setup's $name reads relatedNew / relatedRowDelete on its assignment object (objectui#12082)", (section) => {
-  it('an organization administrator — create and delete, never edit, on the assignment object beside a super-user wildcard — sees the holders and is offered Add and Remove', async () => {
+  it('an organization administrator — create and delete, never edit, on the assignment object beside a super-user wildcard — sees the holders and is offered Remove, and Add where the section has one', async () => {
     await mount(section, ORG_ADMIN);
-    expect(offered(section)).toEqual({ add: true, picker: true, remove: true });
+    expect(offered(section)).toEqual(expectedOf(section, { add: true, picker: true, remove: true }));
   });
 
   it('CONTROL — a holder whose explicit entry grants neither create nor delete is offered neither, a super-user wildcard beside it or not', async () => {
@@ -206,7 +216,7 @@ describe.each(SECTIONS)("Setup's $name reads relatedNew / relatedRowDelete on it
     ['full', SHAPE.full, { add: true, picker: true, remove: true }],
   ] as const)('under a %s grant on the assignment object, Add follows create and Remove follows delete', async (_shape, bits, expected) => {
     await mount(section, answer({ [section.object]: bits }));
-    expect(offered(section)).toEqual(expected);
+    expect(offered(section)).toEqual(expectedOf(section, expected));
   });
 
   it('an effective operation set without create or delete closes both, whatever the grant', async () => {
@@ -216,25 +226,24 @@ describe.each(SECTIONS)("Setup's $name reads relatedNew / relatedRowDelete on it
 
   it('CONTROL — with no permission provider both are offered, as before', async () => {
     await mount(section, null);
-    expect(offered(section)).toEqual({ add: true, picker: true, remove: true });
+    expect(offered(section)).toEqual(expectedOf(section, { add: true, picker: true, remove: true }));
   });
 });
 
 /**
- * A permission set nobody holds. The empty state's first sentence says so under
- * every grant; its second tells the reader to click Add, so it is said only
- * where the Add button is offered. Said to a caller offered no Add, it names a
- * button that is not there.
+ * A permission set nobody holds. The empty state says so under every grant,
+ * and never tells the reader to click Add: the section has no Add
+ * (objectstack#43085), so the sentence would name a button that is not there.
  *
- * The two grants flip create and delete in opposite directions, so a gate on
- * the wrong row reads red in both cases.
+ * The two grants flip create and delete in opposite directions, so a gate that
+ * still read the create grant reads red in one of them.
  */
 const EMPTY_STATE = [
   { locale: 'en-US', statement: /No users assigned yet/, add: 'Add user' },
   { locale: 'zh-CN', statement: /还没有分配任何用户/, add: '添加用户' },
 ] as const;
 
-describe.each(EMPTY_STATE)("AssignedUsersSection's empty state names Add only where Add is offered, in $locale (objectui#12082)", ({ locale, statement, add }) => {
+describe.each(EMPTY_STATE)("AssignedUsersSection's empty state never names Add, in $locale (objectui#12082, objectstack#43085)", ({ locale, statement, add }) => {
   /** Mounts a set with no holders and returns its empty state, found by its first sentence. */
   async function mountUnheld(perms: MePermissionsResponse) {
     localeFixture = locale;
@@ -246,15 +255,12 @@ describe.each(EMPTY_STATE)("AssignedUsersSection's empty state names Add only wh
     return screen.findByText(statement);
   }
 
-  it('with the create grant closed, it says nobody is assigned and does not say to click Add', async () => {
-    const empty = await mountUnheld(answer({ [GRANT_OBJECT]: SHAPE.deleteOnly }));
+  it.each([
+    ['closed', SHAPE.deleteOnly],
+    ['open', SHAPE.createOnly],
+  ] as const)('with the create grant %s, it says nobody is assigned and does not say to click Add', async (_state, bits) => {
+    const empty = await mountUnheld(answer({ [GRANT_OBJECT]: bits }));
     expect(screen.queryByRole('button', { name: add })).toBeNull();
     expect(empty.textContent).not.toContain(add);
-  });
-
-  it('with the create grant open, it says both, and the button it names is offered', async () => {
-    const empty = await mountUnheld(answer({ [GRANT_OBJECT]: SHAPE.createOnly }));
-    expect(screen.getByRole('button', { name: add })).toBeInTheDocument();
-    expect(empty.textContent).toContain(add);
   });
 });

@@ -97,6 +97,16 @@ export const MANAGED_EXTENSION_FIELDS: Readonly<Record<string, ReadonlySet<strin
     // such name at the pinned version. Never generically editable: the seed
     // writes it and `os user set-password` clears it, both as the system.
     'dev_seed_credential',
+    // #42235 — why the platform placed a ban (a closed code beside the vendor's
+    // free-text `ban_reason`, the `sys_api_key.revoked_reason` precedent).
+    // better-auth neither reads nor writes it (not `additionalFields`, for the
+    // `ai_access` reason above: better-auth would SELECT it on every
+    // getSession); the ban write lands it through the data engine
+    // (`user-ban-write.ts`). Declared so D7 proves better-auth's user schema
+    // owns no such name at the pinned version. Never generically editable: it
+    // decides who may lift an AI service account's stop
+    // (`service-account-stop-guard.ts`) and which ban the directory lifts.
+    'ban_cause',
   ]),
   sys_organization: new Set([
     // ADR-0069 D3 — the toggle-era per-org MFA column. Retired: an
