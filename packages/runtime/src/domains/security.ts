@@ -61,6 +61,7 @@ import { readDispatchedBody } from '../deferred-request-body.js';
 // [#23214] The repo's one sentence for a repeated single-valued parameter.
 import { repeatedQueryParamMessage } from '@objectstack/rest';
 import { catalogNotImplemented } from './own-door-bridge.js';
+import { decodePathSegment } from '../path-segment.js';
 
 export function createSecurityDomain(deps: DomainHandlerDeps): DomainRoute {
     return {
@@ -248,7 +249,7 @@ export async function handleSecurityRequest(
 
         // POST /security/suggested-bindings/:id/confirm|dismiss|reopen
         if (parts.length === 3 && m === 'POST') {
-            const id = decodeURIComponent(parts[1]);
+            const id = decodePathSegment(parts[1], 'suggestion id');
             if (parts[2] === 'confirm') {
                 const result = await service.confirmAudienceBindingSuggestion(ec, id);
                 return { handled: true, response: deps.success(result) };

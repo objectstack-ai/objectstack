@@ -156,6 +156,7 @@ import {
 import { readEffectiveTenancyPosture } from './activation-gate.js';
 import { readPermissionSetPackageQuery, refusedNameAnswer, resolvePermissionSetAddress } from './catalog-activation.js';
 import { catalogNotImplemented } from './own-door-bridge.js';
+import { decodePathSegment } from '../path-segment.js';
 import { fieldsFromZodIssues, validationFailure } from '../validation-failure.js';
 import { multiReplicaPairCreationRefusal, multiReplicaPackageChangeError } from '../multi-replica-package-refusal.js';
 import type { HttpProtocolContext, HttpDispatcherResult } from '../http-dispatcher.js';
@@ -443,7 +444,7 @@ export async function handlePermissionSetAdjustmentWrite(
         if (parts.length !== 3 || !parts[1]) {
             return { handled: true, response: deps.error('Path must be PUT /security/permission-sets/:name/adjustment', 400) };
         }
-        const name = decodeURIComponent(parts[1]);
+        const name = decodePathSegment(parts[1], 'permission set name');
         const queryReading = readPermissionSetPackageQuery(deps, query, PERMISSION_SET_ADJUSTMENT_QUERY_PARAMS);
         if (queryReading.refusal) return queryReading.refusal;
         const dryRunReading = readDryRun(deps, query);

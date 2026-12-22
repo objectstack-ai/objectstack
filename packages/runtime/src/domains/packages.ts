@@ -208,6 +208,7 @@ import { getMetadataTypeRedactor } from '@objectstack/spec/kernel';
 import { analyzeRelationshipTraversals } from '@objectstack/formula';
 import { referenceTargetOf } from '@objectstack/spec/data';
 import { catalogNotImplemented } from './own-door-bridge.js';
+import { decodePathSegment } from '../path-segment.js';
 // [#40333, ADR-0146 D3] The organization customization package at these doors:
 // which row is it (id AND namespace), the `409` of each act it refuses, and its
 // ensure door's body refusal.
@@ -3251,7 +3252,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
         // PATCH /packages/:id/enable
         if (parts.length === 2 && parts[1] === 'enable' && m === 'PATCH') {
             const denied = requireManageMetadata(deps, _context); if (denied) return denied;
-            const id = decodeURIComponent(parts[0]);
+            const id = decodePathSegment(parts[0], 'package id');
             // [ADR-0131 D12 items 7–8] Under a wall, the platform operator's.
             const walled = await refuseWalledCatalogPackageWrite(deps, _context, `Enabling package "${id}"`);
             if (walled) return walled;
@@ -3322,7 +3323,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
         // PATCH /packages/:id/disable
         if (parts.length === 2 && parts[1] === 'disable' && m === 'PATCH') {
             const denied = requireManageMetadata(deps, _context); if (denied) return denied;
-            const id = decodeURIComponent(parts[0]);
+            const id = decodePathSegment(parts[0], 'package id');
             // [ADR-0131 D12 items 7–8] Under a wall, the platform operator's.
             const walled = await refuseWalledCatalogPackageWrite(deps, _context, `Disabling package "${id}"`);
             if (walled) return walled;
@@ -3410,7 +3411,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
         // POST /packages/:id/publish → publish package metadata
         if (parts.length === 2 && parts[1] === 'publish' && m === 'POST') {
             const denied = requireManageMetadata(deps, _context); if (denied) return denied;
-            const id = decodeURIComponent(parts[0]);
+            const id = decodePathSegment(parts[0], 'package id');
             // [ADR-0131 D12 items 7–8] Under a wall, the platform operator's.
             const walled = await refuseWalledCatalogPackageWrite(deps, _context, `Publishing package "${id}"`);
             if (walled) return walled;
@@ -3458,7 +3459,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
         // dependency, unlike /publish above.
         if (parts.length === 2 && parts[1] === 'publish-drafts' && m === 'POST') {
             const denied = requireManageMetadata(deps, _context); if (denied) return denied;
-            const id = decodeURIComponent(parts[0]);
+            const id = decodePathSegment(parts[0], 'package id');
             // [ADR-0131 D12 items 7–8] Under a wall, the platform operator's.
             const walled = await refuseWalledCatalogPackageWrite(deps, _context, `Publishing the drafts of package "${id}"`);
             if (walled) return walled;
@@ -3916,7 +3917,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
         // with no stored row).
         if (parts.length === 2 && parts[1] === 'discard-drafts' && m === 'POST') {
             const denied = requireManageMetadata(deps, _context); if (denied) return denied;
-            const id = decodeURIComponent(parts[0]);
+            const id = decodePathSegment(parts[0], 'package id');
             // [ADR-0131 D12 items 7–8] Under a wall, the platform operator's.
             const walled = await refuseWalledCatalogPackageWrite(deps, _context, `Discarding the drafts of package "${id}"`);
             if (walled) return walled;
@@ -3959,7 +3960,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             // [#23546] The commit trail's own gate: `studio.access`, not the
             // package read cohort's `setup.access`.
             const denied = requireCommitTrailReadCapability(deps, _context); if (denied) return denied;
-            const id = decodeURIComponent(parts[0]);
+            const id = decodePathSegment(parts[0], 'package id');
             const protocol = await resolveProtocol(deps, _context);
             if (protocol && typeof protocol.listCommits === 'function') {
                 try {
@@ -3995,8 +3996,8 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
         // rows before its own guard.
         if (parts.length === 4 && parts[1] === 'commits' && parts[3] === 'revert' && m === 'POST') {
             const denied = requireManageMetadata(deps, _context); if (denied) return denied;
-            const id = decodeURIComponent(parts[0]);
-            const commitId = decodeURIComponent(parts[2]);
+            const id = decodePathSegment(parts[0], 'package id');
+            const commitId = decodePathSegment(parts[2], 'commit id');
             // [ADR-0131 D12 items 7–8] Under a wall, the platform operator's.
             const walled = await refuseWalledCatalogPackageWrite(deps, _context, `Reverting commit "${commitId}"`);
             if (walled) return walled;
@@ -4032,7 +4033,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
         // path's package decides, as for the per-commit revert above.
         if (parts.length === 2 && parts[1] === 'rollback' && m === 'POST') {
             const denied = requireManageMetadata(deps, _context); if (denied) return denied;
-            const id = decodeURIComponent(parts[0]);
+            const id = decodePathSegment(parts[0], 'package id');
             // [ADR-0131 D12 items 7–8] Under a wall, the platform operator's.
             const walled = await refuseWalledCatalogPackageWrite(deps, _context, `Rolling back package "${id}"`);
             if (walled) return walled;
@@ -4069,7 +4070,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
         // POST /packages/:id/revert → revert package to last published state
         if (parts.length === 2 && parts[1] === 'revert' && m === 'POST') {
             const denied = requireManageMetadata(deps, _context); if (denied) return denied;
-            const id = decodeURIComponent(parts[0]);
+            const id = decodePathSegment(parts[0], 'package id');
             // [ADR-0131 D12 items 7–8] Under a wall, the platform operator's.
             const walled = await refuseWalledCatalogPackageWrite(deps, _context, `Reverting package "${id}"`);
             if (walled) return walled;
@@ -4155,7 +4156,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
         // sys_metadata overlay rows bound to this package (offline export).
         if (parts.length === 2 && parts[1] === 'export' && m === 'GET') {
             const denied = requireReadCapability(deps, _context); if (denied) return denied;
-            const id = decodeURIComponent(parts[0]);
+            const id = decodePathSegment(parts[0], 'package id');
             const manifest = await assemblePackageManifest(deps, id, registry, _context);
             if (!manifest) {
                 return { handled: true, response: deps.error(`Package '${id}' not found`, 404) };
@@ -4180,7 +4181,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
             if (unknownQuery !== undefined) {
                 return { handled: true, response: deps.error(unknownQuery, 400, { code: 'VALIDATION_ERROR' }) };
             }
-            const id = decodeURIComponent(parts[0]);
+            const id = decodePathSegment(parts[0], 'package id');
             // A `.custom` id is refused naming its base, whether or not the
             // pair is installed: the question is about the id's shape, and the
             // base's read answers it.
@@ -4220,7 +4221,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
         // item is judged by is the save door's, inside the protocol.
         if (parts.length === 2 && parts[1] === 'move-in' && m === 'POST') {
             const denied = requireManageMetadata(deps, _context); if (denied) return denied;
-            const id = decodeURIComponent(parts[0]);
+            const id = decodePathSegment(parts[0], 'package id');
             // [ADR-0131 D12 items 7–8] Under a wall, the platform operator's.
             const walled = await refuseWalledCatalogPackageWrite(deps, _context, `Moving loose metadata into package "${id}"`);
             if (walled) return walled;
@@ -4365,7 +4366,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
         // measured against, and the route does not implement it.
         if (parts.length === 2 && parts[1] === 'duplicate' && m === 'POST') {
             const denied = requireManageMetadata(deps, _context); if (denied) return denied;
-            const id = decodeURIComponent(parts[0]);
+            const id = decodePathSegment(parts[0], 'package id');
             // [ADR-0131 D12 items 7–8] Under a wall, the platform operator's.
             const walled = await refuseWalledCatalogPackageWrite(deps, _context, `Duplicating package "${id}"`);
             if (walled) return walled;
@@ -4427,7 +4428,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
         // refused `403`) — and the request shape, all before the protocol runs.
         if (parts.length === 2 && parts[1] === 'ensure-customization' && m === 'POST') {
             const denied = requireManageMetadata(deps, _context); if (denied) return denied;
-            const id = decodeURIComponent(parts[0]);
+            const id = decodePathSegment(parts[0], 'package id');
             // [ADR-0131 D12 items 7–8] Under a wall, the platform operator's.
             const walled = await refuseWalledCatalogPackageWrite(deps, _context, `Ensuring the customization package of "${id}"`);
             if (walled) return walled;
@@ -4525,7 +4526,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
         // one is asked for (#17416 — see `readRequestedVersion`).
         if (parts.length === 1 && m === 'GET') {
             const denied = requireReadCapability(deps, _context); if (denied) return denied;
-            const id = decodeURIComponent(parts[0]);
+            const id = decodePathSegment(parts[0], 'package id');
             const pkg = registry.getPackage(id);
             if (!pkg) return { handled: true, response: deps.error(`Package '${id}' not found`, 404) };
             // [#17416] The version scope is applied AFTER the id lookup, so an
@@ -4574,7 +4575,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
         // `manifest` wrapper.
         if (parts.length === 1 && m === 'PATCH') {
             const denied = requireManageMetadata(deps, _context); if (denied) return denied;
-            const id = decodeURIComponent(parts[0]);
+            const id = decodePathSegment(parts[0], 'package id');
             // [ADR-0131 D12 items 7–8] Under a wall, the platform operator's.
             const walled = await refuseWalledCatalogPackageWrite(deps, _context, `Updating package "${id}"`);
             if (walled) return walled;
@@ -4691,7 +4692,7 @@ export async function handlePackagesRequest(deps: DomainHandlerDeps, path: strin
         // delete). Use case: "I don't want this package anymore."
         if (parts.length === 1 && m === 'DELETE') {
             const denied = requireManageMetadata(deps, _context); if (denied) return denied;
-            const id = decodeURIComponent(parts[0]);
+            const id = decodePathSegment(parts[0], 'package id');
             // [ADR-0131 D12 items 7–8] Under a wall, the platform operator's.
             const walled = await refuseWalledCatalogPackageWrite(deps, _context, `Deleting package "${id}"`);
             if (walled) return walled;
