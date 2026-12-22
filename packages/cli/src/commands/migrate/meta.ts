@@ -93,10 +93,11 @@ const VALUE_SHAPE_GATE_MAJOR = 17;
  * ## Why not `PROTOCOL_MAJOR` (the answer this replaces)
  *
  * A tombstone closes with the house sentence "Run `os migrate meta --from N`
- * to list the mechanical edits for existing sources", and its `N` is the major
- * the source was AUTHORED against — one below the `toMajor` of the ADR-0087
- * conversion that performs the rename. That template presumes the default
- * terminus is at least the conversion's own `toMajor`.
+ * to list the mechanical edits for existing sources", and its `N` is the
+ * newest start that still replays the ADR-0087 conversion that performs the
+ * rename: the major below its `toMajor`, or, for a shape a later release of
+ * that major retired, the release that last accepted it (`19.0`). That template
+ * presumes the default terminus is at least the conversion's own `toMajor`.
  *
  * The presumption held only AFTER the next major shipped. Retirements land
  * throughout a major's line: `@objectstack/spec@17.4.0` tombstones keys whose
