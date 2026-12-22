@@ -49,6 +49,9 @@ import { describe, it, expect, vi, beforeEach, afterEach, beforeAll, afterAll } 
 import { render, waitFor, cleanup, screen, act, fireEvent, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, BrowserRouter } from 'react-router-dom';
 import { toast } from 'sonner';
+// The view loads these lazily: the first load is paid while the file is
+// collected, never inside a case's timeout (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 import { RelatedCountStore } from '@object-ui/components';
 import { ComponentRegistry } from '@object-ui/core';
 import { I18nProvider, LocalizationProvider, createI18n } from '@object-ui/i18n';
