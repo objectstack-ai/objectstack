@@ -10,6 +10,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import {
   parseBooleanCell,
   parseNumberCell,
+  isInexactNumberCell,
   parseDateCell,
   matchOption,
   splitMulti,
@@ -31,6 +32,50 @@ describe('parseBooleanCell', () => {
   it('returns undefined for gibberish', () => {
     expect(parseBooleanCell('maybe')).toBeUndefined();
     expect(parseBooleanCell(2)).toBeUndefined();
+  });
+});
+
+describe('[#42994] a number cell no JavaScript number holds exactly', () => {
+  it.each([
+    '9007199254740992', '9007199254740993', '-9007199254740993', '+9007199254740993', '(9,007,199,254,740,993)', '$9007199254740993',
+    '9007199254740993.0', '9007199254740992.5', '9.007199254740993e15', '1234567890123456.79', '.12345678901234567891', 2 ** 53,
+  ])('%s is inexact', (cell) => {
+    expect(isInexactNumberCell(cell)).toBe(true);
+  });
+
+  it.each([
+    '9007199254740991', '(1,234.50)', '+.5', '-.5', '0.1', '1.10', '007', '25%', '1e3', '0.30000000000000004', '', 'abc', '3,14', 0.1, NaN,
+  ])('%s is not', (cell) => {
+    expect(isInexactNumberCell(cell)).toBe(false);
+  });
+
+  const NUMBERS = new Map<string, ExportFieldMeta>(['id', 'qty'].map((name) => [name, { name, type: 'number' }]));
+  const coerce = async (row: Record<string, unknown>) => {
+    const { data, errors, inexactNumbers } = await coerceRow(row, NUMBERS, {});
+    return { data, errors, inexactNumbers };
+  };
+
+  it('coerceRow stores the rounded number and names the field', async () => {
+    expect(await coerce({ qty: '9007199254740993', id: '7' }))
+      .toEqual({ data: { qty: 2 ** 53, id: 7 }, errors: [], inexactNumbers: ['qty'] });
+  });
+
+  it('coerceRow names a text field sent a number past 2^53, and not one sent its digits', async () => {
+    const text = new Map<string, ExportFieldMeta>([['code', { name: 'code', type: 'text' }]]);
+    expect((await coerceRow({ code: 2 ** 53 }, text, {})).inexactNumbers).toEqual(['code']);
+    expect((await coerceRow({ code: '9007199254740993' }, text, {})).inexactNumbers).toEqual([]);
+    expect((await coerceRow({ code: 2 ** 53 - 1 }, text, {})).inexactNumbers).toEqual([]);
+  });
+
+  it.each([
+    ['9007199254740993', '9007199254740993'], ['+009,007,199,254,740,993', '9007199254740993'], ['(9,007,199,254,740,993)', '-9007199254740993'],
+    ['-0009007199254740993', '-9007199254740993'], ['(-9007199254740993)', '9007199254740993'],
+  ])('an `id` cell keeps its digits: %s', async (cell, digits) => {
+    expect(await coerce({ id: cell })).toEqual({ data: { id: digits }, errors: [], inexactNumbers: [] });
+  });
+
+  it.each(['9007199254740993.0', '9.007199254740993e15', 2 ** 53])('an `id` cell with no digits to keep is named inexact: %s', async (cell) => {
+    expect(await coerce({ id: cell })).toEqual({ data: { id: 2 ** 53 }, errors: [], inexactNumbers: ['id'] });
   });
 });
 

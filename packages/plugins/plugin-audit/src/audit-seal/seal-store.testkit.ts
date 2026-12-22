@@ -165,6 +165,9 @@ export interface SessionStatement {
   readonly bindings: readonly unknown[];
 }
 
+/** The database the `face` of a MySQL {@link sessionLockDatabase} is on. */
+export const SESSION_LOCK_MYSQL_DATABASE = 'app';
+
 /**
  * A database that keeps session locks the way Postgres keeps advisory locks
  * (and MySQL `GET_LOCK`): held by the session that took them, until that
@@ -177,10 +180,14 @@ export interface SessionStatement {
  * on a {@link MemoryStore} ({@link lockableStore}), that store is a datasource
  * the lock can be taken on. `kill(session)` ends a session as a dropped
  * connection would, which releases every lock it held.
+ *
+ * On MySQL the locks are the SERVER's: `face` is a datasource on the database
+ * {@link SESSION_LOCK_MYSQL_DATABASE}, and `faceOn(database)` one on another
+ * database of the same server, sharing its lock names.
  */
 export function sessionLockDatabase(dialect: 'postgres' | 'mysql' = 'postgres') {
   const holders = new Map<string, number>();
-  const sessions = new Map<number, { alive: boolean; lockTimeoutMs: number }>();
+  const sessions = new Map<number, { alive: boolean; lockTimeoutMs: number; database: string }>();
   const statements: SessionStatement[] = [];
   let next = 1;
   const shape = (row: Row) => (dialect === 'mysql' ? [[row], []] : { rows: [row] });
@@ -232,6 +239,8 @@ export function sessionLockDatabase(dialect: 'postgres' | 'mysql' = 'postgres') 
       case 'select RELEASE_LOCK(?)':
         if (holders.get(key) === id) holders.delete(key);
         return shape({});
+      case 'select if(@@lower_case_table_names = 0, database(), lower(database())) as db':
+        return shape({ db: session.database });
       case 'select 1 as held':
         return shape({ held: 1 });
       default: {
@@ -250,11 +259,11 @@ export function sessionLockDatabase(dialect: 'postgres' | 'mysql' = 'postgres') 
       }
     }
   };
-  const knex = {
+  const knexOn = (database: string) => ({
     client: {
       async acquireRawConnection(): Promise<{ id: number }> {
         const id = next++;
-        sessions.set(id, { alive: true, lockTimeoutMs: Number.POSITIVE_INFINITY });
+        sessions.set(id, { alive: true, lockTimeoutMs: Number.POSITIVE_INFINITY, database });
         return { id };
       },
       async destroyRawConnection(connection: unknown): Promise<void> {
@@ -264,10 +273,16 @@ export function sessionLockDatabase(dialect: 'postgres' | 'mysql' = 'postgres') 
     raw: (sql: string, bindings: readonly unknown[] = []) => ({
       connection: (connection: unknown) => run((connection as { id: number }).id, sql, bindings),
     }),
-  };
+  });
+  const knex = knexOn(SESSION_LOCK_MYSQL_DATABASE);
   return {
     statements,
     face: { dialectName: dialect, getKnex: () => knex },
+    /** MySQL: a datasource on another database of the same server. */
+    faceOn(database: string) {
+      const other = knexOn(database);
+      return { face: { dialectName: dialect, getKnex: () => other } };
+    },
     /** The session holding the lock under `key` (a Postgres key, or a MySQL name), if any. */
     holder: (key: string): number | undefined => holders.get(key),
     /** Every session opened and not yet ended. */
