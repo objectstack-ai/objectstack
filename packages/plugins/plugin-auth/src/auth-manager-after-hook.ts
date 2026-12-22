@@ -167,6 +167,11 @@ function passwordChangeAfterEffectsAccount(ctx: any): string | undefined {
  *  - a ban ({@link BANNED_USER_CODE}, better-auth's admin plugin, from its
  *    `session.create.before` hook), judged at session creation too.
  *
+ * `SERVICE_UNAVAILABLE` is named with them: the sign-in stopped because the
+ * store did not answer (the seed mark, a session check, the credential-change
+ * readings), so no credential was refused. Counting it would lock out, on a
+ * slow database, a user whose password is right.
+ *
  * A function, read when a sign-in is judged, rather than a set built when this
  * module loads: `organization-access-policy.ts` imports `auth-manager.ts`,
  * which reaches this module, so on that import order its constant is not yet
@@ -181,6 +186,7 @@ async function refusedAfterTheCredential(returned: unknown): Promise<boolean> {
     BASE_ERROR_CODES.EMAIL_NOT_VERIFIED.code,
     SESSION_SCOPING_REFUSAL.code,
     BANNED_USER_CODE,
+    'SERVICE_UNAVAILABLE',
   ];
   return after.includes(code);
 }
@@ -357,7 +363,8 @@ async function endOrRemindWhatTheAccountAdded(
 export async function globalAfterHook(this: AfterHookHost, ctx: any) {
   // ── A credential change ends access issued before it ──────────────
   // FIRST: a password sign-in during which the account's password changed
-  // is refused, its session ended and the response left without one, ahead
+  // (or cannot be told not to have: a 503 then) is refused, its session
+  // ended and the response left without one, ahead
   // of every after-hook that reads the new session — the second-factor
   // plugin's among them, which then opens no challenge. Its refusal is what
   // a wrong password answers at that door; the lockout settlement below

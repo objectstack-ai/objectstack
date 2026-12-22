@@ -833,6 +833,12 @@ Two ways into an edit, one write path:
   laid out a double-click on a field (or its hover pencil), stages edits into
   ONE shared draft (`InlineEditProvider` from `@object-ui/react`), committed by
   `<InlineEditSaveBar>` as a single atomic OCC-guarded update.
+  Every field the page showed keeps its cell (objectstack#42944): a section
+  draws those first, in the same order and column count, and the empty fields
+  it had left out after them, in authored order. The split is taken when the
+  edit starts and held until it ends, so typing or clearing a value moves
+  nothing. With the empty fields shown, the section keeps the authored order.
+  Each row draws its label above the input, as the record form does.
 
 The in-place editor saves through the same `<InlineEditSaveBar>`, in a session
 of the field's own: `face="field"` draws no bar and binds no window
@@ -845,6 +851,8 @@ Polish shipped in #2572:
   keyboard, `min`/`max`/`step` from metadata, fraction↔percent conversion) and
   reference pickers, which receive `$expand`-ed record objects as-is so the
   display name renders without a hydration re-fetch.
+  `compact` draws a file field as one upload button, for a host that gives the
+  input one cell of a field grid, as `DetailSection` does.
 - **Keyboard shortcuts**: while the session is active, **Esc** cancels (open
   popovers/dialogs keep owning Escape for "close") and **Cmd/Ctrl+Enter**
   saves; both respect the in-flight `saving` and `locked` states.

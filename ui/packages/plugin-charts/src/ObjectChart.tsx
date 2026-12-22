@@ -3,6 +3,7 @@ import React, { useState, useEffect, useContext, useCallback, useMemo } from 're
 import { useDataScope, SchemaRendererContext, SchemaRenderer, useDrillNavigation, useFilterScope, ElementDataSourceGate, useDataInvalidation, type ElementDataSourceMapping } from '@object-ui/react';
 import { ChartRenderer } from './ChartRenderer';
 import { normalizeChartSchema } from './normalizeChartSchema';
+import { tagObjectAggregateSeries } from './objectAggregateSeries';
 import { ComponentRegistry, chartMeasureKey, isStructuredGroupBy, objectAggregateSpecQuery, humanizeLabel, extractRecords, computeDrillFilter, composeDrillFilter, FilterOperatorError, isDrillEnabled, resolveDrillTitle, resolveFilterPlaceholders, resolveContextTokens, shiftFilterByCompareTo, compareToTrendLabelKey, chartTypeIgnoresCompareTo, buildChartSeries, buildOptionColorMap, buildCategoryOrder, buildCategoryRank, deriveDimensionLabelMaps, dimensionOptionTranslator, loadDimensionFieldMeta, relabelDimensions, localizeFieldOptions, elementDataSourceBlock, type DimensionFieldMeta, type CompareToConfig, type DrillEvent, type ChartResultField, type ChartSegmentClickEvent } from '@object-ui/core';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, Dialog, DialogContent, DialogHeader, DialogTitle, RefreshIndicator, Button, ChartSkeleton, DataEmptyState } from '@object-ui/components';
 import { AlertCircle, ArrowUpRight, Inbox } from 'lucide-react';
@@ -1408,14 +1409,22 @@ export const ObjectChart = (props: ObjectChartProps) => {
       ? aggregateGroupByKey(schema.aggregate)
       : undefined;
 
+  const objectRowsSchema = {
+    ...schema,
+    data: finalData,
+    ...(groupByCategoryKey ? { xAxisKey: groupByCategoryKey } : {}),
+    ...(augmentedSeries ? { series: augmentedSeries } : {}),
+  };
+  // The series of an object-bound `count` aggregate, tagged as whole-number
+  // series so the value axis draws 0, 1, 2, 3 — see `tagObjectAggregateSeries`.
+  const aggregateSeries = !datasetChart && drawsFetchedObjectRows && schema.aggregate
+    ? tagObjectAggregateSeries(objectRowsSchema, language, schema.aggregate.function, [valueKey, comparisonKey])
+    : undefined;
   const finalSchema = datasetChart
     ? { ...schema, data: datasetChart.data, xAxisKey: datasetChart.xAxisKey, series: datasetChart.series }
-    : {
-        ...schema,
-        data: finalData,
-        ...(groupByCategoryKey ? { xAxisKey: groupByCategoryKey } : {}),
-        ...(augmentedSeries ? { series: augmentedSeries } : {}),
-      };
+    : aggregateSeries
+      ? { ...objectRowsSchema, series: aggregateSeries }
+      : objectRowsSchema;
 
   // P3: per-category semantic colors. When the category dimension is a select/
   // lookup field, its option colors (resolved above into `fieldOptionColors`)

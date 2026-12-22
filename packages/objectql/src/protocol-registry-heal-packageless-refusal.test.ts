@@ -264,22 +264,32 @@ describe('[#32620, ruling 6818436831] a refused heal of a non-holder\'s row reti
  * answered it and the registry listed it twice. The protocol's reads did not
  * move, because the composite slots answer them. Bare slot: picked holder's
  * item → empty.
+ *
+ * [#42793] Two rules now keep the bare slot empty, and the tests say which
+ * they pin. In the real boot's shape a packaged artifact stands in the
+ * registry, so tier 2 registers no baseline beside it whatever it read
+ * (`packagedArtifactStands`): the four dashboard and report tests hold by that
+ * rule too, and stay green without the #33832 refusal. The last describe holds
+ * the two shapes the refusal alone decides, and goes red without it.
  */
 describe('[#33832, ruling 6818436831] the heal never registers a picked holder of a name the service stores by name alone', () => {
     const O = 'com.acme.other';
     const shippedItem = (type: string, id: string) => (type === 'report'
         ? { name: NAME, label: `shipped:${id}`, type: 'summary', dataset: 'qa_metrics', values: ['total'], _packageId: id }
-        : { name: NAME, label: `shipped:${id}`, widgets: [], _packageId: id });
+        : type === 'hook'
+            ? { name: NAME, label: `shipped:${id}`, object: 'account', events: ['beforeInsert'], body: { language: 'js', source: 'return;' }, _packageId: id }
+            : { name: NAME, label: `shipped:${id}`, widgets: [], _packageId: id });
 
-    async function boot(type: string, order: readonly string[]) {
+    /** `stamp`: provenance keys the holders' items carry in their package's own body, which the package door keeps. */
+    async function boot(type: string, order: readonly string[], stamp: Record<string, unknown> = {}) {
         const registry = new SchemaRegistry({ multiTenant: false });
         registry.logLevel = 'silent' as never;
         for (const id of [O, ...order]) registry.installPackage(manifest(id), 'code');
         // Each holder in its composite slot, as the package door registers it.
-        for (const id of order) registry.registerItem(type as never, shippedItem(type, id), 'name' as never, id);
+        for (const id of order) registry.registerItem(type as never, { ...shippedItem(type, id), ...stamp }, 'name' as never, id);
         // The service keeps one item per name for these types: the last one.
         const manager = new MetadataManager({ formats: ['json'], loaders: [] });
-        for (const id of order) manager.registerInMemory(type as never, NAME, shippedItem(type, id));
+        for (const id of order) manager.registerInMemory(type as never, NAME, { ...shippedItem(type, id), ...stamp });
         const rows: Array<Record<string, unknown>> = [{
             id: 'row_other', type, name: NAME, organization_id: null, package_id: O, state: 'active', checksum: 'sha256:head',
             metadata: JSON.stringify({ ...shippedItem(type, O), label: 'row:other', _packageId: undefined }),
@@ -302,7 +312,7 @@ describe('[#33832, ruling 6818436831] the heal never registers a picked holder o
                 return [refusal.code, refusal.status, refusal.refusal.candidates];
             }
         };
-        return { protocol, rows, logged, bareEntry, listed, read };
+        return { registry, manager, protocol, rows, logged, bareEntry, listed, read };
     }
 
     for (const type of ['dashboard', 'report']) {
@@ -327,13 +337,62 @@ describe('[#33832, ruling 6818436831] the heal never registers a picked holder o
         }
     }
 
-    it('CONTROL — dashboard, a name ONE package holds: the delete of a non-holder\'s row still registers that holder\'s baseline, as before', async () => {
+    // [#42793] Until then this delete registered the holder's baseline in the
+    // bare slot, beside the holder's own composite entry: a second copy, listed
+    // twice, which an artifact reload never replaced.
+    it('dashboard, a name ONE package holds: the delete of a non-holder\'s row registers no copy beside that holder\'s own entry; the registry lists it once', async () => {
         const h = await boot('dashboard', [A]);
 
         await h.protocol.deleteMetaItem({ type: 'dashboard', name: NAME, packageId: O });
 
-        expect(h.bareEntry()).toBe(`shipped:${A}`);
+        expect(h.bareEntry()).toBeUndefined();
+        expect(h.listed()).toEqual([`shipped:${A}`]);
+        expect(await h.read()).toBe(`shipped:${A}`);
         expect(await h.read(A)).toBe(`shipped:${A}`);
         expect(healLines(h.logged)).toEqual([]);
+    });
+
+    // Disabling `holders.length > 1` in `readHealBaseline` reds each of these.
+    describe('decided by the #33832 refusal alone', () => {
+        // Two packages hold the name and no packaged artifact stands: the
+        // items carry the environment's provenance, so the artifact lookup
+        // answers none (`isCodeArtifactBody`) while both composite slots count
+        // as holders. A `hook`, because its hydrator declines the non-holder's
+        // row by the holder count, not by an artifact: the bare slot is empty
+        // before the delete, so tier 1 lifts nothing and tier 2 is reached.
+        for (const order of [[A, B], [B, A]] as const) {
+            it(`hook (${order[0] === A ? 'alpha' : 'beta'} first), two holders and no packaged artifact: the delete of a non-holder's row registers neither holder's item in the bare slot`, async () => {
+                const h = await boot('hook', order, { _provenance: 'org' });
+                expect(h.registry.getArtifactItem('hook', NAME)).toBeUndefined();
+                expect(h.registry.packageScopedHoldersOf('hook', NAME)).toEqual([...order]);
+                expect(h.bareEntry()).toBeUndefined();
+
+                const result = await h.protocol.deleteMetaItem({ type: 'hook', name: NAME, packageId: O });
+
+                expect(result.success).toBe(true);
+                expect(h.rows).toHaveLength(0);
+                // Without the refusal: `shipped:<the holder registered last>`, listed a second time.
+                expect(h.bareEntry()).toBeUndefined();
+                expect(h.listed()).toEqual([`shipped:${A}`, `shipped:${B}`]);
+                expect([await h.read(A), await h.read(B)]).toEqual([`shipped:${A}`, `shipped:${B}`]);
+                expect(await h.read()).toEqual(['RESOURCE_CONFLICT', 409, order.map((id) => ({ kind: 'package', packageId: id }))]);
+                expect(healLines(h.logged)).toEqual([]);
+            });
+        }
+
+        // The real boot's shape: no baseline is read for the name, so a
+        // metadata service that fails stops no heal. Without the refusal the
+        // read is made, and the walk stops on it with a logged line.
+        it('dashboard, two holders and a metadata service that fails: the heal reads no baseline, so nothing stops it', async () => {
+            const h = await boot('dashboard', [A, B]);
+            const failing = vi.spyOn(h.manager, 'getDiagnosed').mockRejectedValue(new Error('metadata service unreachable'));
+
+            const result = await h.protocol.deleteMetaItem({ type: 'dashboard', name: NAME, packageId: O });
+
+            expect(result.success).toBe(true);
+            expect(failing).not.toHaveBeenCalled();
+            expect(healLines(h.logged)).toEqual([]);
+            expect(h.listed()).toEqual([`shipped:${A}`, `shipped:${B}`]);
+        });
     });
 });
