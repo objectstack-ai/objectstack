@@ -248,6 +248,20 @@ describe('the toolbar grouping round-trips through `uf__group` (objectui#11860)'
     expect(parseListStateParams(viaLink(params), acceptKnown, listUrlSchemas).grouping).toEqual(emitted);
   });
 
+  it('a level\'s own heading and empty-group word survive the round trip', () => {
+    // `GroupingFieldSchema.label` / `nullLabel`: presentation text the view
+    // authored. A regroup written to the address must not lose it.
+    const emitted = {
+      fields: [
+        { field: 'status', order: 'asc' as const, collapsed: false, label: 'Stage', nullLabel: { en: 'No stage', 'zh-CN': '无阶段' } },
+        { field: 'priority', order: 'desc' as const, collapsed: false },
+      ],
+    };
+    const params = applyListStateParams(new URLSearchParams(), { grouping: emitted });
+    expect(JSON.parse(params.get(LIST_GROUP_PARAM)!)).toEqual(emitted);
+    expect(parseListStateParams(viaLink(params), acceptKnown, listUrlSchemas).grouping).toEqual(emitted);
+  });
+
   it('a level that leaves out `order` and `collapsed` reads back with the spec defaults', () => {
     const params = new URLSearchParams({ [LIST_GROUP_PARAM]: JSON.stringify({ fields: [{ field: 'status' }] }) });
     expect(parseListStateParams(params, acceptKnown, listUrlSchemas).grouping).toEqual({

@@ -9,7 +9,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { authGateEvents } from './auth-gate-events.js';
 import { sessionEndEvents } from './session-end-events.js';
-import { useServerOrganizationAdoption } from './useServerOrganizationAdoption.js';
+import { keepSameUser, useServerOrganizationAdoption } from './useServerOrganizationAdoption.js';
 import { runBeforeSignOut } from './beforeSignOut.js';
 import type { AuthUser, AuthClient, AuthProviderOptions, PreviewModeOptions, AuthOrganization, AuthOrganizationMember, AuthInvitation, AuthInvitationPreview, AuthInvitationOneStepInput, AuthInvitationOneStepOutcome, AuthPublicConfig, SignInWithProviderOptions, SignInTwoFactorCodeKind, TwoFactorChallenge } from './types.js';
 import { TWO_FACTOR_CHALLENGE_ENDED_CODES } from './two-factor-codes.js';
@@ -217,7 +217,11 @@ export function AuthProvider({
       const result = await client.getSession();
       if (isCancelled?.()) return;
       if (result) {
-        setUser(result.user);
+        // objectstack#42904 — a renewed session token re-reads the session at
+        // any moment, for a person who has not changed. The held object stays,
+        // so the page they are typing in is not replaced and mounted again.
+        const read = result.user;
+        setUser((held) => keepSameUser(held, read));
         setSession(result.session);
       } else {
         // A re-resolution that comes back empty means the session ENDED

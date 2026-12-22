@@ -7,6 +7,7 @@ import { resolveDisplayField, type DisplayNameObjectMeta } from '@objectstack/sp
 import type { EngineSchemaRegistryView, IDataEngine, IPrintDoorService } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { defaultRecordPageObject } from '@objectstack/spec/ui';
+import type { PrintLocale } from './caller-locale.js';
 import type { ChromiumDriver } from './chromium-driver.js';
 import { describeEndpoint, type PrintPlacement, type PrintPlacementResolution } from './config.js';
 import type { PrincipalSessionMinter, PrintSession } from './principal-session.js';
@@ -51,8 +52,9 @@ import type { PrincipalSessionMinter, PrintSession } from './principal-session.j
  *     ({@link defaultPrintFilename}), so the name never shows a value the
  *     caller may not read.
  *
- * Then the session is minted for the caller's own principal, the page is
- * rendered with it, and the session is revoked in a `finally` — after a failed
+ * Then the caller's language and time zone are read (`caller-locale.ts`; a
+ * failed read never refuses the print), the session is minted for the caller's
+ * own principal, the page is rendered with both, and the session is revoked in a `finally` — after a failed
  * render as much as after a success. A revoke that itself fails never replaces
  * the print's outcome: it is logged at `error` by a fingerprint of the session
  * (never its token), and the session's 60 s TTL ends it. The rendered bytes go
@@ -142,6 +144,11 @@ export interface PrintServiceDeps {
   driver: ChromiumDriver | null;
   getEngine(): PrintEngine | undefined;
   getMinter(): PrincipalSessionMinter | undefined;
+  /**
+   * The language and time zone the caller's page is opened in
+   * (`resolvePrintLocale`), read per print. Absent: the browser's own.
+   */
+  resolveLocale?(context: ExecutionContext): Promise<PrintLocale>;
   /** Where a failed revoke is reported. */
   logger?: { error(message: string): void };
   /**
@@ -433,9 +440,10 @@ export class PrintService implements IPrintService, IPrintDoorService {
     const filename =
       req.filename ?? defaultPrintFilename(engine.registry.getObject(req.object) as DisplayNameObjectMeta | undefined, row, req);
     const url = printPageUrl(placement.resolved.consoleUrl, req, page);
+    const locale = (await this.deps.resolveLocale?.(context)) ?? {};
     const session: PrintSession = await minter.mint(context, PRINT_SESSION_TTL_SECONDS);
     try {
-      const pdf = await driver.renderPdf({ url, cookie: session.cookie, timeoutMs: PRINT_RENDER_TIMEOUT_MS });
+      const pdf = await driver.renderPdf({ url, cookie: session.cookie, ...locale, timeoutMs: PRINT_RENDER_TIMEOUT_MS });
       return { pdf, size: pdf.byteLength, filename, contentType: PDF_MIME_TYPE };
     } finally {
       await this.revokeQuietly(session, context);

@@ -258,8 +258,9 @@ for (const cell of [PG_CELL, MYSQL_CELL]) {
           .then(() => null)
           .catch((e: unknown) => e);
         expect(refusal, 'the server accepted a value past the declared bound').toBeInstanceOf(Error);
-        const said = `${String((refusal as { code?: string })?.code ?? '')} ${String((refusal as Error).message)}`;
-        expect(said).toMatch(/ER_DATA_TOO_LONG|22001|too long/i);
+        // The server's own refusal rides as `cause` of the field-named 400 [#42834].
+        const said = String((refusal as { cause?: { code?: string } }).cause?.code);
+        expect(said).toMatch(/ER_DATA_TOO_LONG|22001/);
       });
     });
   });

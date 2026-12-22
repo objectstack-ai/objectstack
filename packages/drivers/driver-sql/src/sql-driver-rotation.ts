@@ -44,6 +44,7 @@ import {
   AUDIT_TIMESTAMP_COLUMNS, MYSQL_DATETIME_PRECISION, NUMERIC_SCALAR_TYPES, declaredValueShapes,
   declaresColumnNotNull, isDeferredDdlLockWaitRefusal, isMultiValuedColumn, isNowDefaultValue,
 } from './sql-driver-top-level.js';
+import { withVarcharWidths } from './sql-driver-value-refusal.js';
 import type { SqlDriver } from './sql-driver.js';
 import { isInstantColumnType } from './date-on-instant-column.js';
 import { declaresSqliteNowColumnDefault, sqliteNowBackfillSql } from './sql-driver-schema-sync.js';
@@ -174,6 +175,7 @@ export interface RotationHost {
   readonly undeclaredAuditTimestampFields: SqlDriver['undeclaredAuditTimestampFields'];
   readonly updatedAtColumnState: SqlDriver['updatedAtColumnState'];
   readonly valueShapeFields: SqlDriver['valueShapeFields'];
+  varcharColumnChars: SqlDriver['varcharColumnChars'];
   warnBuiltinColumnCollisions: SqlDriver['warnBuiltinColumnCollisions'];
 }
 
@@ -348,7 +350,7 @@ export class RotationFacet {
   }
 
   /** The body of `SqlDriver#registerManagedObjectMetadata`; the method's docblock there is its contract. */
-  static registerManagedObjectMetadata(this: Pick<RotationHost, 'autoNumberFields' | 'booleanFields' | 'computeAndRecordTenantField' | 'dateFields' | 'datetimeFields' | 'fractionalNumericFields' | 'isJsonField' | 'jsonFields' | 'managedObjectFields' | 'managedObjectIndexes' | 'mediaFields' | 'numericFields' | 'numericValueFields' | 'physicalKeyIndexes' | 'tenantFieldByTable' | 'timeFields' | 'undeclaredAuditTimestampFields' | 'updatedAtColumnState' | 'valueShapeFields'>, obj: { name: string; fields?: Record<string, any>; tenancy?: any; indexes?: any[] }): { tableName: string; tenantField: string | null } {
+  static registerManagedObjectMetadata(this: Pick<RotationHost, 'autoNumberFields' | 'booleanFields' | 'computeAndRecordTenantField' | 'dateFields' | 'datetimeFields' | 'fractionalNumericFields' | 'isJsonField' | 'jsonFields' | 'managedObjectFields' | 'managedObjectIndexes' | 'mediaFields' | 'numericFields' | 'numericValueFields' | 'physicalKeyIndexes' | 'tenantFieldByTable' | 'timeFields' | 'undeclaredAuditTimestampFields' | 'updatedAtColumnState' | 'valueShapeFields' | 'varcharColumnChars'>, obj: { name: string; fields?: Record<string, any>; tenancy?: any; indexes?: any[] }): { tableName: string; tenantField: string | null } {
     const tableName = StorageNameMapping.resolveTableName(obj);
     // #2186: remember the authoritative metadata field set for this table so
     // drift detection / `os migrate` can diff the physical schema against it.
@@ -445,7 +447,12 @@ export class RotationFacet {
     }
     this.jsonFields[tableName] = jsonCols;
     // [#20444] The declared value shapes `$empty` expands — see {@link valueShapeFields}.
-    this.valueShapeFields[tableName] = declaredValueShapes(obj.fields);
+    // Each also carries its column's width, for the value refusal of a write.
+    this.valueShapeFields[tableName] = withVarcharWidths(
+      declaredValueShapes(obj.fields),
+      { table: tableName, fields: obj.fields ?? {}, tenantField, declaredIndexes: obj.indexes },
+      (field, keyed) => this.varcharColumnChars(field, keyed),
+    );
     this.mediaFields[tableName] = mediaCols;
     this.booleanFields[tableName] = booleanCols;
     this.numericFields[tableName] = numericCols;

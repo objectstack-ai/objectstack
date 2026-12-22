@@ -393,6 +393,59 @@ describe('LookupField — a { $record } path through or to a multi-valued field 
     }
   });
 
+  // Under `notIn` the list is the comparand (objectstack#42083).
+  it('under notIn the whole list is sent — a field, expanded rows collapsed, and a one-hop leaf', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const ds = makeDataSource({ 'account:a1': { id: 'a1', markets: ['m1', 'm2'] } });
+      const field = formField(
+        [
+          { field: 'id', operator: 'notIn', value: { $record: 'excluded' } },
+          { field: 'cb_market', operator: 'notIn', value: { $record: 'account.markets' } },
+        ],
+        { account: { type: 'lookup', reference: 'account' } },
+      );
+      render(
+        <LookupField field={field} value={undefined} onChange={vi.fn()} dataSource={ds} dependentValues={{ account: 'a1', excluded: ['b1', { id: 'b2' }] }} />,
+      );
+      await openPopover();
+      await waitFor(() => expect(candidateFilters(ds)).toHaveLength(1));
+      expect(candidateFilters(ds)[0]).toEqual({ id: { $nin: ['b1', 'b2'] }, cb_market: { $nin: ['m1', 'm2'] } });
+      expect(warnings(warn).filter((m) => m.includes('[LookupField]'))).toEqual([]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('under notIn an empty list leaves the entry out unsaid, and a single value is left out with a warning', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const ds = makeDataSource();
+      render(
+        <LookupField
+          field={formField([
+            { field: 'is_active', operator: 'eq', value: true },
+            { field: 'id', operator: 'notIn', value: { $record: 'excluded_none' } },
+            { field: 'segment', operator: 'notIn', value: { $record: 'one_segment' } },
+          ])}
+          value={undefined}
+          onChange={vi.fn()}
+          dataSource={ds}
+          dependentValues={{ excluded_none: [], one_segment: 'emea' }}
+        />,
+      );
+      await openPopover();
+      await waitFor(() => expect(candidateFilters(ds)).toHaveLength(1));
+      expect(candidateFilters(ds)[0]).toEqual({ is_active: true });
+      const said = warnings(warn).filter((m) => m.includes('[LookupField]'));
+      expect(said).toHaveLength(1);
+      expect(said[0]).toContain('"one_segment"');
+      expect(said[0]).toContain('single-valued');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('CONTROL: single-valued paths — a field and a one-hop path — still resolve, with no warning', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {

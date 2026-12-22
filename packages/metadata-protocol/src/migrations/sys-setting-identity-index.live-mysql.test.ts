@@ -96,6 +96,7 @@ import {
     SYS_SETTING_TABLE,
 } from './sys-setting-identity-index.js';
 import type { IndexExec } from './partial-index-probe.js';
+import { readRuntimeIndexStanding } from './runtime-indexes-at-schema-sync.js';
 import { currentLiveMysqlDatabase } from './live-mysql-database.testkit.js';
 
 const MYSQL_URL = process.env.OS_TEST_MYSQL_URL;
@@ -360,10 +361,13 @@ describe.skipIf(!MYSQL_URL)('#41873 the NULL-safe identity indexes on a LIVE MyS
         await conn.query(`DELETE FROM \`${SYS_SETTING_TABLE}\` WHERE \`id\` = 'd2'`);
         refused.length = 0;
         const log = logger();
+        // [#42938] What `os migrate plan` asks: the shadow-carried key holds the name, not the key.
+        expect(await readRuntimeIndexStanding(exec, SYS_SETTING_TABLE, 'mysql2')).toEqual({ verdict: 'missing' });
 
         const result = await ensureSysSettingIdentityIndex(exec, log, { client: 'mysql2' });
 
         expect(result.status).toBe('created');
+        expect(await readRuntimeIndexStanding(exec, SYS_SETTING_TABLE, 'mysql2')).toEqual({ verdict: 'stands' });
         expect(log.error).not.toHaveBeenCalled();
         // A healthy run sends no statement the server refuses — each one would be
         // an `error` line in the driver's log on every boot.

@@ -7,6 +7,7 @@ import { toDomProps } from './toDomProps.js';
 import { openNativePicker } from './openNativePicker.js';
 import { toDateTimeInputValue, fromDateTimeInputValue, isImpossibleStoredDay } from './nativeDateValue.js';
 import { useFieldTranslation } from './useFieldTranslation.js';
+import { useHeldWallClock } from './useHeldWallClock.js';
 
 /**
  * DateTimeField - Combined date and time picker widget
@@ -19,6 +20,11 @@ export function DateTimeField({ value, onChange, field, readonly, error, ...prop
   const locale = useDisplayLocale();
   const { t } = useFieldTranslation();
   const noticeId = React.useId();
+  // The digits shown and typed are the display zone's clock, the one the
+  // readonly face below and every datetime cell write (objectstack#42896).
+  const wallClock = toDateTimeInputValue(value);
+  const write = (next: string) => onChange(fromDateTimeInputValue(next));
+  const { hold } = useHeldWallClock(wallClock, write);
   if (readonly) {
     if (!value) return <EmptyValue />;
     // `formatDateTime`'s DEFAULT (verbose) face — the one home for the
@@ -87,8 +93,11 @@ export function DateTimeField({ value, onChange, field, readonly, error, ...prop
       // The record's value is ISO-8601 (`…T14:30:00.000Z`), which this control
       // rejects outright — it renders empty and the user reads that as a lost
       // value (objectui#3127). Convert in, and back out on the same basis.
-      value={toDateTimeInputValue(value)}
-      onChange={(e) => onChange(fromDateTimeInputValue(e.target.value))}
+      value={wallClock}
+      onChange={(e) => {
+        hold(e.target.value);
+        write(e.target.value);
+      }}
       onClick={(e) => {
         openNativePicker(e.currentTarget);
         domProps.onClick?.(e);

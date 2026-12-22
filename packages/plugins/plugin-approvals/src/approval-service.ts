@@ -286,6 +286,7 @@ import {
   pendingSlateOf,
   platformAdminSlotOpened,
   reassignRefusedUserIdOf,
+  reassignRefusedUserIdsOf,
   rowFromAction,
   rowFromRequest,
   stepExcludesSubmitter,
@@ -5555,6 +5556,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const raw = await this.loadPendingRow(requestId, context);
 
     const pending = pendingSlateOf(raw);
+    // The people this refuses are served to the picker beforehand, as
+    // `viewer.reassign_refused_user_ids` (`reassignRefusedUserIdsOf`).
     if (pending.includes(to)) {
       // Beside the English `message` (unchanged byte for byte), the
       // administrator's half in their language as the error's `userMessage`:
@@ -9103,8 +9106,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * `reassign_refused_user_id` is the user id the reassign door refuses as
    * this caller's target ({@link reassignRefusedUserIdOf}), read off the
    * stored row (`raws[i]`, the row `rows[i]` was served from, for its step's
-   * config snapshot) and the two flags computed here — no further read. The
-   * Reassign picker filters on it.
+   * config snapshot) and the two flags computed here — no further read.
+   * `reassign_refused_user_ids` is that id and the people already on the
+   * pending slate, whom the door refuses as well
+   * ({@link reassignRefusedUserIdsOf}): the one list the Reassign picker
+   * leaves out.
    *
    * [#41042] `superseded` is true on a `returned` request the approval went
    * on past, to a later round or a later node — the requests the recall and
@@ -9134,12 +9140,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       const canOverride = row.status === 'pending'
         && this.actors.isOverrideActor(context, (row as any).organization_id ?? null, pending);
       const canAct = row.status === 'pending' && !!caller && heldSlot(pending, caller.userId, caller) !== undefined;
+      const refusedUserId = reassignRefusedUserIdOf(raws[i], { canAct, canOverride });
       (row as any).viewer = {
         can_act: canAct,
         is_submitter: !!uid && row.submitter_id != null && String(row.submitter_id) === uid,
         can_override: canOverride,
         can_override_approve: canOverride && !overrideApprovesOwnRequest(row, person),
-        reassign_refused_user_id: reassignRefusedUserIdOf(raws[i], { canAct, canOverride }),
+        reassign_refused_user_id: refusedUserId,
+        reassign_refused_user_ids: reassignRefusedUserIdsOf(row.status, pending, refusedUserId),
         superseded: superseded.has(String(row.id)),
       };
     });

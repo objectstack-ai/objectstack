@@ -640,7 +640,7 @@ function reportDegradation(
             `and SettingsService has no defined answer for which one wins. The index needs a functional ` +
             `key part, which this server refused (see the cause below): MySQL before 8.0.13 and MariaDB ` +
             `have none, while MySQL 8.0.13 and later build it. Upgrade to MySQL 8.0.13+ (or run on ` +
-            `PostgreSQL/SQLite) and restart for the guarantee, and meanwhile watch for duplicates with this ` +
+            `PostgreSQL/SQLite) and run "os migrate apply" or restart for the guarantee, and meanwhile watch for duplicates with this ` +
             `MySQL statement: ${buildSysSettingDuplicateProbeSqlMysql()}`,
             detail,
         );
@@ -661,7 +661,7 @@ function reportDegradation(
             `enforced until the duplicates are resolved: settings rows are admin-authored configuration, so ` +
             `no row is discarded automatically and this migration will keep refusing until an operator ` +
             `decides which row survives. List them with: ${duplicateQuery} — or run "os migrate duplicates" — ` +
-            `then restart (ADR-0120 D4).`,
+            `then run "os migrate apply" or restart (ADR-0120 D4).`,
             detail,
         );
         return;
@@ -677,7 +677,7 @@ function reportDegradation(
         `[metadata-protocol] could not rebuild '${SYS_SETTING_IDENTITY_INDEX_NAME}' on ` +
         `"${SYS_SETTING_TABLE}" as the NULL-safe row-identity index; the existing index is unchanged, so ` +
         `duplicate tenant-scope and global-scope settings rows can still be created while everything else ` +
-        `looks healthy. Fix the cause below and restart.`,
+        `looks healthy. Fix the cause below, then run "os migrate apply" or restart.`,
         detail,
     );
 }
