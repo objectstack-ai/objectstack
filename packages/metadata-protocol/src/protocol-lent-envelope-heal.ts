@@ -408,8 +408,10 @@ function healLentEnvelopes(registry: LentEnvelopeRegistry, records: Records, lef
         // [#42032, contract review 7878068717 S3] …and, where the slot gave
         // the row's own entry to a package's artifact, the package-less row
         // the record carried ({@link LentEnvelopeRow.beneath}): the next boot
-        // lays it there before it declines this one.
-        const handedOver: readonly LentEnvelopeRow[] = lifted && row.beneath !== undefined ? [row, row.beneath] : [row];
+        // lays it there before it declines this one. [#39769] In that order
+        // here too: a declined container row still lays its expansions, and of
+        // a view name both rows expand to, the row laid last holds it.
+        const handedOver: readonly LentEnvelopeRow[] = lifted && row.beneath !== undefined ? [row.beneath, row] : [row];
         for (const laid of handedOver) {
             let hydration: Promise<boolean>;
             try {
