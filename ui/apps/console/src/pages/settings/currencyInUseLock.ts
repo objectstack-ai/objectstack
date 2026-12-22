@@ -22,17 +22,34 @@
  */
 
 import { CURRENCY_KEY, LOCALIZATION_NAMESPACE } from './firstRunChecklistLogic';
-import type { SettingsNamespacePayload } from './types';
+import type { SettingsNamespacePayload, Specifier } from './types';
 
 /** `SETTINGS_LIVE_STATUS_BANNER_ID` in `service-settings`: reserved, no manifest declares it. */
 const LIVE_STATUS_BANNER_ID = 'live_status';
 
-export function isCurrencyLockedInUse(namespace: string, payload: SettingsNamespacePayload): boolean {
-  if (namespace !== LOCALIZATION_NAMESPACE) return false;
-  const currency = payload.values[CURRENCY_KEY];
-  if (!currency || currency.source === 'env') return false;
-  if (currency.value === null || currency.value === undefined || currency.value === '') return false;
-  return payload.manifest.specifiers.some(
+/** The part of the served page the lock is read off. */
+type ServedSettings = Pick<SettingsNamespacePayload, 'manifest' | 'values'>;
+
+/** The banner that states the lock, or `undefined` while the currency is not locked by its use. */
+function currencyLockBanner(namespace: string, served: ServedSettings): Specifier | undefined {
+  if (namespace !== LOCALIZATION_NAMESPACE) return undefined;
+  const currency = served.values[CURRENCY_KEY];
+  if (!currency || currency.source === 'env') return undefined;
+  if (currency.value === null || currency.value === undefined || currency.value === '') return undefined;
+  return served.manifest.specifiers.find(
     (s) => s.type === 'info_banner' && s.id === LIVE_STATUS_BANNER_ID && s.bannerSeverity !== 'error',
   );
+}
+
+export function isCurrencyLockedInUse(namespace: string, served: ServedSettings): boolean {
+  return currencyLockBanner(namespace, served) !== undefined;
+}
+
+/**
+ * What uses the currency and when it can change again, in the server's words
+ * and the caller's language; `undefined` while it is not locked. For a form
+ * that does not draw the page's banner (the first-run checklist).
+ */
+export function currencyLockStatement(namespace: string, served: ServedSettings): string | undefined {
+  return currencyLockBanner(namespace, served)?.bannerText;
 }

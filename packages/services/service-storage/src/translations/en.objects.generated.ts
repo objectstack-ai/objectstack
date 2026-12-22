@@ -92,7 +92,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       preview_state: {
         label: "Preview State (JSON)",
-        help: "Office preview outcome: ready or failed, the failure code, the converter version and when it was recorded"
+        help: "Office preview state: generating, ready or failed, the failure code, the converter version and when it was recorded"
       },
       metadata: {
         label: "Metadata (JSON)"

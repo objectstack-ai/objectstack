@@ -18,24 +18,27 @@
  * ## Which indexes: the ones apply builds, and only those
  *
  * The runtime-index preflight (`runtimeIndexProbes` in `metadata-protocol`)
- * describes every runtime-owned index. All but one are built at `kernel:ready`
- * by the platform migrations of a serving boot, which every one-shot CLI boot
- * declares off (`runPlatformMigrations: false`), so `apply` never builds them:
- * the activation ledger's package-less index is one of those. The maintainer's
- * ruling of 2026-08-22, recorded in that module's header, keeps them out of the
- * plan (the plan describes work `apply` will do) and reports what blocks them
- * through `os migrate duplicates`. The grant guard is built at schema sync
- * whatever that gate says, which is why `apply` builds it, and why it is listed
- * here. {@link SCHEMA_SYNC_INDEX_OWNERS} names it by the migration that builds
- * it; an index a later migration builds on `objectql:schema-synced` joins it
- * there.
+ * describes every runtime-owned index. The maintainer's ruling of 2026-08-22,
+ * recorded in that module's header, keeps an index `apply` does not build out of
+ * the plan (the plan describes work `apply` will do) and reports what blocks it
+ * through `os migrate duplicates`: today `sys_metadata`'s two overlay indexes.
+ * The others are built at schema sync, whatever a boot's `runPlatformMigrations`
+ * says, which is why `apply` builds them, and why they are listed here: the
+ * grant and connection guards, and since #42938 the keys of `sys_setting`,
+ * `sys_notification_preference` and `sys_metadata_activation`.
+ * {@link SCHEMA_SYNC_INDEX_OWNERS} names each by the migration that builds it;
+ * an index a later migration builds on `objectql:schema-synced` joins it there.
  *
  * ## When apply builds it: the plan says the same
  *
  * - Only beside DDL apply performs. Apply announces the pass from its flush, and
  *   it flushes only when the boot deferred DDL (a skip-sync boot leaves its
- *   primary to its serving boot) and the plan lists a change to perform; with
- *   nothing to apply it returns before the flush. Either way this lists nothing.
+ *   primary to its serving boot) and the plan lists a change to perform.
+ * - [#42938] Three of them ARE such a change ({@link SchemaSyncIndexOwner.isWork}):
+ *   a database `apply` migrated before it built them has nothing else to apply,
+ *   and a server under a role without DDL rights cannot build them for it. The
+ *   grant and connection guards are not: missing alone, they wait for other work
+ *   or for a serving boot, and nothing is listed.
  * - Not where it already stands: the build reads the catalog first and sends no
  *   DDL, so a standing index is no step. The same catalog statement answers here.
  * - Not on a table that is not there and that the same apply does not create:
@@ -69,6 +72,8 @@ export interface SchemaSyncIndexStep {
    *   if it is missing.
    */
   status: 'build' | 'blocked' | 'unreadable';
+  /** Present (`true`) when it takes the place, and the name, of the index the table's metadata declares. */
+  replacesDeclared?: true;
   /** Present (`true`) when the table is one this same apply creates first. */
   onCreatedTable?: true;
   /** On `blocked`: how many key values collide, and how many rows hold them. */
@@ -80,12 +85,59 @@ export interface SchemaSyncIndexStep {
 
 type MetadataProtocol = typeof import('@objectstack/metadata-protocol');
 
+/** The raw-SQL seam (and dialect) behind one table. */
+interface IndexSeam {
+  exec: (sql: string) => Promise<unknown>;
+  client?: string;
+}
+
+/** Whether an index stands; `table-absent` when the read itself says the table is not there. */
+interface IndexStandingAnswer {
+  verdict: 'stands' | 'missing' | 'table-absent' | 'unreadable';
+  detail?: string;
+}
+
 /** How to ask a database about one index a schema-sync migration builds. */
 interface SchemaSyncIndexOwner {
-  /** The raw-SQL seam (and dialect) behind the index's table, resolved as its build resolves it. */
-  seam: (mp: MetadataProtocol, engine: unknown) => { exec: (sql: string) => Promise<unknown>; client?: string } | undefined;
-  /** The build's own catalog statement: a row when the index stands; `undefined` for a dialect it has none for. */
-  presenceSql: (mp: MetadataProtocol, client?: string) => string | undefined;
+  /** The seam behind the index's table, resolved as its build resolves it. */
+  seam: (mp: MetadataProtocol, engine: unknown) => IndexSeam | undefined;
+  /** The build's own read of whether the index stands. */
+  standing: (mp: MetadataProtocol, seam: IndexSeam) => Promise<IndexStandingAnswer>;
+  /** [#42938] Whether `apply` builds it when it has nothing else to do (module doc). */
+  isWork?: true;
+  /** See {@link SchemaSyncIndexStep.replacesDeclared}. */
+  replacesDeclared?: true;
+}
+
+/** Standing by the build's own catalog statement: a row when the index stands, `undefined` for a dialect without one. */
+function standsByStatement(
+  statement: (mp: MetadataProtocol, client?: string) => string | undefined,
+): SchemaSyncIndexOwner['standing'] {
+  return async (mp, { exec, client }) => {
+    const sql = statement(mp, client);
+    if (sql === undefined) {
+      return { verdict: 'unreadable', detail: `there is no catalog statement for the ${client ? `'${client}'` : 'unnamed'} dialect` };
+    }
+    let result: unknown;
+    try {
+      result = await exec(sql);
+    } catch (error) {
+      return { verdict: 'unreadable', detail: operatorFacingErrorText(error) };
+    }
+    if (result === null || result === undefined) {
+      return { verdict: 'unreadable', detail: 'the raw-SQL seam returned no result set' };
+    }
+    return { verdict: mp.normalizeRows(result).length > 0 ? 'stands' : 'missing' };
+  };
+}
+
+/** [#42938] One of the three `createRuntimeIndexesAtSchemaSync` builds, asked through its own read. */
+function runtimeIndexOn(table: string): Pick<SchemaSyncIndexOwner, 'seam' | 'standing' | 'isWork'> {
+  return {
+    seam: (mp, engine) => mp.resolveIndexSeamForTable(engine, table),
+    standing: (mp, { exec, client }) => mp.readRuntimeIndexStanding(exec, table, client),
+    isWork: true,
+  };
 }
 
 /**
@@ -96,12 +148,15 @@ interface SchemaSyncIndexOwner {
 const SCHEMA_SYNC_INDEX_OWNERS: Readonly<Record<string, SchemaSyncIndexOwner>> = {
   ensureUserPermissionSetPackagelessIndex: {
     seam: (mp, engine) => mp.resolveUserPermissionSetIndexSeam(engine),
-    presenceSql: (mp, client) => mp.buildUserPermissionSetPackagelessIndexPresenceSql(client),
+    standing: standsByStatement((mp, client) => mp.buildUserPermissionSetPackagelessIndexPresenceSql(client)),
   },
   ensureConnectorConnectionPackagelessIndex: {
     seam: (mp, engine) => mp.resolveConnectorConnectionIndexSeam(engine),
-    presenceSql: (mp, client) => mp.buildConnectorConnectionPackagelessIndexPresenceSql(client),
+    standing: standsByStatement((mp, client) => mp.buildConnectorConnectionPackagelessIndexPresenceSql(client)),
   },
+  ensureSysSettingIdentityIndex: { ...runtimeIndexOn('sys_setting'), replacesDeclared: true },
+  ensureNotificationPreferenceIdentityIndex: { ...runtimeIndexOn('sys_notification_preference'), replacesDeclared: true },
+  ensureActivationLedgerPackagelessIndex: runtimeIndexOn('sys_metadata_activation'),
 };
 
 /** The migrations {@link collectSchemaSyncIndexes} reads, for the pin that holds the list to its rule. */
@@ -110,7 +165,7 @@ export const SCHEMA_SYNC_INDEX_MIGRATIONS: readonly string[] = Object.keys(SCHEM
 export interface CollectSchemaSyncIndexesInput {
   /** The boot's schema sync (`SchemaStack.schemaSync`): only a deferred boot's apply announces the pass. */
   schemaSync: 'deferred' | 'performed' | 'skipped';
-  /** Whether the plan lists any change (drift or pending work): apply flushes only then. */
+  /** Whether the plan lists any OTHER change (drift or pending work): apply then flushes whatever stands. */
   applyPerformsWork: boolean;
   /** The work the boot held back: a `create_table` here is a table the same apply creates. */
   pending: readonly PendingSchemaWork[];
@@ -120,21 +175,57 @@ export interface CollectSchemaSyncIndexesInput {
    * build nothing never reads the service.
    */
   engine: () => unknown;
+  /** Only the indexes these migrations build: apply's read-back of the ones it listed. */
+  only?: readonly string[];
 }
 
 /**
- * Every index `os migrate apply` would build beside its DDL on this database,
- * in the order {@link SCHEMA_SYNC_INDEX_OWNERS} names them. `[]` when apply
- * builds none: each one already stands, its table is not there, or apply
- * performs no DDL at all (module doc, "When apply builds it").
+ * Every index `os migrate apply` would build on this database, in the order
+ * {@link SCHEMA_SYNC_INDEX_OWNERS} names them. `[]` when apply builds none: each
+ * one already stands, its table is not there, or apply performs no DDL at all
+ * (module doc, "When apply builds it").
+ *
+ * [#42938] With no other change to perform, what decides is whether one of the
+ * three that are work of their own is missing. If so apply runs, and builds
+ * every index listed; if not, apply does nothing, and only what keeps one of the
+ * three from being called in place is listed: rows to settle, or a failed read.
  */
 export async function collectSchemaSyncIndexes(input: CollectSchemaSyncIndexesInput): Promise<SchemaSyncIndexStep[]> {
-  if (input.schemaSync !== 'deferred' || !input.applyPerformsWork) return [];
+  if (input.schemaSync !== 'deferred') return [];
+  const owners = Object.entries(SCHEMA_SYNC_INDEX_OWNERS).filter(([migration]) => input.only?.includes(migration) ?? true);
+  if (input.applyPerformsWork) return readSteps(input, owners);
+  const own = await readSteps(input, owners.filter(([, owner]) => owner.isWork));
+  if (!schemaSyncIndexesAreWork(own)) return own;
+  return readSteps(input, owners);
+}
+
+/**
+ * What `plan` and `apply` say in place of "in sync" when nothing is left to
+ * apply but these steps are listed. `undefined` when none is.
+ */
+export function describeUnsettledIndexes(steps: readonly SchemaSyncIndexStep[]): string | undefined {
+  if (steps.length === 0) return undefined;
+  const reasons = [
+    ...(steps.some((step) => step.status === 'blocked') ? ['a refused index waits for its rows to be resolved'] : []),
+    ...(steps.some((step) => step.status === 'unreadable') ? ['whether an index stands could not be read'] : []),
+  ];
+  return `Nothing to apply now, but the indexes above are not known to be in place: ${reasons.join(', and ')}.`;
+}
+
+/** Whether `os migrate apply` has one of these indexes to build. */
+export function schemaSyncIndexesAreWork(steps: readonly SchemaSyncIndexStep[]): boolean {
+  return steps.some((step) => step.status === 'build');
+}
+
+async function readSteps(
+  input: CollectSchemaSyncIndexesInput,
+  owners: ReadonlyArray<[migration: string, owner: SchemaSyncIndexOwner]>,
+): Promise<SchemaSyncIndexStep[]> {
   const mp = await import('@objectstack/metadata-protocol');
   const created = new Set(input.pending.filter((w) => w.kind === 'create_table').map((w) => w.table));
 
   const steps: SchemaSyncIndexStep[] = [];
-  for (const [migration, owner] of Object.entries(SCHEMA_SYNC_INDEX_OWNERS)) {
+  for (const [migration, owner] of owners) {
     const probe = mp.runtimeIndexProbes().find((p) => p.migration === migration);
     if (!probe) {
       throw new Error(
@@ -142,7 +233,14 @@ export async function collectSchemaSyncIndexes(input: CollectSchemaSyncIndexesIn
         '"os migrate apply" builds beside its DDL. Upgrade @objectstack/metadata-protocol and @objectstack/cli together.',
       );
     }
-    const step = { migration, table: probe.table, index: probe.index, keyParts: [...probe.keyParts], rowScope: probe.rowScope };
+    const step = {
+      migration,
+      table: probe.table,
+      index: probe.index,
+      keyParts: [...probe.keyParts],
+      rowScope: probe.rowScope,
+      ...(owner.replacesDeclared ? { replacesDeclared: true as const } : {}),
+    };
 
     // The same apply creates the table and then builds the index on it: an
     // empty table holds no collision.
@@ -161,15 +259,20 @@ export async function collectSchemaSyncIndexes(input: CollectSchemaSyncIndexesIn
     const seam = owner.seam(mp, engine);
     if (!seam) continue;
 
-    const [preflight] = (await mp.collectRuntimeIndexPreflight(seam.exec, { client: seam.client }))
-      .filter((p) => p.migration === migration);
+    // Standing: the build leaves it as it is, so there is no step. Asked first,
+    // because it reads the catalog alone.
+    const standing = await owner.standing(mp, seam);
+    if (standing.verdict === 'stands' || standing.verdict === 'table-absent') continue;
+
+    const [preflight] = await mp.collectRuntimeIndexPreflight(seam.exec, { client: seam.client, migrations: [migration] });
     if (!preflight || preflight.status === 'table-absent') continue;
     if (preflight.status === 'unreadable') {
       steps.push({ ...step, status: 'unreadable', ...(preflight.detail ? { detail: preflight.detail } : {}) });
       continue;
     }
     // A colliding key cannot sit under a standing unique index over the same
-    // key and rows, so `blocked` already says the index is missing.
+    // key and rows, so `blocked` says the index is missing even where the
+    // catalog could not.
     if (preflight.status === 'blocked') {
       steps.push({
         ...step,
@@ -179,29 +282,10 @@ export async function collectSchemaSyncIndexes(input: CollectSchemaSyncIndexesIn
       });
       continue;
     }
-
-    const sql = owner.presenceSql(mp, seam.client);
-    if (sql === undefined) {
-      steps.push({
-        ...step,
-        status: 'unreadable',
-        detail: `there is no catalog statement for the ${seam.client ? `'${seam.client}'` : 'unnamed'} dialect`,
-      });
+    if (standing.verdict === 'unreadable') {
+      steps.push({ ...step, status: 'unreadable', ...(standing.detail ? { detail: standing.detail } : {}) });
       continue;
     }
-    let result: unknown;
-    try {
-      result = await seam.exec(sql);
-    } catch (error) {
-      steps.push({ ...step, status: 'unreadable', detail: operatorFacingErrorText(error) });
-      continue;
-    }
-    if (result === null || result === undefined) {
-      steps.push({ ...step, status: 'unreadable', detail: 'the raw-SQL seam returned no result set' });
-      continue;
-    }
-    // Present: the build sends no DDL, so there is no step.
-    if (mp.normalizeRows(result).length > 0) continue;
     steps.push({ ...step, status: 'build' });
   }
   return steps;
@@ -225,7 +309,8 @@ export function renderSchemaSyncIndexes(steps: readonly SchemaSyncIndexStep[]): 
     const name = `${step.table}.${step.index}`;
     const shape = describeIndexShape(step);
     if (step.status === 'build') {
-      const where = step.onCreatedTable ? ', on the table created above' : '';
+      const where = (step.replacesDeclared ? ', replacing the declared index of that name' : '')
+        + (step.onCreatedTable ? ', on the table created above' : '');
       lines.push(`    ${chalk.cyan('+')} ${chalk.cyan(name)} ${chalk.dim(`[${shape}${where}]`)}`);
     } else if (step.status === 'blocked') {
       lines.push(
@@ -238,7 +323,7 @@ export function renderSchemaSyncIndexes(steps: readonly SchemaSyncIndexStep[]): 
       lines.push(
         `    ${chalk.yellow('?')} ${chalk.yellow(name)} ${chalk.dim(`[${shape}]`)} ` +
         `— whether it already stands could not be read${step.detail ? ` (${step.detail})` : ''}; ` +
-        'apply builds it if it is missing',
+        'an apply with other work to do builds it if it is missing',
       );
     }
   }

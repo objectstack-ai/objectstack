@@ -6,7 +6,14 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { ComponentRegistry, toDisplayDate } from '@object-ui/core';
+import {
+  ComponentRegistry,
+  getDisplayTimeZone,
+  isCalendarDay,
+  subscribeDisplayTimeZone,
+  toDisplayDate,
+  toDisplayDay,
+} from '@object-ui/core';
 import type { CalendarViewSchema } from '@object-ui/types';
 import { CalendarView, type CalendarViewEvent, type CalendarViewProps } from './CalendarView';
 import React from 'react';
@@ -190,8 +197,9 @@ function resolveAuthoredEndEditable(raw: unknown): boolean | undefined {
  * The string is read through `toDisplayDate` (objectui#10866): a date-only
  * `2026-11-01` names a calendar day, and the engine's own parse read it as UTC
  * midnight, which opened the calendar on October 31st west of UTC. A value
- * with a time keeps its instant, and a day its month does not have
- * (`2026-02-30`) is refused like any other unparseable string.
+ * with a time is an instant, and the calendar opens on the day the page shows
+ * it on, its day in the display zone (objectstack#42896). A day its month does
+ * not have (`2026-02-30`) is refused like any other unparseable string.
  *
  * A `Date` INSTANCE passes through untouched. That value is not authored
  * metadata — `type: 'string'` cannot express it — it is a React host handing
@@ -201,11 +209,12 @@ function resolveAuthoredEndEditable(raw: unknown): boolean | undefined {
  * host's to own, and narrowing it here would be a second contract change
  * nobody asked for.
  */
-function resolveAuthoredCurrentDate(raw: unknown): Date | undefined {
+function resolveAuthoredCurrentDate(raw: unknown, timeZone: string | undefined): Date | undefined {
   if (raw instanceof Date) return raw;
   if (typeof raw !== 'string') return undefined;
   const parsed = toDisplayDate(raw);
-  return Number.isNaN(parsed.getTime()) ? undefined : parsed;
+  if (Number.isNaN(parsed.getTime())) return undefined;
+  return isCalendarDay(parsed) ? parsed : toDisplayDay(parsed, timeZone);
 }
 
 /**
@@ -323,9 +332,10 @@ ComponentRegistry.register('calendar-view',
     // itself, and a fresh `Date` per render would re-seed on every render:
     // the user's own Previous/Next navigation would snap straight back, and
     // the effect would drive its own `setState` in a loop.
+    const timeZone = React.useSyncExternalStore(subscribeDisplayTimeZone, getDisplayTimeZone, getDisplayTimeZone);
     const currentDate = React.useMemo(
-      () => resolveAuthoredCurrentDate(authoredCurrentDate),
-      [authoredCurrentDate],
+      () => resolveAuthoredCurrentDate(authoredCurrentDate, timeZone),
+      [authoredCurrentDate, timeZone],
     );
 
     // The declared `view` input, narrowed to the enum it declares.

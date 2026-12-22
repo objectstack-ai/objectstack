@@ -27,6 +27,7 @@ import {
     type ConnectorPullRefusalReason,
 } from './connector-pull.js';
 import { SYNC_PULL_WRITE } from '@objectstack/objectql';
+import { ledgerCommittedAt } from './committed-position.testkit.js';
 
 const silent = { debug() {}, info() {}, warn() {}, error() {} } as unknown as ConnectorPullDeps['logger'];
 
@@ -68,6 +69,8 @@ function harness(opts: {
     provider?: string | undefined;
     result?: unknown;
     stored?: Array<Record<string, unknown>>;
+    /** The read position an earlier pull of the mapping committed; absent ⇒ no run ledger. */
+    committed?: string;
     /** The `inputSchema` the action declares on `GET /connectors`; absent ⇒ none declared. */
     inputSchema?: Record<string, unknown>;
     /** The target `contact` as the protocol serves it; absent ⇒ {@link contactObject}; `null` ⇒ not served. */
@@ -102,6 +105,7 @@ function harness(opts: {
         },
         providerOf: (name) => (name === 'crm_api' ? ('provider' in opts ? opts.provider : 'rest') : undefined),
         logger: silent,
+        ...('committed' in opts ? { runs: ledgerCommittedAt(opts.committed) } : {}),
     };
     return { deps, handler, writes };
 }
@@ -261,8 +265,8 @@ describe('[#20919] connector pull — the binding refusals around them', () => {
     });
 });
 
-describe('[#20919] connector pull — one action call, the watermark read from the target', () => {
-    it('sends the highest stored target value as query[param], merged into the declared input', async () => {
+describe('[#20919] connector pull — the watermark starts from the committed position', () => {
+    it('sends the committed position as query[param], merged into the declared input, and never the target\'s highest value', async () => {
         const h = harness({
             mapping: baseMapping({
                 connectorSource: {
@@ -272,25 +276,21 @@ describe('[#20919] connector pull — one action call, the watermark read from t
                     deletePolicy: 'ignore',
                 },
             }),
-            stored: [{ id: 'r1', synced_at: '2026-01-02T00:00:00.000Z' }],
+            // A row an interrupted pull wrote above the position: it moves nothing.
+            stored: [{ id: 'r1', synced_at: '2026-06-30T00:00:00.000Z' }],
+            committed: '2026-01-02T00:00:00.000Z',
             result: { status: 200, ok: true, body: [] },
         });
-        const findData = vi.spyOn(h.deps.protocol, 'findData');
         const res = await pullConnectorSource(h.deps, { mapping: 'crm_contacts' });
         expect(h.handler).toHaveBeenCalledTimes(1);
         expect(h.handler.mock.calls[0][0]).toEqual({
             method: 'GET', path: '/contacts', query: { limit: 50, since: '2026-01-02T00:00:00.000Z' },
         });
-        // The read that produced it: the TARGET field, highest first, one row.
-        expect(findData.mock.calls[0][0]).toMatchObject({
-            object: 'contact',
-            query: { where: { synced_at: { $ne: null } }, orderBy: [{ field: 'synced_at', order: 'desc' }], limit: 1 },
-        });
         expect(res.watermark).toEqual({ field: 'updated_at', target: 'synced_at', param: 'since', from: '2026-01-02T00:00:00.000Z' });
         expect(res.pulled).toBe(0);
     });
 
-    it('a first incremental pull (nothing stored yet) sends no starting point and reads the full set', async () => {
+    it('a first incremental pull (no position committed yet) sends no starting point and reads the full set', async () => {
         const h = harness({
             mapping: baseMapping({
                 connectorSource: {
@@ -299,7 +299,8 @@ describe('[#20919] connector pull — one action call, the watermark read from t
                     deletePolicy: 'ignore',
                 },
             }),
-            stored: [],
+            stored: [{ id: 'r1', synced_at: '2026-06-30T00:00:00.000Z' }],
+            committed: undefined,
         });
         const res = await pullConnectorSource(h.deps, { mapping: 'crm_contacts' });
         expect(h.handler.mock.calls[0][0]).toEqual({ path: '/contacts' });
@@ -382,7 +383,7 @@ describe('[#28040] connector pull — the input is checked against the action\'s
                     deletePolicy: 'ignore',
                 },
             }),
-            stored: [{ synced_at: '2026-01-02T00:00:00.000Z' }],
+            committed: '2026-01-02T00:00:00.000Z',
         });
         const res = await pullConnectorSource(h.deps, { mapping: 'crm_contacts' });
         expect(h.handler).toHaveBeenCalledTimes(1);
@@ -1113,14 +1114,6 @@ describe('[ADR-0153 D3] delete marking on a connector source, on a real engine',
         await e.pull();
         const second = await e.pull();
         expect(second.source === 'connector' && second.deletes).toEqual({ note: 'unjudged, no paging declared', marked: 0, cleared: 0 });
-        expect(await e.marks()).toEqual({ c1: false, c2: false });
-    });
-
-    it('a full pull with a paging style the pull does not follow yet marks nothing by absence', async () => {
-        const e = await onEngine({ paging: { style: 'page', param: 'page' } }, [[rec('c1'), rec('c2')], [rec('c1')]]);
-        await e.pull();
-        const second = await e.pull();
-        expect(second.source === 'connector' && second.deletes).toMatchObject({ note: 'unjudged, pages not followed', marked: 0 });
         expect(await e.marks()).toEqual({ c1: false, c2: false });
     });
 

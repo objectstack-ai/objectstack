@@ -1,11 +1,12 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { packageResolutionClosure, type PackageClosureRegistry } from '@objectstack/metadata-core';
-import { CALENDAR_DATE_TYPES, INSTANT_TYPES, isIncoherentAggregate } from '@objectstack/spec/data';
+import { CALENDAR_DATE_TYPES, INSTANT_TYPES, isIncoherentAggregate, STRING_VALUE_TYPES } from '@objectstack/spec/data';
 import { ChartTypeSchema } from '@objectstack/spec/ui';
 
 import { walkFilterFieldKeys } from './filter-walk.js';
 import { judgeCompareWindowKeys, DASHBOARD_COMPARE_DATE_KEY_UNDECLARED } from './validate-widget-bindings.compare-window.js';
+import { judgeFilterFieldType } from './validate-widget-bindings.filter-field-type.js';
 import {
   describeFieldPathVerdict,
   indexObjectGraph,
@@ -73,7 +74,9 @@ import type { UserTextParams } from './finding-user-text.js';
  *   matches no row and the widget reads zero with no error, and a `text` field
  *   holding ISO date text counts right only by its text order, so it is
  *   refused too and re-typed to `date`. Judged only on a declared type; date
- *   and datetime pass.
+ *   and datetime pass. It refuses a `number` filter bound to a non-numeric
+ *   field and a `text` filter bound to a field that holds no text the same
+ *   way (`validate-widget-bindings.filter-field-type.ts`).
  * - `dashboard-filter-field-not-included` (#14275) — the effective field
  *   RESOLVES, but its relationship prefix is not declared in the bound
  *   dataset's `include`, so ADR-0021 compiles no join for it and the column is
@@ -689,6 +692,12 @@ interface DashFilterDef {
    * ({@link isDateFilterFieldType}).
    */
   date: boolean;
+  /**
+   * The `globalFilters` entry's declared `type`, when it declares one; absent
+   * on the built-in `dateRange`. A `number` or `text` filter's field is judged
+   * by `judgeFilterFieldType` (`validate-widget-bindings.filter-field-type.ts`).
+   */
+  type?: string;
 }
 
 /**
@@ -738,7 +747,14 @@ function dashboardFilterDefs(dash: AnyRec): DashFilterDef[] {
     const targetWidgets = Array.isArray(f.targetWidgets)
       ? f.targetWidgets.filter((w): w is string => typeof w === 'string')
       : undefined;
-    byName.set(name, { name, field: f.field, targetWidgets, shown: userTextName(f.label, name), date: f.type === 'date' });
+    byName.set(name, {
+      name,
+      field: f.field,
+      targetWidgets,
+      shown: userTextName(f.label, name),
+      date: f.type === 'date',
+      ...(typeof f.type === 'string' ? { type: f.type } : {}),
+    });
   }
 
   return [...byName.values()];
@@ -1542,16 +1558,20 @@ export function validateWidgetBindings(stack: AnyRec): WidgetBindingFinding[] {
             // judged.
             const leafType = verdict.meta?.type;
             if (def.date && leafType !== undefined && !isDateFilterFieldType(leafType)) {
+              // Every string-stored type (`text`, `textarea`, `email`, …) may
+              // hold ISO date text the window matches by text order, so none
+              // of them is said to read zero.
+              const holdsText = STRING_VALUE_TYPES.has(leafType);
               push({
                 severity: 'error',
                 rule: DASHBOARD_FILTER_FIELD_UNKNOWN,
                 message:
                   `${provenance}\`${field}\` is a \`${leafType}\` field: ` +
-                  (leafType === 'text'
+                  (holdsText
                     ? `a date filter needs a date or datetime field, and matches ISO date text only by text order`
                     : `a date filter matches no row on it, so the widget reads zero`),
                 hint:
-                  leafType === 'text'
+                  holdsText
                     ? `Re-type \`${field}\` to date if it holds ISO date text, point ` +
                       `filterBindings: { ${def.name}: '<field>' } at a date field, or opt out with ` +
                       `filterBindings: { ${def.name}: false }.`
@@ -1562,6 +1582,25 @@ export function validateWidgetBindings(stack: AnyRec): WidgetBindingFinding[] {
                         `to a date or datetime field with filterBindings: { ${def.name}: '<field>' }.`,
               });
               continue;
+            }
+
+            // A `number` or `text` filter bound to a field it cannot compare:
+            // same rule id and the same edit as the date half above. The
+            // judgement is `validate-widget-bindings.filter-field-type.ts`'s.
+            if (leafType !== undefined) {
+              const refusal = judgeFilterFieldType({
+                filterType: def.type,
+                filterName: def.name,
+                field,
+                leafType,
+                explicit: eff.explicit,
+                datasetObject,
+                provenance,
+              });
+              if (refusal) {
+                push({ severity: 'error', rule: DASHBOARD_FILTER_FIELD_UNKNOWN, ...refusal });
+                continue;
+              }
             }
 
             // [#14275] Second clause: a dotted path is only

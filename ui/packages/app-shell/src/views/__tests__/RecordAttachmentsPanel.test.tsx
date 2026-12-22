@@ -1191,7 +1191,7 @@ describe('RecordAttachmentsPanel — the name opens the in-page preview (objects
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input);
       if (url.includes('/preview/url')) {
-        return new Response(JSON.stringify({ success: true, data: { url: '/api/v1/storage/_local/raw/copy-f3' } }), {
+        return new Response(JSON.stringify({ success: true, data: { status: 'ready', url: '/api/v1/storage/_local/raw/copy-f3' } }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         });
@@ -1208,6 +1208,29 @@ describe('RecordAttachmentsPanel — the name opens the in-page preview (objects
     expect(openSpy).not.toHaveBeenCalledWith(expect.stringContaining('copy-f3'), expect.anything(), expect.anything());
   });
 
+  it('while the preview door makes the copy, the panel asks again and then frames it (objectstack#42570)', async () => {
+    let asked = 0;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (!String(input).includes('/preview/url')) return signed('f3');
+      asked += 1;
+      return asked === 1
+        ? new Response(
+            JSON.stringify({ success: true, data: { status: 'generating', retryAfterSeconds: 0.05, giveUpAfterSeconds: 40 } }),
+            { status: 202, headers: { 'Content-Type': 'application/json' } },
+          )
+        : new Response(
+            JSON.stringify({ success: true, data: { status: 'ready', url: '/api/v1/storage/_local/raw/copy-f3' } }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+    });
+    setup(makeDataSource({ find: vi.fn(async () => ROWS) }));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'memo.docx' }));
+    const dialog = await screen.findByTestId('file-preview-dialog');
+    await waitFor(() => expect(dialog.querySelector('iframe')?.getAttribute('src')).toContain('/api/v1/storage/_local/raw/copy-f3'));
+    expect(asked).toBe(2);
+  });
+
   it('a workbook the preview door cut to its first rows says so above the copy (objectstack#42573)', async () => {
     const book = {
       ...ROW,
@@ -1222,7 +1245,7 @@ describe('RecordAttachmentsPanel — the name opens the in-page preview (objects
         return new Response(
           JSON.stringify({
             success: true,
-            data: { url: '/api/v1/storage/_local/raw/copy-f4', truncation: { maxSheetRows: 1000, maxWorkbookRows: 10000 } },
+            data: { status: 'ready', url: '/api/v1/storage/_local/raw/copy-f4', truncation: { maxSheetRows: 1000, maxWorkbookRows: 10000 } },
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         );

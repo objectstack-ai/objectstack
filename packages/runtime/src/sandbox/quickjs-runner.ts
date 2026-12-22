@@ -43,7 +43,7 @@ import {
 } from 'quickjs-emscripten';
 import { resolveSandboxTimeoutMs, sandboxBusinessMessage, isEngineDuplicateRecordEnvelope, isNativeErrorName, INTERNAL_ERROR_MESSAGE } from '@objectstack/types';
 import type { HookBody, ScriptBody, ExpressionBody, HookBodyCapability } from '@objectstack/spec/data';
-import { isUnlandedWriteRefusal } from '@objectstack/objectql';
+import { TransactionUnsupportedError, isUnlandedWriteRefusal } from '@objectstack/objectql';
 import { actionBodyFunctionExpression, hookBodyFunctionExpression } from '@objectstack/lint/runtime';
 import type {
   ScriptContext,
@@ -818,8 +818,8 @@ export class QuickJSScriptRunner implements ScriptRunner {
     // must not open a second driver transaction. `txState.owned` carries that
     // verdict back to the three close paths below.
     const apiTx = ctx.api as Record<string, unknown> | undefined;
-    const installTxLeaf = (name: string, run: () => Promise<boolean | void>): void => {
-      const fn = vm.newFunction(name, () => {
+    const installTxLeaf = (name: string, run: (flag: boolean) => Promise<boolean | void>): void => {
+      const fn = vm.newFunction(name, (flagH) => {
         if (!caps.has('api.transaction')) {
           throwCapabilityDenial(
             vm,
@@ -828,11 +828,13 @@ export class QuickJSScriptRunner implements ScriptRunner {
             `capability 'api.transaction' not granted to ${origin.kind} '${origin.name}' (called ctx.api.transaction)`,
           );
         }
+        // Read before the async work: the VM frees argument handles on return.
+        const flag = flagH !== undefined && vm.dump(flagH) === true;
         const deferred = vm.newPromise();
         deferreds.add(deferred);
         void (async () => {
           try {
-            const settled = await run();
+            const settled = await run(flag);
             if (!vm.alive) return;
             deferred.resolve(settled === undefined ? vm.undefined : settled ? vm.true : vm.false);
           } catch (err) {
@@ -848,14 +850,16 @@ export class QuickJSScriptRunner implements ScriptRunner {
       fn.dispose();
     };
 
-    installTxLeaf('__txBegin', async () => {
+    installTxLeaf('__txBegin', async (require) => {
       if (txState.open) throw new SandboxError('nested ctx.api.transaction is not supported');
       const begin = apiTx?.beginTransaction;
       txState.owned = true;
       let opened = false;
+      let inTransaction = false;
       if (typeof begin === 'function') {
         const r = (await (begin as () => Promise<{ ctx: unknown; handle: unknown; owned?: boolean } | null>).call(apiTx)) ?? null;
         if (r) {
+          inTransaction = true;
           txState.api = r.ctx as Record<string, unknown>;
           txState.handle = r.handle;
           // ADR-0067 D2 (#6406): `begin` JOINS a host transaction that is
@@ -866,7 +870,13 @@ export class QuickJSScriptRunner implements ScriptRunner {
           opened = txState.owned;
         }
       }
-      // else (or null result): driver without tx support → degrade to
+      // No transaction, opened or joined. `{ require: true }` refuses here, as
+      // `ScopedContext.transaction` does in process and with the same error:
+      // the sugar awaits this leaf before it calls the callback, so nothing has
+      // been written. `begin` answers `null` without saying which datasource
+      // it asked, so the error names it by role.
+      if (require && !inTransaction) throw new TransactionUnsupportedError('<default datasource>');
+      // Without `require`: driver without tx support → degrade to
       // non-transactional execution, same as ScopedContext.transaction().
       txState.open = true;
       // The `owned` the sugar hands its callback: `true` only when this call
@@ -1280,9 +1290,13 @@ export class QuickJSScriptRunner implements ScriptRunner {
     // `ctx.api`: while the transaction is open the host routes every
     // `object(…)` op through the transaction-scoped context (`txState.api`),
     // so both names reach the same transaction.
+    //
+    // `opts.require` is judged by the begin leaf, outside the `try`: a refused
+    // begin opened nothing, so there is nothing to roll back. `=== true` is the
+    // test `ScopedContext.transaction` applies.
     const sugar = vm.evalCode(
-      `__ctx.api.transaction = async function (fn) {
-         var owned = await __ctx.api.__txBegin();
+      `__ctx.api.transaction = async function (fn, opts) {
+         var owned = await __ctx.api.__txBegin(!!opts && opts.require === true);
          try {
            var r = await fn(__ctx.api, { owned: owned });
            await __ctx.api.__txCommit();

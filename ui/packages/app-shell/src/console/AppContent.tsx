@@ -1920,6 +1920,9 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
             <LazyModalForm
               key={`${formObjectDef.name}:${editingRecord?.id || 'new'}`}
               lockedBy={formLockedBy}
+              // The definition this host already holds, so the dialog opens at
+              // its final width (objectstack#42904).
+              objectDef={formObjectDef}
               schema={{
                 type: 'object-form',
                 formType: 'modal',
