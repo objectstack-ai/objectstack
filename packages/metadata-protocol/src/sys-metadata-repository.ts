@@ -218,6 +218,22 @@ function storedRowBody(row: any): Record<string, unknown> {
 }
 
 /**
+ * The body a row of `type` is SERVED with, which {@link
+ * SysMetadataRepository.rowToItem} hands out and {@link
+ * SysMetadataRepository.servedVersion} versions: its stored body, and for a
+ * pair adjustment row whose body cannot be read (ADR-0168 D4.7) the
+ * unreadable body ({@link storedPairRowDocument}). The boot serves such a row
+ * closed and the administrator repairs or deletes it, so a read, a delete and
+ * the write that replaces it pin it as any row, whether or not it is stamped.
+ *
+ * @throws The `JSON.parse` error for a row of any other type whose stored
+ *         bytes do not parse.
+ */
+function servedRowBody(type: string, row: any): Record<string, unknown> {
+  return isPairAdjustmentType(type) ? storedPairRowDocument(type, row) as Record<string, unknown> : storedRowBody(row);
+}
+
+/**
  * [#22200] A draft row's own top-level `label`, for the `_drafts` header
  * ({@link SysMetadataRepository.listDrafts}) — the ONE member that header
  * reads off the stored body. The header stays a disclosure boundary (#6599):
@@ -3115,29 +3131,32 @@ export class SysMetadataRepository implements MetadataRepository {
    * `restoreVersion` and the post-promotion drain pass to `put` / `delete`.
    * Those two take it back through {@link lockAccepts}.
    *
+   * A pair adjustment row served as unreadable (ADR-0168 D4.7) has no body to
+   * hash: without a stamp its version is the hash of what is stored, as
+   * stored, so other bytes are another version.
+   *
    * ⛔ Not a backfill: nothing is written here. The next write stamps the row.
    *
-   * @param body - The row's parsed body, when the caller already holds it.
-   * @throws The `JSON.parse` error for a row with no `checksum` whose stored
-   *         bytes do not parse — the read cannot serve that row either.
+   * @param body - The body the row is served with ({@link servedRowBody}).
    */
-  private servedVersion(ref: Pick<MetaRef, 'type'>, row: any, body?: Record<string, unknown>): string {
-    return row.checksum ?? hashSpec(body ?? storedRowBody(row), ref.type);
+  private servedVersion(ref: Pick<MetaRef, 'type'>, row: any, body: Record<string, unknown>): string {
+    return row.checksum ?? hashSpec(unreadableStoredBodyReason(body) === undefined ? body : row.metadata ?? null, ref.type);
   }
 
   /**
    * [#21978] The head `put` / `delete` report in a {@link ConflictError} for
    * `row`: its {@link servedVersion}, so a conflict names the version a read
    * hands out. `null` when there is no row, or when a row with no `checksum`
-   * has stored bytes that do not parse — no read serves a version for it, and
-   * a lock refusal must not turn into a parse failure.
+   * has stored bytes that do not parse and is served by no read (every type
+   * but the pair adjustments, {@link servedRowBody}): a lock refusal must not
+   * turn into a parse failure.
    */
   private lockHead(ref: Pick<MetaRef, 'type'>, row: any): string | null {
     if (!row) return null;
     if (row.checksum != null) return row.checksum as string;
     let body: Record<string, unknown>;
     try {
-      body = storedRowBody(row);
+      body = servedRowBody(ref.type, row);
     } catch {
       return null;
     }
@@ -3171,15 +3190,9 @@ export class SysMetadataRepository implements MetadataRepository {
   }
 
   private rowToItem(ref: Pick<MetaRef, 'type' | 'name'>, row: any): MetadataItem {
-    // [ADR-0168 D4.7] A pair adjustment row whose stored bytes do not parse
-    // is the pair's unreadable difference: the boot serves it closed and the
-    // administrator repairs or deletes it. With its stamp it is served as the
-    // unreadable body ({@link unreadableStoredBody}) under that version, so a
-    // read, a delete and the Setup write that replaces it pin it as any row.
-    // Any other row that does not parse (or one with no stamp) throws, as before.
-    const body = isPairAdjustmentType(ref.type) && row?.checksum != null
-      ? storedPairRowDocument(ref.type, row) as Record<string, unknown> ?? {}
-      : storedRowBody(row);
+    // [ADR-0168 D4.7] An unreadable pair adjustment row is served as the
+    // unreadable body; a row of any other type that does not parse throws.
+    const body = servedRowBody(ref.type, row);
     // [#21978] The one served version — the head `put` / `delete` accept.
     const hash: string = this.servedVersion(ref, row, body);
     return {
@@ -3230,9 +3243,9 @@ export class SysMetadataRepository implements MetadataRepository {
     storedHash: string | null,
     hash: string,
   ): boolean {
-    // [ADR-0168 D4.7] A pair adjustment row whose bytes do not parse keeps the
+    // [ADR-0168 D4.7] A pair adjustment row whose body cannot be read keeps the
     // stamp of the body it held, so a Setup write of that same body matched
-    // the stamp and left the unreadable bytes in place: its bytes are read.
+    // the stamp and left the unreadable body in place: its bytes are read.
     if (storedHash === hash && isPairAdjustmentType(ref.type) && unreadableStoredBodyReason(storedPairRowDocument(ref.type, row)) !== undefined) {
       return false;
     }

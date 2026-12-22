@@ -471,10 +471,26 @@ describe('[ADR-0168 D4.7] each door repairs an unreadable pair row, whatever mak
       expect(await visibility()).toMatchObject({ effective: 'public_read', adjusted: false });
 
       await unreadableObjectRow(row);
+      // The row holds no value, so a save that names one is Setup's, whatever the unreadable body says.
+      expectRefusedToSetup(await as('PUT', `/meta/object_extension/${OBJECT}?package=${PAIR}`, { extend: OBJECT, sharingModel: WIDER }), 'Setup → Access overview');
+      expect(await visibility()).toMatchObject({ effective: 'private', unreadable: true });
       const body = { extend: OBJECT, fields: { note__c: { type: 'text', label: 'Note' } } };
       const saved = await as('PUT', `/meta/object_extension/${OBJECT}?package=${PAIR}`, body);
       expect({ status: saved.status, code: saved.body?.code ?? saved.body?.error?.code }, JSON.stringify(saved.body)).toEqual({ status: 200, code: undefined });
       expect((await as('DELETE', `/meta/object_extension/${OBJECT}?package=${PAIR}`)).status).toBe(200);
+    });
+
+    it(`object_extension, ${row.label}, on the pending draft: the Setup PUT replaces the draft beside the published row`, async () => {
+      expect((await as('PUT', VISIBILITY, { sharingModel: 'private' })).status).toBe(200);
+      const drafted = await as('PUT', `/meta/object_extension/${OBJECT}?package=${PAIR}&mode=draft`, { extend: OBJECT, sharingModel: 'private', fields: { note__c: { type: 'text', label: 'Note' } } });
+      expect(drafted.status, JSON.stringify(drafted.body)).toBe(200);
+      await handEdit('object_extension', OBJECT, row, 'draft');
+      const saved = await as('PUT', VISIBILITY, { sharingModel: 'private' });
+      expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+      const ql: any = await kernel.getServiceAsync('objectql');
+      const draft = (await ql.find('sys_metadata', { where: { type: 'object_extension', name: OBJECT, package_id: PAIR, state: 'draft' }, context: { isSystem: true } }))?.[0];
+      expect(typeof draft?.metadata === 'string' ? JSON.parse(draft.metadata) : draft?.metadata).toEqual({ extend: OBJECT, sharingModel: 'private', basedOn: '1.0.0' });
+      expect(await visibility()).toMatchObject({ effective: 'private', adjusted: true });
     });
 
     it(`position_extension, ${row.label}: the Setup door replaces the row, and restores the app's default`, async () => {
