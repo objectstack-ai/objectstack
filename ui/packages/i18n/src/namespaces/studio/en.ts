@@ -4179,7 +4179,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.overview.technical': 'Technical details',
   'engine.studio.overview.notSet': 'Not set',
   'engine.studio.overview.readOnlySource': '{source}. Read-only: it cannot be changed directly.',
-  'engine.studio.overview.pendingNote': 'Changes the AI assistant drafted wait here until you publish them. Your own saves go live at once.',
+  'engine.studio.overview.pendingNote': 'Changes here take effect only when you publish them: what the AI assistant drafted, and some of your own saves, such as permission sets.',
   'engine.studio.overview.loadFailed': 'Could not read this package: {error}',
   'engine.studio.overview.loading': 'Reading this package…',
   // objectstack#37958 — the header's Export on a package with customizations,
