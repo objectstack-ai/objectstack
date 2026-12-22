@@ -17,7 +17,10 @@
  *  - The digits of an integer stay the text they are where no number names them
  *    exactly (`exactNumberOf`). Every SQL dialect binds them to the key column
  *    exactly; a backend that stores keys as doubles matches no row, never
- *    another one.
+ *    another one. One exception, on SQLite: the 1024 integers just below the
+ *    smallest 64-bit one (-9223372036854775808) are read as a double and match
+ *    a row keyed by it. The engine cannot refuse them by their size, because
+ *    another database's key column may be wider than 64 bits.
  *  - Any other spelling no number names exactly is refused: a fraction, an
  *    exponent, a trailing point. The database rounds it to a key. By
  *    `"9007199254740993.0"` SQLite reached row …992, by `"9007199254740993.5"`

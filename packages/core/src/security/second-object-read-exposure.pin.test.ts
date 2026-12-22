@@ -508,9 +508,10 @@ const CALLERS: Record<string, Classification> = {
   'packages/objectql/src/number-comparand-declared-type-door.ts': {
     kind: 'not-a-served-read',
     reason:
-      "names the object a relation column in the caller's filter points at, only to read from the registry whether its " +
-      'DECLARED `id` is a number, and refuse (`INVALID_FILTER` / 400) a comparand a database would round onto another ' +
-      'key; it reads no record and serves nothing of the target. Pinned by ' +
+      "names the object a relation column in the caller's filter points at, only to read from the registry its DECLARED " +
+      '`id` type and whether it is an external object. That judges the comparand held against the relation value the ' +
+      'ADDRESSED object stores: one a database would round onto another key is refused (`INVALID_FILTER` / 400). It ' +
+      'reads no record of the target and serves nothing of the target to the caller. Pinned by ' +
       '`packages/objectql/src/exact-key-comparand.test.ts` (the refusals assert the driver was never asked)',
   },
   'packages/objectql/src/record-title.ts': {

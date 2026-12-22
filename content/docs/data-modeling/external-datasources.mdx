@@ -100,6 +100,9 @@ row. Send it back the way it was answered, in the URL, a filter, a bulk write or
 value. A filter that compares `id` or a lookup with a JSON number past 2^53 is refused
 with `400 INVALID_FILTER`: its last digits were lost before it arrived. So is such a key
 written with a fraction or an exponent (`"9007199254740993.0"`), which a database rounds.
+An external object that declares no `id` field is judged as keyed by a number, so if the
+remote key is text, declare `id` with `type: 'text'`: a text key such as `7e22` is
+otherwise refused.
 
 `private` keys reads to the row's owner, and only an `owner_id` declared in `fields`,
 or named by an `external.columnMap` entry, counts as one. Without it a member reads
