@@ -709,6 +709,14 @@ describe('a union with a record member takes author-chosen keys (#41390)', () =>
     expect(lintUnknownKeysAgainstSchema(copySlot, value, 'probe', 'probe')).toEqual([]);
   });
 
+  it('CONTROL: an envelope with an extra key is still reported, since the envelope member strips it', () => {
+    const value = { slot: { dialect: 'template', source: 'Leave?', tone: 'warm' } };
+    expect(copySlot.parse(value)).toEqual({ slot: { dialect: 'template', source: 'Leave?' } });
+    expect(
+      lintUnknownKeysAgainstSchema(copySlot, value, 'probe', 'probe').map((f) => f.path),
+    ).toEqual(['probe.slot.tone']);
+  });
+
   it('CONTROL: the same union without its record member still reports the key', () => {
     const closed = z.object({
       slot: z.union([z.object({ dialect: z.literal('template'), source: z.string() }), z.string()]).optional(),

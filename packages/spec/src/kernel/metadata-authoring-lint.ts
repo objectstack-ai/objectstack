@@ -76,7 +76,10 @@
  *    the parse; nothing is dropped, so there is nothing to report.
  *  - **unions** → the union of the members' declared keys (an author may
  *    legally write any member's key); lintable only if at least one member
- *    strips and none passes unknowns through.
+ *    strips and none passes unknowns through. A union that also has a record
+ *    member (a locale map beside a `template` envelope) is linted only when
+ *    the authored value carries a key an object member declares; a value with
+ *    none is the record's, whose author-chosen keys survive the parse.
  */
 
 import {
@@ -166,19 +169,7 @@ function keyPosture(schema: unknown, depth = 0): KeyPosture | null {
   }
 
   if (d?.type === 'union' || d?.type === 'discriminated_union') {
-    // A record member (an inline locale map `{ en, "zh-CN" }` beside a
-    // `template` envelope, #41390) takes author-chosen keys, so a key no
-    // object member declares may legally SURVIVE the parse: the passthrough
-    // reason below, one member enough.
-    const options: unknown[] = d.options ?? [];
-    if (options.some((o) => { const od = unwrap(o); return (od?.def ?? od?._def)?.type === 'record'; })) {
-      const objectKeys = options
-        .map((o: unknown) => keyPosture(o, depth + 1))
-        .filter((p: KeyPosture | null): p is KeyPosture => p !== null)
-        .flatMap((m: KeyPosture) => [...m.keys]);
-      return { keys: new Set<string>(objectKeys), mode: 'passthrough' };
-    }
-    const members = options
+    const members = (d.options ?? [])
       .map((o: unknown) => keyPosture(o, depth + 1))
       .filter((p: KeyPosture | null): p is KeyPosture => p !== null);
     if (members.length === 0) return null;
@@ -193,6 +184,22 @@ function keyPosture(schema: unknown, depth = 0): KeyPosture | null {
   }
 
   return null;
+}
+
+/**
+ * Does the record member of `unionDef` keep `raw` whole? True when the union
+ * has a direct record member (an inline locale map `{ en, "zh-CN" }` beside a
+ * `template` envelope, #41390) and `raw` carries none of the keys its object
+ * members declare: no object member is what the author wrote, and the record's
+ * keys are author-chosen names that survive the parse. One declared key
+ * (`dialect`, `source`) and the value is an object member's, which strips.
+ */
+function recordMemberKeeps(unionDef: any, declared: ReadonlySet<string>, raw: Record<string, unknown>): boolean {
+  if (Object.keys(raw).some((key) => declared.has(key))) return false;
+  return (unionDef.options ?? []).some((option: unknown) => {
+    const u = unwrap(option);
+    return (u?.def ?? u?._def)?.type === 'record';
+  });
 }
 
 /**
@@ -291,7 +298,9 @@ const NESTED_SURFACES: Readonly<
  * the parse already rejects:
  *   - `strict`      → silent, the parse is loud on its own.
  *   - `passthrough` → silent, the key legally survives.
- *   - `strip`       → reported, and the descent continues through it.
+ *   - `strip`       → reported, and the descent continues through it. The one
+ *     exception is a record a union's record member keeps
+ *     ({@link recordMemberKeeps}): silent, its keys legally survive.
  *
  * Unions descend only when the authored value picks a branch unambiguously (a
  * discriminated union whose discriminator the author actually wrote). Otherwise
@@ -330,7 +339,8 @@ function descend(
       return;
     }
     const merged = keyPosture(u);
-    if (merged?.mode === 'strip' && merged.keys.size > 0 && isPlainRecord(raw)) {
+    if (merged?.mode === 'strip' && merged.keys.size > 0 && isPlainRecord(raw)
+      && !recordMemberKeeps(d, merged.keys, raw)) {
       lintAuthoredRecordKeys(raw, merged.keys, guidance, surface, path, out);
     }
     return;

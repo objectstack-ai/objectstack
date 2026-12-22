@@ -3635,7 +3635,7 @@ const actionRowCopy = (key: ActionRowCopyKey) => actionCopyTemplateSlot(template
 const actionMemberCopy = (key: ActionRowCopyKey) => actionCopyTemplateSlot(templateExpressionInput(ExpressionSchema, actionCopyRefusals(key, { localeMap: true })), key, { localeMap: true });
 
 /** The sentence a member copy key's describe adds about its locale map. */
-const MEMBER_COPY_LOCALE_MAP = 'An inline locale map ({ en, "zh-CN" }) is accepted too, each value such a sentence, resolved to the reader\'s language by the container.';
+const MEMBER_COPY_LOCALE_MAP = 'An inline locale map ({ en, "zh-CN" }) is accepted too, each value such a sentence, resolved to the reader\'s language before it is shown.';
 
 /** The describe of each row copy key — the row's wording, then the slot's grammar and roots. */
 const ACTION_ROW_COPY_DESCRIBE: Record<ActionRowCopyKey, string> = {
