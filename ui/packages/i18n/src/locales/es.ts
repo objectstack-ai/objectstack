@@ -194,6 +194,7 @@ const es = {
     undone: 'Cambio deshecho',
     undoneOperation: 'Deshacer: {{description}}',
     redoneOperation: 'Rehacer: {{description}}',
+    undoConflict: 'Este registro se modificó después de esa acción, por lo que se conservaron sus valores más recientes.',
   },
   validation: {
     // "{{field}} es obligatorio" only agreed with masculine field labels —
@@ -3435,6 +3436,8 @@ const es = {
         serviceUnavailable: "No se puede iniciar sesión en este momento por un problema en el servidor. Espera un momento e inténtalo de nuevo. Si el problema continúa, contacta con tu administrador.",
         passwordTooShort: "Esta contraseña es más corta que la longitud mínima de este sistema. Elige una contraseña más larga o pregunta a tu administrador cuál es el mínimo.",
         passwordTooLong: "Esta contraseña es más larga de lo que permite este sistema. Elige una contraseña más corta.",
+        defaultPasswordChoice: "Esta es una contraseña predeterminada solo para desarrollo, por lo que este sistema no la acepta. Elige otra contraseña.",
+        defaultPasswordSignIn: "Esta es una contraseña predeterminada solo para desarrollo, por lo que no sirve para iniciar sesión aquí. La persona que administra este servidor puede establecer una nueva con el comando «os user set-password».",
         invalidCredentials: "Correo o contraseña inválidos. Tras varios intentos fallidos, el inicio de sesión se pausa durante un tiempo. ¿Olvidaste tu contraseña? Restablécela para iniciar sesión de inmediato.",
         invalidCredentialsNoMail: 'Correo o contraseña inválidos. Tras varios intentos fallidos, el inicio de sesión se pausa durante un tiempo. ¿Olvidaste tu contraseña? Pide a tu administrador que la restablezca.',
         emailNotVerified: "Verifique su correo electrónico antes de iniciar sesión.",

@@ -255,6 +255,9 @@ const en = {
     // the word order around it.
     undoneOperation: 'Undo: {{description}}',
     redoneOperation: 'Redo: {{description}}',
+    // The body of the "Save conflict" toast when an Undo or Redo is refused
+    // because the record changed after the operation (objectstack#42809).
+    undoConflict: 'This record was changed after that action, so its latest values were kept.',
   },
   validation: {
     required: '{{field}} is required',
@@ -4134,6 +4137,9 @@ const en = {
         serviceUnavailable: "Sign-in is temporarily unavailable because of a problem on the server. Wait a moment and try again. If it keeps happening, contact your administrator.",
         passwordTooShort: "This password is shorter than this system's minimum length. Choose a longer password, or ask your administrator what the minimum is.",
         passwordTooLong: "This password is longer than this system allows. Choose a shorter password.",
+        // objectstack#43177 — a default (development seed) password, chosen for an account or used to sign in.
+        defaultPasswordChoice: "This is a default password meant for development only, so this system does not accept it. Choose a different password.",
+        defaultPasswordSignIn: "This is a default password meant for development only, so it cannot be used to sign in here. The person who runs this server can set a new password with the command \"os user set-password\".",
       },
     },
     // objectstack#40443 — the password length rule the server serves

@@ -592,7 +592,9 @@ dispatch then hands it that row as `ctx.record`.
 - **`undoable`** — on a single-record update, the success toast offers an
   **Undo** that restores the record's prior field values (`Ctrl+Z` works too).
   The runtime only captures the prior values when this flag is set, so an
-  action that omits it gets no Undo.
+  action that omits it gets no Undo. If the record was changed after the action,
+  by a person or an automation, Undo writes nothing: the later values stay and
+  a "Save conflict" message says so.
 - **`resultDialog`** — a one-time reveal dialog for output the user must copy
   (generated tokens, export links).
 - **`variant` / `icon` / `order`** — presentation and sort position.

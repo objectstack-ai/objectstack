@@ -49,6 +49,9 @@ import { describe, it, expect, vi, beforeEach, afterEach, beforeAll, afterAll } 
 import { render, waitFor, cleanup, screen, act, fireEvent, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, BrowserRouter } from 'react-router-dom';
 import { toast } from 'sonner';
+// The view loads these lazily: the first load is paid while the file is
+// collected, never inside a case's timeout (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 import { RelatedCountStore } from '@object-ui/components';
 import { ComponentRegistry } from '@object-ui/core';
 import { I18nProvider, LocalizationProvider, createI18n } from '@object-ui/i18n';
@@ -434,6 +437,218 @@ describe('RecordDetailView.appScopedPage-29592', () => {
         expect(await drawnPage(recordUrl(segment), pages)).toBe('sys_user_detail');
       }
     });
+  });
+});
+
+// ── RecordDetailView.namedPageOfApp-43107 ───────────────────────────────────
+
+/**
+ * objectstack#43107 — the named record page route draws the page of the app in
+ * the route when two installed apps ship a record page of one name.
+ *
+ * A page name is unique within its package only. The order is the one the
+ * print door judges the same request in (`requestedPage` in
+ * `@objectstack/service-print`): the app's page, the page of the package that
+ * ships the object, the first page of that name; each of the first two only
+ * when it is a record page of the object. Every case with two packages runs in
+ * both install orders, which is the order the pages are served in.
+ */
+
+describe('RecordDetailView.namedPageOfApp-43107', () => {
+  restoreAfterBlock();
+
+  const OBJECT = 'base_invoice';
+  const OTHER_OBJECT = 'store_order';
+  const REC = 'INV-1';
+  const BASE = 'com.acme.base';
+  const SALES = 'com.acme.sales';
+  const STORE = 'com.acme.store';
+
+  const objectNamed = (name: string, packageId?: string) => ({
+    name,
+    label: name,
+    ...(packageId ? { _packageId: packageId } : {}),
+    fields: { id: { label: 'Id', type: 'text' }, name: { label: 'Name', type: 'text' } },
+  });
+
+  /** A served page `document` of `packageId`; its accessible name says which one drew. */
+  const documentOf = (packageId: string, extra: Record<string, unknown> = {}) => ({
+    name: 'document',
+    label: 'Document',
+    type: 'record',
+    object: OBJECT,
+    print: { paperSize: 'A4' },
+    _packageId: packageId,
+    aria: { ariaLabel: `document of ${packageId}` },
+    regions: [{ name: 'main', components: [{ type: 'text', properties: { content: packageId } }] }],
+    ...extra,
+  });
+
+  const APPS = [
+    { name: 'sales', label: 'Sales', _packageId: SALES },
+    { name: 'store', label: 'Store', _packageId: STORE },
+  ];
+
+  type Served = Record<string, unknown>;
+
+  /** Opens `document` for a record of `object` in the app `segment`: the drawn page's accessible name, or the refusal. */
+  async function opens(
+    segment: string,
+    pages: Served[],
+    { object = objectNamed(OBJECT, BASE), apps = APPS, narrowed = false }: { object?: Served; apps?: Served[]; narrowed?: boolean } = {},
+  ): Promise<string> {
+    const listReads = { count: 0 };
+    const metadata = {
+      apps, objects: [], loading: false, error: null,
+      get pages() {
+        listReads.count += 1;
+        return pages;
+      },
+      refresh: async () => {}, invalidate: () => {},
+      ensureType: async () => pages, getItem: async () => null,
+      getItemsByType: () => pages,
+      ...(narrowed
+        ? { readRecordPages: (name: string) => ({ pages: pages.filter((p) => p.object === name), settled: true }) }
+        : {}),
+    } as never;
+    const ds = {
+      find: vi.fn(async () => ({ data: [], total: 0, hasMore: false, pageSize: 50 })),
+      findOne: vi.fn(async () => ({ id: REC, name: 'INV-0001' })),
+      create: vi.fn(async (_o: string, row: unknown) => row),
+      update: vi.fn(async () => ({})),
+      delete: vi.fn(async () => ({})),
+      getObjectSchema: async () => object,
+    };
+    const { container } = render(
+      <MemoryRouter initialEntries={[`/apps/${segment}/${String(object.name)}/record/${REC}/page/document`]}>
+        <MetadataCtx.Provider value={metadata}>
+          <NavigationProvider>
+            <Routes>
+              <Route
+                path="/apps/:appName/:objectName/record/:recordId/page/:pageName"
+                element={<RecordDetailView dataSource={ds as never} objects={[object] as never} onEdit={() => {}} />}
+              />
+            </Routes>
+          </NavigationProvider>
+        </MetadataCtx.Provider>
+      </MemoryRouter>,
+    );
+    const answer = () =>
+      container.querySelector('[data-page-type="record"][aria-label]')?.getAttribute('aria-label')
+      ?? (screen.queryByText('store slot') ? 'slots of store' : null)
+      ?? (screen.queryByTestId('record-page-not-found') ? 'not found' : null);
+    await waitFor(() => expect(answer()).not.toBeNull());
+    const drawn = answer()!;
+    // A page the object's own pages hold is drawn without reading the whole page list.
+    if (narrowed && drawn !== 'not found') expect(listReads.count).toBe(0);
+    cleanup();
+    return drawn;
+  }
+
+  /** `check` with the pages served in the order given, and in the reverse one. */
+  function inBothInstallOrders(title: string, pages: Served[], check: (served: Served[]) => Promise<void>) {
+    for (const order of [pages, [...pages].reverse()]) {
+      it(`${title} [installed: ${order.map((p) => p._packageId).join(', ')}]`, () => check(order));
+    }
+  }
+
+  beforeAll(() => {
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1280 });
+  });
+
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ allowed: true, data: [] }),
+      text: async () => '{}',
+    })) as never);
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  inBothInstallOrders(
+    'both apps\' pages on one object: each app draws its own, by package id and by app name',
+    [documentOf(SALES), documentOf(STORE)],
+    async (pages) => {
+      for (const narrowed of [false, true]) {
+        expect(await opens(STORE, pages, { narrowed })).toBe(`document of ${STORE}`);
+        expect(await opens(SALES, pages, { narrowed })).toBe(`document of ${SALES}`);
+        expect(await opens('store', pages, { narrowed })).toBe(`document of ${STORE}`);
+        expect(await opens('sales', pages, { narrowed })).toBe(`document of ${SALES}`);
+      }
+    },
+  );
+
+  inBothInstallOrders(
+    'the pages on different objects: each app draws its own record on its own page',
+    [documentOf(SALES), documentOf(STORE, { object: OTHER_OBJECT })],
+    async (pages) => {
+      for (const narrowed of [false, true]) {
+        expect(await opens(STORE, pages, { object: objectNamed(OTHER_OBJECT, STORE), narrowed })).toBe(`document of ${STORE}`);
+        expect(await opens(SALES, pages, { narrowed })).toBe(`document of ${SALES}`);
+      }
+    },
+  );
+
+  inBothInstallOrders(
+    'an app with no page of its own draws the one of the package that ships the object',
+    [documentOf(SALES), documentOf(BASE), documentOf(STORE, { object: OTHER_OBJECT })],
+    async (pages) => {
+      expect(await opens(STORE, pages)).toBe(`document of ${BASE}`);
+    },
+  );
+
+  inBothInstallOrders(
+    'the app\'s page that is no record page of the object does not stand in the way',
+    [documentOf(BASE), documentOf(STORE, { type: 'app' })],
+    async (pages) => {
+      expect(await opens(STORE, pages)).toBe(`document of ${BASE}`);
+    },
+  );
+
+  inBothInstallOrders(
+    'the app\'s page is slotted: the record draws with that app\'s slots',
+    [
+      documentOf(SALES),
+      documentOf(STORE, {
+        kind: 'slotted',
+        regions: undefined,
+        slots: { details: [{ type: 'text', properties: { content: 'store slot' } }] },
+      }),
+    ],
+    async (pages) => {
+      expect(await opens(STORE, pages)).toBe('slots of store');
+      expect(await opens(SALES, pages)).toBe(`document of ${SALES}`);
+    },
+  );
+
+  inBothInstallOrders(
+    'no app\'s page is a record page of the object: refused, no other page drawn',
+    [documentOf(SALES, { object: 'crm_lead' }), documentOf(STORE, { object: OTHER_OBJECT })],
+    async (pages) => {
+      for (const narrowed of [false, true]) {
+        expect(await opens(STORE, pages, { narrowed })).toBe('not found');
+      }
+    },
+  );
+
+  it('one app alone draws its page as before, in its route, another app\'s and one that names no app', async () => {
+    for (const segment of [STORE, 'store', SALES, 'nowhere']) {
+      expect(await opens(segment, [documentOf(STORE)])).toBe(`document of ${STORE}`);
+    }
+  });
+
+  it('with no package on the app, the object or the pages, the first page of the name draws, as before', async () => {
+    const bare = (label: string) => documentOf('', { _packageId: undefined, aria: { ariaLabel: label } });
+    expect(await opens('store', [bare('first'), bare('second')], {
+      object: objectNamed(OBJECT),
+      apps: [{ name: 'store', label: 'Store' }],
+    })).toBe('first');
   });
 });
 

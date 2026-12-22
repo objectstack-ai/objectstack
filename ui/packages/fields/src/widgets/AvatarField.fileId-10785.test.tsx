@@ -41,6 +41,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+import { I18nProvider } from '@object-ui/i18n';
 import { UploadProvider } from './UploadProvider';
 import type { UploadAdapter, UploadResult } from '@object-ui/types';
 import type { FieldMetadata } from '@object-ui/types';
@@ -174,7 +175,7 @@ describe('AvatarField submits the sys_file id or refuses (objectui#10785)', () =
     expect(onChange).not.toHaveBeenCalled();
     expect(everythingHandedOver(onChange)).not.toMatch(/data:|blob:/);
     // The widget leaves its uploading state, so the user can retry.
-    expect(screen.getByRole('button', { name: /avatar/i }).hasAttribute('disabled')).toBe(false);
+    expect(screen.getByRole('button', { name: /upload image/i }).hasAttribute('disabled')).toBe(false);
   });
 
   it('no provider mounted: the object-URL default is invoked and refused with the row FileField gives', async () => {
@@ -225,5 +226,24 @@ describe.each([
   it('a bare sys_file id renders from the storage endpoint', () => {
     renderValue(MINTED_ID);
     expect(avatarSrc()).toBe(`/api/v1/storage/files/${MINTED_ID}`);
+  });
+});
+
+describe('AvatarField — the control speaks the reader\'s language (objectstack#42899)', () => {
+  it('labels the button and the size hint from the zh pack, with and without a picture', () => {
+    const draw = (value: string) => render(
+      <I18nProvider config={{ defaultLanguage: 'zh', detectBrowserLanguage: false }}>
+        <AvatarField value={value} onChange={vi.fn()} field={AVATAR} />
+      </I18nProvider>,
+    );
+    const empty = draw('');
+    expect(screen.getByRole('button').textContent).toBe('上传图片');
+    expect(empty.container.textContent).toContain('最大文件大小：5 MB');
+    expect(empty.container.textContent).not.toMatch(/Upload|Avatar|up to/);
+    empty.unmount();
+
+    const filled = draw(MINTED_ID);
+    expect(screen.getByRole('button').textContent).toBe('更换图片');
+    expect(filled.container.textContent).not.toMatch(/Change|Avatar/);
   });
 });

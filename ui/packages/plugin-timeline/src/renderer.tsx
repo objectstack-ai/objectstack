@@ -7,7 +7,7 @@
  */
 
 import * as React from 'react';
-import { ComponentRegistry, isRealCalendarDate, toDateInputValue, toDisplayDate, toDisplayEndDate, toDomProps } from '@object-ui/core';
+import { ComponentRegistry, fromDisplayWallClock, getDisplayTimeZone, isCalendarDay, toDateInputValue, toDisplayDate, toDisplayDay, toDisplayEndDate, toDisplayWallClock, toDomProps } from '@object-ui/core';
 import type { TimelineRenderSchema } from './renderHandoff';
 import {
   Timeline,
@@ -74,6 +74,26 @@ export function resolveTimelineScale(schema: { scale?: unknown }): string {
 }
 
 /**
+ * A `Date` as the gantt axis draws it (objectstack#43017): one whose LOCAL
+ * clock reads what the page's clock reads for it, the display zone's, which is
+ * the one the list cell and the record page show it on. The axis walks, prints
+ * and measures with local setters and getters, so every date on it goes
+ * through here and the chart is the display zone's, whatever the browser's.
+ *
+ * A calendar day (`isCalendarDay`) already stands at local midnight and takes
+ * no zone, and with no zone declared an instant is on the browser's own clock:
+ * both are handed back as they are. An hour the browser's clock skips cannot
+ * be drawn on it and is drawn an hour on.
+ *
+ * The empty name is `fromDisplayWallClock`'s "no zone", the browser's clock;
+ * `undefined` there would be its default, the display zone.
+ */
+function onAxisClock(date: Date): Date {
+  if (!getDisplayTimeZone() || isCalendarDay(date)) return date;
+  return fromDisplayWallClock(toDisplayWallClock(date), '');
+}
+
+/**
  * THE ONE READ of a gantt date: every stop on the gantt branch takes it — the
  * validity gate, the computed extent, the min-over-max guard, the axis headers
  * and the bar geometry (objectui#10866, slice 3).
@@ -81,7 +101,8 @@ export function resolveTimelineScale(schema: { scale?: unknown }): string {
  * A string goes through the shared step, `toDisplayDate` (`@object-ui/core`,
  * the objectui#10183 convention), which the bar tooltip's `formatDate` already
  * takes: a date-only `2026-10-05` is local midnight of the day it names, and a
- * value with a time part keeps its instant. The engine's own parse read the
+ * value with a time part is an instant, drawn at its hour in the display zone
+ * (`onAxisClock`, objectstack#43017). The engine's own parse read the
  * date-only value as UTC midnight, and the headers walk and print with LOCAL
  * setters and getters, so west of UTC the axis read the day before while the
  * tooltip under it named the stored day. A day its month does not have
@@ -89,9 +110,9 @@ export function resolveTimelineScale(schema: { scale?: unknown }): string {
  * where the engine rolled it into March.
  *
  * A number (epoch milliseconds) or a `Date` is an instant and is read by
- * `new Date(value)` exactly as before. For a `Date` that is a fresh copy built
- * from its own time slot, so no method the authored object carries is called
- * afterwards; `toDisplayDate` would hand the object itself back, and the
+ * `new Date(value)`, then drawn on the same clock. For a `Date` that is a
+ * fresh copy built from its own time slot, so no method the authored object
+ * carries is called afterwards; `toDisplayDate` would hand the object itself back, and the
  * gate's `getTime()` would then be the object's own (objectui#7027, `isDate`
  * below).
  *
@@ -105,7 +126,7 @@ export function resolveTimelineScale(schema: { scale?: unknown }): string {
  * (objectui#11112): a date-only end is drawn through the end of its day.
  */
 function readGanttDate(value: string | number | Date): Date {
-  return typeof value === 'string' ? toDisplayDate(value) : new Date(value);
+  return onAxisClock(typeof value === 'string' ? toDisplayDate(value) : new Date(value));
 }
 
 /**
@@ -284,15 +305,15 @@ function axisScaleOf(scale: string): TimelineAxisScale {
  * `toDisplayDate` does, which is `readGanttDate`'s read of a string, and then
  * steps a date-only value (`isRealCalendarDate`) to its day's end.
  *
- * A value with a time part is an instant and the bar ends at it, as does a
- * number (epoch milliseconds) or a `Date` (objectui#10866), which keep
- * `readGanttDate`'s own read.
+ * A value with a time part is an instant and the bar ends at it, on the axis's
+ * clock, as does a number (epoch milliseconds) or a `Date` (objectui#10866),
+ * which keep `readGanttDate`'s own read.
  *
  * The tooltip still prints the authored end: `formatDate` reads the day the
  * value names, not the edge the bar is drawn to.
  */
 function readGanttBarEnd(value: string | number | Date): Date {
-  return typeof value === 'string' ? toDisplayEndDate(value) : readGanttDate(value);
+  return typeof value === 'string' ? onAxisClock(toDisplayEndDate(value)) : readGanttDate(value);
 }
 
 /**
@@ -306,7 +327,7 @@ function readGanttBarEnd(value: string | number | Date): Date {
  *
  * Both ends are read by `readGanttDate` (objectui#10866, slice 3), so a
  * date-only end is local midnight of the day it names, and a value with a time
- * part keeps its instant and snaps to the start of its local unit.
+ * part snaps to the start of the display zone's unit that holds it.
  *
  * `through`, when given, is the last instant the rows' bars cover
  * (`calculateDateRange`, objectui#11112), and the axis runs on to the unit
@@ -422,9 +443,9 @@ function placeOnAxis(axis: TimelineAxis, start: number, end: number): { start: n
  *
  * Both ends are read by `readGanttDate` inside `timelineAxis`, so a date-only
  * end is local midnight of the day it names and the walk, which moves and
- * prints with LOCAL setters and getters, starts on that day in every zone. A
- * value with a time part keeps its instant, and the walk starts at the local
- * start of the unit that contains it.
+ * prints with LOCAL setters and getters, starts on that day in every zone. For
+ * a value with a time part the walk starts at the start of the display zone's
+ * unit that contains it.
  */
 export function generateTimeScaleHeaders(
   scale: string,
@@ -465,12 +486,12 @@ export function generateTimeScaleHeaders(
  * scale, so the axis is valid and non-empty, and the grid below it has zero
  * rows.
  *
- * "Today" is the VIEWER's calendar day, printed from local getters, because
- * the axis reads this `YYYY-MM-DD` as local midnight of that day
- * (`readGanttDate`). It used to be the UTC day, `toISOString()`'s date part,
+ * "Today" is the display zone's calendar day (`toDisplayDay`,
+ * objectstack#43017), printed from local getters, because the axis reads this
+ * `YYYY-MM-DD` as local midnight of that day (`readGanttDate`). It used to be the UTC day, `toISOString()`'s date part,
  * which is tomorrow for a viewer west of UTC in the evening and yesterday for
  * one east of UTC after midnight (objectui#10866, slice 3). The object
- * timeline's "Today" bucket is the same local day.
+ * timeline's "Today" bucket is the same day.
  *
  * ## What this deliberately does NOT do
  *
@@ -481,7 +502,7 @@ export function generateTimeScaleHeaders(
  * `./__tests__/timeline-gantt-empty-items.test.tsx`.
  */
 function emptyGanttDateRange(): { minDate: string; maxDate: string } {
-  const today = toDateInputValue(new Date());
+  const today = toDateInputValue(toDisplayDay());
   return { minDate: today, maxDate: today };
 }
 
@@ -670,12 +691,12 @@ function calculateDateRange(rows: readonly GanttRow[]): {
   // tolerance both #6750 and #6759 rejected — see `findUnusableGanttDate`.
 
   // objectui#10866, slice 3 — each date is read by `readGanttDate`, the read
-  // the gate above already made, and each end is printed as the VIEWER's
+  // the gate above already made, and each end is printed as the axis's
   // calendar day, from local getters (`toDateInputValue` of a `Date`), because
   // the headers and the bar geometry read it back as local midnight of that
   // day. `toISOString()`'s date part named the UTC day: of a date-only value
   // read as local midnight, that is the day before east of UTC, and of an
-  // instant it can be a day the viewer's axis does not start on.
+  // instant it can be a day the axis does not start on.
   const minTimestamp = Math.min(...allDates.map((d) => readGanttDate(d).getTime()));
   const maxTimestamp = Math.max(...allDates.map((d) => readGanttDate(d).getTime()));
 
@@ -1413,9 +1434,10 @@ function findUnusableGanttDate(
  * Both ends are read by `readGanttDate` (objectui#10866, slice 3), the read
  * the axis makes: a date-only day is local midnight of that day, so a bar
  * starting on October 6th begins where the "Oct 6" header begins in every
- * zone, and an instant keeps its instant, so it sits at its local hour in the
- * viewer's day. Across a DST change the day's column is 23 or 25 hours wide,
- * as the day is, so a bar's edge stays on its column's edge.
+ * zone, and an instant sits at its hour in the display zone's day. Across a
+ * DST change of the browser's zone, whose clock the axis is walked on, the
+ * day's column is 23 or 25 hours wide, and a bar's edge stays on its column's
+ * edge.
  *
  * The end then takes `readGanttBarEnd` (objectui#11112): a date-only end is
  * drawn through the end of its day, so a bar ending on January 31st ends where
@@ -1459,15 +1481,20 @@ function calculateBarDimensions(
  * read it. The engine's own parse read a date-only `2026-10-06` as UTC
  * midnight, so the `short` and `long` faces printed October 5th west of UTC.
  * The shared step tells the two shapes apart by the value: a date-only string
- * is local midnight of the day it names, and a value with a time part keeps
- * its instant. So the ISO face prints a date-only value from LOCAL getters
- * (its `toISOString()` would name the day before east of UTC), and keeps an
- * instant's UTC day. A value the shared step refuses (unparsable, or a day
+ * names a calendar day, and a value with a time part is an instant. Every face
+ * prints the day the page shows it on, `toDisplayDay`'s (objectstack#43017):
+ * the display zone's for an instant, the one the record page and the bucket
+ * above it name, never the browser's or UTC's; the named day itself for a
+ * date-only value. A value the shared step refuses (unparsable, or a day
  * its month does not have, objectui#10026) prints as written on the ISO face,
  * where `toISOString()` would throw.
  */
 function formatDate(dateString: string, format: string | undefined, locale: string): string {
-  const date = toDisplayDate(dateString);
+  const read = toDisplayDate(dateString);
+  // An authored `Date` comes back from the shared step as the object itself, so
+  // it is copied from its own time slot, as `readGanttDate` does
+  // (objectui#7027): none of its methods is called.
+  const date = toDisplayDay(isCalendarDay(read) ? read : new Date(read));
   if (format === 'short') {
     return date.toLocaleDateString(locale);
   }
@@ -1479,8 +1506,7 @@ function formatDate(dateString: string, format: string | undefined, locale: stri
     });
   }
   if (Number.isNaN(date.getTime())) return String(dateString);
-  if (isRealCalendarDate(dateString)) return toDateInputValue(date);
-  return date.toISOString().split('T')[0];
+  return toDateInputValue(date);
 }
 
 /**

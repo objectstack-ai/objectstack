@@ -109,10 +109,12 @@ describe('#9652 runAdminBanUser', () => {
     expect(rec.sessionsDeletedFor).toEqual(['usr_target']);
   });
 
-  it("defaults the reason to the vendor's 'No reason'", async () => {
+
+  it("#42235 stores no reason when none is given, never the vendor's English 'No reason'", async () => {
     const { ctx, rec } = fakeContext({ credentialHolders: ['usr_target', 'usr_admin'] });
-    await runAdminBanUser(depsFor(ctx), ADMIN, post({ userId: 'usr_target' }));
-    expect(rec.updates[0].data.banReason).toBe('No reason');
+    const res = await runAdminBanUser(depsFor(ctx), ADMIN, post({ userId: 'usr_target' }));
+    expect(rec.updates[0].data).toHaveProperty('banReason', null);
+    expect(res.body.data).toMatchObject({ banned: true, banReason: null });
     // A ban with no expiry writes the expiry as null: in force until it is lifted.
     expect(rec.updates[0].data).toHaveProperty('banExpires', null);
   });
@@ -176,6 +178,8 @@ describe('#9652 runAdminUnbanUser', () => {
     expect(res.status).toBe(200);
     expect(rec.updates[0].data).toMatchObject({ banned: false, banReason: null, banExpires: null });
   });
+
+
 
   it('refuses an unknown user with RESOURCE_NOT_FOUND 404', async () => {
     const { ctx } = fakeContext({ users: ['usr_target'] });
@@ -315,6 +319,28 @@ describe('ADR-0151 D6 an AI service account\'s own row at the ban doors', () => 
     expect(rec.updates).toHaveLength(1);
     expect(rec.updates[0].data).toMatchObject({ banned: true, banReason: 'Rewritten', banExpires: null });
     expect(engine.inserts.map((i) => i.object)).toEqual(['sys_audit_log']);
+  });
+
+  it('#42235 a ban of a stop its family wrote since the cause existed (its cause, its own words or none) takes the administrator\'s reason (the cause write is pinned on a real engine in scim-deactivation-reconcile-user.test.ts)', async () => {
+    for (const stop of [
+      { banned: true, ban_reason: null, ban_cause: 'owner_banned', ban_expires: null },
+      { banned: true, ban_reason: 'Rotating keys', ban_cause: 'service_account_suspended', ban_expires: null },
+    ]) {
+      const { ctx, rec } = fakeContext({});
+      const engine = fakeEngine(agentRow(stop));
+      const res = await runAdminBanUser(depsFor(ctx, engine), ADMIN, post({ userId: AGENT, banReason: 'Rewritten' }));
+      expect(res.status).toBe(200);
+      expect(res.body.data).not.toHaveProperty('alreadySuspended');
+      expect(rec.updates[0].data).toMatchObject({ banned: true, banReason: 'Rewritten', banExpires: null });
+    }
+  });
+
+  it('#42235 a stop with no cause and words that are not the family\'s is a platform administrator\'s: kept as it is', async () => {
+    const { ctx, rec } = fakeContext({});
+    const engine = fakeEngine(agentRow({ banned: true, ban_reason: 'Rotating keys', ban_cause: null, ban_expires: null }));
+    const res = await runAdminBanUser(depsFor(ctx, engine), ADMIN, post({ userId: AGENT, banReason: 'Rewritten' }));
+    expect(res.body.data).toMatchObject({ banReason: 'Rotating keys', alreadySuspended: true });
+    expect(rec.updates).toEqual([]);
   });
 
   it('a ban of a stop that is already a platform administrator\'s keeps its reason, writes nothing and audits nothing', async () => {

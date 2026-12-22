@@ -23,6 +23,7 @@ import {
   AuthFormHeader,
   AuthSpinner,
 } from './authStyles.js';
+import { refusalText } from './refusal-text.js';
 
 /**
  * objectstack#40898 — where a password sign-in from `LoginForm` stands, told to
@@ -207,6 +208,12 @@ export interface ForcedPasswordChangeStepProps {
   /** The password this page just signed in with, sent as the current one. */
   temporaryPassword: string;
   strings: ForcedPasswordChangeStrings;
+  /**
+   * `LoginForm.errorMessages`. Only a policy refusal of the new password
+   * (`PASSWORD_POLICY_VIOLATION`) is worded from it: the map's other sentences
+   * are about the sign-in, which is over here.
+   */
+  errorMessages?: Record<string, string>;
   /** Draw no icon/title block: the host draws its own header (see `LoginForm.hideHeader`). */
   hideHeader?: boolean;
   hideIcon?: boolean;
@@ -254,6 +261,7 @@ const SECONDARY_BUTTON_CLASS = `w-full text-center text-xs text-muted-foreground
 export function ForcedPasswordChangeStep({
   temporaryPassword,
   strings,
+  errorMessages,
   hideHeader = false,
   hideIcon = false,
   onChanged,
@@ -305,7 +313,7 @@ export function ForcedPasswordChangeStep({
             : code === 'PASSWORD_TOO_LONG'
               ? strings.serverTooLongError
               : err instanceof Error && err.message
-                ? err.message
+                ? refusalText(err, code === 'PASSWORD_POLICY_VIOLATION' ? errorMessages : undefined)
                 : strings.failedError,
       );
       setBusy(false);
