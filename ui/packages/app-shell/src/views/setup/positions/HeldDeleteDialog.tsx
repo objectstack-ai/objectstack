@@ -8,11 +8,14 @@
  * (`409 RESOURCE_CONFLICT`) while assignments still carry the name, after every
  * other door passed, so a delete refused for another reason removes nobody. The
  * dialog then stays open, says the server's reason, and offers to remove the
- * assignments this caller can read and delete again.
+ * assignments this caller can read and delete again. It offers that only where
+ * the assignments are what holds the item: while something else does too
+ * (`heldOtherwise`), the second delete would be refused after people had lost
+ * it, so the server's reason stands alone.
  *
  * Every removal is the caller's own data write, one row at a time, so the
  * server decides each. What the caller may not remove, or cannot read (another
- * organization's, a pending invitation), still holds the name: the definition
+ * organization's), still holds the name: the definition
  * is kept, and the dialog says how many went and why the rest stay.
  */
 
@@ -87,20 +90,23 @@ export interface HeldDeleteDialogProps {
   /** The object that stores the assignments. */
   object: string;
   readRows: (source: HeldRowSource) => Promise<HeldRows>;
+  /** Does something the removal would not clear hold the item too? Then no removal is offered. */
+  heldOtherwise: (source: HeldRowSource) => Promise<boolean>;
   runDelete: () => Promise<HeldDeleteOutcome>;
   onDone: () => Promise<void>;
   onClose: () => void;
 }
 
-export function HeldDeleteDialog({ testId, title, body, confirm, object, readRows, runDelete, onDone, onClose }: HeldDeleteDialogProps) {
+export function HeldDeleteDialog({ testId, title, body, confirm, object, readRows, heldOtherwise, runDelete, onDone, onClose }: HeldDeleteDialogProps) {
   const { c } = usePositionsCopy();
   const source = useAdapter() as unknown as HeldRowSource | null;
   const [held, setHeld] = React.useState<HeldRows | null>(null);
 
-  /** The rows left to offer, or none when they cannot be read: the server's reason stands alone then. */
+  /** The rows left to offer, or none when removing them would not free the item or they cannot be read: the server's reason stands alone then. */
   const readHeld = async (): Promise<HeldRows | null> => {
     if (!source) return null;
     try {
+      if (await heldOtherwise(source)) return null;
       const rows = await readRows(source);
       return rows.ids.length > 0 ? rows : null;
     } catch {

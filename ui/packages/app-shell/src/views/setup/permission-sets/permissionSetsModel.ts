@@ -24,7 +24,14 @@
 
 import { anchorForbiddenBitOf, highPrivilegeBitOf, type AnchorForbiddenBit } from '@objectstack/spec/security';
 import { EVERYONE_POSITION, GUEST_POSITION } from '@objectstack/spec/identity';
-import { isEditableSource, type PositionSource, type ServedPermissionSet } from '../positions/positionsModel.js';
+import {
+  adjustmentOf,
+  declaredSetsOf,
+  isEditableSource,
+  type PositionSource,
+  type ServedPermissionSet,
+  type ServedPosition,
+} from '../positions/positionsModel.js';
 import { readFieldRow } from '../../metadata-admin/field-row-bits.js';
 
 export type { ServedPermissionSet };
@@ -41,6 +48,24 @@ export function usedByPositionsOf(set: ServedPermissionSetUsage): string[] | nul
   const value = set._usedByPositions;
   if (!Array.isArray(value)) return null;
   return value.filter((v): v is string => typeof v === 'string' && v !== '');
+}
+
+/**
+ * May a position hand the set out, in force or not? The delete door counts a
+ * switched-off position too, which `_usedByPositions` leaves out, so each
+ * position's own list is read beside it: what its definition names, less what
+ * the customer removed, plus what they added. Unknown (no usage served, or no
+ * position list) answers `true`, and so does a position naming another
+ * package's set of the name: this only holds an offer back.
+ */
+export function mayBeHandedOut(set: ServedPermissionSetUsage, positions: readonly ServedPosition[]): boolean {
+  const used = usedByPositionsOf(set);
+  if (used === null || used.length > 0 || positions.length === 0) return true;
+  return positions.some((position) => {
+    const adjustment = adjustmentOf(position);
+    if (adjustment?.addedSets.some((added) => added.name === set.name)) return true;
+    return declaredSetsOf(position).includes(set.name) && !adjustment?.removedSets.includes(set.name);
+  });
 }
 
 /** The served count of distinct people, or `null` when no count is a fact (never 0). */

@@ -21,6 +21,7 @@ vi.mock('../../metadata-admin/i18n.js', async (importOriginal) => ({
 }));
 
 import { HeldDeleteDialog, removeHeldRows, type HeldDeleteOutcome, type HeldRowSource } from './HeldDeleteDialog.js';
+import { isInvitedInto } from './members/membersReads.js';
 
 const HELD = Object.assign(new Error('assignments still name it.'), { status: 409, code: 'RESOURCE_CONFLICT' });
 const DENIED = Object.assign(new Error('Not yours to remove.'), { status: 403, code: 'PERMISSION_DENIED' });
@@ -46,12 +47,12 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-function mount(runDelete: () => Promise<HeldDeleteOutcome>) {
+function mount(runDelete: () => Promise<HeldDeleteOutcome>, heldOtherwise = async () => false) {
   const onDone = vi.fn(async () => {});
   render(
     <HeldDeleteDialog
       testId="held" title="Delete?" body="Body" confirm="Delete position" object="sys_user_position"
-      readRows={readRows} runDelete={runDelete} onDone={onDone} onClose={() => {}}
+      readRows={readRows} heldOtherwise={heldOtherwise} runDelete={runDelete} onDone={onDone} onClose={() => {}}
     />,
   );
   return onDone;
@@ -85,6 +86,16 @@ describe('HeldDeleteDialog', () => {
     expect(screen.getByTestId('position-confirm-ok')).toHaveTextContent('Delete position');
   });
 
+  it('while something else holds the item too, the reason stands alone and nobody is removed', async () => {
+    mount(whileHeld, async () => true);
+    press();
+    expect(await screen.findByTestId('position-confirm-error')).toHaveTextContent('assignments still name it.');
+    expect(screen.getByTestId('position-confirm-ok')).toHaveTextContent('Delete position');
+    press();
+    await waitFor(() => expect(screen.getByTestId('position-confirm-ok')).toBeEnabled());
+    expect(deletes).toEqual([]);
+  });
+
   it('a row the caller may not remove keeps the item, and says how many went', async () => {
     locked.add('b');
     const runDelete = vi.fn(whileHeld);
@@ -104,6 +115,23 @@ describe('HeldDeleteDialog', () => {
     await waitFor(() => expect(screen.getByTestId('position-confirm-error')).toHaveTextContent('Removed 2, but it was kept because it is still in use'));
     expect(screen.getByTestId('position-confirm-ok')).toHaveTextContent('Delete position');
     expect(onDone).not.toHaveBeenCalled();
+  });
+});
+
+describe('isInvitedInto', () => {
+  const invited = (row: Record<string, unknown>) =>
+    isInvitedInto({ find: async () => ({ data: [{ business_unit_id: 'bu', ...row }] }) }, 'lead');
+
+  it('reads a placement into the position, stored as a list or as its text', async () => {
+    expect(await invited({ positions: ['lead'] })).toBe(true);
+    expect(await invited({ positions: '["lead"]' })).toBe(true);
+    expect(await invited({ positions: 'lead' })).toBe(true);
+    expect(await invited({ positions: ['other'] })).toBe(false);
+    expect(await invited({ positions: ['lead'], business_unit_id: null })).toBe(false);
+  });
+
+  it('an unreadable list is not a holder: the delete door still judges it', async () => {
+    expect(await isInvitedInto({ find: async () => { throw DENIED; } }, 'lead')).toBe(false);
   });
 });
 

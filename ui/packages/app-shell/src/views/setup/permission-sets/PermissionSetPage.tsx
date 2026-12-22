@@ -71,6 +71,7 @@ import {
   directHolderCountOf,
   highPrivilegeBitOfSet,
   isHighPrivilege,
+  mayBeHandedOut,
   permissionSetLabelOf,
   setHolderCountOf,
   usedByPositionsOf,
@@ -765,6 +766,7 @@ export function PermissionSetPage(): React.ReactElement {
               .map((r) => r.id);
             return { ids, truncated: truncatedAnswer(res, all.length) };
           }}
+          heldOtherwise={async () => mayBeHandedOut(set, data.positions)}
           onClose={() => setDialog(null)}
           runDelete={async () => {
             const outcome = await deleteSet(client, set.name, packageId);

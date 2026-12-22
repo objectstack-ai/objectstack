@@ -57,6 +57,7 @@ import { tabsFor } from './positionTabs.js';
 import { PositionFormDialog } from './PositionFormDialog.js';
 import { ConfirmWriteDialog, usePositionImpactLabels } from './ConfirmWriteDialog.js';
 import { HeldDeleteDialog } from './HeldDeleteDialog.js';
+import { isInvitedInto } from './members/membersReads.js';
 import { MEMBER_OBJECT, MEMBER_PAGE_SIZE, MEMBER_POSITION_FIELD, memberRowsOf, truncatedAnswer } from './members/membersModel.js';
 import { deletePosition, draftUnreadableSentence, refusalSentence, restoreAppDefault } from './positionWrites.js';
 import { overviewReturnOf } from './overviewReturn.js';
@@ -383,6 +384,7 @@ export function PositionPage(): React.ReactElement {
             const ids = memberRowsOf(res).map((row) => row.id);
             return { ids, truncated: truncatedAnswer(res, ids.length) };
           }}
+          heldOtherwise={(source) => isInvitedInto(source, position.name)}
           onClose={() => setDeleting(false)}
           runDelete={async () => {
             const outcome = await deletePosition(
