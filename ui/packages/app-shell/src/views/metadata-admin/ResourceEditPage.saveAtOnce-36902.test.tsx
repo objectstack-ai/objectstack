@@ -18,6 +18,8 @@
  *  5. Every departure the shell sees asks while edits are unsaved: ×, ‹ ›, an
  *     in-app link, a reload or close. Browser Back is not guarded.
  *  6. A refused publish says why, and nothing goes live.
+ *  7. The draft write's advisory findings wait for the publish's answer
+ *     (objectstack#42980): told once when it lands, never when it is refused.
  *
  * The REAL page over a REAL `MetadataClient`, whose transport is an in-memory
  * server answering as the framework's `/meta` doors do (draft and published
@@ -60,11 +62,16 @@ const server = {
   writes: [] as Array<{ method: string; key: string; search: string; ifMatch: string | null; ifNoneMatch: string | null; status: number }>,
   /** The publish door's next refusal, sent once. */
   refusePublish: null as null | { status: number; body: unknown },
+  /** The authoring check's findings, by the write door whose 200 carries them. */
+  advise: { save: [] as unknown[], publish: [] as unknown[] },
   seq: 0,
 };
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+/** The doors omit `advisories` on a clean write. */
+const advised = (findings: unknown[]) => (findings.length > 0 ? { advisories: findings } : {});
 
 const conflict = (key: string, head: string | null) =>
   json(409, { error: `${key} has been modified since you loaded it (current is ${head}).`, code: 'METADATA_CONFLICT', currentVersion: head });
@@ -126,7 +133,7 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
     server.active.set(key, { body: draft.body, version });
     server.drafts.delete(key);
     log(200);
-    return json(200, { success: true, version, seq: server.seq, message: `Published ${key}` });
+    return json(200, { success: true, version, seq: server.seq, message: `Published ${key}`, ...advised(server.advise.publish) });
   }
   if (method === 'PUT') {
     const head = server.drafts.get(key)?.version ?? null;
@@ -138,7 +145,7 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
     const version = `draft:v${server.seq}`;
     server.drafts.set(key, { body: JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>, version });
     log(200);
-    return json(200, { success: true, version, seq: server.seq, state: 'draft', message: `Saved ${key}` });
+    return json(200, { success: true, version, seq: server.seq, state: 'draft', message: `Saved ${key}`, ...advised(server.advise.save) });
   }
   if (method === 'DELETE') {
     if (url.searchParams.get('state') === 'draft') server.drafts.delete(key);
@@ -181,9 +188,22 @@ import { MetadataResourceEditPage } from './ResourceEditPage';
 import { registerDefaultMetadataSchemas } from './default-schemas';
 import { registerBuiltinPreviews } from './previews';
 import { t } from './i18n';
+import { emitSaveAdvisories, type TranslateFn } from '../../providers/saveAdvisoryToast';
 
 const DOC_JSON_SCHEMA = z.toJSONSchema(DocSchema as unknown as z.ZodType) as Record<string, unknown>;
-client.current = new MetadataClient({ baseUrl: '', fetch: vi.fn(serve) as unknown as typeof fetch });
+/** i18next's `t` over the English defaults. */
+const tDefault = ((key: string, options?: Record<string, unknown>) =>
+  Object.entries(options ?? {}).reduce(
+    (out, [k, v]) => out.split(`{{${k}}}`).join(String(v)),
+    String(options?.defaultValue ?? key),
+  )) as TranslateFn;
+
+client.current = new MetadataClient({
+  baseUrl: '',
+  fetch: vi.fn(serve) as unknown as typeof fetch,
+  // The console's own wiring (`useMetadataClient`).
+  onSaveAdvisory: (ev) => emitSaveAdvisories(ev, tDefault, toasts),
+});
 
 registerDefaultMetadataSchemas();
 registerBuiltinPreviews();
@@ -207,6 +227,7 @@ beforeEach(() => {
   server.drafts.clear();
   server.writes = [];
   server.refusePublish = null;
+  server.advise = { save: [], publish: [] };
   server.seq = 0;
   for (const fn of Object.values(toasts)) fn.mockClear();
   confirmSpy.mockReset();
@@ -378,6 +399,37 @@ describe('a create publishes after its save (objectstack#36902 item 2)', () => {
     expect(server.drafts.has('doc/new_guide')).toBe(false);
     expect(server.active.has('doc/new_guide')).toBe(false);
     expect(screen.getByTestId('where')).toHaveTextContent('/metadata/doc/new');
+  });
+});
+
+describe('the draft write\'s advisories wait for the publish\'s answer (objectstack#42980)', () => {
+  const FINDING = { severity: 'warning', rule: 'doc-link', path: 'content', where: 'doc "guide"', message: 'a link has no target', hint: 'Point it at a page.' };
+
+  it('a refused publish shows the refusal and no "Saved" toast', async () => {
+    server.advise.save = [FINDING];
+    server.refusePublish = { status: 422, body: { error: 'Publish refused.', code: 'INVALID_METADATA' } };
+    await openGuide();
+    await editSource();
+    fireEvent.click(saveButton());
+    expect(await screen.findByTestId('studio-refusal-message', {}, { timeout: 8000 })).toBeInTheDocument();
+    expect(server.writes[0]).toMatchObject({ method: 'PUT', status: 200 });
+    expect(publishWrites().map((w) => w.status)).toEqual([422]);
+    expect(toasts.warning).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['only the draft write raised it', { save: [FINDING], publish: [] }],
+    ['both writes raised it', { save: [FINDING], publish: [FINDING] }],
+  ])('an accepted publish tells the finding once, as "Published" (%s)', async (_case, advise) => {
+    server.advise = advise;
+    await openGuide();
+    await editSource();
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(screen.getByTestId('save-status')).toHaveAttribute('data-state', 'saved'), { timeout: 8000 });
+    expect(publishWrites().map((w) => w.status)).toEqual([200]);
+    expect(toasts.warning).toHaveBeenCalledTimes(1);
+    expect(toasts.warning.mock.calls[0]?.[0]).toMatch(/^Published/);
+    expect(toasts.warning.mock.calls[0]?.[1]).toMatchObject({ description: expect.stringContaining(FINDING.message) });
   });
 });
 
