@@ -5493,7 +5493,7 @@ export class AuthManager {
     }
     await markDirectoryProvisionedUsers(engine as never, [state.userId]);
     if (!liftsDirectoryBan) return;
-    await applyUserUnban(writer, state.userId, engine as never);
+    await applyUserUnban(writer, state.userId);
   }
 
   /**

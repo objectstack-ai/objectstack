@@ -58,9 +58,10 @@
  * handler would store the English `'No reason'` (ObjectStack configures no
  * `defaultBanReason`), which no locale can label. An administrator's ban
  * carries no cause (`ban_cause`, the platform's closed code), so the write
- * clears any cause a ban before it recorded; the cause is an ObjectStack
- * column the vendor's adapter does not land, so it is written through the
- * data engine after the vendor's columns (`user-ban-write.ts`).
+ * clears any cause a ban before it recorded, in the same write as the
+ * vendor's columns (a cause never outlives the ban it was written with, on
+ * every writer of the ban state: `user-ban-write.ts`). The takeover of an AI
+ * service account's stop is therefore one write.
  *
  * ⚠️ Shadowing a vendor route detaches every better-auth hook keyed on its
  * path. `/admin/ban-user` carried one: the break-glass last-local-credential
@@ -662,7 +663,7 @@ export async function runAdminUnbanUser(
   const host = await askHost(deps, 'reactivated', target, userId, actor);
   if (isRefused(host)) return hostRefusal(host);
 
-  await applyUserUnban(await banWriterFor(deps, ctx), userId, deps.getDataEngine());
+  await applyUserUnban(await banWriterFor(deps, ctx), userId);
   await auditBan(deps, actor, userId, 'user.admin_unbanned', host);
 
   return { status: 200, body: { success: true, data: { userId, banned: false, ...(host ? { host } : {}) } } };

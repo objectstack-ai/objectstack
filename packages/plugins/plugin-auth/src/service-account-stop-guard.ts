@@ -62,10 +62,11 @@
  * Each admission names the one account it was opened for. The resume
  * admission is spent by the first write of a ban column on that account's
  * row, whatever its verdict. The ban admission has two halves, the reason and
- * the cause, because the vendor's adapter cannot land the cause (an
- * ObjectStack extension field), so the door writes the reason first and the
- * cause after it (`user-ban-write.ts`): each write spends the halves it names,
- * and a write of a ban column that names neither spends both. When the door's
+ * the cause: each write spends the halves it names, and a write of a ban
+ * column that names neither spends both. The door's write names both (the
+ * vendor's adapter clears the cause in the write that lands the reason,
+ * `user-ban-write.ts`), so one write spends the admission; the halves hold
+ * for a writer that names them in two writes. When the door's
  * own work returns, every admission is spent. So no other writer, no other
  * account in the same request, and no write the door's work scheduled to land
  * later (a timer, a queued callback) borrows it.

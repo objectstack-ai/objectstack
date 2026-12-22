@@ -45,13 +45,18 @@
  * ban it was written with.
  *
  * `ban_cause` is an ObjectStack extension field (`managed-extension-fields.ts`):
- * better-auth's adapter neither reads nor writes it. So a writer that is not
- * the data engine lands the vendor's columns first and the cause after them,
- * through the engine, in the same request; inside the SCIM transaction both
- * commit or roll back together. The order is the stop guard's: an
- * administrator's takeover of an AI service account's stop relabels the
- * reason while the stored cause still names the stop as its family's
- * (`service-account-stop-guard.ts`).
+ * better-auth's model does not declare it, so the vendor's writes never name
+ * it. The rule holds on every writer of the ban state all the same: a
+ * `sys_user` write that names the ban state (`banned` or `ban_reason`) and
+ * not the cause clears the cause in that same write
+ * ({@link withBanCauseCleared}, applied by this package's ObjectQL
+ * adapter, the path every vendor write takes, and named outright by the
+ * engine writers here). So a vendor ban or unban that names no cause is one
+ * write: the platform administrator's takeover of an AI service account's
+ * stop lands its reason and the cleared cause together. A ban that names a
+ * cause lands the vendor's columns first and the cause after them, through
+ * the engine, in the same request; inside the SCIM transaction both commit
+ * or roll back together.
  *
  * Rows written before the code existed carry the English reason the writer
  * stored then and no cause; each reader keeps reading that English, so no
@@ -65,7 +70,9 @@ export interface UserBanWriter {
   /**
    * `true` when this writer lands `banCause` in the same write (the data
    * engine's writer). Absent: the vendor's adapter, which drops a field its
-   * model does not declare, so the cause is written through the engine after.
+   * model does not declare. Its write of the ban state clears the cause
+   * ({@link withBanCauseCleared}); a cause to record is written through
+   * the engine after.
    */
   readonly landsBanCause?: boolean;
 }
@@ -109,11 +116,9 @@ export function storedBanCause(row: unknown): UserBanCause | undefined {
 /**
  * Is this row's ban the directory's (SCIM) deactivation — the ban an
  * `active: true` from the directory lifts? Judged on the stored cause, written
- * with no reason beside it: a reason that sits beside the cause was written
- * by an administrator's general user update (`/admin/update-user`, which
- * writes the vendor's columns and not the cause), so the ban is theirs. A row
- * written before the cause existed is read by its English reason,
- * {@link SCIM_DEACTIVATION_BAN_REASON}.
+ * with no reason beside it; a reason beside it is not the directory's, so the
+ * ban is read as someone else's. A row written before the cause existed is
+ * read by its English reason, {@link SCIM_DEACTIVATION_BAN_REASON}.
  */
 export function isDirectoryDeactivationBan(row: unknown): boolean {
   if (!row || typeof row !== 'object') return false;
@@ -143,21 +148,47 @@ export interface UserBanFields {
   banCause: UserBanCause | null;
 }
 
+/** Every spelling of the ban-state columns whose write ends the cause written with them. */
+const BAN_STATE_KEYS = ['banned', 'ban_reason', 'banReason'] as const;
+/** Every spelling of `sys_user.ban_cause`. */
+const BAN_CAUSE_KEYS = ['ban_cause', 'banCause'] as const;
+
+/**
+ * A cause never outlives the ban it was written with, on every writer of the
+ * ban state: when `patch`, a write of the `objectName` row `stored`, names the
+ * ban state (`banned` or `ban_reason`, in either spelling) and names no cause,
+ * while the stored row carries one, the answer is `patch` with the cause
+ * cleared (`ban_cause: null`) in that same write. A write that names the cause
+ * keeps the cause it names; a write of no ban-state column (an expiry alone, a
+ * name) leaves the stored cause as it is; a row that carries no cause is
+ * written as it came. Only `sys_user` carries the cause. `patch` itself is
+ * never changed.
+ */
+export function withBanCauseCleared<T extends Record<string, unknown>>(
+  objectName: string,
+  patch: T,
+  stored: unknown,
+): T {
+  if (objectName !== 'sys_user' || !patch || typeof patch !== 'object') return patch;
+  const own = (key: string) => Object.prototype.hasOwnProperty.call(patch, key);
+  if (!BAN_STATE_KEYS.some(own) || BAN_CAUSE_KEYS.some(own)) return patch;
+  const r = (stored && typeof stored === 'object' ? stored : {}) as Record<string, unknown>;
+  if (isEmptyValue(r.ban_cause ?? r.banCause)) return patch;
+  return { ...patch, ban_cause: null };
+}
+
 /** The engine surface the ban write lands `ban_cause` (and, for `engineUserBanWriter`, every column) through. */
 export interface UserBanEngine {
   update(object: string, data: Record<string, unknown>, options?: unknown): Promise<unknown>;
 }
 
 /**
- * Write `ban_cause` on `userId`'s row through the engine, as the system
- * attributed to the actor in scope. With no engine that can write, clearing
- * the cause is skipped: every reader of a cause reads it through that same
- * engine, so none can read a cause left behind; a cause that must be written
- * throws instead, after the vendor's columns landed.
+ * Write `cause` on `userId`'s row through the engine, as the system
+ * attributed to the actor in scope. With no engine that can write it throws,
+ * after the vendor's columns landed (which cleared any earlier cause).
  */
-async function writeBanCause(engine: UserBanEngine | undefined, userId: string, cause: UserBanCause | null): Promise<void> {
+async function writeBanCause(engine: UserBanEngine | undefined, userId: string, cause: UserBanCause): Promise<void> {
   if (!engine || typeof engine.update !== 'function') {
-    if (cause === null) return;
     throw new Error(
       `[auth] the ban cause of user '${userId}' was not written: no data engine is composed to write sys_user.ban_cause. `
         + 'The ban columns landed; ban the user again once the data engine is composed.',
@@ -169,9 +200,10 @@ async function writeBanCause(engine: UserBanEngine | undefined, userId: string, 
 
 /**
  * Disable `userId` — the vendor-shaped ban write, on whichever writer the
- * caller is inside, and its cause. A writer that does not land the cause
- * itself has it written through `engine` after the vendor's columns (module
- * header: the order is the stop guard's).
+ * caller is inside, and its cause. On a writer that does not land the cause
+ * itself, the write of the vendor's columns clears it
+ * ({@link withBanCauseCleared}), so a ban with no cause is one write; a
+ * cause to record is written through `engine` after the vendor's columns.
  */
 export async function applyUserBan(
   writer: UserBanWriter,
@@ -190,14 +222,15 @@ export async function applyUserBan(
     return;
   }
   await writer.updateUser(userId, columns);
-  await writeBanCause(engine, userId, ban.banCause);
+  if (ban.banCause !== null) await writeBanCause(engine, userId, ban.banCause);
 }
 
 /**
  * Re-enable `userId` — clears the three ban columns, exactly as the vendor's
- * `unbanUser` does, and the cause.
+ * `unbanUser` does, and the cause: in the same write on either writer (on the
+ * vendor's, {@link withBanCauseCleared} adds it).
  */
-export async function applyUserUnban(writer: UserBanWriter, userId: string, engine?: UserBanEngine): Promise<void> {
+export async function applyUserUnban(writer: UserBanWriter, userId: string): Promise<void> {
   const columns: Record<string, unknown> = {
     banned: false,
     banReason: null,
@@ -209,7 +242,6 @@ export async function applyUserUnban(writer: UserBanWriter, userId: string, engi
     return;
   }
   await writer.updateUser(userId, columns);
-  await writeBanCause(engine, userId, null);
 }
 
 /**
