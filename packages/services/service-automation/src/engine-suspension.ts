@@ -504,6 +504,28 @@ export class SuspensionModule {
         return suspendedRunDelegation((id) => this.loadSuspendedRunStrict(id), runId);
     }
 
+    /**
+     * The body of `AutomationEngine#suspendedRunFlow`: the flow body the run
+     * parked under `runId` resumes on, as its resume resolves it
+     * ({@link SuspensionModule.resolveResumeTarget}, so the two cannot
+     * disagree). That is the body the run started on, whatever is registered
+     * under the name since; the body registered now for a run that recorded no
+     * identity, or whose own body can no longer be found anywhere. `undefined`
+     * when no run is suspended under that id, or when it can never resume
+     * ({@link SuspensionModule.unresumableSuspensionCause}).
+     *
+     * For readers that show a waiting run its own graph; it is the engine's
+     * own object, not a copy, as `getFlow` answers. Read-only: it consumes and
+     * settles nothing. THROWS when the store or the metadata history cannot be
+     * read: an outage means "unknown", never "not waiting".
+     */
+    async suspendedRunFlow(runId: string): Promise<FlowParsed | undefined> {
+        const run = await this.loadSuspendedRunStrict(runId);
+        if (!run) return undefined;
+        const target = await this.resolveResumeTarget(runId, run);
+        return 'flow' in target ? target.flow : undefined;
+    }
+
     /** The body of `AutomationEngine#unresumableSuspensionCause`; the method's docblock there is its contract. */
     async unresumableSuspensionCause(runId: string): Promise<string | undefined> {
         const run = await this.loadSuspendedRunStrict(runId);

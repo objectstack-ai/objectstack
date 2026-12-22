@@ -143,6 +143,7 @@ import {
   readAccessAdjustmentRows,
   type AccessAdjustmentFinding,
   type AccessAdjustmentRegistry,
+  type AccessAdjustmentRow,
   type SecurityCatalogEntry,
   type SecurityCatalogReader,
 } from '@objectstack/core';
@@ -314,6 +315,15 @@ function grantsEditBit(entry: Record<string, unknown>): boolean {
  */
 export type AccessAdjustmentLabels = Partial<Record<AccessAdjustmentFinding['type'] | 'field', Record<string, string>>>;
 
+/** Item 6: an object whose stored extension row the registry refused, and whose default visibility the row sets is in force. */
+export interface KeptDefaultVisibility {
+  object: string;
+  /** The app's paired `.custom` package that holds the row. */
+  packageId: string;
+  /** The customer's value, served. */
+  sharingModel: string;
+}
+
 export interface AccessUpgradeReport {
   orphans: LedgerOrphan[];
   reEnablements: SuspectedReEnablement[];
@@ -324,6 +334,13 @@ export interface AccessUpgradeReport {
   adjustments: AccessAdjustmentFinding[];
   /** Item 6: the apps loaded from code with an adjusted position, for which only the plan lists S32. */
   planOnlyVendorAddedSets?: string[];
+  /**
+   * Item 6: the adjusted objects whose pair row the registry refused for
+   * another key (ADR-0168 D4.7): the customer's default visibility stays in
+   * force while the row's fields and arrangement are not served. The value
+   * itself is a finding of `adjustments` as any other. Absent when none.
+   */
+  keptDefaultVisibility?: KeptDefaultVisibility[];
   /**
    * Item 6: `true` when every adjustment row records the app version it was
    * written on (`basedOn`) and that version is the one installed now — no
@@ -694,7 +711,10 @@ function readBootAdjustments(
   report: AccessUpgradeReport,
   record: AccessUpgradeRecordReader | undefined,
 ): AccessAdjustmentFinding[] {
-  const registry = engine.registry as (AccessAdjustmentRegistry & { getPackage?: (id: string) => { manifest?: unknown } | undefined }) | undefined;
+  const registry = engine.registry as (AccessAdjustmentRegistry & {
+    getPackage?: (id: string) => { manifest?: unknown } | undefined;
+    getObjectContributors?: (name: string) => ReadonlyArray<{ packageId: string; ownership: string; definition?: unknown }>;
+  }) | undefined;
   if (typeof registry?.listItems !== 'function') {
     report.absent.push('registry');
     return [];
@@ -712,6 +732,8 @@ function readBootAdjustments(
     if (rows.length > 0 && rows.every((row) => typeof row.body?.basedOn === 'string' && row.body.basedOn === installedVersion(row.base))) {
       report.adjustedOnInstalledVersions = true;
     }
+    const kept = findings.flatMap((f) => keptDefaultVisibilityOf(registry, rows, f));
+    if (kept.length > 0) report.keptDefaultVisibility = kept;
     const labels = adjustmentLabelsOf(findings, (base) => manifestOf(base), engine);
     if (labels !== undefined) report.adjustmentLabels = labels;
     const adjusted = rows.filter((row) => row.type === 'position_extension');
@@ -732,6 +754,30 @@ function readBootAdjustments(
   } catch (e) {
     throw new ReportStop('adjustments-unreadable', 'the access adjustments in the registry', e);
   }
+}
+
+/** The finding classes whose value is in force: the customer's own answer is the one served. */
+const IN_FORCE_CLASSES: ReadonlySet<AccessAdjustmentFinding['class']> = new Set(['in_force_wider_than_app', 'in_force_narrower_than_app', 'equal_to_app']);
+
+/**
+ * Item 6: the finding's object, when its value is in force and the registry
+ * holds only the access key of the row (`_accessKeyOnly`, `serveStoredAccessKey`
+ * of `@objectstack/metadata-protocol`): the rest of the stored row was refused.
+ * Read from the findings, in their order: whether a value is in force is the
+ * classification's verdict, and an object the app no longer ships, or one that
+ * takes no adjustment, keeps nothing.
+ */
+function keptDefaultVisibilityOf(
+  registry: { getObjectContributors?: (name: string) => ReadonlyArray<{ packageId: string; ownership: string; definition?: unknown }> },
+  rows: readonly AccessAdjustmentRow[],
+  finding: AccessAdjustmentFinding,
+): KeptDefaultVisibility[] {
+  if (finding.type !== 'object_extension' || !IN_FORCE_CLASSES.has(finding.class)) return [];
+  const row = rows.find((r) => r.type === finding.type && r.name === finding.name && r.base === finding.package);
+  if (typeof row?.body?.sharingModel !== 'string') return [];
+  const held = registry.getObjectContributors?.(row.name)?.find((c) => c.ownership === 'extend' && c.packageId === row.pair)?.definition;
+  if (!isRecord(held) || held._accessKeyOnly !== true) return [];
+  return [{ object: row.name, packageId: row.pair, sharingModel: row.body.sharingModel }];
 }
 
 /** An object's served label; a read that throws names it by API name, never stops the report. */
@@ -854,6 +900,8 @@ export function accessUpgradeSummary(report: AccessUpgradeReport): Record<string
     uncoveredDenies: report.uncoveredDenies,
     adjustments: report.adjustments,
     agentCeilingClamps: report.agentCeilingClamps,
+    // Only when there is one: the digest of every other finding set stays what it was.
+    ...(report.keptDefaultVisibility ? { keptDefaultVisibility: report.keptDefaultVisibility } : {}),
   };
 }
 
@@ -942,6 +990,16 @@ function logReport(report: AccessUpgradeReport, logger?: AccessUpgradeReportLogg
         'target grants nothing). The customer\'s value stays in force and nothing was changed. Fix: review each in ' +
         'Setup — adopt the app\'s value, keep yours, or set it again.',
       { count: failOpen.length, adjustments: listed(failOpen) },
+    );
+  }
+  if (report.keptDefaultVisibility) {
+    logError(
+      logger,
+      `[security] ${report.keptDefaultVisibility.length} object(s) keep the default visibility the customer set while the ` +
+        'rest of their stored extension row was refused at this boot, so its fields and arrangement are not served: ' +
+        `${listed(report.keptDefaultVisibility).items.map((k) => `${k.object} (${k.sharingModel}, ${k.packageId})`).join(', ')}. ` +
+        'Access is as the customer set it. Fix: correct the row in Studio; the [metadata_extension_not_registered] line names why.',
+      { count: report.keptDefaultVisibility.length, keptDefaultVisibility: listed(report.keptDefaultVisibility) },
     );
   }
   const informational = report.adjustments.filter((f) => !failOpen.includes(f));
