@@ -4,8 +4,9 @@
 // here so collection pays that transform, not a clocked case (check-test-source-alias).
 import '@object-ui/plugin-grid';
 import { describe, it, expect, vi } from 'vitest';
-import { renderHook } from '@testing-library/react';
-import { useObjectChat } from '@object-ui/plugin-chatbot';
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
+import { toRuntimeMessages, useObjectChat } from '@object-ui/plugin-chatbot';
 import { hydratedMessagesToChatMessages } from '../AiChatPage';
 import {
   aiMessageRowsToServerMessages,
@@ -438,10 +439,19 @@ describe('AiChatPage hydration — a reloaded answer keeps its live tables (obje
   const answers = (chat: ReadonlyArray<Pick<Chat[number], 'role' | 'content' | 'tables'>>) =>
     chat.filter((m) => m.role === 'assistant').map((m) => ({ text: m.content, tables: m.tables }));
   /** The restored thread as the chat draws it: through `useObjectChat`'s store and its live mapper. */
-  const drawn = (chat: Chat) =>
-    renderHook(() =>
-      useObjectChat({ api: 'https://example.test/api/v1/ai/agents/ask/chat', conversationId: 'c1', initialMessages: chat }),
-    ).result.current.messages as unknown as Chat;
+  const drawn = (chat: Chat) => {
+    let shown: ReturnType<typeof useObjectChat>['messages'] = [];
+    const Probe = () => {
+      shown = useObjectChat({
+        api: 'https://example.test/api/v1/ai/agents/ask/chat',
+        conversationId: 'c1',
+        initialMessages: chat,
+      }).messages;
+      return null;
+    };
+    renderToString(createElement(Probe));
+    return toRuntimeMessages(shown);
+  };
 
   const CASES: Array<[string, unknown[], unknown[]]> = [
     ['one read', [ENTRIES], [ENTRIES]],

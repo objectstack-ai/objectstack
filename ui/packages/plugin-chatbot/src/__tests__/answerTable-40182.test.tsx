@@ -11,7 +11,7 @@ import { describe, it, expect, vi, beforeAll } from 'vitest';
 import { render, renderHook, screen, waitFor, fireEvent } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import React from 'react';
-import { PLATFORM_TOOLS_BY_PACKAGE } from '@objectstack/spec/ai';
+import { PLATFORM_TOOLS_BY_PACKAGE } from '@objectstack/spec/system';
 import { ActionProvider, SchemaRendererProvider } from '@object-ui/react';
 
 import { AnswerTable } from '../chat/answerTable';
