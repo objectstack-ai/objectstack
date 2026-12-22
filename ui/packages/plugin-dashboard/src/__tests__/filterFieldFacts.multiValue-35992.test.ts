@@ -13,9 +13,24 @@
  * builder read), and the source a widget's definition comes from.
  */
 
-import { describe, it, expect } from 'vitest';
-import { buildWidgetScopedFilter, resolveDashboardFilterDefs } from '@object-ui/core';
-import { filterFieldSource, jsonColumnOperatorsFor, type FilterFieldFacts } from '../filterFieldFacts';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { buildFilterCondition, buildWidgetScopedFilter, resolveDashboardFilterDefs } from '@object-ui/core';
+import {
+  booleanComparandFieldVerdict,
+  FIELD_TYPES,
+  filterOperatorFieldTypeFit,
+  numberComparandFieldVerdict,
+} from '@objectstack/spec/data';
+import {
+  filterFieldSource,
+  jsonColumnOperatorsFor,
+  resetFilterFieldFactsWarnings,
+  settleUntypedFilters,
+  settleUntypedFiltersForWidget,
+  untypedFilterReading,
+  type FilterFieldFacts,
+  type FilterFieldSite,
+} from '../filterFieldFacts';
 
 const facts: FilterFieldFacts = {
   status: 'ready',
@@ -101,5 +116,186 @@ describe('filterFieldSource (objectstack#35992)', () => {
 
   it('a widget with inline rows has no source', () => {
     expect(filterFieldSource({ type: 'bar', options: { data: [{ name: 'a', value: 1 }] } })).toBeUndefined();
+  });
+});
+
+/**
+ * objectstack#43067 — a filter that declares no `type` takes its type from the
+ * field it is bound to.
+ */
+describe('untypedFilterReading (objectstack#43067)', () => {
+  it('leaves text exactly where the engine door accepts a text filter, plus the types no filter compares', () => {
+    const readAsText = FIELD_TYPES.filter((type) => untypedFilterReading(type) === 'text');
+    const refusedYetText = readAsText.filter((type) => filterOperatorFieldTypeFit('$contains', { type }) === 'unfit');
+    // `time` and the structured JSON types: refused as before, no filter type fits them.
+    expect([...refusedYetText].sort()).toEqual(
+      ['address', 'composite', 'json', 'location', 'record', 'repeater', 'time', 'vector'],
+    );
+    for (const type of FIELD_TYPES) {
+      if (untypedFilterReading(type) === 'text') continue;
+      expect([type, filterOperatorFieldTypeFit('$contains', { type })]).toEqual([type, 'unfit']);
+    }
+  });
+
+  it('agrees with the spec on which fields a number and a boolean compare', () => {
+    for (const type of FIELD_TYPES) {
+      if (type === 'formula') continue;
+      expect([type, untypedFilterReading(type) === 'number']).toEqual([type, numberComparandFieldVerdict({ type }) === 'judged']);
+      expect([type, untypedFilterReading(type) === 'boolean']).toEqual([type, booleanComparandFieldVerdict({ type }) === 'judged']);
+    }
+    expect(untypedFilterReading('date')).toBe('date');
+    expect(untypedFilterReading('datetime')).toBe('date');
+    expect(untypedFilterReading(undefined)).toBe('text');
+  });
+});
+
+describe('settleUntypedFilters (objectstack#43067)', () => {
+  beforeEach(() => resetFilterFieldFactsWarnings());
+  afterEach(() => vi.restoreAllMocks());
+
+  const ready = (fields: Record<string, { type?: string; multiple?: boolean }>): FilterFieldFacts => ({
+    status: 'ready',
+    object: 'invoice',
+    fields,
+  });
+  const invoice = ready({
+    total: { type: 'currency' },
+    issued_on: { type: 'date' },
+    created_at: { type: 'datetime' },
+    paid: { type: 'boolean' },
+    region: { type: 'select' },
+    account: { type: 'lookup' },
+    payload: { type: 'json' },
+    starts: { type: 'time' },
+  });
+  const LABELS = { yes: 'Yes', no: 'No' };
+  const site = (id: string, filterBindings?: Record<string, string | false>, object = 'invoice'): FilterFieldSite => ({
+    widget: { id, ...(filterBindings ? { filterBindings } : {}) },
+    source: { key: `object:${object}`, kind: 'object', name: object },
+  });
+  const settle = (
+    filter: { field: string; defaultValue?: string | number | boolean; type?: 'text' | 'number'; options?: Array<{ value: boolean; label: string }> },
+    { sites = [site('w')], facts = { invoice } as Record<string, FilterFieldFacts>, value }: {
+      sites?: FilterFieldSite[];
+      facts?: Record<string, FilterFieldFacts>;
+      value?: unknown;
+    } = {},
+  ) => {
+    const defs = resolveDashboardFilterDefs({ globalFilters: [{ name: 'f', ...filter }] });
+    // The renderer seeds the variable with the def's default, before any fact.
+    const values = { f: value === undefined ? defs[0].defaultValue ?? '' : value };
+    const settled = settleUntypedFilters(defs, values, sites, (source) => facts[source.name], LABELS);
+    /** The condition one site's query carries. */
+    const lowered = (index = 0) => {
+      const own = settleUntypedFiltersForWidget(sites[index].widget, defs, settled.values, facts[sites[index].source.name]);
+      return buildWidgetScopedFilter(sites[index].widget, own.defs, own.values);
+    };
+    return { ...settled, def: settled.defs[0], lowered };
+  };
+
+  it('a numeric field takes the number filter', () => {
+    const { def, lowered } = settle({ field: 'total' }, { value: 5 });
+    expect(def.type).toBe('number');
+    expect(lowered()).toEqual({ total: 5 });
+  });
+
+  it('a date and a datetime field take the date filter', () => {
+    for (const field of ['issued_on', 'created_at']) {
+      const { def, lowered } = settle({ field }, { value: { from: '2026-01-01', to: '2026-01-31' } });
+      expect(def.type).toBe('date');
+      expect(lowered()).toEqual({ [field]: { $gte: '2026-01-01', $lte: '2026-01-31' } });
+    }
+  });
+
+  it('a boolean field takes a Yes / No select', () => {
+    const { def, lowered } = settle({ field: 'paid' }, { value: 'false' });
+    expect(def.type).toBe('select');
+    expect(def.options).toEqual([{ value: 'true', label: 'Yes' }, { value: 'false', label: 'No' }]);
+    expect(lowered()).toEqual({ paid: 'false' });
+    const named = settle({ field: 'paid', options: [{ value: true, label: 'Settled' }, { value: false, label: 'Open' }] });
+    expect(named.def.options?.map((o) => o.label)).toEqual(['Settled', 'Open']);
+  });
+
+  it.each(['region', 'account', 'payload', 'starts', 'no_such_field', 'account.region'])(
+    '`%s` keeps the text filter',
+    (field) => {
+      const { def, lowered } = settle({ field }, { value: 'am' });
+      expect(def.type).toBe('text');
+      expect(lowered()).toEqual({ [field]: { $contains: 'am' } });
+    },
+  );
+
+  it('an unreadable definition keeps the text filter, a pending one settles nothing yet', () => {
+    const unavailable = settle({ field: 'total' }, { value: '5', facts: { invoice: { status: 'unavailable', reason: 'x' } } });
+    expect(unavailable.def.type).toBe('text');
+    expect(unavailable.lowered()).toEqual({ total: { $contains: '5' } });
+    const pending = settle({ field: 'total' }, { facts: { invoice: { status: 'pending' } } });
+    expect([...pending.settling]).toEqual(['f']);
+    expect([...unavailable.settling]).toEqual([]);
+  });
+
+  it('a filter that declares its type is untouched, whatever the field', () => {
+    const { def, lowered } = settle({ field: 'total', type: 'text' }, { value: '5' });
+    expect(def.type).toBe('text');
+    expect(lowered()).toEqual({ total: { $contains: '5' } });
+  });
+
+  it('fields of two classes keep one text box, each widget reading the text for its own field', () => {
+    const sites = [site('w1'), site('w2', { f: 'total' }), site('w3', { f: 'issued_on' }), site('w4', { f: false })];
+    const day = settle({ field: 'region' }, { sites, value: '2026-01-15' });
+    expect(day.def.type).toBe('text');
+    expect(day.lowered(0)).toEqual({ region: { $contains: '2026-01-15' } });
+    expect(day.lowered(2)).toEqual({ issued_on: { $gte: '2026-01-15', $lte: '2026-01-15' } });
+    expect(day.lowered(3)).toBeUndefined();
+    const five = settle({ field: 'region' }, { sites, value: '5' });
+    expect(five.lowered(1)).toEqual({ total: 5 });
+    // A value the field cannot be compared with is never dropped: it is refused, as before.
+    const word = settle({ field: 'region' }, { sites, value: 'emea' });
+    expect(word.lowered(1)).toEqual({ total: { $contains: 'emea' } });
+    expect(word.lowered(2)).toEqual({ issued_on: { $contains: 'emea' } });
+  });
+
+  it('a widget that opts out has no say in the control', () => {
+    const { def } = settle({ field: 'total' }, { sites: [site('w1'), site('w2', { f: false }, 'other')], facts: { invoice, other: { status: 'pending' } } });
+    expect(def.type).toBe('number');
+  });
+
+  it.each([
+    ['total', '5', 5, { total: 5 }],
+    ['total', 5, 5, { total: 5 }],
+    ['issued_on', 'last_7_days', { preset: 'last_7_days' }, { issued_on: { $gte: '{7_days_ago}', $lte: '{today}' } }],
+    ['issued_on', '2026-01-15', { from: '2026-01-15', to: '2026-01-15' }, { issued_on: { $gte: '2026-01-15', $lte: '2026-01-15' } }],
+    ['paid', true, 'true', { paid: 'true' }],
+    ['paid', false, 'false', { paid: 'false' }],
+  ])('a default written for the text reading: %s = %j', (field, defaultValue, value, condition) => {
+    const { def, values, lowered } = settle({ field, defaultValue });
+    expect(def.defaultValue).toEqual(value);
+    // The control and the query read one value.
+    expect(values.f).toEqual(value);
+    expect(lowered()).toEqual(condition);
+  });
+
+  it.each([
+    ['total', 'abc'],
+    ['issued_on', 'abc'],
+    ['issued_on', 5],
+    ['paid', 'maybe'],
+  ])('a default the field cannot be compared with is not applied, and is named once: %s = %j', (field, defaultValue) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { def, values, lowered } = settle({ field, defaultValue });
+    settle({ field, defaultValue });
+    expect(def.defaultValue).toBeUndefined();
+    expect(values.f).toBeUndefined();
+    expect(lowered()).toBeUndefined();
+    expect(warn.mock.calls.filter((c) => String(c[0]).includes('"f"'))).toHaveLength(1);
+  });
+
+  it('reads as a date what the declared date filter accepts', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const [declared] = resolveDashboardFilterDefs({ globalFilters: [{ field: 'issued_on', type: 'date' }] });
+    for (const text of ['2026-01-15', '2026-01-15T08:30:00Z', '2026-01-15 08:30', '2026-13-45', 'March 5, 2026', '2026', 'abc']) {
+      const { values } = settle({ field: 'issued_on' }, { value: text });
+      expect([text, values.f !== undefined]).toEqual([text, buildFilterCondition(declared, text) !== undefined]);
+    }
   });
 });
