@@ -690,9 +690,10 @@ const HIERARCHY_SCOPE_RULE = 'hierarchy-scope-capability-required';
 
 /**
  * Whether a permission set's publish was refused for its hierarchy record
- * depths and for nothing else. That refusal carries no sentence for the
- * person, so each Setup dialog that can meet it says its own
- * (objectstack#42649, objectstack#42658); one that names another rule as well
+ * depths and for nothing else. The server's sentence names one grant and the
+ * change to make; each Setup dialog that can meet the refusal says its own,
+ * which also says what happened to the save and where to make that change
+ * (objectstack#42649, objectstack#42658). One that names another rule as well
  * keeps the server's.
  */
 export function refusedForHierarchyScope(error: unknown): boolean {
