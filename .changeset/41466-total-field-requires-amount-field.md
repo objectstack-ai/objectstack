@@ -23,4 +23,4 @@ Fix: add `amountField` naming the numeric child column to sum, or delete `totalF
 { type: 'record:line_items', properties: { childObject: 'invoice_line', relationshipField: 'invoice', columns: [{ name: 'amount' }], totalField: 'total_amount', amountField: 'amount' } }
 ```
 
-On a detail entry whose child's relationship field declares `inlineAmountField`, name that column instead of `amount`. `os migrate meta --from 18` lists the entry `master-detail-amount-field-defaulted`.
+On a detail entry whose child's relationship field declares `inlineAmountField`, name that column instead of `amount`. `os migrate meta --from 19.0` lists the entry `master-detail-amount-field-defaulted`.

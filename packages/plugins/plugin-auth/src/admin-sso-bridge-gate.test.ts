@@ -446,7 +446,7 @@ describe('the groups-claim and attribute-mapping bridges run the same platform-a
   }
 });
 
-describe('[#32085] the provider edit and the delete-impact read run the same platform-admin gate, before they read or write the provider', () => {
+describe('[#32085] the provider edit, the delete-impact read and the groups-claim read run the same platform-admin gate, before they read or write the provider', () => {
   const SESSIONS: Record<string, unknown> = {
     member: { user: { id: 'usr_member', positions: ['user'], role: 'user' } },
     'org-admin': { user: { id: 'usr_orgadmin', positions: ['user', 'org_admin', 'org_owner'], role: 'user' } },
@@ -461,6 +461,8 @@ describe('[#32085] the provider edit and the delete-impact read run the same pla
   const DOORS: Array<{ name: string; method: 'GET' | 'POST'; path: string; body?: Record<string, unknown> }> = [
     { name: 'POST /admin/sso/update-provider', method: 'POST', path: `${BASE}/admin/sso/update-provider`, body: { providerId: 'acme', clientSecret: 'rotated' } },
     { name: 'GET /admin/sso/delete-impact', method: 'GET', path: `${BASE}/admin/sso/delete-impact?providerId=acme` },
+    // [#42821] The groups-claim edit dialog's preflight.
+    { name: 'GET /admin/sso/groups-claim', method: 'GET', path: `${BASE}/admin/sso/groups-claim?providerId=acme` },
   ];
 
   let app: Hono;
