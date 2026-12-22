@@ -37,3 +37,43 @@ export function groupingLevelEmptyLabel(
 ): string {
   return resolveI18nLabel(level?.nullLabel, displayLocale) || fallback;
 }
+
+/**
+ * The authored grouping level that groups by `field`, found by NAME, never by
+ * depth. The grid groups by fewer levels than the view declares when one is
+ * dropped (a masked, draft-only, package-withheld or unreadable field), so the
+ * levels it draws sit at lower depths than the authored ones; a depth lookup
+ * would read the dropped level's neighbour and miss.
+ */
+export function groupingLevelOf<L extends { field: string }>(
+  levels: readonly L[] | undefined,
+  field: string,
+): L | undefined {
+  return levels?.find((level) => level.field === field);
+}
+
+/** A level's presentation text, the keys the group header query never reads. */
+export type GroupingLevelText = Pick<GroupingLevel, 'label' | 'nullLabel'>;
+
+/**
+ * The levels the server groups by, each with its authored `label` and
+ * `nullLabel` put back. The server levels are rebuilt from the keys the
+ * header query compiles from (field, order, collapsed, orderBy), so they carry
+ * no presentation text; this reads it off the authored level of the same
+ * field. Keeping the text out of the query's own key means an edited heading
+ * re-asks the server nothing.
+ */
+export function withGroupingLevelText<L extends { field: string }>(
+  levels: readonly L[],
+  text: ReadonlyMap<string, GroupingLevelText>,
+): Array<L & GroupingLevelText> {
+  return levels.map((level) => {
+    const own = text.get(level.field);
+    if (!own) return level;
+    return {
+      ...level,
+      ...(own.label !== undefined ? { label: own.label } : {}),
+      ...(own.nullLabel !== undefined ? { nullLabel: own.nullLabel } : {}),
+    };
+  });
+}

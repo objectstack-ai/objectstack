@@ -47,7 +47,7 @@ import { useLocalization, useDisplayLocale } from '@object-ui/i18n';
 import { resolveI18nLabel as resolveInlineI18nLabel } from '@objectstack/spec/browser-safe';
 import { ObjectGridTitle } from './objectGridTitle';
 import { resolveObjectGridTitle } from './objectGridTitleText';
-import { groupingLevelLabel } from './objectGridGroupingText';
+import { groupingLevelLabel, groupingLevelOf } from './objectGridGroupingText';
 import { stateMachineNextValues } from './inline-edit-options';
 import { isStateMachineField, stateLabelOf, type StateChangeConfirm } from './objectGridStateConfirm';
 import { useCellRequiredPrompt } from './objectGridRequiredPrompt';
@@ -5177,12 +5177,14 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // pills — matching the cell renderer's color scheme so the same value
   // looks the same in the grouped header and the cell.
   // The caption is the grouping level's own `label` where it declares one
-  // (`GroupingFieldSchema.label`), else the field's label as before.
+  // (`GroupingFieldSchema.label`), else the field's label as before. The
+  // level is found by its field NAME: a dropped earlier level (masked,
+  // draft-only, package-withheld, unreadable) moves the drawn levels up a
+  // depth, so a depth lookup would miss.
   const groupingLevels = usableGroupingFields(schema.grouping?.fields);
-  const resolveGroupHeader = (field: string, label: string, depth: number) => {
+  const resolveGroupHeader = (field: string, label: string) => {
     const fieldDef = objectSchema?.fields?.[field] as any;
-    const level = groupingLevels[depth];
-    const fieldLabel = groupingLevelLabel(level?.field === field ? level : undefined, displayLocale)
+    const fieldLabel = groupingLevelLabel(groupingLevelOf(groupingLevels, field), displayLocale)
       ?? (schema.objectName
         ? resolveFieldLabel(schema.objectName, field, fieldDef?.label || field)
         : (fieldDef?.label || field));
@@ -5293,7 +5295,7 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   const groupBandsOf = (list: typeof groups): NonNullable<ObjectGridDataTableSchema['rowGroups']> => {
     const bands: NonNullable<ObjectGridDataTableSchema['rowGroups']> = [];
     const visit = (group: typeof groups[number]) => {
-      const { fieldLabel, labelColorClass, labelColorStyle } = resolveGroupHeader(group.field, group.label, group.depth);
+      const { fieldLabel, labelColorClass, labelColorStyle } = resolveGroupHeader(group.field, group.label);
       const heading = groupHeadingOf(group);
       const openLeaf = !group.collapsed && group.subgroups.length === 0;
       bands.push({

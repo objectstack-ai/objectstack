@@ -12,7 +12,7 @@
  * Rows in hand, no `I18nProvider`: the standalone path, where the reader's
  * language is the default `en`, so an inline locale map resolves its `en` entry.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { render, waitFor, cleanup } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import React from 'react';
@@ -21,6 +21,7 @@ import { afterEach } from 'vitest';
 import { ObjectGrid } from '../ObjectGrid';
 import { registerAllFields } from '@object-ui/fields';
 import { ActionProvider } from '@object-ui/react';
+import type { DataSource, ObjectGridSchema } from '@object-ui/types';
 
 registerAllFields();
 afterEach(cleanup);
@@ -102,5 +103,133 @@ describe('empty group word (`nullLabel`)', () => {
     const { labels } = await drawn();
     expect(labels).toContain('Empty');
     expect(labels).not.toContain('No client');
+  });
+});
+
+/* ── Server-grouped path ─────────────────────────────────────────────────── */
+//
+// The path every object-bound grid on a real data source takes: no inline
+// rows, and a source that answers the group header query. The grid rebuilds
+// the levels it hands the header query from the keys that query compiles, so
+// the level text has to be put back by field name.
+
+const OBJECT = 'oauth_token';
+const SERVER_ROWS: Array<Record<string, unknown>> = [
+  { id: '1', name: 'Token A', client: 'console', scope: 'read' },
+  { id: '2', name: 'Token B', client: null, scope: 'read' },
+  { id: '3', name: 'Token C', client: 'console', scope: 'write' },
+];
+
+/** The `FilterCondition` subset the compiled group queries use. */
+function matches(row: Record<string, unknown>, cond: unknown): boolean {
+  if (cond === undefined || cond === null) return true;
+  return Object.entries(cond as Record<string, unknown>).every(([key, value]) => {
+    if (key === '$and') return (value as unknown[]).every((c) => matches(row, c));
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      const op = value as Record<string, unknown>;
+      if ('$eq' in op) return row[key] === op.$eq;
+      if ('$null' in op) return op.$null ? row[key] == null : row[key] != null;
+      throw new Error(`double: unsupported operator ${JSON.stringify(op)}`);
+    }
+    return row[key] === value;
+  });
+}
+
+function serverSource(fields: Record<string, unknown>) {
+  return {
+    queryGroupHeaders: vi.fn(async (_object: string, query: { where?: unknown; groupBy?: string[] }) => {
+      const groupBy = query.groupBy ?? [];
+      const buckets = new Map<string, number>();
+      for (const row of SERVER_ROWS.filter((r) => matches(r, query.where))) {
+        const key = JSON.stringify(groupBy.map((f) => row[f] ?? null));
+        buckets.set(key, (buckets.get(key) ?? 0) + 1);
+      }
+      return [...buckets.entries()]
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        .map(([key, count]) => {
+          const values = JSON.parse(key) as unknown[];
+          return { ...Object.fromEntries(groupBy.map((f, i) => [f, values[i]])), count };
+        });
+    }),
+    find: vi.fn(async (_object: string, params: Record<string, unknown>) => {
+      const matching = SERVER_ROWS.filter((r) => matches(r, params.$filter));
+      return { data: matching, total: matching.length };
+    }),
+    findOne: vi.fn(),
+    create: vi.fn(),
+    update: vi.fn(),
+    delete: vi.fn(),
+    getObjectSchema: vi.fn(async () => ({ name: OBJECT, fields })),
+  };
+}
+
+const FIELDS = {
+  id: { type: 'text', label: 'Id' },
+  name: { type: 'text', label: 'Name' },
+  client: { type: 'text', label: 'Client ID' },
+  scope: { type: 'text', label: 'Scope' },
+};
+
+function renderServerGrouped(levels: Array<Record<string, unknown>>, fields: Record<string, unknown> = FIELDS) {
+  const ds = serverSource(fields);
+  render(
+    <ActionProvider>
+      <ObjectGrid
+        schema={{
+          type: 'object-grid',
+          objectName: OBJECT,
+          columns: ['name', 'client', 'scope'],
+          grouping: { fields: levels },
+        } as unknown as ObjectGridSchema}
+        dataSource={ds as unknown as DataSource}
+      />
+    </ActionProvider>,
+  );
+  return ds;
+}
+
+describe('the server-grouped path draws the level text too', () => {
+  it('names the empty group with the level nullLabel', async () => {
+    const ds = renderServerGrouped([{ field: 'client', label: 'OAuth client', nullLabel: 'No client' }]);
+    await waitFor(() => expect(groupLabels().length).toBe(2));
+    // The header query ran: these groups are the server's, not rows in hand.
+    expect(ds.queryGroupHeaders).toHaveBeenCalled();
+    expect(groupLabels()).toContain('No client');
+    expect(groupLabels()).not.toContain('Empty');
+    expect(captions()).toEqual(['OAuth client', 'OAuth client']);
+  });
+
+  it('the level text never enters the header query', async () => {
+    const ds = renderServerGrouped([{ field: 'client', nullLabel: 'No client' }]);
+    await waitFor(() => expect(groupLabels()).toContain('No client'));
+    for (const [, query] of ds.queryGroupHeaders.mock.calls) {
+      expect(JSON.stringify(query)).not.toContain('No client');
+    }
+  });
+
+  it('CONTROL — a level with no nullLabel keeps the grid empty word', async () => {
+    renderServerGrouped([{ field: 'client' }]);
+    await waitFor(() => expect(groupLabels().length).toBe(2));
+    expect(groupLabels()).toContain('Empty');
+  });
+});
+
+describe('a level is found by its field, not its depth', () => {
+  // The first authored level groups by a field only the draft adds: the grid
+  // drops it and groups by `client` alone, now at depth 0.
+  const draftFirst = { ...FIELDS, scope: { ...FIELDS.scope, _draftOnly: true } };
+
+  it('keeps the heading and empty word of a level that moved up a depth', async () => {
+    renderServerGrouped(
+      [
+        { field: 'scope', label: 'Access scope', nullLabel: 'No scope' },
+        { field: 'client', label: 'OAuth client', nullLabel: 'No client' },
+      ],
+      draftFirst,
+    );
+    await waitFor(() => expect(groupLabels().length).toBe(2));
+    expect(captions()).toEqual(['OAuth client', 'OAuth client']);
+    expect(groupLabels()).toContain('No client');
+    expect(captions()).not.toContain('Access scope');
   });
 });
