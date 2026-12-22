@@ -16,6 +16,7 @@
 
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import { AppMetadataBundleResponseSchema } from '@objectstack/spec/api';
+import { defaultRecordPageObject } from '@objectstack/spec/ui';
 import { SysMetadataAuditObject, SysMetadataCommitObject, SysMetadataHistoryObject, SysMetadataObject } from '@objectstack/metadata-core';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import { ObjectQL } from '@objectstack/objectql';
@@ -94,6 +95,8 @@ async function boot(packages: readonly Record<string, any>[]) {
         protocol,
         bundle: (appId: string, headers: Record<string, string> = {}) => get('/app/:appId/bundle', { appId }, {}, headers),
         item: (type: string, name: string, query: Record<string, string> = {}) => get('/:type/:name', { type, name }, query),
+        /** The page list the console reads when it holds no bundle. */
+        pages: async (): Promise<any[]> => (await protocol.getMetaItems({ type: 'page' } as any) as any).items,
     };
 }
 
@@ -210,6 +213,174 @@ describe('[#43302] a name one member cannot stand for is still refused whole, so
         const res = await host.bundle('sales');
         expect([res.statusCode, res.body?.code]).toEqual([409, 'RESOURCE_CONFLICT']);
     });
+});
+
+describe('[#43302] the record route opens the same page from the bundle as from the whole page list', () => {
+    /**
+     * The page the console's record route opens for `object` in `appId`, in the
+     * order of `usePageAssignment` (`@object-ui/react`): the page scoped to the
+     * app, the object's default page, then the first page with no `print`.
+     */
+    const opens = (pages: any[], objectName: string, appId: string): string | undefined => {
+        const own = pages.filter((page) => page.type === 'record' && page.object === objectName);
+        const page = own.find((p) => defaultRecordPageObject(p, appId) === objectName)
+            ?? own.find((p) => defaultRecordPageObject(p) === objectName)
+            ?? own.find((p) => p.print === null || typeof p.print !== 'object');
+        return page && `${page.name}@${page._packageId}`;
+    };
+    const page = (packageId: string, name: string, extra: Record<string, unknown> = {}) =>
+        ({ name, label: `${name} of ${packageId}`, type: 'record', object: 'base_invoice', regions: [], ...extra });
+    const print = { print: { paperSize: 'A4' } };
+    const navPage = (pageName: string) => ({ id: `nav_${pageName}`, type: 'page', pageName });
+
+    /** `sales` and `store` as each package lists its pages, and what the store app's bundle holds and opens per install order. */
+    const cases: ReadonlyArray<{
+        title: string;
+        sales: any[];
+        store: any[];
+        navigation?: any[];
+        /** `[store's bundle, the page it opens]`, sales installed first, then store installed first. */
+        expected: readonly [readonly [string[], string], readonly [string[], string]];
+    }> = [
+        {
+            title: 'the other app\'s page of the name is listed before the page that opens',
+            sales: [page(SALES, 'document', print)],
+            store: [page(STORE, 'detail'), page(STORE, 'document')],
+            expected: [
+                [[`detail@${STORE}`, `document@${STORE}`], `detail@${STORE}`],
+                [[`detail@${STORE}`, `document@${STORE}`], `detail@${STORE}`],
+            ],
+        },
+        {
+            title: 'the navigation names the shared page of the object too',
+            sales: [page(SALES, 'document', print)],
+            store: [page(STORE, 'detail'), page(STORE, 'document')],
+            navigation: [openInvoices, navPage('document')],
+            expected: [
+                [[`detail@${STORE}`, `document@${STORE}`], `detail@${STORE}`],
+                [[`detail@${STORE}`, `document@${STORE}`], `detail@${STORE}`],
+            ],
+        },
+        {
+            title: 'the navigation names a page of the object that is not shared, and one of no object',
+            sales: [page(SALES, 'document', print)],
+            store: [page(STORE, 'document'), page(STORE, 'summary'), page(STORE, 'start', { type: 'home', object: undefined })],
+            navigation: [navPage('summary'), navPage('start'), openInvoices],
+            expected: [
+                [[`start@${STORE}`, `document@${STORE}`, `summary@${STORE}`], `document@${STORE}`],
+                [[`start@${STORE}`, `document@${STORE}`, `summary@${STORE}`], `document@${STORE}`],
+            ],
+        },
+        {
+            title: 'two shared names, which the two apps list in opposite orders',
+            sales: [page(SALES, 'document', print), page(SALES, 'letter', print)],
+            store: [page(STORE, 'letter'), page(STORE, 'document')],
+            expected: [
+                [[`letter@${STORE}`, `document@${STORE}`], `letter@${STORE}`],
+                [[`letter@${STORE}`, `document@${STORE}`], `letter@${STORE}`],
+            ],
+        },
+        {
+            title: 'the shared page names its app in `apps`',
+            sales: [page(SALES, 'document', print)],
+            store: [page(STORE, 'detail'), page(STORE, 'document', { apps: ['store'] })],
+            expected: [
+                [[`detail@${STORE}`, `document@${STORE}`], `document@${STORE}`],
+                [[`detail@${STORE}`, `document@${STORE}`], `document@${STORE}`],
+            ],
+        },
+        {
+            title: 'the shared page is a print page, and the page that opens is the other app\'s',
+            sales: [page(SALES, 'document', print), page(SALES, 'detail')],
+            store: [page(STORE, 'document', print), page(STORE, 'summary')],
+            expected: [
+                [[`detail@${SALES}`, `document@${STORE}`, `summary@${STORE}`], `detail@${SALES}`],
+                [[`document@${STORE}`, `summary@${STORE}`, `detail@${SALES}`], `summary@${STORE}`],
+            ],
+        },
+    ];
+    for (const { title, sales: salesPages, store: storePages, navigation, expected } of cases) {
+        for (const [index, order] of ['sales first', 'store first'].entries()) {
+            it(`${order}: ${title}`, async () => {
+                const packages = [sales({ pages: salesPages }), store({ apps: [app('store', navigation)], pages: storePages })];
+                const host = await boot([base(), ...(index === 0 ? packages : packages.reverse())]);
+                const listed = await host.pages();
+                const res = await host.bundle('store');
+                expect(res.statusCode, JSON.stringify(res.body)).toBe(200);
+                const [held, opened] = expected[index]!;
+                expect(membersOf(res.body.pages)).toEqual(held);
+                expect(opens(res.body.pages.map((m: any) => m.item), 'base_invoice', 'store')).toBe(opened);
+                expect(opens(listed, 'base_invoice', 'store')).toBe(opened);
+            });
+        }
+    }
+
+    it('a bundle with no shared page name keeps its order: the navigation\'s pages, then the page list\'s', async () => {
+        const host = await boot([
+            base(),
+            sales({ pages: [page(SALES, 'letter')] }),
+            store({ apps: [app('store', [navPage('summary'), openInvoices])], pages: [page(STORE, 'detail'), page(STORE, 'summary')] }),
+        ]);
+        expect(membersOf((await host.bundle('store')).body.pages)).toEqual([`summary@${STORE}`, `letter@${SALES}`, `detail@${STORE}`]);
+    });
+
+    /**
+     * Every pair of these page sets, one app pair and one object per pair, on
+     * one server: each app's bundle is refused exactly when the app needs two
+     * pages of one name, and otherwise opens what the whole list opens.
+     */
+    for (const order of ['sales first', 'store first']) {
+        it(`${order}: over every combination of the two apps' pages`, async () => {
+            const scope = { apps: ['self'] };
+            const sets: ReadonlyArray<ReadonlyArray<readonly [string, Record<string, unknown>]>> = [
+                [['document', print]],
+                [['document', {}], ['detail', {}]],
+                [['detail', {}], ['document', {}]],
+                [['detail', {}], ['document', { ...print, ...scope }]],
+                [['letter', print], ['document', {}]],
+                [['letter', {}], ['document', print]],
+            ];
+            const navigations = [[], ['document'], ['letter'], ['detail']];
+            const pairs = sets.flatMap((a, i) => sets.map((b, j) => ({ a, b, nav: navigations[(i + j) % navigations.length]! })));
+            const objects: any[] = [];
+            const shipped = { sales: { apps: [] as any[], pages: [] as any[] }, store: { apps: [] as any[], pages: [] as any[] } };
+            for (const [n, { a, b, nav }] of pairs.entries()) {
+                objects.push(object(`base_o${n}`));
+                for (const [who, set] of [['sales', a], ['store', b]] as const) {
+                    const name = `${who}_${n}`;
+                    shipped[who].apps.push(app(name, [
+                        { id: 'nav_object', type: 'object', objectName: `base_o${n}` },
+                        ...nav.map((p) => navPage(`${p}_${n}`)),
+                    ]));
+                    for (const [p, extra] of set) {
+                        shipped[who].pages.push(page(who, `${p}_${n}`, { object: `base_o${n}`, ...extra, ...('apps' in extra ? { apps: [name] } : {}) }));
+                    }
+                }
+            }
+            const packages = [sales(shipped.sales), store(shipped.store)];
+            const host = await boot([base({ objects }), ...(order === 'sales first' ? packages : packages.reverse())]);
+            const listed = await host.pages();
+            const wrong: string[] = [];
+            const answered = { 200: 0, 409: 0 };
+            for (const [n] of pairs.entries()) {
+                for (const [who, packageId] of [['sales', SALES], ['store', STORE]] as const) {
+                    const appId = `${who}_${n}`;
+                    const opened = opens(listed, `base_o${n}`, appId);
+                    // Two pages of one name: the app ships the name, and the page that opens is the other app's.
+                    const needsTwo = opened !== undefined && !opened.endsWith(`@${packageId}`)
+                        && listed.some((p) => p._packageId === packageId && p.name === opened.split('@')[0]);
+                    const res = await host.bundle(appId);
+                    answered[res.statusCode as 200 | 409] += 1;
+                    const got = res.statusCode === 200 ? opens(res.body.pages.map((m: any) => m.item), `base_o${n}`, appId) : 'refused';
+                    if (got !== (needsTwo ? 'refused' : opened)) wrong.push(`${appId}: ${got}, expected ${needsTwo ? 'refused' : opened}`);
+                }
+            }
+            expect(wrong).toEqual([]);
+            // CONTROL: both answers occur.
+            expect(answered[200]).toBeGreaterThan(answered[409]);
+            expect(answered[409]).toBeGreaterThan(0);
+        });
+    }
 });
 
 describe('[#43302] a page that is no record page is the app\'s own, whatever its type or binding', () => {

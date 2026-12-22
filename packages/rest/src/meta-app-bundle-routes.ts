@@ -56,6 +56,12 @@
  * falls back to its own reads. Views and objects are not addressed by package:
  * a read of one is never refused for its holders.
  *
+ * The console's record route opens the first page that fits, so the order of
+ * an object's record pages is part of the answer. In a bundle that holds a
+ * shared page name each record page therefore stands where the page list has
+ * that page, not where it has the first page of the name
+ * ({@link inPageListOrder}); a bundle with no shared page name keeps its order.
+ *
  * ## Which items are members
  *
  * Read from the app document the caller is SERVED — the gate has already
@@ -315,6 +321,34 @@ export function sharedPageAddress(
     return { packageId: drawn.size === 1 ? packageOf([...drawn][0]) : undefined, drawn: true };
 }
 
+/**
+ * [#43302] `members`, the served pages of a bundle that holds a shared page
+ * name, with every record page of a served object at the position the page list
+ * `pages` has THAT page at: its package's, not the first holder's of the name.
+ * So for each object the record route finds the page it opens from the whole
+ * list ahead of every other page that would fit, and opens it. A page the
+ * navigation names that is no such record page is only read by its name, and
+ * keeps its place at the front, in navigation order.
+ */
+export function inPageListOrder<T extends { envelope: unknown }>(
+    pages: readonly any[],
+    members: readonly T[],
+    navigationPages: readonly string[],
+    servedObjects: ReadonlySet<string>,
+): T[] {
+    const position = (member: T): number => {
+        const { name, item } = member.envelope as { name?: unknown; item?: unknown };
+        const holders = pages.filter((page) => page?.name === name);
+        const page = holders.find((holder) => packageOf(holder) === packageOf(item)) ?? holders[0];
+        const isRecordPage = page?.type === 'record' && servedObjects.has(page.object);
+        return !isRecordPage && navigationPages.includes(String(name)) ? -1 : pages.indexOf(page);
+    };
+    return members
+        .map((member) => ({ member, at: position(member) }))
+        .sort((a, b) => a.at - b.at)
+        .map(({ member }) => member);
+}
+
 /** A member the chain could not judge: the whole request answers it. */
 class BundleMemberFault extends Error {
     constructor(readonly object: string) {
@@ -531,15 +565,21 @@ export function registerMetaAppBundleRoute(this: MetaAppBundleRouteHost, scope: 
                         const { name, item } = o.envelope as { name?: unknown; item?: unknown };
                         return [String(name), packageOf(item)] as const;
                     }));
-                    const pageAddress = (name: string) =>
-                        sharedPageAddress(pageList, name, { name: appId, packageId: appPackageId }, objectPackages);
+                    const sharedPageNames = new Set<string>();
+                    const pageAddress = (name: string) => {
+                        sharedPageNames.add(name);
+                        return sharedPageAddress(pageList, name, { name: appId, packageId: appPackageId }, objectPackages);
+                    };
                     const [views, pages, dashboards] = await Promise.all([
                         members('view', viewNames),
                         members('page', pageNames, (type, name) => packagedAnswer(type, name, pageAddress)),
                         members('dashboard', reach.dashboards, (type, name) =>
                             packagedAnswer(type, name, () => ({ packageId: appPackageId, drawn: false }))),
                     ]);
-                    return { kind: 'bundle', app, objects, views, pages, dashboards };
+                    return {
+                        kind: 'bundle', app, objects, views, dashboards,
+                        pages: sharedPageNames.size === 0 ? pages : inPageListOrder(pageList, pages, reach.pages, served),
+                    };
                 }, 'Metadata reads');
 
                 if (built.kind === 'refused') {
