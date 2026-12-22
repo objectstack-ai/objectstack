@@ -99,6 +99,10 @@
  *      removed; and each delete is the SCIM connection's write. Since the removal, the faces above that drive
  *      the vendor's ban refusal through a password sign-in set the password
  *      again after the deactivation, as an administrator would.
+ *  (t) a deactivation and a DELETE delete the user's calendar links, in every
+ *      organization, and a re-activation restores none; an administrator's ban
+ *      is a control that leaves them; a delete that cannot land is reported
+ *      once at `error`, and the next inactive write ends the link.
  */
 
 import { describe, it, expect, afterEach, afterAll, vi } from 'vitest';
@@ -1347,6 +1351,108 @@ describe('a directory deactivation revokes the user\'s API keys, and a re-activa
     } finally {
       errors.mockRestore();
     }
+  }, 60_000);
+});
+
+// ---------------------------------------------------------------------------
+// (t) — a directory deactivation ends the user's calendar links
+// ---------------------------------------------------------------------------
+
+/** A calendar link `userId` owns in `org`, as the create door writes the row (hash only). */
+async function calendarLink(h: Harness, userId: string, id: string, org = 'org_scim_8b'): Promise<void> {
+  await h.engine.insert(
+    'sys_calendar_feed',
+    { id, user_id: userId, label: id, object_name: 'task', view_source: 'package', view_name: 'calendar', token_prefix: 'osc_test00', token_hash: hashApiKey(id), organization_id: org },
+    SYSTEM,
+  );
+}
+async function calendarLinks(h: Harness): Promise<string[]> {
+  const rows = (await h.engine.find('sys_calendar_feed', { fields: ['id'], orderBy: [{ field: 'id', order: 'asc' }] }, SYSTEM)) as Array<{ id: string }>;
+  return rows.map((row) => String(row.id));
+}
+/** `engine` with every calendar link delete refused. */
+function refusingLinkDeletes(real: ObjectQL): ObjectQL {
+  return new Proxy(real, {
+    get(target, prop, receiver) {
+      if (prop === 'delete') {
+        return (object: string, options?: unknown) => {
+          if (object === 'sys_calendar_feed') throw new Error('calendar link delete refused (test)');
+          return target.delete(object, options as never);
+        };
+      }
+      const value = Reflect.get(target, prop, receiver);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+}
+
+describe('a directory deactivation ends the user\'s calendar links, as it ends their API keys, and a re-activation restores none', () => {
+  it('(t) active:false deletes every link the user owns, in every organization, as the connection\'s write; active:true restores none', async () => {
+    const h = await boot();
+    const uma = await provision(h, 'uma');
+    const val = await provision(h, 'val');
+    await calendarLink(h, uma.userId, 'cal_uma_a');
+    await calendarLink(h, uma.userId, 'cal_uma_b', 'org_scim_other');
+    await calendarLink(h, val.userId, 'cal_val');
+    // Restored before the case ends: the engine is pooled.
+    const deletes = vi.spyOn(h.engine, 'delete');
+    let writers: unknown[];
+    try {
+      expect((await setActive(h, uma.scimId, false)).status).toBe(200);
+      writers = deletes.mock.calls
+        .filter(([object]) => object === 'sys_calendar_feed')
+        .map(([, options]) => (options as { context?: unknown }).context);
+    } finally {
+      deletes.mockRestore();
+    }
+    expect(await calendarLinks(h), 'another person\'s link is untouched').toEqual(['cal_val']);
+    expect(writers).toHaveLength(2);
+    for (const context of writers) expect(context).toMatchObject({ isSystem: true, actor: SCIM_CONNECTION_ACTOR });
+
+    const res = await setActive(h, uma.scimId, true);
+    expect(res.status, `SCIM PATCH active:true failed: ${await res.clone().text()}`).toBe(200);
+    expect(isBanned(await userRow(h, uma.email))).toBe(false);
+    expect(await calendarLinks(h)).toEqual(['cal_val']);
+  }, 60_000);
+
+  it('(t) DELETE /Users/{id} ends them the same way', async () => {
+    const h = await boot();
+    const wyn = await provision(h, 'wyn');
+    await calendarLink(h, wyn.userId, 'cal_wyn');
+    const del = await h.send(scimRequest(h, 'DELETE', `/Users/${wyn.scimId}`));
+    expect(del.status, `SCIM DELETE /Users/{id} failed: ${await del.clone().text()}`).toBe(204);
+    expect(await calendarLinks(h)).toEqual([]);
+  }, 60_000);
+
+  it('(t) CONTROL: an administrator\'s ban leaves the links as they are, as it leaves the keys', async () => {
+    const h = await boot();
+    const xan = await provision(h, 'xan');
+    await calendarLink(h, xan.userId, 'cal_xan');
+    await adminBan(h, xan.userId, 'Policy violation');
+    expect(await calendarLinks(h)).toEqual(['cal_xan']);
+  }, 60_000);
+
+  it('(t) a link that cannot be deleted still deprovisions the person, is said once at error, and the next inactive write ends it', async () => {
+    const h = await boot();
+    const yul = await provision(h, 'yul');
+    await calendarLink(h, yul.userId, 'cal_yul');
+    await mintKey(h, yul.userId, 'key_yul');
+    const real = h.engine;
+    vi.spyOn(h.manager, 'getDataEngine').mockReturnValue(refusingLinkDeletes(real) as never);
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const res = await setActive(h, yul.scimId, false);
+      expect(res.status, `SCIM PATCH failed: ${await res.clone().text()}`).toBe(200);
+      expect(isBanned(await userRow(h, yul.email))).toBe(true);
+      expect(await keyRow(h, 'key_yul'), 'the steps beside it still run').toEqual(SCIM_REVOKED);
+      expect(await calendarLinks(h)).toEqual(['cal_yul']);
+      expect(errors.mock.calls.map((c) => String(c[0])).filter((m) => m.includes('calendar link deletion INCOMPLETE'))).toHaveLength(1);
+    } finally {
+      errors.mockRestore();
+    }
+    vi.mocked(h.manager.getDataEngine).mockReturnValue(real as never);
+    expect((await setActive(h, yul.scimId, false)).status).toBe(200);
+    expect(await calendarLinks(h)).toEqual([]);
   }, 60_000);
 });
 
