@@ -8061,9 +8061,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const rows: any[] = Array.isArray(existing) ? existing : [];
     for (const row of rows) {
       if (desired.has(String(row.approver))) desired.delete(String(row.approver));
-      // [#42744] The predicate form: a row another call has already taken out is
-      // no rows, never a 404 that stops the door between its claim and its resume.
-      else await this.engine.delete('sys_approval_approver', { where: { id: row.id }, multi: true, context: SYSTEM_CTX });
+      // [#42744, #43193] A row another call has already taken out is no rows,
+      // never a 404 that stops the door between its claim and its resume. ⛔ Not
+      // a plain `where.id`: the engine reads that as a delete by id, `multi` or
+      // not, and answers an absent row with `RECORD_NOT_FOUND`.
+      else await this.engine.delete('sys_approval_approver', { where: { id: { $in: [row.id] } }, multi: true, context: SYSTEM_CTX });
     }
     for (const approver of desired) {
       await this.engine.insert('sys_approval_approver', {
@@ -8153,7 +8155,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       const have = seen.get(reqId) ?? seen.set(reqId, new Set()).get(reqId)!;
       // Orphan (request no longer pending), stale entry, or duplicate → drop.
       if (!want || !want.approvers.has(String(row.approver)) || have.has(String(row.approver))) {
-        await this.engine.delete('sys_approval_approver', { where: { id: row.id }, context: SYSTEM_CTX });
+        // [#43193] As in `syncApproverIndex`: a decision, or another process that
+        // starts now, may have taken the row out since the walk above read it.
+        await this.engine.delete('sys_approval_approver', { where: { id: { $in: [row.id] } }, multi: true, context: SYSTEM_CTX });
         deleted++;
         continue;
       }
