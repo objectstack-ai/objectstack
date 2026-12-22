@@ -245,7 +245,7 @@ describe('a refused Save shows its reason at the record scope rule and holds the
   const usingBox = () => screen.getByPlaceholderText(USING);
   const edit = (placeholder: string, value: string) =>
     fireEvent.change(screen.getByPlaceholderText(placeholder), { target: { value } });
-  const openRules = () => fireEvent.click(screen.getByRole('button', { name: /Record Scope Rules/ }));
+  const openRules = () => fireEvent.click(screen.getByTestId('perm-tab-rls'));
 
   /** A named policy on `a_account` with the refused USING, saved once and refused. */
   async function refuseOnce(): Promise<void> {
@@ -287,9 +287,11 @@ describe('a refused Save shows its reason at the record scope rule and holds the
     );
 
     edit(CHECK, ACCEPTED);
+    fireEvent.click(screen.getByTestId('perm-tab-objects'));
     fireEvent.click(readBox());
     await pressStudioSave();
     expect(writes.map(describeWrite)).toEqual([]);
+    openRules();
     expect(screen.getByTestId('cel-server-error')).toBeInTheDocument();
   });
 
@@ -328,7 +330,7 @@ describe('a refused Save shows its reason at the record scope rule and holds the
 
   it('refused from another tab, "Show me" opens the rules', async () => {
     await refuseOnce();
-    fireEvent.click(screen.getByRole('button', { name: /^Objects/ }));
+    fireEvent.click(screen.getByTestId('perm-tab-objects'));
     fireEvent.click(screen.getByRole('button', { name: t('engine.studio.refusal.show', 'en') }));
     expect(screen.getByTestId('perm-facet-rls')).not.toHaveAttribute('hidden');
     expect(screen.queryByRole('button', { name: t('engine.studio.refusal.show', 'en') })).toBeNull();
