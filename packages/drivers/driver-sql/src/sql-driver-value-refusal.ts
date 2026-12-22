@@ -37,11 +37,11 @@
  * SQL Server and Oracle are not read here; their refusals stay faults.
  */
 
-import { StandardErrorCode, type FieldErrorCode } from '@objectstack/spec/api';
+import type { FieldErrorCode } from '@objectstack/spec/api';
 import { validationFailure, VALIDATION_FAILED_STATUS } from '@objectstack/types';
 import type { SqlDriver } from './sql-driver.js';
 import { UNBOUNDED_TEXT_FIELD_TYPES } from './schema-drift.js';
-import { JSON_COLUMN_TYPES, NUMERIC_SCALAR_TYPES } from './sql-driver-top-level.js';
+import { JSON_COLUMN_TYPES, NUMERIC_SCALAR_TYPES, unsupportedFilterError } from './sql-driver-top-level.js';
 
 /** The `SqlDriver` members {@link writeValueRefusal} reads, present on every write facet's host. */
 export interface ValueRefusalHost {
@@ -116,13 +116,6 @@ function withCause(err: Error, cause: unknown): Error {
   return err;
 }
 
-function invalidFilter(message: string, cause: unknown): Error {
-  const err = new Error(message) as Error & { code?: string; status?: number };
-  err.code = StandardErrorCode.enum.INVALID_FILTER;
-  err.status = 400;
-  return withCause(err, cause);
-}
-
 /** The bound parameter PostgreSQL says it could not read, from the error's `where`. */
 function refusedParameter(error: DialectError): number | undefined {
   const n = typeof error.where === 'string' ? /portal parameter \$(\d+)/.exec(error.where)?.[1] : undefined;
@@ -144,7 +137,7 @@ export function predicateValueRefusal(error: unknown): Error | undefined {
   const e = error as DialectError | null | undefined;
   if (typeof e?.code !== 'string' || typeof e.message !== 'string') return undefined;
   if (isNulCharacterRefusal(error)) {
-    return invalidFilter(
+    return unreadableComparandError(
       'A text value this query compares against holds the NUL character (U+0000). PostgreSQL text ' +
         'cannot hold that character, so no stored value can match and the query was not run. Remove ' +
         'the character from the value.',
@@ -157,16 +150,20 @@ export function predicateValueRefusal(error: unknown): Error | undefined {
       : refusedParameter(e) !== undefined &&
         (/^(?:22003|22007|22008|22023)$/.test(e.code) ||
           (e.code === '22P02' && /type (?:smallint|integer|bigint): "-?\d(?:\.\d+)?e\+\d+"\s*$/.test(e.message)));
-  return unreadable ? unreadableComparand(error) : undefined;
+  return unreadable ? unreadableComparandError(UNREADABLE_COMPARAND, error) : undefined;
 }
 
-function unreadableComparand(cause: unknown): Error {
-  return invalidFilter(
-    'A value this query compares against is not one the database can read for its field: an empty ' +
-      'string or a boolean on a date or a time, or a number past the range of the column. The query ' +
-      'was not run. Correct the value, or compare with null to match records that have none.',
-    cause,
-  );
+const UNREADABLE_COMPARAND =
+  'A value this query compares against is not one the database can read for its field: an empty ' +
+  'string or a boolean on a date or a time, or a number past the range of the column. The query ' +
+  'was not run. Correct the value, or compare with null to match records that have none.';
+
+/**
+ * Built from a dialect error AFTER the statement ran, so it holds no filter node
+ * to ask the provenance of, and needs none: the text names no field and no value.
+ */
+function unreadableComparandError(message: string, cause: unknown): Error {
+  return withCause(unsupportedFilterError(message), cause);
 }
 
 /**
@@ -271,7 +268,7 @@ export function writeValueRefusal(
   if (/^(?:ER_DATA_TOO_LONG|ER_WARN_DATA_OUT_OF_RANGE|ER_TRUNCATED_WRONG_VALUE|ER_TRUNCATED_WRONG_VALUE_FOR_FIELD|WARN_DATA_TRUNCATED)$/.test(code)) {
     const column = /for column '([^']+)' at row \d+\s*$/.exec(message)?.[1];
     if (column === undefined) return undefined;
-    if (!written.has(column)) return isComparedColumn(message, column) ? unreadableComparand(error) : undefined;
+    if (!written.has(column)) return isComparedColumn(message, column) ? unreadableComparandError(UNREADABLE_COMPARAND, error) : undefined;
     if (code === 'ER_DATA_TOO_LONG') return refuse([column], tooLong());
     if (code === 'ER_WARN_DATA_OUT_OF_RANGE') return refuse([column], outOfRange(valuesOf(column)));
     // The dialect's type word. A boolean column is MySQL's `tinyint`, so the declared type speaks first there.
