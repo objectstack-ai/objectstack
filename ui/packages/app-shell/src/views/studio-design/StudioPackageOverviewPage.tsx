@@ -82,6 +82,7 @@ import {
   AlertDialogTitle,
   cn,
 } from '@object-ui/components';
+import { getDisplayTimeZone, subscribeDisplayTimeZone } from '@object-ui/core';
 import { fetchCommits, isCommitStoreUnreachable, type CommitEntry } from '../../preview/commitHistory.js';
 import { useHistoryActorNames } from '../item-tools/historyActors.js';
 import { AppMark, type AppMarkApp } from '../../layout/AppMark.js';
@@ -293,6 +294,9 @@ export function StudioPackageOverviewPage({
   const [busy, setBusy] = React.useState<Busy>(null);
   const [revertOpen, setRevertOpen] = React.useState(false);
   const ids = React.useId();
+  // `formatChangedAt` reads the display zone, and the history may be on screen
+  // before the workspace's has arrived (objectstack#43098).
+  React.useSyncExternalStore(subscribeDisplayTimeZone, getDisplayTimeZone, getDisplayTimeZone);
   // objectstack#39472 — a read-only package Studio customizes (listed, not a
   // kernel package, the ensure door open to this caller) saves an edit as this
   // environment's customization: its reason says so, never "switch packages".

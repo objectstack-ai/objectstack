@@ -337,27 +337,32 @@ function StateMachineView({ object, name }: ViewerProps) {
   };
 
   const kind = t('element.metadataViewer.stateMachine', { defaultValue: 'State machine' });
+  const lifecycle = withChips(
+    t('element.metadataViewer.lifecycle', { defaultValue: 'Lifecycle of {{object}}', object: CHIP[0] }),
+    [<Named key="o" label={obj.label} name={object} />],
+  );
+  const onField = rule.field
+    ? withChips(
+        t('element.metadataViewer.field', { defaultValue: 'field {{field}}', field: CHIP[0] }),
+        [<Named key="f" label={field?.label} name={rule.field} />],
+      )
+    : null;
+  // A rule's `label` is optional, and its `name` is an internal identifier a
+  // reader is never shown: a rule without a label is titled by what the graph
+  // is, the object's lifecycle, in the reader's language.
+  const labelled = typeof rule.label === 'string' && rule.label.trim() !== '';
   return (
     <Shell
       hint={kind}
       icon={Workflow}
-      title={rule.label ?? rule.name ?? kind}
+      title={labelled ? rule.label : lifecycle}
       subtitle={
-        <>
-          {withChips(
-            t('element.metadataViewer.lifecycle', { defaultValue: 'Lifecycle of {{object}}', object: CHIP[0] }),
-            [<Named key="o" label={obj.label} name={object} />],
-          )}
-          {rule.field ? (
-            <>
-              {' · '}
-              {withChips(
-                t('element.metadataViewer.field', { defaultValue: 'field {{field}}', field: CHIP[0] }),
-                [<Named key="f" label={field?.label} name={rule.field} />],
-              )}
-            </>
-          ) : null}
-        </>
+        labelled ? (
+          <>
+            {lifecycle}
+            {onField ? <>{' · '}{onField}</> : null}
+          </>
+        ) : onField
       }
     >
       <ol className="space-y-1.5">

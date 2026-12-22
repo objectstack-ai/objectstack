@@ -41,7 +41,7 @@ import type {
   ServerActionHandler,
   ToastHandler,
 } from '@object-ui/core';
-import { actionErrorDetail, captureUpdateUndoData, resolveRecordIdParamSeed, resolveServerActionRecordId } from '@object-ui/core';
+import { actionErrorDetail, captureUpdateUndoData, captureUpdateUndoVersions, resolveRecordIdParamSeed, resolveServerActionRecordId } from '@object-ui/core';
 import { useActionModal } from './useActionModal.js';
 import { ActionConfirmDialog, type ConfirmDialogState } from '../views/ActionConfirmDialog.js';
 import type { ParamDialogState } from '../views/ActionParamDialog.js';
@@ -239,6 +239,12 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
   const undoCtl = useGlobalUndo({
     dataSource,
     onUndo: () => { refresh(); toast.success(t('actions.undone')); },
+    // objectstack#42809 — the record changed after the action: nothing was
+    // written, and the refresh shows the values that were kept.
+    onConflict: () => {
+      refresh();
+      toast.error(t('form.conflictTitle'), { description: t('actions.undoConflict') });
+    },
   });
 
   // Promise-based confirm / param / result dialogs.
@@ -739,10 +745,11 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
         Object.assign(fields, action.bodyExtra);
       }
 
+      let updated: unknown;
       if (obj && typeof dataSource?.execute === 'function') {
         await dataSource.execute(obj, target, fields);
       } else if (obj && recId && Object.keys(fields).length > 0 && typeof dataSource?.update === 'function') {
-        await dataSource.update(obj, recId, fields);
+        updated = await dataSource.update(obj, recId, fields);
       }
 
       // Undoable single-record update: capture the prior values of the changed
@@ -786,6 +793,7 @@ export function useConsoleActionRuntime(opts: ConsoleActionRuntimeOptions): Cons
             description: action.label || obj,
             undoData,
             redoData: { ...fields },
+            ...captureUpdateUndoVersions(rowRecord, updated),
           };
         } else {
           const missing = written.filter((k) => captureUpdateUndoData([k], rowRecord, objectFields) === undefined);

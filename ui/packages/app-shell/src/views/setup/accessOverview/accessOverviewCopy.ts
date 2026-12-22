@@ -18,6 +18,8 @@
  * the mockup's 「修改」, and an object-level answer's first sentence names the
  * object (「能编辑任务。」, 「不能导出客户。」). The record-level answer
  * (「这条记录」) and every other 「修改」 here stay as drawn.
+ *
+ * An English noun that follows a count is `{token|singular|plural}` (`fill`).
  */
 
 import { isZhLocale } from '../../metadata-admin/schema-field-label.js';
@@ -32,8 +34,8 @@ const EN = {
   'filter.all': 'All {n}',
   'filter.adminOnly': 'Admins only {n}',
   'byPosition': 'View by position…',
-  'byPosition.option': '{position} · {n} people',
-  'byPosition.optionSource': '{position} ({source}) · {n} people',
+  'byPosition.option': '{position} · {n} {n|person|people}',
+  'byPosition.optionSource': '{position} ({source}) · {n} {n|person|people}',
   'byPosition.source': '{position} ({source})',
   'explain.person': 'Choose a person…',
   'explain.object': 'Choose an object…',
@@ -108,12 +110,12 @@ const EN = {
   'impact.title': 'Who this really affects',
   'impact.loading': 'Working out who this affects…',
   'impact.failed': 'Could not work out who this affects. You can still save; the summary above still holds.',
-  'impact.total': 'Affects {total} of the {holders} people it reaches:',
-  'impact.none': 'Nobody\'s access changes ({holders} people checked).',
-  'impact.unchanged': '{n} people have no change.',
-  'impact.changedStillAllowed': '{n} of the {total} people who change keep some or all of what this takes away through another source.',
-  'impact.unchangedStillAllowed': '{n} of the {unchanged} people with no change still hold what this takes away, because another source gives it.',
-  'impact.truncated': 'Showing {shown} of {holders} people.',
+  'impact.total': 'It reaches {holders} {holders|person|people} and affects {total}:',
+  'impact.none': 'Nobody\'s access changes ({holders} {holders|person|people} checked).',
+  'impact.unchanged': '{n} {n|person has|people have} no change.',
+  'impact.changedStillAllowed': 'Of the {total} {total|person who changes|people who change}, {n} {n|keeps|keep} some or all of what this takes away through another source.',
+  'impact.unchangedStillAllowed': 'Of the {unchanged} {unchanged|person|people} with no change, {n} still {n|holds|hold} what this takes away, because another source gives it.',
+  'impact.truncated': 'Showing {shown} of {holders} {holders|person|people}.',
   'impact.more': 'Show more',
   'impact.floor': 'There are too many people to read them all; the real number may be higher.',
   'impact.person': '{person} — {detail}',
@@ -163,11 +165,11 @@ const EN = {
   'impact.cell.viewAllFields': 'view every field of',
   'impact.cell.other': 'use other permissions on',
   'impact.notice.sharing_rule_without_read': 'Sharing rule "{rule}" shares {object} with position "{position}"; once view is taken away it no longer shows them anything for {people} of its people.',
-  'impact.notice.app_still_shown': '{people} people still see the app "{app}", because they also hold {sets}, which show it.',
+  'impact.notice.app_still_shown': '{people} {people|person still sees|people still see} the app "{app}", because they also hold {sets}, which show it.',
   'impact.notice.delegated_admin_assignable': 'This permission set is on the list delegated administrators may hand out ({scopes}): what they can give changes with it.',
   'impact.notice.external_member_holders': 'External members hold this permission set ({positions}). External members see only the records they own or that are shared with them explicitly; default visibility does not open records to them.',
-  'impact.notice.externalPosition': '{people} external members hold this position. External members see only the records they own or that are shared with them explicitly; default visibility does not open records to them.',
-  'impact.notice.externalHolder': 'position "{position}", {people} people',
+  'impact.notice.externalPosition': '{people} external {people|member holds|members hold} this position. External members see only the records they own or that are shared with them explicitly; default visibility does not open records to them.',
+  'impact.notice.externalHolder': 'position "{position}", {people} {people|person|people}',
   'impact.notice.added_set_not_found': 'The permission set "{set}" to be added cannot be found, so it gives nobody anything.',
   'impact.notice.record_rule_limits_records': 'Permission set {sets} limits which records of {object} people can see. People with no such limit today who may see fewer records after you save: {people}.',
   'impact.notice.record_rule_lifted': 'Permission set {sets} no longer limits which records of {object} some people can see. People who may see more records after you save: {people}.',
@@ -223,7 +225,7 @@ const EN = {
   'owd.saving': 'Saving…',
   'owd.cancel': 'Cancel',
   'owd.saveFailed': 'Could not save: {reason}',
-  'system.more': '{n} more system objects',
+  'system.more': '{n} more system {n|object|objects}',
   'system.hint': 'Users, position members, notifications, audit logs… (maintained by the platform; who sees records by default cannot be changed)',
   'noMatch': 'No object matches.',
   'readOnly': 'You can view this page but not change it.',
