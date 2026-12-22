@@ -36,6 +36,7 @@ import {
 
 const CONTEXT = { door: 'mcp' as const, principal: { userId: 'u1' }, environmentId: 'env_1' };
 const PKG = 'com.example.crm_studio';
+const SECOND_PKG = 'com.example.crm_field';
 const FLOW = 'crm_opportunity_followup';
 
 const AUTHOR_READ_GATE: OpenAuthoringReadGateSources = (protocol) => ({
@@ -88,6 +89,7 @@ async function realProtocol(): Promise<OpenAuthoringProtocol> {
   } as any, 'com.example.crm');
   engine.registry.installPackage({ id: 'com.example.crm', name: 'CRM', version: '1.0.0', type: 'app', scope: 'project' } as any, 'code' as never);
   engine.registry.installPackage({ id: PKG, name: 'CRM Studio', version: '1.0.0', type: 'app' } as any, 'authored');
+  engine.registry.installPackage({ id: SECOND_PKG, name: 'CRM Field', version: '1.0.0', type: 'app' } as any, 'authored');
   cleanup.push(() => { void engine.destroy(); });
   return new ObjectStackProtocolImplementation(engine as any) as unknown as OpenAuthoringProtocol;
 }
@@ -247,5 +249,99 @@ describe('[#38982] a change while the item is read never answers a token newer t
     expect(read.isError, JSON.stringify(read.body)).toBe(false);
     expect(read.body.draft).toBe(true);
     expect('version' in read.body).toBe(false);
+  });
+});
+
+describe('[#42666] get_metadata_item reads one package\'s item with `package`', () => {
+  const at = (pkg: string, extra: Record<string, unknown> = {}) => ({ type: 'flow', name: FLOW, package: pkg, ...extra });
+  const labelOf = (pkg: string) => `Draft of ${pkg}`;
+
+  /** A draft of the one name in each of `packages`, nothing published. */
+  async function draftsIn(packages: readonly string[]) {
+    const call = door(await realProtocol());
+    for (const pkg of packages) {
+      const saved = await call('save_metadata_draft', at(pkg, { item: flow(labelOf(pkg)) }));
+      expect(saved.isError, JSON.stringify(saved.body)).toBe(false);
+    }
+    return call;
+  }
+
+  for (const order of [[PKG, SECOND_PKG], [SECOND_PKG, PKG]] as const) {
+    it(`drafts of one name in two packages (${order[0]} saved first): \`package\` answers that package's draft and its token, with and without state`, async () => {
+      const call = await draftsIn(order);
+      const versions: unknown[] = [];
+      for (const pkg of order) {
+        const read = await call('get_metadata_item', at(pkg));
+        expect(read.isError, JSON.stringify(read.body)).toBe(false);
+        expect(read.body).toMatchObject({ draft: true, version: expect.any(String), item: { label: labelOf(pkg), _packageId: pkg } });
+        const strict = await call('get_metadata_item', at(pkg, { state: 'draft' }));
+        expect(strict.body).toMatchObject({ draft: true, version: read.body.version, item: { label: labelOf(pkg), _packageId: pkg } });
+        versions.push(read.body.version);
+      }
+      // Two drafts, two tokens: each names its own package's row.
+      expect(versions[0]).not.toBe(versions[1]);
+
+      // A save into the package read, pinned to the token answered, is written there and nowhere else.
+      const [first, second] = order;
+      const saved = await call('save_metadata_draft', at(first, { item: flow('Edited'), ifMatch: versions[0] }));
+      expect(saved.isError, JSON.stringify(saved.body)).toBe(false);
+      expect((await call('get_metadata_item', at(first))).body.item.label).toBe('Edited');
+      expect((await call('get_metadata_item', at(second))).body).toMatchObject({ version: versions[1], item: { label: labelOf(second) } });
+    });
+  }
+
+  it('without `package` it answers 409 naming both packages, and says `package` resolves it', async () => {
+    const call = await draftsIn([PKG, SECOND_PKG]);
+    for (const state of [undefined, 'draft']) {
+      const refused = await call('get_metadata_item', { type: 'flow', name: FLOW, ...(state ? { state } : {}) });
+      expect(refused.isError).toBe(true);
+      expect(refused.body.error).toMatchObject({ code: 'RESOURCE_CONFLICT', status: 409 });
+      expect(refused.body.error.message).toContain(`'${PKG}'`);
+      expect(refused.body.error.message).toContain(`'${SECOND_PKG}'`);
+      expect(refused.body.error.message).toContain('With `get_metadata_item`, pass the id of one of these packages as `package`.');
+    }
+  });
+
+  it('a published item read with its package answers the published version\'s token; a blank `package` is refused', async () => {
+    const protocol = await realProtocol();
+    await published(protocol);
+    const call = door(protocol);
+    const read = await call('get_metadata_item', at(PKG));
+    expect(read.body).toMatchObject({ draft: false, version: expect.any(String), item: { label: 'Published' } });
+    expect((await call('get_metadata_item', at(PKG, { state: 'active' }))).body.version).toBe(read.body.version);
+    expect((await save(call, 'First edit', read.body.version)).isError).toBe(false);
+
+    const blank = await call('get_metadata_item', at(' '));
+    expect(blank.body.error).toMatchObject({ code: 'VALIDATION_ERROR', status: 400 });
+  });
+
+  it('the name published in two packages: refused the same way without `package`, and each package\'s own item with it', async () => {
+    const protocol = await realProtocol();
+    for (const pkg of [PKG, SECOND_PKG]) {
+      await protocol.saveMetaItem!({ type: 'flow', name: FLOW, item: flow(`Published in ${pkg}`), packageId: pkg, mode: 'publish', actor: 'u1' } as any);
+    }
+    const call = door(protocol);
+    const refused = await call('get_metadata_item', { type: 'flow', name: FLOW });
+    expect(refused.body.error).toMatchObject({ code: 'RESOURCE_CONFLICT', status: 409 });
+    expect(refused.body.error.message).toContain('as `package`.');
+    for (const pkg of [PKG, SECOND_PKG]) {
+      const read = await call('get_metadata_item', at(pkg));
+      expect(read.body).toMatchObject({ draft: false, version: expect.any(String), item: { label: `Published in ${pkg}`, _packageId: pkg } });
+    }
+  });
+
+  it('a package that does not hold the name is never answered with another package\'s item', async () => {
+    const draftOnly = await draftsIn([PKG]);
+    const missing = await draftOnly('get_metadata_item', at(SECOND_PKG));
+    expect(missing.body.error).toMatchObject({ code: 'RESOURCE_NOT_FOUND', status: 404 });
+    expect(missing.body.error.message).toContain(`in package '${SECOND_PKG}'`);
+
+    const protocol = await realProtocol();
+    await published(protocol);
+    const elsewhere = await door(protocol)('get_metadata_item', at(SECOND_PKG));
+    expect(elsewhere.body.error).toMatchObject({ code: 'RESOURCE_CONFLICT', status: 409 });
+    expect(elsewhere.body.error.message).toContain(PKG);
+    // The remedy sentence answers a read that named no package, not this one.
+    expect(elsewhere.body.error.message).not.toContain('With `get_metadata_item`');
   });
 });
