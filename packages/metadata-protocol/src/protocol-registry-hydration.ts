@@ -218,6 +218,10 @@ async function readHealBaseline(
  * is none. A disabled package's artifact counts: a disable is reversible and
  * its items stay registered. The artifact is read for the removed row's own
  * bundle `member`: a member no package ships has none.
+ *
+ * ⛔ Not an `object`: its packaged definition is a contributor, not an item
+ * slot, and every reader resolves it there, so the plain-key copy serves none
+ * and tier 2 keeps it as before (#23645).
  */
 function packagedArtifactStands(
     host: Pick<ProtocolHost, 'engine' | 'lookupArtifactItem'>,
@@ -225,6 +229,7 @@ function packagedArtifactStands(
     name: string,
     member: string | undefined,
 ): boolean {
+    if (type === 'object') return false;
     const registry = (host.engine as { registry?: { overlayRowBinding?(type: string, name: string, item: unknown, options?: { includeDisabledPackages?: boolean }): string | null | undefined } } | undefined)?.registry;
     if (typeof registry?.overlayRowBinding !== 'function') return false;
     const artifact = host.lookupArtifactItem(type, name, undefined, member);

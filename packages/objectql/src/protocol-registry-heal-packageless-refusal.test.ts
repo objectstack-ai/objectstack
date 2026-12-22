@@ -327,12 +327,17 @@ describe('[#33832, ruling 6818436831] the heal never registers a picked holder o
         }
     }
 
-    it('CONTROL — dashboard, a name ONE package holds: the delete of a non-holder\'s row still registers that holder\'s baseline, as before', async () => {
+    // [#42793] Until then this delete registered the holder's baseline in the
+    // bare slot, beside the holder's own composite entry: a second copy, listed
+    // twice, which an artifact reload never replaced.
+    it('dashboard, a name ONE package holds: the delete of a non-holder\'s row registers no copy beside that holder\'s own entry; the registry lists it once', async () => {
         const h = await boot('dashboard', [A]);
 
         await h.protocol.deleteMetaItem({ type: 'dashboard', name: NAME, packageId: O });
 
-        expect(h.bareEntry()).toBe(`shipped:${A}`);
+        expect(h.bareEntry()).toBeUndefined();
+        expect(h.listed()).toEqual([`shipped:${A}`]);
+        expect(await h.read()).toBe(`shipped:${A}`);
         expect(await h.read(A)).toBe(`shipped:${A}`);
         expect(healLines(h.logged)).toEqual([]);
     });
