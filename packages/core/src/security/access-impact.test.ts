@@ -524,3 +524,140 @@ describe('computeAccessImpact: a field cell counts only under its object\'s verb
     expect(person.gained).toMatchObject({ objects: [], fields: [] });
   });
 });
+
+/**
+ * Row-level rules narrow what the grants opened, and an object no rule reaches
+ * is not narrowed at all. So the first read rule to reach a person limits an
+ * object they read whole until then, although the set that carries it only adds
+ * grants; a second rule is an alternative to the first and takes nothing. The
+ * answer says so per person and as one notice per object, and never counts
+ * records: it evaluates no rule.
+ */
+describe('computeAccessImpact: a row-level rule that starts or stops limiting an object', () => {
+  const ORG = 'org_rules';
+  const TASK = { allowRead: true };
+  const rule = (over: Record<string, unknown> = {}) => ({
+    name: 'own_rows', object: 'rr_task', operation: 'select', using: 'assignee == current_user.email', ...over,
+  });
+  const SETS: Record<string, Record<string, unknown>> = {
+    rr_reader: { objects: { rr_task: TASK, rr_note: TASK } },
+    rr_ruled_reader: { objects: { rr_task: TASK }, rowLevelSecurity: [rule({ name: 'team_rows', using: "team == 'a'" })] },
+    rr_view_all: { objects: { rr_task: { allowRead: true, viewAllRecords: true }, rr_private: { allowRead: true, viewAllRecords: true } } },
+    rr_contributor: { objects: { rr_task: TASK }, rowLevelSecurity: [rule()] },
+    rr_rule_only: { rowLevelSecurity: [rule()] },
+    rr_all_ops: { rowLevelSecurity: [rule({ operation: 'all' })] },
+    rr_every_object: { rowLevelSecurity: [rule({ object: '*' })] },
+    rr_private_rule: { objects: { rr_private: TASK }, rowLevelSecurity: [rule({ object: 'rr_private' })] },
+    rr_scoped_rule: { objects: { rr_scoped: TASK }, rowLevelSecurity: [rule({ object: 'rr_scoped' })] },
+    rr_scoped_reader: { objects: { rr_scoped: TASK } },
+    // None of these limits what is read.
+    rr_disabled: { rowLevelSecurity: [rule({ enabled: false })] },
+    rr_write_only: { rowLevelSecurity: [rule({ operation: 'update' })] },
+    rr_check_only: { rowLevelSecurity: [rule({ operation: 'all', using: undefined, check: 'assignee == current_user.email' })] },
+    rr_other_position: { rowLevelSecurity: [rule({ positions: ['someone_else'] })] },
+    rr_own_position: { rowLevelSecurity: [rule({ positions: ['rr_role'] })] },
+  };
+  const SCHEMAS: Record<string, unknown>[] = [
+    { name: 'rr_task' }, { name: 'rr_note' },
+    { name: 'rr_private', access: { default: 'private' } },
+    { name: 'rr_scoped', defaultRowScope: { name: 'default_scope', operation: 'select', using: 'owner == current_user.id' } },
+  ];
+
+  /** The answer to adding and removing sets on `rr_role`, for people who each hold `direct` sets too. */
+  async function judge(input: { sets?: string[]; add?: string[]; remove?: string[]; people: Record<string, string[]> }) {
+    const permissions = Object.entries(SETS).map(([name, body]) => ({ name, ...body }));
+    const definitions = { permissions, positions: [{ name: 'rr_role', permissionSets: input.sets ?? [] }] };
+    const ids = Object.keys(input.people);
+    const ql = bindStaticSecurityCatalog(makeRecordingQl({
+      sys_user: ids.map((id) => ({ id, name: id, email: `${id}@example.com` })),
+      sys_member: ids.map((id) => ({ id: `m_${id}`, user_id: id, organization_id: ORG, role: 'member' })),
+      sys_user_position: ids.map((id) => ({ id: `up_${id}`, user_id: id, position: 'rr_role', organization_id: ORG })),
+      sys_position: [],
+      sys_position_permission_set: [],
+      sys_user_permission_set: ids.flatMap((id) => input.people[id].map((set) => ({ id: `ups_${id}_${set}`, user_id: id, permission_set: set, organization_id: ORG }))),
+      sys_permission_set: [],
+      sys_metadata_activation: [],
+    }), definitions) as any;
+    const registry = { ...(ql.registry ?? {}), getAllObjects: () => SCHEMAS, getObject: (name: string) => SCHEMAS.find((s) => s.name === name) };
+    const byName = new Map(permissions.map((d) => [d.name, d] as const));
+    const reader = createStaticSecurityCatalog(definitions as any);
+    const position = (await reader.resolve('position', 'rr_role'))!;
+    return computeAccessImpact({
+      ql: Object.assign(ql, { registry }), tenantId: ORG, limit: 50, offset: 0,
+      resolveSets: async (ctx: Record<string, any>) => (ctx.permissions as string[]).map((n) => byName.get(n)).filter((d) => d !== undefined),
+      plan: {
+        kind: 'position_extension', position,
+        before: await positionGrantedSets(reader, position),
+        after: await proposedPositionGrantedSets(reader, position, {
+          packageId: 'com.acme.custom', addSets: (input.add ?? []).map((name) => ({ name })), removeSets: input.remove ?? [],
+        }),
+      },
+    });
+  }
+  type Answer = Awaited<ReturnType<typeof judge>>;
+  const ruleNotices = (answer: Answer) => answer.notices.filter((n) => n.code.startsWith('record_rule'));
+  const person = (answer: Answer, id: string) => answer.people.find((p) => p.userId === id)!;
+
+  it('narrowed: a person who reads the object with no rule may see fewer records, and counts as changed', async () => {
+    const answer = await judge({ add: ['rr_contributor'], people: { u_whole: ['rr_reader'], u_ruled: ['rr_ruled_reader'], u_nothing: [] } });
+    expect(ruleNotices(answer)).toEqual([
+      { code: 'record_rule_limits_records', params: { object: 'rr_task', permissionSets: ['rr_contributor'], people: 1 } },
+    ]);
+    // The set gives this person nothing they did not hold: the rule is the whole change.
+    expect(person(answer, 'u_whole')).toMatchObject({
+      changed: true,
+      lost: { objects: [], recordRules: [{ object: 'rr_task', permissionSets: ['rr_contributor'] }] },
+      gained: { objects: [] },
+    });
+    // A second rule is an alternative to the one already held: nothing is taken.
+    expect(person(answer, 'u_ruled')).toMatchObject({ changed: false });
+    expect(person(answer, 'u_ruled').lost).not.toHaveProperty('recordRules');
+    // The read itself is new here: the object line says it, and nothing was seen before to lose.
+    expect(person(answer, 'u_nothing').gained.objects).toEqual([{ object: 'rr_task', cells: ['allowRead'] }]);
+    expect(person(answer, 'u_nothing').lost).not.toHaveProperty('recordRules');
+    expect(answer).toMatchObject({ total: 2, counts: { holders: 3, unchanged: 1 } });
+  });
+
+  it('the reverse: taking off the set that carried the only rule lifts it, and only where no other rule stands', async () => {
+    const answer = await judge({
+      sets: ['rr_rule_only'], remove: ['rr_rule_only'], people: { u_whole: ['rr_reader'], u_ruled: ['rr_ruled_reader'] },
+    });
+    expect(ruleNotices(answer)).toEqual([
+      { code: 'record_rule_lifted', params: { object: 'rr_task', permissionSets: ['rr_rule_only'], people: 1 } },
+    ]);
+    expect(person(answer, 'u_whole')).toMatchObject({
+      changed: true, gained: { recordRules: [{ object: 'rr_task', permissionSets: ['rr_rule_only'] }] },
+    });
+    expect(person(answer, 'u_ruled').changed).toBe(false);
+  });
+
+  it('taking the read away with the rule is the object line\'s loss, not a lifted rule', async () => {
+    const answer = await judge({ sets: ['rr_contributor'], remove: ['rr_contributor'], people: { u_plain: [] } });
+    expect(ruleNotices(answer)).toEqual([]);
+    expect(person(answer, 'u_plain').lost.objects).toEqual([{ object: 'rr_task', cells: ['allowRead'] }]);
+  });
+
+  it.each([
+    ['a rule for every operation', 'rr_all_ops', ['rr_task']],
+    ['a rule for a position the person holds', 'rr_own_position', ['rr_task']],
+    ['a rule written for every object', 'rr_every_object', ['*']],
+    ['a rule switched off', 'rr_disabled', []],
+    ['a rule for writes', 'rr_write_only', []],
+    ['a rule that only checks what is written', 'rr_check_only', []],
+    ['a rule for a position the person does not hold', 'rr_other_position', []],
+  ])('%s', async (_what, set, objects) => {
+    const answer = await judge({ add: [set], people: { u_whole: ['rr_reader'] } });
+    expect(ruleNotices(answer).map((n) => n.params.object)).toEqual(objects);
+    expect(answer.total).toBe(objects.length === 0 ? 0 : 1);
+  });
+
+  it('View All reads past the rules of a private object, and of no other', async () => {
+    const answer = await judge({ add: ['rr_contributor', 'rr_private_rule'], people: { u_view_all: ['rr_view_all'] } });
+    expect(ruleNotices(answer).map((n) => n.params.object)).toEqual(['rr_task']);
+  });
+
+  it('an object with a default row scope was limited already: a held rule replacing it is not announced', async () => {
+    const answer = await judge({ add: ['rr_scoped_rule'], people: { u_scoped: ['rr_scoped_reader'] } });
+    expect(ruleNotices(answer)).toEqual([]);
+  });
+});

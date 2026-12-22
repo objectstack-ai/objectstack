@@ -49,7 +49,9 @@
  * so it neither reads a stale envelope nor fills one.
  *
  * Row-level rules are not evaluated: the answer names the changed sets that
- * carry some (`rowLevelRules`), nothing more.
+ * carry some (`rowLevelRules`), and says per person where a rule starts or
+ * stops limiting an object they read (`access-impact-record-rules.ts`), never
+ * which records it matches.
  */
 
 import { AUDIENCE_ANCHOR_POSITIONS, BUILTIN_IDENTITY_NAMES } from '@objectstack/spec/identity';
@@ -87,6 +89,7 @@ import {
   holdsSuperuserBypass,
   type EffectiveObjectPermissionsSchemaSource,
 } from './effective-object-permissions.js';
+import { compareRecordRules, recordRuleNotices } from './access-impact-record-rules.js';
 
 type Definition = Record<string, unknown>;
 type AnyRecord = Record<string, unknown>;
@@ -334,7 +337,7 @@ function objectGatesField(folded: Folded, key: string, cell: 'readable' | 'edita
 
 const emptyDelta = (): AccessImpactDeltaParsed => ({ objects: [], fields: [], apps: [], systemPermissions: [], records: [] });
 const deltaIsEmpty = (d: AccessImpactDeltaParsed): boolean =>
-  d.objects.length + d.fields.length + d.apps.length + d.systemPermissions.length + d.records.length === 0;
+  d.objects.length + d.fields.length + d.apps.length + d.systemPermissions.length + d.records.length + (d.recordRules?.length ?? 0) === 0;
 
 /**
  * A set of cells: object cells, fields, apps and feature permissions. Two are
@@ -650,6 +653,17 @@ async function judgeResolution(input: AccessImpactInput, shared: Shared, userId:
   const before = fold(held, shared.source);
   const folded = fold(after, shared.source);
   const { lost, gained } = compare(before, folded, shared.touched);
+  // A row-level rule that starts or stops limiting an object the person reads before and after.
+  const reads = (from: Folded) => (object: string) =>
+    objectPermissionGrants((from.objects[object] ?? from.objects['*']) as EffectiveObjectPermission | undefined, 'allowRead');
+  const rules = compareRecordRules({
+    before: held, after, positions: grants.positions,
+    objects: Object.keys(folded.objects),
+    schemaOf: (object) => shared.source.schemaOf?.(object),
+    readsBefore: reads(before), readsAfter: reads(folded),
+  });
+  if (rules.limited.length) lost.recordRules = rules.limited;
+  if (rules.lifted.length) gained.recordRules = rules.lifted;
   // A gained field cell names the held sets whose own entry closes it, which the change outvotes.
   for (const f of gained.fields) {
     const closing = after.filter((s) => isRecord(s.fields) && isRecord((s.fields as AnyRecord)[f.field])
@@ -845,6 +859,11 @@ async function linkageNotices(
       && o.person.lost.objects.some((e) => e.object === object && e.cells.includes('allowRead'))).length;
     if (people > 0) notices.push({ code: 'sharing_rule_without_read', params: { rule: String(rule.name ?? ''), object, position, people } });
   }
+  // A row-level rule newly limits, or stops limiting, an object people read.
+  notices.push(
+    ...recordRuleNotices('record_rule_limits_records', outcomes.map((o) => o.person.lost.recordRules ?? [])),
+    ...recordRuleNotices('record_rule_lifted', outcomes.map((o) => o.person.gained.recordRules ?? [])),
+  );
   // [S28] An app the change hides, still shown by another set.
   const shown = new Map<string, { sets: Set<string>; people: number }>();
   for (const o of outcomes) {
