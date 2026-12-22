@@ -72,6 +72,7 @@ import {
   withOptionValueLabels,
 } from './option-value-labels.js';
 import { SystemFieldName } from '@objectstack/spec/system';
+import { NAMESPACE_PATTERN } from '@objectstack/spec/kernel';
 // [#23701] The one key every door that translates the engine's unique-violation
 // envelope asks (the registered code AND the class name, never message text),
 // and the one classification whose arm states the wire code for it.
@@ -1923,10 +1924,14 @@ function dataDoorErrorResult(
   objectName: string,
   logger: Logger | undefined,
   beside?: RecordReadRefusalMembers,
+  notice?: string,
 ) {
+  // [#43026] A record read's notice follows the refusal's own sentence, in the same `message`.
+  const noticed = <R extends { message: string }>(refusal: R): R =>
+    notice === undefined ? refusal : { ...refusal, message: `${refusal.message.replace(/\.$/, '')}. ${notice}` };
   const envelope = dataDoorRefusalEnvelope(err, objectName);
   // [#37416] The door may cut `userMessage` at 500; a listed refusal's lines ride whole beside it.
-  if (envelope) return withRefusalReasonsRelay(codedErrorResult({ ...envelope }, beside), err, envelope);
+  if (envelope) return withRefusalReasonsRelay(codedErrorResult(noticed({ ...envelope }), beside), err, envelope);
   const door = dataDoorAnswerOf(err, objectName);
   if (isServerFault(door.status)) {
     logServerFault({
@@ -1936,7 +1941,7 @@ function dataDoorErrorResult(
       request: { method: 'tools/call', path: `${tool} ${objectName}` },
     }, logger);
   }
-  return codedErrorResult(door, isServerFault(door.status) ? undefined : beside);
+  return isServerFault(door.status) ? codedErrorResult(door) : codedErrorResult(noticed(door), beside);
 }
 
 /**
@@ -1946,7 +1951,9 @@ function dataDoorErrorResult(
  * than answer around a bare not-found. Rendered beside the coded refusal
  * (`{ error, notRecorded, ifNotRecorded }`), whose `error` is unchanged.
  *
- * - `{ object }`: the caller's schema shows no object by the name they sent;
+ * - `{ object }`: the caller's schema shows no object by the name they sent,
+ *   and no object by that name with a package prefix ([#43026], else
+ *   {@link prefixedObjectNoticeOf} answers instead);
  * - `{ object, fields }`: it shows the object, and not these names the call
  *   sent (in the order first sent).
  */
@@ -2146,9 +2153,89 @@ async function recordReadRefusalMembersOf(
 }
 
 /**
- * [#35138] A record read tool's answer to a throw ({@link dataDoorErrorResult},
- * unchanged), with the members {@link recordReadRefusalMembersOf} composes
- * beside the refusal. A server fault is not a refusal and carries none.
+ * [#43026] The names `list_objects` lists to the caller, less those `wanted`
+ * turns down: the caller's own listing, under that tool's system-object rule.
+ * ⛔ Never a registry read, so a hidden object is no name here.
+ */
+type ListedObjectNames = (wanted: (name: string) => boolean) => Promise<string[]>;
+
+/** [#43026] How many objects a {@link prefixedObjectNoticeOf} names before it points at `list_objects`. */
+const PREFIXED_OBJECTS_NAMED_MAX = 5;
+
+/**
+ * [#43026] The sentence served in place of `ifNotRecorded` when the caller can
+ * see an object whose name is the sent one with a package prefix, one per
+ * language {@link NOT_RECORDED_SENTENCE} is written in. `names` are those
+ * objects; `more` says the caller's listing holds others past the bound.
+ */
+const PREFIXED_OBJECT_SENTENCE: Readonly<Record<
+  (typeof NOT_RECORDED_LOCALES)[number],
+  (names: readonly string[], more: boolean) => string
+>> = {
+  en: (names, more) =>
+    `Nothing was read. Objects you can see whose name is the sent one with a prefix: ${names.join(', ')}`
+    + `${more ? ', and more (call list_objects)' : ''}. If one holds what the user asked for, call again with its full `
+    + 'name, and do not say this data is not recorded. If none does, tell the user this data is not recorded, and never '
+    + 'report 0 or an empty result for it.',
+  'zh-Hans': (names, more) =>
+    `没有读取任何数据。你能看到的对象中，名称为所发名称加前缀的有：${names.join('、')}`
+    + `${more ? '，还有更多（请调用 list_objects）' : ''}。如果其中有用户要的数据，请用完整名称重新调用，不要说这项数据没有记录；`
+    + '如果都不是，请告诉用户这项数据没有记录，不要为它报告 0 或空结果。',
+  'zh-Hant': (names, more) =>
+    `沒有讀取任何資料。你能看到的物件中，名稱為所送名稱加前綴的有：${names.join('、')}`
+    + `${more ? '，還有更多（請呼叫 list_objects）' : ''}。如果其中有使用者要的資料，請用完整名稱重新呼叫，不要說這項資料沒有記錄；`
+    + '如果都不是，請告訴使用者這項資料沒有記錄，不要為它回報 0 或空結果。',
+  ja: (names, more) =>
+    `何も読み取っていません。あなたに見えるオブジェクトのうち、送信された名前に接頭辞を付けた名前のもの：${names.join('、')}`
+    + `${more ? '（ほかにもあります。list_objects を呼び出してください）' : ''}。ユーザーが求めるデータがその中にあれば、完全な名前で呼び出し直し、`
+    + 'このデータは記録されていないと伝えないでください。どれも違う場合は、このデータは記録されていないとユーザーに伝え、0 や空の結果を報告しないでください。',
+};
+
+/**
+ * [#43026] What a record read of an object the caller's schema does not show
+ * says when the name sent only lacks its package prefix (`invoice` for
+ * `billing_invoice`), or `undefined`: that data is recorded, so "not recorded"
+ * would be false. Every object name is `NAMESPACE_NAME` (ADR-0129), a
+ * namespace may itself carry underscores, and the listing names no package, so
+ * any prefix {@link NAMESPACE_PATTERN} admits counts; the shortest are named
+ * first, up to {@link PREFIXED_OBJECTS_NAMED_MAX}.
+ *
+ * ⛔ Only names the caller's own listing holds ({@link ListedObjectNames}). A
+ * hidden object of that shape is not in it, so the answer is the one a name
+ * with no match gets, byte for byte. A listing that throws establishes no
+ * match, and that answer stands too.
+ */
+async function prefixedObjectNoticeOf(
+  bridge: McpDataBridge,
+  objectName: string,
+  listedNames: ListedObjectNames,
+): Promise<string | undefined> {
+  const suffix = `_${objectName}`;
+  let names: string[];
+  try {
+    names = await listedNames((name) => name.endsWith(suffix) && NAMESPACE_PATTERN.test(name.slice(0, -suffix.length)));
+  } catch {
+    return undefined;
+  }
+  if (names.length === 0) return undefined;
+  const ordered = [...new Set(names)].sort((a, b) => a.length - b.length || (a < b ? -1 : 1));
+  const locale = pickSentenceLocale(await sentenceLocalesOf(bridge), NOT_RECORDED_LOCALES);
+  return PREFIXED_OBJECT_SENTENCE[locale](
+    ordered.slice(0, PREFIXED_OBJECTS_NAMED_MAX),
+    ordered.length > PREFIXED_OBJECTS_NAMED_MAX,
+  );
+}
+
+/**
+ * [#35138] A record read tool's answer to a throw ({@link dataDoorErrorResult}),
+ * with the members {@link recordReadRefusalMembersOf} composes beside the
+ * refusal. A server fault is not a refusal and carries none.
+ *
+ * [#43026] An object the caller's schema does not show, whose name with a
+ * package prefix is an object the caller can see, is answered with
+ * {@link prefixedObjectNoticeOf}'s sentence on the refusal's `message` and no
+ * `notRecorded` / `ifNotRecorded`; the code and status are unchanged. Asked
+ * only on that miss, so no other refusal pays for the listing.
  */
 async function recordReadErrorResult(
   bridge: McpDataBridge,
@@ -2157,10 +2244,15 @@ async function recordReadErrorResult(
   objectName: string,
   sentFields: readonly string[],
   logger: Logger | undefined,
+  listedNames: ListedObjectNames,
 ) {
   const door = dataDoorAnswerOf(err, objectName);
   const refusal = dataDoorRefusalEnvelope(err, objectName) !== undefined || !isServerFault(door.status);
   const beside = refusal ? await recordReadRefusalMembersOf(bridge, objectName, sentFields, door.status) : undefined;
+  if (beside?.notRecorded !== undefined && beside.notRecorded.fields === undefined) {
+    const notice = await prefixedObjectNoticeOf(bridge, objectName, listedNames);
+    if (notice !== undefined) return dataDoorErrorResult(err, tool, objectName, logger, undefined, notice);
+  }
   return dataDoorErrorResult(err, tool, objectName, logger, beside);
 }
 
@@ -4273,6 +4365,18 @@ export function registerObjectTools(
    */
   const readGuard = async (objectName: string): Promise<string | undefined> =>
     (await readGuardRefusal(objectName))?.message;
+  /**
+   * [#32442] The listed objects this surface serves: a system object is listed
+   * only where the bridge attests its read opt-in, the same admission
+   * `readGuard` makes.
+   */
+  const servedListing = async (objects: readonly McpObjectSummary[]): Promise<McpObjectSummary[]> =>
+    allowSystem
+      ? [...objects]
+      : filterAsync(objects, async (o) => !isSystemObject(o.name) || await attestsAiRead(o.name));
+  /** [#43026] `list_objects`' names for the record reads' miss, the wanted ones picked before any system object is asked about. */
+  const listedNames: ListedObjectNames = async (wanted) =>
+    (await servedListing((await bridge.listObjects()).filter((o) => wanted(o.name)))).map((o) => o.name);
 
   if (canRead) {
     server.registerTool(
@@ -4312,11 +4416,7 @@ export function registerObjectTools(
           const diagnosed = bridge.listObjectsDiagnosed
             ? await bridge.listObjectsDiagnosed()
             : { objects: await bridge.listObjects(), degraded: false, errors: [] };
-          // [#32442] A system object is listed only where the bridge attests
-          // its read opt-in, the same admission `readGuard` makes.
-          const visible = allowSystem
-            ? diagnosed.objects
-            : await filterAsync(diagnosed.objects, async (o) => !isSystemObject(o.name) || await attestsAiRead(o.name));
+          const visible = await servedListing(diagnosed.objects);
           // [#35707] A translation fault: the labels are untranslated, and the answer says why.
           const untranslated = typeof diagnosed.translationWarning === 'string' && diagnosed.translationWarning.length > 0
             ? { translationWarning: diagnosed.translationWarning }
@@ -4759,7 +4859,7 @@ export function registerObjectTools(
           return textResult(withDelegationNotice(answer, diagnosed.statement));
         } catch (err) {
           // [#35138] …with what the call named that the caller's schema does not show.
-          return recordReadErrorResult(bridge, err, 'query_records', objectName, queryRecordsSentFields({ where, fields, orderBy }), faultLogger);
+          return recordReadErrorResult(bridge, err, 'query_records', objectName, queryRecordsSentFields({ where, fields, orderBy }), faultLogger, listedNames);
         }
       },
     );
@@ -4989,7 +5089,7 @@ export function registerObjectTools(
           } catch (err) {
             // [#35138] …with what the call named that the caller's schema does not show.
             return recordReadErrorResult(
-              bridge, err, 'aggregate_records', objectName, aggregateRecordsSentFields({ where, groupBy, aggregations }), faultLogger,
+              bridge, err, 'aggregate_records', objectName, aggregateRecordsSentFields({ where, groupBy, aggregations }), faultLogger, listedNames,
             );
           }
         },
@@ -5113,7 +5213,7 @@ export function registerObjectTools(
           return textResult({ record: served, related: lists });
         } catch (err) {
           // [#35138] …and an object the caller's schema does not show is said to be not recorded.
-          return recordReadErrorResult(bridge, err, 'get_record', refusedOn ?? objectName, [], faultLogger);
+          return recordReadErrorResult(bridge, err, 'get_record', refusedOn ?? objectName, [], faultLogger, listedNames);
         }
       },
     );
@@ -5140,7 +5240,7 @@ export function registerObjectTools(
             // The record tools' renderer: a root the caller is not served is
             // answered as `get_record` answers it, and every coded refusal of
             // the executor keeps its code, sentence and status.
-            return recordReadErrorResult(bridge, err, GET_RECORD_CONTEXT_TOOL_NAME, args.objectName, [], faultLogger);
+            return recordReadErrorResult(bridge, err, GET_RECORD_CONTEXT_TOOL_NAME, args.objectName, [], faultLogger, listedNames);
           }
         },
       );

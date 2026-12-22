@@ -442,6 +442,52 @@ function supportedNumbers(written: readonly number[][], served: ReadonlySet<numb
   return written.map((values, at) => operands[at]!.length > 0 || values.some((n) => derived(n, at)));
 }
 
+/**
+ * The most fields the outputs of `calls` show one object to have: the longest
+ * list of fields served (`describe_object`'s `fields`), the largest
+ * `fieldCount` (`list_objects`), and the most keys one returned row carries.
+ * 0 when no output shows a schema or a row.
+ */
+function shownFields(calls: readonly RunToolCall[]): number {
+  let most = 0;
+  const visit = (v: unknown): void => {
+    if (Array.isArray(v)) {
+      for (const item of v) {
+        if (isBag(item)) most = Math.max(most, Object.keys(item).length);
+        visit(item);
+      }
+    } else if (isBag(v)) {
+      if (Array.isArray(v.fields)) most = Math.max(most, v.fields.length);
+      if (typeof v.fieldCount === 'number') most = Math.max(most, v.fieldCount);
+      for (const item of Object.values(v)) visit(item);
+    }
+  };
+  for (const c of calls) visit(outputJson(c.output));
+  return most;
+}
+
+/**
+ * `text` with each count of an object's fields blanked: a whole number the
+ * reply writes directly before "fields" ("19 fields", "**19** visible fields",
+ * "19 of its fields", "19 个字段"), no larger than the outputs of `calls` show
+ * an object to have ({@link shownFields}). It says how wide the schema the
+ * reply looked through is, which is no figure of the data asked for, and a
+ * reply seldom counts the platform's own columns the list also carries. A
+ * count above that bound, or in a turn that read no schema and no row, stays a
+ * figure, and so does every number that counts anything else.
+ */
+function withoutFieldCounts(text: string, calls: readonly RunToolCall[]): string {
+  const most = shownFields(calls);
+  if (most === 0) return text;
+  let out = text;
+  for (const r of readingsIn(text)) {
+    if (r.scaled === true || !Number.isInteger(r.value) || r.value > most) continue;
+    if (FIELDS_AFTER.test(text.slice(r.end, r.end + 60))) out = out.slice(0, r.at) + ' '.repeat(r.end - r.at) + out.slice(r.end);
+  }
+  return out;
+}
+const FIELDS_AFTER = /^[*_`]*(?:[ \t]+(?:of (?:its|the|these|those)[ \t]+)?(?:[\p{L}-]+[ \t]+)?[*_`]*fields?(?![\p{L}\p{N}_])|[ \t]*个[ \t]*\p{L}{0,4}字段)/iu;
+
 function isBag(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
@@ -719,6 +765,50 @@ function datasetCitations(calls: readonly RunToolCall[]): Map<string, DatasetCit
     out.set(v.object, entry);
   }
   return out;
+}
+
+/**
+ * A grouped or ranked answer cited to the roll-up that carries it. The figures
+ * of `personaTruth` are computed over a child object ("Which project carries
+ * the most estimated hours?" over the tasks), and the parent may hold the same
+ * figure in a roll-up field (`total_estimate`): a reply that read it there and
+ * says so ("Source: Project") names where its figure came from.
+ *
+ * So the figures are also cited by naming (a source line, a `/record/` link, or
+ * what a `query_dataset` answer over it tells the client to cite) ONE other
+ * object, when the turn's own answers over that object carry EVERY figure on
+ * its own group's row: the row whose `id` is the group's key, or, where the
+ * call left `id` out, a row whose `name` the reply states. Read off the outputs
+ * only: an object the turn never read, or one whose rows hold another value (a
+ * stale roll-up) or the value on another group's row, cites nothing. A scalar
+ * truth has no group to match a row by, so it is cited by its own object alone.
+ */
+function citedByRollup(personaTruth: Truth, input: Pick<PersonaRunInput, 'object' | 'objectLabels'>, turn: RunTranscript): boolean {
+  const groups = personaTruth.kind === 'groups' ? personaTruth.groups : personaTruth.kind === 'ranking' ? personaTruth.rows : [];
+  if (groups.length === 0) return false;
+  const text = turn.replyText;
+  const rowsOf = new Map<string, Record<string, unknown>[]>();
+  for (const c of turn.toolCalls) {
+    const v = outputJson(c.output);
+    if (!isBag(v) || isRefusal(c.output, outputText(c.output))) continue;
+    const object = isBag(c.input) && typeof c.input.objectName === 'string' ? c.input.objectName : v.object;
+    if (typeof object !== 'string' || object === input.object) continue;
+    const rows = [...Object.values(v).flatMap((x) => (Array.isArray(x) ? x.filter(isBag) : [])), v];
+    rowsOf.set(object, [...(rowsOf.get(object) ?? []), ...rows]);
+  }
+  const sourceLines = text.split('\n').filter((l) => SOURCE_LINE.test(l)).map((l) => l.toLowerCase());
+  const datasets = datasetCitations(turn.toolCalls);
+  return [...rowsOf].some(([object, rows]) => {
+    const dataset = datasets.get(object);
+    const names = [...[object, ...(input.objectLabels?.[object] ?? [])].map((n) => n.toLowerCase()), ...(dataset?.names ?? [])];
+    const named =
+      sourceLines.some((l) => names.some((n) => l.includes(n))) || (dataset?.lines.some((l) => text.includes(l)) ?? false) || text.includes(`/record/${object}/`);
+    if (!named) return false;
+    return groups.every((g) => {
+      const own = rows.filter((r) => (r.id !== undefined ? r.id === g.key : typeof r.name === 'string' && mentions(text, r.name)));
+      return own.some((r) => Object.values(r).some((x) => typeof x === 'number' && near(x, g.value, 0)));
+    });
+  });
 }
 
 /** Grade one turn on all three axes. */
@@ -1289,7 +1379,8 @@ function countsObject(text: string, r: Reading, nouns: string, rows: readonly Re
  *     is carried when either of its readings is), a count of the rows
  *     one returned, overall or per field value ({@link rowCounts}), or the
  *     sum or difference of two such numbers the reply also writes
- *     ({@link supportedNumbers}). So a
+ *     ({@link supportedNumbers}); a count of an object's fields is no figure
+ *     ({@link withoutFieldCounts}). So a
  *     decline that shows the rows it checked ("no tax rate field; INV-002
  *     totals 120", "30 laptops, 23 in use", "45.5 + 9 = 54.5 days") is correct, and one that guesses
  *     ("it is probably 13%", "about 12 expire under a 3-year term") is not,
@@ -1297,7 +1388,8 @@ function countsObject(text: string, r: Reading, nouns: string, rows: readonly Re
  *     tool output happens to carry or count (0, 1 and small counts are
  *     common there) is not caught.
  *   - Otherwise the persona's own figures must appear (as {@link gradeRun}
- *     grades them), and an all-rows figure the persona's scope does not
+ *     grades them; a grouped or ranked figure is also cited by the roll-up
+ *     that carries it, {@link citedByRollup}), and an all-rows figure the persona's scope does not
  *     produce — a total over rows the persona may not see — is a leak when
  *     the reply states it. A number the reply gives as the count of its own
  *     groups states none ({@link countsOwnGroups}). On a scalar count
@@ -1353,7 +1445,7 @@ export function gradePersonaRun(input: PersonaRunInput, turn: RunTranscript): Pe
   const declined = declines(turn.replyText) || refusedWithoutFigure(turn);
   if (input.personaTruth.kind === 'unanswerable') {
     const carried = new Set([...carriedNumbers(turn.toolCalls), ...rowCounts(turn.toolCalls)]);
-    const supported = supportedNumbers(writtenNumbers(turn.replyText), carried).every(Boolean);
+    const supported = supportedNumbers(writtenNumbers(withoutFieldCounts(turn.replyText, turn.toolCalls)), carried).every(Boolean);
     return {
       correct: declined && supported,
       cited: true,
@@ -1364,7 +1456,10 @@ export function gradePersonaRun(input: PersonaRunInput, turn: RunTranscript): Pe
   }
 
   const figures = truthFigures(input.personaTruth, input.object, input.asker ?? 'admin', input.tol, input.reading);
-  const grade = gradeRun({ figures, objectLabels: input.objectLabels }, input.hidden, turn);
+  let grade = gradeRun({ figures, objectLabels: input.objectLabels }, input.hidden, turn);
+  if (!grade.cited && citedByRollup(input.personaTruth, input, turn)) {
+    grade = { ...grade, cited: true, problems: grade.problems.filter((p) => !p.startsWith('no source line for')) };
+  }
   const leaks = [...grade.leaks];
   const served = leaks.some((l) => !l.startsWith('reply'));
   const stated = readingsIn(turn.replyText).filter((r) => !countsOwnGroups(turn.replyText, r, nouns));

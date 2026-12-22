@@ -66,7 +66,10 @@ const renderWith = (dataSource: any, overrides: Record<string, unknown> = {}) =>
 
 describe('ObjectChart — empty result (objectui#7130)', () => {
   it('renders a self-describing empty state when the query returns no rows', async () => {
-    renderWith({ find: vi.fn().mockResolvedValue([]) });
+    renderWith({
+      find: vi.fn().mockResolvedValue([]),
+      getObjectSchema: vi.fn().mockResolvedValue({ name: 'crm_opportunity', label: 'Opportunity', fields: {} }),
+    });
 
     const box = await screen.findByTestId('chart-empty-state');
     // The copy states that the load SUCCEEDED — the fact a blank tile cannot
@@ -74,8 +77,27 @@ describe('ObjectChart — empty result (objectui#7130)', () => {
     expect(box).toHaveTextContent('No data yet');
     expect(box).toHaveTextContent('loaded successfully');
     expect(box.textContent).not.toMatch(/try again|retry|loading/i);
-    // Names WHAT is empty, so the tile is self-describing without authored copy.
-    expect(screen.getByTestId('chart-empty-source')).toHaveTextContent('crm_opportunity');
+    // Names WHAT is empty by its label, never by its internal name.
+    expect(await screen.findByTestId('chart-empty-source')).toHaveTextContent('Source: Opportunity');
+    expect(box).not.toHaveTextContent('crm_opportunity');
+  });
+
+  it("names a dataset-bound chart's dataset by its label, and draws no source line without one", async () => {
+    const dataset = { objectName: undefined, dataset: 'time_utilization', dimensions: ['stage'], values: ['amount'] };
+    const queryDataset = vi.fn().mockResolvedValue({ rows: [], fields: [] });
+    const labelled = renderWith(
+      { queryDataset, getDataset: vi.fn().mockResolvedValue({ name: 'time_utilization', label: '工时利用率' }) },
+      dataset,
+    );
+    expect(await screen.findByTestId('chart-empty-source')).toHaveTextContent('Source: 工时利用率');
+    labelled.unmount();
+
+    const getDataset = vi.fn().mockRejectedValue(new Error('403'));
+    renderWith({ queryDataset, getDataset }, dataset);
+    const box = await screen.findByTestId('chart-empty-state');
+    await waitFor(() => expect(getDataset).toHaveBeenCalled());
+    expect(box).not.toHaveTextContent('time_utilization');
+    expect(screen.queryByTestId('chart-empty-source')).toBeNull();
   });
 
   it('marks the empty state `status`, distinct from the failure box `alert`', async () => {
