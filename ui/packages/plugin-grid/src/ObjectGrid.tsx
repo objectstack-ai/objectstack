@@ -134,7 +134,7 @@ import { useObjectGridRowHeightSync } from './objectGridRowHeight';
 import { OBJECT_GRID_COMPACT_CELL_CLASS } from './objectGridCompactRow';
 import { useObjectGridColumnState } from './objectGridColumnState';
 import { useObjectGridMobile } from './objectGridMobile';
-import { phoneCardHostTitleKey, phoneCardIdColumnLast, phoneCardNameFieldKey, phoneCardPartIsBoolean, phoneCardPartIsNumeric, phoneCardPercentPart, phoneCardTitleDrawsFace, PhoneCardBooleanLabel, PhoneCardFigures, PhoneCardSubtitle, PhoneCardTitleFace } from './objectGridPhoneCardFace';
+import { phoneCardHostTitleKey, phoneCardIdColumnLast, phoneCardNameFieldKey, phoneCardPartIsBoolean, phoneCardPartIsNumeric, phoneCardPercentPart, phoneCardTitleDrawsFace, PhoneCardFigures, PhoneCardSubtitle, PhoneCardTitleFace } from './objectGridPhoneCardFace';
 import { useObjectGridGenerateColumns } from './objectGridGenerateColumns';
 import { resolveObjectGridPersistedColumns } from './objectGridPersistedColumns';
 import { resolveObjectGridActionsColumn, resolveObjectGridRowActionOffer } from './objectGridActionsColumn';
