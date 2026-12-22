@@ -73,8 +73,13 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import React from 'react';
-import { registerAllFields } from '@object-ui/fields';
+import { registerAllFields, preloadGridField } from '@object-ui/fields';
 import { MasterDetailForm } from '../MasterDetailForm';
+
+// The line grid renders behind `@object-ui/fields`' lazy face (objectstack#36102);
+// load its body before the first render, so its module load is not spent
+// inside a row's wait window.
+await preloadGridField();
 
 registerAllFields();
 
@@ -249,10 +254,11 @@ describe('object-master-detail-form `fields` — the member shape (objectui#8071
     const { container } = await mountMembers({ fields: ['qty', 'status', 'nowhere'] });
     expect(parentFields(container), 'no untyped stub for either name').toEqual(['status']);
     // The column header, read on an empty grid (the grid draws no trailing entry row, objectstack#35507).
-    expect(
-      screen.getAllByRole('columnheader', { name: 'Qty' }).length,
-      'the detail vocabulary is untouched by the parent key',
-    ).toBeGreaterThan(0);
+    // The parent form's ready signal says nothing about the line grid: it draws
+    // after the child schema answers, so the header is waited for, not read at
+    // once. A grid that really loses the column still fails here, at the timeout.
+    const qtyHeaders = await screen.findAllByRole('columnheader', { name: 'Qty' });
+    expect(qtyHeaders.length, 'the detail vocabulary is untouched by the parent key').toBeGreaterThan(0);
   });
 
   it('a STORED `{ name }` member still draws as its bare name — read only, not authoring (objectui#11550)', async () => {

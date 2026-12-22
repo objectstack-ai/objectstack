@@ -107,6 +107,7 @@ import { isSlotKeySpelling, qualifiedFlowKey } from './flow-slots.js';
 import { isTimeTriggeredKind, type ConnectorInstanceResolution } from './engine-registration.js';
 import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import type { FlowSlotsModule } from './engine-flow-slots.js';
+import { startRecordChangeRun } from './record-change-chain.js';
 
 /** Depth bound for the alias → canonical hop in {@link ExtensionsModule.resolveCanonicalDescriptor}. */
 const MAX_ALIAS_HOPS = 4;
@@ -1032,7 +1033,7 @@ export class ExtensionsModule {
             //     run-history row. Only a run that dispatched and failed
             //     carries `status: 'failed'` — the verdict that exit also wrote
             //     to the run history.
-            const run = this.triggerRun(flowName);
+            const run = this.triggerRun(flowName, resolved.triggerType);
             trigger.start(resolved.binding, (ctx: AutomationContext) =>
                 run(ctx).then((result) => {
                     if (result === undefined) return;
@@ -1098,11 +1099,17 @@ export class ExtensionsModule {
      * re-sync of the disable withdraws on the normal path; a package-less slot
      * is no package's, and runs as before.
      */
-    private triggerRun(armedKey: string): (ctx: AutomationContext) => Promise<AutomationResult | undefined> {
+    private triggerRun(armedKey: string, triggerType: string): (ctx: AutomationContext) => Promise<AutomationResult | undefined> {
         const slot = this.flowSlots().slot(armedKey);
+        // A record-change run is the next link of the chain the triggering
+        // write belongs to. `executeKey` refuses one past the limit.
+        const start = (run: () => Promise<AutomationResult>): Promise<AutomationResult> =>
+            triggerType === 'record_change'
+                ? startRecordChangeRun(slot?.name ?? armedKey, run)
+                : run();
         return async (ctx) => {
             let key = slot ? this.flowSlots().keyOf(slot.name, slot.packageId) : armedKey;
-            if (key === undefined && !isSlotKeySpelling(armedKey)) return this.execute(armedKey, ctx);
+            if (key === undefined && !isSlotKeySpelling(armedKey)) return start(() => this.execute(armedKey, ctx));
             if (key === undefined || (key !== armedKey && !this.boundFlowTriggers.has(armedKey))) {
                 this.logger().debug(`Trigger fired flow '${armedKey}' after it moved or left and was released: not run.`);
                 return undefined;
@@ -1131,12 +1138,16 @@ export class ExtensionsModule {
                 }
                 this.disabledHolderDispatchSaid.delete(said);
             }
-            if (!slot || !this.flowSlots().isShared(slot.name)) return this.execute(key, ctx);
+            if (!slot || !this.flowSlots().isShared(slot.name)) {
+                const at = key;
+                return start(() => this.execute(at, ctx));
+            }
             // A trigger seeds `params.flowName` with the key it was armed
             // under; the run reads its flow's name there, never a slot key.
             const params = ctx.params as Record<string, unknown> | undefined;
             const named = params?.flowName === armedKey && armedKey !== slot.name ? { ...ctx, params: { ...params, flowName: slot.name } } : ctx;
-            return this.executeKey(key, named, Date.now());
+            const at = key;
+            return start(() => this.executeKey(at, named, Date.now()));
         };
     }
 

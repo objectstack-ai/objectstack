@@ -138,14 +138,19 @@ describe('the verifier never accepts a seed credential outside development mode'
     expect(warn.mock.calls[0]?.[0]).toContain('os user set-password');
   });
 
-  it('answers a match for any other password, and no match when the stamp cannot be read', async () => {
+  it('answers a match for any other password; when the stamp cannot be read, a match is a 503 and a wrong password is still no match', async () => {
     const verifier = withDevSeedPasswordRefusal(plainHasher(), { engine: () => engineWithStamps({}) });
     expect(await verifier.verify({ hash: 'S3cure!Passw0rd', password: 'S3cure!Passw0rd' })).toBe(true);
     expect(await verifier.verify({ hash: 'S3cure!Passw0rd', password: 'other' })).toBe(false);
     const failing = withDevSeedPasswordRefusal(plainHasher(), {
       engine: () => ({ find: async () => { throw new Error('store down'); } }),
     });
-    expect(await failing.verify({ hash: 'S3cure!Passw0rd', password: 'S3cure!Passw0rd' })).toBe(false);
+    await expect(failing.verify({ hash: 'S3cure!Passw0rd', password: 'S3cure!Passw0rd' })).rejects.toMatchObject({
+      status: 'SERVICE_UNAVAILABLE',
+      body: { code: 'SERVICE_UNAVAILABLE' },
+      cause: { message: 'store down' },
+    });
+    expect(await failing.verify({ hash: 'S3cure!Passw0rd', password: 'other' })).toBe(false);
   });
 
   it('answers what the underlying verifier answers in development mode', async () => {
