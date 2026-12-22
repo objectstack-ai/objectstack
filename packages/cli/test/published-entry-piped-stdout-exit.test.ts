@@ -1,5 +1,4 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
-// test-budget: 20 — spawns the real producer: four children of the built CLI, three of them a whole `os validate` over a 900-error config, because the subject is how that process ends; 8.9 s of tests measured locally, x 2 for a CI runner, rounded up
 
 /**
  * A command that FAILS delivers its whole report to a pipe.
@@ -92,6 +91,18 @@ async function readSlowly(stream: Readable): Promise<string> {
 
 let whole: string;
 let wholeEnding: Ending;
+let closedEnding: Ending;
+let closedStderr: string;
+
+/** `| head -1`: take something, then close the read end on the rest. */
+async function runWithReaderThatCloses(): Promise<void> {
+  const run = start(['validate', config], 'pipe');
+  await new Promise((ready) => run.stdout!.once('readable', ready));
+  run.stdout!.read(1);
+  run.stdout!.destroy();
+  closedEnding = await run.ended;
+  closedStderr = run.stderr();
+}
 
 beforeAll(async () => {
   requireBuiltCli(RUN_JS_RESOLVES_FROM_DIST);
@@ -103,7 +114,8 @@ beforeAll(async () => {
 
   const file = join(dir, 'whole.txt');
   const fd = openSync(file, 'w');
-  wholeEnding = await start(['validate', config], fd).ended;
+  // Side by side: each is a whole CLI boot, and neither is timed.
+  [wholeEnding] = await Promise.all([start(['validate', config], fd).ended, runWithReaderThatCloses()]);
   closeSync(fd);
   whole = readFileSync(file, 'utf8');
 }, HARD_CAP_MS + 10_000);
@@ -130,17 +142,11 @@ describe('the published entry point, a failing command and a pipe', () => {
     expect(await run.ended).toEqual({ code: 1, signal: null });
   }, HARD_CAP_MS + 10_000);
 
-  it('ends with the same exit code when the reader closes the pipe early', async () => {
-    const run = start(['validate', config], 'pipe');
-    // `| head -1`: take something, then close the read end on the rest.
-    await new Promise((ready) => run.stdout!.once('readable', ready));
-    run.stdout!.read(1);
-    run.stdout!.destroy();
-
+  it('ends with the same exit code when the reader closes the pipe early', () => {
     // `signal: null` is the "never hangs" half: a hung child is killed at the cap.
-    expect(await run.ended).toEqual({ code: 1, signal: null });
-    expect(run.stderr()).not.toContain('EPIPE');
-  }, HARD_CAP_MS + 10_000);
+    expect(closedEnding).toEqual({ code: 1, signal: null });
+    expect(closedStderr).not.toContain('EPIPE');
+  });
 
   it("keeps oclif's own exit code, and its message, when the error is the entry's to print", async () => {
     // 2, not 1: a status this CLI's commands never pick, so it can only have come through `handle()`.
