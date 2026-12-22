@@ -590,7 +590,7 @@ export interface PermissionStudioHeaderParts {
   meta?: string;
   /** The page's own actions: the save status, the environment's Save, the artifact tier's Clone. */
   actions: React.ReactNode;
-  /** The page's own ⋯ items (`DropdownMenuItem`s): the name and label editor; `null` where the set cannot be saved. */
+  /** The page's own ⋯ items (`DropdownMenuItem`s): the name and label editor; `null` where the set cannot be saved or its pending draft could not be read. */
   menuItems: React.ReactNode;
   /** The five section tabs (`StudioTab`s), none active while {@link PermissionStudioFrame.toolOpen}. */
   sectionTabs: React.ReactNode;
