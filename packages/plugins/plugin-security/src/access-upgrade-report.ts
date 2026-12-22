@@ -116,7 +116,9 @@
  * the step it suggests, and says so plainly when none of them needs the
  * reader's action ({@link accessUpgradeNotice}). Its title and body are keyed
  * text of this package's `messages` group (`translations/upgrade-report-topics.ts`),
- * rendered per recipient at delivery; the full findings are in the
+ * rendered per recipient at delivery. [#42617] An adjustment's cell and its
+ * values are said in the access vocabulary's words, Setup's, composed per
+ * recipient (`access-adjustment-cell-words.ts`). The full findings are in the
  * notification's event in Setup, which the body names. The log lines stay
  * for the operator; the notice never sends an administrator to them.
  *
@@ -124,6 +126,9 @@
  * adjustment row was written on the version installed now (each row's
  * `basedOn`), is not about an upgrade: its title and opening say the
  * customer's adjustments differ from the app (`securityAccessAdjustmentNotice*`).
+ * After an upgrade, a report whose only findings are adjustments keeps the
+ * upgrade's title, and its opening says the adjustments differ from the
+ * upgraded app or no longer apply (`securityAccessUpgradeAdjustmentNotice*`).
  * Every other report keeps the upgrade's title and opening. The choice is the
  * notice's wording alone: the findings, their classes and what they ask are
  * the same either way.
@@ -162,6 +167,7 @@ import {
   type UpgradeReportLogger,
   type UpgradeReportNotifier,
 } from './upgrade-report-delivery.js';
+import { accessCellParam, accessValueParam, rawValueText, type AccessSentenceParam } from './access-adjustment-cell-words.js';
 import {
   enUpgradeReportTopicMessages as EN,
   type UpgradeReportTopicMessageId,
@@ -311,7 +317,8 @@ function grantsEditBit(entry: Record<string, unknown>): boolean {
  * (`position_extension`) and an object (`object_extension`) by API name, the
  * adjusted item and [#42617] the set an app adds and the position a rename
  * leads to; [#42617] a field (`field`) by `object.field`, the field a rename
- * leads to.
+ * leads to; and [#42617] what a cell names: the object or field of a
+ * permission-set cell, the set of a position cell.
  */
 export type AccessAdjustmentLabels = Partial<Record<AccessAdjustmentFinding['type'] | 'field', Record<string, string>>>;
 
@@ -835,6 +842,16 @@ function adjustmentLabelsOf(
         : f.type === 'position_extension' ? labelIn(manifest?.positions, f.name)
           : objectLabelOf(engine, f.name));
     }
+    // [#42617] What the cell names: an object's or a field's label, a position's set.
+    const [head, ...rest] = (f.cell ?? '').split('.');
+    if ((head === 'objects' && rest.length === 2) || (head === 'fields' && rest.length === 3)) {
+      if (out.object_extension?.[rest[0]!] === undefined) put('object_extension', rest[0]!, objectLabelOf(engine, rest[0]!));
+      const key = `${rest[0]}.${rest[1]}`;
+      if (head === 'fields' && out.field?.[key] === undefined) put('field', key, fieldLabelOf(engine, key));
+    } else if ((head === 'addSets' || head === 'removeSets') && rest.length > 0) {
+      const set = rest.join('.');
+      if (out.permission_extension?.[set] === undefined) put('permission_extension', set, labelIn(manifest?.permissions, set));
+    }
     // [#42617] The set the app adds, and the position or field a rename leads to.
     if (f.set !== undefined && out.permission_extension?.[f.set] === undefined) {
       put('permission_extension', f.set, labelIn(manifest?.permissions, f.set));
@@ -1096,7 +1113,9 @@ type AccessNoticeParam =
   | { object: string; fallback: string }
   | { permissionSet: string; fallback: string }
   | { position: string; fallback: string }
-  | { object: string; field: string; fallback: string };
+  | { object: string; field: string; fallback: string }
+  // [#42617] A cell: a catalog sentence with its own params (`access-adjustment-cell-words.ts`).
+  | AccessSentenceParam;
 
 /** One listed finding: its sentence, its params, and whether it asks the administrator to act. */
 interface AccessNoticeItem {
@@ -1154,7 +1173,6 @@ const ADJUSTMENT_KIND: Readonly<Record<AccessAdjustmentFinding['type'], UpgradeR
   permission_extension: 'securityAccessUpgradeKindPermissionSet',
 };
 
-const valueText = (value: unknown): string => (value === undefined ? '' : typeof value === 'string' ? value : JSON.stringify(value));
 
 /** A name the messaging service's typed label params take: it refuses any other shape at emit. */
 const NAME_SEGMENT = /^[A-Za-z0-9_-]+$/;
@@ -1213,9 +1231,11 @@ function adjustmentNoticeItem(f: AccessAdjustmentFinding, labels?: AccessAdjustm
   const params: Record<string, AccessNoticeParam> = {
     kind: { key: messageKey(kindId), fallback: EN[kindId] },
     name: adjustmentNameParam(f, labels),
-    cell: f.cell ?? '',
-    value: valueText(f.value),
-    appValue: valueText(f.appValue),
+    // [#42617] In the boot notice the cell and the values in the access
+    // vocabulary's words, per recipient; the plan's sentence keeps them as stored.
+    cell: labels === undefined ? f.cell ?? '' : accessCellParam(f, labels),
+    value: labels === undefined ? rawValueText(f.value) : accessValueParam(f, f.value),
+    appValue: labels === undefined ? rawValueText(f.appValue) : accessValueParam(f, f.appValue),
     missing: f.missing ?? '',
     renamedTo: adjustmentRenamedToParam(f, labels),
     reason: f.reason ?? '',
@@ -1308,14 +1328,20 @@ export function accessUpgradeNotice(report: AccessUpgradeReport): AccessUpgradeN
   }
   // Only adjustment findings, on apps not upgraded since they were written:
   // the notice speaks of adjustments that differ from the app, not of an upgrade.
-  const adjustmentsOnly = report.adjustedOnInstalledVersions === true && report.adjustments.length > 0
+  const onlyAdjustments = report.adjustments.length > 0
     && report.orphans.length + report.reEnablements.length + report.collisions.length + report.brokenReferences.length
       + report.uncoveredDenies.length + report.agentCeilingClamps.length === 0;
+  const adjustmentsOnly = onlyAdjustments && report.adjustedOnInstalledVersions === true;
   const needsAction = all.some((item) => item.needsAction);
   const titleId: UpgradeReportTopicMessageId = adjustmentsOnly ? 'securityAccessAdjustmentNoticeTitle' : 'securityAccessUpgradeNoticeTitle';
+  // [#42617] After a real upgrade whose only findings are adjustments, the
+  // opening says the adjustments differ from the upgraded app or no longer
+  // apply, never that the upgrade renamed, removed or collided with an item.
   const bodyId: UpgradeReportTopicMessageId = adjustmentsOnly
     ? (needsAction ? 'securityAccessAdjustmentNoticeBody' : 'securityAccessAdjustmentNoticeBodyNoAction')
-    : (needsAction ? 'securityAccessUpgradeNoticeBody' : 'securityAccessUpgradeNoticeBodyNoAction');
+    : onlyAdjustments
+      ? (needsAction ? 'securityAccessUpgradeAdjustmentNoticeBody' : 'securityAccessUpgradeAdjustmentNoticeBodyNoAction')
+      : (needsAction ? 'securityAccessUpgradeNoticeBody' : 'securityAccessUpgradeNoticeBodyNoAction');
   const list = shown.map((item) => ({ key: messageKey(item.id), params: item.params, fallback: fillNotice(EN[item.id], item.params) }));
   const separator = {
     key: messageKey('securityUpgradeImpactNoticeItemSeparator'),

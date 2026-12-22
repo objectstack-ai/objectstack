@@ -122,6 +122,8 @@ spec document.
 
 Do not put a credential in `headers` or `defaultHeaders`: both are stored in metadata and served with it. Declare it as `auth.credentialRef` instead — the resolved `auth` is applied to every request — as the `Authorization` header, or for `api-key` as `headerName` (default `X-API-Key`) or the `paramName` query parameter.
 
+**A credential goes only to the origin of `baseUrl`** (scheme, host and port). A redirect is followed, but one that leads to another origin is sent only `Accept`, `Accept-Language`, `Content-Language`, `Content-Type` and `User-Agent`: no credential and no other configured or per-request header. If your upstream answers from another origin that needs the credential, name that origin in `baseUrl`. The `openapi` provider follows redirects by the same rule, and the `mcp` provider follows one only within its server's origin.
+
 ### `provider: 'openapi'` — one action per operation
 
 Config: **`spec`** (required), **`baseUrl`** (optional — overrides the
@@ -506,7 +508,13 @@ DELETE /api/v1/automation/connectors/credential-refs/BILLING_API_TOKEN
   (`400`: the store would read it as a handle to another stored secret). With no
   crypto provider it answers `503`, since a credential is only ever stored
   encrypted. Writes on one server run one at a time, each with its reconcile, so
-  the instances always end on the value the store ends on.
+  the instances always end on the value the store ends on. A value may span
+  several lines, which a signing key or a stdio server's environment can need. A
+  `bearer` token, or an `api-key` sent in a header, must be one line of text: a
+  request that would carry one that is not is refused before it is sent, naming
+  the connector and never the value. An `mcp` instance over http meets the
+  refusal while it connects, and is degraded with it. A `basic` password may hold
+  any character, because it is encoded before it is sent.
 - **`DELETE`** removes the stored value. The instances naming the reference
   are torn down and registered degraded again.
 

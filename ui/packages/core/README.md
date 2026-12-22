@@ -366,6 +366,9 @@ formatDateTime('2026-09-01', { locale: 'en-US' })           // "Sep 1, 2026, 12:
 setDisplayTimeZone(undefined)                               // back to the viewer's zone
 ```
 
+- The `DATEFORMAT` formula function prints an instant in the same zone, so
+  `${DATEFORMAT(at, 'YYYY-MM-DD HH:mm')}` and a `datetime` cell name one moment
+  by one clock.
 - A date-only value names a calendar day and keeps it in every zone, including
   the `Date` that `toDisplayDate` builds for one and a caller hands on.
 - "Today" for the relative face is the display zone's today.

@@ -18,7 +18,14 @@
 // Pays the lint root's first load at collection, never inside a clocked case.
 import './lint-root-preload.testkit.js';
 import { describe, expect, it } from 'vitest';
-import { assertEngineDeleteDispatch, assertEngineFindOnePredicate, assertEngineUpdateDispatch } from '@objectstack/metadata-core';
+import {
+    agentSkillCallerScope,
+    agentSkillHoldersFromRows,
+    assertEngineDeleteDispatch,
+    assertEngineFindOnePredicate,
+    assertEngineUpdateDispatch,
+    resolveAgentSkillName,
+} from '@objectstack/metadata-core';
 import { ObjectStackProtocolImplementation } from './protocol.js';
 
 type Rec = Record<string, any>;
@@ -361,3 +368,62 @@ describe('[cloud#5879] a stored platform skill a package\'s skill of the same na
     });
 });
 
+/**
+ * [#41812] Studio's skill picker judges a name by the rule the publish door
+ * judges it with, so it must be handed the same rows: the served skill list and
+ * the platform's own skills, unfolded (`GET /meta/skill?package=_platform`).
+ * Pinned over the real fold: what that list answers where the served list
+ * hides the platform's row, and that the rule over the two lists reaches the
+ * door's verdict in both directions. ⛔ The address is spelled out: Studio
+ * sends it from another package, so a rename here breaks its picker.
+ */
+describe('[#41812] the skill list answers the platform\'s own skills unfolded at `_platform`', () => {
+    const NAME = 'case_digest';
+    const body = (extra: Rec): string => JSON.stringify({ name: NAME, label: 'Digest', instructions: 'x', surface: 'ask', tools: ['get_record'], ...extra });
+    const platformRow: Row = { type: 'skill', name: NAME, package_id: null, state: 'active', metadata: body({ label: 'Built-in digest', _provenance: 'platform' }) };
+    const rowOf = (pkg: string): Row => ({ type: 'skill', name: NAME, package_id: pkg, state: 'active', metadata: body({ label: 'Theirs' }) });
+    const listed = async (protocol: any, extra: Rec = {}): Promise<Rec[]> => (await protocol.getMetaItems({ type: 'skill', ...extra })).items;
+    const named = (rows: Rec[]) => rows.filter((r) => r.name === NAME).map((r) => [r.label, r._packageId ?? null, r._provenance ?? null]);
+
+    it('answers the platform\'s row the served list hides behind a package\'s stored one, and no package\'s row', async () => {
+        const { protocol } = harness({ storedRows: [platformRow, rowOf(DEP)] });
+        expect(named(await listed(protocol))).toEqual([['Theirs', DEP, null]]);
+        const platform = await listed(protocol, { packageId: '_platform' });
+        expect(named(platform)).toEqual([['Built-in digest', null, 'platform']]);
+        // The registry's half too, each row decorated as a listed item is.
+        expect(platform.map((r) => r.name).sort()).toEqual([NAME, 'metadata_authoring', 'record_summary']);
+        for (const r of platform) expect(r._diagnostics, r.name).toBeDefined();
+    });
+
+    it('narrows by `names`, takes the plural spelling, and stays a package that holds nothing on every other type', async () => {
+        const { protocol } = harness({ storedRows: [platformRow, rowOf(DEP)] });
+        expect((await listed(protocol, { packageId: '_platform', names: [NAME] })).map((r) => r.name)).toEqual([NAME]);
+        expect((await protocol.getMetaItems({ type: 'skills', packageId: '_platform', names: [NAME] })).items).toHaveLength(1);
+        expect((await protocol.getMetaItems({ type: 'tool', packageId: '_platform' })).items).toEqual([]);
+    });
+
+    it('a store that cannot be read is refused as the served list refuses it, never answered in part', async () => {
+        const { protocol } = harness({ storedRows: [platformRow] });
+        protocol.engine.find = async () => { throw new Error('connection reset'); };
+        const served = await thrown(protocol.getMetaItems({ type: 'skill' }));
+        const platform = await thrown(protocol.getMetaItems({ type: 'skill', packageId: '_platform' }));
+        expect(shape(platform)).toEqual(shape(served));
+        expect(shape(platform)).toMatchObject({ status: 503 });
+    });
+
+    for (const [what, holder, verdict] of [
+        ['a declared dependency', DEP, { status: 'unresolved', reason: 'ambiguous-in-closure' }],
+        ['a package the app does not depend on', OTHER, { status: 'resolved', via: 'platform' }],
+    ] as const) {
+        it(`the rule over the two lists reaches the door's verdict when the holder is ${what}`, async () => {
+            const { protocol } = harness({ storedRows: [platformRow, rowOf(holder)] });
+            const rows = [...await listed(protocol), ...await listed(protocol, { packageId: '_platform' })];
+            const scope = agentSkillCallerScope(APP, protocol.engine.registry);
+            const picked = resolveAgentSkillName(NAME, agentSkillHoldersFromRows(rows)(NAME), scope);
+            expect(picked).toMatchObject(verdict);
+            const item = agent({ skills: [NAME] });
+            const e = await thrown(protocol.saveMetaItem({ type: 'agent', name: item.name, packageId: APP, item }));
+            expect(shape(e), String(e?.message)).toEqual(picked.status === 'resolved' ? null : REFUSED);
+        });
+    }
+});

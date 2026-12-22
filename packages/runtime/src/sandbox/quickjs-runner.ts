@@ -818,7 +818,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
     // must not open a second driver transaction. `txState.owned` carries that
     // verdict back to the three close paths below.
     const apiTx = ctx.api as Record<string, unknown> | undefined;
-    const installTxLeaf = (name: string, run: () => Promise<void>): void => {
+    const installTxLeaf = (name: string, run: () => Promise<boolean | void>): void => {
       const fn = vm.newFunction(name, () => {
         if (!caps.has('api.transaction')) {
           throwCapabilityDenial(
@@ -832,9 +832,9 @@ export class QuickJSScriptRunner implements ScriptRunner {
         deferreds.add(deferred);
         void (async () => {
           try {
-            await run();
+            const settled = await run();
             if (!vm.alive) return;
-            deferred.resolve(vm.undefined);
+            deferred.resolve(settled === undefined ? vm.undefined : settled ? vm.true : vm.false);
           } catch (err) {
             if (!vm.alive) return;
             const errH = hostErrorToVm(vm, err);
@@ -852,6 +852,7 @@ export class QuickJSScriptRunner implements ScriptRunner {
       if (txState.open) throw new SandboxError('nested ctx.api.transaction is not supported');
       const begin = apiTx?.beginTransaction;
       txState.owned = true;
+      let opened = false;
       if (typeof begin === 'function') {
         const r = (await (begin as () => Promise<{ ctx: unknown; handle: unknown; owned?: boolean } | null>).call(apiTx)) ?? null;
         if (r) {
@@ -862,11 +863,16 @@ export class QuickJSScriptRunner implements ScriptRunner {
           // Absent (a foreign `ctx.api` that predates the signal) reads as
           // owned — the same answer this file gave before the bit existed.
           txState.owned = r.owned !== false;
+          opened = txState.owned;
         }
       }
       // else (or null result): driver without tx support → degrade to
       // non-transactional execution, same as ScopedContext.transaction().
       txState.open = true;
+      // The `owned` the sugar hands its callback: `true` only when this call
+      // opened a transaction. NOT `txState.owned`, which stays `true` on the
+      // degrade, where there is no transaction for the callback to own.
+      return opened;
     });
 
     installTxLeaf('__txCommit', async () => {
@@ -1267,11 +1273,18 @@ export class QuickJSScriptRunner implements ScriptRunner {
     // without attempting a rollback there is no transaction for. The body's
     // return value is forwarded; any throw triggers rollback then re-throws,
     // so the caller observes the original error.
+    //
+    // The callback gets the two arguments `HookApi.transaction` declares and
+    // `ScopedContext.transaction` passes, `(tx, { owned })`, so one handler
+    // source runs the same in process and as a body. `tx` is this very
+    // `ctx.api`: while the transaction is open the host routes every
+    // `object(…)` op through the transaction-scoped context (`txState.api`),
+    // so both names reach the same transaction.
     const sugar = vm.evalCode(
       `__ctx.api.transaction = async function (fn) {
-         await __ctx.api.__txBegin();
+         var owned = await __ctx.api.__txBegin();
          try {
-           var r = await fn();
+           var r = await fn(__ctx.api, { owned: owned });
            await __ctx.api.__txCommit();
            return r;
          } catch (e) {

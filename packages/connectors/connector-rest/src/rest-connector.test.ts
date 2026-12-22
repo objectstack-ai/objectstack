@@ -1,7 +1,10 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
+import { createServer, type IncomingHttpHeaders } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { describe, it, expect, vi } from 'vitest';
-import { createRestConnector } from './rest-connector.js';
+import type { ConnectorRequestSigner, RetryConfig } from '@objectstack/spec/integration';
+import { createRestConnector, type RestAuth } from './rest-connector.js';
 
 // ─── Helpers ─────────────────────────────────────────────────────────
 
@@ -231,5 +234,155 @@ describe('createRestConnector — static auth', () => {
         const h = headersOf(calls[0]);
         expect(h['X-Trace']).toBe('on');
         expect(h['X-Env']).toBe('dev');
+    });
+});
+
+// ─── where a configured credential goes ──────────────────────────────
+
+/** Two real origins: `home` redirects `/moved` to `away` and `/within` to itself; both record what they received. */
+async function twoOrigins() {
+    const received: Array<{ at: 'home' | 'away'; url: string; headers: IncomingHttpHeaders }> = [];
+    let awayUrl = '';
+    const listen = async (at: 'home' | 'away') => {
+        const server = createServer((req, res) => {
+            received.push({ at, url: req.url ?? '', headers: req.headers });
+            const url = new URL(req.url ?? '/', 'http://unused');
+            if (at === 'home' && url.pathname === '/moved') res.writeHead(302, { location: `${awayUrl}/file${url.search}` }).end();
+            else if (at === 'home' && url.pathname === '/within') res.writeHead(302, { location: `/file${url.search}` }).end();
+            else res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ at }));
+        });
+        await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+        return { server, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
+    };
+    const away = await listen('away');
+    awayUrl = away.url;
+    const home = await listen('home');
+    return {
+        baseUrl: home.url,
+        received,
+        close: () => Promise.all([home, away].map(({ server }) => new Promise((done) => { server.closeAllConnections(); server.close(done); }))),
+    };
+}
+
+describe('createRestConnector — a configured credential stays with the configured origin', () => {
+    it.each([
+        ['an api-key header', { type: 'api-key', key: 'k-secret-1', headerName: 'X-Vendor-Key' } as RestAuth, 'x-vendor-key'],
+        ['a bearer token', { type: 'bearer', token: 'k-secret-1' } as RestAuth, 'authorization'],
+        ['a basic credential', { type: 'basic', username: 'svc', password: 'k-secret-1' } as RestAuth, 'authorization'],
+    ])('%s follows a redirect within the origin and not past it', async (_what, auth, header) => {
+        const origins = await twoOrigins();
+        try {
+            const { handlers } = createRestConnector({ baseUrl: origins.baseUrl, auth, defaultHeaders: { 'X-Second-Secret': 's-2' } });
+            expect(await handlers.request({ path: '/within' }, {})).toMatchObject({ status: 200, body: { at: 'home' } });
+            expect(await handlers.request({ path: '/moved' }, {})).toMatchObject({ status: 200, body: { at: 'away' } });
+            const [, within, , moved] = origins.received;
+            expect(within.headers[header]).toBeDefined();
+            expect(within.headers['x-second-secret']).toBe('s-2');
+            expect(moved.at).toBe('away');
+            expect(moved.headers[header]).toBeUndefined();
+            expect(moved.headers['x-second-secret']).toBeUndefined();
+        } finally {
+            await origins.close();
+        }
+    });
+
+    it('an api-key in the query is not sent past the origin either', async () => {
+        const origins = await twoOrigins();
+        try {
+            const { handlers } = createRestConnector({ baseUrl: origins.baseUrl, auth: { type: 'api-key', key: 'k-secret-1', paramName: 'key' } });
+            await handlers.request({ path: '/moved', query: { page: 2 } }, {});
+            expect(origins.received.map((r) => r.url)).toEqual(['/moved?page=2&key=k-secret-1', '/file?page=2']);
+        } finally {
+            await origins.close();
+        }
+    });
+
+    it('a signed request carries its signature only to the configured origin', async () => {
+        const origins = await twoOrigins();
+        try {
+            const requestSigner = {
+                connector: 'vendor', scheme: 'alipay-v3',
+                sign: async () => ({ headers: { 'X-Signature': 'sig-1' } }),
+            } as unknown as ConnectorRequestSigner;
+            const { handlers } = createRestConnector({ baseUrl: origins.baseUrl, requestSigner });
+            await handlers.request({ path: '/moved' }, {});
+            expect(origins.received.map((r) => r.headers['x-signature'])).toEqual(['sig-1', undefined]);
+        } finally {
+            await origins.close();
+        }
+    });
+});
+
+describe('createRestConnector — no error of a call carries the credential', () => {
+    const failure = async (options: Omit<Parameters<typeof createRestConnector>[0], 'baseUrl'> & { baseUrl?: string }) => {
+        const { handlers } = createRestConnector({
+            name: 'vendor', baseUrl: 'https://api.example.com', retryConfig: { strategy: 'no_retry' } as RetryConfig, ...options,
+        });
+        const err = await handlers.request({ path: '/a' }, {}).then(() => undefined, (e: unknown) => e);
+        expect(err).toBeInstanceOf(Error);
+        const { message, stack, cause } = err as Error;
+        return { err: err as Error, text: `${message} ${stack ?? ''} ${String((cause as Error | undefined)?.message ?? '')}` };
+    };
+
+    it.each([
+        ['bearer', { type: 'bearer', token: 'part-one\npart-two\n' } as RestAuth],
+        ['api-key', { type: 'api-key', key: 'part-one\npart-two\n' } as RestAuth],
+    ])('a %s credential no header can carry is refused before anything is sent, naming the connector only', async (_kind, auth) => {
+        const { impl, calls } = stubFetch();
+        const { err, text } = await failure({ auth, fetchImpl: impl });
+        expect(err).toMatchObject({ code: 'SERVICE_UNAVAILABLE', status: 503 });
+        expect(err.message).toContain("connector 'vendor'");
+        expect(text).not.toMatch(/part-one|part-two/);
+        expect(calls).toHaveLength(0);
+    });
+
+    it('a credential the runtime trims is sent as before', async () => {
+        const { impl, calls } = stubFetch();
+        const { handlers } = createRestConnector({ baseUrl: 'https://api.example.com', auth: { type: 'bearer', token: 'tok-1\n' }, fetchImpl: impl });
+        await handlers.request({ path: '/a' }, {});
+        expect(new Headers(calls[0].init.headers).get('authorization')).toBe('Bearer tok-1');
+    });
+
+    it('an api-key in the query is withheld from an error that names the request URL', async () => {
+        // The runtime's own fetch, which names the whole URL when it refuses one with a userinfo.
+        const { text } = await failure({
+            baseUrl: 'https://svc:pw@api.example.com',
+            auth: { type: 'api-key', key: 'k/secret 1', paramName: 'key' },
+        });
+        expect(text).toContain('api.example.com/a?key=[credential withheld]');
+        expect(text).not.toMatch(/secret/);
+    });
+
+    it('a body that is not JSON fails the call without any of the body, static or borrowed', async () => {
+        const echoing = (async (_url: string, init: RequestInit) => new Response(
+            String(new Headers(init.headers).get('authorization')).slice('Bearer '.length),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+        )) as unknown as typeof fetch;
+        const answer = async () => ({ auth: { type: 'bearer', token: 'tok-secret-1' } as const });
+        for (const options of [
+            { auth: { type: 'bearer', token: 'tok-secret-1' } as RestAuth },
+            { credentialHandle: { connector: 'vendor', get: answer, refresh: answer } },
+        ]) {
+            const { err, text } = await failure({ ...options, fetchImpl: echoing });
+            expect(err.message).toBe("connector 'vendor': the upstream answered HTTP 200 with a body that is not valid JSON");
+            expect(text).not.toMatch(/tok-|secret/);
+        }
+    });
+
+    it('every static kind is withheld from a transport error that echoes it, trimmed or not', async () => {
+        for (const auth of [
+            { type: 'bearer', token: 'tok-secret-1 ' },
+            { type: 'api-key', key: 'tok-secret-1 ' },
+            { type: 'basic', username: 'svc', password: 'tok-secret-1' },
+        ] as RestAuth[]) {
+            const echoing = (async (_url: string, init: RequestInit) => {
+                const sent = [...new Headers(init.headers).values()].join(' ');
+                throw new TypeError('fetch failed', { cause: new Error(`refused ${sent}`) });
+            }) as unknown as typeof fetch;
+            const { text } = await failure({ auth, fetchImpl: echoing });
+            expect(text).toContain('fetch failed');
+            expect(text).not.toContain('tok-secret-1');
+            expect(text).not.toContain(Buffer.from('svc:tok-secret-1').toString('base64'));
+        }
     });
 });
