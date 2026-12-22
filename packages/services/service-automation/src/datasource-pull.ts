@@ -170,7 +170,7 @@ const single = (v: unknown): string | undefined => {
 };
 
 /** The field definition `name` of an object definition, whichever of the two `fields` shapes it uses. */
-function fieldOf(def: unknown, name: string): Rec | undefined {
+export function fieldOf(def: unknown, name: string): Rec | undefined {
     const fields = isPlainObject(def) ? def.fields : undefined;
     if (Array.isArray(fields)) return fields.find((f) => isPlainObject(f) && f.name === name) as Rec | undefined;
     const field = isPlainObject(fields) ? fields[name] : undefined;
@@ -622,7 +622,8 @@ function isWritten(result: ImportRowResult | undefined): boolean {
  */
 export const REFUSED_ROW_SAMPLE = 20;
 
-function emptySummary(): ImportRunSummary {
+/** A run's report before its first batch. */
+export function emptySummary(): ImportRunSummary {
     return { total: 0, processed: 0, created: 0, updated: 0, skipped: 0, errors: 0, ok: 0, results: [], cancelled: false } as ImportRunSummary;
 }
 
@@ -631,7 +632,7 @@ function emptySummary(): ImportRunSummary {
  * refused rows added to the sample until it holds {@link REFUSED_ROW_SAMPLE},
  * renumbered to their place in the run. Nothing else of the batch is kept.
  */
-function addBatch(run: ImportRunSummary, batch: ImportRunSummary): void {
+export function addBatch(run: ImportRunSummary, batch: ImportRunSummary): void {
     const offset = run.total;
     run.total += batch.total;
     run.processed += batch.processed;

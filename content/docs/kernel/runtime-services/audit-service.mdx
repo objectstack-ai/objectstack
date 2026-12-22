@@ -106,6 +106,9 @@ services.audit.recordAuthEvent(event: {
 
 - This API is intentionally write-only. It is not a query API.
 - For querying audit history, use `services.data` against `sys_audit_log`/`sys_activity` objects.
+- Every audited write leaves its row, whatever its size. On MySQL, an `old_value`,
+  `new_value` or `metadata` wider than its column is stored in a bounded form, described in the
+  plugin's [README](https://github.com/objectstack-ai/objectstack/blob/main/packages/plugins/plugin-audit/README.md).
 - The slot is registered in `init()`, while the data engine only resolves at
   `kernel:ready`. The sink therefore resolves its engine per call, so it is safe to hold a
   reference from the moment the plugin initializes.

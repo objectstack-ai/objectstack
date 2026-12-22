@@ -577,15 +577,14 @@ describe('a check that cannot read its record refuses', () => {
     expect(completed.status, await completed.clone().text()).toBe(200);
   }, 60_000);
 
-  it('a password sign-in whose first reading cannot be taken answers what a wrong password answers and leaves no session', async () => {
+  it.each([['first', 1], ['second', 2]] as const)('a password sign-in whose %s reading cannot be taken answers 503, not a wrong password, and leaves no session', async (_which, failingRead) => {
     const s = await stage();
-    const wrong = await s.signIn(EMAIL, 'Not!The-Password-1');
     const internal = (await s.manager.getAuthContext()).internalAdapter;
     const original = internal.findCredentialAccount.bind(internal);
-    let refusedReads = 0;
+    let reads = 0;
     vi.spyOn(internal, 'findCredentialAccount').mockImplementation(async (...args: unknown[]) => {
-      if (refusedReads === 0) {
-        refusedReads += 1;
+      reads += 1;
+      if (reads === failingRead) {
         throw new Error('the credential row cannot be read');
       }
       return (original as (...a: unknown[]) => Promise<unknown>)(...args);
@@ -596,8 +595,8 @@ describe('a check that cannot read its record refuses', () => {
     const sessionsBefore = await tokens();
     const refused = await s.signIn(EMAIL, FIRST);
 
-    expect(refusedReads, 'the first reading was the one that failed').toBe(1);
-    expect({ status: refused.status, code: refused.code }).toEqual({ status: wrong.status, code: wrong.code });
+    expect(reads, 'the reading under test was taken').toBeGreaterThanOrEqual(failingRead);
+    expect({ status: refused.status, code: refused.code }).toEqual({ status: 503, code: 'SERVICE_UNAVAILABLE' });
     expect(refused.handsOutSession).toBe(false);
     expect(await tokens()).toEqual(sessionsBefore);
 
