@@ -124,44 +124,57 @@ for (const managed of [true, false]) {
         hosted(managed);
       });
 
-      it('resetNamespace() is refused when hosted: the stored row stays, and no row records its value again', async () => {
-        const reset = b.service.resetNamespace('ai');
+      // Resolution leaves the hidden row out on a hosted process (#41149), so a
+      // reset finds nothing of its own to clear. The row itself is read back
+      // self-hosted, where every row answers.
+      async function expectRowStands(): Promise<void> {
+        expect((await b.service.get('ai', 'temperature')).source).toBe('default');
+        expectNothingRecorded(b);
+        hosted(false);
+        expect((await b.service.get('ai', 'temperature')).value).toBe(0.4);
+      }
+
+      it('a clear that names the key is refused when hosted, and the stored row stands', async () => {
+        const clear = b.service.setMany('ai', { temperature: null });
         if (managed) {
-          const err = await refusal(reset);
-          expect(err.details.keys).toEqual(expect.arrayContaining(['temperature', 'max_tokens']));
-          expect((await b.service.get('ai', 'temperature')).value).toBe(0.4);
-          expectNothingRecorded(b);
+          expect((await refusal(clear)).details.keys).toEqual(['temperature']);
+          await expectRowStands();
         } else {
-          expect(await reset).toBeGreaterThan(0);
+          await clear;
           expect((await b.service.get('ai', 'temperature')).source).toBe('default');
           expectRecorded(b, 'ai', 'temperature');
         }
       });
 
-      it('the built-in reset action, run in process, is refused when hosted', async () => {
-        const run = b.service.runAction('ai', 'reset', {});
+      it('resetNamespace() clears no hidden key when hosted: the stored row stands, and no row records its value again', async () => {
+        const cleared = await b.service.resetNamespace('ai');
         if (managed) {
-          await refusal(run);
-          expect((await b.service.get('ai', 'temperature')).value).toBe(0.4);
-          expectNothingRecorded(b);
+          expect(cleared).toBe(0);
+          await expectRowStands();
         } else {
-          expect((await run).ok).toBe(true);
+          expect(cleared).toBeGreaterThan(0);
+          expect((await b.service.get('ai', 'temperature')).source).toBe('default');
           expectRecorded(b, 'ai', 'temperature');
         }
       });
 
-      it('a registered reset handler that clears the namespace (the AI service\'s shape) writes nothing when hosted', async () => {
+      it('the built-in reset action, run in process, clears no hidden key when hosted', async () => {
+        expect((await b.service.runAction('ai', 'reset', {})).ok).toBe(true);
+        if (managed) await expectRowStands();
+        else expectRecorded(b, 'ai', 'temperature');
+      });
+
+      it('a registered reset handler that clears the namespace (the AI service\'s shape) clears no hidden key when hosted', async () => {
         b.service.registerAction('ai', 'reset', async ({ ctx }) => {
           const cleared = await b.service.resetNamespace('ai', ctx ?? {});
           return { ok: true, severity: 'info', message: `cleared ${cleared}` };
         });
         const answer = await b.service.runAction('ai', 'reset', {});
+        expect(answer.ok).toBe(true);
         if (managed) {
-          expect(answer.ok).toBe(false);
-          expect((await b.service.get('ai', 'temperature')).value).toBe(0.4);
-          expectNothingRecorded(b);
+          expect(answer.message).toBe('cleared 0');
+          await expectRowStands();
         } else {
-          expect(answer.ok).toBe(true);
           expectRecorded(b, 'ai', 'temperature');
         }
       });

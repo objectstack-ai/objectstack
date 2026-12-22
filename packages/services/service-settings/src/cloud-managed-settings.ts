@@ -33,7 +33,11 @@
  *    for every caller that is not the system.
  *
  * In-process readers (the storage service, the AI service) call the service
- * directly and keep reading every value. In-process WRITERS do not get the
+ * directly and keep reading every key, but never a stored value of a hidden
+ * one: resolution leaves such a row out ({@link rowsInForce}), so the key
+ * answers from its environment variable, else its default. A row an
+ * administrator saved before the platform managed the key is thereby no longer
+ * in force, and it is not deleted. In-process WRITERS do not get the
  * same latitude: `SettingsService.setMany` refuses a write naming a hidden key
  * for every caller, the system included (see the next section).
  *
@@ -59,7 +63,8 @@
  *    `config-change-audit.ts`), the audit plugin's mirror rows over the stored
  *    row (`sys_audit_log`, `sys_activity`), the change event, and a secret's
  *    `sys_secret` cipher row. `set`, `resetNamespace`, the built-in `reset`
- *    action and any action handler that clears the namespace all reach it. On
+ *    action and any action handler that clears the namespace all reach it (a
+ *    reset names only keys with a stored row in force, so never a hidden one). On
  *    a hosted process it runs {@link assertWriteServed} first, for every
  *    caller, so a write naming a hidden key, a clear included, is refused
  *    before any of these exists.
@@ -193,6 +198,21 @@ export function cloudManagedRule(namespace: string): CloudManagedNamespaceRule |
   return Object.prototype.hasOwnProperty.call(CLOUD_MANAGED_HIDDEN_SETTINGS, namespace)
     ? CLOUD_MANAGED_HIDDEN_SETTINGS[namespace]
     : undefined;
+}
+
+/**
+ * The stored rows of `namespace` that resolution may answer from: on a
+ * cloud-managed process, none that names a hidden key. Such a row can only
+ * date from before the platform managed the key (`setMany` refuses one now),
+ * and nobody can see or clear it at a door, so it must not outrank what the
+ * platform provides. Self-hosted, every row.
+ */
+export function rowsInForce<R extends { key: string }>(namespace: string, rows: R[]): R[] {
+  const rule = cloudManagedRule(namespace);
+  if (!rule) return rows;
+  if (rule.keys === '*') return [];
+  const hidden = new Set(rule.keys);
+  return rows.filter((row) => !hidden.has(row.key));
 }
 
 function prefix(rule: CloudManagedNamespaceRule): string {

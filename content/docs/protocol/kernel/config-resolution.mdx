@@ -391,7 +391,8 @@ trusted in-process pass-through. An in-process caller
 checks, with one exception: on a cloud-managed process (`OS_CLOUD_MANAGED=1`) a
 write naming a key the hosting platform manages (any `storage` key, a hidden
 `ai` key) is refused with `SettingsCloudManagedError` for the in-process caller
-too. In-process reads of those keys still answer.
+too. In-process reads of those keys still answer, from the `OS_*` variable or the
+default, never from a row stored before the platform managed the key.
 
 The `sys_setting` object also exposes `get` / `list` through the data API for the
 admin grid in Setup. That grid is **diagnostic only** — writes must go through
