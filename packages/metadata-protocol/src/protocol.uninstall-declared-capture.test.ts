@@ -16,6 +16,8 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import { ObjectStackProtocolImplementation, captureUninstallDeclared } from './index.js';
+// Pays this dist-resolved dep's first load at collection, never inside a clocked case.
+import '@objectstack/lint';
 
 const PACKAGE_ID = 'com.example.tasksapp';
 
