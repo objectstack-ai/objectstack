@@ -25,6 +25,9 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import { HttpDispatcher } from '../http-dispatcher.js';
 import { mergeSeedDatasets } from '../seed-datasets.js';
 
+// Paid at collection, not inside a case's clock (check:test-source-alias).
+import '@objectstack/metadata';
+
 const A_ID = 'com.example.ahead.a';
 const B_ID = 'com.example.ahead.b';
 const OBJECT = 'probe_ahead';
