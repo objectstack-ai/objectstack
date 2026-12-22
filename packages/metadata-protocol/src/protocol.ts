@@ -383,7 +383,7 @@ import { refuseUnmintableMetaType } from './protocol-unmintable-meta-type.js';
 // [#25467 cut 33] The deployment's SDUI component manifest, and the load-time page `requires` report against it.
 import { reportPageRequiresAbsentAtLoad, resolveSduiManifest } from './protocol-sdui-manifest.js';
 // [#25467 cut 35] The environment's own `sys_metadata` rows: the family read, the one-row read, the served row and the package-less address.
-import { platformSkillHolderRows } from './protocol-agent-skill-platform-rows.js';
+import { getMetaItemsOrPlatformSkills, platformSkillHolderRows } from './protocol-agent-skill-platform-rows.js';
 import { findEnvironmentRow, findEnvironmentRows, findServedOverlayRow, packagelessAddress, packagelessContentPackage } from './protocol-environment-rows.js';
 // [#25467 cut 35] The stored rows of a collection, folded over the registered ones.
 import { foldStoredCollection, type StoredCollectionTargetFold } from './protocol-stored-collection-fold.js';
@@ -596,7 +596,6 @@ import { tenantAuthoredWriteRefusal } from './protocol-tenant-authored-write.js'
 // [#25467 E2 cut 1a] The metadata list reads, and also the audit and UI-view reads.
 import { auditMetaItem, getUiView } from './protocol-meta-audit-ui-view.js';
 import {
-    getMetaItems,
     getMetaItemsForExecution,
     getMetaItemsPerPackage,
     getServedMetaItem,
@@ -3464,12 +3463,13 @@ export class ObjectStackProtocolImplementation implements
     /**
      * The served list of one metadata type. [#29236] `names` narrows it to the
      * items of those names (`GetMetaItemsRequestSchema.names`): a name that
-     * matches nothing is absent, and the narrowing runs before the serving
-     * decorations, so they are computed for the named items only.
+     * matches nothing is absent, and only the named items are decorated.
+     * [#41812] The `skill` list at `packageId: '_platform'` is the platform's
+     * own skills, unfolded ({@link getMetaItemsOrPlatformSkills}).
      */
     async getMetaItems(request: { type: string; packageId?: string; names?: readonly string[]; previewDrafts?: boolean }) {
         // [#25467 E1] The body moved to `protocol-meta-list-reads.ts`; it reaches this class through `protocol-host.ts`.
-        return getMetaItems(protocolHost(this), request);
+        return getMetaItemsOrPlatformSkills(protocolHost(this), request);
     }
 
     /**

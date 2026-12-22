@@ -98,6 +98,7 @@ import {
   explainPickerGroups,
   isConfirmationRequired,
   isWidening,
+  wideningCopyKind,
   masterOf,
   overviewRows,
   sharingCopyKey,
@@ -715,6 +716,8 @@ function DefaultCell({
   // The door restores the app's value with no confirmation, so a restore that
   // widens says so on its face.
   const restoreWidens = entry ? isWidening(entry.effective, entry.appDefault) : false;
+  // From "everyone can see" the restore widens editing, not seeing (objectstack#42406).
+  const restoreWidensKey = entry && wideningCopyKind(entry.effective, entry.appDefault) === 'edit' ? 'owd.restoreWidensEdit' : 'owd.restoreWidens';
   return (
     <div className="space-y-0.5">
       <div className="flex flex-wrap items-center gap-1.5">
@@ -748,7 +751,7 @@ function DefaultCell({
                 data-testid="access-overview-owd-restore"
                 data-widens={String(restoreWidens)}
               >
-                {c(restoreWidens ? 'owd.restoreWidens' : 'owd.restore')}
+                {c(restoreWidens ? restoreWidensKey : 'owd.restore')}
               </button>
             </>
           ) : null}
@@ -799,6 +802,8 @@ export function DefaultVisibilityDialog({
   // The door confirms a value wider than the app's, whatever the current one is.
   const widerThanApp = changed && choice !== entry.appDefault && isWidening(entry.appDefault, choice);
   const needsConfirm = changed && (widensCurrent || widerThanApp || serverAsked);
+  // What the checkbox confirms: the widening of the current value, else the one against the app's value (objectstack#42406).
+  const confirmKey = wideningCopyKind(widensCurrent ? entry.effective : entry.appDefault, choice) === 'edit' ? 'owd.confirmEdit' : 'owd.confirm';
   const sentences = changeSentenceKeys(entry.effective, choice);
   const canSave = changed && !saving && (!needsConfirm || confirmed);
 
@@ -930,7 +935,7 @@ export function DefaultVisibilityDialog({
             ) : null}
             <label className="flex cursor-pointer items-start gap-2 text-sm" data-testid="owd-confirm">
               <input type="checkbox" className="mt-0.5" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
-              <span>{c('owd.confirm')}</span>
+              <span>{c(confirmKey)}</span>
             </label>
           </div>
         ) : null}

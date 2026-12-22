@@ -437,6 +437,17 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         confirmText: "恢复该 AI 服务账号？其 API 密钥会立即恢复可用，按账号自己的授权行事。其责任人必须仍是所属组织中的有效成员。",
         successMessage: "AI 服务账号已恢复"
       },
+      set_service_account_owner: {
+        label: "设置责任人",
+        description: "为该 AI 服务账号指定另一位责任人。账号自己的权限和 API 密钥保持不变。已暂停的账号在被恢复之前仍保持暂停。",
+        successMessage: "责任人已更新",
+        params: {
+          ownerId: {
+            label: "责任人",
+            helpText: "须是该账号所属组织中的有效成员，指定其他人会被拒绝。"
+          }
+        }
+      },
       update_my_profile: {
         label: "更新资料",
         successMessage: "已更新资料"

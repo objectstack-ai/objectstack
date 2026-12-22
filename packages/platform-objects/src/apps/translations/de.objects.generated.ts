@@ -437,6 +437,17 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         confirmText: "Dieses KI-Dienstkonto wieder aktivieren? Seine API-Schlüssel funktionieren sofort wieder, mit den eigenen Berechtigungen des Kontos. Die verantwortliche Person muss weiterhin aktives Mitglied seiner Organisation sein.",
         successMessage: "KI-Dienstkonto wieder aktiviert"
       },
+      set_service_account_owner: {
+        label: "Verantwortliche Person festlegen",
+        description: "Benennen Sie eine andere Person als verantwortlich für dieses KI-Dienstkonto. Das Konto behält seine eigenen Berechtigungen und API-Schlüssel. Ein ausgesetztes Konto bleibt ausgesetzt, bis es wieder aktiviert wird.",
+        successMessage: "Verantwortliche Person aktualisiert",
+        params: {
+          ownerId: {
+            label: "Verantwortliche Person",
+            helpText: "Eine Person, die aktives Mitglied der Organisation des Kontos ist. Jede andere Person wird abgelehnt."
+          }
+        }
+      },
       update_my_profile: {
         label: "Profil aktualisieren",
         successMessage: "Profil aktualisiert"

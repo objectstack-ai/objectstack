@@ -10,6 +10,7 @@ import { BAN_USER_OUTCOME_MESSAGES, BAN_USER_OUTCOME_SEVERITY } from './ban-outc
 import { MEMBERSHIP_ROLE_PARAM_HELP } from './membership-role-help.js';
 import { INVITE_PLACEMENT_AI_CLAUSE, INVITE_PLACEMENT_PARAMS } from './invite-placement-params.js';
 import { resumeServiceAccountAction } from './service-account-resume-action.js';
+import { setServiceAccountOwnerAction } from './service-account-set-owner-action.js';
 
 /**
  * The BCP-47 shape `sys_user.locale` accepts — a 2–3 letter language subtag
@@ -98,7 +99,8 @@ const MANAGED_REMOVE_PENDING_PERSON_VISIBLE =
  * `principal_kind`. So the person-only admin actions are not offered on this
  * row either: Set Password (the account holds no password and acts only
  * through its API keys), Set Manager (its accountable owner is
- * `accountable_user_id`, set at registration, never a reporting line) and
+ * `accountable_user_id`, set at registration and changed with Set Accountable
+ * Owner, never a reporting line) and
  * Impersonate User (an account never holds a session, impersonation
  * included).
  */
@@ -1112,11 +1114,12 @@ export const SysUser = ObjectSchema.create({
     // An AI service account is a `sys_user` row of kind `agent`: a registered
     // principal of its own that acts only through its own API keys, under the
     // agent ceiling, and never signs in. These actions are its registration
-    // and its key mint (plugin-auth `service-account-doors.ts`), and the
-    // resume of a suspended account (`service-account-lifecycle.ts`). Each
-    // door reads the caller from the session and judges them itself;
-    // `visible` is display only. No `ai` block: an account, its keys and its
-    // stop are a person's decision, so all three stay human-only.
+    // and its key mint (plugin-auth `service-account-doors.ts`), the resume of
+    // a suspended account and the change of its accountable owner
+    // (`service-account-lifecycle.ts`). Each door reads the caller from the
+    // session and judges them itself; `visible` is display only. No `ai`
+    // block: an account, its keys, its stop and who answers for it are a
+    // person's decision, so every one of them stays human-only.
     {
       name: 'register_service_account',
       label: 'Register AI Service Account',
@@ -1190,6 +1193,7 @@ export const SysUser = ObjectSchema.create({
       },
     },
     resumeServiceAccountAction(AGENT_ROW, SERVICE_ACCOUNT_ADMIN_VISIBLE),
+    setServiceAccountOwnerAction(AGENT_ROW, SERVICE_ACCOUNT_ADMIN_VISIBLE),
 
     // ── Self-service actions (the row owner only) ─────────────────────
     //
