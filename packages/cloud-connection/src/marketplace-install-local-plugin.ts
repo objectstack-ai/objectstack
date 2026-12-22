@@ -429,6 +429,7 @@ import type {
     IFieldFileService, IMetadataService, IObjectQLEngine, ISecurityService,
 } from '@objectstack/spec/contracts';
 import { FIELD_FILE_SERVICE } from '@objectstack/spec/contracts';
+import { preferredLocaleFromHeader } from '@objectstack/spec/system';
 import type { II18nService } from '@objectstack/spec/contracts';
 import { EVERYONE_POSITION } from '@objectstack/spec/identity';
 import type {
@@ -894,7 +895,7 @@ function accessUpgradeRecordOf(
 
 /** The service, narrowed per consumer: the one verb this door calls. */
 type AccessUpgradeCheckService = {
-    check?(request: { packageId: string; manifest: unknown; previousManifest?: unknown }): Promise<AccessUpgradeCheckAnswer>;
+    check?(request: { packageId: string; manifest: unknown; previousManifest?: unknown; locale?: string }): Promise<AccessUpgradeCheckAnswer>;
 };
 
 /** `type 'name', cell` — how the refusal names a listed adjustment. */
@@ -4226,7 +4227,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         let accessUpgradeConfirmation: InstalledEntry['accessUpgradeConfirmation'];
         let accessAdjustments: AccessFinding[] | null | undefined;
         if (upgrade) {
-            const access = await this.evaluateAccessUpgradeGate(ctx, manifestId, converted, previousEntry, body, userId);
+            // [#42711] The findings are read by the person confirming, so they
+            // are said in the language their console asks in; a caller that
+            // names none (the CLI) reads English.
+            const readerLocale = preferredLocaleFromHeader(c.req?.raw?.headers?.get?.('accept-language'));
+            const access = await this.evaluateAccessUpgradeGate(ctx, manifestId, converted, previousEntry, body, userId, readerLocale);
             if (access.refusal) return c.json(access.refusal.body, access.refusal.status);
             accessUpgradeConfirmation = access.confirmation;
             accessAdjustments = access.adjustments;
@@ -5598,6 +5603,10 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      * refusal names each one, and names the listed fail-open adjustments that
      * are unchanged and so need no acknowledgement. Every other adjustment is
      * listed only.
+     *
+     * [#42711] `readerLocale`, the request's `Accept-Language`, is the language
+     * the check says each finding and adjustment in; the token does not depend
+     * on it.
      */
     private evaluateAccessUpgradeGate = async (
         ctx: PluginContext,
@@ -5606,6 +5615,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         previousEntry: InstalledEntry | null | undefined,
         body: any,
         userId: string,
+        readerLocale: string | undefined,
     ): Promise<{
         refusal?: { body: Record<string, unknown>; status: 409 | 503 };
         confirmation?: InstalledEntry['accessUpgradeConfirmation'];
@@ -5628,6 +5638,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 packageId: manifestId,
                 manifest: converted,
                 ...(previousEntry?.manifest ? { previousManifest: this.convertPackageBodyForward(ctx, previousEntry.manifest) } : {}),
+                ...(readerLocale !== undefined ? { locale: readerLocale } : {}),
             });
         } catch (err: any) {
             answer = { outcome: 'stopped', reading: 'the access upgrade check', error: String(err?.message ?? err) };

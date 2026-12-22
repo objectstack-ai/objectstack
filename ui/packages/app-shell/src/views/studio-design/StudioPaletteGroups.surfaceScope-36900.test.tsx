@@ -26,6 +26,9 @@
  * (the menu's own seam, as `StudioMenu.test.tsx` doubles them).
  */
 
+// The source under test reaches these through a dynamic `import()`: pay their load at
+// collection, never inside a case's clocked window (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -161,7 +164,7 @@ beforeEach(() => {
   reads.state.options = {};
   reads.state.hold = null;
   fetchMock = vi.fn(async (url: string) => {
-    if (String(url).endsWith('/api/v1/packages')) {
+    if (String(url).endsWith('/api/v1/packages/summary')) {
       return {
         headers: new Headers(),
         ok: true,
