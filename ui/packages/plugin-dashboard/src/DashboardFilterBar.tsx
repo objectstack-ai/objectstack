@@ -38,7 +38,7 @@ import { useSafeTranslate, useObjectTranslation, useSafeFieldLabel, pickLocalize
 import { useDataInvalidation } from '@object-ui/react';
 import { DatasetQueryCoalescerContext, type DatasetQueryCoalescer } from './datasetQueryBatch';
 import { FilterOptionSearch, type FilterOption } from './FilterOptionSearch';
-import { filterOptionSearch, type FilterOptionSource } from './filterOptionQuery';
+import { filterOptionMatcher, type FilterOptionSource } from './filterOptionQuery';
 import {
   DATE_RANGE_PRESETS,
   toDisplayDate,
@@ -422,10 +422,10 @@ function pairOptionRows(
 const DATASET_PAGE_SIZE = 1000;
 const FALLBACK_PAGE_SIZE = 200;
 
-/** One read of an option source. `full` says it may have left values out. */
+/** One read of an option source. `cutAt` is the limit it filled, so it may have left values out. */
 interface OptionPage {
   options: FilterOption[];
-  full: boolean;
+  cutAt?: number;
 }
 
 /**
@@ -476,7 +476,7 @@ async function readOptionPage(
       // `rows` carries the display labels; the committed value comes from
       // the index-aligned `drillRawRows` — see `pairOptionRows`.
       const rawRows: any[] | undefined = Array.isArray(res?.drillRawRows) ? res.drillRawRows : undefined;
-      return { options: pairOptionRows(rows, rawRows, from), full: rows.length >= DATASET_PAGE_SIZE };
+      return { options: pairOptionRows(rows, rawRows, from), cutAt: rows.length >= DATASET_PAGE_SIZE ? DATASET_PAGE_SIZE : undefined };
     } catch {
       // The draft was refused, or the door is down: the records are next.
     }
@@ -506,7 +506,7 @@ async function readOptionPage(
     const rows: any[] = Array.isArray(records) ? records : records?.data ?? [];
     // Real records, not an aggregate answer: `r[valueField]` IS the
     // stored value here, so there is no raw sidecar to pair with.
-    return { options: pairOptionRows(rows, undefined, from), full: rows.length >= FALLBACK_PAGE_SIZE };
+    return { options: pairOptionRows(rows, undefined, from), cutAt: rows.length >= FALLBACK_PAGE_SIZE ? FALLBACK_PAGE_SIZE : undefined };
   } catch {
     return undefined;
   }
@@ -549,7 +549,7 @@ function SelectFilter({ def, value, onChange, dataSource }: { def: DashboardFilt
     if (!from || !dataSource) return;
     let cancelled = false;
     void readOptionPage(dataSource, coalescer, from).then((page) => {
-      if (!cancelled) setDynamicPage(page ?? { options: [], full: false });
+      if (!cancelled) setDynamicPage(page ?? { options: [] });
     });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -560,7 +560,8 @@ function SelectFilter({ def, value, onChange, dataSource }: { def: DashboardFilt
   // objectstack#42822: a full page may have left values out, so the list gets a
   // search that asks the server. `open` is shared by both controls, so a list
   // opened before its options arrived stays open when the search replaces it.
-  const searchable = !!pageOptions && dynamicPage!.full;
+  const cutAt = pageOptions && dynamicPage?.cutAt;
+  const searchable = !!pageOptions && cutAt !== undefined;
   const [open, setOpen] = useState(false);
   const sourceKey = JSON.stringify([from?.object, from?.valueField, from?.labelField, optionsFilterKey, invalidationNonce]);
 
@@ -580,6 +581,19 @@ function SelectFilter({ def, value, onChange, dataSource }: { def: DashboardFilt
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [unlabelled, chosen, sourceKey, dataSource]);
+
+  // A label the server cannot match (a formula, a time) leaves only the page to
+  // search, so the list says that it is cut. Asked when the list opens.
+  const [unmatchable, setUnmatchable] = useState(false);
+  useEffect(() => {
+    if (!searchable || !open || !from) return;
+    let cancelled = false;
+    void filterOptionMatcher(dataSource, from).then((matcher) => {
+      if (!cancelled) setUnmatchable(!matcher);
+    });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchable, open, sourceKey, dataSource]);
 
   const localizedOptions = useMemo(() => {
     // `def.options` is already normalized to `{ value, label }` PAIRS by
@@ -624,11 +638,17 @@ function SelectFilter({ def, value, onChange, dataSource }: { def: DashboardFilt
         value={chosen || undefined}
         options={pageOptions}
         search={async (term) => {
-          const narrowing = await filterOptionSearch(dataSource, from, term);
+          const matcher = await filterOptionMatcher(dataSource, from);
+          if (!matcher) {
+            const shown = translate(pageOptions);
+            return pageOptions.filter((_, i) => shown[i].label.toLowerCase().includes(term.toLowerCase()));
+          }
+          const narrowing = matcher(term);
           if (!narrowing) return [];
           return (await readOptionPage(dataSource, null, from, narrowing))?.options ?? null;
         }}
         searchKey={sourceKey}
+        cutAt={unmatchable ? cutAt : undefined}
         localize={translate}
         onPick={(option) => {
           if (option) setOffPage(option);

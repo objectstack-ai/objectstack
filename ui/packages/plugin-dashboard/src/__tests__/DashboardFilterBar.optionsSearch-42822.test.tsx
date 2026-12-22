@@ -22,7 +22,7 @@ import { render, screen, cleanup, fireEvent, waitFor, act } from '@testing-libra
 import type { DashboardFilterDef } from '@object-ui/core';
 import type { DataSource } from '@object-ui/types';
 import { DashboardFilterBar } from '../DashboardFilterBar';
-import { filterOptionSearch } from '../filterOptionQuery';
+import { filterOptionMatcher } from '../filterOptionQuery';
 
 // Radix Select opens on pointer events the DOM environment does not implement;
 // the same shim `DashboardFilterBar.options.test.tsx` uses.
@@ -228,7 +228,36 @@ describe('optionsFrom — a full page is searched on the server', () => {
   });
 });
 
-describe('filterOptionSearch — the condition follows how the field is shown', () => {
+describe('optionsFrom — a full page whose text the server cannot match', () => {
+  it('says the list is cut and searches what it holds, without a request that always fails', async () => {
+    const find = vi.fn(async (_object: string, _query: unknown) => ({
+      data: Array.from({ length: 200 }, (_, i) => ({ id: `c_${i + 1}`, full_name: `Person ${i + 1}` })),
+    }));
+    const dataSource = {
+      // The server refuses to group by a formula, so the records answer.
+      queryDataset: vi.fn(async () => { throw new Error('400'); }),
+      find,
+      getObjectSchema: async () => ({ fields: { full_name: { type: 'formula', returnType: 'text' } } }),
+    };
+    const onCommit = vi.fn();
+    render(<Bar def={defOf({ valueField: 'id', labelField: 'full_name' })} dataSource={dataSource} onCommit={onCommit} />);
+
+    const input = await openSearch();
+    expect(await screen.findByText('Showing first 200 records. More data may be available.')).toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: 'nobody' } });
+    expect(await screen.findByText('No results found')).toBeInTheDocument();
+    expect(screen.getByRole('note')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+
+    fireEvent.change(input, { target: { value: 'person 150' } });
+    fireEvent.click(await screen.findByRole('option', { name: 'Person 150' }));
+    expect(onCommit).toHaveBeenCalledWith('c_150');
+    expect(find).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('filterOptionMatcher — the condition follows how the field is shown', () => {
   const schemas: Record<string, unknown> = {
     order: {
       fields: {
@@ -238,20 +267,50 @@ describe('filterOptionSearch — the condition follows how the field is shown', 
         amount: { type: 'currency' },
         due: { type: 'date' },
         code: { type: 'text' },
+        owner: { type: 'user' },
+        contact: { type: 'lookup', reference: 'contact' },
+        score: { type: 'lookup', reference: 'score' },
+        hidden: { type: 'lookup', reference: 'hidden' },
+        summary_text: { type: 'formula', returnType: 'text' },
+        starts_at: { type: 'time' },
+        place: { type: 'address' },
+        watchers: { type: 'user', multiple: true },
       },
     },
+    sys_user: { nameField: 'name', fields: { name: { type: 'text' } } },
+    // As app-crm's contact: a formula title and no conventional name.
+    contact: { nameField: 'full_name', fields: { email: { type: 'email' }, first_name: { type: 'text' }, full_name: { type: 'formula' } } },
+    score: { nameField: 'points', fields: { points: { type: 'number' } } },
     account: { nameField: 'company', fields: { company: { type: 'text' }, name: { type: 'text' } } },
     // A formula title has no column to match, so the convention name is the one shown.
     ticket: { nameField: 'heading', fields: { heading: { type: 'formula' }, title: { type: 'text' } } },
   };
   const dataSource = { getObjectSchema: async (name: string) => schemas[name] } as unknown as DataSource;
-  const search = (field: string, term: string) =>
-    filterOptionSearch(dataSource, { object: 'order', valueField: field, labelField: field }, term);
+  const matcherOf = (field: string) =>
+    filterOptionMatcher(dataSource, { object: 'order', valueField: field, labelField: field });
+  const search = async (field: string, term: string) => (await matcherOf(field))!(term);
 
   it('matches a reference by the related record\'s stored name', async () => {
     expect(await search('account', 'acme')).toEqual({ account: { company: { $icontains: 'acme' } } });
     expect(await search('ticket', 'acme')).toEqual({ ticket: { title: { $icontains: 'acme' } } });
   });
+
+  it('matches a user field that leaves its target out by the user\'s name', async () => {
+    expect(await search('owner', 'ada')).toEqual({ owner: { name: { $icontains: 'ada' } } });
+  });
+
+  it('matches a reference to a record with a formula title by the text field the server labels it with, or the id shown when that is empty', async () => {
+    expect(await search('contact', 'ada')).toEqual({
+      $or: [{ contact: { first_name: { $icontains: 'ada' } } }, { contact: { $icontains: 'ada' } }],
+    });
+  });
+
+  it.each(['summary_text', 'starts_at', 'place', 'watchers', 'score', 'hidden'])(
+    'has no condition for %s, whose text the server cannot match',
+    async (field) => {
+      expect(await matcherOf(field)).toBeNull();
+    },
+  );
 
   it('matches a select by its options\' labels', async () => {
     expect(await search('stage', 'CHECK')).toEqual({
@@ -273,6 +332,7 @@ describe('filterOptionSearch — the condition follows how the field is shown', 
 
   it('matches as text when the object\'s definition cannot be read', async () => {
     const unreadable = { getObjectSchema: async () => { throw new Error('403'); } } as unknown as DataSource;
-    expect(await filterOptionSearch(unreadable, { object: 'order', valueField: 'code' }, 'x')).toEqual({ code: { $icontains: 'x' } });
+    const matcher = await filterOptionMatcher(unreadable, { object: 'order', valueField: 'code' });
+    expect(matcher!('x')).toEqual({ code: { $icontains: 'x' } });
   });
 });

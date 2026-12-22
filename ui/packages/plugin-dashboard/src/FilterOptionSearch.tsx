@@ -27,13 +27,18 @@ import {
   PopoverTrigger,
   cn,
 } from '@object-ui/components';
-import { useSafeTranslate } from '@object-ui/i18n';
+import { createSafeTranslation, useSafeTranslate } from '@object-ui/i18n';
 import { Check, ChevronDown, Loader2, RotateCcw } from 'lucide-react';
 
 export interface FilterOption {
   value: string;
   label: string;
 }
+
+const useCutNote = createSafeTranslation(
+  { 'list.dataLimitReached': 'Showing first {{limit}} records. More data may be available.' },
+  'list.dataLimitReached',
+);
 
 /** The record pickers' search debounce (`useRecordQuery`). */
 const SEARCH_DEBOUNCE_MS = 300;
@@ -56,6 +61,8 @@ export interface FilterOptionSearchProps {
   search: (term: string) => Promise<FilterOption[] | null>;
   /** Changes when the same term may have another answer. */
   searchKey: string;
+  /** Set when the search covers `options` only: the limit that read stopped at, which the list then states. */
+  cutAt: number | undefined;
   localize: (options: FilterOption[]) => FilterOption[];
   /** Hands back the option as read; `undefined` clears the filter. */
   onPick: (option: FilterOption | undefined) => void;
@@ -64,9 +71,10 @@ export interface FilterOptionSearchProps {
 }
 
 export function FilterOptionSearch({
-  open, onOpenChange, label, text, testId, value, options, search, searchKey, localize, onPick, targetClassName,
+  open, onOpenChange, label, text, testId, value, options, search, searchKey, cutAt, localize, onPick, targetClassName,
 }: FilterOptionSearchProps) {
   const tt = useSafeTranslate();
+  const { t } = useCutNote();
   const [term, setTerm] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [answer, setAnswer] = useState<{ key: string; options: FilterOption[] | null } | null>(null);
@@ -159,6 +167,11 @@ export function FilterOptionSearch({
               {shown.map((option, index) => row(option, () => pick(asRead[index])))}
             </CommandGroup>
           </CommandList>
+          {cutAt !== undefined && (
+            <p role="note" className="border-t px-3 py-2 text-xs text-muted-foreground">
+              {t('list.dataLimitReached', { limit: cutAt })}
+            </p>
+          )}
         </Command>
       </PopoverContent>
     </Popover>
