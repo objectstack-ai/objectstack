@@ -491,7 +491,7 @@ D3). Which door you write through decides whether an extension of one is accepte
 
 | Door | An extension whose `extend` names a kernel object |
 |:---|:---|
-| A package shipped as code, its `objectExtensions` | Registered at boot, like any extension. These doors do not judge it (plugin-auth extends `sys_sso_provider` this way). |
+| A package shipped as code, its `objectExtensions` | Registered at boot, like any extension (plugin-auth extends `sys_sso_provider` this way). `os validate`, `os build` and the install door refuse one that would [stop people from signing up](#fields-on-the-sign-in-tables). |
 | An `object_extension` item saved, published or restored at runtime — `PUT /api/v1/meta/object_extension/TARGET?package=ID`, the MCP and AI authoring doors — into a `.custom` pair or any other package | Refused `400 VALIDATION_ERROR` at `extend`. The sentence names the object, its owning package and its scope. |
 | Studio's **Add field** on an object of a kernel package | Refused `409 RESOURCE_CONFLICT` when the field is added, before any save: Studio first asks for the package's pair (`POST /api/v1/packages/ID/ensure-customization`), and a kernel package has none. The sentence names the package and its scope. No extension is saved, so the `400` above is never reached. |
 
@@ -510,6 +510,34 @@ and its next save, publish or restore is refused. Move its data to an object of 
 with a lookup, then delete the row. A row in a kernel package's own pair (`KERNEL_ID.custom`,
 which the 18.3.0 ensure door created) is served as it is until the kernel whitelist
 version re-identifies that pair; its line asks for no move.
+
+### Fields on the sign-in tables
+
+The sign-in library writes `sys_user`, `sys_account`, `sys_session`, `sys_member` and the
+other objects declared `managedBy: 'better-auth'`, and it writes its own columns only. A
+field your package adds is empty on every row it creates, unless the field has a default. So
+`os validate`, `os build` and the install door refuse an extension of these objects that the
+library's own writes cannot satisfy, whichever package carries it:
+
+| Refused setting | Write instead |
+|:---|:---|
+| `required: true`, or `storage.notNull: true`, with no default, with an empty default or with `defaultValue: 'current_user'` (nobody is signed in when a person signs up) | A default that is not empty, or drop the setting and ask the person for the value later |
+| `requiredWhen` that is true for a new person, with no default | A condition that is false on a new row, or a default |
+| A default the field itself refuses, such as one below its `min` | A default inside the field's own bounds |
+| `unique: true` on a field with a fixed default, or a unique index whose fields all hold the same value for every new person (`role` on `sys_user`, for example) | Drop the default, or add a field that differs per person, such as `email`, to the index |
+
+```ts
+// Refused: every sign-up would fail.
+employee_code: { type: 'text', label: 'Employee code', required: true }
+
+// Works. A `beforeInsert` hook your code registers still overwrites the default.
+employee_code: { type: 'text', label: 'Employee code', required: true, defaultValue: 'unset' }
+```
+
+Where the same package declares a `beforeInsert` hook on that object, a missing value is a
+warning that names the field and the hook, because the hook may fill it. A hook that code
+registers when the server starts is on no declaration, so these doors cannot see it: give
+the field a default too.
 
 ---
 
