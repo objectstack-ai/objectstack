@@ -170,6 +170,8 @@ import {
   actionPageResponse,
   actionRedemptionPage,
   type ActionTokenOutcome,
+  approveNeedsOutputs,
+  isDecisionRefusal,
   rejectReasonIssues,
 } from './approval-service/action-page.js';
 import {
@@ -6139,6 +6141,18 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     if (Date.parse(token.expires_at) < this.clock.now().getTime()) {
       return { ok: false, reason: 'expired' };
     }
+    const standing = await this.linkStanding(token);
+    if (!standing.ok) return standing;
+    if (approveNeedsOutputs(token.action, standing.request)) {
+      return { ok: false, reason: 'outputs_required', request: standing.request };
+    }
+    return { ok: true, token, request: standing.request };
+  }
+
+  /** Is the request a link names still pending, with the link's slot still on it? */
+  private async linkStanding(token: any): Promise<
+    { ok: true; request: ApprovalRequestRow } | Extract<ActionTokenOutcome, { ok: false }>
+  > {
     const request = await this.getRequest(token.request_id, SYSTEM_CTX);
     if (!request || request.status !== 'pending') {
       return { ok: false, reason: 'not_pending', request: request ?? undefined };
@@ -6148,7 +6162,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       // with the slot (ADR-0043 invalidation row).
       return { ok: false, reason: 'not_approver', request };
     }
-    return { ok: true, token, request };
+    return { ok: true, request };
   }
 
   /** GET confirm page: validate WITHOUT consuming — never mutates. */
@@ -6159,8 +6173,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   }
 
   /**
-   * POST redemption: consume the token FIRST (a failed decide still burns
-   * it — replay-safe), then decide as the bound approver.
+   * POST redemption: consume the token FIRST, then decide as the bound
+   * approver. The consuming write is conditional on the token being unspent,
+   * so of two POSTs at once one decides and the other is told `consumed`.
+   *
+   * A link is spent by a decision and by nothing else: when `decide` fails and
+   * the request still waits on this slot, the token is given back
+   * ({@link settleFailedRedemption}).
    *
    * A reject records the reason the approver typed on the confirm page
    * (`input.comment`), judged as every reject door judges it
@@ -6176,9 +6195,15 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     if (rejecting && rejectReasonIssues(input?.comment).length > 0) {
       return { ok: false, reason: 'reason_required', action: 'reject', request: res.request, approverId: res.token.approver_id };
     }
-    await this.engine.update('sys_approval_token', {
-      id: res.token.id, consumed_at: this.clock.now().toISOString(),
-    }, { context: SYSTEM_CTX });
+    const consumedAt = this.clock.now().toISOString();
+    try {
+      await this.engine.update('sys_approval_token', { id: res.token.id, consumed_at: consumedAt }, {
+        expect: { consumed_at: null }, context: SYSTEM_CTX,
+      });
+    } catch (err: any) {
+      if (err?.code === 'CONCURRENT_UPDATE') return { ok: false, reason: 'consumed' };
+      throw err;
+    }
     // The token IS the authentication (#3783): it is single-use, hashed at rest
     // and bound to one approver SLOT, which `resolveActionToken` has just
     // re-checked is still pending. The person behind that slot goes on the
@@ -6200,14 +6225,38 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const requestOrg = typeof res.request.organization_id === 'string' && res.request.organization_id !== ''
       ? res.request.organization_id
       : undefined;
-    const out = await this.decide(res.token.request_id, {
-      decision: res.token.action,
-      actorId: res.token.approver_id,
-      comment: rejecting ? (input!.comment as string) : 'Via action link',
-    }, person
-      ? withDeciderCredential({ isSystem: true, userId: person, ...(requestOrg ? { tenantId: requestOrg } : {}) }, 'action_link')
-      : SYSTEM_CTX);
-    return { ok: true, action: res.token.action, request: out.request, approverId: res.token.approver_id };
+    try {
+      const out = await this.decide(res.token.request_id, {
+        decision: res.token.action,
+        actorId: res.token.approver_id,
+        comment: rejecting ? (input!.comment as string) : 'Via action link',
+      }, person
+        ? withDeciderCredential({ isSystem: true, userId: person, ...(requestOrg ? { tenantId: requestOrg } : {}) }, 'action_link')
+        : SYSTEM_CTX);
+      return { ok: true, action: res.token.action, request: out.request, approverId: res.token.approver_id };
+    } catch (err) {
+      return this.settleFailedRedemption(res.token, err);
+    }
+  }
+
+  /**
+   * A link's decision failed after its token was consumed. While the request
+   * still waits on the link's slot, nothing was decided: the token is given
+   * back. A refusal is then answered as a page; any other failure is thrown,
+   * as is one whose decision was recorded (a run that did not resume).
+   */
+  private async settleFailedRedemption(token: any, err: unknown): Promise<ActionTokenOutcome> {
+    let standing: Awaited<ReturnType<ApprovalService['linkStanding']>>;
+    try {
+      standing = await this.linkStanding(token);
+      if (standing.ok) {
+        await this.engine.update('sys_approval_token', { id: token.id, consumed_at: null }, { context: SYSTEM_CTX });
+      }
+    } catch {
+      throw err;
+    }
+    if (!isDecisionRefusal(err)) throw err;
+    return standing.ok ? { ok: false, reason: 'refused', request: standing.request } : standing;
   }
 
   /**

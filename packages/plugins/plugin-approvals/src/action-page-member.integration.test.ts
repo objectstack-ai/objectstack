@@ -147,14 +147,14 @@ async function bootStack(options: { rawApp: boolean }) {
    * A pending request on its own record. [#23594] The pages name the record by
    * its id, never its title, so twins' pages differ by exactly that id.
    */
-  const openRequest = async (title = 'Annual leave') => {
+  const openRequest = async (title = 'Annual leave', step: Record<string, unknown> = {}) => {
     n += 1;
     const recordId = `LR${n}`;
     await objectql.insert('crm_leave_request', { id: recordId, title }, { context: SYSTEM } as any);
     const opened: any = await svc.openNodeRequest({
       object: 'crm_leave_request', recordId, runId: `run_${n}`, nodeId: 'manager_review',
       flowName: 'leave_approval',
-      config: { approvers: [{ type: 'user', value: APPROVER }], behavior: 'first_response' },
+      config: { approvers: [{ type: 'user', value: APPROVER }], behavior: 'first_response', ...step },
       submitterId: 'u_submitter', record: { id: recordId, title },
     } as any, SUBMITTER);
     return String(opened.id);
@@ -558,5 +558,138 @@ describe('the reject link asks for a reason — a blank one is refused on the pa
     expect(viaMountPage.status).toBe(200);
     expect(await decisionsOf(viaMember)).toEqual([expect.objectContaining({ action: 'reject', comment: 'Member door reason.' })]);
     expect(await decisionsOf(viaMount)).toEqual([expect.objectContaining({ action: 'reject', comment: 'Mount door reason.' })]);
+  });
+});
+
+describe('an approve link on a step whose decision outputs are required — told on the page, and the link stays live', () => {
+  const step = { decisionOutputs: [{ key: 'next_reviewer', type: 'user', required: true }, 'note'] };
+
+  it('GET and POST answer the same page with 200 — nothing decided, nothing consumed — through both doors', async () => {
+    const { app, svc, objectql, openRequest, statusOf, decisionsOf } = await bootStack({ rawApp: true });
+    const requestId = await openRequest('Annual leave', step);
+    const { approve } = await svc.issueActionTokens(requestId, APPROVER);
+    const page = renderResultPage('outputs_required', (await svc.getRequest(requestId, SYSTEM))!);
+
+    for (const request of [() => getRequest(approve), () => postRequest(tokenForm(approve))]) {
+      const member = await snapshot(await svc.handleActionPage(request()));
+      expect(member.status).toBe(200);
+      expect(member.headers).toEqual([['content-type', 'text/html; charset=utf-8']]);
+      expect(text(member)).toBe(page);
+      expect(await snapshot(await app!.fetch(request()))).toEqual(member);
+    }
+    // The page offers no Approve button that could only be refused.
+    expect(page).not.toContain('<form');
+    expect(await statusOf(requestId)).toBe('pending');
+    expect(await decisionsOf(requestId)).toEqual([]);
+    const tokens: any[] = await objectql.find('sys_approval_token', { where: { request_id: requestId }, context: SYSTEM } as any);
+    expect(tokens.map((t) => t.consumed_at ?? null)).toEqual([null, null]);
+  });
+
+  it('the reject link on that step still decides, as does an approve link where no output is required', async () => {
+    const { svc, openRequest, statusOf } = await bootStack({ rawApp: false });
+    const rejected = await openRequest('Annual leave', step);
+    const approved = await openRequest('Annual leave', { decisionOutputs: ['note'] });
+    const { reject } = await svc.issueActionTokens(rejected, APPROVER);
+    const { approve } = await svc.issueActionTokens(approved, APPROVER);
+    await svc.handleActionPage(postRequest(rejectForm(reject)));
+    await svc.handleActionPage(postRequest(tokenForm(approve)));
+    expect([await statusOf(rejected), await statusOf(approved)]).toEqual(['rejected', 'approved']);
+  });
+});
+
+describe('a link is spent by a decision and by nothing else', () => {
+  const consumedOf = async (objectql: ObjectQL, requestId: string) =>
+    ((await objectql.find('sys_approval_token', { where: { request_id: requestId }, context: SYSTEM } as any)) as any[])
+      .map((t) => t.consumed_at ?? null);
+
+  it('the same link clicked twice, and twice at once through the two doors: one decision, the other told "already used"', async () => {
+    const { app, svc, host, openRequest, statusOf, decisionsOf } = await bootStack({ rawApp: true });
+    const once = await openRequest();
+    const atOnce = await openRequest();
+    const first = await svc.issueActionTokens(once, APPROVER);
+    const second = await svc.issueActionTokens(atOnce, APPROVER);
+    const used = renderResultPage('consumed');
+
+    await svc.handleActionPage(postRequest(tokenForm(first.approve)));
+    expect(text(await snapshot(await svc.handleActionPage(postRequest(tokenForm(first.approve)))))).toBe(used);
+
+    const pages = await Promise.all([
+      svc.handleActionPage(postRequest(tokenForm(second.approve))),
+      app!.fetch(postRequest(tokenForm(second.approve))),
+      svc.handleActionPage(postRequest(tokenForm(second.approve))),
+    ].map(async (answer) => snapshot(await answer)));
+    const approved = renderResultPage('approved', (await svc.getRequest(atOnce, SYSTEM))!);
+    expect(pages.map((p) => p.status)).toEqual([200, 200, 200]);
+    expect(pages.map(text).sort()).toEqual([approved, used, used].sort());
+
+    for (const requestId of [once, atOnce]) {
+      expect(await statusOf(requestId)).toBe('approved');
+      expect(await decisionsOf(requestId)).toHaveLength(1);
+    }
+    expect(host.resumed).toHaveLength(2);
+  });
+
+  it('a decision the step refuses is told on the page: the request still waits, and the link is given back', async () => {
+    const { app, svc, objectql, openRequest, statusOf, decisionsOf } = await bootStack({ rawApp: true });
+    const requestId = await openRequest();
+    // The approver comes to be the request's own submitter, on a step that excludes one.
+    const row: any = (await objectql.find('sys_approval_request', { where: { id: requestId }, context: SYSTEM } as any))[0];
+    await objectql.update('sys_approval_request', {
+      id: requestId, submitter_id: APPROVER,
+      node_config_json: JSON.stringify({ ...JSON.parse(row.node_config_json), excludeSubmitter: true }),
+    }, { context: SYSTEM } as any);
+    const { approve, reject } = await svc.issueActionTokens(requestId, APPROVER);
+    const page = renderResultPage('refused', (await svc.getRequest(requestId, SYSTEM))!);
+
+    const member = await snapshot(await svc.handleActionPage(postRequest(tokenForm(approve))));
+    expect(member.status).toBe(200);
+    expect(text(member)).toBe(page);
+    expect(await snapshot(await app!.fetch(postRequest(tokenForm(approve))))).toEqual(member);
+    expect(await statusOf(requestId)).toBe('pending');
+    expect(await decisionsOf(requestId)).toEqual([]);
+    expect(await consumedOf(objectql, requestId)).toEqual([null, null]);
+    // The other link still decides: a rejection approves nothing.
+    await svc.handleActionPage(postRequest(rejectForm(reject)));
+    expect(await statusOf(requestId)).toBe('rejected');
+  });
+
+  it('a fault before the decision is thrown, and the link works once the fault is gone', async () => {
+    const { svc, objectql, openRequest, statusOf } = await bootStack({ rawApp: false });
+    const requestId = await openRequest();
+    const { approve } = await svc.issueActionTokens(requestId, APPROVER);
+    vi.spyOn(svc, 'decide').mockRejectedValueOnce(new Error('the database went away'));
+    await expect(svc.handleActionPage(postRequest(tokenForm(approve)))).rejects.toThrow('the database went away');
+    expect(await consumedOf(objectql, requestId)).toEqual([null, null]);
+    await svc.handleActionPage(postRequest(tokenForm(approve)));
+    expect(await statusOf(requestId)).toBe('approved');
+  });
+
+  it('a decision that was recorded but whose run did not resume is thrown, and its link stays spent', async () => {
+    const { svc, objectql, openRequest, statusOf } = await bootStack({ rawApp: false });
+    const requestId = await openRequest();
+    const { approve } = await svc.issueActionTokens(requestId, APPROVER);
+    const decide = svc.decide.bind(svc);
+    vi.spyOn(svc, 'decide').mockImplementationOnce(async (...args) => {
+      await decide(...args);
+      throw new Error('RESUME_FAILED: the run is stranded');
+    });
+    await expect(svc.handleActionPage(postRequest(tokenForm(approve)))).rejects.toThrow('RESUME_FAILED');
+    expect(await statusOf(requestId)).toBe('approved');
+    expect((await consumedOf(objectql, requestId)).filter(Boolean)).toHaveLength(1);
+  });
+
+  it('decided through another door between the check and the decision: told "already decided"', async () => {
+    const { svc, openRequest, statusOf } = await bootStack({ rawApp: false });
+    const requestId = await openRequest();
+    const { approve } = await svc.issueActionTokens(requestId, APPROVER);
+    const decide = svc.decide.bind(svc);
+    vi.spyOn(svc, 'decide').mockImplementationOnce(async (...args) => {
+      await svc.decideNode(requestId, { decision: 'reject', actorId: APPROVER, comment: 'No.' }, SYSTEM);
+      return decide(...args);
+    });
+    const page = await snapshot(await svc.handleActionPage(postRequest(tokenForm(approve))));
+    expect(page.status).toBe(200);
+    expect(text(page)).toBe(renderResultPage('not_pending', (await svc.getRequest(requestId, SYSTEM))!));
+    expect(await statusOf(requestId)).toBe('rejected');
   });
 });

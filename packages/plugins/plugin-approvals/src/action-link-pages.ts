@@ -137,6 +137,8 @@ const RESULT_COPY: Record<string, { cls: string; title: string; body: string }> 
   consumed:     { cls: 'warn', title: 'Already used · 链接已使用', body: 'This link was already used once. · 该链接已被使用过。' },
   not_pending:  { cls: 'warn', title: 'Already decided · 请求已处理', body: 'This request is no longer pending. · 该请求已不在待审批状态。' },
   not_approver: { cls: 'warn', title: 'No longer your approval · 已不在你名下', body: 'This approval was handed to someone else. · 该审批已转由他人处理。' },
+  outputs_required: { cls: 'warn', title: 'More information needed · 需要补充信息', body: 'Approving this step needs information this page cannot collect. Nothing was recorded. Open the Approvals Inbox to fill it in and approve. · 通过该步骤需要填写更多信息，此页面无法填写，审批结果未记录。请到审批中心填写后通过。' },
+  refused:      { cls: 'warn', title: 'Not recorded · 未记录', body: 'This decision could not be recorded from this link, and the request has not changed. Open the Approvals Inbox to decide it. · 无法通过此链接记录审批结果，请求未发生变化。请到审批中心处理。' },
 };
 
 /** The Console's approvals inbox route, relative to the Console's mount. */
