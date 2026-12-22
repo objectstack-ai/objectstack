@@ -162,7 +162,7 @@ describe('[#41999] a hook condition using a binding form the CEL engine does not
   const engineVerdict = (source: string) => ExpressionEngine.compile({ dialect: 'cel', source });
   const buildDoor = (source: string) =>
     runAuthoringRules('validate', { normalized: { objects: [task], hooks: [hookWith(['beforeUpdate'], source)] } })
-      .filter((f) => f.severity === 'error' && f.path === 'hooks[0].condition');
+      .filter((f) => f.severity === 'error' && f.rule === 'expression-invalid');
   const publishDoor = (source: string) => {
     const gate = runRuntimeAuthoringRules({ type: 'hook', item: hookWith(['beforeUpdate'], source), context: { objects: [task] } });
     expect(gate.rulesRun.length).toBeGreaterThan(0);
