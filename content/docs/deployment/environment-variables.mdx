@@ -72,6 +72,7 @@ Read by `@objectstack/service-print` when `PrintServicePlugin` is composed; see 
 |:---|:---|:---|:---|
 | `OS_PRINT_CHROMIUM_PATH` | path | — | **Local placement**: a Chromium executable on this host, launched per print (plugin option `chromiumPath`). |
 | `OS_PRINT_BROWSER_ENDPOINT` | url | — | **Remote placement**: a browser's DevTools WebSocket endpoint, connected per print (option `browserEndpoint`). The minted session cookie travels in its frames, so use `wss://` off this host and `ws://` only on loopback. Never logged beyond its scheme and host. Setting it together with `OS_PRINT_CHROMIUM_PATH` is refused. |
+| `OS_PRINT_BROWSER_TOKEN` | string | — | **Remote placement only**: the token that browser authenticates the connection by (option `browserToken`). Give the token itself, without a `Bearer ` prefix: it is sent as `Authorization: Bearer <token>` on every connection, the startup probe and each print. Never logged. Setting it without `OS_PRINT_BROWSER_ENDPOINT`, or together with `OS_PRINT_CHROMIUM_PATH`, is refused. |
 | `OS_PRINT_CONSOLE_URL` | url | — | The console URL that browser loads, `/_console` included (option `consoleUrl`). A URL carrying credentials (`user:password@`) is refused: the browser signs in with the requesting user's own session. |
 
 ## File preview
