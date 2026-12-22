@@ -717,4 +717,84 @@ describe('[#42036] the ADR-0146 D11 close over a disabled base, where a package-
         expect(String(refused?.message).startsWith(`Enable the package that holds email_template '${NAME}' first, then send this delete again`)).toBe(true);
         expect(storedRows(stores)).toBe(before);
     });
+
+    /** One packaged item of each other overlay type, as `environment-overlay-five-types.test.ts` ships them. */
+    const OTHER_TYPES = {
+        dashboard: { name: 'probe_dashboard', body: (label: string) => ({ name: 'probe_dashboard', label, widgets: [] }) },
+        report: {
+            name: 'probe_report',
+            body: (label: string) => ({ name: 'probe_report', label, type: 'summary', dataset: 'probe_metrics', rows: ['month'], values: ['amount_sum'] }),
+        },
+        view: {
+            name: 'probe_obj.probe_list',
+            body: (label: string) => ({
+                name: 'probe_obj.probe_list', object: 'probe_obj', viewKind: 'list', label,
+                config: { type: 'grid', data: { provider: 'object', object: 'probe_obj' }, columns: [{ field: 'name' }] },
+            }),
+        },
+        translation: {
+            name: 'probe_translation',
+            body: (label: string) => ({ name: 'probe_translation', label, locale: 'zh-CN', messages: { probeSave: '保存' } }),
+        },
+    } as const;
+    const CATALOG = 'com.acme.catalog';
+    /** A read-only package shipping the four, one package-less row stored for `type`, and that row's save naming no package. */
+    const seededOther = async (type: keyof typeof OTHER_TYPES) => {
+        const stores: Stores = new Map();
+        const { engine, protocol } = await boot(stores);
+        engine.registerApp({
+            id: CATALOG, name: 'acme_catalog', version: '1.0.0', namespace: 'acmecatalog',
+            objects: [{
+                name: 'probe_obj', label: 'Probe Object', sharingModel: 'private',
+                fields: { name: { name: 'name', label: 'Name', type: 'text' }, amount: { name: 'amount', label: 'Amount', type: 'number' } },
+            }],
+            views: [{
+                object: 'probe_obj',
+                listViews: { probe_list: { label: 'PKG', type: 'grid', data: { provider: 'object', object: 'probe_obj' }, columns: [{ field: 'name' }] } },
+            }],
+            datasets: [{
+                name: 'probe_metrics', label: 'Probe Metrics', object: 'probe_obj',
+                dimensions: [{ name: 'month', label: 'Month', field: 'created_at', type: 'date' }],
+                measures: [{ name: 'amount_sum', label: 'Amount', aggregate: 'sum', field: 'amount' }],
+            }],
+            dashboards: [OTHER_TYPES.dashboard.body('PKG')],
+            reports: [OTHER_TYPES.report.body('PKG')],
+        });
+        // No stack collection carries a `translation` item; this is the registry's own package seam.
+        engine.registry.registerItem('translation', OTHER_TYPES.translation.body('PKG'), 'name', CATALOG);
+        const { name, body } = OTHER_TYPES[type];
+        await (protocol as any).getOverlayRepo().put({ type, name, org: 'env' }, body('ENV'), {
+            parentVersion: null, actor: null, source: 'older-release', intent: 'override-artifact', packageId: null,
+        });
+        return { stores, engine, save: () => refusalOf(protocol.saveMetaItem({ type, name, item: body('EDITED') } as any)) };
+    };
+
+    it.each(['dashboard', 'report'] as const)('a %s, a row stored: the save gives the enable as the remedy too, nothing written', async (type) => {
+        const { stores, engine, save } = await seededOther(type);
+        const enabled = await save();
+        expect([enabled?.status, enabled?.code]).toEqual([403, 'NOT_OVERRIDABLE']);
+        expect(String(enabled?.message)).toContain(`?package=${CATALOG}.custom`);
+        engine.registry.disablePackage(CATALOG);
+        const before = storedRows(stores);
+        const refused = await save();
+        expect([refused?.status, refused?.code]).toEqual([403, 'NOT_OVERRIDABLE']);
+        expect(String(refused?.message).startsWith(`Enable the package that holds ${type} '${OTHER_TYPES[type].name}' first (`), String(refused?.message)).toBe(true);
+        expect(String(refused?.message)).not.toContain(CATALOG);
+        expect(storedRows(stores)).toBe(before);
+    });
+
+    // The disabled-holders judgment is asked of the types the registry reads by
+    // package, and these two are not among them: a write naming no package of
+    // either is not judged by it at any door yet (#42953). The close asks that
+    // one judgment, so its sentence follows when those types join it.
+    it.each(['view', 'translation'] as const)('CONTROL — a %s, a row stored: the close keeps its own sentence, as the disabled-holders judgment does not cover the type (#42953)', async (type) => {
+        const { stores, engine, save } = await seededOther(type);
+        const enabled = await save();
+        engine.registry.disablePackage(CATALOG);
+        const before = storedRows(stores);
+        const refused = await save();
+        expect([refused?.status, refused?.code, refused?.message]).toEqual([403, 'NOT_OVERRIDABLE', enabled?.message]);
+        expect(String(refused?.message)).toContain(`?package=${CATALOG}.custom`);
+        expect(storedRows(stores)).toBe(before);
+    });
 });

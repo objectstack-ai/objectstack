@@ -556,6 +556,8 @@ export class ProtocolWriteGatesFacet {
      * ({@link packagelessHolderRefusal}, on what the close's subject read), so
      * the condition has one spelling; only the sentence changes, never the code,
      * the status or which answer comes first.
+     * That judgment covers the types the registry reads by package, so a `view`
+     * and a `translation` keep the pair's sentence until they join it (#42953).
      *
      * Asked by {@link saveMetaItem} and {@link publishMetaItem} (authoring
      * writes only: the server-stated rewrites name the row they rewrite),
