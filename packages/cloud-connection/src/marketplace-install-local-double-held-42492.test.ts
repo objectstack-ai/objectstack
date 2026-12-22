@@ -93,7 +93,7 @@ async function boot() {
     await kernel.bootstrap();
     const ql = kernel.getService<ObjectQL>('objectql');
     ql.registry.logLevel = 'silent';
-    const manifest = kernel.getService<any>('manifest');
+    const manifest = kernel.getService<{ register(manifest: unknown, options?: unknown): Promise<void> | void }>('manifest');
     const register = vi.spyOn(manifest, 'register');
     const routes = new Map<string, Handler>();
     const rawApp = {
