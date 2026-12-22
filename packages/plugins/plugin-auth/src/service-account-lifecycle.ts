@@ -31,7 +31,8 @@
  *
  * ## Suspension is the ban
  *
- * Suspend writes the account's ban state (`banned`, `ban_reason`, no expiry),
+ * Suspend writes the account's ban state (`banned`, `ban_cause`, the caller's
+ * words as `ban_reason`, no expiry),
  * the state the platform administrator's ban writes, and key admission refuses
  * every key of a banned owner on its next call. Nothing is revoked, so resume
  * (lifting the ban) lets the same keys work again. The owner cannot resume, so
@@ -39,7 +40,7 @@
  * left its organization (`service-account-owner-leaves.ts` suspends it) is not
  * resumed until an administrator names a new owner. An account whose owner the
  * organization's directory deactivated or deleted, or a platform administrator
- * banned, is suspended the same way (the same module, a reason of its own for
+ * banned, is suspended the same way (the same module, a cause of its own for
  * each); a re-activation or an unban of the owner does not resume it.
  * Resume is the only writer that lifts an account's stop, and no writer
  * gives a stop an expiry or relabels one in force: the `sys_user` row guard
@@ -55,13 +56,18 @@
  * refuses to name a disabled person (`400 VALIDATION_FAILED`, field `ownerId`).
  *
  * The ban state is shared with the platform administrator's `/admin/ban-user`,
- * so this family marks its own: a suspension's `ban_reason` is
- * {@link SERVICE_ACCOUNT_SUSPENDED_REASON} (or it, `: ` and the caller's words),
- * the owner's leaving, the directory's deactivation of the owner and an
- * administrator's ban of the owner each record their own reason, and a ban
- * already in force is never rewritten. An administrator of the account's organization lifts only
- * those; any other ban only a platform administrator lifts, as the restore
- * guard keeps a platform administrator's stop of a key.
+ * so this family marks its own with a closed code in `ban_cause` (#42235,
+ * labelled in every locale on `sys_user`): a suspension records
+ * {@link SERVICE_ACCOUNT_SUSPENDED_CAUSE}, with the caller's own words, when
+ * given, in `ban_reason`; the owner's leaving, the directory's deactivation of
+ * the owner and an administrator's ban of the owner each record their own
+ * cause; and a ban already in force is never rewritten. An administrator of
+ * the account's organization lifts only those
+ * ({@link isServiceAccountFamilyStop}); any other ban only a platform
+ * administrator lifts, as the restore guard keeps a platform administrator's
+ * stop of a key. A row suspended before the cause existed carries the English
+ * reason the family wrote then ({@link isServiceAccountSuspensionReason}) and
+ * is read as this family's still.
  *
  * ## Keys
  *
@@ -95,10 +101,14 @@ import { DEV_SEED_RETIRED_REVOKE_REASON, FORCED_RESET_REVOKE_REASON } from './fo
 import { MEMBERSHIP_ENDED_REVOKE_REASON } from './membership-ended-session.js';
 import { SCIM_DEACTIVATION_REVOKE_REASON } from './scim-deactivation-key-revocation.js';
 import {
+  SERVICE_ACCOUNT_OWNER_BANNED_CAUSE,
   SERVICE_ACCOUNT_OWNER_BANNED_REASON,
+  SERVICE_ACCOUNT_OWNER_DEACTIVATED_CAUSE,
   SERVICE_ACCOUNT_OWNER_DEACTIVATED_REASON,
+  SERVICE_ACCOUNT_OWNER_LEFT_CAUSE,
   SERVICE_ACCOUNT_OWNER_LEFT_REASON,
 } from './service-account-owner-leaves.js';
+import { storedBanCause, type UserBanCause } from './user-ban-write.js';
 import { isAgentAccountRow } from './service-account-identity.js';
 import { runAsServiceAccountResume } from './service-account-stop-guard.js';
 import {
@@ -131,19 +141,30 @@ export interface ServiceAccountLifecycleDeps {
   now?(): number;
 }
 
+/** The ban cause a suspension records (`sys_user.ban_cause`); the caller's words, if any, are its `ban_reason`. */
+export const SERVICE_ACCOUNT_SUSPENDED_CAUSE = 'service_account_suspended' satisfies UserBanCause;
+
+/** The causes this family records: a suspension, and the owner's leaving, deactivation or ban. */
+export const SERVICE_ACCOUNT_FAMILY_CAUSES: readonly UserBanCause[] = Object.freeze([
+  SERVICE_ACCOUNT_SUSPENDED_CAUSE,
+  SERVICE_ACCOUNT_OWNER_LEFT_CAUSE,
+  SERVICE_ACCOUNT_OWNER_DEACTIVATED_CAUSE,
+  SERVICE_ACCOUNT_OWNER_BANNED_CAUSE,
+]);
+
 /**
- * The ban reason a suspension records: this phrase alone, or followed by
- * `: ` and the caller's own words. It marks a ban as this family's, which an
- * administrator of the account's organization may lift; any other ban (a
- * platform administrator's, through `/admin/ban-user`) only a platform
- * administrator lifts.
+ * The English `ban_reason` a suspension stored before the cause existed: this
+ * phrase alone, or followed by `: ` and the caller's own words. Nothing writes
+ * it now; a row that carries it is still this family's.
  */
 export const SERVICE_ACCOUNT_SUSPENDED_REASON = 'AI service account suspended';
 
 /**
- * Is this ban reason one this family wrote (a suspension, the owner's leaving,
- * the directory's deactivation of the owner, or an administrator's ban of the
- * owner)?
+ * Is this ban reason one of the English reasons this family stored before the
+ * cause existed (a suspension, the owner's leaving, the directory's
+ * deactivation of the owner, or an administrator's ban of the owner)? The
+ * legacy half of {@link isServiceAccountFamilyStop}, and what keeps an
+ * administrator's typed reason from reading as this family's.
  */
 export function isServiceAccountSuspensionReason(reason: unknown): boolean {
   const r = typeof reason === 'string' ? reason : '';
@@ -152,6 +173,21 @@ export function isServiceAccountSuspensionReason(reason: unknown): boolean {
     || r === SERVICE_ACCOUNT_OWNER_LEFT_REASON
     || r === SERVICE_ACCOUNT_OWNER_DEACTIVATED_REASON
     || r === SERVICE_ACCOUNT_OWNER_BANNED_REASON;
+}
+
+/**
+ * Is this row's ban one this family wrote, which an administrator of the
+ * account's organization may lift? Judged on the stored cause; a row written
+ * before the cause existed carries none, and is judged on its English reason.
+ * Any other ban (a platform administrator's, through `/admin/ban-user`) only a
+ * platform administrator lifts.
+ */
+export function isServiceAccountFamilyStop(row: unknown): boolean {
+  const cause = storedBanCause(row);
+  if (cause !== undefined) return SERVICE_ACCOUNT_FAMILY_CAUSES.includes(cause);
+  if (!row || typeof row !== 'object') return false;
+  const r = row as Record<string, unknown>;
+  return isServiceAccountSuspensionReason(r.ban_reason ?? r.banReason);
 }
 
 /** The longest ban reason a suspension records. */
@@ -266,11 +302,23 @@ export async function runSuspendServiceAccount(
   // relabelled, so a platform administrator's stop never reads as this
   // family's (which an organization administrator could then lift).
   if (isUserBanInForce(found.account as never, found.nowMs)) {
-    return ok({ userId: read.id, suspended: true, reason: found.account.ban_reason ?? null });
+    return ok({
+      userId: read.id,
+      suspended: true,
+      reason: found.account.ban_reason ?? null,
+      cause: storedBanCause(found.account) ?? null,
+    });
   }
-  const reason = words ? `${SERVICE_ACCOUNT_SUSPENDED_REASON}: ${words}` : SERVICE_ACCOUNT_SUSPENDED_REASON;
-  await writeUser(found.engine, read.id, { banned: true, ban_reason: reason, ban_expires: null });
-  return ok({ userId: read.id, suspended: true, reason });
+  // The cause marks the stop as this family's; the caller's words, when given,
+  // are the reason, and no words store no reason (#42235).
+  const reason = words ?? null;
+  await writeUser(found.engine, read.id, {
+    banned: true,
+    ban_reason: reason,
+    ban_cause: SERVICE_ACCOUNT_SUSPENDED_CAUSE,
+    ban_expires: null,
+  });
+  return ok({ userId: read.id, suspended: true, reason, cause: SERVICE_ACCOUNT_SUSPENDED_CAUSE });
 }
 
 // ── POST /service-account/resume ───────────────────────────────────────────
@@ -392,7 +440,7 @@ export async function runResumeServiceAccount(
   // administrator's stop of a key.
   if (
     isUserBanInForce(found.account as never, found.nowMs)
-    && !isServiceAccountSuspensionReason(found.account.ban_reason)
+    && !isServiceAccountFamilyStop(found.account)
     && !caller.isPlatformAdmin
   ) {
     return resumeRefusal(request, fail(
@@ -430,7 +478,7 @@ export async function runResumeServiceAccount(
   // The one lift of an AI service account's stop the row guard admits
   // (`service-account-stop-guard.ts`): every other writer is refused.
   await runAsServiceAccountResume(read.id, () =>
-    writeUser(found.engine, read.id, { banned: false, ban_reason: null, ban_expires: null }));
+    writeUser(found.engine, read.id, { banned: false, ban_reason: null, ban_cause: null, ban_expires: null }));
   return ok({ userId: read.id, suspended: false });
 }
 
