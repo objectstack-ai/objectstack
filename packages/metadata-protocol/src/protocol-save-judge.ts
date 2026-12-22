@@ -32,7 +32,7 @@
  */
 
 import { canonicalMetaType, type ObjectStackProtocolImplementation } from './protocol.js';
-import { protocolHost } from './protocol-host.js';
+import { protocolHost, type ProtocolHost } from './protocol-host.js';
 import { ProtocolSaveFacet } from './protocol-save.js';
 
 /** The request the save door takes, item included. */
@@ -61,9 +61,31 @@ const GRANT_PATH = 'objects.';
 
 /** `error` declares a client status, as every refusal of the save door does. */
 function isRefusal(error: unknown): boolean {
-    const declared = (error as { status?: unknown; statusCode?: unknown } | null | undefined);
+    const declared = error as { status?: unknown; statusCode?: unknown } | null | undefined;
     const status = typeof declared?.status === 'number' ? declared.status : declared?.statusCode;
     return typeof status === 'number' && status >= 400 && status < 500;
+}
+
+/** What the run threw, as the verdict: the judge's own stop is the acceptance, and anything else is handed over whole. */
+async function verdictOf(
+    host: Pick<ProtocolHost, 'unknownGrantObjectSaveRefusal'>,
+    type: string,
+    request: JudgedMetaItemSave,
+    error: unknown,
+): Promise<MetaItemSaveVerdict> {
+    if (error instanceof SaveReachedItsWrite) return { accepted: true };
+    if (!isRefusal(error) || type !== 'permission') return { accepted: false, error, missingGrantObjects: [] };
+    const grants = await host.unknownGrantObjectSaveRefusal(
+        type, request.item, request.name, undefined, request.writeFace, undefined,
+        request.inheritedGrantObjects, request.packageId,
+    );
+    return {
+        accepted: false,
+        error,
+        missingGrantObjects: (grants?.issues ?? [])
+            .filter((issue) => issue.path.startsWith(GRANT_PATH))
+            .map((issue) => issue.path.slice(GRANT_PATH.length)),
+    };
 }
 
 /**
@@ -110,19 +132,7 @@ export async function judgeMetaItemSave(
         // on the instance may be bound to the real one, and would write.
         await ProtocolSaveFacet.saveMetaItem(protocolHost(judging), judged);
     } catch (error) {
-        if (error instanceof SaveReachedItsWrite) return { accepted: true };
-        if (!isRefusal(error) || type !== 'permission') return { accepted: false, error, missingGrantObjects: [] };
-        const grants = await host.unknownGrantObjectSaveRefusal(
-            type, request.item, request.name, undefined, request.writeFace, undefined,
-            request.inheritedGrantObjects, request.packageId,
-        );
-        return {
-            accepted: false,
-            error,
-            missingGrantObjects: (grants?.issues ?? [])
-                .filter((issue) => issue.path.startsWith(GRANT_PATH))
-                .map((issue) => issue.path.slice(GRANT_PATH.length)),
-        };
+        return verdictOf(host, type, request, error);
     }
     throw new Error(`judgeMetaItemSave: the save of ${type} '${request.name}' ended without reaching the repository's write.`);
 }
