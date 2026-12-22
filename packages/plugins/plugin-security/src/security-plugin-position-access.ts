@@ -68,7 +68,10 @@
  *
  * Per position, the same two steps — {@link resolvePositionPrincipalSets} then
  * {@link describeObjectAccessOfSets} — so an object's chip is exactly an
- * `allowRead` row of that position's 能做什么 tab. The counts are the only
+ * `allowRead` row of that position's 能做什么 tab. The first step's store reads
+ * are made once for all the positions ({@link resolvePositionSetsInForce}),
+ * never once per position. Each step is its own `Server-Timing` member
+ * ({@link ACCESS_OVERVIEW_TIMING}). The counts are the only
  * reads of people, each behind the read of the rows it counts:
  *
  *  - holders: `countPositionHolders`, as `describePositionGrants` counts them;
@@ -89,6 +92,7 @@ import {
   securityCatalogReaderOf,
   type PermissionSetExceptionHolder,
 } from '@objectstack/core';
+import { measureServerTiming } from '@objectstack/observability';
 import { BUILTIN_IDENTITY_PLATFORM_ADMIN, EVERYONE_POSITION, GUEST_POSITION } from '@objectstack/spec';
 import type {
   AccessOverview,
@@ -147,6 +151,10 @@ export interface PositionAccessSetResolved {
  * as `describePositionGrants` resolves them: per position, in resolution
  * order, each name once. A switched-off position, and a name that names no
  * position, grant nothing. A read that fails throws.
+ *
+ * The activation ledger is read once for all of `positions`, so a caller that
+ * describes several passes them together: the answer for one position does not
+ * depend on which others are asked.
  */
 export async function resolvePositionSetsInForce(
   this: Pick<PositionAccessHost, 'bootstrapPermissionSets' | 'dbLoaderForContext' | 'logger' | 'metadata' | 'permissionEvaluator' | 'ql'>,
@@ -191,17 +199,25 @@ function isAudienceAnchor(position: string): boolean {
  * `everyone` itself always carries the member baseline: it is what every
  * member is given, so its description is the baseline beside its bindings,
  * as Setup's everyone page lists the platform baseline sets among its own.
+ *
+ * `inForce` is {@link resolvePositionSetsInForce}'s answer for a list of
+ * positions that holds this one, for a caller describing several; omitted, the
+ * position is resolved here.
  */
 export async function resolvePositionPrincipalSets(
   this: Pick<PositionAccessHost, 'baselinePermissionSets' | 'bootstrapPermissionSets' | 'dbLoaderForContext' | 'logger' | 'metadata' | 'permissionEvaluator' | 'ql'>,
   position: string,
   includeEveryone: boolean,
   context?: any,
+  inForce?: ReadonlyMap<string, PermissionSet[]>,
 ): Promise<{ includesEveryone: boolean; sets: PositionAccessSetResolved[] }> {
   const widen = includeEveryone && !isAudienceAnchor(position);
   // [Ruling 6355206139] An external member does not hold `everyone`.
   const heldPositions = widen && !holdsExternalPosition([position]) ? [position, EVERYONE_POSITION] : [position];
-  const byPosition = await resolvePositionSetsInForce.call(this, heldPositions, context);
+  // A map that lacks a held position was not resolved for it: read, never taken as "grants nothing".
+  const byPosition = inForce && heldPositions.every((held) => inForce.has(held))
+    ? inForce
+    : await resolvePositionSetsInForce.call(this, heldPositions, context);
   const out: PositionAccessSetResolved[] = [];
   const add = (set: PermissionSet, via: PositionObjectAccessSetVia) => {
     if (!out.some((s) => s.set.name === set.name)) out.push({ set, via });
@@ -427,6 +443,19 @@ const PLATFORM_ADMIN_POSITION = BUILTIN_IDENTITY_PLATFORM_ADMIN;
 export const ACCESS_OVERVIEW_GRANT_ROW_LIMIT = 5000;
 
 /**
+ * [#42697] The `Server-Timing` member each step of the overview records, when
+ * the request's timing is collected (`OS_SERVER_TIMING`, or an admin's
+ * `X-OS-Debug-Timing`), so a slow reading names the step that held it.
+ */
+export const ACCESS_OVERVIEW_TIMING = {
+  catalog: { name: 'access-catalog', desc: 'Access overview: position catalog' },
+  holders: { name: 'access-holders', desc: 'Access overview: position holders' },
+  sets: { name: 'access-sets', desc: 'Access overview: sets each position grants' },
+  objects: { name: 'access-objects', desc: 'Access overview: objects each position reads' },
+  exceptions: { name: 'access-exceptions', desc: 'Access overview: personal exceptions' },
+} as const;
+
+/**
  * Per object, how many people read it through their personal exceptions while
  * holding none of the positions `chips` lists for it. `undefined` when the
  * answer is not a count (see {@link AccessOverviewObject.exceptionHolderCount}).
@@ -488,14 +517,16 @@ export async function describeAccessOverview(
   // No reader bound to this engine means the position catalog cannot be read:
   // that is a read failure, never an overview with no positions.
   if (!catalog) throw new Error('[Security] The access overview cannot read the position catalog: no security catalog reader is bound to this engine.');
+  const timed = <T>(step: keyof typeof ACCESS_OVERVIEW_TIMING, read: () => Promise<T>): Promise<T> =>
+    measureServerTiming(ACCESS_OVERVIEW_TIMING[step].name, read, ACCESS_OVERVIEW_TIMING[step].desc);
   const positionNames = [...new Set(
-    (await catalog.list('position'))
+    (await timed('catalog', () => catalog.list('position')))
       .map((entry) => entry.name)
       .filter((name) => typeof name === 'string' && name !== '' && name !== GUEST_POSITION && name !== PLATFORM_ADMIN_POSITION),
   )].sort();
 
   const holders = tenantId && await this.canReadObject('sys_user_position', context)
-    ? await countPositionHolders(this.ql, tenantId, positionNames)
+    ? await timed('holders', () => countPositionHolders(this.ql, tenantId, positionNames))
     : new Map<string, number>();
   const positions: AccessOverviewPosition[] = positionNames.map((position) => ({
     position,
@@ -505,18 +536,28 @@ export async function describeAccessOverview(
   // Each position's chips: the `allowRead` rows of its own 能做什么 answer
   // (`describePositionObjectAccess` without `includeEveryone`: the same sets,
   // so `everyone`'s carry the member baseline).
-  const chips = new Map<string, Set<string>>();
-  for (const position of positionNames) {
-    const { sets } = await resolvePositionPrincipalSets.call(this, position, false, context);
-    for (const entry of await describeObjectAccessOfSets.call(this, sets.map((s) => s.set))) {
-      if (!entry.allowRead) continue;
-      if (!chips.has(entry.object)) chips.set(entry.object, new Set());
-      chips.get(entry.object)!.add(position);
+  const setsByPosition = await timed('sets', async () => {
+    const inForce = await resolvePositionSetsInForce.call(this, positionNames, context);
+    const out = new Map<string, PermissionSet[]>();
+    for (const position of positionNames) {
+      const { sets } = await resolvePositionPrincipalSets.call(this, position, false, context, inForce);
+      out.set(position, sets.map((s) => s.set));
     }
-  }
+    return out;
+  });
+  const chips = new Map<string, Set<string>>();
+  await timed('objects', async () => {
+    for (const [position, sets] of setsByPosition) {
+      for (const entry of await describeObjectAccessOfSets.call(this, sets)) {
+        if (!entry.allowRead) continue;
+        if (!chips.has(entry.object)) chips.set(entry.object, new Set());
+        chips.get(entry.object)!.add(position);
+      }
+    }
+  });
 
   const exceptions = tenantId && await this.canReadObject('sys_user_permission_set', context)
-    ? await countExceptionHolders.call(this, tenantId, chips, context)
+    ? await timed('exceptions', () => countExceptionHolders.call(this, tenantId, chips, context))
     : undefined;
 
   const source = this.effectiveObjectPermissionsSource();
@@ -627,9 +668,10 @@ export async function describeObjectAccess(
   const holders = tenantId && await this.canReadObject('sys_user_position', context)
     ? await countPositionHolders(this.ql, tenantId, positionNames)
     : undefined;
+  const inForce = await resolvePositionSetsInForce.call(this, positionNames, context);
   const positions: ObjectAccessPosition[] = [];
   for (const position of positionNames) {
-    const { sets } = await resolvePositionPrincipalSets.call(this, position, false, context);
+    const { sets } = await resolvePositionPrincipalSets.call(this, position, false, context, inForce);
     const access = await entryFor(sets.map((s) => s.set));
     if (!access) continue;
     positions.push({
