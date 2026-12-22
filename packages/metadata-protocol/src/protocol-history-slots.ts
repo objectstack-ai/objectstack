@@ -63,6 +63,13 @@
  * while the name has no other slot: with two holders nothing says whose it
  * is, so it is never guessed.
  *
+ * [#42948, #34402 ruling A 7666203447, ADR-0150 D3] Beside the row slots, the
+ * bare rollback counts the holders the bare read counts
+ * ({@link refuseRollbackBesideOwnItemHolders}): a name an enabled package
+ * ships in code while another package's OWN item of it is the one stored row
+ * has one row slot and two holders. The slot alone answered that row, so the
+ * rollback wrote an earlier version over the other package's item.
+ *
  * Every other type is not addressed by package on these doors: `?package=` is
  * refused `400 VALIDATION_ERROR` there, as `?member=` is on a type with no
  * members, never accepted and dropped (route rule 5).
@@ -76,6 +83,7 @@ import {
     type PackageScopedResolvableType,
 } from '@objectstack/core';
 import { PACKAGE_SLOTTED_STORE_TYPES } from '@objectstack/metadata';
+import { ownItemHoldersRefusal } from './protocol-meta-item-face.js';
 import { packageScopedRefusalOf } from './protocol-meta-item-reads.js';
 import type { ProtocolHost } from './protocol-host.js';
 import { memberOption } from './protocol-bundle-members.js';
@@ -188,6 +196,27 @@ function refuseDisabledHoldersOnlyRead(
         unbound: slots.includes(null),
     }, 'disabled-holders');
     if (judged !== undefined) throw metadataItemNotFoundError(type, name);
+}
+
+/**
+ * [#42948, #34402 ruling A 7666203447, ADR-0150 D3] Throws the refusal a
+ * rollback naming no package answers beside a package's OWN stored item of a
+ * name another enabled package ships: the judgment of the read naming no
+ * package ({@link ownItemHoldersRefusal}), `409 RESOURCE_CONFLICT` naming
+ * each holder, nothing written. Returns when there is no such second holder.
+ *
+ * Asked for a type stored per `(package, name)` only: there `?package=`
+ * names the holder whose row is restored, so the refusal has a remedy at this
+ * door. On any other type the door refuses `?package=`
+ * ({@link refusePackageSelectorOutsideSlottedTypes}), so a refusal would
+ * leave no way to roll the item back; those answer as before.
+ */
+export async function refuseRollbackBesideOwnItemHolders(
+    host: Parameters<typeof ownItemHoldersRefusal>[0], type: string, name: string, member: string | undefined,
+): Promise<void> {
+    if (!PACKAGE_SLOTTED_STORE_TYPES.has(type)) return;
+    const refusal = await ownItemHoldersRefusal(host, type, name, member);
+    if (refusal) throw refusal;
 }
 
 /**

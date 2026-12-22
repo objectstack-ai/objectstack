@@ -1,0 +1,302 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#42948] A per-item rollback naming no package, of a name another
+ * namespace's package ships, where a package holds its OWN stored item of
+ * that name.
+ *
+ * Package `crm` (namespace `crm`) ships X in code. Package `hr` (namespace
+ * `hr`) holds its own active row X, saved twice naming hr. The read, the
+ * save, the delete and the publish of X naming no package refuse there: two
+ * packages hold the name (`ownItemHoldersRefusal`, #42012, #42324, #42531).
+ * The rollback naming no package asks the same question.
+ *
+ * ## FROM (measured on `main` 180bb1f9 over this file's compositions)
+ *
+ * The rollback took its address from the stored rows alone, which know hr and
+ * not the shipper: it answered success and wrote hr's version 1 over hr's
+ * current item. On a kernel bound to an environment that was every type below,
+ * in both registration orders. On a kernel with none the registry's own
+ * judgment refused most of them; an `action` in both orders and an
+ * `email_template` crm ships first were overwritten there too.
+ *
+ * ## TO (pinned here)
+ *
+ * For every type stored per `(package, name)` whose items the read judges, it
+ * answers `409 RESOURCE_CONFLICT` naming both packages, and every stored row
+ * and version stays. `?package=` names the holder at this door for these
+ * types, so the refusal has a remedy.
+ *
+ * ## Answers as before (pinned here, green FROM and TO)
+ *
+ *  - two packages' stored rows of a name nobody ships: refused already, by the
+ *    name's row slots (`historySlotOf`);
+ *  - an item locked against writes: `403 ITEM_LOCKED`, answered before the
+ *    holders.
+ *
+ * ## CONTROLs
+ *
+ *  - the rollback naming hr restores hr's version;
+ *  - a rollback naming no package where hr alone holds the name, or where crm is
+ *    disabled restores it.
+ *
+ * The composition is the harness of
+ * `meta-publish-packageless-own-item-42531.integration.test.ts`: a REAL
+ * `ObjectQL` over a REAL `SqlDriver` (better-sqlite3, on disk), the REAL
+ * `PackageServicePlugin` and the REAL `ObjectStackProtocolImplementation`. The
+ * rollbacks call the protocol's `rollbackMetaItem`, the verb
+ * `POST /api/v1/meta/:type/:name/rollback` delegates to.
+ */
+
+import { describe, it, expect, beforeAll, afterAll, afterEach, beforeEach, vi } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { ObjectQL } from '@objectstack/objectql';
+import { SqlDriver } from '@objectstack/driver-sql';
+import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
+import {
+  SysMetadataObject,
+  SysMetadataHistoryObject,
+  SysMetadataAuditObject,
+  hashSpec,
+} from '@objectstack/metadata-core';
+import { PackageServicePlugin } from '@objectstack/service-package';
+// Paid during collection, not inside a case's clock: the state store's
+// `standalone-stack.ts` loads it lazily.
+import '@objectstack/metadata';
+import { loadDisabledPackageIds } from './package-state-store.js';
+import { getMetadataCreateSeed } from '@objectstack/spec/kernel';
+import { PACKAGE_SLOTTED_METADATA_TYPES } from '@objectstack/spec/api';
+
+const CRM = 'com.qa.crm';
+const HR = 'com.qa.hr';
+const PLATFORM_PKG = 'com.objectstack.platform';
+const ENV = 'platform';
+const X = 'qa_shared_x';
+
+const quiet = { debug() {}, info() {}, warn() {}, error() {} };
+
+let cleanup: Array<() => void | Promise<void>> = [];
+afterEach(async () => {
+  for (const c of cleanup.reverse()) await c();
+  cleanup = [];
+});
+
+const envSnapshot = { OS_HOME: process.env.OS_HOME };
+let home: string;
+beforeAll(() => {
+  home = mkdtempSync(join(tmpdir(), 'os-42948-home-'));
+  process.env.OS_HOME = home;
+});
+afterAll(() => {
+  if (envSnapshot.OS_HOME === undefined) delete process.env.OS_HOME;
+  else process.env.OS_HOME = envSnapshot.OS_HOME;
+  rmSync(home, { recursive: true, force: true });
+});
+
+let warnSpy: ReturnType<typeof vi.spyOn>;
+beforeEach(() => { warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {}); });
+afterEach(() => { warnSpy.mockRestore(); });
+
+/**
+ * One process over the database in `dir`. `opts.protocolEnvironmentId` binds
+ * the protocol to an environment, as a per-environment kernel does.
+ */
+async function boot(dir: string, opts: { protocolEnvironmentId?: string } = {}) {
+  const driver = new SqlDriver({
+    client: 'better-sqlite3',
+    connection: { filename: join(dir, 'data.sqlite') },
+    useNullAsDefault: true,
+  });
+  const objects = [SysMetadataObject, SysMetadataHistoryObject, SysMetadataAuditObject] as any[];
+  await driver.initObjects(objects);
+
+  const engine = new ObjectQL();
+  engine.registerDriver(driver as any, true);
+  await engine.init();
+  for (const o of objects) engine.registry.registerObject(o, PLATFORM_PKG);
+  // The boot seed, planted before any package row is installed.
+  engine.registry.setInitialDisabledPackageIds(loadDisabledPackageIds(ENV));
+
+  const services = new Map<string, unknown>([['objectql', engine]]);
+  const ctx: any = {
+    logger: quiet,
+    getService: (name: string) => services.get(name),
+    registerService: (name: string, service: unknown) => { services.set(name, service); },
+  };
+  const plugin = new PackageServicePlugin();
+  await plugin.init(ctx);
+  await plugin.start(ctx);
+
+  const protocol = new ObjectStackProtocolImplementation(engine as any, () => services as any, opts.protocolEnvironmentId, 'package-author');
+  services.set('protocol', protocol);
+
+  let destroyed = false;
+  const destroy = async () => {
+    if (destroyed) return;
+    destroyed = true;
+    await engine.destroy();
+  };
+  cleanup.push(destroy);
+
+  return {
+    engine,
+    protocol,
+  };
+}
+
+function newDir() {
+  const dir = mkdtempSync(join(tmpdir(), 'os-42948-db-'));
+  cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+type Row = Record<string, any>;
+type Order = 'shipped first' | 'shipped last';
+type Kernel = 'environment kernel' | 'kernel with no environment';
+const ORDERS: readonly Order[] = ['shipped first', 'shipped last'];
+const KERNELS: ReadonlyArray<readonly [Kernel, string | undefined]> = [['environment kernel', 'env_qa'], ['kernel with no environment', undefined]];
+
+/** What a type's create seed lacks of a valid body. */
+const EXTRA: Record<string, Row> = {
+  action: { objectName: 'qa_obj_a' },
+  ai_context: { object: 'qa_obj_a' },
+  connector: { type: 'api', authentication: { type: 'none' } },
+  knowledge_source: { source: { kind: 'object', object: 'qa_obj_a', content: ['name'] } },
+  tool: { binding: { type: 'action', objectName: 'qa_obj_a', name: 'do_it' }, description: 'd', parameters: { type: 'object', properties: {} } },
+  webhook: { url: 'https://example.com/x', object: 'qa_obj_a', triggers: ['create'] },
+};
+const bodyOf = (type: string, label: string, extra: Row = {}): Row => ({
+  ...((getMetadataCreateSeed(type) as Row | undefined) ?? {}), ...(EXTRA[type] ?? {}), name: X, label, ...extra,
+});
+
+type Booted = Awaited<ReturnType<typeof boot>>;
+
+/** One stored row of X: saved through the door naming its package, or `laid` straight into the store, as every package-unbound one is. */
+type Held = { packageId: string | null; state: 'active' | 'draft'; body: Row; laid?: true };
+
+async function hold(p: Booted, type: string, row: Held) {
+  if (row.packageId !== null && !row.laid) {
+    const mode = row.state === 'draft' ? { mode: 'draft' } : {};
+    await (p.protocol as any).saveMetaItem({ type, name: X, item: row.body, packageId: row.packageId, ...mode });
+    return;
+  }
+  const now = new Date().toISOString();
+  await (p.engine as any).insert('sys_metadata', {
+    id: `seed_${row.packageId ?? 'unbound'}_${row.state}`, type, name: X, package_id: row.packageId, state: row.state,
+    metadata: JSON.stringify(row.body), checksum: hashSpec(row.body, type), version: 1, created_at: now, updated_at: now,
+  }, { context: { isSystem: true } });
+}
+
+/**
+ * crm and hr installed through the protocol; crm's X registered in code
+ * before hr installs (`shipped first`), after the rows are laid (`shipped
+ * last`), or not at all (`shipped by nobody`).
+ */
+async function composition(type: string, order: Order | 'shipped by nobody', environmentId: string | undefined, rows: readonly Held[], shipped: Row = {}) {
+  const p = await boot(newDir(), { protocolEnvironmentId: environmentId });
+  const ship = () => p.engine.registry.registerItem(type as any, bodyOf(type, 'Shipped by crm', shipped) as any, 'name' as any, CRM);
+  const install = (id: string, namespace: string) => p.protocol.installPackage({ manifest: { id, name: namespace, version: '1.0.0', type: 'app', namespace } } as any);
+  await install(CRM, 'crm');
+  if (order === 'shipped first') ship();
+  await install(HR, 'hr');
+  for (const row of rows) await hold(p, type, row);
+  if (order === 'shipped last') ship();
+  return p;
+}
+
+const held = (type: string, label: string, packageId = HR, extra: Row = {}): Held => ({ packageId, state: 'active', body: bodyOf(type, label, extra) });
+/** hr's own item, saved twice. */
+const hrTwice = (type: string): Held[] => [held(type, 'hr v1'), held(type, 'hr v2')];
+
+/** `PACKAGE:STATE:LABEL` of every stored row of X. */
+async function rowsOfX(p: Booted): Promise<string[]> {
+  const rows = (await (p.engine as any).find('sys_metadata', { where: { name: X } })) as any[];
+  return rows
+    .map((r) => `${r.package_id ?? ''}:${r.state}:${(typeof r.metadata === 'string' ? JSON.parse(r.metadata) : r.metadata)?.label}`)
+    .sort();
+}
+
+/** How many versions of X are recorded. */
+const versionsOfX = async (p: Booted): Promise<number> =>
+  ((await (p.engine as any).find('sys_metadata_history', { where: { name: X }, context: { isSystem: true } })) as any[]).length;
+
+/** The door's answer: success, or a refusal's `code`, `status` and `message`. */
+type Answer = { success?: unknown; code?: unknown; status?: unknown; message?: string };
+const rollback = (p: Booted, request: Row): Promise<Answer> => (p.protocol as any).rollbackMetaItem({ name: X, toVersion: 1, ...request }).then(
+  (ok: any) => ({ success: ok?.success }),
+  (err: any) => ({ code: err?.code, status: err?.status, message: String(err?.message) }),
+);
+
+/** The refusal naming both holders: the envelope, and each package named in its message. */
+function expectRefusedNamingBoth(answer: Answer) {
+  expect({ code: answer.code, status: answer.status }, JSON.stringify(answer)).toEqual({ code: 'RESOURCE_CONFLICT', status: 409 });
+  expect(answer.message).toContain(CRM);
+  expect(answer.message).toContain(HR);
+}
+
+/** The types stored per `(package, name)` whose items the read naming no package judges by holder. */
+const TYPES = [
+  'action', 'agent', 'ai_context', 'connector', 'dataset', 'email_template', 'flow',
+  'knowledge_source', 'mapping', 'permission', 'skill', 'tool', 'webhook',
+];
+
+describe('a per-item rollback naming no package beside another package\'s own item (#42948)', () => {
+  it('pins types this door addresses by package', () => {
+    expect(TYPES.filter((type) => !(PACKAGE_SLOTTED_METADATA_TYPES as readonly string[]).includes(type))).toEqual([]);
+  });
+
+  for (const type of TYPES) for (const [kernel, environmentId] of KERNELS) for (const order of ORDERS) {
+    it(`${type} · ${kernel} · ${order}: refused naming both as the read is, nothing written; naming hr restores hr's version`, async () => {
+      const p = await composition(type, order, environmentId, hrTwice(type));
+      const before = await versionsOfX(p);
+      await expect((p.protocol as any).getMetaItem({ type, name: X })).rejects.toMatchObject({ code: 'RESOURCE_CONFLICT', status: 409 });
+
+      expectRefusedNamingBoth(await rollback(p, { type }));
+      expect(await rowsOfX(p)).toEqual([`${HR}:active:hr v2`]);
+      expect(await versionsOfX(p)).toBe(before);
+
+      const named = await rollback(p, { type, packageId: HR });
+      expect(named.success, JSON.stringify(named)).toBe(true);
+      expect(await rowsOfX(p)).toEqual([`${HR}:active:hr v1`]);
+    }, 60_000);
+  }
+
+  for (const [kernel, environmentId] of KERNELS) {
+    describe(`answers as before · ${kernel}`, () => {
+      it('two packages\' stored rows of a flow nobody ships: refused naming both, every row stays', async () => {
+        const p = await composition('flow', 'shipped by nobody', environmentId, [held('flow', 'crm v1', CRM), ...hrTwice('flow')]);
+        const rows = await rowsOfX(p);
+        expect(rows).toEqual([`${CRM}:active:crm v1`, `${HR}:active:hr v2`]);
+        for (const toVersion of [1, 2]) expectRefusedNamingBoth(await rollback(p, { type: 'flow', toVersion }));
+        expect(await rowsOfX(p)).toEqual(rows);
+      }, 60_000);
+
+      it('hr\'s locked flow answers its lock first', async () => {
+        // The metadata API never sets a lock, so the locked row is laid.
+        const p = await composition('flow', 'shipped first', environmentId, [{ ...held('flow', 'hr own', HR, { _lock: 'full' }), laid: true }]);
+        const answer = await rollback(p, { type: 'flow' });
+        expect({ code: answer.code, status: answer.status }, JSON.stringify(answer)).toEqual({ code: 'ITEM_LOCKED', status: 403 });
+        expect(await rowsOfX(p)).toEqual([`${HR}:active:hr own`]);
+      }, 60_000);
+    });
+
+    describe(`CONTROL · ${kernel}`, () => {
+      it('hr alone holds the name: the rollback naming no package restores hr\'s version', async () => {
+        const p = await composition('flow', 'shipped by nobody', environmentId, hrTwice('flow'));
+        const answer = await rollback(p, { type: 'flow' });
+        expect(answer.success, JSON.stringify(answer)).toBe(true);
+        expect(await rowsOfX(p)).toEqual([`${HR}:active:hr v1`]);
+      }, 60_000);
+
+      it('crm ships the name and is disabled: hr is the one holder, and its version is restored', async () => {
+        const p = await composition('flow', 'shipped first', environmentId, hrTwice('flow'));
+        p.engine.registry.disablePackage(CRM);
+        const answer = await rollback(p, { type: 'flow' });
+        expect(answer.success, JSON.stringify(answer)).toBe(true);
+        expect(await rowsOfX(p)).toEqual([`${HR}:active:hr v1`]);
+      }, 60_000);
+    });
+  }
+});

@@ -206,7 +206,10 @@ type RollbackMetaItemRequest = {
      * except where the read naming no package serves the row-held base
      * ({@link packagelessRowHeldBaseAddress}): there the base's slot is
      * restored, as naming the base restores it. A name the bare plain read
-     * refuses is refused `409` the same way. A name one holder holds, named
+     * refuses is refused `409` the same way. [#42948] So is a name an enabled
+     * package ships beside another package's own stored item of it, for a
+     * type stored per `(package, name)`
+     * ({@link refuseRollbackBesideOwnItemHolders}). A name one holder holds, named
      * bare, restores a version of that holder's slot (its own, the
      * environment's, or one attributed to no package); a version recorded as
      * another package's (a holder whose row was deleted) answers `404

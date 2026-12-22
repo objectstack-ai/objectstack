@@ -100,7 +100,7 @@ import {
 } from './protocol-client-failures.js';
 import { isNonCanonicalStoredType } from './protocol-stored-overlay-types.js';
 import type { RollbackMetaItemRequest } from './protocol-door-requests.js';
-import { historySlotOf, refusePackageSelectorOutsideSlottedTypes } from './protocol-history-slots.js';
+import { historySlotOf, refusePackageSelectorOutsideSlottedTypes, refuseRollbackBesideOwnItemHolders } from './protocol-history-slots.js';
 import { packagelessHolderRefusal } from './protocol-save.js';
 import { withRefusalAudit } from './protocol-refusal-audit.js';
 import type { ProtocolHost } from './protocol-host.js';
@@ -2330,6 +2330,12 @@ export class ProtocolPackageCommitsFacet {
             source: 'protocol.rollbackMetaItem',
         });
         if (_rollbackLockErr) throw _rollbackLockErr;
+        // [#42948] Named bare, two holders the row slots above do not show:
+        // the package that ships the name in code, beside another package's
+        // own row. After the lock, as the save and the publish ask it.
+        if (request.packageId === undefined) {
+            await refuseRollbackBesideOwnItemHolders(host, singularType, request.name, member);
+        }
         await host.ensureOverlayIndex();
         // [ADR-0131 D6] The environment's lineage: an organization-scoped
         // request was refused above.
