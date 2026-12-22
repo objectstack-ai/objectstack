@@ -34,9 +34,9 @@ metadata:
 ## Traps
 
 1. **No driver in `plugins:`.** `os dev` / `os serve` / `os start` resolve the driver from the database URL (`@objectstack/driver-sql` for SQL) and register `DriverPlugin`. Construct one only if you own the runtime ([Driver Selection Guide](./references/operations.md#driver-selection-guide)).
-2. **An installed package is customized from its pair, never edited.** In `hotcrm`'s writable `hotcrm.custom`, a same-named item with `overrides: { package: 'hotcrm', basedOn: '3.2.0' }` replaces the base's whole (a view, flow, action, page, dataset, …); `DELETE …?package=hotcrm.custom` restores the base's. Only the pair declares: a dependent's same-named item is refused; rename it. A permission set, position or capability is never overridden: [Setup adjusts](../objectstack-data/rules/security.md#an-installed-apps-access-is-adjusted-in-setup-in-place) a set's cells or a position's sets in place. An action override dropping a `requiredPermissions` entry is refused `declared_action_widens_access`. `PATCH /packages/:id` refuses an unread body key (`400`) ([the rest](./references/bootstrap.md#customizing-an-installed-package)).
+2. **An installed package is customized from its pair, never edited.** In `hotcrm`'s writable `hotcrm.custom`, a same-named item with `overrides: { package: 'hotcrm', basedOn: '3.2.0' }` replaces the base's whole; `DELETE …?package=hotcrm.custom` restores the base's. Only the pair declares: a dependent's same-named item is refused; rename it. A permission set, position or capability is never overridden: [Setup adjusts](../objectstack-data/rules/security.md#an-installed-apps-access-is-adjusted-in-setup-in-place) a set's cells or a position's sets in place. An action override dropping a `requiredPermissions` entry is refused `declared_action_widens_access`. `PATCH /packages/:id` refuses an unread body key (`400`) ([the rest](./references/bootstrap.md#customizing-an-installed-package)).
 3. **You own the server: `createHonoApp({ kernel })` from `@objectstack/hono`** (`prefix` defaults to `/api`). `HonoServerPlugin` is for when ObjectStack owns the socket; there are no `@objectstack/adapter-*` packages. `prefix` does not move auth: `/auth/*` follows the auth service's `basePath`, and a `prefix` that `basePath` is not inside refuses at boot ([HTTP Layer](./references/operations.md#http-layer-hono)).
-4. **`manifest.engines.protocol`** (`engines: { protocol: '^19' }`) is checked before the runtime loads anything, and an out-of-range app is refused: change it for a new protocol major, never to silence a mismatch.
+4. **`manifest.engines.protocol`** (`engines: { protocol: '^19' }`) refuses an out-of-range app before anything loads: change it for a new protocol major, never to silence a mismatch.
 5. **`manifest.namespace` is enforced once set**: with `namespace: 'crm'` every `object.name` must start with `crm_` or `defineStack` errors. Object and doc names, capabilities (`crm.export_data`) and positions carry it; every other name stays short (`send_email`). The object `name` is the table name: never set `tableName` or the retired object-level `namespace` field (refused at load), and never add a `sys_metadata` object ([Manifest](./references/bootstrap.md#manifest)).
 
 ## `defineStack()` keys
@@ -73,8 +73,9 @@ Tokens marked ° are always-on: only `--preset minimal` drops them. Every other 
 | Token | Provider package |
 |:--|:--|
 | `automation` | `@objectstack/service-automation` — flows, and any declarative `connectors:` entry |
-| `analytics`° `cache`° `storage`° `queue`° `job`° `messaging`° `realtime` `settings`° `sms`° `push` `record-context` `knowledge` | `@objectstack/service-` + the token ([the `push` block](./references/operations.md#mobile-push)) |
+| `analytics`° `cache`° `storage`° `queue`° `job`° `messaging`° `realtime` `settings`° `sms`° `push` `record-context` `knowledge` | `@objectstack/service-` + the token |
 | `mailbox` | `@objectstack/service-mailbox` — inbound mail |
+| `print`° | `@objectstack/service-print` — `POST /api/v1/print/records`; engine `OS_PRINT_CHROMIUM_PATH` or `OS_PRINT_BROWSER_ENDPOINT`, plus `OS_PRINT_CONSOLE_URL`; with none the console prints via the browser |
 | `marketplace` `package-registry`° | `@objectstack/service-package` |
 | `audit` `email`° `sharing`° `approvals` `webhooks` `pinyin-search` | `@objectstack/plugin-` + the token |
 | `mcp` | `@objectstack/mcp` |
@@ -88,9 +89,9 @@ The rest: [`requires:` in detail](./references/bootstrap.md#requires-in-detail).
 
 ## Seed Data
 
-`data:` is authored with `defineSeed()`, which **objectstack-data** owns; `mode` (`ignore` default · `upsert` · `update`) decides what a replay does to existing rows: [Import modes](../objectstack-data/references/seeds.md#import-modes).
+`data:` (`defineSeed()`): `mode` (`ignore` default · `upsert` · `update`) decides what a replay does to existing rows: [Import modes](../objectstack-data/references/seeds.md#import-modes).
 
-**A seed cannot create a person.** A `sys_user` row written through `data` is a directory row with no account. Declare the people in `demoStaff` (`name`, `email`, `manager` = another entry's `email`, a `position` / `permissionSets` this stack declares); `os dev`, and no other boot, creates each account and writes `manager_id`. `devLogins` creates and grants nothing ([Demo accounts](./references/bootstrap.md#demo-accounts--demostaff-vs-devlogins)).
+**A seed cannot create a person**: a `sys_user` row in `data` has no account. Declare the people in `demoStaff` (`name`, `email`, `manager` = another entry's `email`, a `position` / `permissionSets` this stack declares); `os dev`, and no other boot, creates each account and writes `manager_id`. `devLogins` creates and grants nothing ([Demo accounts](./references/bootstrap.md#demo-accounts--demostaff-vs-devlogins)).
 
 ## Where to go
 

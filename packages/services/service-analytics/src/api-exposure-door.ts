@@ -1,10 +1,11 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * The two GENERIC-EXIT declarations, asked at the analytics door: an object's
+ * The GENERIC-EXIT declarations, asked at the analytics door: an object's
  * `enable` block (ADR-0049 — `apiEnabled: false`, and an `apiMethods`
- * whitelist) and a field's `internal: true` flag (ADR-0100's third credential
- * channel).
+ * whitelist), and the two field declarations ADR-0100 withholds a value by — a
+ * field's `internal: true` flag and its credential TYPE (`secret`,
+ * `password`).
  *
  * ## Why the door owed them
  *
@@ -34,7 +35,12 @@
  * The field facet holds no rule either: which fields are `internal` is
  * `@objectstack/core`'s `collectInternalWriteResponseFields`, the collector
  * every write mouth and the knowledge index already ask (strict `=== true`,
- * the engine's own spelling).
+ * the engine's own spelling), and which types are credentials is the spec's
+ * `isCredentialFieldType`, the predicate the engine's credential guards key on
+ * (`collectCredentialFields`, `@objectstack/objectql`). It is the
+ * exemption-FREE question on purpose: the read mask spares `password` on a
+ * `managedBy: 'better-auth'` object so login works, and EVALUATING a
+ * credential is refused on every object, as those guards refuse it.
  *
  * ## Refused, not withheld — the precedent, measured
  *
@@ -50,6 +56,11 @@
  * the refusal-based posture this door already takes for a member it will not
  * evaluate (`stored-metadata-body-refusal.ts`, in the same envelope:
  * `400 INVALID_FIELD`, naming the object and the field).
+ *
+ * A credential-typed field has the one accepted position the engine's own guard
+ * accepts (`credential-evaluation-guard.ts`): a has-a-value check in a filter
+ * (`{ f: null }`, `$null`, `$exists`, `$empty`). Whether a credential is set is
+ * what the mask on every row already says. An `internal` field has none.
  *
  * ## Every caller, every strategy, before anything reads
  *
@@ -99,6 +110,7 @@
 import {
   apiExposureDenialReason,
   effectiveOperationsArray,
+  isCredentialFieldType,
   resolveEffectiveApiMethods,
   type ApiExposureDenialReason,
   type EnableLike,
@@ -290,6 +302,27 @@ function internalFieldError(object: string, field: string): Error {
   return err;
 }
 
+/**
+ * `400 INVALID_FIELD` for a member that evaluates a credential-typed field —
+ * the code and status the engine answers for the same field in a filter, a sort,
+ * a group key or an aggregate, with this door's own members beside them
+ * (`object`, `field`). Names the object, the field and its type, and no value.
+ */
+function credentialFieldError(object: string, field: string, type: string): Error {
+  const err = new Error(
+    `Cannot query '${object}' by '${field}': the query was not run. The ${field} field is a credential field ` +
+      `(${type}), whose stored value is withheld on every read — served as the mask, never as the value ` +
+      '(ADR-0100) — so an analytics member does not group, aggregate, filter or sort by it. Only a has-a-value ' +
+      'check is accepted on it, in a filter: { "$null": true | false }, { "$exists": true | false }, ' +
+      '{ "$empty": true | false }, or equality with null. Name another field instead.',
+  ) as DoorRefusal;
+  err.code = INVALID_FIELD;
+  err.status = 400;
+  err.object = object;
+  err.field = field;
+  return err;
+}
+
 /** Read one declaration, refusing (fail-closed) when the provider throws. */
 function declarationOf(
   object: string,
@@ -399,32 +432,52 @@ export function servesLabelTarget(
   return apiExposureDenialReason(enable, LABEL_TARGET_OPERATION) === null;
 }
 
+/** The declared type of `field` when it is a credential type, else `undefined`. */
+function credentialTypeOf(declaration: ObjectDeclaration | undefined, field: string): string | undefined {
+  const fields = declaration?.fields;
+  if (!fields || typeof fields !== 'object' || !Object.prototype.hasOwnProperty.call(fields, field)) return undefined;
+  const type = (fields as Record<string, { type?: unknown } | null | undefined>)[field]?.type;
+  return isCredentialFieldType(type) ? String(type) : undefined;
+}
+
 /**
- * Refuse the query when any member it names reads a field its object declares
- * `internal: true` — in every position, every role. `named` is what the door's
- * member resolver attributes to each object (relationship hops included); a
- * member that names no field is the field gate's to refuse, not this one's.
+ * Refuse the query when any member it names evaluates a field whose value is
+ * withheld on every generic exit: one its object declares `internal: true`, in
+ * every position, or one of a credential type, in every position but a
+ * has-a-value check ({@link NamedField.presence}). Every role, every caller.
+ * `named` is what the door's member resolver attributes to each object
+ * (relationship hops included); a member that names no field is the field
+ * gate's to refuse, not this one's.
  */
-export function assertNoInternalFieldNamed(
+export function assertNoWithheldFieldNamed(
   named: readonly NamedRead[],
   provider: ObjectDeclarationProvider,
   logger?: ExposureLogger,
 ): void {
-  const internalByObject = new Map<string, ReadonlySet<string>>();
+  const byObject = new Map<string, { declaration: ObjectDeclaration | undefined; internal: ReadonlySet<string> }>();
   for (const read of named) {
     if ('expression' in read) continue;
-    const { object, field } = read as NamedField;
-    let internal = internalByObject.get(object);
-    if (!internal) {
-      internal = new Set(collectInternalWriteResponseFields(declarationOf(object, provider, logger)));
-      internalByObject.set(object, internal);
+    const { object, field, presence } = read as NamedField;
+    let judged = byObject.get(object);
+    if (!judged) {
+      const declaration = declarationOf(object, provider, logger);
+      judged = { declaration, internal: new Set(collectInternalWriteResponseFields(declaration)) };
+      byObject.set(object, judged);
     }
-    if (internal.has(field)) {
+    if (judged.internal.has(field)) {
       logger?.warn(
         `[Analytics] refused a query naming the internal field "${field}" of "${object}" — ` +
           'internal fields are never evaluated by an analytics member',
       );
       throw internalFieldError(object, field);
+    }
+    const credentialType = presence ? undefined : credentialTypeOf(judged.declaration, field);
+    if (credentialType !== undefined) {
+      logger?.warn(
+        `[Analytics] refused a query naming the credential field "${field}" of "${object}" — ` +
+          'an analytics member may only ask whether a credential has a value',
+      );
+      throw credentialFieldError(object, field, credentialType);
     }
   }
 }

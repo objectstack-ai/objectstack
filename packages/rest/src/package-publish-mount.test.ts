@@ -43,6 +43,7 @@
 // `.js` on the relative imports: under `moduleResolution: nodenext` an
 // extension-less one does not resolve and every symbol it names becomes `any`.
 import { describe, it, expect, vi } from 'vitest';
+import { walledCatalogWriteVerdict } from '@objectstack/metadata-core';
 import { registerPackageRoutes } from './package-routes.js';
 import { mountAndRecordDirectRoutes } from './direct-mount-composition.js';
 
@@ -65,6 +66,7 @@ function createMockServer() {
 
 /** A caller who clears the write gate, so every case reaches the route body. */
 const AUTHED = {
+  resolveTenancyPosture: async () => undefined,
   resolveExecutionContext: async () => ({ userId: 'u_pkg', systemPermissions: ['manage_metadata'] }),
 };
 
@@ -259,5 +261,153 @@ describe('#7563 — the composition mounts publish on a service-less boot', () =
     const keys = mountedOn(server);
     expect(keys).toContain('POST /api/v1/packages/publish');
     expect(keys).toContain('POST /api/v1/environments/:environmentId/packages/publish');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// [ADR-0131 D3 · D12 items 7–8 · D11] a published package is the environment's
+// ---------------------------------------------------------------------------
+//
+// Under a walled tenancy posture (`isolated`, `group`) every organization shares
+// the environment's metadata, and every package write is the platform
+// operator's: the one predicate is `walledCatalogWriteVerdict`
+// (`@objectstack/metadata-core`), which the `/packages` write doors of the
+// dispatcher and the `/meta` save door ask after their capability gate. Publish
+// asks it at the same place, before the body and the `package` service. Driven
+// through the composition production calls, so the posture read is the wired one:
+// the `tenancy` service of the kernel the `package` lookup reads.
+
+/** The kernel's rejection for a service nobody registered, branded as `PluginLoader.getService` brands it. */
+const notRegistered = (name: string) =>
+  Object.assign(new Error(`Service '${name}' not found`), {
+    __objectstackServiceNotRegistered: true,
+    code: 'SERVICE_NOT_REGISTERED',
+    serviceName: name,
+  });
+
+type Tenancy = { posture: string } | 'none' | 'failing';
+
+function composeUnder(opts: { tenancy: Tenancy; posture?: string; grants?: readonly string[]; extra?: Record<string, unknown> }) {
+  const server = createMockServer();
+  const service = packageServiceStub();
+  const lookups: string[] = [];
+  mountAndRecordDirectRoutes({
+    server: server as any,
+    recorder: { recordDirectMountedRoutes: () => {} },
+    ctx: {
+      getService: (name: string) => {
+        lookups.push(name);
+        if (name === 'package') return service;
+        throw notRegistered(name);
+      },
+      getKernel: () => ({
+        getServiceAsync: async (name: string) => {
+          if (name !== 'tenancy' || opts.tenancy === 'none') throw notRegistered(name);
+          if (opts.tenancy === 'failing') throw new Error('the tenancy store did not answer');
+          return opts.tenancy;
+        },
+      }),
+      logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+    } as any,
+    versionedBase: '/api/v1',
+    resolveExecutionContext: async () => ({
+      userId: 'u_pkg',
+      systemPermissions: [...(opts.grants ?? ['manage_metadata'])],
+      ...(opts.posture !== undefined ? { posture: opts.posture } : {}),
+    }),
+    ...opts.extra,
+  });
+  return { server, service, lookups };
+}
+
+const PUBLISH_BODY = { manifest: { id: 'com.acme.crm', version: '1.0.0' }, metadata: { objects: [] } };
+
+describe('[ADR-0131 D12 items 7–8] under a walled tenancy posture publishing a package is the platform operator\'s, like every package write', () => {
+  for (const posture of ['group', 'isolated'] as const) {
+    it(`${posture}: an organization administrator holding \`manage_metadata\` is refused 403 PERMISSION_DENIED, before the package service is looked up`, async () => {
+      const { server, service, lookups } = composeUnder({ tenancy: { posture }, posture: 'TENANT_ADMIN' });
+
+      const out = await callPublish(server, PUBLISH_BODY);
+
+      expect(out.status).toBe(403);
+      expect(out.body?.success).toBe(false);
+      expect(out.body?.error?.code).toBe('PERMISSION_DENIED');
+      const verdict = walledCatalogWriteVerdict({ type: 'package', tenancyPosture: posture, callerPosture: 'TENANT_ADMIN' });
+      expect(verdict.allowed).toBe(false);
+      expect(out.body?.error?.message).toBe(verdict.allowed ? undefined : verdict.message);
+      expect(service.publish).not.toHaveBeenCalled();
+      expect(lookups).not.toContain('package');
+    });
+  }
+
+  it('the environment-scoped mount asks the same question', async () => {
+    const { server, service } = composeUnder({
+      tenancy: { posture: 'isolated' }, posture: 'TENANT_ADMIN', extra: { enableProjectScoping: true, projectResolution: 'auto' },
+    });
+
+    const out = await callPublish(server, PUBLISH_BODY, '/api/v1/environments/:environmentId/packages/publish');
+
+    expect(out.status).toBe(403);
+    expect(out.body?.error?.code).toBe('PERMISSION_DENIED');
+    expect(service.publish).not.toHaveBeenCalled();
+  });
+
+  it('the capability gate still answers first: a caller without `manage_metadata` is told which capability, not the posture', async () => {
+    const { server, service } = composeUnder({ tenancy: { posture: 'isolated' }, posture: 'TENANT_ADMIN', grants: [] });
+
+    const out = await callPublish(server, PUBLISH_BODY);
+
+    expect(out.status).toBe(403);
+    expect(out.body?.error?.code).toBe('FORBIDDEN');
+    expect(out.body?.error?.message).toContain('manage_metadata');
+    expect(out.body?.error?.message).not.toContain('tenancy posture');
+    expect(service.publish).not.toHaveBeenCalled();
+  });
+
+  it('control: the platform operator publishes under a wall', async () => {
+    for (const posture of ['group', 'isolated'] as const) {
+      const { server, service } = composeUnder({ tenancy: { posture }, posture: 'PLATFORM_ADMIN' });
+
+      const out = await callPublish(server, PUBLISH_BODY);
+
+      expect(out.status, posture).toBe(200);
+      expect(service.publish, posture).toHaveBeenCalledWith(PUBLISH_BODY);
+    }
+  });
+
+  it('control: under `single`, and with no tenancy service at all, the same organization administrator publishes as before', async () => {
+    for (const tenancy of [{ posture: 'single' }, 'none'] as const) {
+      const { server, service } = composeUnder({ tenancy, posture: 'TENANT_ADMIN' });
+
+      const out = await callPublish(server, PUBLISH_BODY);
+
+      expect(out.status, JSON.stringify(tenancy)).toBe(200);
+      expect(service.publish, JSON.stringify(tenancy)).toHaveBeenCalledWith(PUBLISH_BODY);
+    }
+  });
+
+  it('a tenancy service that is registered and cannot answer refuses 503 SERVICE_UNAVAILABLE, never a permit', async () => {
+    const { server, service } = composeUnder({ tenancy: 'failing', posture: 'TENANT_ADMIN' });
+
+    const out = await callPublish(server, PUBLISH_BODY);
+
+    expect(out.status).toBe(503);
+    expect(out.body?.success).toBe(false);
+    expect(out.body?.error?.code).toBe('SERVICE_UNAVAILABLE');
+    expect(service.publish).not.toHaveBeenCalled();
+  });
+
+  it('a registrar mounted with no way to read the posture refuses 503, never a permit', async () => {
+    const server = createMockServer();
+    const service = packageServiceStub();
+    registerPackageRoutes(server as any, () => service as any, '/api/v1', {
+      resolveExecutionContext: async () => ({ userId: 'u_pkg', systemPermissions: ['manage_metadata'] }),
+    });
+
+    const out = await callPublish(server, PUBLISH_BODY);
+
+    expect(out.status).toBe(503);
+    expect(out.body?.error?.code).toBe('SERVICE_UNAVAILABLE');
+    expect(service.publish).not.toHaveBeenCalled();
   });
 });
