@@ -30,11 +30,11 @@ import {
   type WithheldAutofill,
   copiedAutofillMessage,
   copiedAutofillNow,
-  sameValue,
   withheldAutofillMessage,
   withheldAutofillNow,
   withheldStillStands,
 } from '../lookupAutofill.js';
+import { sameValue } from '../pickOverwriteRule.js';
 import { FileCell } from '../FileField.js';
 import { toDateInputValue, toDateTimeInputValue, fromDateTimeInputValue, isImpossibleStoredDay } from '../nativeDateValue.js';
 import { useFieldTranslation } from '../useFieldTranslation.js';

@@ -172,6 +172,22 @@ describe('a cell still on the default a new line started on (objectstack#43252)'
   });
 });
 
+describe('`overwrite: true` on a declared pair of the same name replaces the cell on every pick (objectstack#43252)', () => {
+  const lookupAutofill = { product: [{ target: 'unit_price', source: 'unit_price', overwrite: true }] };
+
+  it.each([
+    ['a new line with a typed price', { ...BLANK, unit_price: 19 }],
+    ['a saved line with its stored price', { id: 'l1', ...BLANK, product: 'p1', unit_price: 25 }],
+  ])('%s: each pick writes the price, and the undeclared text still stays', async (_name, line) => {
+    render(<Host start={[{ ...line, description: 'For the Berlin office' }]} lookupAutofill={lookupAutofill} />);
+    await pick('Gadget', 'p2');
+    expect(lines()[0]).toMatchObject({ product: 'p2', description: 'For the Berlin office', unit_price: 50 });
+    type('unit_price', '45');
+    await pick('Widget', 'p1');
+    expect(lines()[0]).toMatchObject({ product: 'p1', description: 'For the Berlin office', unit_price: 25 });
+  });
+});
+
 describe('planLookupAutofill: taking a fill back out copies no amount (objectstack#43252)', () => {
   it('a record with no price empties an earlier fill and says nothing about currencies', () => {
     const plan = planLookupAutofill(

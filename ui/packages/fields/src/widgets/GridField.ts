@@ -6,15 +6,13 @@ import type { InlineGridColumn } from '@objectstack/spec/data';
 import { resolveFieldCurrency, currencyFractionDigits } from '../currency.js';
 import {
   declaredPickWrites,
-  isEmptyValue,
   judgePickWrites,
-  pickMayFill,
-  sameValue,
   type AutofillCurrencyContext,
   type LookupAutofillPair,
   type LookupAutofillPlan,
   type PickWrite,
 } from './lookupAutofill.js';
+import { isEmptyValue, pickMayFill, sameValue } from './pickOverwriteRule.js';
 import { fieldHelpText } from '../fieldHelpText.js';
 // Type-only: erased at build, so it adds no edge to the bundle graph. The one
 // RUNTIME edge to the widget body is the `import()` in `loadGridFieldWidget`.
@@ -279,7 +277,7 @@ export function lookupAutofillPatch(
   columns: GridColumn[],
   col: GridColumn,
   record: any,
-  declared?: { pairs?: readonly LookupAutofillPair[]; row?: Row; previous?: Row | null; startedOn?: Row | null },
+  declared?: { pairs?: readonly LookupAutofillPair[]; row?: Row; previous?: Row | null },
   currency?: AutofillCurrencyContext,
 ): Row {
   return planLookupAutofill(columns, col, record, declared, currency).patch;

@@ -2,6 +2,7 @@ import type { Field as SpecField } from '@objectstack/spec/data';
 import { recordCurrencyField, recordCurrencyPath, resolveFieldCurrency, type FieldCurrencyConfig } from '@object-ui/i18n';
 import { formatCurrency } from './number-format.js';
 import { withFollowedParentObject } from '../currency.js';
+import { isEmptyValue, pickMayFill, sameValue } from './pickOverwriteRule.js';
 
 /**
  * One declared `{ target, source, overwrite? }` pair of `@objectstack/spec`'s
@@ -17,28 +18,6 @@ export type LookupAutofillPair = NonNullable<SpecField['lookupAutofill']>[number
 export type LookupAutofillByField = Readonly<Record<string, readonly LookupAutofillPair[]>>;
 
 type Values = Record<string, unknown>;
-
-/** A target holding nothing a person could have written. */
-export function isEmptyValue(v: unknown): boolean {
-  return v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0);
-}
-
-export function sameValue(a: unknown, b: unknown): boolean {
-  if (Object.is(a, b)) return true;
-  if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false;
-  return JSON.stringify(a) === JSON.stringify(b);
-}
-
-/**
- * May a pick write a cell or field that holds `held`? Only while it is empty,
- * or still holds the value an earlier pick filled in: `previous`, the record
- * the lookup held from an earlier pick, read at the same `source`. The one
- * rule of the declared pairs and of the line grid's same-named copy
- * (objectstack#43252).
- */
-export function pickMayFill(held: unknown, source: string, previous: Values | null | undefined): boolean {
-  return isEmptyValue(held) || (!!previous && source in previous && sameValue(held, previous[source]));
-}
 
 /**
  * The writes one pick in a lookup makes under its declared `lookupAutofill`

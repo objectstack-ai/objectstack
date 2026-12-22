@@ -304,8 +304,8 @@ product's `list_price`.
   ordinary write. Nothing on the write path reads the key: an import or an API
   write that sets the lookup fills nothing.
 - **In a line-item grid**, the column key `autofill` still governs only the grid's
-  same-named copy; a declared pair applies under its own overwrite rule and takes
-  its target out of that copy. A master-detail collection whose `relationshipField`
+  same-named copy; a declared pair applies whatever that key says and takes its
+  target out of that copy. A master-detail collection whose `relationshipField`
   is set and whose every column carries its `type` loads no child fields, so it
   sees no pairs and keeps only the same-named copy.
 - **The same-named copy keeps what a user wrote**, under the default overwrite rule
@@ -314,7 +314,9 @@ product's `list_price`.
   held, stays: change the product on a saved line and the old price stays, until
   someone enters the new one or clears the cell and picks again. On a line that is
   not saved yet, the copy also fills a cell nobody has edited since the line
-  started on its field's default.
+  started on its field's default. To replace the cell on every pick, declare the
+  pair on the lookup field with `overwrite: true`: `{ target: 'unit_price', source:
+  'unit_price', overwrite: true }`.
 
 The key's full contract is in the [Field reference](/docs/references/data/field).
 
