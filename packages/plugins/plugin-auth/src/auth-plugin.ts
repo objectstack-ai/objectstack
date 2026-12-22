@@ -6489,27 +6489,6 @@ export class AuthPlugin implements Plugin {
           }
         }
 
-        // Public-cache JWKS: it's static JSON that only changes when the
-        // signing key rotates (default ~30 days). better-auth doesn't set
-        // any Cache-Control header, so every relying party currently
-        // re-fetches it on every JWT verification (≈700 ms warm against a
-        // Container DO + Neon). Add a conservative public cache so CF's
-        // edge can short-circuit repeated fetches. The 5-min freshness +
-        // 24 h SWR window is well inside better-auth's default rotation
-        // and matches what most IdPs publish (Auth0, Cognito, Google).
-        try {
-          const url = c.req.url as string;
-          if (response.ok && /\/jwks(\?|$)/.test(url)) {
-            const existing = response.headers.get('cache-control');
-            if (!existing) {
-              response.headers.set(
-                'cache-control',
-                'public, max-age=300, stale-while-revalidate=86400',
-              );
-            }
-          }
-        } catch { /* best-effort header annotation */ }
-
         return response;
       } catch (error) {
         // [#32637] On the private table an exception is not answered here: it
@@ -6730,7 +6709,8 @@ export class AuthPlugin implements Plugin {
     // Cache-Control for OIDC discovery docs. These describe stable issuer
     // configuration (endpoints, supported scopes, signing algs); they
     // change only on app redeploy. CF edge can short-circuit repeated
-    // fetches and dramatically cut SSO first-call latency.
+    // fetches and dramatically cut SSO first-call latency. They carry no
+    // signing key: `/jwks` does, and sets its own lifetime (`jwksCacheControl`).
     const DISCOVERY_CACHE = 'public, max-age=300, stale-while-revalidate=86400';
     const withDiscoveryCache = async (handler: (req: Request) => Promise<Response> | Response, req: Request): Promise<Response> => {
       const resp = await handler(req);

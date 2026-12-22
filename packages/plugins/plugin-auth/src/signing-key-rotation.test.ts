@@ -26,9 +26,12 @@ import { describe, it, expect, afterAll, afterEach, beforeEach, vi } from 'vites
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Hono } from 'hono';
+import { compactVerify, createRemoteJWKSet, customFetch } from 'jose';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { AuthManager } from './auth-manager.js';
+import { AuthPlugin } from './auth-plugin.js';
 // The SSO discovery egress guard the source loads with a dynamic import, paid
 // here, during collection (check-test-source-alias, "The source reach").
 import '@objectstack/core/egress';
@@ -39,6 +42,7 @@ import {
 } from './signing-key-expiry-backfill.js';
 
 const BASE = 'http://localhost:3000';
+const JWKS_URL = `${BASE}/api/v1/auth/jwks`;
 const SYS = { context: { isSystem: true } } as const;
 const USER = 'usr_40269';
 const CLIENT = 'client_40269';
@@ -99,8 +103,18 @@ async function replica(filename: string) {
     secret: 'test-secret-at-least-32-chars-long-40269', baseUrl: BASE, dataEngine: engine as never,
   } as never);
   const api: any = await manager.getApi();
+  // The deployment's own door to the document: the routes the plugin mounts.
+  const app = new Hono();
+  const plugin = new AuthPlugin({ secret: 'test-secret-at-least-32-chars-long-40269', baseUrl: BASE } as never);
+  (plugin as any).authManager = manager;
+  (plugin as any).registerAuthRoutes({ getRawApp: () => app, getPort: () => 0 }, {
+    getService: () => undefined, getServices: () => new Map(), hook: () => undefined, trigger: () => undefined,
+    logger: { info: () => undefined, warn: () => undefined, debug: () => undefined, error: () => undefined },
+  });
   return {
     engine: engine as any,
+    /** `/jwks` as the network sees it, headers included. */
+    jwks: async (): Promise<Response> => app.request(JWKS_URL),
     /** A token for this deployment's MCP resource, signed by the jwt plugin. */
     sign: async (): Promise<string> => (await api.signJWT({
       body: {
@@ -221,5 +235,87 @@ describe('[#40269] signing keys rotate, on two replicas of one database', () => 
     vi.setSystemTime(upgrade + INTERVAL + 1_000);
     expect(kidOf(await restarted.sign())).not.toBe(old);
     expect(error).not.toHaveBeenCalled();
+  }, 60_000);
+});
+
+/**
+ * A cache between a relying party and the deployment that uses every permission
+ * the response's `Cache-Control` gives it: fresh for `max-age` (RFC 9111), then
+ * served stale while it revalidates for `stale-while-revalidate` (RFC 5861).
+ */
+function httpCache(origin: () => Promise<Response>) {
+  let stored: { body: string; at: number; control: string } | undefined;
+  const seconds = (control: string, name: string) => Number(new RegExp(`(?:^|[ ,])${name}=(\\d+)`).exec(control)?.[1] ?? 0);
+  const refresh = async () => {
+    const response = await origin();
+    stored = { body: await response.text(), at: Date.now(), control: response.headers.get('cache-control') ?? '' };
+  };
+  const cache = {
+    originReads: 0,
+    fetch: async (): Promise<Response> => {
+      const ageMs = stored ? Date.now() - stored.at : Infinity;
+      const freshMs = stored ? seconds(stored.control, 'max-age') * 1000 : 0;
+      const staleMs = stored ? seconds(stored.control, 'stale-while-revalidate') * 1000 : 0;
+      if (ageMs < freshMs) return new Response(stored!.body);
+      const stale = ageMs < freshMs + staleMs ? stored!.body : undefined;
+      cache.originReads += 1;
+      await refresh();
+      return new Response(stale ?? stored!.body);
+    },
+  };
+  return cache;
+}
+
+/** A relying party on `jose`: it holds its key set, and re-fetches it for a key id it does not know. */
+function relyingParty(cache: ReturnType<typeof httpCache>) {
+  const keys = createRemoteJWKSet(new URL(JWKS_URL), { [customFetch]: cache.fetch, cacheMaxAge: Infinity });
+  return async (token: string) => (await compactVerify(token, keys)).protectedHeader.kid === kidOf(token);
+}
+
+describe('[#42875] a relying party behind a shared cache verifies the new key as soon as it signs', () => {
+  // How long before the rotation the cache last read the document: inside the
+  // freshness lifetime, and far enough outside it for a stale answer.
+  it.each([['1 minute', MINUTE], ['2 hours', 120 * MINUTE]])(
+    'the cache read the document %s before the rotation', async (_, before) => {
+      const { a, b } = await twoReplicas();
+      const cache = httpCache(b.jwks);
+      const verify = relyingParty(cache);
+
+      vi.setSystemTime(T0 + 1);
+      const first = await a.sign();
+      vi.setSystemTime(T0 + INTERVAL - before);
+      expect(await verify(first)).toBe(true);
+
+      vi.setSystemTime(T0 + INTERVAL + 1_000);
+      const second = await a.sign();
+      expect(kidOf(second)).not.toBe(kidOf(first));
+      expect(await verify(second)).toBe(true);
+      expect(await verify(first), 'the old key is still published').toBe(true);
+    }, 60_000);
+
+  it('the cache read the document after the expiry, before anyone minted the successor', async () => {
+    const { a, b } = await twoReplicas();
+    const cache = httpCache(b.jwks);
+    const verify = relyingParty(cache);
+    const first = await a.sign();
+
+    vi.setSystemTime(T0 + INTERVAL + MINUTE);
+    expect(await verify(first)).toBe(true);
+    vi.setSystemTime(T0 + INTERVAL + 2 * MINUTE);
+    expect(await verify(await a.sign())).toBe(true);
+  }, 60_000);
+
+  it('away from a rotation the document is still cached for five minutes', async () => {
+    const { a } = await twoReplicas();
+    const cache = httpCache(a.jwks);
+    await a.sign();
+    for (const at of [0, MINUTE, 5 * MINUTE - 1]) {
+      vi.setSystemTime(T0 + at);
+      await cache.fetch();
+    }
+    expect(cache.originReads).toBe(1);
+    vi.setSystemTime(T0 + 5 * MINUTE);
+    await cache.fetch();
+    expect(cache.originReads).toBe(2);
   }, 60_000);
 });
