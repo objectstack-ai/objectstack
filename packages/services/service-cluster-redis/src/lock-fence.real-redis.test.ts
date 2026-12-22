@@ -233,6 +233,25 @@ function runFenceCases(connectTo: (db: number) => Redis): void {
         await close();
     });
 
+    it('[#42867] a waiter whose lease ran out before its token arrived tries again, and takes a new token', async () => {
+        const { client, prefix, lock, close } = await open();
+        const at = gate();
+        const slow = new RedisLock({ client, counterClient: delayed(client, 'eval', at), keyPrefix: prefix });
+        const waiting = at.shut();
+        const waiter = slow.acquire('k', { ttlMs: 30, waitMs: 5_000 });
+        await waiting;
+        await new Promise((r) => setTimeout(r, 60));
+        const holder = await lock.acquire('k');
+        at.open();
+        await holder!.renew();
+        await holder!.release();
+        const h = await waiter;
+        // Above the holder's by two: the token of the lost attempt was not reused.
+        expect(h!.fencingToken).toBe(holder!.fencingToken + 2n);
+        await h!.release();
+        await close();
+    });
+
     it('[#42867] a token that cannot be taken fails the acquire and leaves the lock free', async () => {
         const { client, prefix, lock, close } = await open();
         await client.set(`${prefix}fence:k`, 'not a number');
