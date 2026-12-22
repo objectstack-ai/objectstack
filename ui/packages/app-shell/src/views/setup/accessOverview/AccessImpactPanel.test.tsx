@@ -327,12 +327,12 @@ describe('[#41802] the linkage notices, one sentence per code', () => {
   it('English copy in an English session', async () => {
     held.locale = 'en';
     await draw(S23);
-    expect(screen.getByTestId('access-impact-total')).toHaveTextContent('Affects 2 of the 3 people it reaches:');
+    expect(screen.getByTestId('access-impact-total')).toHaveTextContent('It reaches 3 people and affects 2:');
     expect(lines()[0]).toBe('李娜 — will no longer be able to view, create, edit 客户, 线索, 商机.');
     expect(screen.getByTestId('access-impact-changed-kept'))
-      .toHaveTextContent('1 of the 2 people who change keep some or all of what this takes away through another source.');
+      .toHaveTextContent('Of the 2 people who change, 1 keeps some or all of what this takes away through another source.');
     expect(screen.getByTestId('access-impact-unchanged-kept'))
-      .toHaveTextContent('1 of the 1 people with no change still hold what this takes away, because another source gives it.');
+      .toHaveTextContent('Of the 1 person with no change, 1 still holds what this takes away, because another source gives it.');
   });
 
   it('each keeper sentence is hidden when its count is 0', async () => {
