@@ -14,6 +14,8 @@ import type { DraftReviewItemParsed } from '@objectstack/spec/ai';
 import { publishReviewedDraft } from './draftReviewPublish';
 import { draftReceiptVersion } from '../../views/metadata-admin/draftVersionGuard';
 import { draftPublishDoor } from '../../views/__tests__/draftPublishDoor-37440';
+import { MetadataClient } from '@object-ui/data-objectstack';
+import { emitSaveAdvisories, type TranslateFn } from '../../providers/saveAdvisoryToast';
 
 const PKG = 'com.acme.crm';
 
@@ -68,5 +70,45 @@ describe('the chat review card publishes the draft it lists, pinned to its saved
     const client = { publish: vi.fn(), reset: vi.fn(), getDraft: vi.fn() };
     await expect(publishReviewedDraft(client as never, row())).resolves.toEqual({ kind: 'refused' });
     expect(client.publish).not.toHaveBeenCalled();
+  });
+});
+
+// objectstack#42980 — this Publish writes no draft: the turn saved it. So the
+// only advisory it can raise is the publish door's own, on a 200. Driven
+// through the real `MetadataClient`, wired as `useMetadataClient` wires it.
+describe('the review card publish never says "Saved" (objectstack#42980)', () => {
+  const FINDING = { severity: 'warning', rule: 'flow-owner', path: 'flows[0]', where: 'flow "acme_flow"', message: 'no owner', hint: 'Set one.' };
+  const t = ((key: string, options?: Record<string, unknown>) =>
+    Object.entries(options ?? {}).reduce(
+      (out, [k, v]) => out.split(`{{${k}}}`).join(String(v)),
+      String(options?.defaultValue ?? key),
+    )) as TranslateFn;
+
+  async function publishAgainst(status: number, body: unknown) {
+    const warning = vi.fn<(title: string, options?: { description?: string; duration?: number }) => void>();
+    const requests: string[] = [];
+    const client = new MetadataClient({
+      baseUrl: '',
+      fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+        requests.push(`${init?.method ?? 'GET'} ${new URL(String(input), 'http://console.test').pathname}`);
+        return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+      }) as typeof fetch,
+      onSaveAdvisory: (ev) => emitSaveAdvisories(ev, t, { warning }),
+    });
+    return { result: await publishReviewedDraft(client, row('v-1')), warning, requests };
+  }
+
+  it('a refused publish raises no advisory toast, and its one request is the publish', async () => {
+    const { result, warning, requests } = await publishAgainst(422, { error: 'Publish refused.', code: 'INVALID_METADATA' });
+    expect(result).toMatchObject({ kind: 'refused', code: 'INVALID_METADATA' });
+    expect(requests).toEqual(['POST /api/v1/meta/flow/acme_flow/publish']);
+    expect(warning).not.toHaveBeenCalled();
+  });
+
+  it('an accepted publish tells its finding once, as "Published"', async () => {
+    const { result, warning } = await publishAgainst(200, { success: true, version: 'v-2', advisories: [FINDING] });
+    expect(result).toEqual({ kind: 'published' });
+    expect(warning).toHaveBeenCalledTimes(1);
+    expect(warning.mock.calls[0]?.[0]).toMatch(/^Published/);
   });
 });
