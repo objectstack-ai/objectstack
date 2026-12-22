@@ -46,6 +46,11 @@ with the deferral of this note recorded on [#42448](https://github.com/objectsta
 [`7897918063`](https://github.com/objectstack-ai/objectstack/issues/42448#issuecomment-7897918063), maintainer 「批准延后,先落地(推荐)」)
 — D2: the calendar feed, `GET /api/v1/calendar-feeds/:token/calendar.ics`, is admitted as a class-2-shaped door
 ([the 2026-12-21 note under D2's table](#d2--the-closed-list-of-doors)).
+· **Amended** (2026-12-22, PRs [#42680](https://github.com/objectstack-ai/objectstack/pull/42680) and
+[#42864](https://github.com/objectstack-ai/objectstack/pull/42864), the second on the maintainer's 2026-12-21 choice
+「一起删除」, recorded in that pull request) — D2: three more events stop or end a calendar link: an account-scope
+authentication policy that holds its owner, a directory deactivation, and the deletion of an SSO provider that leaves its
+owner no way to sign in ([the 2026-12-22 note under D2's table](#d2--the-closed-list-of-doors)).
 **Decided by**: the maintainer's ruling on [#22146](https://github.com/objectstack-ai/objectstack/issues/22146)
 (comment [`6054113537`](https://github.com/objectstack-ai/objectstack/issues/22146#issuecomment-6054113537),
 decision batch #290 item 1, 2026-10-08, 「22146 同意」): **A on all eight questions, and G2 on the
@@ -536,6 +541,71 @@ the four door shapes unread and adds no credential; `#isCalendarFeedReadPath` in
 predicate, and it matches the path bare and environment-scoped. The anonymous-door sweep's classification lists the
 route under class 2, and `packages/qa/dogfood/test/calendar-feed.dogfood.test.ts` proves the door at the wire with no
 credential.
+
+**Amended 2026-12-22 — what else stops or ends a calendar link.** Three rules join the note of 2026-12-21: the first two
+landed in PR [#42680](https://github.com/objectstack-ai/objectstack/pull/42680), the third in PR
+[#42864](https://github.com/objectstack-ai/objectstack/pull/42864). The first two follow the scope's own sentence, that a
+link is revoked by the API key's rules. The third is the maintainer's choice of 2026-12-21, 「一起删除」, recorded in
+the body of #42864. The door keeps its class-2 shape, and what admits a request and what it runs as do not change.
+
+1. **A policy that holds the owner stops the link.** On every read, after the membership question and before the view,
+   the door asks whether an `account`-scope ADR-0069 policy holds the owner in the link's organization. `AUTH_GATE_SCOPES`
+   declares which postures are of that scope; it is `MFA_REQUIRED` alone, enforced multi-factor sign-in that is not set
+   up once its grace period is over. The API-key door asks the same question of a key's owner, of the same computation.
+   This is a hold, not a revocation: nothing is deleted, and the same link serves again once the owner meets the policy.
+   A `credential`-scope posture (an expired password, an administrator's forced change) leaves the link serving, as it
+   leaves an API key working.
+2. **A directory deactivation deletes the links.** A SCIM `active: false` or `DELETE /Users/{id}` that leaves the user
+   inactive deletes every calendar link the user owns, in every organization, beside the revocation of their API keys.
+   A re-activation restores none; the person makes a new link from the view. A deletion that does not finish never fails
+   the SCIM request: it is logged once at `error` with the remedy, and the next SCIM write that leaves the user inactive
+   runs it again.
+3. **Deleting a sign-in provider deletes the links of the people it leaves with no way to sign in.** A completed delete
+   of an SSO provider suspends the access of every user it leaves with no password and no other linked provider. The
+   same step deletes the user's calendar links, in every organization, unless the user can still sign in with no
+   linked account: by a code texted to a phone number on their account, where phone sign-in is on and codes can be
+   delivered, or by a link mailed to an address of their own, where emailed sign-in links are on and mail is delivered.
+   A user who keeps a password or another linked provider keeps their links. The confirmation counts the links apart from
+   the keys and says they cannot be restored, and links that cannot be counted refuse the delete `503` before anything is
+   deleted. Where a user's remaining ways to sign in cannot be read once the provider is gone, that user's links are kept.
+   That case, and a link that could not be deleted, are reported as a suspension that did not complete, in the delete's
+   answer (`dependentsRemoved: false`) and once at `error`.
+
+Which sentences of the 2026-12-21 note to read with these rules:
+
+- **"What stops a link admitting".** The door's questions about the owner are four, not three: rule 1's follows the
+  membership question. The password resets and the development-seed retirement are no longer the only events that delete
+  an account's links: rules 2 and 3 do too.
+- **The four ways the door does not match a key.** The first holds for an administrator's ban that is lifted and for a
+  restored membership, and no longer for a directory re-activation: a deactivation now ends keys and links alike (rule
+  2). The second is replaced by rule 3, where a difference remains: a key suspended there can be restored, while a link
+  is deleted for good or, for a user who can still sign in with no linked account, kept. The third no longer holds: the
+  door asks the question (rule 1). The fourth, that a link has no expiry and no inactivity cut-off, stands, and "the
+  events above" it names now include these three.
+- **The uniform refusal.** Its list of links that answer the one `404` gains a link whose owner is held under rule 1. The
+  answer does not say that a policy is the reason. A link deleted under rule 2 or 3 is a deleted link, already listed. The
+  `503` gains one case: the policy computation rejects. A lookup that fails inside the auth service's computation is not
+  that case: it answers no posture, as the API-key door's own question is answered, and the read goes on.
+- **What a working link costs on each request.** The list gains the policy question, between the owner's grants and the
+  view. With no such policy in force, and no forced password change outstanding on the deployment, it reads nothing for
+  the request. Otherwise it reads the owner's row again and, where they bear on the answer, the organization's own
+  policy and whether the owner is an administrator. The first time it finds that an owner has to enroll, it starts
+  their grace period, one write to the owner's row. What it knows of which policies are in force across the deployment
+  is a snapshot, refreshed in the background about once a minute. Rules 2 and 3 run when their event happens and add
+  nothing to a read.
+
+This note does not touch the sentences on the door's rate limit and on an object whose metadata cannot be read. PR
+[#42799](https://github.com/objectstack-ai/objectstack/pull/42799) changed both behaviours, and their revision is carried
+by card [#42883](https://github.com/objectstack-ai/objectstack/issues/42883).
+
+Enforced by, for rule 1, `packages/plugins/plugin-auth/src/calendar-feed-routes.ts#ownerHeld`, asked in
+`#readCalendarFeed`, over `packages/core/src/security/auth-gate.ts#accountScopeAuthGate`; for rule 2,
+`packages/plugins/plugin-auth/src/calendar-feed-revocation.ts#endCalendarFeedsAtDirectoryDeactivation`, called by
+`AuthManager#reconcileScimUserLifecycle`; for rule 3,
+`packages/plugins/plugin-auth/src/sso-provider-lifecycle.ts#suspendStrandedUsers`, with
+`packages/plugins/plugin-auth/src/unlinked-sign-in.ts#usersWithUnlinkedSignIn` deciding who keeps their links. Rules 2 and
+3 delete through `#endCalendarFeeds`, the arm the resets call. The pins are `calendar-feed.integration.test.ts`,
+`scim-deactivation-reconcile-user.test.ts` and `sso-provider-lifecycle.test.ts`, all in that package.
 
 **Outside the guest model by construction**, and not on the list:
 
