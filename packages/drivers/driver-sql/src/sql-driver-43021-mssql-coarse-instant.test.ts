@@ -233,7 +233,7 @@ if (MSSQL_FEDERATION_CELL.available) {
         expect(await fresh.updateMany(table, { object: table, where } as QueryAST, { kind: 'seen' }, inTrx)).toBe(1);
         expect(await fresh.count(table, { object: table, where } as QueryAST, inTrx)).toBe(1);
         expect(await fresh.distinct(table, 'kind', where, inTrx)).toEqual(['seen']);
-        expect(await fresh.aggregate(table, { object: table, where, aggregations: [{ function: 'count', alias: 'n' }] } as any, inTrx)).toEqual([{ n: 1 }]);
+        expect(await fresh.aggregate(table, { object: table, where, aggregations: [{ function: 'count', alias: 'n' }] } as QueryAST, inTrx)).toEqual([{ n: 1 }]);
         expect(await fresh.deleteMany(table, { object: table, where } as QueryAST, inTrx)).toBe(1);
       } finally {
         await fresh.rollback(transaction);
