@@ -33,7 +33,10 @@
  * conversion goes ahead on them as it did before this cut existed. It never
  * throws.
  */
-import { createInflateRaw, deflateRawSync } from 'node:zlib';
+import { createInflateRaw, deflateRaw } from 'node:zlib';
+import { promisify } from 'node:util';
+
+const deflateRawAsync = promisify(deflateRaw);
 
 export interface XlsxCutLimits {
   /** Rows a sheet keeps, from its first. */
@@ -441,7 +444,8 @@ export async function cutXlsxForPreview(source: Buffer, limits: XlsxCutLimits): 
       const kept = scan.finish();
       workbookLeft -= Math.min(scan.rows, allowance);
       if (!scan.cut) continue;
-      replaced.set(sheet, { data: deflateRawSync(kept), crc: crc32(kept), size: kept.length });
+      // Off the event loop: zlib's thread pool deflates the (capped) kept part.
+      replaced.set(sheet, { data: await deflateRawAsync(kept), crc: crc32(kept), size: kept.length });
     }
     if (replaced.size === 0) return original();
     return { bytes: rewrite(source, entries, replaced), cut: true, sheetsCut: replaced.size };

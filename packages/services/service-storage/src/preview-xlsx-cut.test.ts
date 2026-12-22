@@ -130,6 +130,15 @@ describe('cutXlsxForPreview (objectstack#42573)', () => {
       expect(out.bytes).toBe(source);
     });
 
+    it('a sheet whose bulk lies before its rows passes the kept-bytes cap too', async () => {
+      const [head, rest] = sheetXml(1100).toString('utf8').split('<sheetData>');
+      const filler = '<cols><col min="1" max="1" width="9"/></cols>'.repeat(Math.ceil((17 * 1024 * 1024) / 44));
+      const source = workbook([Buffer.from(`${head}${filler}<sheetData>${rest}`, 'utf8')]);
+      const out = await cutXlsxForPreview(source, { maxSheetRows: 1000, maxWorkbookRows: 10_000 });
+      expect(out).toMatchObject({ cut: false, fallback: 'the kept-bytes cap' });
+      expect(out.bytes).toBe(source);
+    });
+
     it('an entry whose deflate stream is corrupt', async () => {
       const source = workbook([sheetXml(3000)]);
       const entries = unzip(source);
