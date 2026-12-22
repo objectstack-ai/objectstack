@@ -15,7 +15,7 @@
  *  - **its ban has lapsed and its owner is not accountable**: the owner is
  *    gone, holds no membership that holds now in the account's organization,
  *    or is disabled (banned by an administrator, deactivated by the
- *    directory). It is suspended with the reason the owner's state names, as
+ *    directory). It is suspended with the cause the owner's state names, as
  *    the door that disabled the owner, or the owner's leaving, suspends it
  *    today (`service-account-owner-leaves.ts`); the resume door refuses on the
  *    same two checks, in the same order (`service-account-lifecycle.ts`);
@@ -62,11 +62,12 @@ import {
 import { activeMemberships } from './service-account-doors.js';
 import { AGENT_PRINCIPAL_KIND, isAgentAccountRow } from './service-account-identity.js';
 import {
-  SERVICE_ACCOUNT_OWNER_BANNED_REASON,
-  SERVICE_ACCOUNT_OWNER_DEACTIVATED_REASON,
-  SERVICE_ACCOUNT_OWNER_LEFT_REASON,
+  SERVICE_ACCOUNT_OWNER_BANNED_CAUSE,
+  SERVICE_ACCOUNT_OWNER_DEACTIVATED_CAUSE,
+  SERVICE_ACCOUNT_OWNER_LEFT_CAUSE,
+  type OwnerSuspensionCause,
 } from './service-account-owner-leaves.js';
-import { SCIM_DEACTIVATION_BAN_REASON } from './user-ban-write.js';
+import { isDirectoryDeactivationBan } from './user-ban-write.js';
 
 /** Ledger row id of the one-time re-judgement. */
 export const SERVICE_ACCOUNT_TIMED_BAN_HEAL_MIGRATION_ID = 'adr-0151-service-account-timed-ban-heal';
@@ -74,7 +75,7 @@ export const SERVICE_ACCOUNT_TIMED_BAN_HEAL_MIGRATION_ID = 'adr-0151-service-acc
 const USER_OBJECT = 'sys_user';
 const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as const;
 const ACCOUNT_FIELDS = ['id', 'principal_kind', 'accountable_user_id', 'banned', 'ban_reason', 'ban_expires'];
-const OWNER_FIELDS = ['id', 'banned', 'ban_reason', 'ban_expires'];
+const OWNER_FIELDS = ['id', 'banned', 'ban_reason', 'ban_cause', 'ban_expires'];
 const DEFAULT_PAGE_SIZE = 500;
 
 /** The slice of the engine this pass uses. */
@@ -128,21 +129,24 @@ const idOf = (v: unknown): string | undefined => (typeof v === 'string' && v.len
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /**
- * The suspension reason for an account whose owner is not accountable in
+ * The suspension cause for an account whose owner is not accountable in
  * `organizationId`, the account's organization, or `undefined` when the owner
- * is: the reason the door that disabled the owner, or the owner's leaving,
+ * is: the cause the door that disabled the owner, or the owner's leaving,
  * writes today. Judged as the resume door judges it: a member of the
- * account's organization first, then an active account.
+ * account's organization first, then an active account. An owner the
+ * directory deactivated is told apart by the owner's own ban
+ * (`isDirectoryDeactivationBan`: its cause, or its English reason on a row
+ * written before the cause existed).
  */
-export async function ownerSuspensionReason(
+export async function ownerSuspensionCause(
   engine: TimedBanHealEngine,
   ownerId: string | undefined,
   organizationId: string,
   nowMs: number,
-): Promise<string | undefined> {
-  if (!ownerId) return SERVICE_ACCOUNT_OWNER_LEFT_REASON;
+): Promise<OwnerSuspensionCause | undefined> {
+  if (!ownerId) return SERVICE_ACCOUNT_OWNER_LEFT_CAUSE;
   if ((await activeMemberships(engine, ownerId, nowMs, organizationId)).length === 0) {
-    return SERVICE_ACCOUNT_OWNER_LEFT_REASON;
+    return SERVICE_ACCOUNT_OWNER_LEFT_CAUSE;
   }
   const [owner] = rowsOf(await engine.find(USER_OBJECT, {
     where: { id: ownerId },
@@ -150,11 +154,11 @@ export async function ownerSuspensionReason(
     limit: 1,
     context: SYSTEM_CTX,
   }));
-  if (!owner) return SERVICE_ACCOUNT_OWNER_LEFT_REASON;
+  if (!owner) return SERVICE_ACCOUNT_OWNER_LEFT_CAUSE;
   if (!isUserBanInForce(owner as never, nowMs)) return undefined;
-  return owner.ban_reason === SCIM_DEACTIVATION_BAN_REASON
-    ? SERVICE_ACCOUNT_OWNER_DEACTIVATED_REASON
-    : SERVICE_ACCOUNT_OWNER_BANNED_REASON;
+  return isDirectoryDeactivationBan(owner)
+    ? SERVICE_ACCOUNT_OWNER_DEACTIVATED_CAUSE
+    : SERVICE_ACCOUNT_OWNER_BANNED_CAUSE;
 }
 
 /**
@@ -199,12 +203,16 @@ export async function healServiceAccountTimedBans(
           summary.retired.push(accountId);
           continue;
         }
-        const reason = await ownerSuspensionReason(engine, idOf(account.accountable_user_id), organizationId, nowMs);
-        if (reason === undefined) {
+        const cause = await ownerSuspensionCause(engine, idOf(account.accountable_user_id), organizationId, nowMs);
+        if (cause === undefined) {
           summary.leftLapsed.push(accountId);
           continue;
         }
-        await engine.update(USER_OBJECT, { id: accountId, banned: true, ban_reason: reason, ban_expires: null }, { context });
+        await engine.update(
+          USER_OBJECT,
+          { id: accountId, banned: true, ban_reason: null, ban_cause: cause, ban_expires: null },
+          { context },
+        );
         summary.suspended.push(accountId);
       } catch (e) {
         summary.failed.push({ accountId, error: errorText(e) });

@@ -162,7 +162,9 @@ import { ssoDomainEntryNotBare } from './sso-account-at-proven-domain.js';
 import {
   applyUserBan,
   applyUserUnban,
-  SCIM_DEACTIVATION_BAN_REASON,
+  isDirectoryDeactivationBan,
+  readStoredBanCause,
+  SCIM_DEACTIVATED_BAN_CAUSE,
 } from './user-ban-write.js';
 // [#25224 cut 1] The actor and organization guards; the methods of the same
 // names below hand each body the members it reads (`ActorGuardHost`).
@@ -5220,7 +5222,9 @@ export class AuthManager {
    * platform's OWN ban write (`user-ban-write.ts`):
    *
    *  - `active: false` on a row that is not banned ⇒ `applyUserBan` with
-   *    `SCIM_DEACTIVATION_BAN_REASON` and no expiry. The vendor's
+   *    the cause `scim_deactivated` (`SCIM_DEACTIVATED_BAN_CAUSE`, #42235), no
+   *    reason and no expiry; the cause is an ObjectStack column, written
+   *    through the engine inside the same transaction. The vendor's
    *    `session.create` hook (`BANNED_USER`) then refuses sign-in — the same
    *    enforcement the admin ban has, because it is the same write. On a row
    *    that is ALREADY banned with an expiry (an administrator's timed ban),
@@ -5229,7 +5233,9 @@ export class AuthManager {
    *    the vendor's session hook auto-lifts an expired ban and would admit a
    *    principal the IdP still holds deactivated, and this callback is not
    *    re-invoked until the IdP mutates that user again.
-   *  - `active: true` on a row banned WITH that reason ⇒ the user's local
+   *  - `active: true` on a row banned WITH that cause (or, written before the
+   *    cause existed, the English `SCIM_DEACTIVATION_BAN_REASON`:
+   *    `isDirectoryDeactivationBan`) ⇒ the user's local
    *    password is removed, then `applyUserUnban` (the password paragraph
    *    below). A ban carrying any other reason was placed by an administrator and is
    *    not the IdP's to lift: an attribute sync (every SCIM PUT carries
@@ -5265,9 +5271,10 @@ export class AuthManager {
    * callback (`runSCIMApplicationCallback`, measured on 1.7.2 — any other
    * throw becomes a SCIM 500 "SCIM identity reconciliation failed" carrying
    * the original as `cause`), and the IdP receives a SCIM error with
-   * `status: "403"` and the guard's own explanation. The ban is ONE write,
-   * so it never half-lands: the account stays enabled and nothing is
-   * skipped silently.
+   * `status: "403"` and the guard's own explanation. The ban's columns are
+   * ONE write, refused before its cause is written, and the cause write
+   * after it shares the transaction, so it never half-lands: the account
+   * stays enabled and nothing is skipped silently.
    *
    * What ALSO rolls back: the vendor runs this callback inside
    * `runWithTransaction`, which on this adapter is a real engine transaction
@@ -5430,9 +5437,10 @@ export class AuthManager {
         }
       } else {
         await applyUserBan(writer, state.userId, {
-          banReason: SCIM_DEACTIVATION_BAN_REASON,
+          banReason: null,
           banExpires: null,
-        });
+          banCause: SCIM_DEACTIVATED_BAN_CAUSE,
+        }, engine as never);
       }
       // The directory's deactivation revokes the user's keys; a later
       // re-activation lifts the ban and re-arms none of them. After the ban, so
@@ -5466,7 +5474,10 @@ export class AuthManager {
       return;
     }
     // An administrator's ban is not the IdP's to lift.
-    const liftsDirectoryBan = banned && user.banReason === SCIM_DEACTIVATION_BAN_REASON;
+    const liftsDirectoryBan = banned && isDirectoryDeactivationBan({
+      banReason: user.banReason,
+      ban_cause: await readStoredBanCause(engine as never, state.userId),
+    });
     if (liftsDirectoryBan) {
       // A re-activation by the directory restores access through SSO only: the
       // local password goes first, before the mark (which then reads the user
@@ -5482,7 +5493,7 @@ export class AuthManager {
     }
     await markDirectoryProvisionedUsers(engine as never, [state.userId]);
     if (!liftsDirectoryBan) return;
-    await applyUserUnban(writer, state.userId);
+    await applyUserUnban(writer, state.userId, engine as never);
   }
 
   /**
