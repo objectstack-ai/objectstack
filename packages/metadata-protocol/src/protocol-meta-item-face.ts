@@ -1070,6 +1070,36 @@ export function withServedObjectDecorations(registry: unknown, item: unknown, na
 }
 
 /**
+ * [#43283] `holder`, the disabled package the registry names as the only one
+ * holding the name, unless the read reached a package-less row at the address
+ * of a package whose own stored active row holds the name too. The registry
+ * holds such a row only when it was hydrated before the disabled package's
+ * code registered, so judged from the registry alone the draft read naming
+ * that package answered `404` or the draft by the order of registration
+ * ({@link enabledRowHolds} is the same rule for the read naming no package).
+ * A disabled address never reaches this: `disabledExactAddressHolder` answers
+ * it first.
+ */
+async function withheldUnlessHeldByRow(
+    host: ServedRowHost,
+    request: { type: string; name: string; packageId?: string },
+    item: unknown,
+    holder: string | undefined,
+): Promise<string | undefined> {
+    const { type, name, packageId } = request;
+    if (holder === undefined || !packageId || item == null) return holder;
+    const stamp = (item as { _packageId?: unknown })._packageId;
+    if (stamp !== undefined && stamp !== null && stamp !== '' && stamp !== 'sys_metadata') return holder;
+    let active: Awaited<ReturnType<ServedRowHost['readItemActiveRows']>> = [];
+    try {
+        active = await host.readItemActiveRows(type, name);
+    } catch (error) {
+        host.rethrowUnlessMetadataStoreUnprovisioned(error, 'sys_metadata');
+    }
+    return active.some((row) => row.package_id === packageId && !host.declinesStoredRow(type, name, row)) ? undefined : holder;
+}
+
+/**
  * Whether a disable withholds `item` from the by-name read of `request`, and
  * the package it is withheld with where the name's holders decide it:
  * `undefined` when the item is served. `request` is the read as its caller
@@ -1125,6 +1155,9 @@ export async function withheldByDisable(
     // withheld with it; the environment's own item is served, and so is the
     // row while an enabled package holds the name through a stored row
     // (review#2 S5), judged over the active rows read above.
+    // [#43283] …and so is a package-less row reached at the address of an
+    // enabled package that holds the name through a stored row
+    // ({@link withheldUnlessHeldByRow}).
     const withheldHolder = request.type === 'object' || request.type === 'package'
         ? undefined
         : (request.packageId ? disabledExactAddressHolder(host, { type: request.type, name: request.name, packageId: request.packageId }) : undefined)
@@ -1132,7 +1165,7 @@ export async function withheldByDisable(
                 || (request.packageId
                     ? !isStoredUnder(item, request.packageId)
                     : isHoldersPairRow(host.engine, request.type, request.name, item))
-                ? disabledOnlyHolderOf(host.engine?.registry, request.type, request.name)
+                ? await withheldUnlessHeldByRow(host, request, item, disabledOnlyHolderOf(host.engine?.registry, request.type, request.name))
                 : undefined)
             ?? (request.packageId || item == null
                 ? undefined

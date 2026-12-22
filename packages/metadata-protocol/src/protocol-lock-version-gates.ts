@@ -50,7 +50,8 @@
 import type { ObjectStackProtocolImplementation, MetadataAuditEntry } from './protocol.js';
 import { canonicalMetaType } from './protocol.js';
 import { SysMetadataRepository, actionHeldOnlyOnOtherObjects, holdsEnvironmentOwnAction, unboundItemDraftAddress } from './sys-metadata-repository.js';
-import { packagelessContentPackage } from './protocol-environment-rows.js';
+import { holdsDraft } from './protocol-draft-holders.js';
+import { packagelessContentPackage, shippingPackageIds } from './protocol-environment-rows.js';
 import { resolveItemLockLazily } from './item-lock.js';
 import { ConflictError } from '@objectstack/metadata-core';
 import { pluralToSingular } from '@objectstack/spec/shared';
@@ -459,15 +460,39 @@ export async function packagelessReadAddress(
     return packagelessContentPackage(await this.packagelessAddress(singular, name, member), this.shippedArtifactsOf(singular, name));
 }
 
+/** What {@link strictDraftReadAddress} answers; the class method's docblock has the first two members. */
+export interface StrictDraftReadAddress {
+    readonly packageId: string | null;
+    readonly bestEffort: boolean;
+    /**
+     * [#43283] The draft at `packageId` is not the one a draft save naming no
+     * package writes: that save still takes the disabled package's draft. The
+     * read then serves no `version` ({@link readVersionToken}: a token is the
+     * save's address', and a read of another row serves `null`), so no save
+     * pinned to this read writes the disabled package's draft.
+     */
+    readonly saveWritesAnotherDraft?: true;
+}
+
 /** The body of `ObjectStackProtocolImplementation#strictDraftReadAddress`; the method's docblock there is its contract. */
 export async function strictDraftReadAddress(
-    this: Pick<LockVersionGateHost, 'packagelessDraftAddress'>,
+    this: Pick<LockVersionGateHost, 'engine' | 'packagelessDraftAddress' | 'shippedArtifactsOf'>,
     type: string,
     name: string,
     member?: string,
-): Promise<{ packageId: string | null; bestEffort: boolean }> {
-    const address = await this.packagelessDraftAddress(pluralToSingular(type), name, member);
+): Promise<StrictDraftReadAddress> {
+    const singular = pluralToSingular(type);
+    const address = await this.packagelessDraftAddress(singular, name, member);
     if (address.kind === 'ambiguous') return { packageId: null, bestEffort: true };
+    // [#43283, ADR-0150 D3, ADR-0146 D8 item 1] A disabled package holds no
+    // name, so its draft is none to serve: beside it the package-unbound draft
+    // is the read's, the customization of the enabled package that ships the
+    // name. With no such shipper that draft is hidden with its disabled holder
+    // (D3's 2026-11-26 note), and the address stays the withheld one.
+    if (address.key !== null && address.drafts.unbound && !holdsDraft(this, singular, name, address.key)
+        && [...shippingPackageIds(this.shippedArtifactsOf(singular, name))].some((shipper) => holdsDraft(this, singular, name, shipper))) {
+        return { packageId: null, bestEffort: false, saveWritesAnotherDraft: true };
+    }
     return { packageId: address.key, bestEffort: false };
 }
 

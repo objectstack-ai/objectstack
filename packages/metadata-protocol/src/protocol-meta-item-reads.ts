@@ -1386,7 +1386,8 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
             // (`?mode=draft`) at this address accepts as `If-Match`.
             // [#22877] The member's own row's, as a save of that member's
             // body addresses it.
-            version: await host.readVersionToken({ ...request, ...(draftServedAt !== undefined ? { packageId: draftServedAt } : {}), member }, 'draft'),
+            // [#43283] None where that save writes another draft than the one served.
+            version: draftContentAddress?.saveWritesAnotherDraft ? null : await host.readVersionToken({ ...request, ...(draftServedAt !== undefined ? { packageId: draftServedAt } : {}), member }, 'draft'),
             // [#24395] `GetMetaItemResponseSchema.draftChanges`: present
             // only when the draft row's saves recorded at least one entry
             // — ⛔ never `[]` for a row that recorded none.
