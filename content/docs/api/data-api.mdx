@@ -661,9 +661,16 @@ the approval's participants.
 | `lockSource` | exactly when `locked` is `true` | `record` (its own state or approval) or `master` (the master of a `master_detail` line). Within a reason, `master` wins. |
 
 `locked` describes a caller's write. A system context is bound by neither lock,
-and the read does not describe it. The approvals-family read
-(`GET /approvals/records/:object/:id/lock`) is a different read: it answers for
-a pending request only, and stays as published.
+and the read does not describe it.
+
+The approvals-family read (`GET /approvals/records/:object/:id/lock`,
+`POST /approvals/records/:object/locks`, `client.approvals.getRecordLock` and
+`getRecordLocks`) is **deprecated** in favour of this one. It answers for a
+pending request only. It answers as published until the next protocol major (20)
+removes it, and each answer carries a `Deprecation` header and a `Link` header
+naming the read below that replaces it.
+When you move, note that `lockReason` is `closed_state` when both locks hold: a
+closed record with a request still pending no longer reads as in approval.
 
 ### `GET /data/:object/:id/lock`
 
@@ -701,7 +708,7 @@ when its body asks `"dataLock": true`: its `dataLock` part is exactly what
 `GET /data/:object/:id/lock` answers the caller, or that read's refusal as a
 part error (`501 NOT_IMPLEMENTED` included), so a record page learns that a
 record is closed without a second request. The payload's `approvals.lock` is
-the approvals-family read and is unchanged.
+the approvals-family answer, for a pending request only, and is unchanged.
 
 ---
 

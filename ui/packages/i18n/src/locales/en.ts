@@ -3037,6 +3037,11 @@ const en = {
       // page has no control for, `{{type}}` that type.
       envLockBadge: 'Locked by env',
       envLockBadgeTitle: 'Pinned by the platform administrator — it cannot be changed here.',
+      // The same chip on a value the server refuses to change because it is in
+      // use (the default currency, objectstack#41037), and the note under that
+      // row: the page's live-status banner, first on the page, says the rest.
+      inUseLockBadge: 'Locked while in use',
+      inUseLockNote: 'The notice at the top of this page says what uses this value and when it can change again.',
       // The clear under a pinned row that has a value stored beneath the pin
       // (objectstack#30665): it clears the saved value, never "deletes" it, and
       // says the environment value stays in force. `clearSaved` is the button and
@@ -5472,7 +5477,7 @@ const en = {
       parentPurged: "Can't restore: the {{parent}} record it belonged to has been permanently deleted.",
       packageUninstalled: "Can't restore: the package that provided {{object}} has been uninstalled.",
       parentInRecycleBin: "Can't restore yet: the {{parent}} record it belongs to is also in the recycle bin. Restore that record first.",
-      approvalCancelled: "Can't restore: the {{object}} record it would bring back was deleted while its approval was in progress, and that approval was cancelled. Create that {{object}} record again and submit it for approval.",
+      approvalCancelled: "Can't restore: the {{object}} record it would bring back was deleted while its approval was in progress, and the delete ended that approval. Create that {{object}} record again and submit it for approval.",
       notFound: 'This record is no longer in the recycle bin. It may have been purged.',
       permissionDenied: "You don't have permission to restore this record.",
       notAvailable: 'The recycle bin is not available on this deployment.',

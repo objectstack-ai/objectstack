@@ -116,7 +116,8 @@ one, plus the URL the browser loads the console from:
 | Setting | Plugin option | What it is |
 |:---|:---|:---|
 | `OS_PRINT_CHROMIUM_PATH` | `chromiumPath` | **Local placement**: a Chromium executable on this host, launched per print. |
-| `OS_PRINT_BROWSER_ENDPOINT` | `browserEndpoint` | **Remote placement**: a browser's DevTools WebSocket endpoint (`ws://` or `wss://`), connected per print. For hosts that cannot carry a browser of their own. The requesting user's session cookie travels in the endpoint's frames: use `wss://` for a browser off this host, and `ws://` only on loopback. |
+| `OS_PRINT_BROWSER_ENDPOINT` | `browserEndpoint` | **Remote placement**: a browser's DevTools WebSocket endpoint (`ws://` or `wss://`), connected per print. For hosts that cannot carry a browser of their own. The requesting user's session cookie travels in the endpoint's frames: use `wss://`, with `ws://` in two cases only — a browser on loopback, or one on a private container network this host shares with it (a compose network, a cluster Service), typically behind a token. Off that network it stays `wss://`. |
+| `OS_PRINT_BROWSER_TOKEN` | `browserToken` | **Remote placement only**: a token the remote browser authenticates the connection by — the token itself, without a `Bearer ` prefix. Sent as `Authorization: Bearer <token>` on every connection, the startup probe and each print; a hosted browser that authenticates by header needs it. Set with no remote endpoint, or beside a local executable, it is a misconfiguration. |
 | `OS_PRINT_CONSOLE_URL` | `consoleUrl` | The console's URL as that browser reaches it, `/_console` included (`http://127.0.0.1:3000/_console`). A URL carrying credentials (`user:password@`) is refused. |
 
 A plugin option wins over its variable. At startup the plugin probes the engine
@@ -124,7 +125,8 @@ A plugin option wins over its variable. At startup the plugin probes the engine
 and Chromium version. An engine that is not configured, is configured twice, or
 does not answer is reported once, at startup, with the setting to fix; every
 print is then refused until it is. The remote endpoint is never logged beyond
-its scheme and host, since it may carry a token.
+its scheme and host, since it may carry a token; the browser token is never
+logged, shown in the engine's status, or echoed in an error.
 
 Chinese, Japanese and Korean text prints with whatever fonts the browser's host
 has: install a CJK font there (for example `fonts-noto-cjk`), or those

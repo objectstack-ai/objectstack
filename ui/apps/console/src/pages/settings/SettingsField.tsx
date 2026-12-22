@@ -40,7 +40,7 @@ import {
 } from '@object-ui/components';
 import { pickLocalized, useObjectTranslation } from '@object-ui/i18n';
 import { AlertTriangle, ChevronRight, Info, RotateCcw } from 'lucide-react';
-import { EnvLockBadge } from './EnvLockBadge';
+import { EnvLockBadge, InUseLockBadge } from './EnvLockBadge';
 import { SettingsMapField, type MapRefusalAt } from './SettingsMapField';
 import {
   resolveLabel,
@@ -102,6 +102,15 @@ export interface SettingsFieldProps {
   saving?: boolean;
   /** True when the specifier should appear disabled (env-locked or saving). */
   locked?: boolean;
+  /**
+   * The server refuses a change to this row because its value is in use
+   * (objectstack#41037, the default currency). The page reads it; the row is
+   * disabled, carries the in-use lock chip and offers no Reset, which is a
+   * change the server refuses too. It is told apart from `resolved.locked`:
+   * the server may serve the same value locked or not, and neither case is a
+   * pin, so the row names its source as any stored value does.
+   */
+  inUseLocked?: boolean;
   /** i18n helpers bound to the parent settings namespace. */
   labels?: SettingsLabelHelpers;
   /**
@@ -288,6 +297,7 @@ function FieldHeader({
   resetDisabled,
   writeScope,
   describeDefault,
+  inUseLocked,
 }: {
   spec: Specifier;
   resolved?: ResolvedSettingValue;
@@ -305,9 +315,12 @@ function FieldHeader({
   writeScope?: SpecifierScope;
   /** The default value in words, or `null` when it has none worth showing. */
   describeDefault?: (value: unknown) => string | null;
+  inUseLocked?: boolean;
 }) {
   const { t } = useObjectTranslation();
-  const badge = resolved && !resolved.locked ? sourceBadgeOf(resolved, writeScope) : null;
+  // A lock other than the in-use one: the chip then stands for the source.
+  const pinned = Boolean(resolved?.locked) && !inUseLocked;
+  const badge = resolved && !pinned ? sourceBadgeOf(resolved, writeScope) : null;
   const defaultText =
     badge?.kind === 'modified' && describeDefault ? describeDefault(badge.defaultValue) : null;
   // Wraps (objectstack#40969): the label and its badges — Modified, the
@@ -326,7 +339,8 @@ function FieldHeader({
             : t('console.settingsView.deprecatedBadge')}
         </Badge>
       ) : null}
-      {resolved?.locked ? <EnvLockBadge reason={resolved.lockedReason} source={resolved.source} /> : null}
+      {resolved && pinned ? <EnvLockBadge reason={resolved.lockedReason} source={resolved.source} /> : null}
+      {inUseLocked ? <InUseLockBadge /> : null}
       {badge ? <InheritanceBadge badge={badge} labels={labels} /> : null}
       {defaultText !== null ? (
         <span className="text-[11px] text-muted-foreground">
@@ -348,7 +362,7 @@ function FieldHeader({
           {t('console.settingsView.resetToDefault')}
         </Button>
       ) : null}
-      {resolved?.source && resolved.source !== 'default' && !resolved.locked ? (
+      {resolved?.source && resolved.source !== 'default' && !pinned ? (
         <span className="text-[11px] text-muted-foreground">
           {labels?.sourceLabel?.(resolved.source) ?? resolved.source}
         </span>
@@ -592,6 +606,7 @@ export function SettingsField(props: SettingsFieldProps) {
     onChange,
     onAction,
     locked,
+    inUseLocked,
     saving,
     labels,
     error,
@@ -602,7 +617,7 @@ export function SettingsField(props: SettingsFieldProps) {
   } = props;
   const id = useId();
   const { t, language } = useObjectTranslation();
-  const disabled = Boolean(locked || saving);
+  const disabled = Boolean(locked || inUseLocked || saving);
   const literalLabel = resolveLabel(spec.label);
   // Field-scoped label/help/placeholder/option resolution. Falls back to the
   // manifest literal when no translation is registered, so a host that did not
@@ -773,8 +788,9 @@ export function SettingsField(props: SettingsFieldProps) {
   // `labelFor` is the id of the labelable control the row renders — `id`, the
   // one every single-control case puts on it — or `undefined` for a case whose
   // control is a group that names itself from `labelId` instead.
-  // A value already cleared in the draft has nothing left to reset.
-  const onReset = value === null ? undefined : () => onChange(null);
+  // A value already cleared in the draft has nothing left to reset, and one
+  // locked while in use cannot be cleared.
+  const onReset = value === null || inUseLocked ? undefined : () => onChange(null);
   // The clear beneath an env pin, where a value is stored at this row's scope.
   const clearSaved =
     onClearSaved && storedBeneathPin(resolved, writeScope) ? (
@@ -795,6 +811,7 @@ export function SettingsField(props: SettingsFieldProps) {
         resetDisabled={disabled}
         writeScope={writeScope}
         describeDefault={describeDefault}
+        inUseLocked={inUseLocked}
       />
       {describedBy && isValidElement(children)
         ? cloneElement(children as ReactElement<Record<string, unknown>>, {

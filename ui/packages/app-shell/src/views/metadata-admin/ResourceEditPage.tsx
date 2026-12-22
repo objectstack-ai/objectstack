@@ -1805,6 +1805,9 @@ function MetadataResourceEditPageImpl({
     name: createMode ? '' : name,
     draft,
     baseline: !createMode ? ((layered?.effective as Record<string, unknown> | undefined) ?? undefined) : undefined,
+    packageId: !createMode
+      ? ((layered?.packageId as string | undefined) ?? (ownerPackageId && ownerPackageId !== 'all' ? ownerPackageId : undefined))
+      : undefined,
     hasDraft: !createMode && hasDraft,
     activeTab: typeTabOpen,
     selectTab: (tab) => selectTabRef.current(tab),

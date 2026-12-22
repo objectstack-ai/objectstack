@@ -17,6 +17,9 @@
  *  - a record the owner cannot see, and a field the owner cannot read, are
  *    not in the feed;
  *  - a view that is no longer a calendar view.
+ *
+ * And the door's per-token budget: what spends it, what does not, and what is
+ * answered past it.
  */
 
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest';
@@ -29,6 +32,7 @@ import { PermissionSetSchema } from '@objectstack/spec/security';
 
 import { AuthManager } from './auth-manager.js';
 import { authIdentityObjects } from './manifest.js';
+import { CALENDAR_FEED_RATE_LIMIT, createCalendarFeedRateLimiter, type CalendarFeedRateLimiter } from './calendar-feed-rate-limit.js';
 import {
   CALENDAR_FEED_CREATE_ROUTE,
   CALENDAR_FEED_DELETE_ROUTE,
@@ -38,10 +42,13 @@ import {
   CALENDAR_FEED_SETTINGS_ENABLED_KEY,
   CALENDAR_FEED_SETTINGS_NAMESPACE,
   generateCalendarFeedToken,
+  hashCalendarFeedToken,
   readCalendarFeed,
   registerCalendarFeedRoutes,
   type CalendarFeedRoutesDeps,
 } from './calendar-feed-routes.js';
+import type { CalendarFeedMetadata } from './calendar-feed-source.js';
+import { InProcessCounterStore, type CounterStore } from './rate-limit-storage.js';
 // The SSO discovery egress guard the auth manager loads with a dynamic import,
 // paid here, during collection (check-test-source-alias, "The source reach").
 import '@objectstack/core/egress';
@@ -131,6 +138,13 @@ describe('the calendar feed reads a view as its owner, judged on every read', ()
   let sessionUser: { id: string; org: string; impersonatedBy?: string } | undefined;
   const routes = new Map<string, Handler>();
   let publicOrigin: string | undefined = 'https://os.example';
+  /** The object arm of the metadata service, replaced where a test fails it. */
+  const objectArm = { getObject: async (name: string): Promise<unknown> => ql.getSchema(name) };
+  let metadataObjectArm: Partial<CalendarFeedMetadata> = objectArm;
+  let clock = NOW;
+  const suiteCounters = new InProcessCounterStore();
+  const suiteLimiter = createCalendarFeedRateLimiter({ counterStore: async () => suiteCounters });
+  let limiter: CalendarFeedRateLimiter = suiteLimiter;
   /** The auth service's per-user posture computation; none by default, as a service with no policy. */
   let authGates: ((userId: string, options?: { organizationId?: string }) => Promise<unknown[]>) | undefined;
 
@@ -138,7 +152,7 @@ describe('the calendar feed reads a view as its owner, judged on every read', ()
     getEngine: () => ql as never,
     getMetadata: () => ({
       get: async (type: string, name: string) => (type === 'view' && name === `${EVENT}.calendar` ? { config: viewConfig } : undefined),
-      getObject: async (name: string) => ql.getSchema(name) as never,
+      ...metadataObjectArm,
     }),
     getSettings: () => ({
       get: async (namespace: string, key: string, options?: { tenantId?: string }) => {
@@ -157,7 +171,8 @@ describe('the calendar feed reads a view as its owner, judged on every read', ()
     }) as never,
     tenancy: undefined,
     resolveDeleteCaller: async () => undefined,
-    now: () => NOW,
+    getRateLimiter: () => limiter,
+    now: () => clock,
   });
 
   /** Make a link as the create door does: the row as the system, attributed to its owner. */
@@ -177,7 +192,11 @@ describe('the calendar feed reads a view as its owner, judged on every read', ()
     return { raw: token.raw, id: String(row.id) };
   }
 
-  const feed = (raw: string) => readCalendarFeed(deps(), raw);
+  const feed = async (raw: string) => {
+    const answer = await readCalendarFeed(deps(), raw);
+    if (answer && 'retryAfterSeconds' in answer) throw new Error('the link is over its budget');
+    return answer;
+  };
 
   async function call(method: string, route: string, req: Record<string, unknown>) {
     const answer: { status: number; body: any; headers: Record<string, string>; sent?: string; sentBytes?: boolean } = { status: 200, body: undefined, headers: {} };
@@ -437,6 +456,153 @@ describe('the calendar feed reads a view as its owner, judged on every read', ()
 
     const query = await call('GET', CALENDAR_FEED_READ_ROUTE, { params: { token: raw }, query: { user: BOB } });
     expect(query.status).toBe(400);
+  });
+
+  describe('the object\'s metadata at the records step', () => {
+    const get: CalendarFeedMetadata['get'] = async (type) => {
+      if (type === 'view') return { config: viewConfig };
+      throw new Error('metadata store down');
+    };
+    const down = async () => { throw new Error('metadata store down'); };
+    const failures: Array<[string, Partial<CalendarFeedMetadata>]> = [
+      ['getObject rejects', { getObject: down }],
+      ['get rejects, on a service with no getObject', { get }],
+      // The registered service's own shape: `get` and `getObject` answer
+      // `undefined` for an unreachable store, and only the verdict says so.
+      ['getObject answers undefined and getDiagnosed says degraded', {
+        getObject: async () => undefined,
+        getDiagnosed: async () => ({ data: undefined, degraded: true, errors: ['database: metadata store down'] }),
+      }],
+      ['the read is refused with a 4xx of its own', {
+        getObject: async () => { throw Object.assign(new Error('refused'), { status: 409, code: 'RESOURCE_CONFLICT' }); },
+      }],
+    ];
+
+    it.each(failures)('a failed read answers the door\'s fault, never a reduced feed or the 404: %s', async (_name, arm) => {
+      const { raw } = await link(ALICE);
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      metadataObjectArm = arm;
+      try {
+        const answer = await call('GET', CALENDAR_FEED_READ_ROUTE, { params: { token: raw } });
+        expect(answer.status).toBe(500);
+        expect(answer.body?.error?.code).toBe('INTERNAL_ERROR');
+        expect(answer.headers['cache-control']).toBe('no-store');
+        expect(answer.sent).toBeUndefined();
+        expect(JSON.stringify(answer.body)).not.toContain('metadata store down');
+      } finally {
+        metadataObjectArm = objectArm;
+        logged.mockRestore();
+      }
+      expect((await call('GET', CALENDAR_FEED_READ_ROUTE, { params: { token: raw } })).status).toBe(200);
+    });
+
+    it.each<[string, Partial<CalendarFeedMetadata>]>([
+      ['getObject answers undefined', { getObject: async () => undefined }],
+      ['getDiagnosed says a clean miss', { getDiagnosed: async () => ({ data: undefined, degraded: false, errors: [] }) }],
+    ])('an object the service does not hold is no failure, and the feed is served: %s', async (_name, arm) => {
+      const { raw } = await link(ALICE);
+      metadataObjectArm = arm;
+      try {
+        const answer = await call('GET', CALENDAR_FEED_READ_ROUTE, { params: { token: raw } });
+        expect(answer.status).toBe(200);
+        expect(answer.sent).toContain('SUMMARY:Standup');
+      } finally {
+        metadataObjectArm = objectArm;
+      }
+    });
+  });
+
+  describe('the per-token budget', () => {
+    const { max, window } = CALENDAR_FEED_RATE_LIMIT;
+    const read = (token: string) => call('GET', CALENDAR_FEED_READ_ROUTE, { params: { token } });
+    const spend = async (token: string, status: number) => {
+      for (let i = 1; i <= max; i++) expect((await read(token)).status, `read ${i}`).toBe(status);
+    };
+    const expectOver = (answer: Awaited<ReturnType<typeof read>>) => {
+      expect(answer.status).toBe(429);
+      expect(answer.body?.error?.code).toBe('RATE_LIMIT_EXCEEDED');
+      expect(answer.headers['cache-control']).toBe('no-store');
+      expect(answer.sent).toBeUndefined();
+    };
+
+    it('past the limit: 429 with Retry-After, before the owner or a record is read; the next window serves again', async () => {
+      const { raw } = await link(ALICE);
+      await spend(raw, 200);
+      const find = vi.spyOn(ql, 'find');
+      try {
+        clock = new Date(NOW.getTime() + 20_000);
+        const over = await read(raw);
+        expectOver(over);
+        expect(over.headers['retry-after']).toBe(String(window - 20));
+        expect(over.body.error).toMatchObject({ httpStatus: 429, details: { retryAfterSeconds: window - 20 } });
+        expect(find.mock.calls.map(([object]) => object)).toEqual([CALENDAR_FEED_OBJECT]);
+        // Refused reads do not push the window out.
+        clock = new Date(NOW.getTime() + window * 1000);
+        expect((await read(raw)).status).toBe(200);
+      } finally {
+        find.mockRestore();
+        clock = NOW;
+      }
+    });
+
+    it('two links of one owner are counted apart', async () => {
+      const [one, two] = [await link(ALICE), await link(ALICE)];
+      await spend(one.raw, 200);
+      expectOver(await read(one.raw));
+      expect((await read(two.raw)).status).toBe(200);
+    });
+
+    it('a token no link carries is never counted, and always answers the 404', async () => {
+      const take = vi.fn(suiteLimiter.take);
+      limiter = { take };
+      try {
+        const unknown = generateCalendarFeedToken().raw;
+        const first = await read(unknown);
+        for (let i = 0; i <= max; i++) expect(await read(unknown)).toEqual(first);
+        expect(first.status).toBe(404);
+        await read('nope');
+        expect(take).not.toHaveBeenCalled();
+      } finally {
+        limiter = suiteLimiter;
+      }
+    });
+
+    it('a link that does not serve spends its budget like one that does', async () => {
+      const { raw } = await link(BOB, OTHER_ORG);
+      await spend(raw, 404);
+      expectOver(await read(raw));
+    });
+
+    it('counts under the stored hash, never the token', async () => {
+      const keys: string[] = [];
+      const store = new InProcessCounterStore();
+      const recording: CounterStore = {
+        get: (key) => store.get(key),
+        set: (key, value, ttl) => { keys.push(key); return store.set(key, value, ttl); },
+      };
+      limiter = createCalendarFeedRateLimiter({ counterStore: async () => recording });
+      try {
+        const { raw } = await link(ALICE);
+        await read(raw);
+        expect(keys).toEqual([`calendar-feed:${hashCalendarFeedToken(raw)}`]);
+      } finally {
+        limiter = suiteLimiter;
+      }
+    });
+
+    it('while the counter store fails the feed is served and the limit holds, counted in this process', async () => {
+      const warn = vi.fn();
+      const down = async () => { throw new Error('cache down'); };
+      limiter = createCalendarFeedRateLimiter({ counterStore: async () => ({ get: down, set: down }), logger: { warn } });
+      try {
+        const { raw } = await link(ALICE);
+        await spend(raw, 200);
+        expectOver(await read(raw));
+        expect(warn).toHaveBeenCalledTimes(1);
+      } finally {
+        limiter = suiteLimiter;
+      }
+    });
   });
 
   it('create answers the raw link once and stores only its hash; a second link for the view is a conflict', async () => {
