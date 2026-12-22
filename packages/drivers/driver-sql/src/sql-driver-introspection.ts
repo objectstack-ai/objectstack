@@ -90,6 +90,7 @@ import type {
   UniqueConstraintMember,
 } from './sql-driver.js';
 import { postgresTableNameCollisionError, singleColumnUniqueColumns } from './sql-driver.js';
+import { mariadbJsonColumns } from './mariadb-json-column.js';
 import { postgresRelationSpellings, quoteSqliteIdentifier, tableIntrospectionError } from './sql-driver-introspection-table.js';
 import { introspectOracleSchema } from './sql-driver-oracle-introspection.js';
 import {
@@ -209,6 +210,11 @@ export async function introspectColumns(this: Pick<IntrospectionHost, 'introspec
     if (!seen.has(name)) orderedNames.push(name);
   }
 
+  // [#43128] MariaDB answers `longtext` for its json columns. Only the MySQL
+  // family has that type; a SQLite column may be declared with the word.
+  const maybeJson = !this.isSqlite && orderedNames.some((name) => columnInfo[name].type === 'longtext');
+  const jsonColumns = maybeJson ? await mariadbJsonColumns(this.knex, tableName, schema) : undefined;
+
   for (const colName of orderedNames) {
     const info = columnInfo[colName];
     let type = 'string';
@@ -219,7 +225,7 @@ export async function introspectColumns(this: Pick<IntrospectionHost, 'introspec
     if (this.isSqlite) {
       type = info.type?.toLowerCase() || 'string';
     } else {
-      type = info.type || 'string';
+      type = jsonColumns?.has(colName) ? 'json' : info.type || 'string';
     }
 
     if (info.maxLength) {
@@ -829,12 +835,12 @@ export async function introspectSchema(this: Pick<IntrospectionHost, 'dialectNam
     tableNames = (await listMssqlTables(this.knex)).map((t) => `${t.schema}.${t.table}`);
   } else if (this.isMysql) {
     const result = await this.knex.raw(`
-        SELECT table_name
+        SELECT TABLE_NAME AS table_name
         FROM information_schema.tables
         WHERE table_schema = DATABASE()
         AND table_type = 'BASE TABLE'
       `);
-    tableNames = result[0].map((row: any) => row.TABLE_NAME);
+    tableNames = result[0].map((row: any) => row.table_name);
   } else if (this.isSqlite) {
     const result = await this.knex.raw(`
         SELECT name as table_name
