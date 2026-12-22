@@ -3712,7 +3712,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.overview.technical': '技术信息',
   'engine.studio.overview.notSet': '未填写',
   'engine.studio.overview.readOnlySource': '{source}。只读：不能直接修改。',
-  'engine.studio.overview.pendingNote': 'AI 助手做的修改先存为草稿，在这里等你发布；你自己保存的修改会立即生效。',
+  'engine.studio.overview.pendingNote': '这里的修改发布后才生效：包括 AI 助手做的修改，以及你自己保存的部分修改，例如权限集。',
   'engine.studio.overview.loadFailed': '无法读取这个软件包：{error}',
   'engine.studio.overview.loading': '正在读取这个软件包…',
   // objectstack#37958 — the header's Export on a package with customizations,

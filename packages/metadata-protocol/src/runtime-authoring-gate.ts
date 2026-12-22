@@ -1561,6 +1561,16 @@ export function evaluateRuntimeAuthoringGate(args: {
      */
     storedObjectExtensions?: readonly StoredObjectExtension[];
     /**
+     * [#42541] On an `object_extension` write: the written package's own
+     * published extension of the target, as the registry holds it. A fact only
+     * the host holds, of the #6285 kind. `objects` carries the target without
+     * it (the write replaces it); the shared rules that locate a finding on
+     * another entry read the stored universe with it put back, so a dataset
+     * that was ungrouped before the write is not charged to it. Absent for a
+     * package's first extension of the target.
+     */
+    liveObjectExtension?: StoredObjectExtension;
+    /**
      * The node types the host's automation engine runs, stated only once the
      * engine's vocabulary is SEALED (`getSealedNodeTypeVocabulary()`). A fact
      * only the host holds, of the #6285 kind: handed to the shared rules, where
@@ -1731,6 +1741,9 @@ export function evaluateRuntimeAuthoringGate(args: {
             : {}),
         ...(args.storedObjectExtensions !== undefined
             ? { storedObjectExtensions: args.storedObjectExtensions }
+            : {}),
+        ...(args.liveObjectExtension !== undefined
+            ? { liveObjectExtension: args.liveObjectExtension }
             : {}),
         ...(args.flowNodeTypeVocabulary !== undefined
             ? { flowNodeTypeVocabulary: args.flowNodeTypeVocabulary }

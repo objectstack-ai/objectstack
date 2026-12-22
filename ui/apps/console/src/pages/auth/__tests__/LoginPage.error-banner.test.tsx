@@ -159,6 +159,15 @@ describe('LoginPage — a refused single sign-on names its own cause (objectstac
       sentence:
         "No account was created: your organization's sign-in service did not send a usable email address for you. Ask your administrator to check the single sign-on setup.",
     },
+    // objectstack#42879 — a disabled account's social sign-in, with the pair
+    // better-auth redirects with (the code is pinned at the callback in
+    // plugin-auth `implicit-account-linking.test.ts`).
+    {
+      code: 'BANNED_USER',
+      description:
+        'You have been banned from this application. Please contact support if you believe this is an error.',
+      sentence: 'Your account has been disabled, so you cannot sign in. Ask your administrator to enable it again.',
+    },
   ];
 
   for (const { code, label, description, sentence } of CASES) {

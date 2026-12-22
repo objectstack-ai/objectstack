@@ -27,7 +27,7 @@ import type { KnowledgeDocument, KnowledgeSource } from '@objectstack/spec/ai';
 import type { AdapterContext } from '@objectstack/spec/contracts';
 import { KnowledgeService } from '@objectstack/service-knowledge';
 import { poolFromPg, type PgPoolLike, type PgvectorKnowledgeAdapter, type PgvectorKnowledgeAdapterOptions } from '../index.js';
-import { FakeEmbedder, PG_URL, liveStore, requireLiveCell } from './live-pg.testkit.js';
+import { FakeEmbedder, PG_URL, holdIdleClock, liveStore, requireLiveCell } from './live-pg.testkit.js';
 
 requireLiveCell('knowledge-pgvector build fence');
 
@@ -211,10 +211,11 @@ describe.skipIf(!PG_URL)('knowledge-pgvector build fence on a LIVE PostgreSQL', 
     const s = source('two_builders_lapse');
     await a.upsert([doc(s, '1', 'granite quarry'), doc(s, '2', 'marble quarry')], ctx(s, FP_A, 'manual'));
 
+    holdIdleClock();
     await a.beginBuild(ctx(s, FP_B));
     await a.upsert([doc(s, '1', 'granite quarry')], ctx(s, FP_B));
     // The first builder stops making progress; its lock goes after the idle time.
-    await new Promise((r) => setTimeout(r, 400));
+    await store.lapseBuilderLock(a, s.name, 200);
 
     // The second takes the source up: the same generation, under construction.
     await b.beginBuild(ctx(s, FP_B));
@@ -239,8 +240,9 @@ describe.skipIf(!PG_URL)('knowledge-pgvector build fence on a LIVE PostgreSQL', 
     const b = store.adapter({ schema: schemaOf(a) });
     const s = source('lapsed_then_complete');
     await a.upsert([doc(s, '1', 'granite quarry')], ctx(s, FP_A, 'manual'));
+    holdIdleClock();
     await a.beginBuild(ctx(s, FP_B));
-    await new Promise((r) => setTimeout(r, 400));
+    await store.lapseBuilderLock(a, s.name, 200);
     await b.beginBuild(ctx(s, FP_B));
 
     await expect(a.completeBuild(ctx(s, FP_B))).rejects.toMatchObject({ code: 'LOCK_CONFLICT', status: 409 });
