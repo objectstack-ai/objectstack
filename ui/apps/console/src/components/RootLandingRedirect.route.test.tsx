@@ -748,6 +748,17 @@ describe('back at `/` from a sign-out that asked for a page', () => {
     expect(location()).toBe('/apps/crm_app');
   });
 
+  // `/` is the route this redirect is on: following it goes nowhere, and the
+  // splash would stay up. The landing order answers instead.
+  it.each(['/', '/?x=1', '/#top', '/x/..'])('a return path of `%s` reaches the landing', async (returnTo) => {
+    sessionStorage.setItem(NOTE, JSON.stringify({ at: Date.now(), returnTo, returnAt: ['/', '/login'] }));
+    land();
+    await act(async () => {});
+    expect(location()).toBe('/apps/crm_app');
+    expect(screen.getByTestId('app-surface')).toBeInTheDocument();
+    expect(sessionStorage.getItem(NOTE)).toBeNull();
+  });
+
   it.each([
     ['no note', null],
     ['a note without a return path', { at: Date.now(), path: '/login' }],

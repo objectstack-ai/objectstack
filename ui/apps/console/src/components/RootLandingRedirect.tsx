@@ -268,6 +268,14 @@ export function isAppListConclusive(status: MetadataTypeStatus | undefined): boo
  */
 const APP_LIST_RETRY_DELAY_MS = 1500;
 
+/**
+ * Is `path` an address of the `/` route itself (`/`, `/?x=1`, `/x/..`)? Read
+ * as the browser reads it, so every spelling of the root is one.
+ */
+function isRootAddress(path: string): boolean {
+  return new URL(path, window.location.origin).pathname === '/';
+}
+
 export interface RootLandingRedirectProps {
   /**
    * What to draw when the landing resolves to `/home` itself. The `/home`
@@ -340,7 +348,9 @@ export function RootLandingRedirect({ home }: RootLandingRedirectProps = {}) {
   // `/` (a sign-in, the SSO callback) goes to `/home`, the one resolver, which
   // sits inside the `/me/apps` provider — at every width.
   if (home === undefined) {
-    if (returnTo) return <RedirectWithSplash to={returnTo} replace />;
+    // A page to come back to that is `/` itself is this very route: following
+    // it goes nowhere and the splash stays, so the landing answers.
+    if (returnTo && !isRootAddress(returnTo)) return <RedirectWithSplash to={returnTo} replace />;
     return <RedirectWithSplash to={`/home${location.search}${location.hash}`} replace state={location.state} />;
   }
   if (loading || unresolved) return <LoadingFallback />;
