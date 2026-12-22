@@ -446,7 +446,8 @@ function moveToParent(
 
   // Where '*' or the end of the tabs draws a list no entry names, the lists
   // drawn there ahead of the last one that carries columns are named too, in
-  // registration order, so none of the lists this stack carries moves.
+  // the order the page draws them there (the order `drawn` comes in), so none
+  // of the lists this stack carries moves.
   const nameRun = (drawn: readonly ListSite[], columnsOf: ReadonlyMap<string, unknown>): unknown[] => {
     let last = -1;
     drawn.forEach((l, i) => { if (columnsOf.has(`${l.child}.${l.field}`)) last = i; });
