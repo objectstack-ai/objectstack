@@ -19,63 +19,97 @@
  * existing import sites are unchanged.
  */
 
-/** Offset (ms east of UTC) of an IANA time zone at a given instant. */
-function tzOffsetMs(timeZone: string, at: Date): number {
-  const dtf = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    hour12: false,
-    year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', second: '2-digit',
-  });
-  const get = (type: string) => Number(dtf.formatToParts(at).find((p) => p.type === type)?.value ?? 0);
-  const asUTC = Date.UTC(get('year'), get('month') - 1, get('day'), get('hour') % 24, get('minute'), get('second'));
-  return asUTC - Math.floor(at.getTime() / 1000) * 1000;
+import { fromDisplayWallClock, toDisplayWallClock } from '@object-ui/core';
+
+/**
+ * The zone name that stands for the browser's own clock. `toDisplayWallClock`
+ * and `fromDisplayWallClock` read an empty name as "no zone", the runtime's
+ * local one; `undefined` would be their default parameter, the display zone.
+ */
+const BROWSER_CLOCK = '';
+
+const DAY_MS = 86_400_000;
+
+/** A chart's calendar as the browser's clock can draw it; see {@link makeTzShift}. */
+export interface TzShift {
+  /** The chart's zone IS the browser's (or none was named): nothing is shifted. */
+  readonly identity: boolean;
+  /** A real instant, as the display `Date` whose LOCAL clock reads the chart zone's. */
+  readonly to: (d: Date) => Date;
+  /** A display `Date`, as the real instant at which the chart zone's clock reads it. */
+  readonly from: (d: Date) => Date;
+  /** `to` of the current instant. */
+  readonly now: () => Date;
 }
 
 /**
- * "Shifted clock" for business-time-zone rendering: translate
- * real instants into a display space where the browser's local clock reads
- * the CONFIGURED zone's wall time. All existing local-clock logic — shift
+ * "Shifted clock" for a chart drawn in a zone that is not the browser's:
+ * translate real instants into a display space where the browser's local clock
+ * reads the CHART zone's wall time. All existing local-clock logic — shift
  * bands, day columns, snapping, the today line, date labels — then renders
  * that zone correctly for every viewer. `from` translates an emitted date
  * back into the real instant, which is what a `datetime` field persists.
- * `to` and `from` read each zone's offset at the instant they are handed, so
- * they are exact inverses except near a DST change of the configured zone or
- * the viewer's, where they can disagree by an hour: `to(from(midnight))` can
- * then be 23:00 of the day before. A `datetime` value takes the shim as it is.
+ *
+ * Both go through the wall clock itself, `toDisplayWallClock` and
+ * `fromDisplayWallClock` (`@object-ui/core`), the pair the forms and the
+ * calendar write with, so a time dropped here and the same time typed in a
+ * form are one instant (objectstack#43017). They used to add and subtract the
+ * difference of the two zones' offsets read at the date they were handed,
+ * which was an hour off for hours on either side of a clock change of either
+ * zone: 10:00 dropped across one was stored as 9:00.
+ *
+ * They undo each other except where a clock has no single answer. An hour the
+ * chart's zone repeats is one display time for two instants, and `from` names
+ * one of them, by the platform's rule. An hour the BROWSER's zone skips cannot
+ * be drawn on its clock, and is drawn an hour on. A display midnight the
+ * chart's zone skips is that day's first instant, never an hour of the day
+ * before.
+ *
  * A date-only value is a calendar day, not an instant (objectui#10866), so
  * `ObjectGantt` does not round-trip it: it hands the view the instant
  * {@link invertTo} finds for the day's local midnight, and writes a dropped
  * `date` field as the day of the display date {@link invertFrom} recovers,
  * never as an instant (`readTaskDate`, `toStoredDateValue`).
  */
-export function makeTzShift(timeZone?: string): {
-  delta: number;
-  to: (d: Date) => Date;
-  from: (d: Date) => Date;
-  now: () => Date;
-} {
-  const identity = { delta: 0, to: (d: Date) => d, from: (d: Date) => d, now: () => new Date() };
+export function makeTzShift(timeZone?: string): TzShift {
+  const identity: TzShift = { identity: true, to: (d) => d, from: (d) => d, now: () => new Date() };
   if (!timeZone) return identity;
+  let named: string;
   try {
-    tzOffsetMs(timeZone, new Date()); // validate the IANA name early
+    named = new Intl.DateTimeFormat('en-US', { timeZone }).resolvedOptions().timeZone;
   } catch {
     console.warn(`[GanttView] invalid timeZone "${timeZone}" — falling back to the browser zone`);
     return identity;
   }
-  const deltaAt = (d: Date) => tzOffsetMs(timeZone, d) - -d.getTimezoneOffset() * 60000;
-  const probe = deltaAt(new Date());
-  if (probe === 0) return identity;
-  return {
-    delta: probe,
-    to: (d: Date) => new Date(d.getTime() + deltaAt(d)),
-    from: (d: Date) => new Date(d.getTime() - deltaAt(d)),
-    now: () => new Date(Date.now() + deltaAt(new Date())),
+  // Judged by NAME, not by whether the two clocks agree today: London and UTC
+  // do in December, and a July bar would be drawn an hour off.
+  if (named === new Intl.DateTimeFormat().resolvedOptions().timeZone) return identity;
+  const to = (d: Date) => fromDisplayWallClock(toDisplayWallClock(d, timeZone), BROWSER_CLOCK);
+  const from = (d: Date) => {
+    const wall = toDisplayWallClock(d, BROWSER_CLOCK);
+    const at = fromDisplayWallClock(wall, timeZone);
+    const missing = Math.floor(wall / DAY_MS) * DAY_MS - toDisplayWallClock(at, timeZone);
+    return missing > 0 ? new Date(at.getTime() + missing) : at;
   };
+  return { identity: false, to, from, now: () => to(new Date()) };
+}
+
+/** Tasks as a chart in `shift`'s zone draws them: every date through `to`. */
+export function shiftTasks<
+  T extends { start: Date; end: Date; baselineStart?: Date; baselineEnd?: Date },
+>(tasks: T[], shift: TzShift): T[] {
+  if (shift.identity) return tasks;
+  return tasks.map((tk) => ({
+    ...tk,
+    start: shift.to(tk.start),
+    end: shift.to(tk.end),
+    baselineStart: tk.baselineStart ? shift.to(tk.baselineStart) : tk.baselineStart,
+    baselineEnd: tk.baselineEnd ? shift.to(tk.baselineEnd) : tk.baselineEnd,
+  }));
 }
 
 /** The part of a shim the two inverses below read. */
-type Shim = Pick<ReturnType<typeof makeTzShift>, 'delta' | 'to' | 'from'>;
+type Shim = Pick<TzShift, 'identity' | 'to' | 'from'>;
 
 const HALF_HOUR_MS = 30 * 60_000;
 
@@ -93,11 +127,11 @@ const HALF_HOUR_MS = 30 * 60_000;
  *
  * `f` can map two instants an hour apart onto one target (a step up), or none
  * (the target falls in the hour a step skips). `prefer` picks among two:
- * `'any'` takes the first guess when it is exact, `'latest'` the later one. With
- * none, the candidate `f` maps soonest after `target` is taken: `target` moved
+ * `'any'` takes the first guess when it is exact, `'earliest'` and `'latest'`
+ * the one they name. With none, the candidate `f` maps soonest after `target` is taken: `target` moved
  * on by the step, where the target opens the skipped hour.
  */
-function solveShim(f: (d: Date) => Date, target: Date, prefer: 'any' | 'latest'): Date {
+function solveShim(f: (d: Date) => Date, target: Date, prefer: 'any' | 'earliest' | 'latest'): Date {
   const t = target.getTime();
   const seen = new Map<number, number>();
   const at = (x: number): number => {
@@ -124,26 +158,24 @@ function solveShim(f: (d: Date) => Date, target: Date, prefer: 'any' | 'latest')
 /**
  * The instant a shim's `to` maps EXACTLY onto `display`: how `ObjectGantt`
  * hands `GanttView` a date-only day, so the bar is drawn from that day's local
- * midnight in the view's display space on a DST day too (objectui#10866),
- * where `from(display)` is drawn from 23:00 of the day before or 01:00. When
+ * midnight in the view's display space on a DST day too (objectui#10866). When
  * `to` maps no instant onto that midnight (for example, the chart zone's
  * clocks change at 00:00 that day), an instant it maps a step later, 01:00 of
  * that day for an hour's step. The identity shim hands `display` back.
  */
 export function invertTo(shift: Shim, display: Date): Date {
-  return shift.delta === 0 ? display : solveShim(shift.to, display, 'any');
+  return shift.identity ? display : solveShim(shift.to, display, 'any');
 }
 
 /**
  * The display-space `Date` a shim's `from` was handed, recovered EXACTLY from
  * the instant it returned: how `ObjectGantt` reads the day a `date` field was
- * dropped on (objectui#10866), where `to(instant)` can fall on 23:00 of the
- * day before. Where `from` maps two display instants an hour apart onto one
- * instant, the later is taken: the two sit on either side of the chart zone's
- * clock stepping forward against the viewer's, and when that step falls at a
- * display midnight, a day dropped there is the later one.
+ * dropped on (objectui#10866). Where the chart zone's clocks skip a midnight,
+ * `from` maps that midnight and the hour after it onto one instant, and `edge`
+ * says which was meant: a START takes the later, still on the day that begins
+ * there, and an END the earlier, the midnight the day before runs to.
  * The identity shim hands `instant` back.
  */
-export function invertFrom(shift: Shim, instant: Date): Date {
-  return shift.delta === 0 ? instant : solveShim(shift.from, instant, 'latest');
+export function invertFrom(shift: Shim, instant: Date, edge: 'start' | 'end' = 'start'): Date {
+  return shift.identity ? instant : solveShim(shift.from, instant, edge === 'end' ? 'earliest' : 'latest');
 }
