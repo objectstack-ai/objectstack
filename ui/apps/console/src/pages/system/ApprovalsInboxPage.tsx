@@ -29,7 +29,7 @@
  * an input is focused.
  */
 
-import { useCallback, useDeferredValue, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router-dom';
 import { ConsolePageHeader, approvalQueueState, objectHostAppSegment, useMetadata } from '@object-ui/app-shell';
 import {
@@ -78,6 +78,7 @@ import {
 } from '@object-ui/components';
 import { toast } from 'sonner';
 import { useAuth } from '@object-ui/auth';
+import { formatDate, formatDateTimeStamp, getDisplayTimeZone, subscribeDisplayTimeZone } from '@object-ui/core';
 import { declaredUserMessage } from '@object-ui/react';
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import { APPROVAL_STATUSES, APPROVAL_STATUS_LABELS } from '@objectstack/spec/contracts';
@@ -242,13 +243,13 @@ function UnresolvableRecordReference({ label, className }: { label: string; clas
 /**
  * The page's date helpers take the session's DISPLAY locale as a REQUIRED
  * argument (`useDisplayLocale()` in the components below). Every one of them
- * used to format with no tag, i.e. in the MACHINE's locale (objectui#9909);
- * their `catch` arms are for an unparseable value, not for a tag `Intl`
- * rejected, so the bare call was the primary leg rather than a fallback.
+ * used to format with no tag, i.e. in the MACHINE's locale (objectui#9909).
+ * The zone is the workspace's, which the shared formatters read
+ * (objectstack#43356). A value that is not a time is shown as it came.
  */
-function formatDate(s: string | null | undefined, locale: string): string {
+function formatStamp(s: string | null | undefined, locale: string): string {
   if (!s) return '—';
-  try { return new Date(s).toLocaleString(locale); } catch { return s; }
+  return Number.isNaN(Date.parse(s)) ? s : formatDateTimeStamp(s, { locale });
 }
 
 /** The approver prefix whose value is a position's machine NAME (ADR-0090 D3). */
@@ -878,6 +879,7 @@ function ApprovalsQueue() {
   // Every date and number face on this page is formatted in the display
   // locale; the module helpers above take it as a required argument.
   const displayLocale = useDisplayLocale();
+  const displayTimeZone = useSyncExternalStore(subscribeDisplayTimeZone, getDisplayTimeZone, getDisplayTimeZone);
   const { user } = useAuth();
   const { appName } = useParams<{ appName?: string }>();
   const { apps: metadataApps } = useMetadata();
@@ -925,8 +927,11 @@ function ApprovalsQueue() {
     // Past 30 days the face is a DATE, not words, so it takes the display
     // locale, never the UI language `tr` speaks: a regional locale (`de-CH`
     // under an English UI) must reach it (objectui#10375).
-    try { return new Date(s).toLocaleDateString(displayLocale); } catch { return s; }
-  }, [tr, displayLocale, now]);
+    return formatDate(s, undefined, { locale: displayLocale, alwaysShowYear: true });
+    // The date and `formatStamp` read the display zone, which can arrive after
+    // the queue is on screen (objectstack#43356).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tr, displayLocale, displayTimeZone, now]);
 
   const statusLabel = useCallback((status: string): string => {
     switch (status) {
@@ -1876,7 +1881,7 @@ function ApprovalsQueue() {
                   <TableCell><StatusBadge status={r.status} label={statusLabel(r.status)} /></TableCell>
                   <TableCell
                     className={cn('text-xs whitespace-nowrap', agingClass(r, now))}
-                    title={formatDate(submittedAt(r), displayLocale)}
+                    title={formatStamp(submittedAt(r), displayLocale)}
                   >
                     <Clock className="h-3 w-3 inline mr-1" />
                     {formatRelative(submittedAt(r))}

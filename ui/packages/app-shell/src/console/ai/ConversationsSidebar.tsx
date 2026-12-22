@@ -17,9 +17,17 @@
  * 「All」 switch beside it; with no app in view the list holds them all.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Plus, Trash2, Pencil, MessageSquare, Search, Check, X } from 'lucide-react';
+import {
+  formatDate,
+  formatDateTimeStamp,
+  fromDisplayWallClock,
+  getDisplayTimeZone,
+  subscribeDisplayTimeZone,
+  toDisplayWallClock,
+} from '@object-ui/core';
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import {
   Button,
@@ -98,7 +106,7 @@ function formatTimestamp(
   // The 7-days-and-older tail is a date, in the DISPLAY locale the row threads
   // — a bare `toLocaleDateString()` fell out of the translated buckets above
   // straight into the MACHINE's locale (objectui#9909; objectui#3441's shape).
-  return d.toLocaleDateString(locale);
+  return formatDate(d, undefined, { locale, alwaysShowYear: true });
 }
 
 /**
@@ -109,8 +117,7 @@ function formatTimestamp(
  */
 function absoluteTimestamp(iso: string | undefined, locale: string): string {
   if (!iso) return '';
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : d.toLocaleString(locale);
+  return Number.isNaN(Date.parse(iso)) ? '' : formatDateTimeStamp(iso, { locale });
 }
 
 export type ConversationGroupKey = 'today' | 'yesterday' | 'previous7Days' | 'previous30Days' | 'older';
@@ -133,19 +140,19 @@ export const CONVERSATION_GROUP_LABELS: Record<ConversationGroupKey, string> = {
 
 /**
  * Bucket conversations into recency sections (ChatGPT/Claude-style), newest
- * first within each. Boundaries are calendar-day based off local midnight, so
- * "Today"/"Yesterday" track the actual day rather than a rolling 24h. Pure +
- * exported for tests; `nowMs` defaults to the current time (kept out of the
+ * first within each. Boundaries are calendar-day based off midnight in the
+ * display zone, the one the rows' own dates are written in, so
+ * "Today"/"Yesterday" track the actual day rather than a rolling 24h.
+ * Exported for tests; `nowMs` defaults to the current time (kept out of the
  * component's render path). Empty sections are omitted.
  */
 export function groupConversationsByDate(
   conversations: ConversationListItem[],
   nowMs: number = Date.now(),
 ): ConversationGroup[] {
-  const startOfToday = new Date(nowMs);
-  startOfToday.setHours(0, 0, 0, 0);
-  const todayMs = startOfToday.getTime();
   const DAY = 24 * 60 * 60 * 1000;
+  const wallClock = toDisplayWallClock(new Date(nowMs));
+  const todayMs = fromDisplayWallClock(wallClock - (((wallClock % DAY) + DAY) % DAY)).getTime();
   const stamp = (c: ConversationListItem): number => {
     const v = new Date(c.updatedAt ?? c.createdAt ?? 0).getTime();
     return Number.isNaN(v) ? 0 : v;
@@ -183,6 +190,9 @@ export function ConversationsSidebar({
   appPackageId,
 }: ConversationsSidebarProps) {
   const { t } = useObjectTranslation();
+  // `groupConversationsByDate` reads the display zone, and the list may be on
+  // screen before the workspace's has arrived (objectstack#43356).
+  useSyncExternalStore(subscribeDisplayTimeZone, getDisplayTimeZone, getDisplayTimeZone);
   const navigate = useNavigate();
   const { conversationId: routeActiveId } = useParams<{ conversationId?: string }>();
   const hosted = onSelectConversation !== undefined;

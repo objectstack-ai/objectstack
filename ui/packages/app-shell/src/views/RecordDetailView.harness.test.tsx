@@ -861,6 +861,7 @@ describe('RecordDetailView.auditDisplayLocale-10442', () => {
         id: { type: 'text', label: 'Id' },
         name: { type: 'text', label: 'Name' },
         close_date: { type: 'date', label: 'Close date' },
+        signed_at: { type: 'datetime', label: 'Signed at' },
       },
     },
     { name: 'sys_audit_log', label: 'Audit log', fields: { id: { type: 'text' } } },
@@ -875,8 +876,8 @@ describe('RecordDetailView.auditDisplayLocale-10442', () => {
               id: 'a-1',
               created_at: '2020-03-05T12:00:00.000Z',
               action: 'update',
-              old_value: JSON.stringify({ close_date: FROM_DATE }),
-              new_value: JSON.stringify({ close_date: TO_DATE }),
+              old_value: JSON.stringify({ close_date: FROM_DATE, signed_at: '2026-12-30T21:04:05.000Z' }),
+              new_value: JSON.stringify({ close_date: TO_DATE, signed_at: '2026-12-31T21:04:05.000Z' }),
             },
           ],
         });
@@ -906,14 +907,18 @@ describe('RecordDetailView.auditDisplayLocale-10442', () => {
     } as any;
   }
 
-  function renderHistory(locale: string) {
-    return render(
+  // One of each, so drawing the page again changes the session and nothing else.
+  const DATA_SOURCE = makeDataSource();
+  const METADATA = makeMetadata();
+
+  function historyPage(locale: string, timezone?: string) {
+    return (
       <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
-        <LocalizationProvider value={{ locale }}>
+        <LocalizationProvider value={{ locale, timezone }}>
           <MemoryRouter initialEntries={[`/app/demo/${OBJECT_NAME}/${RECORD_ID}?related=timeline`]}>
-            <MetadataCtx.Provider value={makeMetadata()}>
+            <MetadataCtx.Provider value={METADATA}>
               <RecordDetailView
-                dataSource={makeDataSource()}
+                dataSource={DATA_SOURCE}
                 objects={OBJECTS}
                 onEdit={() => {}}
                 objectNameOverride={OBJECT_NAME}
@@ -923,9 +928,11 @@ describe('RecordDetailView.auditDisplayLocale-10442', () => {
             </MetadataCtx.Provider>
           </MemoryRouter>
         </LocalizationProvider>
-      </I18nProvider>,
+      </I18nProvider>
     );
   }
+
+  const renderHistory = (locale: string) => render(historyPage(locale));
 
   /**
    * The rendered diff line for `close_date`, under an ENGLISH UI with `locale` as
@@ -986,6 +993,18 @@ describe('RecordDetailView.auditDisplayLocale-10442', () => {
     /** ⭐ THE PIN: no runner locale can make both readings equal. */
     it('is a reading of the session, not of the machine', async () => {
       expect(await diffLine('de-CH')).not.toBe(await diffLine('en-US'));
+    });
+
+    // The browser is in UTC, the zone the suite runs in; the workspace is in Shanghai.
+    it('writes a time in the workspace zone, also when the zone arrives after the read (objectstack#43356)', async () => {
+      const line = () =>
+        Array.from(document.querySelectorAll('[data-field-change]'))
+          .map((el) => (el.textContent ?? '').replace(/\s+/g, ' ').trim())
+          .find((text) => text.startsWith('Signed at'));
+      const view = renderHistory('en-US');
+      await waitFor(() => expect(line()).toBe('Signed at: Dec 30, 2026, 9:04 PM → Dec 31, 2026, 9:04 PM'));
+      view.rerender(historyPage('en-US', 'Asia/Shanghai'));
+      await waitFor(() => expect(line()).toBe('Signed at: Dec 31, 2026, 5:04 AM → Jan 1, 2027, 5:04 AM'));
     });
   });
 });

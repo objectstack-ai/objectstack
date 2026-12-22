@@ -22,6 +22,7 @@ import {
 } from '@object-ui/components';
 import { useAuth } from '@object-ui/auth';
 import type { AuthInvitation, AuthInvitationStatus } from '@object-ui/auth';
+import { formatDate } from '@object-ui/core';
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import { Loader2, Copy, Check, X, Mail } from 'lucide-react';
 import { toast } from 'sonner';
@@ -293,7 +294,7 @@ function InvitationsPageBody() {
                 {inv.expiresAt && (
                   <div className="text-xs text-muted-foreground">
                     {t('organization.invitations.expiresAt', { defaultValue: 'Expires' })}{' '}
-                    {new Date(inv.expiresAt).toLocaleDateString(displayLocale)}
+                    {formatDate(inv.expiresAt, undefined, { locale: displayLocale, alwaysShowYear: true })}
                   </div>
                 )}
               </div>

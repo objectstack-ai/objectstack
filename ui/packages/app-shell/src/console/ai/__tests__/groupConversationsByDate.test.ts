@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { setDisplayTimeZone } from '@object-ui/core';
 import { groupConversationsByDate } from '../ConversationsSidebar';
 import type { ConversationListItem } from '../../../hooks/useConversationList';
 
@@ -9,6 +10,8 @@ const DAY = 24 * 60 * 60 * 1000;
 const now = Date.UTC(2026, 5, 13, 12, 0, 0);
 const conv = (id: string, offset: number): ConversationListItem =>
   ({ id, updatedAt: new Date(now - offset).toISOString() }) as ConversationListItem;
+
+afterEach(() => setDisplayTimeZone(undefined));
 
 describe('groupConversationsByDate', () => {
   it('buckets into ordered recency sections', () => {
@@ -46,5 +49,15 @@ describe('groupConversationsByDate', () => {
       now,
     );
     expect(groups[0]?.key).toBe('today');
+  });
+
+  it('starts "Today" at midnight of the workspace zone, not of the browser’s (objectstack#43356)', () => {
+    // Noon UTC on 13 June is 20:00 in Shanghai, whose day began 20 hours ago, at 16:00 UTC.
+    const HOUR = 60 * 60 * 1000;
+    const keyOf = (offset: number) => groupConversationsByDate([conv('c', offset)], now)[0]?.key;
+    setDisplayTimeZone('Asia/Shanghai');
+    expect([keyOf(19 * HOUR), keyOf(21 * HOUR), keyOf(45 * HOUR)]).toEqual(['today', 'yesterday', 'previous7Days']);
+    setDisplayTimeZone('UTC');
+    expect([keyOf(11 * HOUR), keyOf(19 * HOUR)]).toEqual(['today', 'yesterday']);
   });
 });

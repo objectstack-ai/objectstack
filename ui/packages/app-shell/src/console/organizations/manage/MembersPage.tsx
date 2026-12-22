@@ -27,6 +27,7 @@ import {
 } from '@object-ui/components';
 import { useAuth, assignableOrgRoles, ORG_ROLE_LABELS } from '@object-ui/auth';
 import type { AuthOrganizationMember, OrgRole } from '@object-ui/auth';
+import { formatDate } from '@object-ui/core';
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import { Loader2, MoreHorizontal, UserMinus, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
@@ -255,7 +256,7 @@ function MembersPageBody() {
 
             {member.createdAt && (
               <span className="hidden shrink-0 text-xs text-muted-foreground sm:block">
-                {new Date(member.createdAt).toLocaleDateString(displayLocale)}
+                {formatDate(member.createdAt, undefined, { locale: displayLocale, alwaysShowYear: true })}
               </span>
             )}
 

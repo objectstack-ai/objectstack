@@ -57,6 +57,14 @@
  * not join a request still in flight from before it (the shared in-flight
  * registry would hand back the stale answer), so it is the one that lands.
  *
+ * ## Read again when another organization becomes active (objectstack#43356)
+ *
+ * The answer is the active organization's. An organization's management pages
+ * make the one they show active with no page load, so its currency and zone are
+ * read again then. That includes the first one of a session that held none: its
+ * read was answered for no organization. An organization the session already
+ * named is the one the read answered for, and asks nothing more.
+ *
  * ## State the device's chosen language (objectstack#27625)
  *
  * Every other console API call carries the active UI language as its
@@ -162,8 +170,23 @@ export function LocalizationFetchProvider({
   children: React.ReactNode;
 }) {
   const [value, setValue] = useState<LocalizationValue>({});
-  const { user } = useAuth();
+  const { user, session, activeOrganization, isMembershipResolved } = useAuth();
   const userId = user?.id ? String(user.id) : undefined;
+  // Counts the changes away from the organization the first read answers for:
+  // the active one, else the one the session names (`null` = it holds none). A
+  // sign-in response names neither; once the membership has been read, no active
+  // one means none, and before that the first one known is the server's own.
+  const organizationId = activeOrganization?.id;
+  const [organization, setOrganization] = useState<{ id: string | null | undefined; changes: number }>(() => ({
+    id: organizationId ?? (session?.activeOrganizationId === undefined && isMembershipResolved
+      ? null
+      : session?.activeOrganizationId),
+    changes: 0,
+  }));
+  if (organizationId && organizationId !== organization.id) {
+    setOrganization({ id: organizationId, changes: organization.changes + (organization.id === undefined ? 0 : 1) });
+  }
+  const organizationChanges = organization.changes;
   // Bumps on every write to the signed-in user's own row (objectstack#27498).
   const userRowWrites = useDataInvalidation(userId ? 'sys_user' : undefined, userId);
   // The device's chosen UI language, stated as this read's `Accept-Language`
@@ -174,10 +197,10 @@ export function LocalizationFetchProvider({
 
   useEffect(() => {
     let cancelled = false;
-    // A re-read must not join a request that left before the write it answers
+    // A re-read must not join a request that left before the change it answers
     // to: `sharedGetJson` opts a request with a signal out of sharing. The
     // boot read keeps sharing with `seedTenantLanguage()` (objectui#5544).
-    const reread = userRowWrites > 0 ? new AbortController() : undefined;
+    const reread = userRowWrites > 0 || organizationChanges > 0 ? new AbortController() : undefined;
 
     // Read when the effect runs, not at render: `seedTenantLanguage()` starts it
     // before the app mounts, and nothing in it is React state.
@@ -271,7 +294,7 @@ export function LocalizationFetchProvider({
       cancelled = true;
       reread?.abort();
     };
-  }, [endpoint, userRowWrites, statedLanguage]);
+  }, [endpoint, userRowWrites, organizationChanges, statedLanguage]);
 
   // Read at render: the console awaits the runtime config before it mounts.
   const viewerTimeZone = isViewerTimeZoneDeclared();
