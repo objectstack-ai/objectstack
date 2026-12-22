@@ -52,6 +52,7 @@ import type { SharingRuleRow } from '@objectstack/spec/contracts';
 import type { FieldErrorCode } from '@objectstack/spec/api';
 import type { OptionalSharingLogger } from './logger-shapes.js';
 import { ruleRegrantQueue } from './rule-hooks.js';
+import type { RuleSelection } from './sharing-rule-service.js';
 import { METADATA_ACTIVATION_TABLE } from '@objectstack/core';
 import { QUEUE_NAME_PATTERN } from './objects/sys-queue.object.js';
 import {
@@ -198,7 +199,7 @@ export async function reportShadowedAuthoredQueues(
 
 /** The slice of `SharingRuleService` the recompute drives. */
 export interface QueueRecipientRuleService {
-  listRules(filter: { object?: string; activeOnly?: boolean }, context: any): Promise<SharingRuleRow[]>;
+  listEveryRule(filter: RuleSelection, context: any): Promise<SharingRuleRow[]>;
   revokeRuleGrantsForRetiredRecipients(
     rule: SharingRuleRow,
     options?: { onFailedLedgerRead?: FailedLedgerReadAnswer },
@@ -230,8 +231,7 @@ export async function recomputeQueueRecipientRules(
   source: { object: string; event: string },
 ): Promise<void> {
   if (queueNames.size === 0) return;
-  const rules = await service.listRules({ activeOnly: true }, SYSTEM_CTX as any);
-  const affected = (rules ?? []).filter((r) => r.recipient_type === 'queue' && queueNames.has(String(r.recipient_id)));
+  const affected = await service.listEveryRule({ activeOnly: true, recipientType: 'queue', recipientIds: queueNames }, SYSTEM_CTX as any);
   await recomputeRuleRecipients(service, affected, logger, { cause: 'queue membership changed', ...source });
 }
 

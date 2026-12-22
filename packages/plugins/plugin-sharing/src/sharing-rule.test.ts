@@ -558,15 +558,15 @@ describe('SharingRuleService', () => {
     expect(engine._tables.sys_record_share).toHaveLength(0);
   });
 
-  it('listRules reads every rule for the system, inside its organization when it names one, and bounds an administrator\'s list', async () => {
+  it('listEveryRule reads every rule, inside the caller\'s organization when it names one; listRules is bounded', async () => {
     const row = (i: number, organization_id: string) => ({
       id: `r_${organization_id}_${String(i).padStart(4, '0')}`, name: `r_${organization_id}_${String(i).padStart(4, '0')}`, object_name: 'opportunity',
       criteria_json: '{}', recipient_type: 'user', recipient_id: 'u', access_level: 'read', active: true, organization_id,
     });
     engine._tables.sys_sharing_rule = [...Array.from({ length: 1001 }, (_, i) => row(i, 'org1')), row(0, 'org2')];
-    expect(await rules.listRules({}, { isSystem: true } as any)).toHaveLength(1002);
-    expect(await rules.listRules({}, SYS)).toHaveLength(1001);
-    expect((await rules.listRules({}, { isSystem: true, tenantId: 'org2' } as any)).map((r) => r.id)).toEqual(['r_org2_0000']);
+    expect(await rules.listEveryRule({}, { isSystem: true } as any)).toHaveLength(1002);
+    expect(await rules.listEveryRule({}, SYS)).toHaveLength(1001);
+    expect((await rules.listEveryRule({}, { isSystem: true, tenantId: 'org2' } as any)).map((r) => r.id)).toEqual(['r_org2_0000']);
     expect(await rules.listRules({}, { userId: 'admin', organizationId: 'org1', systemPermissions: ['manage_sharing'] } as any)).toHaveLength(1000);
   });
 

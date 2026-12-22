@@ -57,7 +57,7 @@
  *  1. returns at once when it cannot have changed who holds what — an update
  *     whose patch touches none of the source's expansion columns
  *     ({@link writeCanChangeHolders});
- *  2. otherwise lists the rules once and keeps only those whose recipient is
+ *  2. otherwise reads only the rules whose recipient is
  *     the position or team the row names (before or after the write), and —
  *     for an organization-scoped source — whose organization the row's
  *     organization can affect ({@link ruleReadsRowsOf}). A rule naming any
@@ -96,8 +96,10 @@
 
 import type { SharingRuleRow, SharingRuleRecipientType } from '@objectstack/spec/contracts';
 import type { OptionalSharingLogger } from './logger-shapes.js';
-import type { SharingRuleReconcilePassResult } from './sharing-rule-service.js';
+import type { RuleSelection, SharingRuleReconcilePassResult } from './sharing-rule-service.js';
 import { membershipRolesOf } from './team-graph.js';
+
+const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as const;
 
 /**
  * Package id for these hooks.
@@ -204,11 +206,7 @@ export interface QueueLookThrough {
 
 /** The slice of `SharingRuleService` this module drives. */
 export interface RecipientMembershipRuleService {
-  listRulesByRecipient(
-    recipientType: SharingRuleRecipientType,
-    recipientIds: ReadonlySet<string> | null,
-    filter?: { activeOnly?: boolean },
-  ): Promise<SharingRuleRow[]>;
+  listEveryRule(filter: RuleSelection, context: any): Promise<SharingRuleRow[]>;
   reconcileRuleForUser(rule: SharingRuleRow, userId: string): Promise<SharingRuleReconcilePassResult>;
 }
 
@@ -313,7 +311,7 @@ export function bindRecipientMembershipRecompute(
         ? new Set(rows.map((r) => present(r.organization_id)))
         : null;
 
-      const queueRules = queues ? await service.listRulesByRecipient('queue', null) : [];
+      const queueRules = queues ? await service.listEveryRule({ recipientType: 'queue' }, SYSTEM_CTX) : [];
       // [ADR-0142 D2] The queues naming the written recipient, in the row's
       // organization(s) — or everywhere when the organization is unreadable.
       const queueNames = new Set<string>();
@@ -323,7 +321,7 @@ export function bindRecipientMembershipRecompute(
         }
       }
       const affected = [
-        ...await service.listRulesByRecipient(source.recipientType, recipients),
+        ...await service.listEveryRule({ recipientType: source.recipientType, recipientIds: recipients }, SYSTEM_CTX),
         ...queueRules.filter((rule) => queueNames.has(String(rule.recipient_id))),
       ].filter((rule) => ruleReadsRowsOf(source, rule, orgs));
       for (const rule of affected) {

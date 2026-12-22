@@ -179,6 +179,14 @@ function rowFromRule(row: any): SharingRuleRow {
 /** Rows one bounded read asks for: an administrator's rule list, and the first read of {@link SharingRuleService}'s complete ones. */
 const BOUNDED_READ = 1000;
 
+/** Which rules {@link SharingRuleService.listEveryRule} answers. */
+export interface RuleSelection {
+  object?: string;
+  activeOnly?: boolean;
+  recipientType?: SharingRuleRecipientType;
+  recipientIds?: ReadonlySet<string>;
+}
+
 /** The columns {@link rowFromRule} reads, for a read that must name them. */
 const RULE_ROW_FIELDS = [
   'id', 'organization_id', 'name', 'label', 'description', 'object_name', 'criteria_json', 'recipient_type',
@@ -1090,54 +1098,42 @@ export class SharingRuleService implements ISharingRuleService {
     const where: any = {};
     if (filter.object) where.object_name = filter.object;
     if (filter.activeOnly) where.active = true;
-    const scoped = this.adminOrgScope(where, context);
-    // Every enforcement path lists as the system, and a rule it does not see
-    // keeps grants it should lose: that read has no bound. An administrator's
-    // list does.
-    const stored = context?.isSystem
-      ? await this.readStoredRules(scoped)
-      : ((await this.engine.find('sys_sharing_rule', {
-        where: scoped,
-        orderBy: [{ field: 'name', order: 'asc' }],
-        limit: BOUNDED_READ,
-        context: SYSTEM_CTX,
-      })) ?? []).map(rowFromRule);
-    // [ADR-0131 D2] The declared rules, read from the registry — every
-    // enforcement path (the record hooks, the object and boot reconciles, the
-    // business-unit recompute, the rebind) lists through here.
+    const rows = await this.engine.find('sys_sharing_rule', {
+      where: this.adminOrgScope(where, context),
+      orderBy: [{ field: 'name', order: 'asc' }],
+      limit: BOUNDED_READ,
+      context: SYSTEM_CTX,
+    });
+    const stored = Array.isArray(rows) ? rows.map(rowFromRule) : [];
+    // [ADR-0131 D2] The declared rules, read from the registry, as
+    // {@link listEveryRule} reads them for every enforcement path (the record
+    // hooks, the object and boot reconciles, the recomputes, the rebind).
     const declared = await this.declaredRules(context, filter);
     return declared.length === 0 ? stored : [...stored, ...declared].sort(byName);
   }
 
   /**
-   * Every rule whose recipient is of `recipientType` and one of `recipientIds`
-   * (`null`: any), stored and declared, in every organization. For the
-   * recomputes that must reach each rule a write moves: selected by recipient
-   * in the query and read to completion.
+   * {@link listRules} without its bound, for the passes that re-evaluate
+   * rules: a rule they do not see keeps grants it should lose. A recompute that
+   * knows whom a write moved selects by recipient in the query
+   * (`recipientType`, and one of `recipientIds` when given).
    */
-  async listRulesByRecipient(
-    recipientType: SharingRuleRecipientType,
-    recipientIds: ReadonlySet<string> | null,
-    filter: { activeOnly?: boolean } = {},
-  ): Promise<SharingRuleRow[]> {
-    if (recipientIds?.size === 0) return [];
-    const where: Record<string, unknown> = { recipient_type: recipientType };
+  async listEveryRule(filter: RuleSelection, context: ExecutionContext): Promise<SharingRuleRow[]> {
+    this.assertCanManageRules(context); // [ADR-0111 D6]
+    const where: Record<string, unknown> = {};
+    if (filter.object) where.object_name = filter.object;
     if (filter.activeOnly) where.active = true;
-    const ids = recipientIds === null ? [] : [...recipientIds];
+    if (filter.recipientType) where.recipient_type = filter.recipientType;
+    const ids = filter.recipientIds ? [...filter.recipientIds] : null;
+    if (ids?.length === 0) return [];
     const out: SharingRuleRow[] = [];
     const CHUNK = 200;
-    for (let i = 0; i < Math.max(ids.length, 1); i += CHUNK) {
-      const chunk = recipientIds === null ? where : { ...where, recipient_id: { $in: ids.slice(i, i + CHUNK) } };
-      out.push(...await this.readStoredRules(chunk));
+    for (let i = 0; i < (ids?.length ?? 1); i += CHUNK) {
+      const chunk = ids ? { ...where, recipient_id: { $in: ids.slice(i, i + CHUNK) } } : where;
+      const rows = await this.readEveryRow('sys_sharing_rule', this.adminOrgScope(chunk, context), RULE_ROW_FIELDS);
+      out.push(...rows.map(rowFromRule));
     }
-    const declared = await this.declaredRules(SYSTEM_CTX, { ...filter, recipientType, recipientIds });
-    return [...out, ...declared].sort(byName);
-  }
-
-  /** Every stored rule `where` selects, by name. */
-  private async readStoredRules(where: Record<string, unknown>): Promise<SharingRuleRow[]> {
-    const rows = await this.readEveryRow('sys_sharing_rule', where, RULE_ROW_FIELDS);
-    return rows.map(rowFromRule).sort(byName);
+    return [...out, ...await this.declaredRules(context, filter)].sort(byName);
   }
 
   /**
@@ -1167,13 +1163,7 @@ export class SharingRuleService implements ISharingRuleService {
    */
   private async declaredRules(
     context: ExecutionContext,
-    filter: {
-      object?: string;
-      activeOnly?: boolean;
-      name?: string;
-      recipientType?: SharingRuleRecipientType;
-      recipientIds?: ReadonlySet<string> | null;
-    },
+    filter: RuleSelection & { name?: string },
   ): Promise<SharingRuleRow[]> {
     if (!this.declaredSource) return [];
     let rules = await this.declaredSource.list();
@@ -1337,7 +1327,7 @@ export class SharingRuleService implements ISharingRuleService {
    */
   async listRuleHookObjects(): Promise<string[]> {
     const objects = new Set<string>();
-    for (const rule of await this.listRules({ activeOnly: true }, SYSTEM_CTX)) {
+    for (const rule of await this.listEveryRule({ activeOnly: true }, SYSTEM_CTX)) {
       if (rule.object_name) objects.add(rule.object_name);
     }
     for (const rule of this.declaredSource ? await this.declaredSource.list() : []) {
@@ -1798,7 +1788,7 @@ export class SharingRuleService implements ISharingRuleService {
     recordId: string,
     context: ExecutionContext,
   ): Promise<SharingRuleReconcilePassResult[]> {
-    const rules = await this.listRules({ object }, context);
+    const rules = await this.listEveryRule({ object }, context);
     if (rules.length === 0) return [];
     const results: SharingRuleReconcilePassResult[] = [];
     // [commit 04d03c3a0] ONE pass, so N rules naming the same position pay ONE catalogue
@@ -1848,7 +1838,7 @@ export class SharingRuleService implements ISharingRuleService {
    */
   async evaluateAllRulesForObject(object: string): Promise<number> {
     if (!object) return 0;
-    const rules = await this.listRules({ object }, SYSTEM_CTX);
+    const rules = await this.listEveryRule({ object }, SYSTEM_CTX);
     let reconciled = 0;
     for (const rule of rules) {
       try {

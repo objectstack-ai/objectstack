@@ -1115,7 +1115,7 @@ export class SharingServicePlugin implements Plugin {
           // write the shared record: a revocation with no bound in time.
           //
           // Bound OUTSIDE the rebind seam on purpose. It carries no rule
-          // snapshot — the handler reads `listRules()` live on each BU write —
+          // snapshot — the handler reads the rules live on each BU write —
           // so a runtime-authored rule is picked up without a rebind, and
           // `unbindAllRuleHooks` (which every rebind calls) cannot tear it
           // down. Unlike the primary-BU projection, this one IS an
@@ -1140,7 +1140,7 @@ export class SharingServicePlugin implements Plugin {
           // recipient for the one user the row names, so a new holder gains
           // the rule's grants and a former holder loses them before the write
           // returns. Bound outside the rebind seam for the same reason as the
-          // BU recompute above: it reads `listRules()` live on every write.
+          // BU recompute above: it reads the rules live on every write.
           bindRecipientMembershipRecompute(engine, this.ruleService, ctx.logger as any, this.queues);
 
           // …and when the position itself is switched off or on in the
@@ -1524,7 +1524,7 @@ export class SharingServicePlugin implements Plugin {
         // Declared rules are not reconciled here: under a wall each is served
         // once per organization, and their backfill runs once per rule
         // version, in the background after `kernel:listening` (below).
-        const rules = (await this.ruleService.listRules({}, { isSystem: true } as any))
+        const rules = (await this.ruleService.listEveryRule({}, { isSystem: true } as any))
           .filter((rule) => !isDeclaredSharingRule(rule));
         await backfillRuleGrants(this.ruleService, rules, ctx.logger as any);
       } catch (err: any) {

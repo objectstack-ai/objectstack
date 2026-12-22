@@ -45,7 +45,9 @@
 import { METADATA_ACTIVATION_TABLE } from '@objectstack/core';
 import type { OptionalSharingLogger } from './logger-shapes.js';
 import { recomputeRuleRecipients, type QueueRecipientRuleService } from './queue-hooks.js';
-import type { QueueLookThrough, RecipientMembershipRuleService } from './recipient-membership-recompute.js';
+import type { QueueLookThrough } from './recipient-membership-recompute.js';
+
+const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as const;
 
 /** The ledger's `metadata_type` for a position. */
 const POSITION_ACTIVATION_TYPE = 'position';
@@ -79,13 +81,10 @@ async function queuesNamingPosition(
   }
 }
 
-/** The slice of `SharingRuleService` this module drives. */
-export type PositionSwitchRuleService = QueueRecipientRuleService & Pick<RecipientMembershipRuleService, 'listRulesByRecipient'>;
-
 /** Bind the recompute on the activation ledger's `position` rows. */
 export function bindPositionSwitchRecompute(
   engine: MinimalEngine,
-  service: PositionSwitchRuleService,
+  service: QueueRecipientRuleService,
   logger?: OptionalSharingLogger,
   queues?: QueueLookThrough,
 ): void {
@@ -106,12 +105,12 @@ export function bindPositionSwitchRecompute(
 
     // Selected by recipient and read to completion: the switch covers every
     // organization's rules, and answers success over none it did not attempt.
-    const queueRules = queues ? await service.listRulesByRecipient('queue', null, { activeOnly: true }) : [];
+    const queueRules = queues ? await service.listEveryRule({ activeOnly: true, recipientType: 'queue' }, SYSTEM_CTX) : [];
     const queueNames = queues && queueRules.length > 0
       ? await queuesNamingPosition(queues, position, logger)
       : new Set<string>();
     const affected = [
-      ...await service.listRulesByRecipient('position', new Set([position]), { activeOnly: true }),
+      ...await service.listEveryRule({ activeOnly: true, recipientType: 'position', recipientIds: new Set([position]) }, SYSTEM_CTX),
       ...queueRules.filter((r) => queueNames === null || queueNames.has(String(r.recipient_id))),
     ];
     const failures = await recomputeRuleRecipients(service, affected, logger, {

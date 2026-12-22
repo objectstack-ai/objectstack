@@ -18,6 +18,7 @@ import { METADATA_ACTIVATION_TABLE, createMemoryI18n } from '@objectstack/core';
 import { assertEngineDeleteDispatch, assertEngineUpdateDispatch } from '@objectstack/metadata-core';
 import { OwnershipQueueService, specsReadBusinessUnits } from './ownership-queue-service.js';
 import { SharingService } from './sharing-service.js';
+import type { RuleSelection } from './sharing-rule-service.js';
 import {
   bindQueueGuards,
   bindQueueRecipientRecompute,
@@ -732,11 +733,11 @@ describe('[ADR-0142 D1] sys_queue / sys_queue_member guards', () => {
 describe('[ADR-0142 D7] queue-recipient rules recompute on a queue-membership write', () => {
   function ruleService() {
     return {
-      listRules: vi.fn(async () => [
+      listEveryRule: vi.fn(async ({ recipientType, recipientIds }: RuleSelection) => [
         { id: 'r1', name: 'tier1_reads', recipient_type: 'queue', recipient_id: 'support_tier1' },
         { id: 'r2', name: 'billing_reads', recipient_type: 'queue', recipient_id: 'billing' },
         { id: 'r3', name: 'team_reads', recipient_type: 'team', recipient_id: 'support_tier1' },
-      ] as any[]),
+      ].filter((r) => r.recipient_type === recipientType && (recipientIds?.has(r.recipient_id) ?? true)) as any[]),
       revokeRuleGrantsForRetiredRecipients: vi.fn(async () => 0),
       evaluateRule: vi.fn(async () => ({})),
     };
@@ -754,7 +755,7 @@ describe('[ADR-0142 D7] queue-recipient rules recompute on a queue-membership wr
 
   it('one queued pass serves two recomputes of a rule, and refuses an unreadable ledger when either asked it to', async () => {
     const svc = ruleService();
-    const [rule] = await svc.listRules();
+    const [rule] = await svc.listEveryRule({ recipientType: 'queue' });
     const source = { cause: 'test', object: 'sys_queue_member', event: 'afterInsert' };
     // Hold the shared queue, so both recomputes meet the same pending pass.
     let release!: () => void;
@@ -785,7 +786,7 @@ describe('[ADR-0142 D7] queue-recipient rules recompute on a queue-membership wr
     const engine = makeEngine();
     const warn = vi.fn();
     bindQueueRecipientRecompute(engine as any, {
-      listRules: async () => { throw new Error('down'); },
+      listEveryRule: async () => { throw new Error('down'); },
       revokeRuleGrantsForRetiredRecipients: async () => 0,
       evaluateRule: async () => ({}),
     }, { warn });

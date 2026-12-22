@@ -532,7 +532,7 @@ describe('binding and write classification', () => {
       },
     };
   };
-  const service = { listRules: async () => [], reconcileRuleForUser: async () => ({}) as never };
+  const service = { listEveryRule: async () => [], reconcileRuleForUser: async () => ({}) as never };
 
   it('binds afterInsert / afterUpdate / afterDelete on every membership table, under its own package', () => {
     const engine = fakeEngine();
