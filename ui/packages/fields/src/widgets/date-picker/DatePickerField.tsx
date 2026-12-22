@@ -107,11 +107,6 @@ export function DatePickerField(props: FieldWidgetComponentProps<string>) {
   return <TemporalPicker {...props} withTime={false} />;
 }
 
-/**
- * The quick picks under the calendar (today, tomorrow, next week, no date):
- * one quiet style for all of them, text in the muted colour with a background
- * on hover only, 28px high. Below `sm` they keep the phone's touch height.
- */
 /** The popover's distance from the window's edges, in px. */
 const POPOVER_COLLISION_PADDING = 8;
 
@@ -123,6 +118,11 @@ function isInDialog(el: Element | null): boolean {
   return !!el?.closest('[role="dialog"], [role="alertdialog"]');
 }
 
+/**
+ * The quick picks under the calendar (today, tomorrow, next week, no date):
+ * one quiet style for all of them, text in the muted colour with a background
+ * on hover only, 28px high. Below `sm` they keep the phone's touch height.
+ */
 const QUICK_PICK = cn('h-7 px-2 font-normal text-muted-foreground hover:text-foreground', PHONE_TOUCH_HEIGHT);
 
 /** The `datetime` face of {@link DatePickerField}. */
