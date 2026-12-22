@@ -99,7 +99,7 @@ function renderGrid() {
 /** Every lookup below is SCOPED TO ONE ROW (objectui#8481's measured lesson). */
 function rowOf(label: string): HTMLElement {
   const cell = screen.getByText(label);
-  const row = cell.closest('tr') ?? cell.closest('[role="row"]') ?? cell.parentElement;
+  const row = cell.closest('tr') ?? cell.closest('[role="row"]') ?? cell.closest('[data-testid="grid-mobile-card"]');
   if (!row) throw new Error(`no row found for ${label}`);
   return row as HTMLElement;
 }

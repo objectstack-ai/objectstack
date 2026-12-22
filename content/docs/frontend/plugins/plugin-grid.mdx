@@ -361,6 +361,16 @@ dot and no error. The dot is a marker only, with an accessible name that says
 how many threads are open. Where the Users marker applies too, the console
 passes one `rowAdornment` that draws both.
 
+### What titles a card
+
+On a phone, and wherever a host asks for the card view, each row is a card. Its
+title is the object's declared `nameField`, whether or not a column shows it, or
+the field a host names with `cardTitleField`. When the object has no name of its
+own (it declares none, or its name field is `id`, which the server sets on an
+object with no field fit to be a title), the first shown column titles the card,
+drawn as its table cell is, and is not repeated below. A checkbox or a switch on
+a card carries its field's label.
+
 ### Rows that open nothing
 
 A host that owns the row click (`onRowClick`) and knows that it opens nothing
