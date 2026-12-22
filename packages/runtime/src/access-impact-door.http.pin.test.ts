@@ -437,7 +437,8 @@ describe('[ADR-0168] the access-impact door over HTTP', () => {
  * proposal would leave.
  */
 describe('[ADR-0168] the access-impact door names a row-level rule that starts or stops limiting records', () => {
-  const ruleNotices = (answer: any) => answer.notices.filter((n: any) => n.code.startsWith('record_rule'));
+  const ruleNotices = (answer: any) => answer.notices
+    .filter((n: any) => n.code.startsWith('record_rule')).map((n: any) => [n.code, n.params]);
 
   /** Whether the enforcement narrows this person's reads of tasks by a row-level rule. */
   async function narrowed(userId: string): Promise<boolean> {
@@ -454,7 +455,7 @@ describe('[ADR-0168] the access-impact door names a row-level rule that starts o
     expect(adding.status, JSON.stringify(adding.body)).toBe(200);
     expect(AccessImpactAnswerSchema.safeParse(adding.body.data).success).toBe(true);
     const params = { object: 'pin_task', permissionSets: [add], people: 1 };
-    expect(ruleNotices(adding.body.data)).toEqual(limits ? [{ code: 'record_rule_limits_records', params }] : []);
+    expect(ruleNotices(adding.body.data)).toEqual(limits ? [['record_rule_limits_records', params]] : []);
     expect(personOf(adding.body.data, `usr_rule_${id}_now`).lost.recordRules)
       .toEqual(limits ? [{ object: 'pin_task', permissionSets: [add] }] : undefined);
     expect(personOf(adding.body.data, `usr_rule_${id}_now`).changed).toBe(limits);
@@ -462,7 +463,7 @@ describe('[ADR-0168] the access-impact door names a row-level rule that starts o
     // The reverse: taking the same set off the position that carries it.
     const removing = await impact({ positionExtension: { extend: `pin_rule_${id}_after`, removeSets: [add] } });
     expect(removing.status, JSON.stringify(removing.body)).toBe(200);
-    expect(ruleNotices(removing.body.data)).toEqual(limits ? [{ code: 'record_rule_lifted', params }] : []);
+    expect(ruleNotices(removing.body.data)).toEqual(limits ? [['record_rule_lifted', params]] : []);
   });
 });
 

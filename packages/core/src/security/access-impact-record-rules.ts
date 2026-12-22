@@ -143,11 +143,10 @@ export function compareRecordRules(input: {
   return { limited: listed(limited), lifted: listed(lifted) };
 }
 
-/** One notice per object, with how many people it reaches and the sets whose rules do it. */
-export function recordRuleNotices<C extends string>(
-  code: C,
+/** What one notice per object says: how many people it reaches, and the sets whose rules do it. */
+export function recordRuleNoticeParams(
   perPerson: ReadonlyArray<readonly RecordRuleChange[]>,
-): Array<{ code: C; params: { object: string; permissionSets: string[]; people: number } }> {
+): Array<{ object: string; permissionSets: string[]; people: number }> {
   const byObject = new Map<string, { sets: Set<string>; people: number }>();
   for (const changes of perPerson) {
     for (const change of changes) {
@@ -158,5 +157,5 @@ export function recordRuleNotices<C extends string>(
     }
   }
   return [...byObject].sort(([a], [b]) => (a < b ? -1 : 1))
-    .map(([object, acc]) => ({ code, params: { object, permissionSets: [...acc.sets].sort(), people: acc.people } }));
+    .map(([object, acc]) => ({ object, permissionSets: [...acc.sets].sort(), people: acc.people }));
 }
