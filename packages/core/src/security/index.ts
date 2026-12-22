@@ -584,6 +584,14 @@ export {
   type SecurityCatalogReferenceScope,
   type SecurityCatalogResolution,
 } from './security-catalog.js';
+export {
+  bindCatalogNameHolderReaders,
+  catalogNameHolderReaderOf,
+  type CatalogNameHolderReader,
+  type CatalogNameHolderReaders,
+  type CatalogNameHolderSubject,
+  type CatalogNameHolders,
+} from './catalog-name-holders.js';
 
 // ADR-0168 D3.2 — the ONE answer to "which sets does this position distribute":
 // the app's declared sets with the customer's `position_extension` difference

@@ -1633,10 +1633,10 @@ export class ObjectStackProtocolImplementation implements
         name: string,
         binding: string | null,
         artifactBacked: boolean,
-        source: string,
+        source: string, actor?: string,
     ): { intent: 'override-artifact' | 'runtime-only'; deriveRestoredBody: (historyBody: unknown) => Promise<unknown> } {
         // [#29985 codemod] The body moved to `protocol-class-head.ts`; it reaches this class through `protocol-host.ts`.
-        return ProtocolClassHeadFacet.restoreWriteFor(protocolHost(this), singularType, name, binding, artifactBacked, source);
+        return ProtocolClassHeadFacet.restoreWriteFor(protocolHost(this), singularType, name, binding, artifactBacked, source, actor);
     }
 
     /**
@@ -1915,6 +1915,7 @@ export class ObjectStackProtocolImplementation implements
             credentialChannelFor: (...a) => this.credentialChannelFor(...a),
             foldStoredCollection: (...a) => this.foldStoredCollection(...a),
             getOverlayRepo: (...a) => this.getOverlayRepo(...a),
+            heldNameHost: () => protocolHost(this),
             hierarchyResolverMounted: (...a) => this.hierarchyResolverMounted(...a),
             objectNamespaceObjectNameClash: (...a) => this.objectNamespaceObjectNameClash(...a),
             objectNamespacePrefixViolation: (...a) => this.objectNamespacePrefixViolation(...a),
