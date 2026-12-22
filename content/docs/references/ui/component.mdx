@@ -2054,6 +2054,7 @@ Sort field and direction pair
 | **limit** | `integer` | optional (default: `5`) | Number of records to display initially |
 | **filter** | `({ field: string; operator: Enum<'equals' \| 'not_equals' \| 'contains' \| 'not_contains' \| 'icontains' \| …>; value?: string \| number \| boolean \| null \| (string \| number)[] } \| { or: object[] })[]` | optional | Additional filter criteria for related records |
 | **title** | `string \| Record<string, string>` | optional | Custom title for the related list |
+| **variant** | `Enum<'card' \| 'bare'>` | optional | The list's own surface: `card` (the renderer default) draws its outline, fill and side inset; `bare` drops them, for a list already sitting inside a card (`page:card`), so its title and table line up with that card's content. A panel in the record page's related column and the enlarged tab keep their own look. |
 | **showViewAll** | `boolean` | optional (default: `true`) | Show "View All" link to see all related records |
 | **actions** | `string[]` | optional | Action IDs available for related records |
 | **add** | `{ picker: object; linkField?: string; label?: string \| Record<string, string> }` | optional | Add-existing-via-picker config (generic m2m/junction assignment). |
