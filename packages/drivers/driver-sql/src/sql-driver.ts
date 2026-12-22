@@ -273,6 +273,7 @@ import { QueryPlanFacet } from './sql-driver-query-plan.js';
 import { SchemaSyncSectionFacet } from './sql-driver-schema-sync-section.js';
 // [#29520 codemod] Data-lifecycle rotation (ADR-0057 P2): the methods of the same names below hand the bodies what they read (`RotationHost`).
 import { RotationFacet } from './sql-driver-rotation.js';
+import type { DeclaredValueShape } from './sql-driver-value-refusal.js';
 // [#29520 codemod] Deferred schema DDL (#3917): the methods of the same names below hand the bodies what they read (`DeferredDdlHost`).
 import { DeferredDdlFacet } from './sql-driver-deferred-ddl.js';
 // [#29520 codemod] Managed-schema drift & reconcile (#2186): the methods of the same names below hand the bodies what they read (`ManagedDriftHost`).
@@ -426,10 +427,9 @@ export class SqlDriver implements IDataDriver {
   protected jsonFields: Record<string, string[]> = {};
   /**
    * [#20444] Each field's DECLARED value shape — its `type` and `multiple`, the
-   * slice {@link expandEmptyOperator} reads — per table, filled at the same
-   * three places {@link jsonFields} is ({@link registerManagedObjectMetadata},
-   * {@link registerExternalObject} and the shard alias), from the declaration
-   * and nothing else.
+   * slice {@link expandEmptyOperator} reads — per table, filled where {@link jsonFields}
+   * is, from the declaration and nothing else. [#42834] On a table this driver
+   * builds it also answers the width of the field's column.
    *
    * It is the one input the `$empty` operator needs that no other registry
    * holds: `jsonFields` cannot say it, because a structured JSON type (`json`,
@@ -440,13 +440,11 @@ export class SqlDriver implements IDataDriver {
    * A field declared with no `type` is not recorded, and neither is a column no
    * field declares (`id`, a table built outside this driver's registration), so
    * `$empty` on either is refused ({@link undeclaredEmptyOperatorFieldError})
-   * rather than answered by a guessed row. A declared type the spec does not
-   * list among the text-like or multi-value types — including the
-   * driver-internal aliases an introspected or test object carries (`string`,
-   * `object`, `array`) — takes the row the spec's expansion gives it, which is
-   * null-only.
+   * rather than answered by a guessed row. A declared type the spec lists neither as
+   * text-like nor as multi-value, driver-internal aliases (`string`, `object`,
+   * `array`) included, takes the row the spec's expansion gives it: null-only.
    */
-  protected valueShapeFields: Record<string, Record<string, ValueShapeFieldDef>> = {};
+  protected valueShapeFields: Record<string, Record<string, DeclaredValueShape>> = {};
   /**
    * SINGLE-VALUE file-family columns per table (`image` / `file` / `avatar` /
    * `video` / `audio`), filled at the same two registration sites as
@@ -9884,6 +9882,7 @@ export class SqlDriver implements IDataDriver {
       get undeclaredAuditTimestampFields() { return driver.undeclaredAuditTimestampFields; },
       get updatedAtColumnState() { return driver.updatedAtColumnState; },
       get valueShapeFields() { return driver.valueShapeFields; },
+      varcharColumnChars: (...a) => driver.varcharColumnChars(...a),
       warnBuiltinColumnCollisions: (...a) => driver.warnBuiltinColumnCollisions(...a),
     }));
     schemaIntrospectionHost.install((driver) => ({

@@ -26,6 +26,7 @@ import {
 
 const T = 'os42834_values';
 const X = 'os42834_remote';
+const W = 'os42834_widths';
 const FIELDS = {
   title: { type: 'text' },
   notes: { type: 'textarea' },
@@ -145,6 +146,51 @@ for (const cell of [PG_CELL, MYSQL_CELL]) {
         const two = await caught(() => driver.create(T, { site: long, mail: long }));
         // PostgreSQL does not say which; both are over. MySQL names the first it met.
         expect(two.fields.map((f: any) => f.field).sort()).toEqual(isPg ? ['mail', 'site'] : ['mail']);
+      });
+
+      // PostgreSQL states the limit and not the column; MySQL names the column.
+      const widths: Array<[label: string, row: Record<string, unknown>, field: string]> = [
+        ['not a longer url whose column takes it', { site: 'x'.repeat(300), mail: 'x'.repeat(256) }, 'mail'],
+        ['not a multi-select stored as JSON', { tags: Array.from({ length: 60 }, (_, i) => `option_${i}`), mail: 'x'.repeat(256) }, 'mail'],
+        ['a unique text of a narrow column, not a longer email', { code: 'x'.repeat(30), mail: 'x'.repeat(100) }, 'code'],
+        ['an id, not a longer url', { id: 'x'.repeat(256), site: 'x'.repeat(300) }, 'id'],
+      ];
+      it.each(widths)('names the field whose column has the limit: %s', async (_label, row, field) => {
+        await driver.execute(`drop table if exists ${W}`);
+        await driver.initObjects([{
+          name: W,
+          fields: {
+            site: { type: 'url', maxLength: 2000 },
+            mail: { type: 'email' },
+            tags: { type: 'select', multiple: true, options: [] },
+            code: { type: 'text', unique: true, maxLength: 20 },
+          },
+        }] as never);
+        try {
+          expectRefused(await caught(() => driver.create(W, row)), [[field, 'max_length']]);
+          const { id: _, ...change } = row;
+          if (field === 'id') return;
+          const stored = await driver.create(W, { mail: 'kept' });
+          expectRefused(await caught(() => driver.update(W, String(stored.id), change)), [[field, 'max_length']]);
+          expectRefused(await caught(() => driver.updateMany(W, { where: { mail: 'kept' } } as never, change)), [[field, 'max_length']]);
+        } finally {
+          await driver.execute(`drop table ${W}`);
+        }
+      });
+
+      it('on a table whose columns are not the declared ones, names a field only when a single one is over', async () => {
+        await driver.execute(`drop table if exists ${W}`);
+        await driver.initObjects([{ name: W, fields: { site: { type: 'url' }, mail: { type: 'email' } } }] as never);
+        try {
+          await driver.execute(isPg ? `alter table ${W} alter column mail type varchar(40)` : `alter table ${W} modify mail varchar(40)`);
+          const long = 'x'.repeat(50);
+          expectRefused(await caught(() => driver.create(W, { mail: long })), [['mail', 'max_length']]);
+          const both = await caught(() => driver.create(W, { site: long, mail: long }));
+          expectRefused(both, isPg ? [] : [['mail', 'max_length']]);
+          if (isPg) expect(both.message).toBe(`A value of this '${W}' record is longer than its database column can store (at most 40 characters).`);
+        } finally {
+          await driver.execute(`drop table ${W}`);
+        }
       });
 
       it('names the declared field of a mapped column, and never the remote name', async () => {

@@ -38,15 +38,42 @@
  */
 
 import type { FieldErrorCode } from '@objectstack/spec/api';
+import type { ValueShapeFieldDef } from '@objectstack/spec/data';
 import { validationFailure, VALIDATION_FAILED_STATUS } from '@objectstack/types';
 import type { SqlDriver } from './sql-driver.js';
-import { UNBOUNDED_TEXT_FIELD_TYPES } from './schema-drift.js';
-import { JSON_COLUMN_TYPES, NUMERIC_SCALAR_TYPES, unsupportedFilterError } from './sql-driver-top-level.js';
+import { indexedKeyColumns } from './schema-drift.js';
+import { NUMERIC_SCALAR_TYPES, unsupportedFilterError } from './sql-driver-top-level.js';
 
 /** The `SqlDriver` members {@link writeValueRefusal} reads, present on every write facet's host. */
 export interface ValueRefusalHost {
   remoteColumn: SqlDriver['remoteColumn'];
   readonly valueShapeFields: SqlDriver['valueShapeFields'];
+}
+
+/** One field of {@link SqlDriver.valueShapeFields}: its declared value shape and, on a table this driver builds, its column's width. */
+export interface DeclaredValueShape extends ValueShapeFieldDef {
+  /** The `varchar(n)` width the field's column is created with, `null` when it is not a varchar. */
+  varcharChars?(): number | null;
+}
+
+/** The width of the `id` column of every table this driver builds, whatever a field named `id` declares. */
+const ID_VARCHAR_CHARS = 255;
+
+/**
+ * `shapes` with each field's column width, which PostgreSQL's 22001 is held
+ * against. `varcharColumnChars` is the driver's mirror of `createColumn`; it is
+ * asked when a write was refused, not at registration, because the width of a
+ * file column follows a deployment fact that is read later.
+ */
+export function withVarcharWidths(
+  shapes: Record<string, ValueShapeFieldDef>,
+  table: Parameters<typeof indexedKeyColumns>[0],
+  varcharColumnChars: SqlDriver['varcharColumnChars'],
+): Record<string, DeclaredValueShape> {
+  return Object.fromEntries(Object.entries(shapes).map(([name, shape]) => [name, {
+    ...shape,
+    varcharChars: () => name === 'id' ? ID_VARCHAR_CHARS : varcharColumnChars(table.fields[name], indexedKeyColumns(table).get(name)),
+  }]));
 }
 
 type DialectError = { code?: unknown; message?: unknown; where?: unknown; detail?: unknown };
@@ -250,9 +277,9 @@ export function writeValueRefusal(
     (mapped ? undefined : column);
   const typeOf = (column: string): string => String(shapes[fieldOf(column) ?? '']?.type ?? '');
   const valuesOf = (column: string): unknown[] => rows.map((row) => row?.[column]).filter((v) => v !== undefined && v !== null);
-  const refuse = (columns: readonly string[], reason: Reason): Error | undefined => {
+  const refuse = (columns: readonly string[], reason: Reason, named = true): Error | undefined => {
     if (columns.length === 0) return undefined;
-    const fields = columns
+    const fields = (named ? columns : [])
       .map(fieldOf)
       .filter((field) => field !== undefined)
       .map((field) => ({ field, code: reason.code, message: `${field} ${reason.says}` }));
@@ -301,11 +328,19 @@ export function writeValueRefusal(
     const limit = /character(?: varying)?\((\d+)\)\s*$/.exec(message)?.[1];
     if (limit === undefined) return undefined;
     const over = [...written].filter((c) => valuesOf(c).some((v) => typeof v === 'string' && [...v].length > Number(limit)));
-    // Text and JSON columns take any length, so a long value there is not the
-    // one refused, unless nothing else is over (a table made before its field
-    // was declared as text).
-    const bounded = over.filter((c) => !UNBOUNDED_TEXT_FIELD_TYPES.has(typeOf(c)) && !JSON_COLUMN_TYPES.has(typeOf(c)));
-    return refuse(bounded.length > 0 ? bounded : over, tooLong(limit));
+    // A value is held against the limit only where its field's column has
+    // exactly that limit: a `url` declaring 2000 characters is over 255 and
+    // was not refused. No such column means the table is not the one the
+    // declaration builds (made earlier, or elsewhere). A single long value is
+    // then the refused one; of several, no field is named.
+    const widthOf = (column: string): number | null | undefined => {
+      const field = fieldOf(column) ?? '';
+      if (field !== 'id' || shapes.id) return shapes[field]?.varcharChars?.();
+      return Object.values(shapes).some((shape) => shape.varcharChars) ? ID_VARCHAR_CHARS : undefined;
+    };
+    const exact = over.filter((c) => widthOf(c) === Number(limit));
+    if (exact.length > 0) return refuse(exact, tooLong(limit));
+    return refuse(over, tooLong(limit), over.length === 1);
   }
   if (code === '22003') {
     const digits = typeof e.detail === 'string' ? /absolute value less than (?:10\^(\d+)|1\b)/.exec(e.detail) : null;

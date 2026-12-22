@@ -1110,7 +1110,7 @@ therefore be refused in production. These are the limits, for a table the platfo
 | `select`, `radio`, `color`, `lookup`, `user`, `master_detail`, `tree`, and the record `id` | 255 characters | 255 characters |
 | `number`, `currency`, `percent`, `slider`, `progress` | Less than 10<sup>35</sup>, with 30 decimal places | Less than 10<sup>35</sup>, with 30 decimal places |
 | `rating` | A whole number from -2,147,483,648 to 2,147,483,647 | The same |
-| `date`, `datetime`, `time` | A date or time, or `null`. An empty string or a boolean is refused | The same for `date` and `datetime` |
+| `date`, `datetime`, `time` | A date or time, or `null`. The column refuses an empty string and a boolean; a record write stores an empty string as `null` | The same for `date` and `datetime` |
 | Every text value | Cannot hold the NUL character (`U+0000`) | Holds it |
 
 A `text`-family field that an index or a `unique` rule covers and that declares a `maxLength` of
@@ -1120,7 +1120,9 @@ Declare a `maxLength` to get one answer on every database. On MySQL, a `maxLengt
 the most that a long-text field can promise for any language without emoji, and 16,383 with emoji.
 
 **What a caller sees.** A record write with a value the column cannot hold answers `400` with
-`code: "VALIDATION_FAILED"`, and `fields[]` names the field. Nothing is written. A query that
+`code: "VALIDATION_FAILED"`, and `fields[]` names the field. Nothing is written. PostgreSQL reports a
+text that is too long without saying which column refused it, so when a table's columns are not the
+ones the platform created and several texts are over the limit, `fields[]` is empty. A query that
 compares a field with a value its column cannot read answers `400` with `code: "INVALID_FILTER"`:
 the NUL character on PostgreSQL, an empty string on a date or datetime, or, on PostgreSQL, a
 boolean on a date, a datetime or a time and a number past the range of a `rating`. To find records
