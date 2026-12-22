@@ -2778,8 +2778,11 @@ export class ObjectStackProtocolImplementation implements
         stats: Record<string, { count: number; locked: number; packages: string[] }>;
     }> {
         // [#25467 cut 2] The body moved to `protocol-meta-diagnostics.ts` (see `MetaDiagnosticsHost`).
+        const readEngine = () => this.engine;
         const host: ThisParameterType<typeof getMetaDiagnostics> = {
             artifactLockLayerAt: (...a) => this.artifactLockLayerAt(...a),
+            get engine() { return readEngine(); },
+            findEnvironmentRows: (...a) => this.findEnvironmentRows(...a),
             getMetaItems: (...a) => this.getMetaItems(...a),
             isArtifactBacked: (...a) => this.isArtifactBacked(...a),
             servedLockState: (...a) => this.servedLockState(...a),
