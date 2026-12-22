@@ -603,7 +603,7 @@ const BaseNavItemSchema = z.object({
  * ```ts
  * { id: 'nav_our_company', type: 'object', label: 'Our Company',
  *   objectName: 'account', recordId: '{data}',
- *   dataSource: { provider: 'api', read: { url: '/api/v1/data/account?is_own_company=true&pageSize=1' }, path: 'records.0.id' } }
+ *   dataSource: { provider: 'api', read: { url: '/api/v1/data/account?is_own_company=true&top=1' }, path: 'records.0.id' } }
  * ```
  *
  * @example Parameterized slice on the bare data surface (objectui ADR-0055)

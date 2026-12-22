@@ -15,7 +15,7 @@ An `object` navigation entry's `recordId` takes a new template variable, `{data}
 ```ts
 { id: 'nav_our_company', type: 'object', label: 'Our Company',
   objectName: 'account', recordId: '{data}',
-  dataSource: { provider: 'api', read: { url: '/api/v1/data/account?is_own_company=true&pageSize=1' }, path: 'records.0.id' } }
+  dataSource: { provider: 'api', read: { url: '/api/v1/data/account?is_own_company=true&top=1' }, path: 'records.0.id' } }
 ```
 
 The console opens the record in place, without reloading, and marks the entry on that record's page and on no other. Until now the only way to write such an entry was a `url` entry over an endpoint that redirects to the record, which reloaded the whole console on every click and was never marked.
