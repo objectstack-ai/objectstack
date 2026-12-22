@@ -31,6 +31,10 @@
  * A `datetime` value still goes through the shim unchanged: the control rows
  * hold its instant to the millisecond.
  *
+ * `.to` and `.from` have since become exact themselves (objectstack#43017):
+ * each reads the wall clock, so the fixture cases below hold the midnights the
+ * old round trip missed, and a drop onto one is the instant that shows it.
+ *
  * ── An END runs through its day (objectui#11141) ────────────────────────────
  * A date-only end is INCLUSIVE: a stored end day is handed over as the NEXT
  * day's display midnight, through the same exact inverse, and a bar handed
@@ -240,10 +244,10 @@ function dayCases(zone: string, extra: string) {
 }
 
 describe.runIf(DRIVEN)(`ObjectGantt zoned ${CHART}, viewed from ${WEST} (objectui#10866)`, () => {
-  it('fixture validity: the shim round trip of March 8th\'s midnight is 23:00 on the 7th here', () => {
+  it('the shim round trip of March 8th\'s midnight, once 23:00 on the 7th here, is that midnight', () => {
     enter(WEST);
     const shift = makeTzShift(CHART);
-    expect(parts(shift.to(shift.from(new Date(2026, 2, 8))))).toEqual([2026, 3, 7, 23]);
+    expect(parts(shift.to(shift.from(new Date(2026, 2, 8))))).toEqual([2026, 3, 8, 0]);
   });
 
   // November 1st is also this viewer's own change; March 9th is a plain day.
@@ -251,11 +255,10 @@ describe.runIf(DRIVEN)(`ObjectGantt zoned ${CHART}, viewed from ${WEST} (objectu
 });
 
 describe.runIf(DRIVEN)(`ObjectGantt zoned ${CHART}, viewed from ${EUROPE} (objectui#10866)`, () => {
-  it('fixture validity: the chart zone\'s own midnight is drawn at 23:00 on the day before here', () => {
+  it('the chart zone\'s own midnight, once drawn at 23:00 on the day before here, is drawn at midnight', () => {
     enter(EUROPE);
-    // Why a day is not handed in as the chart zone's midnight: `.to` of New
-    // York's midnight on March 29th reads Berlin's offset before its change.
-    expect(parts(makeTzShift(CHART).to(new Date('2026-03-29T04:00:00.000Z')))).toEqual([2026, 3, 28, 23]);
+    // Berlin's clocks change between New York's midnight and Berlin's own.
+    expect(parts(makeTzShift(CHART).to(new Date('2026-03-29T04:00:00.000Z')))).toEqual([2026, 3, 29, 0]);
   });
 
   // March 29th is this viewer's own change.
@@ -330,6 +333,16 @@ describe.runIf(DRIVEN)(`ObjectGantt zoned ${SKIPS}, whose clock skips a midnight
     const back = (d: Date) => shift().from(shift().to(d));
     expect(await written(m, { start: back(m.task.start), end: back(m.task.end) })).toEqual({
       start_date: '2026-09-01',
+      end_date: '2026-09-05',
+    });
+  });
+
+  it('an end dropped on the midnight the clock skips writes the day that runs to it (objectstack#43017)', async () => {
+    enter(EAST);
+    const m = await mountSkipping({ start_date: '2026-09-01', end_date: '2026-09-03' });
+    const midnight6th = new Date(2026, 8, 6);
+    expect(await written(m, { start: shift().from(midnight6th), end: shift().from(midnight6th) })).toEqual({
+      start_date: '2026-09-06',
       end_date: '2026-09-05',
     });
   });

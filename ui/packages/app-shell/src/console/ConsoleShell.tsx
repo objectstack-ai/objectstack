@@ -60,6 +60,7 @@ import { HostNavigationBridge } from './HostNavigationBridge.js';
 import { ConsoleElementApiOpen } from './ConsoleElementApiOpen.js';
 import { ImpersonationBanner } from '../layout/ImpersonationBanner.js';
 import { ReadRateBanner } from '../layout/ReadRateBanner.js';
+import { AiStoppedBanner } from '../layout/AiStoppedBanner.js';
 import { StorageUsageBanner } from '../layout/StorageUsageBanner.js';
 import { ChromeBannerSlot } from '../layout/chromeBannerHost.js';
 import { getRuntimeConfig } from '../runtime-config.js';
@@ -240,6 +241,10 @@ function ConsoleShellProviders({ children }: { children: ReactNode }) {
                             Renders null unless the runtime's own verdict says `warn`
                             (80% and up) or `blocked` (uploads and imports refused). */}
                         <StorageUsageBanner />
+                        {/* objectstack#43224 — "AI has stopped", for every member
+                            who has AI and not only the admin. Renders null unless the
+                            server's own usage answer carries the banner. */}
+                        <AiStoppedBanner />
                       </ChromeBannerSlot>
                       {/* The console's in-place 「新建空白应用」 dialog, for the
                           doors with that label (Home, 「Add app」, `/ai`): a
