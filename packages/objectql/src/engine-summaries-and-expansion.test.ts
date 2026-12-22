@@ -91,19 +91,11 @@ function makeStubDriver(opts: { delayMs?: number; failObject?: string } = {}) {
     async connect() {}, async disconnect() {}, async checkHealth() { return true; },
     async execute() { return null; },
     async find(object: string, ast: any) {
-      log.finds.push({ object, where: ast?.where });
-      inFlight += 1;
-      log.maxInFlight = Math.max(log.maxInFlight, inFlight);
-      try {
-        if (opts.delayMs && object !== 'xp_deal') await new Promise((r) => setTimeout(r, opts.delayMs));
-        if (opts.failObject === object) throw new Error(`store for ${object} is unreachable`);
-        const rows = Array.from(storeFor(object).values()).filter((r) => matches(r, ast?.where));
-        // Honours a projection exactly, as `SqlDriver` does (#7537).
-        const fields: string[] | undefined = Array.isArray(ast?.fields) && ast.fields.length > 0 ? ast.fields : undefined;
-        return rows.map((r) => (fields ? Object.fromEntries(fields.map((f) => [f, r[f]])) : { ...r }));
-      } finally {
-        inFlight -= 1;
-      }
+      const rows = Array.from(storeFor(object).values()).filter((r) => matches(r, ast?.where));
+      const page = typeof ast?.limit === 'number' ? rows.slice(0, ast.limit) : rows;
+      // Honours a projection exactly, as `SqlDriver` does (#7537).
+      const fields: string[] | undefined = Array.isArray(ast?.fields) && ast.fields.length > 0 ? ast.fields : undefined;
+      return page.map((r) => (fields ? Object.fromEntries(fields.map((f) => [f, r[f]])) : { ...r }));
     },
     async findOne(object: string, ast: any) {
       for (const r of storeFor(object).values()) if (matches(r, ast?.where)) return { ...r };
@@ -122,6 +114,22 @@ function makeStubDriver(opts: { delayMs?: number; failObject?: string } = {}) {
     async bulkDelete() {},
     async beginTransaction() { return { commit: async () => {}, rollback: async () => {} }; },
     async commit() {}, async rollback() {},
+  };
+  // The instrumentation wraps the store read: every call is logged with the
+  // in-flight high-water mark, a target read can be slowed (so overlap is
+  // observable) or made to fail.
+  const storeFind = driver.find.bind(driver);
+  driver.find = async (object: string, ast: any) => {
+    log.finds.push({ object, where: ast?.where });
+    inFlight += 1;
+    log.maxInFlight = Math.max(log.maxInFlight, inFlight);
+    try {
+      if (opts.delayMs && object !== 'xp_deal') await new Promise((r) => setTimeout(r, opts.delayMs));
+      if (opts.failObject === object) throw new Error(`store for ${object} is unreachable`);
+      return await storeFind(object, ast);
+    } finally {
+      inFlight -= 1;
+    }
   };
   return { driver, stores, log };
 }
