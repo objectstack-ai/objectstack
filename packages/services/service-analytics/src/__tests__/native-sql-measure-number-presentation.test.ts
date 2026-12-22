@@ -584,7 +584,7 @@ for (const cell of CELLS) {
           for (const value of [row.price, res.drillRawRows![i].price]) {
             const one = await read('native', { dimensions: ['price'], measures: ['row_count'], runtimeFilter: { price: value } });
             expect(one.rows).toEqual([{ price: row.price, row_count: row.row_count }]);
-            expect(await engine.count(DEAL, { where: { price: value } } as any)).toBe(row.row_count);
+            expect(await engine.count(DEAL, { where: { price: value as number } })).toBe(row.row_count);
           }
         }
       });
