@@ -50,9 +50,27 @@ export function isPackageSlottedMetaType(type: string): boolean {
  * still keeps by name alone while `sys_metadata` keeps one row per package for
  * a name: an item of theirs is one package's too, so a name two packages hold
  * needs the package named to say whose version is meant.
+ *
+ * What a type needs before it joins the second line:
+ *
+ *  - `sys_metadata` stores one row per package for a name of it, and every
+ *    door that writes it can name the package;
+ *  - the read of it naming a package answers that package's item, since the
+ *    doors address the row that read serves (`historySlotOf`,
+ *    `@objectstack/metadata-protocol`);
+ *  - its versions saved before it joined name no package. They stay
+ *    restorable only while one stored row holds the name, and are not
+ *    back-filled.
+ *
+ * Joining is enough for the rest: `SysMetadataRepository` records the writing
+ * package on each new version of a listed type, the three doors take
+ * `?package=` and refuse a request naming none where two rows hold the name,
+ * and the console names the package. It changes what those doors answer, so it
+ * is declared as a narrowing with an ADR-0087 entry.
  */
 export const PACKAGE_ADDRESSED_HISTORY_META_TYPES: readonly string[] = Object.freeze([
   ...PACKAGE_SLOTTED_METADATA_TYPES,
+  // Kept by name alone in the metadata service, one row per package in `sys_metadata`.
   'dashboard', 'report', 'app', 'page', 'hook', 'book', 'analytics_cube',
 ]);
 
