@@ -370,7 +370,18 @@ function ElementButtonRenderer({ schema }: { schema: any }) {
       // before it reaches the runner and the param dialog, which have no
       // language (objectui#12757). A page carries no host object, so only the
       // action's own name keys the bundle.
-      const action = localizeActionTexts(undefined, declaredAction);
+      //
+      // An inline action's own `label` is optional in the spec: "the button
+      // supplies its own label" (`ElementButtonPropsSchema.action`). So one
+      // without it takes the text on the button, and the confirm and param
+      // dialogs, and the success toast of an action with no `successMessage`,
+      // name what was pressed. Supplied before the localizer runs, which would
+      // otherwise fall back to the action's machine `name`; a bundle entry at
+      // that name still wins, as for a declared label.
+      const action = localizeActionTexts(
+        undefined,
+        pickLocalized(declaredAction.label, language) ? declaredAction : { ...declaredAction, label },
+      );
       // Mirror action:button's param routing: an array of {name,type,…} defs is
       // forwarded for in-dialog collection. A plain object is passed as values
       // only for `type: 'api'` (the objectstack#5777 payload window); on any
@@ -432,7 +443,7 @@ function ElementButtonRenderer({ schema }: { schema: any }) {
         ...paramsPayload,
       });
     },
-    [declaredAction, localizeActionTexts],
+    [declaredAction, label, language, localizeActionTexts],
   );
 
   const runPayload = React.useCallback(
