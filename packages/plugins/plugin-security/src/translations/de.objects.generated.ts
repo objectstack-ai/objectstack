@@ -77,7 +77,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
     },
     _validations: {
       validity_window_order: {
-        message: "„Gültig bis“ muss nach „Gültig ab“ liegen. Die Gewährung gilt ab „Gültig ab“ bis ausschließlich „Gültig bis“; ein Zeitfenster, das zu Beginn oder davor endet, gewährt also nichts. Lassen Sie eines der beiden leer für ein offenes Zeitfenster."
+        message: "„Gültig bis“ muss nach „Gültig ab“ liegen. Die Gewährung gilt ab „Gültig ab“ bis ausschließlich „Gültig bis“; ein Zeitfenster, das zu Beginn oder davor endet, gewährt also nichts. Lassen Sie „Gültig ab“ leer für eine Gewährung, die sofort beginnt."
       }
     }
   },

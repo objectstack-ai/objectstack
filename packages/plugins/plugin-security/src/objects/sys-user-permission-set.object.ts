@@ -299,7 +299,7 @@ export const SysUserPermissionSet = ObjectSchema.create({
       severity: 'error',
       message:
         'Valid Until must be later than Valid From. The grant is active from Valid From up to, but not including, '
-        + 'Valid Until, so a window that ends at or before it starts grants nothing. Leave either one empty for an open-ended window.',
+        + 'Valid Until, so a window that ends at or before it starts grants nothing. Leave Valid From empty for a grant that starts at once.',
     },
   ],
 

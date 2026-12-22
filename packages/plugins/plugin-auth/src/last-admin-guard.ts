@@ -2100,7 +2100,7 @@ export function registerLastAdminGuard(
         : platform
           ? `${createHolder}, or declare a platform owner in 'OS_PLATFORM_OWNER_EMAIL' ` +
             '(a verified address), first, then retry. A write that sets an end date can also set a later one.'
-          : `${createHolder}, or give one an organization ` +
+          : `${createHolder}, or give another user an organization ` +
             `'${MEMBERSHIP_ROLE_OWNER}'/'${MEMBERSHIP_ROLE_ADMIN}' membership, first, then retry.`;
     throw refuse(
       `Refusing this ${words.noun}: from ${when} this system would have no ${who} left who is not ` +

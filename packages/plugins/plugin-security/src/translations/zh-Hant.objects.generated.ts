@@ -77,7 +77,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
     },
     _validations: {
       validity_window_order: {
-        message: "「失效時間」必須晚於「生效時間」。授權從「生效時間」起生效，直到「失效時間」為止（不含），因此在開始之時或之前就結束的時段不會授予任何權限。任一欄留空即為不設限的時段。"
+        message: "「失效時間」必須晚於「生效時間」。授權從「生效時間」起生效，直到「失效時間」為止（不含），因此在開始之時或之前就結束的時段不會授予任何權限。「生效時間」留空即為立即生效。"
       }
     }
   },

@@ -77,7 +77,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
     },
     _validations: {
       validity_window_order: {
-        message: "« Valide jusqu’au » doit être postérieur à « Valide à partir du ». L’octroi est actif de « Valide à partir du » jusqu’à « Valide jusqu’au » exclu : une période qui se termine au moment où elle commence, ou avant, n’accorde rien. Laissez l’un des deux vide pour une période ouverte."
+        message: "« Valide jusqu’au » doit être postérieur à « Valide à partir du ». L’octroi est actif de « Valide à partir du » jusqu’à « Valide jusqu’au » exclu : une période qui se termine au moment où elle commence, ou avant, n’accorde rien. Laissez « Valide à partir du » vide pour un octroi qui commence immédiatement."
       }
     }
   },
