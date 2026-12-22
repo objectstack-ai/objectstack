@@ -26,7 +26,8 @@ const preview: { current: unknown } = {
   current: { organizationName: 'Acme', inviterName: 'Grace Hopper', email: 'a***@example.com' },
 };
 const navigated: string[] = [];
-const signOutCalls: number[] = [];
+const signOutCalls: unknown[] = [];
+const routerLocation = { pathname: '/accept-invitation/inv-1', search: '' };
 
 function coded(code: string | undefined, status: number, message: string): Error {
   return Object.assign(new Error(message), code ? { code, status } : { status });
@@ -56,8 +57,8 @@ const authFns = {
   acceptInvitationOneStep: async () => ({ outcome: 'sign_in' as const }),
   rejectInvitation: async () => undefined,
   switchOrganization: async () => undefined,
-  signOut: async () => {
-    signOutCalls.push(Date.now());
+  signOut: async (options?: unknown) => {
+    signOutCalls.push(options);
     session.signedIn = false;
     session.listeners.forEach((listener) => listener());
   },
@@ -80,12 +81,11 @@ vi.mock('react-router-dom', async (importActual) => {
   const navigate = (to: string) => {
     navigated.push(to);
   };
-  const location = { pathname: '/accept-invitation/inv-1', search: '' };
   const params = { invitationId: 'inv-1' };
   return {
     ...(await importActual<typeof import('react-router-dom')>()),
     useNavigate: () => navigate,
-    useLocation: () => location,
+    useLocation: () => routerLocation,
     useParams: () => params,
   };
 });
@@ -99,6 +99,7 @@ afterEach(() => {
   session.signedIn = true;
   navigated.length = 0;
   signOutCalls.length = 0;
+  routerLocation.search = '';
   preview.current = { organizationName: 'Acme', inviterName: 'Grace Hopper', email: 'a***@example.com' };
 });
 
@@ -143,7 +144,20 @@ describe('AcceptInvitationPage — the not-the-recipient refusal offers a way to
     renderPage();
     fireEvent.click(await screen.findByTestId('accept-invitation-sign-out'));
     await waitFor(() => expect(navigated).toContain('/login?redirect=%2Faccept-invitation%2Finv-1'));
-    expect(signOutCalls).toHaveLength(1);
+    // Where the sign-out leaves through an identity provider the page is gone:
+    // the sign-out is asked to bring the next sign-in back here (objectstack#42893).
+    expect(signOutCalls).toEqual([{ returnTo: '/accept-invitation/inv-1' }]);
+  });
+
+  // The router keeps the provider-return marker after the page has taken it out
+  // of the address bar. Kept in the path, it would redeem the invitation for
+  // whoever signs in next, before they answer it.
+  it('leaves the provider-return marker out of the page to come back to', async () => {
+    refusal.current = NOT_RECIPIENT();
+    routerLocation.search = '?via=provider';
+    renderPage();
+    fireEvent.click(await screen.findByTestId('accept-invitation-sign-out'));
+    await waitFor(() => expect(signOutCalls).toEqual([{ returnTo: '/accept-invitation/inv-1' }]));
   });
 
   // Read by code, not by text: the recipient refusal's message under another

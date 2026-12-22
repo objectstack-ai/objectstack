@@ -700,6 +700,67 @@ describe('[#32354] RestServer: a disabled customization pair and a disabled base
 });
 
 /**
+ * [#42922] The draft doors naming no package, over the real registry, for a
+ * type it does not read by package (`object`): a disabled package holds no
+ * draft, and the enabled customization pair of a disabled holder still holds
+ * its own, as `listDrafts` names it.
+ */
+describe('[#42922] RestServer: the draft doors naming no package of an object a disabled package holds', () => {
+    const BASE = 'com.qa.pair-base';
+    const PAIR = `${BASE}.custom`;
+    const OTHER = 'com.qa.other';
+    const NAME = 'pair_gadget';
+    /** BASE (then disabled) ships the object; BASE and OTHER hold active rows of it; `drafted` hold a draft each. */
+    const arrange = async (drafted: readonly string[]) => {
+        const host = setup();
+        host.registry.installPackage({ id: BASE, name: BASE, version: '1.0.0' } as any, 'code');
+        host.registry.installPackage({ id: PAIR, name: PAIR, version: '1.0.0', dependencies: { [BASE]: '^1' } } as any, 'authored');
+        host.registry.installPackage({ id: OTHER, name: OTHER, version: '1.0.0' } as any, 'code');
+        host.registry.registerItem('object', { ...objectBody(NAME), label: 'base code' } as any, 'name', BASE);
+        const row = (state: string, packageId: string) => (host.protocol as any).engine.insert('sys_metadata', {
+            type: 'object', name: NAME, package_id: packageId, organization_id: null, state, version: 1, checksum: `sha-${state}-${packageId}`,
+            metadata: JSON.stringify({ ...objectBody(NAME), label: `${state} ${packageId}` }),
+        });
+        for (const packageId of [BASE, OTHER]) await row('active', packageId);
+        for (const packageId of drafted) await row('draft', packageId);
+        host.registry.disablePackage(BASE);
+        expect(host.registry.readsByPackage('object')).toBe(false);
+        expect(host.registry.packageScopedHoldersOf('object', NAME, null, { includeDisabledPackages: true })).toEqual([BASE]);
+        const at = { type: 'object', name: NAME };
+        const protocol = host.protocol as any;
+        return {
+            strict: () => protocol.getMetaItem({ ...at, state: 'draft' }),
+            preview: () => protocol.getMetaItem({ ...at, previewDrafts: true }),
+            layered: () => protocol.getMetaItemLayered(at, { withDraft: true }),
+            listed: async () => (await protocol.listDrafts({ type: 'object' })).drafts.map((draft: { packageId: string }) => draft.packageId).sort(),
+        };
+    };
+    const servedBy = async (doors: Awaited<ReturnType<typeof arrange>>) => [
+        (await doors.strict()).item?.label, (await doors.preview()).item?.label, (await doors.layered()).draft?.label,
+    ];
+
+    it.each([
+        ['the disabled package and an enabled one: the enabled one\'s', [BASE, OTHER], OTHER],
+        ['the disabled holder\'s pair alone: the pair\'s', [PAIR], PAIR],
+    ] as const)('drafts in %s draft is served on every door', async (_label, drafted, holder) => {
+        const doors = await arrange(drafted);
+        expect(await servedBy(doors)).toEqual(Array(3).fill(`draft ${holder}`));
+        expect(await doors.listed()).toEqual([holder]);
+    }, 60_000);
+
+    it('drafts in the disabled holder\'s pair and in an enabled package: every door refuses 409 naming both', async () => {
+        const doors = await arrange([PAIR, OTHER]);
+        for (const door of [doors.strict, doors.preview, doors.layered]) {
+            await expect(door()).rejects.toMatchObject({
+                code: 'RESOURCE_CONFLICT',
+                refusal: { candidates: [OTHER, PAIR].sort().map((packageId) => ({ kind: 'package', packageId })) },
+            });
+        }
+        expect(await doors.listed()).toEqual([OTHER, PAIR].sort());
+    }, 60_000);
+});
+
+/**
  * [#32354, ADR-0150 D3, epic note 6820147040] `GET /meta/:type` beside a
  * disabled holder, and the send naming no package that reads its execution
  * face. ALPHA ships `welcome` in `en-US`; its pair stores a `fr-FR` row of it

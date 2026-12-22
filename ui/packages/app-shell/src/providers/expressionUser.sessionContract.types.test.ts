@@ -337,6 +337,7 @@ describe('objectui#6551 — the runtime the narrowed declaration now describes',
       role: 'user',
       isPlatformAdmin: false,
       positions: ['user'],
+      organizationId: null,
     });
   });
 
