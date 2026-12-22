@@ -85,6 +85,9 @@ export const REST_SERVER_REGISTRAR_FILES = [
     // [ADR-0158 U7 R1] `registerMetaUnitCodeBackfillRoute`' body, its unit code twin. New,
     // and a `/meta` group — see {@link REST_SERVER_META_ROUTE_FILES}.
     'meta-unit-code-backfill-route.ts',
+    // [#42690] `registerMetaLooseCountsRoute`' body, the loose-item counts. New, and a `/meta`
+    // group — see {@link REST_SERVER_META_ROUTE_FILES}.
+    'meta-loose-counts-route.ts',
     // [#30237] `registerRecycleBinEndpoints`' body, the recycle bin's doors under
     // `{data}/:object/recycle-bin`. New, not a moved slice.
     'recycle-bin-routes.ts',
@@ -148,6 +151,9 @@ export const REST_SERVER_META_ROUTE_FILES: readonly RestServerRegistrarFile[] = 
     'meta-record-currency-backfill-route.ts',
     // [ADR-0158 U7 R1] Its unit code twin, `POST {metaPath}/_migrate-unit-codes`, registered the same way.
     'meta-unit-code-backfill-route.ts',
+    // [#42690] The loose-item counts, `GET {metaPath}/_loose-counts`, registered the same way,
+    // but above the type list: its one segment is one `GET {metaPath}/:type` would capture.
+    'meta-loose-counts-route.ts',
 ];
 
 /**

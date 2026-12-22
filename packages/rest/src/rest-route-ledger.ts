@@ -238,6 +238,11 @@ export const REST_ROUTE_LEDGER: readonly RestRouteLedgerEntry[] = [
   // decision; whether the SDK should express this door, as it does the currency one, is a separate product call.
   { route: 'POST /api/v1/meta/_migrate-unit-codes', family: 'metadata', source: 'route-manager', disposition: 'server-only',
     note: 'ADR-0158 unit code backfill, the route form of `os migrate unit-codes`: rewrites the stored free text of a unit code field into unit codes from the caller\'s mapping, in the CALLER\'S CURRENT ORGANIZATION only; gated on `setup.write`, preview unless { apply: true }, behind `metadata.endpoints.maintenance`, as `_migrate-record-currency-codes` is. Not in the SDK yet. Answered in the shared envelope, the report as `data`' },
+  // [#42690] MUST stay registered before `GET /api/v1/meta/:type`. `server-only`, and NOT `gap`: the
+  // console asks this path itself, and an SDK method for it is a separate product call.
+  { route: 'GET /api/v1/meta/_loose-counts', family: 'metadata', source: 'route-manager', disposition: 'server-only',
+    responseSchema: 'GetLooseItemCountsResponseSchema',
+    note: 'per metadata type, how many of the items the caller may list belong to no package, for the console\'s installed-apps banner; behind `metadata.endpoints.maintenance`. REST-only: the dispatcher has no twin. Answered in the shared envelope; the named schema is its `data`' },
   { route: 'GET /api/v1/meta/:type', family: 'metadata', source: 'route-manager', disposition: 'sdk', client: 'meta.getItems' },
   { route: 'GET /api/v1/meta/:type/:name/references', family: 'metadata', source: 'route-manager', disposition: 'sdk', client: 'meta.getReferences',
     responseSchema: 'FindReferencesToMetaResponseSchema',

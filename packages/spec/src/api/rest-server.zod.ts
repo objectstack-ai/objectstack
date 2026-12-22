@@ -545,7 +545,7 @@ export const MetadataEndpointsConfigSchema = lazySchema(() => z.object({
     maintenance: z.boolean().default(true)
       .describe(
         'Mount the whole-store maintenance operations — `GET /meta/diagnostics`, '
-        + '`GET /meta/_drafts`, the `POST /meta/_migrate-stored` write door, the '
+        + '`GET /meta/_drafts`, the `GET /meta/_loose-counts` count of items that belong to no package, the `POST /meta/_migrate-stored` write door, the '
         + '`POST /meta/_migrate-record-currency-codes` record-currency code backfill and the '
         + '`POST /meta/_migrate-unit-codes` unit code backfill',
       ),

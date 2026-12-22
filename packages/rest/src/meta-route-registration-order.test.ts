@@ -10,7 +10,7 @@
  * catch-alls that shadow their literal siblings:
  *
  *   * `GET /meta/:type` swallows every one-segment path — `diagnostics`,
- *     `_drafts`, `types` — that is not registered ahead of it;
+ *     `_drafts`, `_loose-counts`, `types` — that is not registered ahead of it;
  *   * `GET /meta/:type/:section/:name` swallowed every three-segment path —
  *     `/history`, `/audit`, `/diff`, `/published` — likewise. [commit 7986d973f] That
  *     one is RETIRED with compound-name addressing, so the hazard is gone
@@ -85,6 +85,7 @@ describe('/meta registration order', () => {
       'GET /api/v1/meta/types',
       'GET /api/v1/meta/diagnostics',
       'GET /api/v1/meta/_drafts',
+      'GET /api/v1/meta/_loose-counts',
     ]) {
       expect(
         indexOf(order, literal),

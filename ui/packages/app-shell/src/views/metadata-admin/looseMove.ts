@@ -32,7 +32,6 @@ import type {
   MoveIntoPackageResponse,
 } from '@objectstack/spec/api';
 import { PACKAGES_API, packagesApiJson } from './packageActions.js';
-import { isPackageLessItem } from '../studio-design/studioScope.js';
 
 export type LooseItem = MoveIntoPackageItem;
 
@@ -42,20 +41,12 @@ export function looseItemKey(item: { type: string; name: string; member?: string
 }
 
 /**
- * The `_provenance` the platform's own registration stamps
- * (`MetadataProvenanceSchema`, `@objectstack/spec/kernel`; the metadata
- * service's `PLATFORM_PROVENANCE`).
- */
-const PLATFORM_PROVENANCE = 'platform';
-
-/**
  * Whether a served row is loose: bound to no package (`isPackageLessItem`),
  * and not a record the platform registered, which the move door never moves
- * (objectstack#38776).
+ * (objectstack#38776). The spec's own reading, which the server counts with too
+ * (`GET /meta/_loose-counts`, objectstack#42690).
  */
-export function isLooseRow(item: { _packageId?: unknown; _provenance?: unknown } | null | undefined): boolean {
-  return isPackageLessItem(item) && item?._provenance !== PLATFORM_PROVENANCE;
-}
+export { isLooseMetadataItem as isLooseRow } from '@objectstack/spec/browser-safe';
 
 /** `items` with `more` added, each once, in the order first named. */
 export function withLooseItems(items: readonly LooseItem[], more: readonly LooseItem[]): LooseItem[] {

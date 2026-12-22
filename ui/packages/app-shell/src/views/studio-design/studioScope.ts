@@ -19,6 +19,7 @@
  * is retired; `studioOrgScopeRetired.ts` says where its addresses land.
  */
 
+import { isPackageLessMetadataItem } from '@objectstack/spec/browser-safe';
 import { STUDIO_ALL_PACKAGES_SEGMENT, studioMetadataItemAddress } from './studioAddress.js';
 
 /**
@@ -32,33 +33,25 @@ export function packageLessItemPath(item: { type: string; name: string }): strin
 }
 
 /**
- * The DB-authored pseudo-package. It names no package Studio can open, so an
- * item carrying it is read as package-less, the same reading the app-to-Studio
- * bridge gives it (`studioPackageId` in `utils/appRoute.ts`).
- */
-const SYS_METADATA_PSEUDO_PACKAGE = 'sys_metadata';
-
-function namesAPackage(value: unknown): boolean {
-  return typeof value === 'string' && value !== '' && value !== SYS_METADATA_PSEUDO_PACKAGE;
-}
-
-/**
  * Whether a served metadata item belongs to no package.
  *
  * Reads `_packageId`, the spec's own "owning package machine id"
  * (`MetadataProtectionFields`, which `FlowSchema` spreads). The registry's
  * package filter keeps exactly the items whose `_packageId` equals the asked
  * package, so an item without one is precisely what every package-scoped list
- * omits, and what the "Loose" list holds.
+ * omits, and what the "Loose" list holds. The database's pseudo-package
+ * (`sys_metadata`) names no package Studio can open, so it reads as none, as
+ * the app-to-Studio bridge reads it (`studioPackageId` in `utils/appRoute.ts`).
+ *
+ * The spec's declaration, which the server's loose-item counts read too
+ * (objectstack#42690).
  */
-export function isPackageLessItem(item: { _packageId?: unknown } | null | undefined): boolean {
-  return !namesAPackage(item?._packageId);
-}
+export { isPackageLessMetadataItem as isPackageLessItem };
 
 /**
  * Whether a pending-draft header belongs to no package. The `_drafts` feed
  * carries the row's binding as `packageId` (`null` for an unbound row).
  */
 export function isPackageLessDraft(header: { packageId?: unknown } | null | undefined): boolean {
-  return !namesAPackage(header?.packageId);
+  return isPackageLessMetadataItem({ _packageId: header?.packageId });
 }

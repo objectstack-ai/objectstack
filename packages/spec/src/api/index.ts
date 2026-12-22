@@ -137,6 +137,9 @@ export * from './package-api.zod';
 export * from './package-lifecycle.zod';
 // #42129 — the slim package list an entry gate reads (`GET /packages/summary`).
 export * from './package-summary.zod';
+// #42690 — how many items belong to no package (`GET /meta/_loose-counts`), and the reading of one item it counts by.
+export * from './loose-item-counts.zod';
+export * from './loose-metadata-item';
 // Ruling 5A (#12038): the book-tree response contract is declared beside its
 // resolver in `../system/book.zod` — re-exported here (never a second copy)
 // so the route-ledger resolver, which searches only the API protocol's two

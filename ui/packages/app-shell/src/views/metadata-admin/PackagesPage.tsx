@@ -958,6 +958,8 @@ export function PackagesPage() {
 
   const [packages, setPackages] = React.useState<InstalledPackageRow[]>([]);
   const [loading, setLoading] = React.useState(true);
+  // Turns true once, when the first list read ends either way, and stays true over a reload.
+  const [listSettled, setListSettled] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [query, setQuery] = React.useState('');
   const [createOpen, setCreateOpen] = React.useState(false);
@@ -1062,6 +1064,7 @@ export function PackagesPage() {
       );
     } finally {
       setLoading(false);
+      setListSettled(true);
     }
   }, [locale, marketplaceOn]);
 
@@ -1350,7 +1353,7 @@ export function PackagesPage() {
 
       {/* objectstack#38150 — the items of this environment that belong to no
           package, counted per type, each a link to its "Loose" list. */}
-      <LooseItemsBanner locale={locale} />
+      <LooseItemsBanner locale={locale} ready={listSettled} />
 
       {importMsg && (
         <div
