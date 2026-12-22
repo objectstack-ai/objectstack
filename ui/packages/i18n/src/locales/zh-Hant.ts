@@ -3116,6 +3116,17 @@ const zhHant = {
         sms: '簡訊邀請',
         temporary: '一次性密碼',
       },
+      notSavedTitle: '使用者已匯入，但該行有內容沒有儲存',
+      notSaved: {
+        fields: '欄位',
+        positions: '職位',
+        manager: '上級',
+        notAllowed: '你無權修改',
+        duplicate: '該值已被佔用',
+        notFound: '不存在',
+        unreadable: '單元格內容無法識別',
+      },
+      ignoredTitle: '沒有儲存的列，以及有值的行數',
     },
     // objectstack#30205 — the ban dialog's account of a user's open work (app-shell UserAssignedWorkPanel).
     assignedWork: {

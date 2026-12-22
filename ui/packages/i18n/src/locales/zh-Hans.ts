@@ -3116,6 +3116,17 @@ const zh = {
         sms: '短信邀请',
         temporary: '一次性密码',
       },
+      notSavedTitle: '用户已导入，但该行有内容没有保存',
+      notSaved: {
+        fields: '字段',
+        positions: '岗位',
+        manager: '上级',
+        notAllowed: '你无权修改',
+        duplicate: '该值已被占用',
+        notFound: '不存在',
+        unreadable: '单元格内容无法识别',
+      },
+      ignoredTitle: '没有保存的列，以及有值的行数',
     },
     // objectstack#30205 — the ban dialog's account of a user's open work (app-shell UserAssignedWorkPanel).
     assignedWork: {

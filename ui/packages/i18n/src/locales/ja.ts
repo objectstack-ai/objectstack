@@ -2428,6 +2428,17 @@ const ja = {
         sms: "SMS 招待",
         temporary: "ワンタイムパスワード",
       },
+      notSavedTitle: "取り込みましたが、行の一部は保存されませんでした",
+      notSaved: {
+        fields: "項目",
+        positions: "役職",
+        manager: "上司",
+        notAllowed: "変更する権限がありません",
+        duplicate: "この値はすでに使用されています",
+        notFound: "見つかりません",
+        unreadable: "セルを読み取れませんでした",
+      },
+      ignoredTitle: "保存されなかった列と、値があった行数",
     },
     ai: {
       pendingDrafts: {

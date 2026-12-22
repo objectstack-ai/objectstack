@@ -10,15 +10,21 @@ import {
   Label,
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@object-ui/components';
-import { Download, KeyRound, LogIn, ShieldAlert } from 'lucide-react';
+import { Columns3, Download, KeyRound, LogIn, ShieldAlert, TriangleAlert } from 'lucide-react';
 import type { ImportRecordsResult } from '@object-ui/types';
 import type { ImportWizardProps } from '@object-ui/plugin-grid';
 import { useSafeTranslate } from '@object-ui/i18n';
-import { csvBlob } from '@object-ui/core';
+import { csvBlob, resolveFieldAffordance } from '@object-ui/core';
+import { importTargetFields, type ImportFieldPerms } from './importTargetFields.js';
 import {
+  IDENTITY_IMPORT_OBJECT,
   buildTemporaryPasswordCsv,
+  collectNotSaved,
   collectTemporaryPasswords,
+  type IdentityImportResult,
   type IdentityImportRowResult,
+  type IdentityNotSavedPart,
+  type IdentityNotSavedReason,
   type IdentityPasswordPolicy,
   type IdentityRowDelivery,
 } from './identityImport.js';
@@ -118,11 +124,107 @@ export function IdentityImportOptions({
   );
 }
 
-/** The result step's identity extras: per created row, how its person gets
- *  in (email invitation, SMS invitation or one-time password), so an owner can
- *  tell an invited row from one they must hand a password to; then the
- *  one-shot reveal of the one-time passwords. */
-export function IdentityImportResultExtra({ serverResult }: { serverResult?: ImportRecordsResult }) {
+type ObjectFields = Record<string, any> | undefined;
+
+/** The result step's identity extras: the one-shot reveal of the one-time
+ *  passwords and how each created user signs in, then what the import did not
+ *  save on users it did import, and the columns it did not take
+ *  (objectstack#42798). `objectFields` names an added field by its label. */
+export function IdentityImportResultExtra({
+  serverResult,
+  objectFields,
+}: {
+  serverResult?: ImportRecordsResult;
+  objectFields?: ObjectFields;
+}) {
+  return (
+    <>
+      <IdentityImportDeliveries serverResult={serverResult} />
+      <IdentityImportNotSaved serverResult={serverResult} objectFields={objectFields} />
+      <IdentityImportIgnoredColumns serverResult={serverResult} objectFields={objectFields} />
+    </>
+  );
+}
+
+/** Users who were imported while an added field, a position or the manager on
+ *  their row was refused. The wizard's own error list holds failed rows only,
+ *  so nothing else on the screen says it. */
+function IdentityImportNotSaved({ serverResult, objectFields }: { serverResult?: ImportRecordsResult; objectFields?: ObjectFields }) {
+  const t = useSafeTranslate();
+  const entries = useMemo(() => collectNotSaved(serverResult), [serverResult]);
+  if (entries.length === 0) return null;
+  const kinds: Record<IdentityNotSavedPart['kind'], string> = {
+    fields: t('console.identityImport.notSaved.fields', 'Fields'),
+    positions: t('console.identityImport.notSaved.positions', 'Positions'),
+    manager: t('console.identityImport.notSaved.manager', 'Manager'),
+  };
+  const reasons: Record<IdentityNotSavedReason, string> = {
+    notAllowed: t('console.identityImport.notSaved.notAllowed', 'you may not change it'),
+    duplicate: t('console.identityImport.notSaved.duplicate', 'the value is already in use'),
+    notFound: t('console.identityImport.notSaved.notFound', 'not found'),
+  };
+  const partText = (part: IdentityNotSavedPart): string => {
+    if (part.unreadable) return `${kinds[part.kind]}: ${t('console.identityImport.notSaved.unreadable', 'the cell could not be read')}`;
+    if (part.names.length === 0) return kinds[part.kind];
+    const names = part.names.map(({ name, reason, code }) => {
+      const label = part.kind === 'fields' ? objectFields?.[name]?.label || name : name;
+      const why = reason ? reasons[reason] : code;
+      return why ? `${label} (${why})` : label;
+    });
+    return `${kinds[part.kind]}: ${names.join(', ')}`;
+  };
+  return (
+    <div className="mt-2 flex w-full flex-col gap-2 rounded-md border border-warning/40 bg-warning-subtle p-3" data-testid="identity-import-not-saved">
+      <div className="flex items-center gap-2 text-warning-subtle-foreground">
+        <TriangleAlert className="h-4 w-4 shrink-0" />
+        <p className="text-xs font-medium">
+          {t('console.identityImport.notSavedTitle', 'Imported, but part of the row was not saved')}
+        </p>
+      </div>
+      <ul className="max-h-40 overflow-auto text-xs">
+        {entries.map((e) => (
+          <li key={e.row} className="py-0.5" data-testid={`identity-import-not-saved-row-${e.row}`}>
+            <span className="font-medium">{e.identity}</span>
+            {e.parts.map((part) => (
+              <span key={part.kind} className="block text-warning-subtle-foreground">{partText(part)}</span>
+            ))}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** The columns of the file that held a value nothing took. */
+function IdentityImportIgnoredColumns({ serverResult, objectFields }: { serverResult?: IdentityImportResult; objectFields?: ObjectFields }) {
+  const t = useSafeTranslate();
+  const columns = serverResult?.ignoredColumns ?? [];
+  if (columns.length === 0) return null;
+  return (
+    <div className="mt-2 flex w-full flex-col gap-2 rounded-md border border-border p-3" data-testid="identity-import-ignored-columns">
+      <div className="flex items-center gap-2">
+        <Columns3 className="h-4 w-4 shrink-0 text-muted-foreground" />
+        <p className="text-xs font-medium">
+          {t('console.identityImport.ignoredTitle', 'Columns the import did not save, and how many rows had a value')}
+        </p>
+      </div>
+      <ul className="max-h-40 overflow-auto text-xs">
+        {columns.map(({ column, rows }) => (
+          <li key={column} className="flex items-center justify-between gap-3 py-0.5" data-testid={`identity-import-ignored-column-${column}`}>
+            <span className="truncate">{objectFields?.[column]?.label || column}</span>
+            <span className="shrink-0 text-muted-foreground">{rows}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** Per created row, how its person gets in (email invitation, SMS invitation
+ *  or one-time password), so an owner can tell an invited row from one they
+ *  must hand a password to; then the one-shot reveal of the one-time
+ *  passwords. */
+function IdentityImportDeliveries({ serverResult }: { serverResult?: ImportRecordsResult }) {
   const t = useSafeTranslate();
   const deliveries = useMemo(() => collectRowDeliveries(serverResult), [serverResult]);
   if (deliveries.length === 0) return <IdentityImportPasswords serverResult={serverResult} />;
@@ -215,6 +317,12 @@ function IdentityImportPasswords({ serverResult }: { serverResult?: ImportRecord
   );
 }
 
+/** The platform's own writable `sys_user` fields that this screen does not
+ *  offer: the endpoint saves them on an existing user and not on a new one.
+ *  `import-users-added-fields.dogfood.test.ts` fails when the platform serves
+ *  another writable field, which would be offered here as a package's. */
+export const PROFILE_FIELDS_NOT_OFFERED: readonly string[] = ['image', 'locale'];
+
 /** Curated importable columns for sys_user. The generic writable-field filter
  *  would drop `phone_number` (readonly for CRUD — identity writes go through
  *  better-auth), so identity import declares its own target set.
@@ -235,23 +343,34 @@ function IdentityImportPasswords({ serverResult }: { serverResult?: ImportRecord
  *  the cell is a key, not the `sys_user` lookup id the field stores. Its help
  *  is the options panel's `managerHint`.
  *
- *  This list is the endpoint's column set: a test reads `admin-import-users.ts`
- *  in `@objectstack/plugin-auth` and fails when the two drift
- *  (`identityImportFields.endpointColumns-34536.test.ts`).
+ *  This list is the endpoint's own column set: a test reads
+ *  `admin-import-users.ts` in `@objectstack/plugin-auth` and fails when the two
+ *  drift (`identityImportFields.endpointColumns-34536.test.ts`).
+ *
+ *  After it come the fields an installed package adds to `sys_user`
+ *  (objectstack#42798), which the endpoint saves under the importing person's
+ *  own access. A served field does not say who added it, so they are read as
+ *  every served field that is writable and that this person may edit, minus the
+ *  platform's own writable profile fields (`PROFILE_FIELDS_NOT_OFFERED`). A field added through the
+ *  interface is offered that way too; the endpoint does not save it, and the
+ *  result step names it.
  *
  *  The flag is typed where it is written, against the wizard's own field type,
  *  and the return type does not name it. `ObjectView` passes this list or
  *  `importTargetFields`' list into the wizard's `fields` through one
  *  conditional, and that expression compiles only while this return type is a
- *  supertype of `ImportTargetField`, which declares no `emailRule`. */
+ *  supertype of `ImportTargetField`, which declares no `emailRule`. An added
+ *  field's `options` and `multiple` travel the same way, unnamed: that type
+ *  leaves `options` opaque, and the wizard does not. */
 export function identityImportFields(
-  objectFields: Record<string, any> | undefined,
+  objectFields: ObjectFields,
+  perms?: ImportFieldPerms | null,
 ): Array<{ name: string; label: string; type: string; required?: boolean }> {
   const label = (name: string, fallback: string) => objectFields?.[name]?.label || fallback;
   const email: ImportWizardProps['fields'][number] = {
     name: 'email', label: label('email', 'Email'), type: 'email', emailRule: 'identity',
   };
-  return [
+  const own = [
     email,
     { name: 'phone_number', label: label('phone_number', 'Phone Number'), type: 'text' },
     { name: 'name', label: label('name', 'Name'), type: 'text' },
@@ -259,4 +378,14 @@ export function identityImportFields(
     { name: 'positions', label: 'Positions', type: 'text' },
     { name: 'manager_id', label: label('manager_id', 'Manager'), type: 'text' },
   ];
+  const taken = new Set([...own.map((f) => f.name), ...PROFILE_FIELDS_NOT_OFFERED]);
+  // The endpoint saves them as an edit of the user, so the edit grant decides,
+  // where the generic import asks the create grant.
+  const added = importTargetFields(IDENTITY_IMPORT_OBJECT, objectFields)
+    .filter((f) => !f.matchOnly && !taken.has(f.name)
+      && resolveFieldAffordance('editFormFields', perms, IDENTITY_IMPORT_OBJECT, f.name))
+    .map(({ name, label: text, type, options, multiple }) => ({
+      name, label: text, type, ...(options ? { options } : {}), ...(multiple ? { multiple } : {}),
+    }));
+  return [...own, ...added];
 }

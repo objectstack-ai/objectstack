@@ -3639,6 +3639,17 @@ const en = {
         sms: 'SMS invitation',
         temporary: 'One-time password',
       },
+      notSavedTitle: 'Imported, but part of the row was not saved',
+      notSaved: {
+        fields: 'Fields',
+        positions: 'Positions',
+        manager: 'Manager',
+        notAllowed: 'you may not change it',
+        duplicate: 'the value is already in use',
+        notFound: 'not found',
+        unreadable: 'the cell could not be read',
+      },
+      ignoredTitle: 'Columns the import did not save, and how many rows had a value',
     },
     // objectstack#30205 — the ban dialog's account of a user's open work (app-shell UserAssignedWorkPanel).
     assignedWork: {

@@ -2428,6 +2428,17 @@ const ko = {
         sms: "SMS 초대",
         temporary: "일회용 비밀번호",
       },
+      notSavedTitle: "가져왔지만 행의 일부가 저장되지 않았습니다",
+      notSaved: {
+        fields: "필드",
+        positions: "직위",
+        manager: "관리자",
+        notAllowed: "변경 권한이 없습니다",
+        duplicate: "이미 사용 중인 값입니다",
+        notFound: "찾을 수 없습니다",
+        unreadable: "셀을 읽을 수 없습니다",
+      },
+      ignoredTitle: "저장되지 않은 열과 값이 있는 행 수",
     },
     ai: {
       pendingDrafts: {
