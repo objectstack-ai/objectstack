@@ -858,6 +858,24 @@ export interface DataSource<T = any> {
   listMetadataItems?(type: string): Promise<Array<{ name: string; label?: string; packageId?: string }>>;
 
   /**
+   * Who carries one capability: the permission sets that grant it, and the
+   * positions that grant one of those sets, as they are in force (the
+   * organization's adjustment of an app's set included). `position-ref` and
+   * `permission-ref` ask it to say, before a save, that the picked name gives
+   * administrator-level access.
+   *
+   * `packageId` is the holder of the set, as {@link listMetadataItems} serves it.
+   *
+   * Optional and informational: an adapter that cannot answer omits it, and a
+   * failure rejects. The widget then shows no notice; the pick and the save
+   * are unaffected either way.
+   */
+  listCapabilityCarriers?(capability: string): Promise<{
+    permissionSets: Array<{ name: string; packageId?: string }>;
+    positions: string[];
+  }>;
+
+  /**
    * Get a view definition for an object.
    * Used by view components to render server-defined UI configurations.
    * Optional — implementations may return null to fall back to static config.
