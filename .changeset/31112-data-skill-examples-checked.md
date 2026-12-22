@@ -9,7 +9,7 @@ Metadata-protocol: none
 
 The fenced TypeScript examples of `objectstack-data` are what an agent copies when it models data. Fourteen more of them now compile against `@objectstack/spec` in the example check, so a renamed export or a changed key turns the check red instead of shipping:
 
-- **`rules/field-types.md`.** Select options, the currency configuration, a filtered lookup and a formula are typed `Field.*` calls.
+- **`rules/field-types.md`.** Select options, the currency configuration and a filtered lookup are typed `Field.*` calls, and the formula literal is typed `Field`.
 - **`rules/relationships.md`.** The master-detail, junction and tree objects carry their import.
 - **`rules/security.md`.** The row-level-security policies sit in a `definePermissionSet` call.
 - **`rules/validation.md`.** `closedStates` sits on a compiled object.

@@ -5,7 +5,7 @@
 - [Relational](#relational) · [Media](#media) · [Embedded](#embedded-json-sub-objects) · [Calculated](#calculated) · [Enhanced Types](#enhanced-types)
 - [Common Field Configurations](#common-field-configurations)
 
-`check:skill-examples` skips two Currency blocks of `fields` entries.
+`check:skill-examples` skips two Currency fragments.
 
 ## Two spellings: `Field.*` factory or object literal
 
@@ -21,13 +21,13 @@ import { Field } from '@objectstack/spec/data';
 
 const fields = {
   name: Field.text({ required: true, maxLength: 255 }),
-  stage: Field.select(['new', 'won'], { required: true }),  // options 1st
-  account_id: Field.lookup('account', { required: true }),  // reference 1st
+  stage: Field.select(['new', 'won'], { required: true }), // options 1st
+  account_id: Field.lookup('account', { required: true }), // reference 1st
 };
 ```
 
 > **Config columns list only real `FieldSchema` keys.** No other per-type display
-> knob exists — an unknown field key is REFUSED at parse
+> knob exists: an unknown field key is REFUSED at parse
 > (`unrecognized_keys`), so don't invent `theme`, `rows`,
 > `vectorConfig` or `fileAttachmentConfig`.
 
@@ -167,7 +167,7 @@ JSON on the parent row, no separate table/FK:
 ```ts
 import { Field } from '@objectstack/spec/data';
 
-Field.currency({ currencyConfig: { currencyMode: 'fixed', defaultCurrency: 'USD' } });  // ISO 4217
+Field.currency({ currencyConfig: { currencyMode: 'fixed', defaultCurrency: 'USD' } }); // ISO 4217
 Field.currency({ currencyConfig: { currencyMode: 'record', currencyField: 'currency_code',
   homeAmount: { field: 'amount_home', rateDate: 'invoice_date', rateField: 'amount_rate' } } });
 ```
@@ -213,7 +213,7 @@ a blank parent code refuses its amount (`ERR_CURRENCY_CODE_REQUIRED`), and the
 code backfill refuses a path (write the parents' codes).
 
 ```ts
-invoice: Field.masterDetail('invoice'),  // on invoice_line
+invoice: Field.masterDetail('invoice'), // on invoice_line
 amount: Field.currency({ currencyConfig: { currencyMode: 'record', currencyField: 'invoice.currency_code' } }),
 // on invoice; required on a sum/min/max/avg through that master_detail:
 subtotal: Field.summary({ summaryOperations: { object: 'invoice_line', field: 'amount', function: 'sum' },
@@ -231,10 +231,10 @@ delete the lines and purge the recycle bin, or move them to another invoice.
 import { Field } from '@objectstack/spec/data';
 
 const fields = {
-  uom: Field.text({ unitConfig: { unitMode: 'code' } }),  // a unit code, no quantity
+  uom: Field.text({ unitConfig: { unitMode: 'code' } }), // a unit code, no quantity
   weight: Field.number({ unitConfig: { unitMode: 'fixed', unit: 'KGM' } }),
   quantity: Field.number({ unitConfig: { unitMode: 'record', unitField: 'unit_code' } }),
-  unit_code: Field.text(),  // no `unitConfig` or `valueDomain` of its own
+  unit_code: Field.text(), // no `unitConfig` or `valueDomain` of its own
 };
 ```
 
@@ -256,7 +256,7 @@ with `os migrate unit-codes`.
 ```ts
 import { Field } from '@objectstack/spec/data';
 
-Field.lookup('price_book', {  // on quote
+Field.lookup('price_book', { // on quote
   required: true,
   lookupFilters: [
     { field: 'is_active', operator: 'eq', value: true },
@@ -282,9 +282,9 @@ enforce belongs on the server too.
 <!-- os:check -->
 ```ts
 import { F } from '@objectstack/spec';
-import { Field } from '@objectstack/spec/data';
+import type { Field } from '@objectstack/spec/data';
 
-Field.formula({ expression: F`record.amount * record.tax_rate`, returnType: 'number' });
+const total: Field = { type: 'formula', expression: F`record.amount * record.tax_rate`, returnType: 'number' };
 ```
 
 ### Autonumber
