@@ -305,10 +305,17 @@ describe('[#42826] beside another holder or row, a draft address that is still a
     it.each<readonly [string, readonly Seed[]]>([
         ['no published row', []],
         ['the environment\'s own published row', [['live', 'active', null]]],
-    ])('CONTROL: package, %s: a disable hides no `package` item, so its draft is read and stays the address', async (_cell, beside) => {
+    ])('CONTROL: package, %s: a disable hides no `package` item, so its draft is read, saved, discarded and published as before', async (_cell, beside) => {
         const d = await arrange('package', [...beside, HIDDEN]);
         expect((await d.readDraft()).item).toMatchObject({ label: 'hidden' });
+        const live = beside.map(([label, state]) => `${state}:${label}@null`);
+        await d.save();
+        expect(d.stored()).toEqual([...live, `draft:new@${OFF}`]);
         await d.discard();
-        expect(d.stored()).toEqual(beside.map(([label, state]) => `${state}:${label}@null`));
+        expect(d.stored()).toEqual(live);
+
+        const p = await arrange('package', [...beside, HIDDEN]);
+        await p.publish();
+        expect(p.stored()).toEqual([`active:hidden@${OFF}`, ...live]);
     });
 });
