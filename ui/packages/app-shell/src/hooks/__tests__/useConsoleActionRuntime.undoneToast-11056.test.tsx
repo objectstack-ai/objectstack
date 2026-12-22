@@ -151,7 +151,7 @@ describe('useConsoleActionRuntime — an Undo refused because the record changed
     const [, options] = successToasts().find(([message]) => message === 'Closed')!;
     onRefresh.mockClear();
 
-    await act(async () => { (options as { action: { onClick: () => void } }).action.onClick(); });
+    await act(async () => { (options as { action: { label: string; onClick: () => void } }).action.onClick(); });
 
     expect(update).toHaveBeenLastCalledWith('task', 't_1', { status: 'open' }, { ifMatch: 'v2' });
     expect(toast.error).toHaveBeenCalledWith('Save conflict', {
