@@ -49,7 +49,8 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           scim_manager_unresolved: "SCIM Manager Unresolved",
           restore: "Restore",
           identity_linked: "Identity Linked",
-          identity_unlinked: "Identity Unlinked"
+          identity_unlinked: "Identity Unlinked",
+          purge: "Permanent Delete"
         }
       },
       user_id: {

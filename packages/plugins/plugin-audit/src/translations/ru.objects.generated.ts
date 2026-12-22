@@ -49,7 +49,8 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
           scim_manager_unresolved: "Руководитель SCIM не найден",
           restore: "Восстановление",
           identity_linked: "Учётная запись привязана",
-          identity_unlinked: "Учётная запись отвязана"
+          identity_unlinked: "Учётная запись отвязана",
+          purge: "Безвозвратное удаление"
         }
       },
       user_id: {
