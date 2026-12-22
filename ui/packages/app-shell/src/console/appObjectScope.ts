@@ -77,11 +77,6 @@
  * The edit form names a record but draws none of its related lists, so it is
  * not a record route here.
  *
- * A route the host adds that declares no `object` among its reads
- * (`AppRouteHandle`, objectstack#42692: the settings pages) reads what the
- * app's root reads: the names the shell around it asks, never the whole
- * registry its element does not read.
- *
  * Everywhere else the route reads the whole registry, as before. For the
  * related lists' reason a record overlay (`?recordId=`, `?form=`) reads the
  * whole registry. (So did a list whose views opened records in an in-page
@@ -114,7 +109,7 @@ import { useEffect, useRef } from 'react';
 import { matchRoutes, useLocation } from 'react-router-dom';
 import { isRecordPageOf, useAdapter, useMetadata, type AnsweredLoadFailure, type MetadataContextValue } from '@object-ui/react';
 import { defaultRecordPageObject } from '@objectstack/spec/browser-safe';
-import { APP_ROUTE_METADATA_READS, type HostAppRoute } from './appRouteMetadataReads.js';
+import { APP_ROUTE_METADATA_READS } from './appRouteMetadataReads.js';
 import { matchAppBySegment } from '../utils/appRoute.js';
 import { COMMAND_PALETTE_PARAM, RECORD_FORM_OBJECT_PARAM, RECORD_FORM_PARAM } from '../urlParams.js';
 import type { ReadNamesWithoutViews } from '../hooks/useObjectPresence.js';
@@ -207,15 +202,11 @@ export const APP_OBJECT_SCOPE_ROUTES: readonly string[] = [
 
 function matchObjectScopeRoute(
   subPath: string,
-  hostRoutes: readonly HostAppRoute[],
-): { objectName?: string; pageName?: string; recordId?: string; dashboardName?: string; shellOnly?: true } | null {
-  const routes: Array<{ path: string; hostReads?: HostAppRoute['reads'] }> = [
-    ...APP_ROUTE_METADATA_READS.map(({ path }) => ({ path })),
-    ...hostRoutes.map(({ path, reads }) => ({ path, hostReads: reads })),
-  ];
+  hostPaths: readonly string[],
+): { objectName?: string; pageName?: string; recordId?: string; dashboardName?: string } | null {
+  const routes = [...APP_ROUTE_METADATA_READS.map(({ path }) => ({ path })), ...hostPaths.map((path) => ({ path }))];
   const matches = matchRoutes(routes, `/${subPath.replace(/^\/+/, '')}`);
   const match = matches?.[matches.length - 1];
-  if (match?.route.hostReads) return match.route.hostReads.includes('object') ? null : { shellOnly: true };
   if (!match || !APP_OBJECT_SCOPE_ROUTES.includes(match.route.path)) return null;
   return {
     objectName: match.params.objectName,
@@ -771,7 +762,7 @@ export function readAppObjectScope(
   app: Record<string, any> | undefined,
   subPath: string,
   search: string,
-  hostRoutes: readonly HostAppRoute[] = [],
+  hostPaths: readonly string[] = [],
   readPage?: (pageName: string) => PageRead,
   readPages?: (objectName: string) => PagesRead,
   readDashboard?: (dashboardName: string) => DashboardRead,
@@ -779,7 +770,7 @@ export function readAppObjectScope(
   /** objectstack#36150 — the viewport is a phone's (`usePhoneViewport`), as the record view reads it. */
   phone = false,
 ): AppObjectScopeRead {
-  const route = matchObjectScopeRoute(subPath, hostRoutes);
+  const route = matchObjectScopeRoute(subPath, hostPaths);
   const candidate = !!route && !!readObjectScope && !hasRecordFormOverlay(search);
   const packageId = typeof app?._packageId === 'string' && app._packageId ? app._packageId : undefined;
   if (candidate && readObjectScope && route && route.dashboardName !== undefined) {
@@ -874,9 +865,7 @@ export function readAppObjectScope(
   // package as well: its package list (314 KB on HotCRM) held the objects the
   // bundle already holds, and held the lookup targets' presence read back a
   // round trip. Until the app list names the app, nothing is read.
-  // objectstack#42692 — a host route that reads no objects waits for no app
-  // either: without one, the shell around it has no names to ask.
-  if (!app && !route.shellOnly) return { candidate, scope: null, ready: false, ...NOT_READ };
+  if (!app) return { candidate, scope: null, ready: false, ...NOT_READ };
   return { candidate, ...readObjectRouteNames(readObjectScope, app, route.objectName, search) };
 }
 

@@ -198,6 +198,22 @@ export function metadataReadsForAppRoute(
   return matches ? matches[matches.length - 1].route.reads : ALL_LAZY_METADATA_TYPES;
 }
 
+/**
+ * objectstack#42692 — whether the route at `subPath` is a host's that reads no
+ * `object` list. `AppContent` then reads the object scope of the app's root:
+ * the names the shell around the route asks, never the whole registry, which
+ * nothing on the route reads.
+ */
+export function hostRouteReadsNoObjects(subPath: string, hostRoutes: readonly HostAppRoute[]): boolean {
+  const routes: Array<{ path: string; host?: HostAppRoute }> = [
+    ...APP_ROUTE_METADATA_READS.map(({ path }) => ({ path })),
+    ...hostRoutes.map((host) => ({ path: host.path, host })),
+  ];
+  const matches = matchRoutes(routes, `/${subPath.replace(/^\/+/, '')}`);
+  const host = matches?.[matches.length - 1].route.host;
+  return !!host && !host.reads.includes('object');
+}
+
 /** objectstack#41788 — the routes whose element is a record's page (`RecordDetailView`). */
 const RECORD_PAGE_ROUTES: readonly string[] = [':objectName/record/:recordId', ':objectName/record/:recordId/page/:pageName'];
 

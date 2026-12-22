@@ -70,7 +70,7 @@ import {
 } from '../hooks/useNavMemberGates.js';
 import { resolveSetupAppPath } from './ConsoleShell.js';
 import { useSetupAliasApprovalsTarget } from './setupAliasApprovals.js';
-import { APP_ROUTE_METADATA_READS, collectHostRoutes, metadataReadsForAppRoute, recordPageRouteRecord } from './appRouteMetadataReads.js';
+import { APP_ROUTE_METADATA_READS, collectHostRoutes, hostRouteReadsNoObjects, metadataReadsForAppRoute, recordPageRouteRecord } from './appRouteMetadataReads.js';
 import { useRecordRouteFirstPaint } from '../views/recordPagePayload.js';
 import { enterAppBundle, objectViewRouteObject, prefetchObjectViewRows, readAppObjectScope } from './appObjectScope.js';
 import { keepEarlyBootAppBundle } from './earlyBootAppBundle.js';
@@ -573,6 +573,9 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
   // related lists read every object that points at the record's
   // (objectstack#36150), so the scope follows the width as the view does.
   const phoneViewport = usePhoneViewport();
+  // objectstack#42692 — on a host route that reads no objects, only the shell
+  // reads some: the scope of the app's root (`''`).
+  const shellReadsOnly = hostRouteReadsNoObjects(appSubPath, hostRoutes);
   const {
     candidate: scopeCandidate,
     scope: objectScope,
@@ -584,9 +587,9 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
   } = readAppObjectScope(
     readObjectScope,
     activeApp,
-    appSubPath,
+    shellReadsOnly ? '' : appSubPath,
     location.search,
-    hostRoutes,
+    hostRoutePaths,
     (pageName) => {
       // objectstack#28645 — the bundle's page when it holds this package's;
       // objectstack#29416 — else the page by name, prefer-local, and the
@@ -639,8 +642,9 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
     phoneViewport,
   );
   // Until the app list has loaded, a scope candidate does not know its package
-  // yet, and reads nothing (the splash is up).
-  const readsWholeRegistry = !scopeCandidate || (!metadataLoading && !objectScope);
+  // yet, and reads nothing (the splash is up). With no app at all, a host route
+  // that reads no objects has none to read either (objectstack#42692).
+  const readsWholeRegistry = !scopeCandidate || (!metadataLoading && !objectScope && !shellReadsOnly);
   // objectstack#27626 — a record drawer (`?recordId=`) over a scoped route
   // reads the whole registry for its related lists, BESIDE the route's scope:
   // the route slot never waits on it, and once it has landed it joins the

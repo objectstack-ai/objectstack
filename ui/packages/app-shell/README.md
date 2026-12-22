@@ -1361,31 +1361,6 @@ Third-Party App
 | Data Source | Any | ObjectStack |
 | Customization | Full control | Limited |
 
-## Extra routes in an app, and the metadata lists they read
-
-`<DefaultAppContent extraRoutes={…} extraRoutesNoApp={…}>` adds a host's own
-`<Route>` elements under `/apps/:appName`. Four metadata lists load on first
-read: `objects`, `dashboards`, `reports` and `pages` of `useMetadata()`. Until
-one lands, a reader sees `[]`, so an extra route waits for all four before its
-element is drawn, and downloads them.
-
-A route whose element reads fewer says so on the route itself:
-
-```tsx
-import type { AppRouteHandle } from '@object-ui/app-shell';
-
-<Route
-  path="system/settings"
-  handle={{ metadataReads: [] } satisfies AppRouteHandle}
-  element={<SettingsHub />}
-/>
-```
-
-`metadataReads` takes `'object'`, `'dashboard'`, `'report'` and `'page'`. Name
-every list the element or a component it renders reads; an empty list means none.
-A list left out is not waited for, so its reader draws an empty state. A nested
-route also waits for what its parents' elements read.
-
 ## Record create/edit modes
 
 The default `<DefaultAppContent>` shell mounts a global `<ModalForm>` for
