@@ -80,6 +80,9 @@ const beta = (target: string | null = BETA_OBJECT) => ({
     },
 });
 
+/** The `manifest` slot as this file calls it: the package body, and where it came from. */
+type ManifestService = { register(manifest: unknown, options?: { source?: 'code' | 'marketplace' }): void | Promise<void> };
+
 interface Rig { kernel: ObjectKernel; engine: ObjectQL; dispatcher: HttpDispatcher; ctx: PluginContext; root: string }
 
 async function boot(packages: readonly unknown[], environmentId?: string): Promise<Rig> {
@@ -100,7 +103,7 @@ async function boot(packages: readonly unknown[], environmentId?: string): Promi
         dependencies: ['com.objectstack.engine.objectql'],
         init: async (pluginCtx: PluginContext) => {
             ctx = pluginCtx;
-            pluginCtx.getService<any>('manifest').register({ id: 'com.qa.ledger', name: 'ledger', version: '1.0.0', type: 'plugin', scope: 'system', objects: [SysMetadataActivation] });
+            pluginCtx.getService<ManifestService>('manifest').register({ id: 'com.qa.ledger', name: 'ledger', version: '1.0.0', type: 'plugin', scope: 'system', objects: [SysMetadataActivation] });
         },
     } as Plugin);
     await kernel.use(new AppPlugin(await loadArtifactBundle(artifact, { tag: '[#43414 rig]', unwrapEnvelope: true }), undefined, { skipSeedData: true, securityMetadataRegistrar: 'artifact-door' }));
@@ -115,8 +118,8 @@ async function boot(packages: readonly unknown[], environmentId?: string): Promi
 /** The steps install-local takes on a running server: register through `manifest`, bind the handlers, announce. */
 async function install(rig: Rig, body: any) {
     const { manifest: { objects, actions, ...manifest } } = body;
-    await rig.ctx.getService<any>('manifest').register({ ...manifest, objects, actions }, { source: 'marketplace' });
-    bindAppArtifactHandlers(rig.engine as any, { ...manifest, objects, actions } as any, { appId: manifest.id, logger: rig.ctx.logger, source: 'MarketplaceInstallLocal', withholdHooksWithoutBody: true, getService: (n: string) => rig.ctx.getService(n) } as any);
+    await rig.ctx.getService<ManifestService>('manifest').register({ ...manifest, objects, actions }, { source: 'marketplace' });
+    bindAppArtifactHandlers(rig.engine, { ...manifest, objects, actions }, { appId: manifest.id, logger: rig.ctx.logger, source: 'MarketplaceInstallLocal', withholdHooksWithoutBody: true, getService: (n) => rig.ctx.getService<unknown>(n) });
     await rig.engine.syncSchemas();
     await rig.ctx.trigger('metadata:reloaded', { changed: [`app/${manifest.id}`] });
 }
@@ -134,7 +137,7 @@ async function http(rig: Rig, method: string, path: string, body?: unknown) {
     }
 }
 /** The ledger, as `[type, name, package, active]`. */
-const rows = async (rig: Rig) => ((await rig.engine.find(LEDGER, { where: {}, context: SYS } as any)) as any[]).map((r) => [r.metadata_type, r.name, r.package_id, !!r.active]);
+const rows = async (rig: Rig) => (await rig.engine.find(LEDGER, { where: {}, context: SYS })).map((r) => [r.metadata_type, r.name, r.package_id, !!r.active]);
 
 const RAN = { status: 200, code: undefined };
 const OFF = { status: 409, code: 'ACTION_DISABLED' };
