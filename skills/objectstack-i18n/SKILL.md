@@ -36,8 +36,8 @@ metadata:
 
 ## A bundle
 
-One `TranslationData` per locale, assembled by `defineTranslationBundle` and registered on
-the stack; nothing loads a directory.
+One `TranslationData` per locale, bundled and registered on the stack; nothing loads a
+directory.
 
 <!-- os:check -->
 ```typescript
@@ -100,28 +100,29 @@ mappings.{mapping}.label, packages.{manifest.id}: name, description
 pages.{page}.components.{tabs_id}.items.{value}.label
 forms.{form}: label, description, title, submitBehavior.{title,message},
   sections.{section}: the _sections keys
-flows.{flow}: approvals.{node_id}.label, screens.{node_id}.title, nodes.{node_id}.label,
-  records.{node_id}.fields.{field}, {notices,refusals}.{node_id}.message
+flows.{flow}: label, successMessage, errorMessage, {approvals,nodes}.{node_id}.label,
+  {notices,refusals}.{node_id}.message, records.{node_id}.fields.{field}
+  screens.{node_id}: title, description,
+    fields.{field}.{label,placeholder,inlineHelpText,options.{value}}
 hooks.{hook}: texts.{key}.message, and refusals as under _actions
 messages: flat dotted ids ('common.save'); dashboards, metadataForms, settingsCommon
 ```
 
 - `apps.setup` and `apps.account` translate the platform apps a stock runtime serves.
-  Their `navigation.{id}` ids come from the deployment's plugins, unjudged by `os validate`:
-  read them from the served app.
+  Their `navigation.{id}` ids come from the deployment's plugins: read them from the
+  served app.
 - A child table's titles are keys of the PARENT object: the field group placing it
-  (`relatedList`) heads its grid, at `_sections.{group}.label`; its related list is
-  below. The child's `fields.{field}.inlineTitle` / `.relatedListTitle` are retired
-  (since 19.1): `os migrate meta --from 18` moves each string to the parent's key.
+  (`relatedList`) heads its grid, at `_sections.{group}.label`. The child's
+  `fields.{field}.inlineTitle` / `.relatedListTitle` are retired (since 19.1):
+  `os migrate meta --from 18` moves each string to the parent's key.
 - A form's `sections` are read before `_sections`, key by key.
 - `columns` is a sibling of `fields`: a `format: 'table'` field's `path`, then a column's
   (`resultDialog: { columns: { rows: { email: '邮箱', 'error.message': '原因' } } }`).
   `preflight`: no `title`.
 - `_relatedLists.{list}` is on the parent, for a `relatedLists` entry that authors a `label`;
   one without has no key and shows the child's plural label.
-- A `books` group is keyed by its `key`, never by position; its pages localize through
-  `doc.translations`.
-- A flow step is keyed under `approvals`, `screens` or `nodes` (any other kind).
+- A `books` group is keyed by its `key`; its pages localize through `doc.translations`.
+- A flow step is keyed under `approvals`, `screens` or `nodes` (all others).
   `os i18n check` asks for a technical step (`script`, `http`, `connector_action`,
   `assignment`, `boundary_event`, `*_record`) only where a decision's branch leads to it.
 
