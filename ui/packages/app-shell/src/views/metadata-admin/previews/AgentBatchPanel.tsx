@@ -142,21 +142,21 @@ function refusalText(result: Exclude<AgentBatchCallResult<unknown>, { kind: 'ok'
 /** What stands between two sentences: Chinese full stops carry their own space. */
 const sentenceGap = (locale?: string) => (isZhLocale(locale) ? '' : ' ');
 
-type ObjectSchema = Record<string, unknown> & {
+type BatchObjectDef = Record<string, unknown> & {
   label?: string;
   fields?: Record<string, { label?: string; type?: string }>;
 };
 
 /** The object's definition, for its labels and the picker's columns; `null` once it could not be read. */
-function useObjectSchema(adapter: PickerDataSource | null, object: string): ObjectSchema | null | undefined {
-  const [read, setRead] = React.useState<{ object: string; schema: ObjectSchema | null }>();
+function useObjectSchema(adapter: PickerDataSource | null, object: string): BatchObjectDef | null | undefined {
+  const [read, setRead] = React.useState<{ object: string; schema: BatchObjectDef | null }>();
   React.useEffect(() => {
     if (!adapter || !object) return;
     let alive = true;
     void (async () => {
-      let schema: ObjectSchema | null = null;
+      let schema: BatchObjectDef | null = null;
       try {
-        schema = ((await adapter.getObjectSchema(object)) as ObjectSchema | null | undefined) ?? null;
+        schema = ((await adapter.getObjectSchema(object)) as BatchObjectDef | null | undefined) ?? null;
       } catch {
         // The API names stand in for the labels, and the picker draws its default column.
       }
@@ -174,7 +174,7 @@ function useRecordNames(
   adapter: PickerDataSource | null,
   object: string,
   ids: readonly string[],
-  schema: ObjectSchema | null | undefined,
+  schema: BatchObjectDef | null | undefined,
 ): ReadonlyMap<string, string> {
   const [names, setNames] = React.useState<ReadonlyMap<string, string>>(() => new Map());
   const asked = React.useRef(new Set<string>());
@@ -692,7 +692,7 @@ function CurrentBatch({
 }: {
   batch: AiAgentBatch;
   adapter: PickerDataSource | null;
-  schema: ObjectSchema | null | undefined;
+  schema: BatchObjectDef | null | undefined;
   locale?: string;
 }) {
   const displayLocale = useDisplayLocale();
