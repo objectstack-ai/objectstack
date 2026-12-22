@@ -54,10 +54,12 @@ const DAY_MS = 86_400_000;
 function isRangeWindow(condition: unknown, range: DatasetDrillRange): boolean {
   if (!condition || typeof condition !== 'object' || Array.isArray(condition)) return false;
   const { $gte: from, $lte: to } = condition as { $gte?: unknown; $lte?: unknown };
+  const { gte, lt } = range;
   if (Object.keys(condition).length !== 2 || typeof from !== 'string' || typeof to !== 'string') return false;
+  if (typeof gte !== 'string' || typeof lt !== 'string') return false;
   if (!BARE_DAY_RE.test(from) || !BARE_DAY_RE.test(to)) return false;
-  if (!RANGE_BOUND_RE.test(range.gte) || !RANGE_BOUND_RE.test(range.lt)) return false;
-  return Date.parse(from) === Date.parse(range.gte) && Date.parse(to) + DAY_MS === Date.parse(range.lt);
+  if (!RANGE_BOUND_RE.test(gte) || !RANGE_BOUND_RE.test(lt)) return false;
+  return Date.parse(from) === Date.parse(gte) && Date.parse(to) + DAY_MS === Date.parse(lt);
 }
 
 /**

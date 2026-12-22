@@ -2,7 +2,7 @@
  * objectstack-ai/objectstack#42903 — a dashboard drill lists its date range
  * once, in the display zone, over exactly the records the number counted.
  *
- * The real `DatasetWidget` and the real standard list. The data source plays
+ * The real dashboard and the real standard list. The data source plays
  * the server: `queryDataset` counts the window it is sent and answers the
  * `[gte, lt)` it counted by in `drillRanges` (service-analytics'
  * `drill-window.ts`: a bare day on a date-time column is midnight UTC), and
@@ -12,9 +12,9 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import React from 'react';
-import { ComponentRegistry, setDisplayTimeZone } from '@object-ui/core';
+import { ComponentRegistry, chartRowBucketId, setDisplayTimeZone } from '@object-ui/core';
 import { DrillNavigationProvider, SchemaRendererProvider } from '@object-ui/react';
-import { DatasetWidget } from '@object-ui/plugin-dashboard';
+import { DashboardRenderer } from '@object-ui/plugin-dashboard';
 import '@object-ui/plugin-list';
 
 const DEFINITION = {
@@ -96,11 +96,13 @@ const Q4 = { $gte: '2026-10-01', $lte: '2026-12-31' };
 
 let chartProps: any = null;
 beforeEach(() => {
+  vi.useFakeTimers({ now: new Date('2026-12-22T04:00:00Z'), toFake: ['Date'] });
   setDisplayTimeZone('Asia/Shanghai');
   ComponentRegistry.register('chart', ((props: any) => { chartProps = props; return null; }) as never);
   vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ item: structuredClone(DEFINITION) }) })));
 });
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
   chartProps = null;
   lastRead = [];
@@ -108,43 +110,112 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function mount(widget: Record<string, unknown>, stageRows: string[] | null = null) {
+function mount(
+  widget: Record<string, unknown>,
+  { stageRows = null, dateRange }: { stageRows?: string[] | null; dateRange?: { field: string; defaultRange: string } } = {},
+) {
   const ds = server(stageRows);
   const openRecordList = vi.fn();
+  const schema = {
+    type: 'dashboard',
+    name: 'sales',
+    ...(dateRange ? { dateRange } : {}),
+    widgets: [{
+      id: 'w1', title: 'Deals won', dataset: 'deals', values: ['n'],
+      compareTo: { kind: 'previousPeriod' }, layout: { x: 0, y: 0, w: 4, h: 4 }, ...widget,
+    }],
+  };
   render(
     <SchemaRendererProvider dataSource={ds as any}>
       <DrillNavigationProvider value={{ openRecord: vi.fn(), openRecordList }}>
-        <DatasetWidget widget={{ dataset: 'deals', values: ['n'], compareTo: { kind: 'previousPeriod' }, ...widget } as any} dataSource={ds as any} />
+        <DashboardRenderer schema={schema as any} dataSource={ds as any} />
       </DrillNavigationProvider>
     </SchemaRendererProvider>,
   );
   return { ds, openRecordList };
 }
 
+const CHIP = /^filter-chip-/;
 /** The drilled list's chips, as the reader sees them. */
 async function chips(): Promise<string[]> {
   const dialog = await screen.findByTestId('drill-down-dialog');
-  await within(dialog).findAllByTestId(/^filter-chip-(?!remove)/);
+  await within(dialog).findAllByTestId(CHIP);
   await waitFor(() => expect(lastRead.length).toBeGreaterThan(0));
-  return within(dialog).getAllByTestId(/^filter-chip-(?!remove)/).map((c) => c.textContent?.trim() ?? '');
+  return within(dialog).getAllByTestId(CHIP)
+    // A chip's own parts carry the same id prefix: the outer one is the chip.
+    .filter((c) => !c.parentElement?.closest('[data-testid^="filter-chip-"]'))
+    .map((c) => c.textContent?.trim() ?? '');
 }
 
+const CLOSE = ['Close date: ≥ Oct 1, 2026', 'Close date: before Jan 1, 2027'];
+/** Midnight UTC is where the query cuts a bare day, 8 AM in Shanghai. */
+const CREATED = ['Created: ≥ Oct 1, 2026, 08:00 AM', 'Created: before Jan 1, 2027, 08:00 AM'];
+
 describe('a dashboard drill lists its date range once (#42903)', () => {
-  it('a KPI on a date column: one lower and one upper bound, over the rows it counted', async () => {
+  it('a KPI with its own window on a date column', async () => {
     mount({ type: 'metric', filter: { stage: 'won', close_date: Q4 } });
     const tile = await screen.findByTestId('dataset-metric-drill');
     expect(tile).toHaveTextContent('2');
     fireEvent.click(tile);
-    expect(await chips()).toEqual(['PROBE']);
+    expect(await chips()).toEqual(['Stage: equals won', ...CLOSE]);
     expect(lastRead.map((r) => r.id)).toEqual(['d2', 'd4']);
   });
 
-  it('a KPI on a date-time column: the instants it counted by, in the display zone', async () => {
-    mount({ type: 'metric', filter: { created_at: Q4 } });
+  it("a KPI under the dashboard's range on a date-time column reads in the display zone", async () => {
+    mount({ type: 'metric' }, { dateRange: { field: 'created_at', defaultRange: 'this_quarter' } });
     const tile = await screen.findByTestId('dataset-metric-drill');
     expect(tile).toHaveTextContent('3');
     fireEvent.click(tile);
-    expect(await chips()).toEqual(['PROBE']);
+    expect(await chips()).toEqual(CREATED);
     expect(lastRead.map((r) => r.id)).toEqual(['d2', 'd3', 'd4']);
+  });
+
+  it('a widget window and a dashboard range on different columns both stay', async () => {
+    mount(
+      { type: 'metric', compareTo: { kind: 'previousPeriod', dimension: 'close_date' }, filter: { due_date: { $gte: '2026-10-01', $lte: '2026-12-31' } } },
+      { dateRange: { field: 'close_date', defaultRange: 'this_quarter' } },
+    );
+    const tile = await screen.findByTestId('dataset-metric-drill');
+    expect(tile).toHaveTextContent('2');
+    fireEvent.click(tile);
+    expect((await chips()).filter((c) => c.startsWith('Close date'))).toEqual(CLOSE);
+    expect((await chips()).filter((c) => c.startsWith('Due date'))).toHaveLength(2);
+    expect(lastRead.map((r) => r.id)).toEqual(['d2', 'd3']);
+  });
+
+  it('two different windows on one column both stay, over their intersection', async () => {
+    mount(
+      { type: 'metric', filter: { close_date: { $gte: '2026-11-01', $lte: '2027-01-31' } } },
+      { dateRange: { field: 'close_date', defaultRange: 'this_quarter' } },
+    );
+    const tile = await screen.findByTestId('dataset-metric-drill');
+    expect(tile).toHaveTextContent('2');
+    fireEvent.click(tile);
+    expect((await chips()).length).toBeGreaterThan(2);
+    expect(lastRead.map((r) => r.id)).toEqual(['d3', 'd4']);
+  });
+
+  it.each(['table', 'pivot'])('a %s row', async (type) => {
+    mount({ type, dimensions: ['stage'], filter: { close_date: Q4 } }, { stageRows: ['won', 'open'] });
+    fireEvent.click((await screen.findAllByTestId('dataset-drill-row'))[0]);
+    expect((await chips()).filter((c) => c.startsWith('Close date'))).toEqual(CLOSE);
+    expect(lastRead.map((r) => r.id)).toEqual(['d2', 'd4']);
+  });
+
+  it('a chart mark', async () => {
+    mount({ type: 'bar', dimensions: ['stage'], filter: { close_date: Q4 } }, { stageRows: ['won', 'open'] });
+    await waitFor(() => expect(chartProps?.schema?.data?.length).toBe(2));
+    const row = chartProps.schema.data[0];
+    chartProps.onSegmentClick({ category: String(row.stage), categoryId: chartRowBucketId(row) });
+    expect((await chips()).filter((c) => c.startsWith('Close date'))).toEqual(CLOSE);
+    expect(lastRead.map((r) => r.id)).toEqual(['d2', 'd4']);
+  });
+
+  it('"open in list" hands the host the range once', async () => {
+    const { openRecordList } = mount({ type: 'metric', filter: { close_date: Q4 } });
+    fireEvent.click(await screen.findByTestId('dataset-metric-drill'));
+    await chips();
+    fireEvent.click(await screen.findByTestId('drill-open-in-list'));
+    expect(openRecordList).toHaveBeenCalledWith('deal_42903', { close_date: { $gte: '2026-10-01', $lt: '2027-01-01' } });
   });
 });
