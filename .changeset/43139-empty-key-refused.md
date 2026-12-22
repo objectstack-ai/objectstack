@@ -1,5 +1,5 @@
 ---
-'@objectstack/driver-sql': minor
+'@objectstack/driver-sql': patch
 ---
 
 fix(driver-sql)!: a record is no longer stored without a key in an external SQL Server or Oracle table
