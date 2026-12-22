@@ -6,7 +6,10 @@ import type { InlineGridColumn } from '@objectstack/spec/data';
 import { resolveFieldCurrency, currencyFractionDigits } from '../currency.js';
 import {
   declaredPickWrites,
+  isEmptyValue,
   judgePickWrites,
+  pickMayFill,
+  sameValue,
   type AutofillCurrencyContext,
   type LookupAutofillPair,
   type LookupAutofillPlan,
@@ -215,6 +218,14 @@ export function evalArith(expr: string, row: Row): number | null {
  * a declared target is taken out of the same-named copy, so one target never
  * has two writers on one pick.
  *
+ * The same-named copy follows that rule too (`pickMayFill`, objectstack#43252):
+ * it fills a cell only while the cell is empty or still holds what an earlier
+ * pick filled in, so a value the user typed or the line already stored stays.
+ * A field the picked record leaves empty takes an earlier pick's value back
+ * out, and changes no other cell. `startedOn` carries the values a line that
+ * is not saved yet started on (its fields' defaults): a cell still holding
+ * its own was written by nobody, so the copy fills it.
+ *
  * `currency` is the pick's cross-currency rule (`crossCurrencyRefusal`): a
  * value it refuses is left out of the patch, the same-named copy and the
  * declared pairs alike, and listed under `withheld` so the grid says why the
@@ -227,7 +238,7 @@ export function planLookupAutofill(
   columns: GridColumn[],
   col: GridColumn,
   record: any,
-  declared?: { pairs?: readonly LookupAutofillPair[]; row?: Row; previous?: Row | null },
+  declared?: { pairs?: readonly LookupAutofillPair[]; row?: Row; previous?: Row | null; startedOn?: Row | null },
   currency?: AutofillCurrencyContext,
 ): LookupAutofillPlan {
   const writes: PickWrite[] = [];
@@ -237,8 +248,15 @@ export function planLookupAutofill(
       if (other.name === col.name || other.computed || other.type === 'lookup') continue;
       if (declaredTargets.has(other.name)) continue;
       const v = record[other.name];
-      if (v === undefined || v === null || v === '') continue;
-      writes.push({ target: other.name, source: other.name, value: v, held: declared?.row?.[other.name] });
+      if (v === undefined) continue;
+      const held = declared?.row?.[other.name];
+      const mayFill = pickMayFill(held, other.name, declared?.previous);
+      if (isEmptyValue(v)) {
+        if (mayFill && !isEmptyValue(held)) writes.push({ target: other.name, source: other.name, value: v, held });
+        continue;
+      }
+      const onItsDefault = !!declared?.startedOn && other.name in declared.startedOn && sameValue(held, declared.startedOn[other.name]);
+      if (mayFill || onItsDefault) writes.push({ target: other.name, source: other.name, value: v, held });
     }
   }
   writes.push(...declaredPickWrites(declared?.pairs, record, declared?.row, declared?.previous));
@@ -261,7 +279,7 @@ export function lookupAutofillPatch(
   columns: GridColumn[],
   col: GridColumn,
   record: any,
-  declared?: { pairs?: readonly LookupAutofillPair[]; row?: Row; previous?: Row | null },
+  declared?: { pairs?: readonly LookupAutofillPair[]; row?: Row; previous?: Row | null; startedOn?: Row | null },
   currency?: AutofillCurrencyContext,
 ): Row {
   return planLookupAutofill(columns, col, record, declared, currency).patch;

@@ -19,14 +19,25 @@ export type LookupAutofillByField = Readonly<Record<string, readonly LookupAutof
 type Values = Record<string, unknown>;
 
 /** A target holding nothing a person could have written. */
-function isEmptyValue(v: unknown): boolean {
+export function isEmptyValue(v: unknown): boolean {
   return v === undefined || v === null || v === '' || (Array.isArray(v) && v.length === 0);
 }
 
-function sameValue(a: unknown, b: unknown): boolean {
+export function sameValue(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
   if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object') return false;
   return JSON.stringify(a) === JSON.stringify(b);
+}
+
+/**
+ * May a pick write a cell or field that holds `held`? Only while it is empty,
+ * or still holds the value an earlier pick filled in: `previous`, the record
+ * the lookup held from an earlier pick, read at the same `source`. The one
+ * rule of the declared pairs and of the line grid's same-named copy
+ * (objectstack#43252).
+ */
+export function pickMayFill(held: unknown, source: string, previous: Values | null | undefined): boolean {
+  return isEmptyValue(held) || (!!previous && source in previous && sameValue(held, previous[source]));
 }
 
 /**
@@ -78,8 +89,7 @@ export function declaredPickWrites(
   for (const { target, source, overwrite } of pairs) {
     if (!(source in picked) || picked[source] === undefined) continue;
     const held = current?.[target];
-    const filledByEarlierPick = !!previous && source in previous && sameValue(held, previous[source]);
-    if (!(overwrite === true || isEmptyValue(held) || filledByEarlierPick)) continue;
+    if (overwrite !== true && !pickMayFill(held, source, previous)) continue;
     out.push({ target, source, value: picked[source], held });
   }
   return out;
@@ -354,7 +364,8 @@ function judgeCopy(
   { target, source, value, held }: PickWrite,
   writes: Readonly<Values>,
 ): { withheld?: WithheldAutofill; copied?: CopiedAutofill } {
-  if (!ctx) return {};
+  // An empty value takes an earlier pick's fill back out; it is no amount.
+  if (!ctx || isEmptyValue(value)) return {};
   const to = ctx.targetCurrency(target, writes);
   const refusal = crossCurrencyRefusal(ctx.sourceCurrency(source, value), to, ctx.home);
   if (!refusal) {

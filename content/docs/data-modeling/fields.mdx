@@ -308,6 +308,13 @@ product's `list_price`.
   its target out of that copy. A master-detail collection whose `relationshipField`
   is set and whose every column carries its `type` loads no child fields, so it
   sees no pairs and keeps only the same-named copy.
+- **The same-named copy keeps what a user wrote**, under the default overwrite rule
+  above: it fills a cell only while the cell is empty or still holds the value an
+  earlier pick filled in. A value the user typed, or one the saved line already
+  held, stays: change the product on a saved line and the old price stays, until
+  someone enters the new one or clears the cell and picks again. On a line that is
+  not saved yet, the copy also fills a cell nobody has edited since the line
+  started on its field's default.
 
 The key's full contract is in the [Field reference](/docs/references/data/field).
 
