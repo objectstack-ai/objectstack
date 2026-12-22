@@ -180,6 +180,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:injected-lookup-hop-judged': ['objects', 'objectExtensions'],
   '19:object-extension-field-rules-judged': ['objectExtensions'],
   '19:object-extension-placing-group-judged-at-save': ['objectExtensions'],
+  '19:object-extension-placing-group-not-body-refused': ['objectExtensions'],
   '19:transfer-cascade-never-offered-refused': ['objects', 'objectExtensions'],
   '19:translation-form-tails-move-to-forms': ['translations'],
   '19:translation-related-list-key-under-arrangement-refused': ['translations'],
