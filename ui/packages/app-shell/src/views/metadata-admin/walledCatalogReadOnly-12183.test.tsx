@@ -31,13 +31,15 @@
  *  - the operator (CONTROL) keeps every write, under the same wall;
  *  - `single` (CONTROL) and an unknown posture are unchanged;
  *  - a non-catalog type (CONTROL) stays writable under the wall;
- *  - assigning holders stays writable for the walled tenant, on both halves.
+ *  - assigning holders stays open for the walled tenant, on both halves: the
+ *    position's Add, and the permission set's link to Setup's Usage tab
+ *    (objectstack#43085).
  */
 import '@testing-library/jest-dom/vitest';
 // The source under test reaches a dynamic import of this module: its first load is paid here, at collection, never inside a case's clock (`check:test-source-alias`).
 import '@objectstack/lint';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 // The list's switch column waits on `audienceAnchorsOf`'s dynamic import of
 // this exact specifier. Loaded here, its cost lands in the import phase rather
@@ -168,6 +170,7 @@ import { PermissionMatrixEditPage } from './PermissionMatrixEditor';
 import { registerMetadataPreview, type MetadataPreviewProps } from './preview-registry';
 import { t, tFormat, translateMetadataType } from './i18n';
 import { walledCatalogReadOnly } from './catalog-scope';
+import { permissionSetUsageAddress } from '../setup/peopleAssignments';
 
 /** Draws the canvas's `editing` prop, which is what design mode is. */
 function StubPreview({ editing }: MetadataPreviewProps) {
@@ -442,15 +445,14 @@ describe('the permission-set editor under a wall (objectui#12183)', () => {
     expect(screen.queryByTestId('perm-walled-readonly')).toBeNull();
   });
 
-  it("assigning stays writable: the walled tenant grants the set to a member, by name", async () => {
+  // objectstack#43085 — the set's holders section offers no Add (a new grant
+  // needs an end date and a reason); it links Setup's Usage tab for the set,
+  // the assignment door, which the wall never judges.
+  it("assigning stays open: the walled tenant's holders section links the set's Usage tab in Setup", async () => {
     await mountMatrix();
-    const add = await screen.findByRole('button', { name: /Add user/ });
-    expect(add).toBeEnabled();
-    fireEvent.click(add);
-    fireEvent.click(await screen.findByRole('button', { name: 'pick' }));
-    await waitFor(() =>
-      expect(adapter.create).toHaveBeenCalledWith('sys_user_permission_set', expect.objectContaining({ user_id: 'u_member', permission_set: ITEM })),
-    );
+    const block = await screen.findByTestId('setup-assignments-link-permission');
+    expect(within(block).getByRole('link').getAttribute('href')).toBe(permissionSetUsageAddress(ITEM));
+    expect(screen.queryByRole('button', { name: /Add user/ })).toBeNull();
   });
 });
 
