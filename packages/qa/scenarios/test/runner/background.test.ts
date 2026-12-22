@@ -22,6 +22,7 @@ import {
   loadBackgroundCards,
   renderBackgroundTable,
   cardTotals,
+  listBackgroundRuns,
   LiveWire,
   parseBackgroundArgs,
   RecordingWire,
@@ -32,6 +33,7 @@ import {
   TOKENS_NOT_MEASURED,
   type RoundOptions,
   type Target,
+  type Wire,
 } from '../../src/runner/background.js';
 import { gradeBackgroundValue, normaliseLabel, parseBackgroundCard, type BackgroundCard } from '../../src/runner/background-card.js';
 import { NOTHING_MEASURED_EXIT } from '../../src/runner/orchestrate.js';
@@ -353,6 +355,60 @@ describe('background fixture', () => {
     const inactive = standIn({ agent: { ...LABEL_CARD.agent, active: false }, scripts: [] });
     expect((await runBackgroundCard(await signedInWire(inactive), card, 'sha', roundOpts())).notMeasured).toContain('inactive');
     expect(cardTotals([])).toMatchObject({ ended: 0, tokens: TOKENS_NOT_MEASURED, credits: CREDITS_NOT_MEASURED });
+  });
+});
+
+// ── A host newer than this runner ──────────────────────────────────────────
+
+describe('background runs list from a newer host', () => {
+  const NEWER = 'word_from_a_newer_host';
+  const base = { agentName: 'ticket_classifier', version: 'published', object: 'support_ticket', recordId: 'rec_1', field: 'ai_category', trigger: 'record_create', startedAt: '2026-12-20T15:00:00.000Z', endedAt: '2026-12-20T15:00:05.000Z', dryRun: false, writeBack: 'none' };
+  const failed = (error: Record<string, unknown>, over: Record<string, unknown> = {}) => ({ ...base, id: 'run_f', status: 'failed', error: { code: 'INTERNAL_ERROR', message: 'The model refused the request.', ...error }, ...over });
+  const skipped = (skipReason: unknown) => ({ ...base, id: 'run_s', status: 'skipped', skipReason });
+  const read = (...runs: unknown[]) => listBackgroundRuns({ send: async () => ({ status: 200, body: { success: true, data: { runs } } }) }, 'ticket_classifier');
+
+  it('drops a failure word and a skip word it does not know, keeps the message, and keeps the words it knows', async () => {
+    const r = await read(failed({ reason: NEWER }), skipped(NEWER), failed({ reason: 'rounds_exhausted' }), skipped('paused'));
+    if ('refusal' in r) throw new Error(r.refusal);
+    expect(r.runs[0]!.error).toEqual({ code: 'INTERNAL_ERROR', message: 'The model refused the request.' });
+    expect(r.runs[1]).toMatchObject({ status: 'skipped' });
+    expect(r.runs[1]).not.toHaveProperty('skipReason');
+    expect(r.runs[2]!.error!.reason).toBe('rounds_exhausted');
+    expect(r.runs[3]!.skipReason).toBe('paused');
+  });
+
+  it('still reports every other member off the published schema', async () => {
+    const off: Array<[string, unknown]> = [
+      ['runs.0.error.reason', failed({ reason: 7 })],
+      ['runs.0.error.code', failed({ code: 7, reason: NEWER })],
+      ['runs.0.writeBack', failed({ reason: NEWER }, { writeBack: 'elsewhere' })],
+      ['runs.0.skipReason', skipped(7)],
+      // A word on a run of another status is not the newer-host case.
+      ['runs.0.skipReason', failed({}, { skipReason: NEWER })],
+    ];
+    for (const [path, run] of off) {
+      expect(await read(run), path).toEqual({ refusal: expect.stringContaining(path), aiNotServed: false });
+    }
+  });
+
+  it('a run that failed with an unknown word is still a failed case, and one skipped with an unknown word is still not measured', async () => {
+    const card = cardOf(LABEL_CARD, LABEL_CARD.id);
+    const s = standIn({ agent: LABEL_CARD.agent, scripts: [{ status: 'failed', durationMs: 900 }, { status: 'skipped' }] });
+    const inner = await signedInWire(s);
+    const newer: Wire = {
+      send: async (method, path, body) => {
+        const answer = await inner.send(method, path, body);
+        for (const run of (answer.body as { data?: { runs?: Array<Record<string, unknown>> } } | null)?.data?.runs ?? []) {
+          if (run.status === 'failed') run.error = { ...(run.error as object), reason: NEWER };
+          if (run.status === 'skipped') run.skipReason = NEWER;
+        }
+        return answer;
+      },
+    };
+    const rec = await runBackgroundCard(newer, card, 'sha', roundOpts());
+    expect(rec.cases[0]).toMatchObject({ outcome: 'failed', grade: { pass: false, score: 0 }, run: { status: 'failed', errorCode: 'INTERNAL_ERROR' } });
+    expect(rec.cases[1]).toMatchObject({ outcome: 'not_measured', run: { status: 'skipped' } });
+    expect(rec.totals).toMatchObject({ ended: 1, passed: 0, notMeasured: 1, meanScore: 0 });
   });
 });
 

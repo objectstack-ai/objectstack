@@ -293,6 +293,25 @@ function declareFederationSweep(cell: Cell, build: () => SqlDriver): void {
       });
     });
 
+    // ── A projection that names its columns (#42785) ───────────────────────
+    describe('a read that names its columns', () => {
+      const expected = [...PAGINATION_ROWS].sort((a, b) => a.id.localeCompare(b.id));
+      const byId = { orderBy: [{ field: 'id', order: 'asc' as const }] };
+      it('answers the mapped fields it names, and only those', async () => {
+        expect(await driver.find(FIXTURES.paged.object, { fields: ['id', 'name'], ...byId }, BYPASS))
+          .toEqual(expected.map((r) => ({ id: r.id, name: r.name })));
+      });
+      it('a field the remote table has no column for does not cost the rows', async () => {
+        const rows = await driver.find(FIXTURES.paged.object, { fields: ['id', 'owner_id', 'created_at'], ...byId }, BYPASS);
+        expect(rows.map((r) => r.id)).toEqual(expected.map((r) => r.id));
+      });
+      it('an unknown filter field is refused 400, not 500', async () => {
+        const err = await driver.find(FIXTURES.paged.object, { where: { owner_id: 'x' } }, BYPASS)
+          .then(() => null, (e: unknown) => e as WireBearingError);
+        expect(err).toMatchObject({ code: 'INVALID_FILTER', status: 400 });
+      });
+    });
+
     // ── FILTER_LOGIC_CASES ─────────────────────────────────────────────────
     describe('FILTER_LOGIC_CASES', () => {
       // What a seam hands the driver: the shared lowering, which makes every
