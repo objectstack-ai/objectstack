@@ -35,7 +35,9 @@ import { findPlacingGroup, groupAt, groupPath, withGroupAt, type GroupSite } fro
  *    deleted at rest. A title on an audit FK (`created_by`, `updated_by`,
  *    `owner_id`) is deleted with a notice: no list is drawn for it. Where its
  *    parent is not in `objects[]`, the TODO (sources) and the notice (at
- *    rest) say the same and prescribe no `relatedLists` entry.
+ *    rest) say the same and prescribe no `relatedLists` entry, and so does
+ *    the TODO on its bundle string (sources), which names no `_relatedLists`
+ *    address.
  *  - `inlineTitle` → the `label` of the parent's field group that places the
  *    child (the group 2a's `field-inline-grid-keys-to-placing-group` finds).
  *    Where that group holds only the table (no `fields`, and no field of the
@@ -93,7 +95,12 @@ type Outcome =
   /** `relabeled`: the group's label changed to the title, so its old string translated another text. */
   | { readonly kind: 'group'; readonly parent: string; readonly group: string; readonly relabeled: boolean }
   | { readonly kind: 'deleted' }
-  | { readonly kind: 'todo' };
+  /**
+   * `auditParent`: the title is an audit FK's `relatedListTitle` left in place
+   * (its parent is outside the stack), so its bundle string has no list to
+   * move to either; its TODO says to delete it, as the field's own TODO does.
+   */
+  | { readonly kind: 'todo'; readonly auditParent?: string };
 
 const outcomeKey = (child: string, field: string, key: Key) => `${child}\u0000${field}\u0000${key}`;
 
@@ -187,6 +194,18 @@ function moveBundle(
         const at = `${path}.objects.${child}.fields.${field}.${key}`;
         const outcome = outcomes.get(outcomeKey(child, field, key))
           ?? (atRest ? { kind: 'deleted' as const } : { kind: 'todo' as const });
+        if (outcome.kind === 'todo' && outcome.auditParent !== undefined && key === 'relatedListTitle') {
+          // [#42885] The field's own TODO says to delete the title; its string
+          // has no `_relatedLists` entry to move to, so this TODO agrees.
+          context?.reportTodo?.({
+            path: at,
+            from: JSON.stringify(value),
+            reason:
+              `The title it translates ('${child}.${field}.${key}') is left as stored on the relationship. `
+              + `Left as stored; delete it: ${auditTitleReason(field, outcome.auditParent)}, and it has no effect.`,
+          });
+          continue;
+        }
         if (outcome.kind === 'todo') {
           context?.reportTodo?.({
             path: at,
@@ -294,7 +313,8 @@ const fieldTitleKeysToParent: MetadataConversion = {
           const pIndex = parentIndex.get(parent);
           if (RELATIONSHIP_TYPES.has(def.type) && pIndex === undefined && !atRest) {
             for (const key of present) {
-              outcomes.set(outcomeKey(child, name, key), { kind: 'todo' });
+              const audit = key === 'relatedListTitle' && AUDIT_FK_FIELDS.has(name);
+              outcomes.set(outcomeKey(child, name, key), audit ? { kind: 'todo', auditParent: parent } : { kind: 'todo' });
               const declares = `The relationship '${child}.${name}' declares ${key} and its parent '${parent}' is not an `
                 + `object of this stack`;
               context?.reportTodo?.({
@@ -302,7 +322,7 @@ const fieldTitleKeysToParent: MetadataConversion = {
                 from: JSON.stringify(def[key]),
                 // An audit FK's title has no list to head, wherever its parent
                 // is defined: the TODO says to delete it and prescribes no entry.
-                reason: key === 'relatedListTitle' && AUDIT_FK_FIELDS.has(name)
+                reason: audit
                   ? `${declares}. Left as stored; delete the key: ${auditTitleReason(name, parent)}, and it has no effect.`
                   : `${declares}, so the parent cannot be edited here. Left as stored; delete the key, and write `
                     + (key === 'relatedListTitle'
