@@ -22,7 +22,7 @@ import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 // Explicit `.js` extension: NodeNext resolution (see the sibling meta tests).
 import { RestServer } from './rest-server.js';
-import { sharedPageOf } from './meta-app-bundle-routes.js';
+import { sharedPageAddress } from './meta-app-bundle-routes.js';
 
 const META = '/api/v1/meta';
 const BASE = 'com.acme.base';
@@ -179,9 +179,10 @@ describe('[#43302] a name one member cannot stand for is still refused whole, so
             { ...printPage(SALES), _packageId: SALES },
             { ...printPage(STORE), object: 'base_receipt', _packageId: STORE },
         ];
-        expect(sharedPageOf(pages, 'document', { name: 'sales', packageId: SALES }, new Map())).toBeUndefined();
+        const objects = new Map([['base_invoice', BASE], ['base_receipt', BASE]]);
+        expect(sharedPageAddress(pages, 'document', { name: 'sales', packageId: SALES }, objects)).toEqual({ packageId: undefined, drawn: true });
         // CONTROL: one object, one page.
-        expect(sharedPageOf(pages.slice(0, 1), 'document', { name: 'sales', packageId: SALES }, new Map())).toBe(pages[0]);
+        expect(sharedPageAddress(pages.slice(0, 1), 'document', { name: 'sales', packageId: SALES }, objects)).toEqual({ packageId: SALES, drawn: true });
     });
 
     it('two record pages that declare neither `print` nor a default: the record route opens the first, so only its app\'s bundle is served', async () => {
@@ -191,7 +192,16 @@ describe('[#43302] a name one member cannot stand for is still refused whole, so
         expect((await host.bundle('store')).statusCode).toBe(409);
     });
 
-    it('a page bound to a served object whose own address is refused too is never left out', async () => {
+    for (const [order, installed] of [['sales first', [SALES, STORE]], ['store first', [STORE, SALES]]] as const) {
+        it(`${order}: two such record pages that each name their app in \`apps\`: the record route opens each app's own, and both bundles are served`, async () => {
+            const packages = { [SALES]: sales({ pages: [printPage(SALES, { print: undefined, apps: ['sales'] })] }), [STORE]: store({ pages: [printPage(STORE, { print: undefined, apps: ['store'] })] }) };
+            const host = await boot([base(), ...installed.map((id) => packages[id])]);
+            expect(membersOf((await host.bundle('sales')).body.pages)).toEqual([`document@${SALES}`]);
+            expect(membersOf((await host.bundle('store')).body.pages)).toEqual([`document@${STORE}`]);
+        });
+    }
+
+    it('a record page whose own address is refused too is never left out', async () => {
         const host = await boot([base(), sales(), store()]);
         const read = host.protocol.getMetaItem.bind(host.protocol);
         // Every read of the page is refused as the bare one is.
@@ -199,6 +209,67 @@ describe('[#43302] a name one member cannot stand for is still refused whole, so
             read(request.type === 'page' ? { type: 'page', name: request.name } : request));
         const res = await host.bundle('sales');
         expect([res.statusCode, res.body?.code]).toEqual([409, 'RESOURCE_CONFLICT']);
+    });
+});
+
+describe('[#43302] a page that is no record page is the app\'s own, whatever its type or binding', () => {
+    const REVIEW = 'review';
+    const review = (packageId: string, extra: Record<string, unknown>) => ({ name: REVIEW, label: `review of ${packageId}`, regions: [], ...extra });
+    const bound = { type: 'list', object: 'base_invoice' };
+    const withReview = [openInvoices, { id: 'nav_review', type: 'page', pageName: REVIEW }];
+    /** `[case, packages]` with the sales and the store package in both install orders. */
+    const bothOrders = (salesExtra: Record<string, unknown>, storeExtra: Record<string, unknown>) => [
+        ['sales first', [base(), sales(salesExtra), store(storeExtra)]],
+        ['store first', [base(), store(storeExtra), sales(salesExtra)]],
+    ] as const;
+
+    for (const [order, packages] of bothOrders({ pages: [review(SALES, bound)] }, { pages: [review(STORE, bound)] })) {
+        it(`${order}: both apps ship a list page of one name on one object, and each carries its own`, async () => {
+            const host = await boot(packages);
+            expect((await host.item('page', REVIEW)).statusCode).toBe(409);
+            for (const [appId, packageId] of [['sales', SALES], ['store', STORE]] as const) {
+                const res = await host.bundle(appId);
+                expect(res.statusCode, `${appId}: ${JSON.stringify(res.body)}`).toBe(200);
+                expect(membersOf(res.body.pages)).toEqual([`${REVIEW}@${packageId}`]);
+            }
+        });
+    }
+
+    for (const [order, packages] of bothOrders(
+        { pages: [review(SALES, bound)] },
+        { apps: [app('store', withReview)], pages: [review(STORE, { type: 'home' })] },
+    )) {
+        it(`${order}: a page bound to no object that the navigation names is not replaced by the other app's page on an object this app opens`, async () => {
+            const host = await boot(packages);
+            const res = await host.bundle('store');
+            expect(res.statusCode, JSON.stringify(res.body)).toBe(200);
+            expect(membersOf(res.body.pages)).toEqual([`${REVIEW}@${STORE}`]);
+            expect(membersOf((await host.bundle('sales')).body.pages)).toEqual([`${REVIEW}@${SALES}`]);
+        });
+    }
+
+    for (const [which, own] of [['on no object', { type: 'home' }], ['on the same object', bound]] as const) {
+        for (const [order, packages] of bothOrders(
+            { pages: [review(SALES, { type: 'record', object: 'base_invoice' })] },
+            { apps: [app('store', withReview)], pages: [review(STORE, own)] },
+        )) {
+            it(`${order}: the app's own page of the name ${which} beside the other app's record page is two pages, refused whole`, async () => {
+                const host = await boot(packages);
+                const res = await host.bundle('store');
+                expect([res.statusCode, res.body?.code]).toEqual([409, 'RESOURCE_CONFLICT']);
+                // CONTROL: the record page is the sales app's own, so its bundle needs no other.
+                expect(membersOf((await host.bundle('sales')).body.pages)).toEqual([`${REVIEW}@${SALES}`]);
+            });
+        }
+    }
+
+    it('an app that ships none is served without it, and the console reads it itself', async () => {
+        const desk = { id: DESK, name: 'acme_desk', version: '1.0.0', namespace: 'desk', apps: [app('desk', withReview)] };
+        const host = await boot([base(), sales({ pages: [review(SALES, bound), printPage(SALES)] }), store({ pages: [review(STORE, bound)] }), desk]);
+        const res = await host.bundle('desk');
+        expect(res.statusCode, JSON.stringify(res.body)).toBe(200);
+        expect(membersOf(res.body.pages)).toEqual([`document@${SALES}`]);
+        expect((await host.item('page', REVIEW)).statusCode).toBe(409);
     });
 });
 

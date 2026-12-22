@@ -42,18 +42,19 @@
  * it (ADR-0150 D5): the protocol's exact address, through the same item chain.
  * Which package is asked:
  *
- *  - for a page bound to a served object, the package of the page the console
- *    draws for this app ({@link sharedPageOf});
- *  - for a page or dashboard only the navigation names, the app's own package.
- *    When that holds none of the name, the member is left out: the console
- *    reads such a page or dashboard itself.
+ *  - for a name the console draws a record page of a served object under, the
+ *    package of that page ({@link sharedPageAddress});
+ *  - for any other page, bound to an object or not, and for a dashboard, the
+ *    app's own package. When that holds none of the name, the member is left
+ *    out: the console reads such a page or dashboard itself.
  *
- * The console takes the pages of an object the bundle holds from the bundle
- * alone, so a page left out there reads as one that does not exist. When one
- * member cannot stand for every page the console draws under the name, or the
- * page's own address is refused as well, the refusal is therefore the whole
- * answer, and the console falls back to its own reads. Views and objects are
- * not addressed by package: a read of one is never refused for its holders.
+ * The console takes the RECORD pages of an object the bundle holds from the
+ * bundle alone, so one left out there reads as one that does not exist. When
+ * one member cannot stand for every page the console draws under the name, the
+ * app's own page of that name included, or the record page's own address is
+ * refused as well, the refusal is therefore the whole answer, and the console
+ * falls back to its own reads. Views and objects are not addressed by package:
+ * a read of one is never refused for its holders.
  *
  * ## Which items are members
  *
@@ -264,43 +265,54 @@ function packageOf(item: unknown): string | undefined {
 
 /** The page the console's record route opens for `object`: `usePageAssignment` in `@object-ui/react`, in its order. */
 function recordRoutePage(pages: readonly any[], object: string, app: string): any {
-    const candidates = pages.filter((page) => page.type === 'record' && page.object === object);
+    const candidates = pages.filter((page) => page?.type === 'record' && page.object === object);
     return candidates.find((page) => defaultRecordPageObject(page, app) === object)
         ?? candidates.find((page) => defaultRecordPageObject(page) === object)
         ?? candidates.find((page) => page.print === null || typeof page.print !== 'object');
 }
 
 /**
- * [#43302] The one listed page the console draws under a page `name` that
- * several packages ship, or `undefined` when one page cannot stand for them
- * all. `pages` is the page list's rows bound to a served object, in list
- * order; `objectPackages` names the package that ships each of those objects.
+ * [#43302] The address a page `name` that several packages ship is read at,
+ * for the app `app`. `pages` is the whole page list, in list order;
+ * `objectPackages` names the package that ships each served object.
  *
- * Per object the order is the one the console draws a named record page in
+ * Only a record page is drawn from its object's pages. Per served object the
+ * order is the one the console draws a named record page in
  * (`namedRecordPageOf` in the console's `RecordDetailView`), which is also the
  * print door's: the record page the app's package ships, then the one the
- * object's package ships, then the first page of that name. There is no one
- * page when two objects need two, or when the record route of an object opens
- * a page of this name that would be left out.
+ * object's package ships, then the first page of that name, drawn only when it
+ * is a record page. The page the object's record route opens is drawn too when
+ * it has this name.
+ *
+ * `drawn` with a package: that record page. `drawn` with none: no one page
+ * stands for the name, because two objects need two, the record route opens
+ * another, or the app ships a different page of the name itself (of any type,
+ * on any object or none). Not `drawn`: no record page is drawn under the name,
+ * so the page is the app's own, whatever its type or binding.
  */
-export function sharedPageOf(
+export function sharedPageAddress(
     pages: readonly any[],
     name: string,
     app: { name: string; packageId: string | undefined },
     objectPackages: ReadonlyMap<string, string | undefined>,
-): any {
-    const objects = new Set<string>(pages.filter((page) => page.name === name).map((page) => page.object));
+): { packageId: string | undefined; drawn: boolean } {
+    const holders = pages.filter((page) => page?.name === name);
     const drawn = new Set<any>();
-    for (const object of objects) {
-        const named = pages.filter((page) => page.name === name && page.object === object);
+    for (const object of new Set(holders.map((page) => nameOf(page.object)))) {
+        if (object === undefined || !objectPackages.has(object)) continue;
+        const named = holders.filter((page) => page.object === object);
         const shippedBy = (packageId: string | undefined) => packageId === undefined
             ? undefined
             : named.find((page) => page.type === 'record' && packageOf(page) === packageId);
-        drawn.add(shippedBy(app.packageId) ?? shippedBy(objectPackages.get(object)) ?? named[0]);
+        const page = shippedBy(app.packageId) ?? shippedBy(objectPackages.get(object)) ?? named[0];
+        if (page.type === 'record') drawn.add(page);
         const opened = recordRoutePage(pages, object, app.name);
         if (opened?.name === name) drawn.add(opened);
     }
-    return drawn.size === 1 ? [...drawn][0] : undefined;
+    if (drawn.size === 0) return { packageId: app.packageId, drawn: false };
+    const own = app.packageId === undefined ? undefined : holders.find((page) => packageOf(page) === app.packageId);
+    if (own !== undefined) drawn.add(own);
+    return { packageId: drawn.size === 1 ? packageOf([...drawn][0]) : undefined, drawn: true };
 }
 
 /** A member the chain could not judge: the whole request answers it. */
@@ -442,25 +454,26 @@ export function registerMetaAppBundleRoute(this: MetaAppBundleRouteHost, scope: 
                 /**
                  * [#43302] A page's or dashboard's answer: the bare read's, and
                  * when that is refused because several packages hold the name,
-                 * the read at the address `addressOf` gives. `listed`: the page
-                 * is bound to a served object, so it is never left out.
+                 * the read at the address `addressOf` gives. `drawn`: the
+                 * console draws a record page under the name, so it is never
+                 * left out.
                  */
                 const packagedAnswer = async (
                     type: string,
                     name: string,
-                    addressOf: (name: string) => { packageId: string | undefined; listed: boolean },
+                    addressOf: (name: string) => { packageId: string | undefined; drawn: boolean },
                 ): Promise<MetaItemAnswer | undefined> => {
                     try {
                         return await answer(type, name);
                     } catch (refusal) {
                         if (packageScopedRefusalCandidates(refusal) === undefined) throw refusal;
-                        const { packageId, listed } = addressOf(name);
+                        const { packageId, drawn } = addressOf(name);
                         try {
                             if (packageId !== undefined) return await answer(type, name, packageId);
                         } catch (error) {
                             if (packageScopedRefusalCandidates(error) === undefined) throw error;
                         }
-                        if (listed) throw refusal;
+                        if (drawn) throw refusal;
                         return undefined;
                     }
                 };
@@ -506,30 +519,25 @@ export function registerMetaAppBundleRoute(this: MetaAppBundleRouteHost, scope: 
                         if (bound !== undefined && served.has(bound)) addOnce(viewNames, nameOf(view?.name));
                     }
                     const pageNames = [...reach.pages];
-                    const boundPages: any[] = [];
-                    for (const page of await listOf('page')) {
+                    const pageList = await listOf('page');
+                    for (const page of pageList) {
                         const bound = nameOf(page?.object);
-                        if (bound === undefined || !served.has(bound)) continue;
-                        addOnce(pageNames, nameOf(page?.name));
-                        boundPages.push(page);
+                        if (bound !== undefined && served.has(bound)) addOnce(pageNames, nameOf(page?.name));
                     }
                     // [#43302] The address a name several packages hold is read at.
                     const appItem = (app.envelope as { item?: unknown }).item;
                     const appPackageId = packageOf(appItem);
-                    const pageAddress = (name: string) => {
-                        if (!boundPages.some((page) => page.name === name)) return { packageId: appPackageId, listed: false };
-                        const objectPackages = new Map(objects.map((o) => {
-                            const { name: object, item } = o.envelope as { name?: unknown; item?: unknown };
-                            return [String(object), packageOf(item)] as const;
-                        }));
-                        const drawn = sharedPageOf(boundPages, name, { name: appId, packageId: appPackageId }, objectPackages);
-                        return { packageId: packageOf(drawn), listed: true };
-                    };
+                    const objectPackages = new Map(objects.map((o) => {
+                        const { name, item } = o.envelope as { name?: unknown; item?: unknown };
+                        return [String(name), packageOf(item)] as const;
+                    }));
+                    const pageAddress = (name: string) =>
+                        sharedPageAddress(pageList, name, { name: appId, packageId: appPackageId }, objectPackages);
                     const [views, pages, dashboards] = await Promise.all([
                         members('view', viewNames),
                         members('page', pageNames, (type, name) => packagedAnswer(type, name, pageAddress)),
                         members('dashboard', reach.dashboards, (type, name) =>
-                            packagedAnswer(type, name, () => ({ packageId: appPackageId, listed: false }))),
+                            packagedAnswer(type, name, () => ({ packageId: appPackageId, drawn: false }))),
                     ]);
                     return { kind: 'bundle', app, objects, views, pages, dashboards };
                 }, 'Metadata reads');

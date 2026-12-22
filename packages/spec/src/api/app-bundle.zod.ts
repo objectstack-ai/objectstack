@@ -19,10 +19,14 @@ import { GetMetaItemResponseSchema } from './protocol.zod';
  * entry's own `type` and `name`, envelope included. Audience gates, list-view
  * and dashboard permissions, the field-visibility mask, the translation to the
  * request's locale and the per-caller `sortability` therefore apply exactly as
- * they apply to those reads. An item whose read refuses the caller is ABSENT:
- * the bundle carries no entry, no name and no placeholder for it. An app the
- * caller cannot read refuses the whole request with the app read's own answer,
- * so the bundle never discloses an app the caller could not open.
+ * they apply to those reads. A page or dashboard name that several packages
+ * ship is answered as `GET /meta/{type}/{name}?package=` answers it, for the
+ * package the route picks; a name it picks none for has no entry, or refuses
+ * the whole request with `409` when the app needs two pages of that name. An
+ * item whose read refuses the caller is ABSENT: the bundle carries no entry, no
+ * name and no placeholder for it. An app the caller cannot read refuses the
+ * whole request with the app read's own answer, so the bundle never discloses
+ * an app the caller could not open.
  *
  * Which items the bundle holds is derived on the server, from the app the
  * caller is served (navigation already pruned to that caller):
@@ -66,11 +70,12 @@ export const AppMetadataBundleResponseSchema = lazySchema(() => z.object({
   ),
   pages: z.array(GetMetaItemResponseSchema).describe(
     'The pages the navigation names and the pages bound to the bundled objects, each as `GET /meta/page/{name}` '
-    + 'answers it. A page the caller may not read is absent.',
+    + 'answers it, or as `?package=` answers it for a name several packages ship, for the package the route picks. '
+    + 'A page the caller may not read is absent.',
   ),
   dashboards: z.array(GetMetaItemResponseSchema).describe(
-    'The dashboards the navigation names, each as `GET /meta/dashboard/{name}` answers it. A dashboard the caller '
-    + 'may not read is absent.',
+    'The dashboards the navigation names, each as `GET /meta/dashboard/{name}` answers it, or as `?package=` answers it '
+    + 'for a name several packages ship, for the package the route picks. A dashboard the caller may not read is absent.',
   ),
 }).strict());
 export type AppMetadataBundleResponse = z.input<typeof AppMetadataBundleResponseSchema>;
