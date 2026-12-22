@@ -147,7 +147,13 @@ describe('optionsFrom — a full page is searched on the server', () => {
     render(<Bar def={defOf()} dataSource={{ queryDataset }} />);
 
     const input = await openSearch();
+    fireEvent.change(input, { target: { value: '2' } });
+    await waitFor(() => expect(answers.has('2')).toBe(true));
+    await act(async () => answers.get('2')!({ rows: [{ code: 'C-00002' }] }));
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['C-00002']);
+
     fireEvent.change(input, { target: { value: '20' } });
+    expect(screen.queryAllByRole('option')).toHaveLength(0);
     await waitFor(() => expect(answers.has('20')).toBe(true));
     fireEvent.change(input, { target: { value: '2050' } });
     expect(screen.queryAllByRole('option')).toHaveLength(0);
@@ -164,7 +170,10 @@ describe('optionsFrom — a full page is searched on the server', () => {
     render(<Bar def={defOf()} dataSource={{ queryDataset }} />);
 
     const input = await openSearch();
-    for (const value of ['1', '12', '120', '1200']) fireEvent.change(input, { target: { value } });
+    for (const value of ['1', '12', '120', '1200']) {
+      fireEvent.change(input, { target: { value } });
+      await act(() => new Promise((resolve) => { setTimeout(resolve, 30); }));
+    }
     expect(await screen.findByRole('option', { name: code(1200) })).toBeInTheDocument();
     expect(queryDataset.mock.calls.slice(1).map(filterOf)).toEqual([{ code: { $icontains: '1200' } }]);
   });
