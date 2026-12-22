@@ -370,6 +370,9 @@ receives a transaction-bound `ScopedContext`. A `ScopedContext` has no top-level
 `updateById(id, data)` on it (the record id travels inside `data` for `update`).
 If the callback throws, the driver rolls the transaction back.
 
+The example below runs the same way in process and as the sandboxed
+[hook body](/docs/automation/hook-bodies) `objectstack build` lowers it into.
+
 ```typescript
 import { Hook } from '@objectstack/spec/data';
 

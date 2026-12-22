@@ -338,6 +338,7 @@ const fr = {
       pdfOutside: "Sur cet appareil, un PDF s’ouvre dans un nouvel onglet ou dans la visionneuse de l’appareil.",
       truncatedRows: "Affichage des {{limit}} premières lignes du tableau.",
       truncatedLines: "Affichage des {{limit}} premières lignes.",
+      truncatedSheets: "Affichage des {{limit}} premières lignes de chaque feuille. Téléchargez le fichier pour voir l’intégralité du contenu.",
       empty: "Ce fichier est vide.",
       generating: "Génération de l'aperçu…",
       passwordProtected: "Ce fichier est protégé par un mot de passe et ne peut pas être prévisualisé. Veuillez le télécharger.",
