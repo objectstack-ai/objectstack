@@ -258,7 +258,9 @@ type DeleteMetaItemRequest = {
      * package-unbound row, not the disabled package's ({@link bareRemovalTakesEnvironmentRow}).
      * [#23495] A draft discard naming none removes the draft a draft save
      * naming none writes ({@link packagelessDraftAddress}), the one the
-     * per-item publish naming none promotes.
+     * per-item publish naming none promotes; [#42323] beside a disabled
+     * package's row or draft, while an enabled package ships the item, it
+     * removes the package-unbound draft where one is stored.
      */
     packageId?: string | null;
 };

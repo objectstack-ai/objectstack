@@ -203,7 +203,8 @@ export default class MetaDelete extends Command {
         + 'RESOURCE_CONFLICT and names the packages. Other packages\' rows are left in place. '
         + 'When the package ships the item and stores no row of it, the environment\'s own '
         + 'customization of the item is removed, if that is what the package\'s address serves. '
-        + 'For a read-only package nothing is removed there: name its <package>.custom package.',
+        + 'Not where the same delete without --package is refused with 403 NOT_OVERRIDABLE: that '
+        + 'refusal names the way to remove the customization, where there is one.',
     }),
   };
 
