@@ -553,6 +553,7 @@ const en = {
       pdfOutside: 'On this device, a PDF opens in a new tab or in the device viewer.',
       truncatedRows: 'Showing the first {{limit}} rows.',
       truncatedLines: 'Showing the first {{limit}} lines.',
+      truncatedSheets: 'Showing the first {{limit}} rows of each sheet. Download the file for the full content.',
       empty: 'This file is empty.',
       generating: 'Generating the preview…',
       passwordProtected: 'This file is password-protected and cannot be previewed. Please download it.',

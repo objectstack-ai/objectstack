@@ -2388,7 +2388,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       expires_at: {
         label: "到期時間",
-        help: "該金鑰不再用於驗證權杖的時間"
+        help: "該金鑰停止簽發新權杖的時間。它已簽發的權杖在此後 30 天內仍可通過驗證。"
       }
     }
   },

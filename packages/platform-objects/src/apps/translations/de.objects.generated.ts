@@ -2388,7 +2388,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       expires_at: {
         label: "Läuft ab am",
-        help: "Ab wann der Schlüssel nicht mehr zum Prüfen von Token verwendet werden darf"
+        help: "Ab wann der Schlüssel keine neuen Token mehr signiert. Die von ihm signierten Token lassen sich danach noch 30 Tage lang prüfen."
       }
     }
   },
