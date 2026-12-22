@@ -333,16 +333,16 @@ export async function deadLetterSeatBattery({ t, battery, packRequest, drive, RU
   const legacy = await drive({ runs: () => [] }, { ...ceilings(150_000), stroke: undeclaredPayload });
   const declaredAt150 = await drive({ runs: () => [] }, ceilings(150_000));
   t('⛔ the never-started point is the SENT payload\'s: an undeclared payload read with no run at 150 s is NEVER STARTED at the legacy point, a declared one at 150 s is not', [legacy.neverStarted, unconfirmedText(legacy).includes('NOT STARTED 150 s'), declaredAt150.neverStarted, unconfirmedText(declaredAt150).includes('do not re-run')], [true, true, false, true]);
-  const overCap = await drive({ runs: () => [] }, { ...ceilings(), stroke: { ...packed.payload, [DEAD_LETTER_MS_KEY]: DEAD_LETTER_CAP_MS + 60_000 } });
-  t('a payload declaring a limit the relay would refuse proves nothing by its silence: plain UNCONFIRMED', [overCap.state, overCap.neverStarted], ['no-run', false]);
+  const overCap = await drive({ runs: () => [] }, { ...ceilings(9 * 60_000), stroke: { ...packed.payload, [DEAD_LETTER_MS_KEY]: DEAD_LETTER_CAP_MS + 60_000 } });
+  t('a payload declaring a limit the relay would refuse proves nothing by its silence, however long it is read: no run at 540 s, past that declaration\'s own 450 s, stays plain UNCONFIRMED', [overCap.state, overCap.neverStarted], ['no-run', false]);
   const unreadable = await drive({ runs: () => 'down' }, ceilings());
   t('an unreadable run list is no reading at all: plain UNCONFIRMED', [unreadable.state, unreadable.neverStarted], ['no-run', false]);
   const queued = await drive({ runs: () => [RUN('queued')], one: () => RUN('queued') }, ceilings());
   t('⭐ a run still queued at the completion ceiling is NEVER STARTED, with its url', [queued.state, queued.neverStarted, unconfirmedText(queued).includes('https://github.test/run/42'), unconfirmedText(queued).includes('will NEVER write')], ['timeout', true, true, true]);
   const started = await drive({ runs: () => [RUN('queued')], one: (id, ms) => RUN(ms >= 100_000 ? 'in_progress' : 'queued') }, ceilings());
   t('⛔ a run that STARTED and has not completed stays UNCONFIRMED — it passed the age check and may still write', [started.state, started.neverStarted, unconfirmedText(started).includes('do not re-run')], ['timeout', false, true]);
-  const early = await drive({ runs: () => [RUN('queued')], one: () => RUN('queued') }, ceilings(DEFAULT_START_MS, 120_000));
-  t('a queued run read before the never-started point is not yet proof: a 120 s ceiling stays plain UNCONFIRMED', [early.state, early.neverStarted], ['timeout', false]);
+  const early = await drive({ runs: () => [RUN('queued')], one: () => RUN('queued') }, ceilings(DEFAULT_START_MS, 300_000));
+  t('a queued run read before the declared never-started point is not yet proof: a 300 s ceiling — past the legacy 150 s — stays plain UNCONFIRMED', [early.state, early.neverStarted], ['timeout', false]);
   // A full page may hide the run on page 2: no proof of a no-run, however late the reading.
   const others = Array.from({ length: RUN_LIST_PAGE }, (_, i) => ({ id: 9000 + i, display_title: `fleet-write fw-other-${i}`, name: 'Fleet Write', status: 'completed', conclusion: 'success' }));
   const full = await drive({ runs: () => others }, ceilings());
