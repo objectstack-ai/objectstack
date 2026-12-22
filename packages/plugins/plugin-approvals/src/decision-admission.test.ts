@@ -19,23 +19,36 @@
  * ## What is pinned
  *
  *  1. A refusal answers `FORBIDDEN` (status 403, the prefix the approvals
- *     doors map) with the check's `userMessage`, and records NOTHING: every
- *     stored row is byte-equal before and after, the request is still
- *     pending on its slate, the run is still parked, and no one is notified
- *     — for an override approve, a slot holder's reject and a send-back.
+ *     doors map) with the check's `userMessage`, and the door that was
+ *     asked records NOTHING: every stored row is byte-equal before and
+ *     after, the request is still pending on its slate, the run is still
+ *     parked, and the door notifies no one — for an override approve, a slot
+ *     holder's reject and a send-back.
  *  2. An admitted decision behaves exactly as without the check: recorded,
  *     resumed, the owning node runs, the submitter is told.
  *  3. A check that throws fails closed: its throw reaches the caller as
- *     thrown, and nothing is recorded.
+ *     thrown, and the door records nothing.
  *  4. The check is asked with the request's facts and the decider's, and
  *     only for the flow it was registered under; one owner per flow.
  *  5. A send-back is asked as what it records: `revise`, or `reject` once
  *     the step's revision budget is spent (that arm records a reject and
- *     resumes the reject edge). The SLA sweep's auto-decision is asked too.
+ *     resumes the reject edge). The SLA sweep's auto-decision is asked too,
+ *     and the sweep is a route with a trail of its own: its `escalate`
+ *     marker is written before it asks, and a refused auto-decision leaves a
+ *     "not applied" `comment` line and takes the `notify` action (the
+ *     pending approvers, and the submitter unless `notifySubmitter: false`).
  *  6. A recall is asked too, as `recall` (ruling record 7447207335, letter A):
  *     for the submitter, the override and a system context, on `pending` and
- *     on `returned`. A refusal is the same 403 with nothing written; an
- *     admission and a flow with no check recall as before.
+ *     on `returned`. A refusal is the same 403 with nothing written by the
+ *     door; an admission and a flow with no check recall as before.
+ *
+ * "Records nothing" and "notifies no one" are the DOORS' holds (`decideNode`,
+ * `sendBack`, `recall`), as ADR-0019's 2026-12-20 addendum scopes them. What
+ * a route writes around the door is not pinned here, except the sweep's
+ * (item 5): the action link consumes its single-use token before it asks
+ * and gives it back when the decision fails and the request still waits on
+ * its slot (#42847), and the action door's invocation audit records the
+ * refused call.
  */
 
 import { describe, it, expect } from 'vitest';
