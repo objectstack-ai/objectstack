@@ -18,6 +18,9 @@ On an external object whose remote table is keyed by a `bigint`, a key past 2^53
 
 - FROM `id: 9007199254740992` (rounded) TO `id: "9007199254740993"` in every answer, for a key outside ±(2^53 − 1). A key inside that range is still a number. A lookup value on SQLite, MySQL and Oracle answers the same way. Code that types `id` as `number` should accept `number | string` and send back what it was given.
 - FROM a filter `{ id: 9007199254740992 }` (a JSON number past 2^53) answering whichever row the rounding named TO `400 INVALID_FILTER`, on `id` and on a lookup. The fix is to send the digits as a string: `{ id: "9007199254740992" }`.
+- FROM `PATCH` by such a key answering `400 UPDATE_ID_MISMATCH` TO the named row edited. The changeset `42789-number-key-federated-update` still says such a key is refused; it no longer is.
+- FROM an in-process `engine.update(object, { id: 9007199254740992, ... })` writing whichever row the rounding named TO `VALIDATION_FAILED`, nothing written. The fix is the same: `id: "9007199254740992"`.
+- An update by id of an external object with a number key that carries no column to write (`PATCH` with `{}`) answers the current record. On a PostgreSQL `GENERATED ALWAYS AS IDENTITY` key it answered 500.
 - On MySQL, a filter list that mixes a number and a digit string is bound as one type. MySQL compares such a mixed list as doubles, so `id in (1, '9007199254740993')` also matched `9007199254740992`.
 - A declared number field that is not the key keeps its reading: one JavaScript number, rounded past 2^53.
 
