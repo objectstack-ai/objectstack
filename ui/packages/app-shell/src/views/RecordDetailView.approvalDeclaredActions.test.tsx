@@ -149,6 +149,9 @@ vi.mock('@object-ui/react', async (importOriginal) => {
 
 headerHost.stateContext = RecordHeaderStateContext;
 
+// The record page loads this on demand; paying for it here keeps the load out of
+// the first case's timeout.
+import '@objectstack/formula/eval-permissions';
 import { MetadataCtx } from '@object-ui/react';
 import { RecordDetailView } from './RecordDetailView';
 import {
