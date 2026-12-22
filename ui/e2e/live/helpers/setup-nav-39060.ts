@@ -219,7 +219,7 @@ export const ROLES = {
     groups: ALL_GROUPS,
     sees: {
       'Users & Organization': ['Company Information', 'Users', 'Invitations', 'Teams', 'Business Units'],
-      // The access overview, the upgrade notices (objectstack#42579), then the
+      // The access overview, the upgrade notices (objectstack#41804), then the
       // positions and permission-set lists the access directory opens, each
       // behind `studio.access` (`setup-nav.contributions.ts`), then
       // plugin-sharing's two entries.

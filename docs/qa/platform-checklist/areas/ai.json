@@ -138,10 +138,10 @@
   "items": [
     {
       "id": "ai.agent-tool-skill-metadata-roundtrip",
-      "title": "agent / tool / skill metadata kinds author, persist and list over the meta surface — retired keys reject with prescriptions, the closed agent kind has no runtime write door",
+      "title": "agent / tool / skill metadata kinds author, persist and list over the meta surface — retired keys reject with prescriptions, a runtime save lands in a writable package for all three, and a packaged item of any of them is refused",
       "since": "v15",
       "status": "active",
-      "revision": 8,
+      "revision": 9,
       "priority": "P1",
       "surface": "api",
       "personas": ["admin"],
@@ -169,12 +169,12 @@
       ],
       "steps": [
         "read the three Zod shapes FIRST and pin the requireds: AgentSchema needs name/label/role/instructions (packages/spec/src/ai/agent.zod.ts), ToolSchema needs name/label/description/parameters and is .strict() (tool.zod.ts), SkillSchema needs name/label/tools (skill.zod.ts) — if these have drifted, revise this item before running",
-        "author one valid item per kind in the writable package: defineAgent({ name: 'qa_probe_agent', label, role, instructions, skills: ['qa_probe_skill'] }), defineTool({ name: 'qa_probe_tool', label, description, parameters: { type: 'object', properties: {} } }), defineSkill({ name: 'qa_probe_skill', label, tools: ['qa_probe_tool'], instructions: 'probe instructions' }); build — the build WARNS agent-authoring-withdrawn on the agent (ADR-0063 §2: the runtime filters a non-platform agent out of the agent catalog and refuses to load it), which is expected and no build failure. The agent still lists and reads over /api/v1/meta/agent with _provenance 'package': a meta listing is not the agent catalog",
+        "author one valid item per kind in the writable package: defineAgent({ name: 'qa_probe_agent', label, role, instructions, skills: ['qa_probe_skill'] }), defineTool({ name: 'qa_probe_tool', label, description, parameters: { type: 'object', properties: {} }, binding } with binding naming an action or a flow of the same package (a record without one is refused at parse, ADR-0109 amendment A4)), defineSkill({ name: 'qa_probe_skill', label, tools: ['qa_probe_tool'], instructions: 'probe instructions' }); build — clean: agent-authoring-withdrawn is an error for an agent outside ADR-0164's bounds (a platform name, surface 'build', a skill that is not an ask skill that exists), and this one is inside them. The agent lists and reads over /api/v1/meta/agent with _provenance 'package': a meta listing is not the agent catalog",
         "author the tombstone probes from `variants` (one broken copy per retired key, e.g. tool with `permissions: []`, agent with `tools: [{...}]`, skill with `triggerPhrases: ['x']`), plus one agent with `lifecycle: {}`, the surviving agent tombstone; capture each build/parse error text verbatim",
         "boot; sign in as admin; GET /api/v1/meta (meta.getTypes) and GET /api/v1/meta/types — capture which kinds are registered",
         "GET /api/v1/meta/agent, /api/v1/meta/tool, /api/v1/meta/skill (route ledger: meta.getItems) and locate the three authored probes",
         "GET /api/v1/meta/skill/qa_probe_skill (meta.getItem) and field-diff against the authored source, noting applied defaults (surface:'ask', active:true)",
-        "PUT /api/v1/meta/skill/qa_runtime_skill?mode=draft (and /meta/tool/qa_runtime_tool?mode=draft) with a NAME NO PACKAGE SHIPS — a runtime-created item (skill/tool are allowRuntimeCreate:true) — and re-read it with ?state=draft; then PUT /api/v1/meta/skill/qa_probe_skill?mode=draft against the PACKAGE-SHIPPED probe and capture the 403 NOT_OVERRIDABLE (skill/tool are allowEnvironmentOverlay:false since ee58392e1 — a package-shipped tool/skill takes no environment overlay); then attempt the same runtime save for the agent kind and capture the outcome (agent is allowRuntimeCreate:false + allowEnvironmentOverlay:false — ADR-0063 §2, metadata-plugin.zod.ts)",
+        "PUT /api/v1/meta/skill/qa_runtime_skill?mode=draft&package=PKG (and /meta/tool/qa_runtime_tool?mode=draft&package=PKG), PKG a writable package, with a NAME NO PACKAGE SHIPS — a runtime-created item (skill/tool are allowRuntimeCreate:true) — and re-read it with ?state=draft; then PUT /api/v1/meta/skill/qa_probe_skill?mode=draft against the PACKAGE-SHIPPED probe and capture the 403 NOT_OVERRIDABLE (skill/tool are allowEnvironmentOverlay:false since ee58392e1 — a package-shipped tool/skill takes no environment overlay); then the same two runtime saves for the agent kind, a new name into PKG and the PACKAGE-SHIPPED qa_probe_agent, and capture both (agent is allowRuntimeCreate:true + allowEnvironmentOverlay:false — ADR-0164 D1/D2, metadata-plugin.zod.ts)",
         "repeat one meta list unauthenticated; capture status",
         "POST /api/v1/ai/tools/qa_probe_tool/execute (any payload) on the open-framework boot and capture the 501 — evidence for the read-only-projection clause, NOT an expected execution"
       ],
@@ -198,10 +198,10 @@
           "evidence": "list/get responses + diff"
         },
         {
-          "clause": "the runtime write door matches the declared registry posture — ALL sides: PUT ?mode=draft succeeds for a RUNTIME-CREATED skill (and tool) name — one no package ships (allowRuntimeCreate:true); the same PUT against a PACKAGE-SHIPPED skill/tool is refused 403 NOT_OVERRIDABLE (allowEnvironmentOverlay:false, ee58392e1 — ADR-0005 ai row); and the agent kind has NO governed runtime write path (allowRuntimeCreate:false; 'for agents, the code is the record', metadata-plugin.zod.ts — migrateStoredMetadata reports agent rows 'skipped' by design)",
+          "clause": "the runtime write door matches the declared registry posture — ALL sides: PUT ?mode=draft succeeds for a RUNTIME-CREATED skill (and tool) name — one no package ships (allowRuntimeCreate:true); the same PUT against a PACKAGE-SHIPPED skill/tool is refused 403 NOT_OVERRIDABLE (allowEnvironmentOverlay:false, ee58392e1 — ADR-0005 ai row); and the agent kind takes the same two answers (allowRuntimeCreate:true since ADR-0164 D1: an administrator authors an agent in a writable package; a packaged agent stays read-only where it is installed, D2)",
           "oracle": "api",
-          "verify": "the runtime-created skill draft PUT (qa_runtime_skill) returns 200 and the draft is readable via GET /api/v1/meta/skill/qa_runtime_skill?state=draft — ⚠️ the READ parameter is ?state=draft, not ?mode=draft: rest-server.ts keys the draft projection on req.query.state, while ?mode=draft is the WRITE-side parameter, and a GET carrying ?mode=draft answers 400 VALIDATION_ERROR ('The \"mode\" query parameter is not supported by this endpoint') — the read door refuses a parameter it does not understand instead of serving the active item. The draft PUT against the package-shipped qa_probe_skill answers 403 code NOT_OVERRIDABLE (sys-metadata-repository.ts assertAllowed, override-artifact intent) — CORRECT, not a bug: a 200 there would be a per-org overlay the registry row forbids. The agent runtime save is refused 403 in both of the code-only shapes — NOT_CREATABLE for a name no package ships, NOT_OVERRIDABLE for the package-shipped qa_probe_agent (metadata-protocol codeOnlyCreateError / codeOnlyOverrideError) — and that refusal is recorded as CORRECT, not filed as a bug",
-          "evidence": "the three PUT responses (runtime-created skill 200 + its ?state=draft read, package-shipped skill 403, agent refusal)"
+          "verify": "the runtime-created skill draft PUT (qa_runtime_skill) returns 200 and the draft is readable via GET /api/v1/meta/skill/qa_runtime_skill?state=draft — ⚠️ the READ parameter is ?state=draft, not ?mode=draft: rest-server.ts keys the draft projection on req.query.state, while ?mode=draft is the WRITE-side parameter, and a GET carrying ?mode=draft answers 400 VALIDATION_ERROR ('The \"mode\" query parameter is not supported by this endpoint') — the read door refuses a parameter it does not understand instead of serving the active item. The draft PUT against the package-shipped qa_probe_skill answers 403 code NOT_OVERRIDABLE (sys-metadata-repository.ts assertAllowed, override-artifact intent) — CORRECT, not a bug: a 200 there would be a per-org overlay the registry row forbids. The agent draft save of a new name into the writable package answers 200 and reads back with ?state=draft (422 WRITABLE_PACKAGE_REQUIRED when it names no package); the save onto the package-shipped qa_probe_agent answers 403 NOT_OVERRIDABLE",
+          "evidence": "the three PUT responses (runtime-created skill 200 + its ?state=draft read, package-shipped skill 403) + the agent's 200 and 403"
         },
         {
           "clause": "anonymous-deny holds on the meta surface for AI kinds",
@@ -226,7 +226,7 @@
         "packages/spec/src/ai/tool.zod.ts#TOOL_RETIRED_KEY_GUIDANCE (.strict() + TOOL_RETIRED_KEY_GUIDANCE; READ-ONLY PROJECTION note)",
         "packages/spec/src/ai/skill.zod.ts#SkillSchema (requireds, permissions/trigger guidance #5013; `triggerPhrases` aged out on #25767 — a strict unknown key naming the upgrade guide)",
         "packages/spec/src/kernel/metadata-type-schemas.ts#registered (agent/tool/skill registered with schemas)",
-        "packages/spec/src/kernel/metadata-plugin.zod.ts#allowRuntimeCreate (registry rows: agent allowRuntimeCreate:false ADR-0063 §2; tool/skill true; file patterns)",
+        "packages/spec/src/kernel/metadata-plugin.zod.ts#allowRuntimeCreate (registry rows: agent, tool and skill allowRuntimeCreate:true, agent since ADR-0164 D1; none overlayable; file patterns)",
         "packages/runtime/src/route-ledger.ts (GET /meta, GET /meta/types, GET/PUT /meta/:type/:name)",
         "packages/spec/liveness/agent.json + tool.json + skill.json (which props are live, and that live evidence sits in cloud)"
       ],
@@ -258,7 +258,8 @@
           "change": "source anchors re-pointed after the ≤16.x retirement kits aged out (#25767): `skill.triggerPhrases` and `agent.tools`/`agent.knowledge` are no longer declared — their probes are strict unknown keys whose refusal names the protocol upgrade guide, not tombstones; the skill anchor now cites SkillSchema and the agent line names the surviving `lifecycle` tombstone. The negative clause holds as written: a probe accepted with a clean parse is still a FAIL.",
           "ref": "#25767"
         },
-        { "revision": 8, "date": "2026-10-31", "change": "acceptance[0].verify and steps[2] follow the refusal texts at head. Checklist-accuracy finding of QA run #27392 (18.3.0 sweep, wave 3, at c4c515ad; sweep anchor #27377): the verify still expected agent.tools to prescribe `skills` + ADR-0064 + 'os migrate meta --from 16' and skill.triggerPhrases to route to triggerConditions, but since #25767 those keys (and agent.knowledge) are plain unrecognized keys whose refusal names the key and the protocol upgrade guide. Per-key prescriptions survive for the tool guidance map, skill.permissions / skill.trigger and the agent.lifecycle tombstone, which steps[2] now probes too. Re-read at base 488b3ed0: packages/spec/src/shared/suggestions.zod.ts (every strict refusal appends RETIRED_KEY_UPGRADE_GUIDE_SENTENCE), packages/spec/src/ai/agent.zod.ts lifecycle retiredKey, packages/spec/src/ai/tool.zod.ts TOOL_RETIRED_KEY_GUIDANCE, packages/spec/src/ai/skill.zod.ts SkillSchema guidance. The clause is unchanged: a probe accepted with a clean parse is still a FAIL", "ref": "#27392" }
+        { "revision": 8, "date": "2026-10-31", "change": "acceptance[0].verify and steps[2] follow the refusal texts at head. Checklist-accuracy finding of QA run #27392 (18.3.0 sweep, wave 3, at c4c515ad; sweep anchor #27377): the verify still expected agent.tools to prescribe `skills` + ADR-0064 + 'os migrate meta --from 16' and skill.triggerPhrases to route to triggerConditions, but since #25767 those keys (and agent.knowledge) are plain unrecognized keys whose refusal names the key and the protocol upgrade guide. Per-key prescriptions survive for the tool guidance map, skill.permissions / skill.trigger and the agent.lifecycle tombstone, which steps[2] now probes too. Re-read at base 488b3ed0: packages/spec/src/shared/suggestions.zod.ts (every strict refusal appends RETIRED_KEY_UPGRADE_GUIDE_SENTENCE), packages/spec/src/ai/agent.zod.ts lifecycle retiredKey, packages/spec/src/ai/tool.zod.ts TOOL_RETIRED_KEY_GUIDANCE, packages/spec/src/ai/skill.zod.ts SkillSchema guidance. The clause is unchanged: a probe accepted with a clean parse is still a FAIL", "ref": "#27392" },
+        { "revision": 9, "date": "2026-12-22", "change": "title, steps[1], steps[6], acceptance[0].verify, acceptance[3] and source[4]: ADR-0164 D1 opened the agent type to a customer's administrator (allowRuntimeCreate:true, packages/spec/src/kernel/metadata-plugin.zod.ts), so a new agent in a writable package is authored like a skill or a tool, and only a packaged or platform agent is refused. The build no longer warns on every declared agent: agent-authoring-withdrawn refuses, as an error, only what the bounds refuse (packages/lint/src/validate-ai-agent-authoring.ts). A tool record names its binding (ADR-0109 amendment, tool.zod.ts refineToolRecord). A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts). QA record #42751 measured the agent draft 200 in a package and 422 without one. Not re-run", "ref": "#42853" }
       ]
     },
     {
@@ -266,7 +267,7 @@
       "title": "MCP HTTP transport (/mcp) and the public /mcp/skill endpoint gate exactly as documented: 404 when opted out, 501 when unimplemented, 401 anonymous, 403 scopeless-OAuth, full tool list when keyed",
       "since": "v15",
       "status": "active",
-      "revision": 11,
+      "revision": 12,
       "priority": "P1",
       "surface": "api",
       "fixtures": {
@@ -317,9 +318,9 @@
           "evidence": "the 401 response incl. headers"
         },
         {
-          "clause": "a keyed MCP client completes initialize + tools/list, and the tool set over /api/v1/mcp (the HTTP door) is the documented principal-bound surface: list_objects, describe_object, query_records, aggregate_records, get_record, create_record, update_record, delete_record, delete_records, list_actions, run_action, resume_run, validate_expression, read_file, create_upload_link, list_datasets, query_dataset: 17 tools. list_remote_tables and import_object are not in it: they register only for a token whose scopes name metadata:write (registerFederationTools, the same file), so a key or a session never lists them. The stdio door on the same build serves 12 of these: every tool but the action family (list_actions, run_action, resume_run) and the file pair (read_file, create_upload_link). The tool set is a function of the bridge (wireBridgeTools, packages/mcp/src/mcp-http-tools.ts), and the stdio data bridge implements no action methods and neither readRecordFile nor createUploadLink (createStdioDataBridge, packages/mcp/src/stdio-data-bridge.ts), so a stdio count of 12 is not a shortfall against this clause. The dataset pair (list_datasets, query_dataset) is on both doors: it registers wherever the bridge carries the service-analytics dataset executor (registerDatasetTools, the same file; the stdio bridge takes it as datasetTools, packages/mcp/src/plugin.ts), and analytics is the foundational capability the showcase always loads",
+          "clause": "a keyed MCP client completes initialize + tools/list, and the tool set over /api/v1/mcp (the HTTP door) is the documented principal-bound surface: list_objects, describe_object, query_records, aggregate_records, get_record, create_record, update_record, delete_record, delete_records, list_actions, run_action, resume_run, validate_expression, read_file, create_upload_link, list_datasets, query_dataset, get_record_context, search_knowledge, search_package_docs, read_package_doc, get_current_user: 22 tools at 0a6e7948. list_remote_tables and import_object are not in it: they register only for a token whose scopes name metadata:write (registerFederationTools, the same file), so a key or a session never lists them. The stdio door on the same build serves 14 of these: every tool but the action family (list_actions, run_action, resume_run), the file pair (read_file, create_upload_link), the manual pair (search_package_docs, read_package_doc) and get_current_user. The tool set is a function of the bridge (wireBridgeTools, packages/mcp/src/mcp-http-tools.ts), and the stdio data bridge implements no action methods, neither readRecordFile nor createUploadLink, neither searchPackageDocs nor readPackageDoc, and no currentUser (createStdioDataBridge, packages/mcp/src/stdio-data-bridge.ts), so a stdio count of 14 is not a shortfall against this clause. The dataset pair (list_datasets, query_dataset) is on both doors: it registers wherever the bridge carries the service-analytics dataset executor (registerDatasetTools, the same file; the stdio bridge takes it as datasetTools, packages/mcp/src/plugin.ts), and analytics is the foundational capability the showcase always loads",
           "oracle": "network",
-          "verify": "tools/list names against packages/mcp/src/mcp-http-tools.ts registrations (aggregate_records may be absent only when the bridge cannot route it, resume_run only when the host cannot resume runs, read_file / create_upload_link only when the bridge implements no readRecordFile / createUploadLink, and list_datasets / query_dataset only when the bridge carries no dataset executor (no analytics service) — all graceful degradation; record which)",
+          "verify": "tools/list names against packages/mcp/src/mcp-http-tools.ts registrations (aggregate_records may be absent only when the bridge cannot route it, resume_run only when the host cannot resume runs, read_file / create_upload_link only when the bridge implements no readRecordFile / createUploadLink, list_datasets / query_dataset only when the bridge carries no dataset executor (no analytics service), and search_knowledge / get_record_context only when it carries no knowledge or record-context service — all graceful degradation; record which)",
           "evidence": "the session trace + tool-name list"
         },
         {
@@ -360,7 +361,8 @@
         { "revision": 8, "date": "2026-10-31", "change": "acceptance[4] names its transport. Checklist-accuracy finding of QA run #27409 (18.3.0 sweep, wave 3, Tier 1 half A, at c4c515ad; sweep anchor #27377): the HTTP door listed the twelve, while the stdio door on the same build listed 9 with no action family, and the clause did not say which door 'the documented twelve' meant. It now names /api/v1/mcp and says why stdio serves 9. Re-read at base 488b3ed0: packages/mcp/src/mcp-http-tools.ts wireBridgeTools (the action pair registers only when the bridge implements listActions and runAction), packages/mcp/src/stdio-data-bridge.ts createStdioDataBridge (an McpDataBridge, no action methods). The HTTP assertion is unchanged", "ref": "#27409" },
         { "revision": 9, "date": "2026-11-08", "change": "acceptance[4].clause and .verify name the HTTP tool set as 15: delete_records, read_file and create_upload_link joined the 12 it listed, and the stdio door serves 10 (its former 9 plus delete_records). Checklist-accuracy finding of QA run #31486 (owed:weekly, at 0647dabb): tools/list answered 15 on a keyed session. Read at base 4894cfe1", "ref": "#31499" },
         { "revision": 10, "date": "2026-11-10", "change": "acceptance[4].clause and .verify name the HTTP tool set as 17 and the stdio set as 12: list_datasets and query_dataset (ADR-0149 D2) register on both doors where the bridge carries the dataset executor, and analytics is foundational, so the showcase serves them. Read from source at 9091955b (packages/mcp/src/mcp-http-tools.ts registerDatasetTools; packages/mcp/src/stdio-data-bridge.ts, the datasetTools members; packages/mcp/src/plugin.ts datasetToolsService); no live count was made. The dataset tools themselves are ai.mcp-dataset-tools. Scoped sweep #32269 (epic #32022 M3, theme 7)", "ref": "#32269" },
-        { "revision": 11, "date": "2026-11-14", "change": "variants[1] re-pointed (stale spec, QA run #33081, comment 6850173588; ledger row 183 of #32908): data:write alone serves create_upload_link beside the three record writes, and delete_records only with data:read (mcp-http-tools.ts canWrite / canRead). The record's metadata:write-alone -32601 reading is left to a live drive. No clause changed. Read at base 82838e83", "ref": "#33328" }
+        { "revision": 11, "date": "2026-11-14", "change": "variants[1] re-pointed (stale spec, QA run #33081, comment 6850173588; ledger row 183 of #32908): data:write alone serves create_upload_link beside the three record writes, and delete_records only with data:read (mcp-http-tools.ts canWrite / canRead). The record's metadata:write-alone -32601 reading is left to a live drive. No clause changed. Read at base 82838e83", "ref": "#33328" },
+        { "revision": 12, "date": "2026-12-22", "change": "acceptance[4]: re-counted at 0a6e7948. The keyed HTTP door serves 22 tools on a showcase boot, five more than listed: get_record_context, search_knowledge, search_package_docs, read_package_doc and get_current_user (packages/mcp/src/mcp-http-tools.ts), and the stdio door 14 of them. The clause still scores the served names against the registrations, not the number. QA record #42751 listed both. Not re-run", "ref": "#42853" }
       ]
     },
     {
@@ -520,7 +522,7 @@
       "title": "MCP run_action requires ai.exposed (fail-closed with the prescription), filters list_actions to exposed+permitted, admits a system-object action only on its own ai.exposed, and logs the trusted-elevation audit line",
       "since": "v15.1",
       "status": "active",
-      "revision": 8,
+      "revision": 9,
       "priority": "P1",
       "surface": "api",
       "fixtures": {
@@ -529,7 +531,7 @@
           "the showcase's ONE ai-exposed action: showcase_portfolio_snapshot (global script action, ai: { exposed: true }, examples/app-showcase/src/ui/actions/index.ts) — the exposed side",
           "any showcase action WITHOUT an ai block (e.g. showcase_mark_done on showcase_task) — the undeclared side",
           "MCP reachable with an osk_ key (see ai.mcp-http-surface)",
-          "acceptance[1]'s PERMITTED half has no stock producer: showcase_portfolio_snapshot gates no permission, so nothing exposed is ever held back. Stage one at runtime as the admin: PUT /api/v1/meta/action/qa_ai_gated { name: 'qa_ai_gated', label: 'QA AI gated', objectName: 'showcase_task', operation: 'update', patch: { progress: 50 }, execution: 'perRecord', ai: { exposed: true, description: 'QA probe: an AI-exposed action behind a capability gate' }, requiredPermissions: ['manage_metadata'] }. It is a DECLARATIVE update because the listing drops a script action with no registered handler before it asks the permission (listActions, packages/runtime/src/domains/mcp.ts), and it requires manage_metadata because the admin holds that capability and a member persona does not (actionPermissionError, packages/runtime/src/action-execution.ts). The member side needs an osk_ key of a member persona (Mei Phone, phone.demo@example.com), minted as ai.mcp-http-surface mints the admin's. DELETE /api/v1/meta/action/qa_ai_gated in teardown",
+          "acceptance[1]'s PERMITTED half has no stock producer: showcase_portfolio_snapshot gates no permission, so nothing exposed is ever held back. Stage one at runtime as the admin: PUT /api/v1/meta/action/qa_ai_gated?package=com.example.showcase.custom (the showcase's writable pair, after POST /api/v1/packages/com.example.showcase/ensure-customization) { name: 'qa_ai_gated', label: 'QA AI gated', objectName: 'showcase_task', operation: 'update', patch: { progress: 50 }, execution: 'perRecord', ai: { exposed: true, description: 'QA probe: an AI-exposed action behind a capability gate' }, requiredPermissions: ['manage_metadata'] }. It is a DECLARATIVE update because the listing drops a script action with no registered handler before it asks the permission (listActions, packages/runtime/src/domains/mcp.ts), and it requires manage_metadata because the admin holds that capability and a member persona does not (actionPermissionError, packages/runtime/src/action-execution.ts). The member side needs an osk_ key of a member persona (Mei Phone, phone.demo@example.com), minted as ai.mcp-http-surface mints the admin's. DELETE /api/v1/meta/action/qa_ai_gated?package=com.example.showcase.custom in teardown",
           "acceptance[4]'s two system-object actions, both on sys_api_key (packages/platform-objects/src/identity/sys-api-key.object.ts): the REFUSED side is create_api_key, which declares no ai block and, as a credential-minting action, is held human-only by ruling 6513869839 (#27681, parameter 2); the EXPOSED side is revoke_api_key, declared ai: { exposed: true, requiresConfirmation: true } by ruling 6523087116 (#27900, bucket C). The exposed run needs a probe key to revoke: as the admin, POST /api/v1/keys { name: 'qa-revoke-probe' } and keep its id. It also needs the admin's SESSION token as the MCP bearer (the token field of POST /api/v1/auth/sign-in/email's answer), because under an osk_ key revoke_api_key is listed with unavailable and refused by a later gate (apiForwardCredentialRefusal, packages/runtime/src/action-execution.ts), never reaching its result. The run does not revoke the probe key (the call is refused at confirmation, see acceptance[4]), so it stays live after the run"
         ]
       },
@@ -602,15 +604,16 @@
         },
         { "revision": 6, "date": "2026-10-31", "change": "fixtures.requires[3], steps[1] and acceptance[1].verify stage the permitted half of the list_actions filter. Fixture gap of QA run #27392 (18.3.0 sweep, wave 3, at c4c515ad), parked on sweep anchor #27377: the permitted half scored blocked(fixture) because no stock action pairs ai.exposed with a permission some persona lacks. The recipe is a runtime declarative update action, ai-exposed, requiring manage_metadata, listed for the admin and held back from a member. Derived from source at base 488b3ed0: packages/runtime/src/domains/mcp.ts listActions (the handler check precedes the permission check, which a declarative update skips), packages/runtime/src/action-execution.ts actionPermissionError, packages/spec/src/ui/action.zod.ts (ai.exposed requires a description). Not yet run live: the first run that stages it proves the recipe. The clause is unchanged", "ref": "#27392" },
         { "revision": 7, "date": "2026-11-03", "change": "acceptance[4] and steps[6] re-pointed from the retired wholesale sys_* refusal to the per-action gate as ruled: a sys_* action is listed and runs over MCP only when the action itself declares ai.exposed, and is refused otherwise (ruling 6513869839 on #27681, letter B; the ADR-0011 identity-actions addendum, rulings 6523087116 and 6540309323 on #27900). Stale-spec card #29892, a QA clause fail of waves 4 and 5 of the 18.3.0 sweep (QA run #29890). The clause keeps both halves: the non-exposed create_api_key refused in both live spellings with no key created, and the ai-exposed revoke_api_key listed and run under a session token. steps[6] names those two actions, since any sys_* action name can now pick an exposed one; fixtures.requires[4] stages the probe key and the session bearer. Riders from the same rulings: the title no longer says system objects are refused, and acceptance[1].verify no longer calls showcase_portfolio_snapshot the one exposed action (the listing carries the ai-exposed sys_* identity actions too, and an unavailable entry is listed by contract). Derived from source at base a04e9d76: packages/runtime/src/action-execution.ts systemObjectActionExposureError, packages/mcp/src/mcp-http-tools.ts isListableAction and systemObjectActionRefusal, packages/runtime/src/domains/mcp.ts listActions, packages/platform-objects/src/identity/sys-api-key.object.ts. Behaviour as read on a stock boot by #29892 at 589049b0, not re-run live here. negative[1] (the #28943 list/run disagreement) is unchanged", "ref": "#29892" },
-        { "revision": 8, "date": "2026-11-16", "change": "steps[6] and acceptance[4] (clause, verify, evidence) plus fixtures.requires[4] re-pointed to the retired confirm member, as ruled (maintainer ruling 6909355256 on #34209, option A; landed by #34358 at 8c6ddc58): run_action and resume_run refuse a call that carries confirm, on every action and whatever its value, and an action declaring ai.requiresConfirmation: true runs only once the person confirms it, in a client that can be elicited or in the app. The EXPOSED half now calls revoke_api_key member-free and expects the confirmation step's refusal on the stock showcase (no pending-confirmation service; the HTTP door cannot elicit): ACTION_CONFIRMATION_REQUIRED, 428, details.reason no_confirmation_service, with the probe key not revoked. That refusal is reached only after systemObjectActionExposureError, so it still proves the guard passed; what the half no longer shows is the action running, which the caller can no longer cause. Derived from source at base bdd51769: packages/mcp/src/mcp-http-tools.ts RETIRED_CONFIRMATION_MEMBER and run_action, packages/runtime/src/action-dispatch.ts admitResolvedAction, packages/runtime/src/action-execution.ts handOffActionConfirmation, packages/qa/dogfood/test/mcp-system-object-action-exposure.dogfood.test.ts (the same answer for ban_user under the administrator). Not re-run live here. The REFUSED half and negative[] are unchanged", "ref": "#34387" }
+        { "revision": 8, "date": "2026-11-16", "change": "steps[6] and acceptance[4] (clause, verify, evidence) plus fixtures.requires[4] re-pointed to the retired confirm member, as ruled (maintainer ruling 6909355256 on #34209, option A; landed by #34358 at 8c6ddc58): run_action and resume_run refuse a call that carries confirm, on every action and whatever its value, and an action declaring ai.requiresConfirmation: true runs only once the person confirms it, in a client that can be elicited or in the app. The EXPOSED half now calls revoke_api_key member-free and expects the confirmation step's refusal on the stock showcase (no pending-confirmation service; the HTTP door cannot elicit): ACTION_CONFIRMATION_REQUIRED, 428, details.reason no_confirmation_service, with the probe key not revoked. That refusal is reached only after systemObjectActionExposureError, so it still proves the guard passed; what the half no longer shows is the action running, which the caller can no longer cause. Derived from source at base bdd51769: packages/mcp/src/mcp-http-tools.ts RETIRED_CONFIRMATION_MEMBER and run_action, packages/runtime/src/action-dispatch.ts admitResolvedAction, packages/runtime/src/action-execution.ts handOffActionConfirmation, packages/qa/dogfood/test/mcp-system-object-action-exposure.dogfood.test.ts (the same answer for ban_user under the administrator). Not re-run live here. The REFUSED half and negative[] are unchanged", "ref": "#34387" },
+        { "revision": 9, "date": "2026-12-22", "change": "fixtures.requires[3]: the staged action is saved into the showcase's writable pair. A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts). Not re-run", "ref": "#42853" }
       ]
     },
     {
       "id": "ai.mcp-validate-expression",
-      "title": "MCP validate_expression returns build-accurate errors/warnings/inferred type + in-scope context for every site variant, and fail-closes on unknown/system objects",
+      "title": "MCP validate_expression returns the publish gate's errors/warnings/inferred type + in-scope context for every site variant, and fail-closes on unknown/system objects",
       "since": "v16",
       "status": "active",
-      "revision": 6,
+      "revision": 7,
       "priority": "P2",
       "surface": "api",
       "fixtures": {
@@ -637,7 +640,7 @@
       ],
       "acceptance": [
         {
-          "clause": "the sound formula returns ok:true with an inferredType and the in-scope fields/functions — the same verdict `objectstack build` would give (the tool exists so agents self-correct BEFORE authoring, #1928)",
+          "clause": "the sound formula returns ok:true with an inferredType and the in-scope fields/functions — the same verdict the publish gate gives a formula field, which at this site is also `objectstack build`'s (the tool exists so agents self-correct BEFORE authoring, #1928)",
           "oracle": "api",
           "verify": "response has ok:true, inferredType present, inScope.fields includes estimate_hours",
           "evidence": "the response"
@@ -662,7 +665,7 @@
         }
       ],
       "negative": [
-        "a validation verdict that DIFFERS from the build gate for the same expression is a FAIL — the tool's one job is build-accuracy (api-backend.formula-gates is the same engine)",
+        "a verdict that DIFFERS from the runtime publish gate's for the same expression at the same site is a FAIL — the tool's one job is to say what the save will say (api-backend.formula-gates is the same engine). Compare against a save through the metadata door, given the facts the tool was given. At formula, validation and template os validate agrees too. At flow_condition it also judges the whole flow, bare names' null guards and roots the run does not bind, which neither the publish gate nor the tool does (packages/mcp/src/mcp-http-tools.ts, the note above VALIDATE_SITE_MAP; the served SKILL.md says it to the agent): a flow_condition os validate alone refuses for one of those is not this FAIL",
         "a blank or whitespace-only expression ('' or '   ') answering ok:true is a FAIL: the save/build gate refuses a source that is blank after trimming, and the tool parses with that gate's slot schema first (VALIDATE_SITE_MAP's slot, packages/mcp/src/mcp-http-tools.ts), so it answers ok:false with ONE error carrying the schema's own issue — code invalid_union and the EVALUATED_EXPRESSION_SOURCE_REQUIRED sentence (packages/spec/src/shared/expression.zod.ts) at formula, validation and flow_condition, the template sentence at site template — and no inferredType (pinned in packages/mcp/src/mcp-validate-expression.test.ts, 'a blank or whitespace-only expression gets the save gate verdict'). validateExpression alone treats a blank source as not authored and answers ok, which is the split #27411 recorded and #27534 closed"
       ],
       "automated": { "kind": "unit", "ref": "packages/mcp/src/mcp-validate-expression.test.ts — MCPServerRuntime.handleHttpRequest over a fake McpDataBridge whose describeObject returns a crm_opportunity schema: a plugin unit, not the served MCP door the api oracle names, so it corroborates acceptance[0], [1] and [3] and never scores them pass (RUNNER rule 6). Its sound-formula case asserts ok, errors, warnings and inScope only, never inferredType, so acceptance[0]'s inferredType half has no pin at any layer; acceptance[2] is not pinned (see its verify)" },
@@ -682,7 +685,8 @@
           "change": "variants[2] and automated.ref corrected. Checklist-accuracy findings of the 18.2.0 wave 2 (QA run #26468, Tier 1 half A, at 756220c4; wave anchor #25807, slice B). (1) variants[2] said a record.-prefixed ref is an error under flow_condition; live, 'record.estimate_hours > 8' there answered ok:true with no errors, because the flattened scope binds the scope roots as maps beside the bare fields. Acceptance[2] is unaffected: it compares the bare form across the two sites. (2) The pin's sound-formula case never checks inferredType, so the ref now says acceptance[0]'s inferredType half is unpinned. Re-read at base fd246c22: packages/formula/src/cel-engine.ts buildTypedEnv (flattened: SCOPE_ROOTS registered as map), packages/mcp/src/mcp-http-tools.ts VALIDATE_SITE_MAP, packages/mcp/src/mcp-validate-expression.test.ts 'accepts a sound formula'. No clause changed",
           "ref": "#25807"
         },
-        { "revision": 6, "date": "2026-10-31", "change": "negative[1] and steps[5] add the blank-input boundary. Checklist-accuracy finding of QA run #27409 (18.3.0 sweep, wave 3, Tier 1 half A, at c4c515ad; sweep anchor #27377), whose product half #27411 was closed by #27534: the item had no clause for an empty or blank expression. The tool now answers the save gate's verdict for it, so the clause asks for exactly that. Re-read at base 488b3ed0: packages/mcp/src/mcp-http-tools.ts (validate_expression parses the slot schema before validateExpression), packages/spec/src/shared/expression.zod.ts EVALUATED_EXPRESSION_SOURCE_REQUIRED, packages/mcp/src/mcp-validate-expression.test.ts (the blank-input block). Existing clauses unchanged", "ref": "#27409" }
+        { "revision": 6, "date": "2026-10-31", "change": "negative[1] and steps[5] add the blank-input boundary. Checklist-accuracy finding of QA run #27409 (18.3.0 sweep, wave 3, Tier 1 half A, at c4c515ad; sweep anchor #27377), whose product half #27411 was closed by #27534: the item had no clause for an empty or blank expression. The tool now answers the save gate's verdict for it, so the clause asks for exactly that. Re-read at base 488b3ed0: packages/mcp/src/mcp-http-tools.ts (validate_expression parses the slot schema before validateExpression), packages/spec/src/shared/expression.zod.ts EVALUATED_EXPRESSION_SOURCE_REQUIRED, packages/mcp/src/mcp-validate-expression.test.ts (the blank-input block). Existing clauses unchanged", "ref": "#27409" },
+        { "revision": 7, "date": "2026-12-22", "change": "title, acceptance[0] and negative[0]: the verdict the tool promises is the runtime publish gate's, the door an MCP or Studio save meets, and at a flow_condition that differs from os validate by design. VALIDATE_SITE_MAP's comment in packages/mcp/src/mcp-http-tools.ts (#33147) says a bare name's null guard and an unbound root are os validate's whole-flow judgments, which that door does not give and neither does the tool, and the served SKILL.md (packages/mcp/src/skill-md.ts) tells the agent so. Read against os validate, negative[0] contradicted acceptance[2] on the one expression acceptance[2] requires clean ('estimate_hours > 8'); read against the publish gate both hold. QA record #42751: the gate saved that edge 200, the tool said ok. Not re-run", "ref": "#42853" }
       ]
     },
     {
@@ -690,13 +694,13 @@
       "title": "Authored skill instructions project onto the MCP prompts primitive (#3905) — listed with identity, fetchable by name, and NOT projected when instruction-less or inactive",
       "since": "v17",
       "status": "active",
-      "revision": 5,
+      "revision": 6,
       "priority": "P1",
       "surface": "api",
       "fixtures": {
         "app": "any",
         "requires": [
-          "three authored skills in a writable package: qa_prompt_full (instructions + label + description), qa_prompt_bare (tools only, NO instructions), qa_prompt_off (instructions but active:false) — or the same three authored at runtime with PUT /api/v1/meta/skill/NAME on stock showcase (admin; 200) — every body carries `tools` (SkillSchema requires it: `tools: []` for qa_prompt_full and qa_prompt_off, else 422 INVALID_METADATA 'tools: expected array, received undefined') — which the projection serves at once",
+          "three authored skills in a writable package: qa_prompt_full (instructions + label + description), qa_prompt_bare (tools only, NO instructions), qa_prompt_off (instructions but active:false) — or the same three authored at runtime with PUT /api/v1/meta/skill/NAME?package=com.example.showcase.custom on stock showcase (admin; 200; the showcase's writable pair, after POST /api/v1/packages/com.example.showcase/ensure-customization) — every body carries `tools` (SkillSchema requires it: `tools: []` for qa_prompt_full and qa_prompt_off, else 422 INVALID_METADATA 'tools: expected array, received undefined') — which the projection serves at once",
           "MCP HTTP reachable with an osk_ key (see ai.mcp-http-surface)"
         ],
         "knownGaps": [
@@ -709,13 +713,13 @@
         "prompts/list; record the projected names",
         "prompts/get qa_prompt_full; capture the returned message body",
         "prompts/get qa_prompt_bare (not projected) and prompts/get a wholly unknown name; capture both errors",
-        "flip qa_prompt_off to active:true and make the change LIVE before re-listing. File-authored skill under os dev: save the source while the dev server watches it (it rebuilds and restarts: '✓ server restarted — the new build is live'), or run objectstack build (or start with --compile) before restarting. A bare restart serves the STALE dist (the boot warns 'dist/objectstack.json is OLDER than your sources'), and on that boot GET /api/v1/meta/skill/NAME reads the old definition while the MCP projection already follows the source, so the two surfaces disagree. Runtime-authored skill: PUT /api/v1/meta/skill/qa_prompt_off with active:true is live at once. Confirm GET /api/v1/meta/skill/qa_prompt_off reads active:true, then re-list"
+        "flip qa_prompt_off to active:true and make the change LIVE before re-listing. File-authored skill under os dev: save the source while the dev server watches it (it rebuilds and restarts: '✓ server restarted — the new build is live'), or run objectstack build (or start with --compile) before restarting. A bare restart serves the STALE dist (the boot warns 'dist/objectstack.json is OLDER than your sources'), and on that boot GET /api/v1/meta/skill/NAME reads the old definition while the MCP projection already follows the source, so the two surfaces disagree. Runtime-authored skill: PUT /api/v1/meta/skill/qa_prompt_off?package=com.example.showcase.custom with active:true is live at once. Confirm GET /api/v1/meta/skill/qa_prompt_off reads active:true, then re-list"
       ],
       "acceptance": [
         {
           "clause": "qa_prompt_full is listed as an MCP prompt carrying the skill's name, label (title) and description — the metadata → prompts projection is live in the OPEN framework, not just cloud",
           "oracle": "network",
-          "verify": "prompts/list contains qa_prompt_full with the authored identity (packages/mcp/src/skill-prompts.ts projectSkillPrompt). A skill authored in a package with a namespace NS is listed under its face NS-qa_prompt_full (packages/spec/src/ai/face-name.ts#deriveAiFaceName, ADR-0150 D6), and prompts/get takes the face, or the bare name while one holder exists; a runtime-authored skill (no package) keeps the bare name. Record which route the run took",
+          "verify": "prompts/list contains qa_prompt_full with the authored identity (packages/mcp/src/skill-prompts.ts projectSkillPrompt). A skill authored in a package with a namespace NS is listed under its face NS-qa_prompt_full (packages/spec/src/ai/face-name.ts#deriveAiFaceName, ADR-0150 D6), and prompts/get takes the face, or the bare name while one holder exists; a skill authored at runtime into the showcase's pair is listed as showcase_custom-qa_prompt_full the same way. Record which route the run took",
           "evidence": "the prompts/list payload"
         },
         {
@@ -765,6 +769,12 @@
           "date": "2026-11-10",
           "change": "acceptance[0].verify names the face. ADR-0150 D6 (#31955) lists a package skill under NS-NAME, so a run on the fixture's writable-package route would not find the bare qa_prompt_full in prompts/list and could score a FAIL that is the ruled behaviour. ai.mcp-namespace-faces covers the faces. Checklist-accuracy finding of scoped sweep #32019, read from source at 60f8149e",
           "ref": "#32019"
+        },
+        {
+          "revision": 6,
+          "date": "2026-12-22",
+          "change": "fixtures.requires[0], acceptance[0].verify: a runtime-authored skill is saved into a writable package, so it is listed under that package's face like a built one, and the bare name still resolves while it has one holder. A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts). QA record #42751 read it as showcase_custom-qa_prompt_full in the showcase's pair. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -841,7 +851,7 @@
       "title": "Console AI affordances gate on the access-filtered agent catalog: an agent-less boot hides FAB / chat dock / ⌘⇧I / top-bar link and redirects a stale /ai bookmark without flash — and the ungated bare system/ai-approvals route degrades honestly: one 501 read stops the poll, and the error replaces the empty queue (objectui#11736)",
       "since": "v16",
       "status": "active",
-      "revision": 8,
+      "revision": 9,
       "priority": "P2",
       "surface": "browser",
       "personas": ["admin (form sign-in — the pending-actions poll sends the COOKIE half only, credentials:'include' with no bearer header, so an injected-token session reads as anonymous there)"],
@@ -861,9 +871,9 @@
       "steps": [
         "boot the stock open framework with the console; sign in as admin THROUGH THE FORM (both auth halves needed — see fixtures); screenshot the settled shell",
         "pin the signal first: in-page fetch GET /api/v1/ai/agents and capture the 200 envelope with data.agents [] — this is the one input every gated affordance reads (useAiSurfaceEnabled), so every absence below is scored against it",
-        "sweep the gated affordances on the settled shell: floating chatbot FAB, the right-docked chat rail, the AppHeader AI/assistant entry, the Home layout's AI CTAs — screenshot each region, THEN read the DOM to confirm absence",
+        "sweep the gated affordances on the settled shell: floating chatbot FAB, the right-docked chat rail, the AppHeader AI/assistant entry, the Home layout's AI CTAs (not its 'Work here from your AI assistant' card, which leads to the MCP connect page and is offered on the open edition) — screenshot each region, THEN read the DOM to confirm absence",
         "press ⌘⇧I (the chat-dock toggle) and confirm nothing mounts — ConsoleLayout only arms the listener when dockEnabled",
-        "navigate directly to /ai (the stale-bookmark path): capture that a loading fallback holds while the catalog resolves, then the redirect to home lands with the splash preserved — record whether any frame of chat UI flashed",
+        "navigate directly to /ai (the stale-bookmark path): capture that a loading fallback holds while the catalog resolves, then the 'AI assistant unavailable' screen stands in place of the chat (data-testid ai-surface-unavailable) with the URL unchanged; press its way home and record where it lands — record whether any frame of chat UI flashed",
         "as admin, sweep the surfaces that could advertise AI Approvals — the app sidebars, the settings hub (/apps/setup/system, which forwards to …/system/settings) and Home — and record whether any offers an 'AI Approvals' entry on this agent-less boot (expected: none; the SystemHubPage card wall that carried one was retired by objectui#3743, carried out in objectui#10507)",
         "navigate directly to the bare /apps/setup/system/ai-approvals route (still registered with no AI-surface gate in the console route table — AppContent systemRoutes); capture the network for ~15s: exactly ONE GET /api/v1/ai/pending-actions?status=pending, answering 501, and no re-arm after it — since objectui#11736 usePendingActions stops on a refused read (501, 403, 404, any 4xx but 408 / 429) and backs off only on a transient one",
         "capture what the page renders: the destructive alert's text (must carry the Cloud/EE remedy sentence from the 501 body), and confirm the 'No actions waiting / When the AI proposes a sensitive action it will appear here for review' empty state does NOT render beneath it — the inbox draws the empty queue only when the read answered",
@@ -877,15 +887,15 @@
           "evidence": "the catalog request/response trace"
         },
         {
-          "clause": "every gated affordance is ABSENT on the empty catalog: no FAB, no chat dock (⌘⇧I inert — the listener is not armed), no top-bar AI entry, no Home AI CTAs — hidden-during-load is the designed flash-free behavior, so a settled screenshot precedes every DOM read. The ENTITLED side (>= 1 agent ⇒ all of them appear) is blocked(environment) on the open framework (fixtures.knownGaps names the environment) — record it blocked, never ticked from the hook's source",
+          "clause": "every gated affordance is ABSENT on the empty catalog: no FAB, no chat dock (⌘⇧I inert — the listener is not armed), no top-bar AI entry, no Home AI CTAs (the MCP connect card 'Work here from your AI assistant' is not one) — hidden-during-load is the designed flash-free behavior, so a settled screenshot precedes every DOM read. The ENTITLED side (>= 1 agent ⇒ all of them appear) is blocked(environment) on the open framework (fixtures.knownGaps names the environment) — record it blocked, never ticked from the hook's source",
           "oracle": "screenshot",
           "verify": "settled screenshots of shell chrome + Home show none of the affordances; post-screenshot DOM reads confirm; ⌘⇧I produces no mount (ConsoleLayout.tsx gates the listener on dockEnabled = the same signal)",
           "evidence": "the region screenshots + the ⌘⇧I non-event"
         },
         {
-          "clause": "a stale /ai bookmark redirects WITHOUT flash: RequireAiSurface waits for the catalog to resolve (loading fallback, isLoading latch in useAiSurfaceEnabled) and then redirects home splash-preserved — never a broken/empty chat frame, never a redirect that flashes before the fetch starts",
+          "clause": "a stale /ai bookmark says so in place, WITHOUT flash: RequireAiSurface waits for the catalog to resolve (loading fallback, isLoading latch in useAiSurfaceEnabled) and then shows that this deployment has no AI assistant, with the way home, at the same URL — never a broken/empty chat frame, never a silent redirect to Home, never the screen before the catalog answered",
           "oracle": "screenshot",
-          "verify": "the /ai navigation shows loading → home with no intermediate chat frame (ConsoleShell.tsx RequireAiSurface + RedirectWithSplash, objectui#6507)",
+          "verify": "the /ai navigation shows loading → 'AI assistant unavailable' with 'Back to app start page', no intermediate chat frame, and the URL still ends in /ai (ConsoleShell.tsx RequireAiSurface; pinned by ui/packages/app-shell/src/console/__tests__/RequireAiSurface.test.tsx); the way home opens the app start page",
           "evidence": "the navigation capture / frame notes"
         },
         {
@@ -932,7 +942,8 @@
         { "revision": 5, "date": "2026-10-20", "change": "line citations re-pointed — the comma-range spelling that round 7 of wave anchor #24579 named (18.0 sweep; round 7's report 6281433885, out_of_scope_findings[1]). source[0] cited lines 71-88 of objectui useAiSurface.ts in the comma-range spelling, the second range of the list 45397edf53 authored (9-40 and 71-88). At the objectui pin that commit shipped, 9602dc820450, and still at the shipped pin 12dc7b47c340, those lines are the useAiSurfaceEnabled hook, so source[0] now names it. objectui is read at the shipped pin 12dc7b47c340 and cited in prose, because no objectui anchor resolves in this gate. The spelling is what #13786's strip left when it removed only the first range of a ':A,B' list, and the line-citation limb reads only the colon spellings, so no gate caught it. Where the surrounding words still describe the range the strip removed, the new citation names that code too. No clause's assertion changed", "ref": "#24752" },
         { "revision": 6, "date": "2026-10-26", "change": "acceptance[5].verify re-pointed off the retired objectui pin (#26035): the .objectui-sha file is gone (#25745) and the two objectui pins it named now live in this tree under ui/packages/plugin-chatbot. Found while applying the 18.2.0 sweep's ai findings (#25836, wave anchor #25807). No clause changed, no status changed", "ref": "#25836" },
         { "revision": 7, "date": "2026-10-26", "change": "the landing-page REMEDY clause's verify: the 501 message the alert string-equals now reads 'ObjectOS Cloud/Enterprise' (was the retired product name), following the ObjectOS product-name ruling and moving with REMEDY_DETAIL['ai']", "ref": "#26228" },
-        { "revision": 8, "date": "2026-10-27", "change": "acceptance[5].verify: the two unit pins are named by their ui/ paths instead of as objectui pins (#26626, maintainer-directed). No clause changed, no status changed", "ref": "#26626" }
+        { "revision": 8, "date": "2026-10-27", "change": "acceptance[5].verify: the two unit pins are named by their ui/ paths instead of as objectui pins (#26626, maintainer-directed). No clause changed, no status changed", "ref": "#26626" },
+        { "revision": 9, "date": "2026-12-22", "change": "steps[2], steps[4], acceptance[1] and acceptance[2]: a stale /ai address no longer redirects. RequireAiSurface (ui/packages/app-shell/src/console/ConsoleShell.tsx, objectstack#26614) keeps the URL and says \"AI assistant unavailable\" with the way home, because the redirect read as a broken link; the no-flash half of the clause is unchanged. acceptance[1]: Home's 'Work here from your AI assistant' card leads to the MCP connect page and is not a gated entry. QA record #42751 drove both on two fresh boots. Not re-run", "ref": "#42853" }
       ]
     },
     {
@@ -1055,7 +1066,7 @@
       "title": "MCP on v18: a coded refusal on the data tools, list_actions and the record resource renders {error:{code,message,status}} (not the bare message), both MCP doors honour a runtime-authored object's apiEnabled:false including after a restart, and run_action withholds PERMISSION_DENIED details",
       "since": "v18",
       "status": "active",
-      "revision": 6,
+      "revision": 7,
       "priority": "P2",
       "surface": "api",
       "personas": [
@@ -1066,8 +1077,8 @@
         "requires": [
           "a fresh boot of the showcase: `pnpm dev -- --fresh -p PORT --seed-admin` (ephemeral DB; the seeded admin is printed)",
           "MCP enabled on the boot (ai.mcp-http-surface names the switch)",
-          "a runtime-authored scratch object (PUT /api/v1/meta/object/NAME on a scratch boot) with enable: { apiEnabled: false } — the key lives under `enable` (a top-level apiEnabled is refused 422 unrecognized key) — and a sharingModel (security-owd-unset refuses an object without one, 422)",
-          "acceptance[3]'s producer: no stock action refuses a persona at run_action, because the showcase's one AI-exposed action (showcase_portfolio_snapshot) is ungated. Stage a runtime DECLARATIVE update action exposed to AI on showcase_task, as QA run #27409 did: PUT /api/v1/meta/action/qa_ai_mark { name: 'qa_ai_mark', label: 'QA AI mark', objectName: 'showcase_task', operation: 'update', patch: { progress: 50 }, execution: 'perRecord', ai: { exposed: true, description: 'QA probe: a declared write run as the caller' } }, and run it as Ada Auditor (auditor.demo@example.com, with an osk_ key of hers) against a real task. The declared write runs as the CALLER (executeDeclarativeUpdateAction, packages/runtime/src/action-execution.ts) and the auditor holds no edit on showcase_task, so run_action answers PERMISSION_DENIED; the admin's run of the same action is the control. DELETE /api/v1/meta/action/qa_ai_mark in teardown"
+          "a runtime-authored scratch object (PUT /api/v1/meta/object/showcase_custom_NAME?package=com.example.showcase.custom on a scratch boot, the showcase's writable pair, after POST /api/v1/packages/com.example.showcase/ensure-customization; the name carries the pair's namespace, else 422 NAMESPACE_PREFIX) with enable: { apiEnabled: false } — the key lives under `enable` (a top-level apiEnabled is refused 422 unrecognized key) — and a sharingModel (security-owd-unset refuses an object without one, 422)",
+          "acceptance[3]'s producer: no stock action refuses a persona at run_action, because the showcase's one AI-exposed action (showcase_portfolio_snapshot) is ungated. Stage a runtime DECLARATIVE update action exposed to AI on showcase_task, as QA run #27409 did: PUT /api/v1/meta/action/qa_ai_mark?package=com.example.showcase.custom { name: 'qa_ai_mark', label: 'QA AI mark', objectName: 'showcase_task', operation: 'update', patch: { progress: 50 }, execution: 'perRecord', ai: { exposed: true, description: 'QA probe: a declared write run as the caller' } }, and run it as Ada Auditor (auditor.demo@example.com, with an osk_ key of hers) against a real task. The declared write runs as the CALLER (executeDeclarativeUpdateAction, packages/runtime/src/action-execution.ts) and the auditor holds no edit on showcase_task, so run_action answers PERMISSION_DENIED; the admin's run of the same action is the control. DELETE /api/v1/meta/action/qa_ai_mark?package=com.example.showcase.custom in teardown"
         ]
       },
       "steps": [
@@ -1126,7 +1137,8 @@
         { "revision": 3, "date": "2026-10-26", "change": "automated.ref extended — checklist-accuracy findings of the 18.2.0 sweep, Tier 1 record #25815 at 6679644a (wave anchor #25807). acceptance[1]: mcp-coded-refusal.test.ts asserts the clause at plugin-unit layer but was not in the ref. acceptance[2]: the record found no pin driving query_records on an apiEnabled false runtime object across a restart; re-read on main at b4199c96, packages/qa/dogfood/test/mcp-stdio-runtime-object-exposure.test.ts does, on the stdio door at engine layer, so it joins the ref and the ref now names each pin's layer. No clause changed, no status changed", "ref": "#25836" },
         { "revision": 4, "date": "2026-10-31", "change": "fixtures.requires[3] and steps[2] name acceptance[3]'s producer. Checklist-accuracy finding of QA run #27409 (18.3.0 sweep, wave 3, Tier 1 half A, at c4c515ad; sweep anchor #27377): the fixtures named no recipe for the PERMISSION_DENIED arm, and the run staged it with a runtime declarative update action on showcase_task, ai-exposed, run as auditor.demo. Re-read at base 488b3ed0: packages/runtime/src/action-execution.ts (the declarative update writes as the caller), packages/spec/src/ui/action.zod.ts (ai.exposed requires a description). The clause is unchanged", "ref": "#27409" },
         { "revision": 5, "date": "2026-11-14", "change": "acceptance[1].verify names the door (stale spec, QA run #33025, comment 6844741021; ledger row 70 of #32908): the bare 'tool result body' named none, and the coded refusal holds on the HTTP /mcp face that mcp-coded-refusal.test.ts drives. The clause is unchanged. Read at base 82838e83", "ref": "#33328" },
-        { "revision": 6, "date": "2026-11-15", "change": "acceptance[0].verify names `--reporter=tree`, the reporter that prints the one line per pin file this is scored on: in a runner's non-TTY shell vitest's default reporter prints the run's totals only (RUNNER.md's environment facts; QA run #33784's note 10, comment 6893243542). No clause or threshold changed. Card #33969", "ref": "#34068" }
+        { "revision": 6, "date": "2026-11-15", "change": "acceptance[0].verify names `--reporter=tree`, the reporter that prints the one line per pin file this is scored on: in a runner's non-TTY shell vitest's default reporter prints the run's totals only (RUNNER.md's environment facts; QA run #33784's note 10, comment 6893243542). No clause or threshold changed. Card #33969", "ref": "#34068" },
+        { "revision": 7, "date": "2026-12-22", "change": "fixtures.requires[2] and [3]: the scratch object and the staged action are saved into the showcase's writable pair; an object there carries the pair's namespace prefix. A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts). Not re-run", "ref": "#42853" }
       ]
     },
     {
@@ -1134,7 +1146,7 @@
       "title": "MCP names package items by their face: prompts/list serves NS-NAME for a package skill and the bare name for an environment skill, list_actions rows carry namespace and face, run_action takes namespace, and a name two holders share is refused naming the faces",
       "since": "v18.4",
       "status": "active",
-      "revision": 4,
+      "revision": 5,
       "priority": "P1",
       "surface": "api",
       "personas": ["admin holding an osk_ API key, over MCP HTTP"],
@@ -1142,7 +1154,7 @@
         "app": "showcase",
         "requires": [
           "two scratch packages, each its own scratch app directory (never the shared examples): qa_a (manifest id com.qa.addr-a, namespace qa_a) and qa_b (manifest id com.qa.addr-b, namespace qa_b), each a defineStack({ manifest: { id, namespace, version, type: 'app' }, … }) project compiled with `objectstack build` and installed into the boot with `os package install DIR/dist/objectstack.json` (admin credentials), so the registry holds every item under its package. Neither declares a dependency on the other unless a step says so. Each holds a skill qa_triage with instructions (skill is narrowed to one holder per namespace, so two namespaces may each hold it); qa_a also holds an object-less action qa_a_ping and an object qa_a_ticket with an embedded action escalate, each exposed to AI so list_actions lists it (ai: { exposed: true, description }: the action schema requires a description of at least 40 characters on an exposed action, packages/spec/src/ui/action.zod.ts). One skill name long enough that NS-NAME passes 64 characters. For negative[2], a third scratch package qa_c (manifest id com.qa.addr-c, namespace qa_c) declares a standalone action escalate bound to objectName qa_a_ticket and exposed to AI: an object-bound action's face is OBJECT-ACTION (packages/spec/src/ai/face-name.ts#deriveAiFaceName), so it derives qa_a_ticket-escalate, the face qa_a's embedded escalate derives. Its stack is defineStack(…, { strict: false }), since its action binds another package's object. A namespace named after the object does not stage the clash on the NS-NAME face: a namespace equal to an object name is refused at install (ADR-0150 D6)",
-          "an environment skill qa_env_triage (PUT /api/v1/meta/skill/qa_env_triage with tools: [] and instructions)",
+          "an environment skill qa_env_triage (tools: [] and instructions) no package holds. No public door creates one (a save with no package answers 422 WRITABLE_PACKAGE_REQUIRED), so stage it on a stopped server as a sys_metadata row in the run's own scratch DB (copy the shape a metadata save writes and clear its package), start again and read it back; record it as a fixture write made outside HTTP. A run that does not stage it, or whose row is not served, scores acceptance[0]'s bare-name half blocked(fixture)",
           "MCP HTTP reachable with an osk_ key (see ai.mcp-http-surface)"
         ]
       },
@@ -1225,6 +1237,12 @@
           "date": "2026-11-15",
           "change": "fixtures.requires[0] adds the third scratch package qa_c that stages negative[2] live (a standalone escalate on qa_a_ticket derives qa_a's face qa_a_ticket-escalate), and automated.ref says a run drives it (QA run #33829, comment 6893937847; ledger 6896511848 of #33761 row 23). No clause changed. Read at base bc6b7ffd",
           "ref": "#34016"
+        },
+        {
+          "revision": 5,
+          "date": "2026-12-22",
+          "change": "fixtures.requires[1]: no public door creates an environment skill any more. A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts), so the row is a fixture written outside HTTP. QA record #42751 scored that half blocked(fixture) and drove the rest. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -2488,7 +2506,7 @@
       "title": "A customer agent's write-back target must name one to five existing fields a run can write: a target that does not is refused at publish with the reason, and a valid one-field or several-field target publishes",
       "since": "v19.1",
       "status": "active",
-      "revision": 3,
+      "revision": 4,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -2505,13 +2523,13 @@
         },
         "knownGaps": [
           "the run half is not asserted here (what a writing run changes, how the write is attributed, and what a preview, draft or refused write does): the customer agent run route is served by the AI service of objectstack-ai/cloud, not by the open framework (ai.open-edition-honest-degradation), and its clauses are authored in cloud's docs/qa/platform-checklist/areas/ai-service.json by objectstack-ai/cloud#5783",
-          "a select that takes its options from a shared picklist (agent-write-back-select-no-inline-options, picklist arm) is not reachable on a stock boot: the picklist kind is code-only, so no runtime door mints one. The arm is pinned by packages/lint/src/validate-agent-write-back.test.ts; this item asserts the no-options arm of the same rule"
+          "a select with neither options nor a picklist cannot be staged: the object door refuses it 422. agent-write-back-select-no-inline-options is asserted on a select bound to a shared picklist (steps[2], showcase_account.lead_source); packages/lint/src/validate-agent-write-back.test.ts pins both arms"
         ]
       },
       "steps": [
-        "as admin, PUT /api/v1/meta/object/qaag_wb_target?package=com.acme.qaagents with sharingModel public_read_write and fields name (text, required), summary (textarea), priority (select, options high and low), labels (select, multiple: true, options a and b), bare_pick (select, no options), rating (number, min 0, max 10), open_score (number, min 0, no max) and urgent (boolean)",
+        "as admin, PUT /api/v1/meta/object/qaag_wb_target?package=com.acme.qaagents with sharingModel public_read_write and fields name (text, required), summary (textarea), priority (select, options high and low), labels (select, multiple: true, options a and b), rating (number, min 0, max 10), open_score (number, min 0, no max) and urgent (boolean)",
         "as admin, PUT /api/v1/meta/agent/qaag_wb_probe?package=com.acme.qaagents with writeBack { object: 'qaag_nosuch', field: 'summary' }, then the single field nosuch, score, owner_id, created_by and id of qaag_ticket; GET the agent after the refusals; then writeBack field notes of qaag_ticket",
-        "as admin, PUT the agent qaag_wb_probe2 with writeBack { object: 'qaag_wb_target', fields } for each refused list in turn: six entries; summary twice; labels; bare_pick; open_score; priority with allowedValues ['high', 'urgent']; summary with allowedValues ['x']; and both field and fields at once. GET the agent after the refusals; then fields summary, priority with allowedValues ['high'], rating and urgent"
+        "as admin, PUT the agent qaag_wb_probe2 with writeBack { object: 'qaag_wb_target', fields } for each refused list in turn: six entries; summary twice; labels; open_score; priority with allowedValues ['high', 'urgent']; summary with allowedValues ['x']; and both field and fields at once. The select without its own options: save the same agent into a second scratch package whose manifest declares com.example.showcase as a dependency, with writeBack { object: 'showcase_account', fields: [{ field: 'lead_source' }, { field: 'name' }] } (lead_source takes its options from a shared picklist). GET the agent after the refusals; then fields summary, priority with allowedValues ['high'], rating and urgent"
       ],
       "acceptance": [
         {
@@ -2571,6 +2589,12 @@
           "date": "2026-12-21",
           "change": "revision 3 — card #41535 (ADR-0164 D6, Note of 2026-12-16): a target names up to five fields, and number, boolean and single-value select join the three text types. Title, steps, clause 0's verify (status, a select with options, is no longer refused; score, a number with no bounds, is now refused by agent-write-back-number-unbounded instead of agent-write-back-field-not-text) and source changed; clauses 2 and 3 added for the several-field refusals and a several-field target that publishes. Clause 0 re-run owed; clause 1 unchanged",
           "ref": "#41535"
+        },
+        {
+          "revision": 4,
+          "date": "2026-12-22",
+          "change": "steps[0], steps[2], fixtures.requires[0] and knownGaps[1]: a select with neither options nor a picklist cannot be staged (the object door refuses it 422), and the picklist arm the gap called unreachable is reachable: a customer package that declares com.example.showcase as a dependency targets showcase_account.lead_source, a select bound to a shared picklist. acceptance[2] is unchanged, and at that record it failed there: QA record #42751 read 200 for that target where the rule and os validate refuse it (a product defect, #42753, fixed since by #42934, so the next run is the first to score the fix). Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -2747,7 +2771,7 @@
       "title": "An administrator switches a customer agent off on the activation door: an installed package's agent is switched, the platform's own agents are refused, and a caller without manage_metadata writes nothing",
       "since": "v19.1",
       "status": "active",
-      "revision": 2,
+      "revision": 3,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -2765,7 +2789,7 @@
         },
         "knownGaps": [
           "the run half is not asserted here (the refusal of a switched-off agent's runs): the customer agent run route is served by the AI service of objectstack-ai/cloud, not by the open framework (ai.open-edition-honest-degradation), and its clauses are authored in cloud's docs/qa/platform-checklist/areas/ai-service.json by objectstack-ai/cloud#5783",
-          "a name two packages hold has no switch yet: the door answers 409 naming both holders (#41117); this item switches a name one package holds"
+          "a name two packages hold is switched per holder: the bare address answers 409 naming both holders and agent/NAME?package=PKG switches PKG's (packages/runtime/src/domains/catalog-activation-agent.ts); this item switches a name one package holds and does not drive that arm"
         ]
       },
       "steps": [
@@ -2812,6 +2836,12 @@
           "date": "2026-12-15",
           "change": "revision 2 — split by the maintainer's ruling on card #40907 (comment 7733372560, option B: split): the run-door clauses (every run of the switched-off agent refused, the definition's own active false, the run after switching back on, and an unreadable ledger) are trimmed, and that half is authored in cloud's docs/qa/platform-checklist/areas/ai-service.json by objectstack-ai/cloud#5783. Title, steps, fixtures, negative and source narrowed to the open-edition half; the text of both remaining clauses is unchanged, so the first run's verdicts stand (framework 938acf04, 2026-12-14) and no re-run is owed. Item verdict pass",
           "ref": "#41307"
+        },
+        {
+          "revision": 3,
+          "date": "2026-12-22",
+          "change": "fixtures.knownGaps[1]: a name two packages hold now has a switch per holder. The bare address is refused 409 naming them, and ?package= addresses one (packages/runtime/src/domains/catalog-activation-agent.ts, ADR-0150 D3/D5). This item still switches a name one package holds. QA record #42751. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -2973,10 +3003,10 @@
     },
     {
       "id": "ai.customer-agent-skill-name-two-holders",
-      "title": "Two packages holding one skill name with different surfaces: the publish door judges the first holder in the environment's skill listing, whichever package the agent is in, while the by-name read refuses to pick",
+      "title": "Two packages holding one skill name with different surfaces: the publish door judges each agent by its own package's holder, whatever the listing order, while the by-name read refuses to pick",
       "since": "v19.1",
       "status": "active",
-      "revision": 2,
+      "revision": 3,
       "priority": "P2",
       "surface": "api",
       "personas": [
@@ -2993,7 +3023,7 @@
         },
         "knownGaps": [
           "the run half is not asserted here (a run of either agent): the customer agent run route is served by the AI service of objectstack-ai/cloud, not by the open framework (ai.open-edition-honest-degradation), and its clauses are authored in cloud's docs/qa/platform-checklist/areas/ai-service.json by objectstack-ai/cloud#5783",
-          "which holder the door should judge is not ruled (ADR-0164 is silent; the review of PR #41062 carried it as note N2). Clause 1 records today's behaviour, the first holder in listing order; a ruling that picks the agent's own package's holder, or refuses the ambiguous name as the by-name read does, turns clause 1 around and this item is revised with it"
+          "the resolver's later steps are not staged here (a holder in the customization-pair group, the one holder in the declared dependencies, two holders in reach, a holder switched off): this item's agents each have a holder in their own package, which is step 1. packages/metadata-core/src/agent-skill-resolution.ts states the steps"
         ]
       },
       "steps": [
@@ -3009,9 +3039,9 @@
           "evidence": "the answer"
         },
         {
-          "clause": "recorded behaviour: the publish door judges the first holder in the listing, whichever package the agent is in. Ask holder first: both agents publish 200, the second package's agent although its own package holds the name as build. Build holder first: both unchanged agents are refused 422 agent-authoring-withdrawn naming the skill as build-surface, the first package's agent although its own package holds it as ask",
+          "clause": "the publish door judges an agent's skill name by the agent's own package's holder, the holder its run resolves (ADR-0150 D3), and the listing order changes nothing: in both orders the first package's agent (its own holder is ask) publishes 200, and the second package's agent (its own holder is build) is refused 422 agent-authoring-withdrawn naming the skill and its package",
           "oracle": "api",
-          "verify": "read the listing order before each pair of saves, and the four save answers (packages/lint/src/validate-ai-agent-authoring.ts#customerAgentBoundViolations; the publish door's skill read folds registry and stored rows into one list)",
+          "verify": "read the listing order before each pair of saves, and the four save answers (packages/lint/src/validate-ai-agent-authoring.ts#customerAgentBoundViolations; one rule with the run, packages/metadata-core/src/agent-skill-resolution.ts#resolveAgentSkillName, #41779)",
           "evidence": "the two listings and the four answers"
         }
       ],
@@ -3039,6 +3069,12 @@
           "date": "2026-12-15",
           "change": "revision 2 — split by the maintainer's ruling on card #40907 (comment 7733372560, option B: split): the run-door clauses (which holder's tools a run offers) are trimmed, and that half is authored in cloud's docs/qa/platform-checklist/areas/ai-service.json by objectstack-ai/cloud#5783. Title, steps, fixtures, negative and source narrowed to the open-edition half; the text of both remaining clauses is unchanged, so the first run's verdicts stand (framework 938acf04, 2026-12-14) and no re-run is owed. Item verdict pass",
           "ref": "#41307"
+        },
+        {
+          "revision": 3,
+          "date": "2026-12-22",
+          "change": "title, fixtures.knownGaps[1], steps[2] and acceptance[1]: which holder the publish door judges is ruled and landed (#41779, ruling Q12 A; packages/metadata-core/src/agent-skill-resolution.ts#resolveAgentSkillName): the agent's own package's holder, in either listing order, which is the run's own rule. The clause recorded the former first-in-listing behaviour and said a ruling would turn it around. QA record #42751 drove both orders on two fresh boots. Not re-run",
+          "ref": "#42853"
         }
       ]
     }

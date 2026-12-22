@@ -855,10 +855,10 @@
     },
     {
       "id": "api-backend.route-ledger-live-parity",
-      "title": "Every route family across all SEVENTEEN route ledgers — REST, dispatcher, auth, personal views, storage/i18n/settings/datasource/messaging/print services, sharing, comment reactions, attachment removal, metadata HMR, trigger-api, cloud-connection, console static — is actually mounted on the live server — no route that exists only in unit tests",
+      "title": "Every route family across all TWENTY route ledgers — REST, dispatcher, auth, personal views, storage/i18n/settings/datasource/messaging/print services, sharing, comments, comment reactions, calendar feeds, task notes, attachment removal, metadata HMR, trigger-api, cloud-connection, console static — is actually mounted on the live server — no route that exists only in unit tests",
       "since": "v16",
       "status": "active",
-      "revision": 6,
+      "revision": 7,
       "priority": "P2",
       "surface": "api",
       "personas": [
@@ -868,16 +868,16 @@
         "app": "showcase",
         "requires": [
           "packages/rest/src/rest-route-ledger.ts — the audited route inventory (route-manager + direct-mount rows, full wire paths at /api/v1)",
-          "the other sixteen ledgers named in the steps — the ledger universe is SEVENTEEN files at bc6b7ffd (the six added since this item was written: packages/plugins/plugin-audit/src/comment-reaction-route-ledger.ts, packages/plugins/plugin-auth/src/personal-view-route-ledger.ts, packages/plugins/plugin-sharing/src/sharing-route-ledger.ts, packages/services/service-messaging/src/messaging-route-ledger.ts, packages/services/service-print/src/print-route-ledger.ts, packages/services/service-storage/src/attachment-removal-route-ledger.ts) (grep the repo for '*route-ledger.ts' at run time rather than trusting this list to stay complete: an eighteenth ledger landing is exactly the drift this item exists to catch)"
+          "the other nineteen ledgers named in the steps — the ledger universe is TWENTY files at 0a6e7948 (the nine added since this item was written: packages/plugins/plugin-audit/src/comment-route-ledger.ts, packages/plugins/plugin-auth/src/calendar-feed-route-ledger.ts, packages/plugins/plugin-auth/src/task-note-route-ledger.ts, packages/plugins/plugin-audit/src/comment-reaction-route-ledger.ts, packages/plugins/plugin-auth/src/personal-view-route-ledger.ts, packages/plugins/plugin-sharing/src/sharing-route-ledger.ts, packages/services/service-messaging/src/messaging-route-ledger.ts, packages/services/service-print/src/print-route-ledger.ts, packages/services/service-storage/src/attachment-removal-route-ledger.ts) (grep the repo for '*route-ledger.ts' at run time rather than trusting this list to stay complete: a twenty-first ledger landing is exactly the drift this item exists to catch)"
         ]
       },
       "steps": [
         "boot the real HTTP stack (os dev); read REST_ROUTE_LEDGER and pick at least one representative route per family (the 20 families at 87330e89: discovery, openapi, metadata, ui, crud, batch, data-actions, forms, search, security, security-explain, record-shares, sharing-rules, approvals, email, analytics, packages, external-datasource, recycle-bin, user-work — read the family set from the ledger, it grows). Sample ledger ROWS only: POST /api/v1/data/:object/actions/:name is no ledger row and answers the routing 404 by design, so it is not a data-actions sample",
         "fire each sampled route as admin with a minimal-valid shape (GETs verbatim; parameterized routes filled with real seeded names, e.g. GET /api/v1/data/showcase_task, GET /api/v1/meta/object/showcase_task, GET /api/v1/security/explain)",
         "capture status + code per route",
-        "read the OTHER ledgers and fire one representative route each: the dispatcher ledger (packages/runtime/src/route-ledger.ts) families share-links/keys/notifications/suggested-bindings/i18n/analytics (e.g. GET /api/v1/share-links, POST /api/v1/keys, GET /api/v1/notifications, GET /api/v1/security/suggested-bindings, GET /api/v1/i18n/locales, POST /api/v1/analytics/query), AUTH_ROUTE_LEDGER (GET /api/v1/auth/get-session), the storage + i18n service ledgers, and the six ledgers added since this item was written, one representative row each (e.g. GET /api/v1/sharing/shareable-objects, GET /api/v1/messaging/preference-options, POST /api/v1/print/records, the personal-view and comment-reaction doors under /api/v1/personal-views and /api/v1/comments/reactions, and the attachment-removal door DELETE /api/v1/attachments/:id with an id no row carries, which answers the door's own 404 RECORD_NOT_FOUND, never the routing 404, and removes nothing; never a real attachment id)",
+        "read the OTHER ledgers and fire one representative route each: the dispatcher ledger (packages/runtime/src/route-ledger.ts) families share-links/keys/notifications/suggested-bindings/i18n/analytics (e.g. GET /api/v1/share-links, POST /api/v1/keys, GET /api/v1/notifications, GET /api/v1/security/suggested-bindings, GET /api/v1/i18n/locales, POST /api/v1/analytics/query), AUTH_ROUTE_LEDGER (GET /api/v1/auth/get-session), the storage + i18n service ledgers, and the nine ledgers added since this item was written, one representative row each (e.g. GET /api/v1/sharing/shareable-objects, GET /api/v1/messaging/preference-options, POST /api/v1/print/records, the personal-view and comment-reaction doors under /api/v1/personal-views and /api/v1/comments/reactions, and the attachment-removal door DELETE /api/v1/attachments/:id with an id no row carries, which answers the door's own 404 RECORD_NOT_FOUND, never the routing 404, and removes nothing; never a real attachment id)",
         "fire the two service families that were UNLEDGERED when this item was first written and are ledgered at head — the run must NOT file the old unledgered finding: as admin GET /api/settings (settings-route-ledger.ts, #7526 — note the /api/settings base, NOT /api/v1) and GET /api/v1/datasources (datasource-route-ledger.ts, #7744). For the datasource family probe BOTH sides of the #9391/#9593 floor: anonymous GET /api/v1/datasources/drivers → 401 UNAUTHENTICATED (the 401 proves the route is mounted AND the floor holds — it is NOT the routing 404, and NOT the pre-#9391 'always-available static catalog'), then the same GET as admin (manage_platform_settings via admin_full_access) → 200 driver catalog; GET /api/v1/datasources as admin → 200 (or 503 naming the unwired service, which still proves the mount)",
-        "fire the RAW-APP-mounted families — these registrars mount via getRawApp() and are structurally invisible to IHttpServer.getMountedRoutes(), so the #7526 parity dogfood gate CANNOT observe them and this item's live probes are their only live-HTTP observation (each ledger header says so): metadata HMR GET /api/v1/dev/metadata-events (metadata-route-ledger.ts — an SSE stream: read only the status line + headers with a short timeout, never wait for the stream to end; mounted ONLY under a literal NODE_ENV=development, which os dev sets — #12140/#5673) and POST /api/v1/dev/metadata-events; trigger-api POST /api/v1/automation/hooks/no_such_flow/bogus (trigger-api-route-ledger.ts — the handler answers a structured JSON refusal, distinguishable from the routing 404); cloud-connection GET /api/v1/runtime/config (anonymous 200 by design) and GET /api/v1/cloud-connection/status (cloud-connection-route-ledger.ts — 16 rows across four registrar families; sample only for MOUNT parity here, platform-core owns the marketplace lifecycle depth); console static GET /_console (console-route-ledger.ts — disposition static-asset)",
+        "fire the RAW-APP-mounted families — these registrars mount via getRawApp() and are structurally invisible to IHttpServer.getMountedRoutes(), so the #7526 parity dogfood gate CANNOT observe them and this item's live probes are their only live-HTTP observation (each ledger header says so): metadata HMR GET /api/v1/dev/metadata-events (metadata-route-ledger.ts — an SSE stream: read only the status line + headers with a short timeout, never wait for the stream to end; mounted ONLY under a literal NODE_ENV=development, which os dev sets — #12140/#5673) and POST /api/v1/dev/metadata-events; trigger-api POST /api/v1/automation/hooks/no_such_flow/bogus (trigger-api-route-ledger.ts — the handler answers a structured JSON refusal, distinguishable from the routing 404); cloud-connection GET /api/v1/runtime/config (anonymous 200 by design) and GET /api/v1/cloud-connection/status (cloud-connection-route-ledger.ts — 20 rows across four registrar families; sample only for MOUNT parity here, platform-core owns the marketplace lifecycle depth); console static GET /_console (console-route-ledger.ts — disposition static-asset)",
         "fire the dispatcher meta state route: GET /api/v1/meta/object/showcase_task/state/status?from=in_review, the same with ?from omitted, and GET /api/v1/meta/object/not_a_real_object/state/status as the 404 control",
         "fire one deliberately-unmounted path (GET /api/v1/definitely-not-a-route) as the 404 control; GET /api/v1/reports answers that same routing-404 shape — the reports family was RETIRED (#20102: its eight saved-report rows left the REST ledger with their routes and the SDK namespace), so it is no longer a variant",
         "compare GET /api/v1/discovery capability bits against the families that answered (search/export/transactionalBatch at minimum)"
@@ -986,7 +986,7 @@
         "ledger:datasource-service (datasource-route-ledger.ts, #7744 — behind the #9391 manage_platform_settings floor)",
         "ledger:metadata-hmr (metadata-route-ledger.ts — raw-app mount, dev-posture #12140)",
         "ledger:trigger-api (trigger-api-route-ledger.ts, #11863 — raw-app mount)",
-        "ledger:cloud-connection (cloud-connection-route-ledger.ts, #11882 — raw-app mount, 16 rows)",
+        "ledger:cloud-connection (cloud-connection-route-ledger.ts, #11882 — raw-app mount, 20 rows)",
         "ledger:console-static (console-route-ledger.ts, #11882 — raw-app mount, static-asset disposition)"
       ],
       "traps": [
@@ -1004,7 +1004,7 @@
         "packages/services/service-datasource/src/admin-routes.ts#manage_platform_settings (the #9391/#9593 manage_platform_settings floor on all eleven routes, drivers catalog included)",
         "packages/metadata/src/metadata-route-ledger.ts (metadata HMR — raw-app mount, dev-only posture #12140/#5673)",
         "packages/triggers/trigger-api/src/trigger-api-route-ledger.ts#TRIGGER_API_ROUTE_LEDGER (#11863 — POST /api/v1/automation/hooks/:flowName/:hookId, raw-app mount — re-pointed #18104: flowName is a route PATH PARAMETER, carried here only inside the route string)",
-        "packages/cloud-connection/src/cloud-connection-route-ledger.ts (#11882 — 16 rows / four registrar families, raw-app mounts unfindable by the parity gate by construction)",
+        "packages/cloud-connection/src/cloud-connection-route-ledger.ts (#11882 — 20 rows / four registrar families, raw-app mounts unfindable by the parity gate by construction)",
         "packages/cli/src/utils/console-route-ledger.ts (#11882 — the four static-asset rows)",
         "packages/qa/dogfood/test/route-ledger-live-mount-parity.dogfood.test.ts#getMountedRoutes (#7526 — the parity gate whose getMountedRoutes() blind spot the raw-app clause covers)",
         "examples/app-showcase/src/data/objects/task.object.ts#task_status_flow (task_status_flow transitions for the meta state-route clause)",
@@ -1047,6 +1047,12 @@
           "date": "2026-11-15",
           "change": "title, fixtures.requires[1] and steps[3] re-counted: the tree holds SEVENTEEN *route-ledger.ts files at bc6b7ffd, not sixteen; the seventeenth is packages/services/service-storage/src/attachment-removal-route-ledger.ts (one row, DELETE /api/v1/attachments/:id, #33322). steps[3] samples it with an unknown id, which the own-row delete door answers 404 RECORD_NOT_FOUND (packages/core/src/security/own-row-delete-routes.ts) (QA run #33829, comment 6893937847; ledger 6896511848 of #33761 row 45). No clause changed. Read at base bc6b7ffd",
           "ref": "#34016"
+        },
+        {
+          "revision": 7,
+          "date": "2026-12-22",
+          "change": "title, fixtures.requires[1], steps[5], source[10] and the cloud-connection variant re-counted at 0a6e7948: the tree holds twenty *route-ledger.ts files, the three new ones packages/plugins/plugin-audit/src/comment-route-ledger.ts, packages/plugins/plugin-auth/src/calendar-feed-route-ledger.ts and packages/plugins/plugin-auth/src/task-note-route-ledger.ts, and the cloud-connection ledger 20 rows, not 16. QA record #42712 fired every row it enumerated. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -1298,7 +1304,7 @@
       "title": "Developer API Console (a deep link on a stock boot): the endpoint tree mirrors /discovery, a seeded-object GET executes with live JSON + status + timing, and a malformed body surfaces the server error envelope verbatim",
       "since": "v17",
       "status": "active",
-      "revision": 3,
+      "revision": 4,
       "priority": "P2",
       "surface": "browser",
       "personas": [
@@ -1334,7 +1340,7 @@
           "evidence": "the response-pane screenshot + the direct GET response"
         },
         {
-          "clause": "status + timing are the REAL response's, not faked: the pane's status code (and its color band) and the ms figure are computed from the actual fetch (performance.now delta) — a 4xx endpoint shows its real 4xx, a network failure shows status 0 (the page's own catch), distinguishable from a server envelope",
+          "clause": "status + timing are the REAL response's, not faked: the pane's status code (and its color band) and the ms figure are computed from the actual fetch (performance.now delta) — a 4xx endpoint shows its real 4xx, a network failure shows ERR (the page's own catch, its status 0), distinguishable from a server envelope",
           "oracle": "network",
           "verify": "drive one endpoint that answers 4xx and confirm the pane shows that 4xx status, not a 200",
           "evidence": "the 4xx pane + its trace"
@@ -1385,6 +1391,12 @@
           "date": "2026-10-20",
           "change": "steps[0] respelled: 'boot showcase isolated' → 'boot the showcase on its own port and DB'. Round 12's out-of-scope finding (landing record 6287983829 on wave anchor #24579): the phrase 'showcase isolated' named the dogfood §0 own-port boot, and a runner read it as the `isolated` tenancy posture (OS_TENANCY_POSTURE=isolated). The new spelling names that boot by what it is, in RUNNER.md's own words for it (the trap table's counter: own port/DB, skill §0), and names no posture. Read at base e4d604efd3. No clause changed",
           "ref": "#25003"
+        },
+        {
+          "revision": 4,
+          "date": "2026-12-22",
+          "change": "acceptance[2]: on a network failure the pane prints ERR where the status goes (ui/apps/console/src/pages/developer/ApiConsolePage.tsx renders its caught status 0 as 'ERR'). QA record #42712. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -1513,7 +1525,7 @@
       "title": "Every date-range preset resolves to its declared macro window, and a bare preset name used as a raw comparand is refused with the prescription",
       "since": "v17",
       "status": "active",
-      "revision": 3,
+      "revision": 4,
       "priority": "P2",
       "surface": "api",
       "personas": [
@@ -1548,7 +1560,7 @@
           "clause": "the matrix is exhaustive over DATE_RANGE_PRESETS — all pinned members exercised, none sampled away",
           "oracle": "api",
           "verify": "the run record lists one row per pinned member; a member with no row is blocked, not passed",
-          "evidence": "the 13-row table"
+          "evidence": "the 16-row table, one per variant"
         },
         {
           "clause": "a BARE preset name used as a raw comparand on a date field is REFUSED — never treated as a literal string comparison that silently matches nothing: in an ORDERING position ($gt/$gte/$lt/$lte) the refusal carries the preset prescription telling the author the correct spelling; as an equality or membership it is refused by the temporal door ('not a date value this platform can interpret')",
@@ -1619,6 +1631,12 @@
           "date": "2026-11-04",
           "change": "variants widened from 13 to 16: DATE_RANGE_PRESETS gained the forward presets next_month, next_quarter and next_30_days (ruling A on the card). Their windows are [{next_month_start}, {next_month_end}], [{next_quarter_start}, {next_quarter_end}] and [{today}, {30_days_from_now}]; the bare-comparand refusal prescribes them like every other preset. A forward window needs future-dated rows to discriminate, which the knownGaps line now says",
           "ref": "#30076"
+        },
+        {
+          "revision": 4,
+          "date": "2026-12-22",
+          "change": "acceptance[1].evidence: the table has one row per pinned member, 16 since revision 3 widened the variants. QA record #42712. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -1627,7 +1645,7 @@
       "title": "A retired metadata DEFINITION (whole schema type withdrawn) refuses at every authoring door — distinct from a retired key, and the door that must not fall through to 'unknown type, ignored'",
       "since": "v17",
       "status": "active",
-      "revision": 5,
+      "revision": 6,
       "priority": "P1",
       "surface": "build",
       "personas": [
@@ -1644,8 +1662,8 @@
         ]
       },
       "steps": [
-        "enumerate packages/spec/src/migrations/entries/retired-defs/ and record the count and the version prefixes present (249 entry files at 87330e89, 53 at 17 and 196 at 18; the count grows with retirements, so record the one you read) (the registry carries entries at the previous major and the current one: prefixes 17 and 18, against PROTOCOL_VERSION '18.0.0' in packages/spec/src/kernel/protocol-version.ts. Read each prefix against PROTOCOL_VERSION; no prefix is staged for a later major)",
-        "sample at least four entries spanning BOTH version prefixes and at least three different domains (e.g. data/, system/, identity/, ui/)",
+        "enumerate packages/spec/src/migrations/entries/retired-defs/ and record the count and the version prefixes present (260 entry files at 0a6e7948, 53 at 17, 196 at 18 and 11 at 19; the count grows with retirements, so record the one you read) (the registry carries entries at the current major and the two before it: prefixes 17, 18 and 19, against PROTOCOL_VERSION '19.0.0' in packages/spec/src/kernel/protocol-version.ts. Read each prefix against PROTOCOL_VERSION; no prefix is staged for a later major)",
+        "sample at least four entries spanning the current major's prefix and at least one earlier prefix and at least three different domains (e.g. data/, system/, identity/, ui/)",
         "for each sampled def, read its entry file and record which ADR-0087 route retired it, whether a prescription was authored, and its CARRIER: the authored key that embedded it, retired as a retiredKey() tombstone (e.g. agent.lifecycle for automation/StateMachine and its family, packages/spec/src/ai/agent.zod.ts. manifest.loading, the carrier of 17 kernel/PluginLoadingConfig, is no longer a tombstone: it was removed under the ADR-0087 2026-10-26 addendum (#25767 D2=A), so the closed manifest answers it with the generic unknown-key refusal plus the upgrade-guide sentence, and that def now samples as a def without a live carrier), or none — most entries are schema-export definitions with zero consumers: no metadata-type binding, no stack collection, no embedding (e.g. data/ExternalDataSource, automation/ScheduleState). Sample at least one def of each kind",
         "build door, per sampled def, each in its own scratch stack run through os build: for a def WITH a carrier, author the carrier key (e.g. an agent carrying lifecycle) — the refusal is the carrier's tombstone. For a def WITHOUT one there is no metadata of that type to author ('a stack that declares metadata of the retired type' could only be an invented key, which is the control below), so drive the door it actually had: import its Zod export from its @objectstack/spec subpath in the config (e.g. ExternalDataSourceSchema from '@objectstack/spec/data') and confirm json-schema/DOMAIN/NAME.json is absent from packages/spec/json-schema",
         "runtime door against a live boot: PUT /api/v1/meta/TYPE/NAME carrying the carrier key where its type is runtime-writable, and record a code-only type's up-front refusal where it is not (agent is code-only); `manifest` (like package and plugin) is not a registered metadata type, so PUT /api/v1/meta/manifest/… answers the control's own 400 'is not a metadata type' whatever key it carries: record it as that, like the code-only agent; for a zero-consumer def, PUT a type name spelled after it (e.g. external_data_source) — no type was ever bound, so the expected answer is the same refusal as the control",
@@ -1671,7 +1689,7 @@
           "evidence": "the per-door verdict table"
         },
         {
-          "clause": "the sample spans both version prefixes present in the registry, so the mechanism is proven for the current major's retirements (prefix 18, the protocol this runtime implements) and not only for the previous major's (prefix 17)",
+          "clause": "the sample spans the current major's prefix and at least one earlier one, so the mechanism is proven for the current major's retirements (the prefix PROTOCOL_VERSION names, 19 at 0a6e7948) and not only for the earlier majors' (17 and 18)",
           "oracle": "build",
           "verify": "the run record lists each sampled def with its version prefix; a single-prefix sample does not satisfy this clause",
           "evidence": "the sample table"
@@ -1721,6 +1739,12 @@
           "date": "2026-11-14",
           "change": "steps[0], [2], [3] and [4] re-pointed (stale spec, card #33332; QA runs #33025 comment 6844741021 and #33081 comment 6850173588). The steps named manifest.loading as a live retiredKey() tombstone, but it was removed under the ADR-0087 2026-10-26 addendum (#25767 D2=A): ManifestSchema (packages/spec/src/kernel/manifest.zod.ts) is closed and carries no loading key, so a 17-prefix carrier now gets the generic unknown-key refusal with the upgrade-guide sentence. agent.lifecycle (agent.zod.ts) stays the carrier example. steps[0] records the registry at 249 entries (53 at 17, 196 at 18) on 87330e89, not the 224 the revision-4 row read. No clause changed: acceptance[1] already scores an identical generic refusal as correct where no prescription is authored. Read from source at base fca5f89c",
           "ref": "#33332"
+        },
+        {
+          "revision": 6,
+          "date": "2026-12-22",
+          "change": "steps[0], steps[1] and acceptance[3]: the registry now carries three prefixes, 17, 18 and 19 (53, 196 and 11 entries at 0a6e7948), against PROTOCOL_VERSION '19.0.0', so the sample spans the current major and at least one earlier. QA record #42712 counted 260. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -2260,7 +2284,7 @@
       "title": "CEL formula stdlib: all 31 bare-callable stdlib functions give known answers against the BUILT package — calendar-day timezone contract, addMonths month-end clamp, floor(-1.2)==-2, null-dropping joins, mixed int/double arithmetic, isoDate/isoDatetime text, rmbUpper capital numerals — and a formula calling an unregistered function is REFUSED at the authoring door (422), never stored to read null",
       "since": "v16",
       "status": "active",
-      "revision": 9,
+      "revision": 10,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -2278,7 +2302,7 @@
         ]
       },
       "steps": [
-        "count the registration chain: packages/formula/src/stdlib.ts registerStdLib (through registerBoundStdLib) registers exactly 31 bare-callable functions: 30 by chained registerFunction call — now, today, daysFromNow, daysAgo, isBlank, coalesce, trim, joinNonEmpty, daysBetween, addDays, addMonths, date, datetime, isoDate, isoDatetime, abs, round, floor, ceil, min, max, rmbUpper, upper, lower, contains, startsWith, endsWith, matches, len, isEmpty (isoDate and isoDatetime since #22347, rmbUpper since #34332) — plus the MACRO label(record.<field>), which bindOptionLabel registers at the head of the chain (#26608). The receiver methods `can` (current_user.can(object, verb)) and `hasCapability`, which bindPermissionPredicate and bindCapabilityPredicate add at the same head, are permission predicates, not bare-callable catalog functions, and are outside this count — validate.ts's CEL_STDLIB_FUNCTIONS docblock tallies the same 31 ('31 added by registerStdLib'). NOT enumSource-pinnable (a builder chain, not a named z.enum) — re-count the calls in source at run time and fail the matrix stale if the count moved; cross-check the docs catalog (content/docs/data-modeling/formulas.mdx) advertises the same set, no more, no fewer (its table lists label(record.f) last)",
+        "count the registration chain: packages/formula/src/stdlib.ts registerStdLib (through registerBoundStdLib) registers exactly 31 bare-callable functions: 30 by chained registerFunction call — now, today, daysFromNow, daysAgo, isBlank, coalesce, trim, joinNonEmpty, daysBetween, addDays, addMonths, date, datetime, isoDate, isoDatetime, abs, round, floor, ceil, min, max, rmbUpper, upper, lower, contains, startsWith, endsWith, matches, len, isEmpty (isoDate and isoDatetime since #22347, rmbUpper since #34332) — plus the MACRO label(record.<field>), which bindOptionLabel registers at the head of the chain (#26608). The receiver methods `can` (current_user.can(object, verb)) and `hasCapability`, which bindPermissionPredicate and bindCapabilityPredicate add at the same head, are permission predicates, not bare-callable catalog functions, and are outside this count — validate.ts's CEL_STDLIB_FUNCTIONS docblock tallies the same 31 ('31 added by registerStdLib'). NOT enumSource-pinnable (a builder chain, not a named z.enum) — re-count the calls in source at run time and fail the matrix stale if the count moved; cross-check the docs catalog (content/docs/data-modeling/formulas.mdx) advertises the same set, no more, no fewer (its table lists label(record.f) last), plus the three working-calendar functions addWorkingDays, workingDaysBetween and addWorkingHours (packages/formula/src/working-day.ts#WORKING_DAY_FUNCTIONS, ADR-0157): they count with the organization's calendars, are registered outside this chain and are outside the 31, so their three rows are not an advertised-but-unregistered finding",
         "build the workspace (or confirm dist freshness — the stale-dist trap is the known false-negative here, same as api-backend.formula-gates); the harness must import the BUILT package and record the resolved module path",
         "drive every one of the 31 with a pinned now and a known-answer expectation, at minimum: floor(-1.2)==-2 and ceil(-1.2)==-1 (round toward −∞/+∞, NOT toward zero); addMonths(date('2026-01-31'), 1) == 2026-02-28T00:00:00Z (month-end clamp, never a March overflow); daysBetween(a,b) sign convention (b−a, negative when b earlier); date()/datetime() alias parity on the same ISO input; isoDate(date('2026-02-28T13:45:00Z'))=='2026-02-28' and isoDatetime(date('2026-02-28T13:45:00Z'))=='2026-02-28T13:45:00.000Z' (the UTC calendar), isoDate(today()) under the boundary zone below == that zone's calendar day, rmbUpper(245000)=='贰拾肆万伍仟元整', rmbUpper(10500.5)=='壹万零伍佰元伍角', rmbUpper(1.005)=='壹元零壹分' (fen rounding on the exact decimal, never the double), rmbUpper(0)=='零元整', rmbUpper(-1200)=='负壹仟贰佰元整' and rmbUpper(record.amount)=='' with amount null, and text refused (isoDate('2026-01-01') faults no matching overload — write isoDate(date(s))); coalesce(null,'x')=='x' but coalesce('', 'x')=='' (null/undefined only — from CEL only the null half is authorable: the function treats undefined like null, but an absent record key faults 'No such key' before coalesce runs, so the undefined arm is the harness table's, not an expression's); joinNonEmpty([record.a, record.b, record.c, record.d], '-')=='a-b' with record {a: 'a', b: null, c: ' ', d: 'b'} (null AND blank-after-trim dropped — written through record fields, because cel-js refuses a list LITERAL that mixes string and null at type-check, 'List elements must have the same type', so the literal ['a', null, ' ', 'b'] never evaluates); isBlank vs isEmpty on null/''/[]; trim(null)==''; upper/lower/contains/startsWith/endsWith on mixed input; matches regex truthiness; len over string/list/map; min/max returning the SMALLER/LARGER OPERAND VERBATIM (type preserved, numeric comparison); abs/round; now() === the pinned instant; label(record.kind) over record {kind: 'clean'} with optionLabels {kind: {clean: 'Clean'}} on the EvalContext == 'Clean', the same call with no optionLabels refused at run time (never the stored value 'clean'), and label() of a field the map declares no options for refused (packages/formula/src/option-label.test.ts pins these shapes)",
         "calendar-day timezone contract (ADR-0053 Phase 2 D1): pin now to an instant whose calendar day DIFFERS between UTC and the reference zone (e.g. 2026-08-30T22:00:00Z with timezone Asia/Shanghai — locally already 08-31) and assert today() == 2026-08-31T00:00:00Z (the reference-tz calendar day expressed as UTC MIDNIGHT — never an instant carrying wall-clock time), daysFromNow/daysAgo offset from that same day; an unknown zone falls back to the UTC calendar day, never throws",
@@ -2379,7 +2403,8 @@
         { "revision": 6, "date": "2026-10-31", "change": "The function count is 30, not 29, and the scratch-object legs name their writable package. Re-point of the red row QA run #27441 (18.3.0 sweep, wave 3, manual set, at c4c515ad) parked on sweep anchor #27377 §1, plus its fixture finding. (1) The registry gained label(record.f), a macro bindOptionLabel registers beside the permission predicates, and the docs table lists it, so the title, steps[0], steps[2], knownGaps[0], acceptance[0] (clause and evidence) and source[0]/[1] count 30, steps[2] adds the label() known-answer rows, and the receiver-only names outside the count are `can` and `hasCapability` (registerPermissionPredicate is now bindPermissionPredicate). (2) fixtures.requires[1] and steps[6]: a runtime object save needs a writable package and its namespace prefix as well as a sharingModel. Re-read at base 488b3ed0: packages/formula/src/stdlib.ts registerBoundStdLib and bindOptionLabel, packages/formula/src/validate.ts CEL_STDLIB_FUNCTIONS docblock ('30 added by registerStdLib'), content/docs/data-modeling/formulas.mdx, packages/metadata-protocol/src/protocol-authoring-gate.ts (NAMESPACE_PREFIX). The clause still fails on any count drift in either direction", "ref": "#27441" },
         { "revision": 7, "date": "2026-11-01", "change": "QA run #28656 (W3-RT) finding: acceptance[5] and steps[6] named only publish-drafts as the draft's promotion door. The single-item POST /api/v1/meta/object/NAME/publish refuses too, 422 INVALID_METADATA with the same expression-invalid finding: #28656 read it live at 6e11a929, publishMetaItem's refusal is pinned in packages/metadata-protocol/src/protocol.runtime-authoring-gate.test.ts (the formula field verdict block, on a draft's promotion), and the route is meta.publishItem in packages/rest/src/rest-route-ledger.ts. Both now name the two promotion doors. The clause asks for both refusals, so it is stronger, never weaker. Re-verified against source at base 1c5b1773ec. Wave anchor #27377, wave-3 accuracy slice S10 (#28701); finding parked in anchor comment 6557904764", "ref": "#28656" },
         { "revision": 8, "date": "2026-11-16", "change": "#34332 added rmbUpper(x) to the stdlib: an amount as Chinese capital numerals, rounded to fen half away from zero on the exact decimal, empty text for null, a runtime error for a value that spells no number or for 10^16 yuan and above. registerStdLib now chains 30 registerFunction calls, so the title, knownGaps[0], steps[0] (count and list), steps[2], acceptance[0] (clause and evidence) and both source notes say 31; validate.ts's CEL_STDLIB_FUNCTIONS docblock tallies 31 added by registerStdLib, and formulas.mdx carries the new row before label(record.f). steps[2] gains the rmbUpper known answers. No clause's assertion was weakened. Counted against source at base 9e6fee19 plus the #34332 branch", "ref": "#34332" },
-        { "revision": 9, "date": "2026-12-19", "change": "the scratch package id is com.qa.formula, was com.objectstack.qa.formula (3 places, fixtures.requires[1] and the unregistered-function probe step). The prefix com.objectstack. is the platform's own: a package door refuses an author's id under it 400 INVALID_REQUEST (QA runs #41870 and #41871, at ce0c0e20). The last id segment is kept, so a derived namespace does not move. Re-read against main at 4cbf301e (platform-reserved-markers.ts platformReservedMarkersOf). Parked on #41775 by comment 7828266788", "ref": "#41775" }
+        { "revision": 9, "date": "2026-12-19", "change": "the scratch package id is com.qa.formula, was com.objectstack.qa.formula (3 places, fixtures.requires[1] and the unregistered-function probe step). The prefix com.objectstack. is the platform's own: a package door refuses an author's id under it 400 INVALID_REQUEST (QA runs #41870 and #41871, at ce0c0e20). The last id segment is kept, so a derived namespace does not move. Re-read against main at 4cbf301e (platform-reserved-markers.ts platformReservedMarkersOf). Parked on #41775 by comment 7828266788", "ref": "#41775" },
+        { "revision": 10, "date": "2026-12-22", "change": "steps[0]: the docs catalog also lists the three working-calendar functions (packages/formula/src/working-day.ts#WORKING_DAY_FUNCTIONS, ADR-0157), which are not in registerStdLib's chain, so the cross-check names them instead of reading them as unregistered. The 31 are unchanged. QA record #42712. Not re-run", "ref": "#42853" }
       ]
     },
     {
@@ -2814,7 +2839,7 @@
       "title": "RestServerConfig.metadata is the metadata surface's construction contract: prefix moves every metadata mount and their discovery advertisement, four endpoint switches each gate exactly the face its name states (#15542/#15854), maskObjectFields is the ADR-0106 D8 disclosure gate, and both tombstones refuse at construction",
       "since": "v17",
       "status": "active",
-      "revision": 10,
+      "revision": 11,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -2840,8 +2865,8 @@
         "as the restricted persona (a member bound to the showcase_client_liaison position) GET /api/v1/meta/object/showcase_project and diff the served fields against the admin's copy of the same document",
         "harness: construct with { metadata: { prefix: '/metadata' } } and confirm every metadata mount re-bases and the discovery body advertises the new prefix",
         "harness: construct with { metadata: { endpoints: { types: false } } } — GET {prefix} and GET {prefix}/types both disappear (one handler, two paths)",
-        "harness: construct with { metadata: { endpoints: { items: false } } } and enumerate what leaves: GET {prefix}/:type and NOTHING else — exactly the one mount its describe() names (#15542 moved the whole-store family off this switch; a run that still sees /diagnostics, /_drafts, POST /_migrate-stored or POST /_migrate-record-currency-codes leave with it is the old radius returning)",
-        "harness: construct with { metadata: { endpoints: { maintenance: false } } } and enumerate: GET {prefix}/diagnostics, GET {prefix}/_drafts and two write doors, POST {prefix}/_migrate-stored and POST {prefix}/_migrate-record-currency-codes (the record-currency code backfill, ADR-0144 ruling 6670707546 item B, behind this switch as _migrate-stored is) — four whole-store operations, the key #15542 created so that closing a listing read stops disarming a migration door",
+        "harness: construct with { metadata: { endpoints: { items: false } } } and enumerate what leaves: GET {prefix}/:type and NOTHING else — exactly the one mount its describe() names (#15542 moved the whole-store family off this switch; a run that still sees /diagnostics, /_drafts, POST /_migrate-stored, POST /_migrate-record-currency-codes or POST /_migrate-unit-codes leave with it is the old radius returning)",
+        "harness: construct with { metadata: { endpoints: { maintenance: false } } } and enumerate: GET {prefix}/diagnostics, GET {prefix}/_drafts and three write doors, POST {prefix}/_migrate-stored, POST {prefix}/_migrate-record-currency-codes (the record-currency code backfill, ADR-0144 ruling 6670707546 item B, behind this switch as _migrate-stored is) and POST {prefix}/_migrate-unit-codes (the unit code backfill) — five whole-store operations, the key #15542 created so that closing a listing read stops disarming a migration door",
         "harness: construct with { metadata: { endpoints: { item: false } } } and enumerate: the WHOLE per-item face — GET, PUT and DELETE {prefix}/:type/:name, /:type/:name/references, /:type/:name/layers, the history family (/history, /audit, /diff, /published, /publish, /rollback), {prefix}/book/:name/tree, the app metadata bundle GET {prefix}/app/:appId/bundle and the qualified by-name read GET {prefix}/:type/:ns/:name; fourteen mounts, writes included (#15854; the bundle since #27627, which registers it through the same per-item registrar because every bundle member is the item read's own answer; the qualified read since ADR-0150 D5, #31691, which rides the item read's own handler)",
         "harness: construct with { metadata: { enableCache: false } } and confirm the item read takes the uncached branch; then with enableCache true against an app-type, a dashboard-type, a draft read, a preview-drafts read, a package-scoped read, a member-addressed read (?member=, #22877) and an audience-gated type — each is a carve-out that bypasses the cached path even when the switch is on",
         "harness: construct with { metadata: { maskObjectFields: false } }; separately construct with the default and metaType != 'object'",
@@ -2861,7 +2886,7 @@
           "evidence": "route table + discovery body at the non-default prefix"
         },
         {
-          "clause": "each of the FOUR endpoint switches gates exactly the face its name states, and the run must ENUMERATE what each removes rather than trust the describe(): `types` takes two paths (one handler at {prefix} and {prefix}/types), `items` takes exactly one ({prefix}/:type), `maintenance` takes the four whole-store operations INCLUDING both write doors, POST {prefix}/_migrate-stored and POST {prefix}/_migrate-record-currency-codes, `item` takes the whole per-item face (fourteen mounts, PUT and DELETE, the history family, GET {prefix}/app/:appId/bundle and GET {prefix}/:type/:ns/:name included)",
+          "clause": "each of the FOUR endpoint switches gates exactly the face its name states, and the run must ENUMERATE what each removes rather than trust the describe(): `types` takes two paths (one handler at {prefix} and {prefix}/types), `items` takes exactly one ({prefix}/:type), `maintenance` takes the five whole-store operations INCLUDING the three write doors, POST {prefix}/_migrate-stored, POST {prefix}/_migrate-record-currency-codes and POST {prefix}/_migrate-unit-codes, `item` takes the whole per-item face (fourteen mounts, PUT and DELETE, the history family, GET {prefix}/app/:appId/bundle and GET {prefix}/:type/:ns/:name included)",
           "oracle": "test",
           "verify": "per-switch route-table diffs against the all-true baseline; the diff sets must be exactly the routes enumerated in the steps, in both directions — a switch that GROWS a route is as much a FAIL as one that loses one. ⛔ The run records the real radius whatever it finds: the describe() strings now claim to be exhaustive (#15542/#15854), so a diff that disagrees with them is a defect in the code or in the declaration, never a reason to relax this clause",
           "evidence": "the four route-table diffs"
@@ -2978,6 +3003,12 @@
           "date": "2026-11-14",
           "change": "the `maintenance` and `item` radii re-counted, as the #15542 ruling (comment 5557095147) keeps the item doing: the run still ENUMERATES each switch's real radius from a route-table diff, and only the expected sets moved (stale spec, QA run #33081 acceptance[2], card #33086 item 1). packages/rest/src/rest-config-mount-table.pin.test.ts measures maintenance at FOUR, since the record-currency code backfill POST {prefix}/_migrate-record-currency-codes joined it (ADR-0144, ruling 6670707546 item B), and item at FOURTEEN, since the qualified by-name read GET {prefix}/:type/:ns/:name rides the item read's handler (ADR-0150 D5, #31691). steps[5], steps[6], steps[7], acceptance[2].clause and the two variant rows now name them. The obligation is unchanged: a switch that grows or loses a route against these sets is a FAIL, and a describe() that disagrees with the diff is a defect in the code or the declaration. Read at base e540baf8",
           "ref": "#33086"
+        },
+        {
+          "revision": 11,
+          "date": "2026-12-22",
+          "change": "acceptance[2], steps[5] and steps[6]: the `maintenance` switch takes five whole-store operations, three write doors among them: POST {prefix}/_migrate-unit-codes joined the two others, behind the same switch, and the switch's own describe() names it (packages/spec/src/api/rest-server.zod.ts; packages/rest/src/rest-config-mount-table.pin.test.ts pins the table). QA record #42712 enumerated the five. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -3547,7 +3578,7 @@
       "title": "An action call names its holder: POST /api/v1/actions/:ns/:object/:action[/:recordId], /actions/:ns/global/:action and the _env forms run that namespace's (or the environment's) declaration, an action another package binds to an object is reachable by its namespace, and the bare call is refused 409 naming both when two packages hold the action on one object",
       "since": "v18.4",
       "status": "active",
-      "revision": 5,
+      "revision": 6,
       "priority": "P1",
       "surface": "api",
       "personas": ["admin (the seeded admin): every call"],
@@ -3555,7 +3586,7 @@
         "app": "showcase",
         "requires": [
           "two scratch packages, each its own scratch app directory (never the shared examples): qa_a (manifest id com.qa.addr-a, namespace qa_a) and qa_b (manifest id com.qa.addr-b, namespace qa_b), each a defineStack({ manifest: { id, namespace, version, type: 'app' }, … }) project compiled with `objectstack build` and installed into the boot with `os package install DIR/dist/objectstack.json` (admin credentials), so the registry holds every item under its package. Neither declares a dependency on the other unless a step says so. qa_a declares the object qa_a_ticket with an embedded server action escalate and an object-less action qa_a_ping; qa_b declares a standalone action escalate bound to objectName qa_a_ticket, so qa_b's stack is `defineStack({ … }, { strict: false })`: the default strict parse refuses a standalone action whose objectName is no object of its own stack (\"Action 'escalate' references object 'qa_a_ticket' which is not defined in objects.\", packages/spec/src/stack.zod.ts), since it cannot tell another package's object from a typo. Each action's handler answers a result naming its package, so the runner can tell which ran. ONE COMMAND builds and installs the pair against a running boot: `node scripts/qa/qa-fixture.mjs package-pair --base-url BASE` writes both scratch apps under a /tmp run directory, runs `objectstack build` and `objectstack package install` for each (spaced for the sign-in rate limit), proves both packages and the qualified page reads, and prints the run directory; re-running it is safe, and `node scripts/qa/qa-fixture.mjs teardown --dir DIR` uninstalls both through DELETE /api/v1/marketplace/install-local/ID. Each handler is a script action whose result is { package, namespace, action }.",
-          "one qa_a_ticket record (its id is RID; package-pair finds or creates one titled 'QA address pair ticket' and prints its id as rid), and an environment object-less action qa_env_ping saved with PUT /api/v1/meta/action/qa_env_ping and no ?package=. Not staged by package-pair, and not reachable through a public door at present: a save naming no package of a new name answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1), and the same action saved into a writable package is that package's, which /_env/ refuses 409 naming it (measured on a showcase boot of 003a77e7; FOLLOW-UPS.md §21, open). The legs that need it stay blocked(fixture) until §21 is closed: steps[3]'s first call"
+          "one qa_a_ticket record (its id is RID; package-pair finds or creates one titled 'QA address pair ticket' and prints its id as rid), and an environment object-less action qa_env_ping. Not staged by package-pair, and not reachable through a public door: a save naming no package of a new name answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1), and the same action saved into a writable package is that package's, which /_env/ refuses 409 naming it (measured on a showcase boot of 003a77e7). For steps[3]'s first call, stage it as a stored row on a stopped server: a sys_metadata row in the run's own scratch DB, copied from the shape a metadata save writes with its package cleared, then start again and read it back before scoring (the row is a fixture written outside HTTP and is recorded as one; QA record #42723 staged an environment permission set this way). A run that does not stage it, or whose staged row is not served, records blocked(fixture)"
         ]
       },
       "steps": [
@@ -3644,6 +3675,12 @@
           "date": "2026-12-20",
           "change": "fixture-text addition, no clause change: fixtures.requires[0] names node scripts/qa/qa-fixture.mjs package-pair, which builds and installs the pair (anchor 7828073400 of #41775), and requires[1] says it prints the RID. Run live on a showcase boot of 003a77e7: the bare escalate answered 409 RESOURCE_CONFLICT naming both packages, the qa_a and qa_b addressed calls each answered 200 with its own package's result, and qa_a/global/qa_a_ping answered qa_a's. requires[1] also records that qa_env_ping cannot be staged at present: a package-less save answers 422 WRITABLE_PACKAGE_REQUIRED (FOLLOW-UPS.md §21). Steps are unchanged",
           "ref": "#41775"
+        },
+        {
+          "revision": 6,
+          "date": "2026-12-22",
+          "change": "fixtures.requires[1]: how the environment action is staged. The environment-held item stays unreachable through a public door by design (ADR-0070 D1), so the fixture is a stored row, not a door still to come. FOLLOW-UPS §21 is closed on it. QA record #42712 scored the legs blocked(fixture) and drove the rest. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -3652,7 +3689,7 @@
       "title": "A metadata item reads by its qualified address: GET /api/v1/meta/:type/:ns/:name and /meta/:type/_env/:name name the holder exactly, a bare read of a name two packages hold answers 409 naming both, and ?package= stays the exact qualifier",
       "since": "v18.4",
       "status": "active",
-      "revision": 3,
+      "revision": 4,
       "priority": "P1",
       "surface": "api",
       "personas": ["admin (the seeded admin): every read", "a caller the bare item read refuses (no session): the parity leg"],
@@ -3660,7 +3697,7 @@
         "app": "showcase",
         "requires": [
           "two scratch packages, each its own scratch app directory (never the shared examples): qa_a (manifest id com.qa.addr-a, namespace qa_a) and qa_b (manifest id com.qa.addr-b, namespace qa_b), each a defineStack({ manifest: { id, namespace, version, type: 'app' }, … }) project compiled with `objectstack build` and installed into the boot with `os package install DIR/dist/objectstack.json` (admin credentials), so the registry holds every item under its package. Neither declares a dependency on the other unless a step says so. Each holds a page named qa_home with a label that says which package it is; qa_a also holds a page qa_only_a. page is one of the nine types whose readers consult (package, name) (packages/objectql/src/package-scoped-read.ts#PACKAGE_SCOPED_READ_TYPES), and no one-holder rule covers it, so both packages may hold qa_home. ONE COMMAND builds and installs the pair against a running boot: `node scripts/qa/qa-fixture.mjs package-pair --base-url BASE` writes both scratch apps under a /tmp run directory, runs `objectstack build` and `objectstack package install` for each (spaced for the sign-in rate limit), proves both packages and the qualified page reads, and prints the run directory; re-running it is safe, and `node scripts/qa/qa-fixture.mjs teardown --dir DIR` uninstalls both through DELETE /api/v1/marketplace/install-local/ID. The pair it installs is the one all three ADR-0150 addressing items share, so it also carries api-backend.actions-namespace-address's qa_a_ticket and actions; nothing in this item reads them.",
-          "an environment page qa_env_home, saved with PUT /api/v1/meta/page/qa_env_home and no ?package= (a minimal valid page body). Not staged by package-pair, and not reachable through a public door at present: a save naming no package of a new name answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1), and the same item saved into a writable package is that package's, which /_env/ refuses 409 naming it (measured on a showcase boot of 003a77e7; FOLLOW-UPS.md §21, open). The legs that need it stay blocked(fixture) until §21 is closed: steps[3]'s first read"
+          "an environment page qa_env_home (a minimal valid page body). Not staged by package-pair, and not reachable through a public door: a save naming no package of a new name answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1), and the same item saved into a writable package is that package's, which /_env/ refuses 409 naming it (measured on a showcase boot of 003a77e7). For steps[3]'s first read, stage it as a stored row on a stopped server: a sys_metadata row in the run's own scratch DB, copied from the shape a metadata save writes with its package cleared, then start again and read it back before scoring (the row is a fixture written outside HTTP and is recorded as one; QA record #42723 staged an environment permission set this way). A run that does not stage it, or whose staged row is not served, records blocked(fixture)"
         ]
       },
       "steps": [
@@ -3753,6 +3790,12 @@
           "date": "2026-12-20",
           "change": "fixture-text addition, no clause change: fixtures.requires[0] names the one command that builds the scratch pair, node scripts/qa/qa-fixture.mjs package-pair (anchor 7828073400 of #41775: no qa-fixture subcommand built it). It was run live on a showcase boot of 003a77e7: both packages installed, the qualified reads of qa_a/qa_home and qa_b/qa_home served each package's page, the bare qa_home answered 409 naming both, and a second run reused everything. fixtures.requires[1] records that the environment page cannot be staged: a package-less save of a new name answers 422 WRITABLE_PACKAGE_REQUIRED, and the page saved into a writable package is refused at /_env/ 409 naming that package (FOLLOW-UPS.md §21). Steps are unchanged",
           "ref": "#41775"
+        },
+        {
+          "revision": 4,
+          "date": "2026-12-22",
+          "change": "fixtures.requires[1]: how the environment page is staged. The environment-held item stays unreachable through a public door by design (ADR-0070 D1), so the fixture is a stored row, not a door still to come. FOLLOW-UPS §21 is closed on it. QA record #42712 scored the legs blocked(fixture) and drove the rest. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -3761,7 +3804,7 @@
       "title": "The automation, legacy trigger, connector connection and inbound hook doors take the namespace and _env segments: /automation/:ns/:name[/trigger|/toggle|/clone|/runs…], /automation/trigger/:ns/:name, /automation/connectors/:ns/:name/connection and /automation/hooks/:ns/:flowName/:hookId serve the name's one holder exactly as the bare path does, and refuse any other qualifier with 404, 409 RESOURCE_CONFLICT or, for the hook, the door's own 401",
       "since": "v18.4",
       "status": "active",
-      "revision": 5,
+      "revision": 6,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -3774,7 +3817,7 @@
         "requires": [
           "a fresh boot of the showcase with the hook secret set: export SHOWCASE_WEBHOOK_SECRET=<any test value>, then `pnpm dev -- --fresh -p PORT --seed-admin` (until the variable is set, every hook post is refused 503). The showcase package (manifest id com.example.showcase, namespace showcase: examples/app-showcase/objectstack.config.ts) is the one holder of the flow showcase_batch_reminders (autolaunched, runs through the trigger door), of the flow showcase_inbound_task_webhook (type api, hook intake, secretRef SHOWCASE_WEBHOOK_SECRET) and of the connector instance showcase_status_api (auth none)",
           "one scratch package qa_b (manifest id com.qa.addr-b, namespace qa_b), its own scratch app directory (never the shared examples), a defineStack({ manifest: { id, namespace, version, type: 'app' }, objects: [one object qa_b_note] }) project compiled with `objectstack build` and installed into the boot with `os package install DIR/dist/objectstack.json` (admin credentials). It declares no flow and no connector: it is an installed namespace that holds none of the names below. Its one object is what registers the namespace (packages/objectql/src/registry.ts#registerNamespace)",
-          "an environment flow qa_env_flow, created as admin with POST /api/v1/automation and a minimal autolaunched body (a start node and an end node joined by one edge), so no package holds it"
+          "an environment flow qa_env_flow, a minimal autolaunched body (a start node and an end node joined by one edge) no package holds. No public door creates one (POST /api/v1/automation answers 404 ENDPOINT_NOT_FOUND, and a flow saved with no package 422 WRITABLE_PACKAGE_REQUIRED): stage it as a stored row on a stopped server: a sys_metadata row in the run's own scratch DB, copied from the shape a metadata save writes with its package cleared, then start again and read it back before scoring (the row is a fixture written outside HTTP and is recorded as one; QA record #42723 staged an environment permission set this way). A run that does not stage it, or whose staged row is not served, records blocked(fixture) for acceptance[2]'s _env half"
         ],
         "knownGaps": [
           "a name two packages hold IS stageable now, though this item's fixture does not stage it: flow and connector moved from one package holder per deployment to one per namespace (packages/core/src/package-scoped-resolution.ts#NAMESPACE_SCOPED_BARE_NAME_TYPES, #31696), so a scratch package of another namespace holding a flow showcase_batch_reminders installs. With it installed, showcase/… and that namespace's address each serve their own holder (200), while the bare path, _env and a third namespace answer 409 RESOURCE_CONFLICT naming both holders (QA run #33910). The disabled-holder cases (#33646) are not staged over HTTP: an installed package refuses disable and DELETE /api/v1/packages/ID with 422 WRITABLE_PACKAGE_REQUIRED, and a writable twin answers 403 NOT_OVERRIDABLE (install-local packages are removed, not disabled, by DELETE /api/v1/marketplace/install-local/MANIFEST_ID, packages/cloud-connection/src/marketplace-install-local-plugin.ts). Those cases rest on packages/runtime/src/flow-caller-package.test.ts, domains/automation-run-doors-per-slot.test.ts and domains/automation-addressed-route.test.ts"
@@ -3842,7 +3885,7 @@
         {
           "clause": "a served shape under a verb it is not served by answers 405 with the verbs it is served under",
           "oracle": "api",
-          "verify": "DELETE on the addressed runs list answers 405 with Allow: GET, HEAD (packages/runtime/src/domains/automation-address.ts#automationRouteAllow names GET; the Hono adapter adds HEAD wherever GET is allowed, packages/plugins/plugin-hono-server/src/adapter.ts)",
+          "verify": "DELETE on the addressed runs list answers 405 METHOD_NOT_ALLOWED with Allow: GET (packages/runtime/src/domains/automation-address.ts#automationRouteAllow; pinned over the Hono server by packages/runtime/src/automation-every-verb.hono.integration.test.ts, 'the domain's 405 …, not the transport's')",
           "evidence": "the status and the Allow header"
         }
       ],
@@ -3904,6 +3947,12 @@
           "date": "2026-11-15",
           "change": "fixtures.knownGaps[0] and negative[3] re-pointed (stale spec, QA runs #33829 and #33910, comment 6895587997; ledger 6896511848 of #33761 rows 58 and 193, one edit). Since #31696 flow (and connector) is one holder per namespace (NAMESPACE_SCOPED_BARE_NAME_TYPES), so install admits a second namespace's holder: the gap no longer says install refuses it, and negative[3] no longer says neither address is served; QA read showcase/… and the second namespace's address each serving their own flow (200) and the bare path, _env and a third namespace answering 409 naming both. The gap names the install-local removal door (found while doing #33967, from the #33968 report 6897030673). The clauses are unchanged. Read at base bc6b7ffd",
           "ref": "#34016"
+        },
+        {
+          "revision": 6,
+          "date": "2026-12-22",
+          "change": "acceptance[8]: the 405's Allow is GET alone. The dispatcher answers it with the verbs automationRouteAllow names, and packages/runtime/src/automation-every-verb.hono.integration.test.ts pins that exact header over the Hono server; the HEAD the adapter adds is on the transport's own 405, which this path never reaches. QA record #42712 read Allow: GET on three boots. fixtures.requires[2]: POST /api/v1/automation is retired (404) and a flow saved with no package is refused 422, so qa_env_flow is a stored row. Closes this item's row of FOLLOW-UPS §21. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -3912,7 +3961,7 @@
       "title": "The client SDK names an item's package: automation.*, actions.invoke / invokeGlobal and meta.getItem take an optional namespace, send the qualified path the server reads, send the bare path unchanged without one, refuse before sending any path the router would read as another request, and hand a 409's candidates to the caller",
       "since": "v18.4",
       "status": "active",
-      "revision": 6,
+      "revision": 7,
       "priority": "P2",
       "surface": "api",
       "personas": [
@@ -3923,7 +3972,7 @@
         "requires": [
           "a showcase boot on its own port and file DB (dogfood §0): `pnpm dev -- --fresh -p PORT` after a full `pnpm build`, which also builds packages/client/dist, the code the script imports. The showcase package (manifest id com.example.showcase, namespace showcase) is the one holder of the flow showcase_batch_reminders (autolaunched; it reads a list input tasks, so a run is sent { params: { tasks: [] } }) and of the object-less script action showcase_portfolio_snapshot (read-only: it counts accounts, projects and invoices)",
           "two scratch packages, each in its own scratch app directory (never the shared examples), compiled with `objectstack build` and installed with `os package install DIR/dist/objectstack.json -u BASE --email … --password …`. Leave about 12 s between the two installs: each one signs in, and the sign-in rate limit answers a second one sooner with 429. qa_a (manifest id com.qa.addr-a, namespace qa_a) holds the pages qa_home and qa_only_a; qa_b (manifest id com.qa.addr-b, namespace qa_b) holds a page qa_home. Each page's label names its package ('qa_a home', 'qa_b home'). A page is { name, label, type: 'app', regions: [{ name: 'main', components: [{ type: 'page:header', properties: { title } }] }] }. A package id takes no underscore (the manifest id grammar refuses an underscore in a package id at build), so the ids are hyphenated while the namespaces keep theirs. ONE COMMAND builds and installs the pair against a running boot: `node scripts/qa/qa-fixture.mjs package-pair --base-url BASE` writes both scratch apps under a /tmp run directory, runs `objectstack build` and `objectstack package install` for each (spaced for the sign-in rate limit), proves both packages and the qualified page reads, and prints the run directory; re-running it is safe, and `node scripts/qa/qa-fixture.mjs teardown --dir DIR` uninstalls both through DELETE /api/v1/marketplace/install-local/ID. The pair it installs also carries api-backend.actions-namespace-address's qa_a_ticket and actions, which this item's clauses do not read (knownGaps[0] does).",
-          "as admin, an environment page qa_env_home (PUT /api/v1/meta/page/qa_env_home with no ?package=, a page body as above) and an environment flow qa_env_flow (POST /api/v1/automation with type autolaunched, a start node and an end node joined by one edge), so no package holds either. Not staged by package-pair, and not reachable through a public door at present: a save naming no package of a new name answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1), and the same page saved into a writable package is that package's, which /_env/ refuses 409 naming it (measured on a showcase boot of 003a77e7; FOLLOW-UPS.md §21, open). The legs that need it stay blocked(fixture) until §21 is closed; POST /api/v1/automation answers 404 ENDPOINT_NOT_FOUND, so qa_env_flow is not staged either",
+          "as admin, an environment page qa_env_home (a page body as above) and an environment flow qa_env_flow (type autolaunched, a start node and an end node joined by one edge), so no package holds either. Not staged by package-pair, and not reachable through a public door: a save naming no package of a new name answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1), and the same page saved into a writable package is that package's, which /_env/ refuses 409 naming it (measured on a showcase boot of 003a77e7), and POST /api/v1/automation answers 404 ENDPOINT_NOT_FOUND. For the legs that need either, stage it as a stored row on a stopped server: a sys_metadata row in the run's own scratch DB, copied from the shape a metadata save writes with its package cleared, then start again and read it back before scoring (the row is a fixture written outside HTTP and is recorded as one; QA record #42723 staged an environment permission set this way). A run that does not stage it, or whose staged row is not served, records blocked(fixture)",
           "a scratch Node script (an .mjs file outside the repo) that imports ObjectStackClient from the worktree's packages/client/dist/index.mjs and constructs it with baseUrl BASE and a `fetch` (ClientConfig.fetch) that records each request's method and path, then calls the global fetch. It signs in with client.auth.login, and for each call keeps the requests that call sent and either the resolved value or the rejection's code, httpStatus, message and details.candidates"
         ],
         "knownGaps": [
@@ -4043,6 +4092,12 @@
           "date": "2026-12-20",
           "change": "fixture-text addition, no clause change: fixtures.requires[1] names node scripts/qa/qa-fixture.mjs package-pair, which builds and installs the pair (anchor 7828073400 of #41775); it was run live on a showcase boot of 003a77e7, where both pages served under their namespaces and a second run reused everything. Because that one pair also carries the actions fixture, knownGaps[0] now says the /actions 409 is reachable on it. fixtures.requires[2] records that neither qa_env_home nor qa_env_flow can be staged at present (422 WRITABLE_PACKAGE_REQUIRED on a package-less save; POST /api/v1/automation answers 404; FOLLOW-UPS.md §21). Steps and clauses are unchanged",
           "ref": "#41775"
+        },
+        {
+          "revision": 7,
+          "date": "2026-12-22",
+          "change": "fixtures.requires[2]: how the environment page and flow are staged. The environment-held item stays unreachable through a public door by design (ADR-0070 D1), so the fixture is a stored row, not a door still to come. FOLLOW-UPS §21 is closed on it. QA record #42712 scored the legs blocked(fixture) and drove the rest. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -4145,7 +4200,7 @@
       "title": "Recycle-bin refusals and removals: a detail whose master is in the bin or purged answers 409 naming why, purge and empty remove entries for good, the listing's paging is declared, and a non-manager or anonymous caller is refused",
       "since": "v18.4",
       "status": "active",
-      "revision": 2,
+      "revision": 3,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -4210,7 +4265,7 @@
       ],
       "negative": [
         "a detail restored under a master that is not live (any 200 on the first EA1 restore or on the EB1 restore) is a FAIL: a detail is never written back under a parent that is not there",
-        "a non-manager listing that answers 200, even with an empty page, is a FAIL: the door refuses, it does not filter",
+        "a non-manager's per-object listing (GET /api/v1/data/OBJECT/recycle-bin) that answers 200, even with an empty page, is a FAIL: that door refuses, it does not filter. The cross-object overview, GET /api/v1/data/recycle-bin, is another door: it lists only the objects whose bin the caller manages, so 200 with nothing in it is its right answer to a non-manager, and an entry in it would be the FAIL",
         "⛔ the empty step purges every showcase_task entry the admin manages, including entries an earlier item left: run it on this run's own database"
       ],
       "traps": [
@@ -4243,6 +4298,12 @@
           "date": "2026-12-19",
           "change": "acceptance[0].verify names the { success, data } envelope every recycle-bin door answers (the purge, empty and listing answers included) and the error.code / error.details a refusal carries; fixtures.requires[1] names the project's required account. QA dry-run #41864; re-read against main at 4cbf301e (recycle-bin-routes.ts sendOk / sendError). Parked on #41775 by comment 7828073400",
           "ref": "#41775"
+        },
+        {
+          "revision": 3,
+          "date": "2026-12-22",
+          "change": "negative[1] names the per-object listing. The cross-object overview GET /api/v1/data/recycle-bin (#39474, packages/objectql/src/recycle-bin/list.ts) serves the entries of the objects whose bin the caller manages, so a caller who manages none reads 200 with an empty list there by design. QA record #42712. Not re-run",
+          "ref": "#42853"
         }
       ]
     },

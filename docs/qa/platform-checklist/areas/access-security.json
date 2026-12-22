@@ -5836,7 +5836,7 @@
         {
           "revision": 4,
           "date": "2026-12-22",
-          "change": "acceptance[0] and [1]: Access & Sharing carries a sixth entry, Upgrade Notices, second in the group and gated on studio.access (#42579, packages/platform-objects/src/apps/setup-nav.contributions.ts, nav_upgrade_notices), so the admin is shown it and the auditor is not; ui/e2e/live/helpers/setup-nav-39060.ts asserts the same six. fixtures.requires[1]: the auditor's set is saved into a writable package. A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts). QA record #42715 read the six entries on two fresh boots. Not re-run",
+          "change": "acceptance[0] and [1]: Access & Sharing carries a sixth entry, Upgrade Notices, second in the group and gated on studio.access (#42579, packages/platform-objects/src/apps/setup-nav.contributions.ts, nav_upgrade_notices), so the admin is shown it and the auditor is not; ui/e2e/live/helpers/setup-nav-39060.ts asserts the same six since #43057. fixtures.requires[1]: the auditor's set is saved into a writable package. A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts). QA record #42715 read the six entries on two fresh boots. Not re-run",
           "ref": "#42853"
         }
       ]
