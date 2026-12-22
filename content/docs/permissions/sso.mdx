@@ -1058,9 +1058,11 @@ without the API:
   to map no groups.
 - **Show Groups Claim** on a provider shows the claim it reads now, whichever way
   it was set.
-- **Edit Groups Claim** changes it, and a blank value removes it. Every other
-  member of the provider's mapping is kept as stored. A provider without a
-  groups claim signs users in as one registered without it.
+- **Edit Groups Claim** shows the stored claim above the form and changes it. A
+  blank **New groups claim** keeps the stored one; to remove it, turn on
+  **Remove the groups claim**. Every other member of the provider's mapping is
+  kept as stored. A provider without a groups claim signs users in as one
+  registered without it.
 
 **Saving a mapping without the API.** The IdP group mappings list
 (`sys_idp_group_mapping`) carries three actions for a platform administrator.
