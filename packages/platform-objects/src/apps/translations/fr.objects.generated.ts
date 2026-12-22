@@ -2377,7 +2377,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       expires_at: {
         label: "Expire le",
-        help: "Date à partir de laquelle la clé ne peut plus servir à vérifier des jetons"
+        help: "Date à partir de laquelle la clé ne signe plus de nouveaux jetons. Les jetons qu’elle a signés restent vérifiables pendant les 30 jours suivants."
       }
     }
   },

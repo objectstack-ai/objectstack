@@ -2377,7 +2377,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       expires_at: {
         label: "有効期限",
-        help: "このキーがトークン検証に使用できなくなる日時"
+        help: "このキーが新しいトークンに署名しなくなる日時。署名済みのトークンは、その後 30 日間は引き続き検証できます。"
       }
     }
   },

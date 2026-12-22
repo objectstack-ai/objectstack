@@ -2377,7 +2377,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       expires_at: {
         label: "过期时间",
-        help: "该密钥不再用于验证令牌的时间"
+        help: "该密钥停止签发新令牌的时间。它已签发的令牌在此后 30 天内仍可通过验证。"
       }
     }
   },
