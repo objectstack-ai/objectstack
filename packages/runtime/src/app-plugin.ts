@@ -1945,6 +1945,10 @@ export class AppPlugin implements Plugin {
                         // [#31382] Undefined when the host gave none: the
                         // binder then reads the deployment switch as before.
                         scheduledWorkPolicy: this.scheduledWorkPolicy,
+                        // [ADR-0153 D8] A pull job that declares no organization
+                        // under a walled posture refuses the boot by name: the
+                        // throw leaves this handler, and `kernel:ready` propagates.
+                        pullWithoutOrganization: 'refuse',
                     });
                 });
             }
