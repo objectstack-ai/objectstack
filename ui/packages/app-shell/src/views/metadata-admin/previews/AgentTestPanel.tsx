@@ -94,6 +94,11 @@ export type { AgentWriteBack } from './agent-write-back-fields.js';
 
 export interface AgentTestPanelProps {
   agentName: string;
+  /**
+   * The package holding the agent (the served definition's `_packageId`),
+   * sent as the run door's `?package=`; absent for an agent no package holds.
+   */
+  packageId?: string;
   /** The agent's `writeBack`, as the form holds it; absent ⇒ the F6 prompt. */
   writeBack?: AgentWriteBack;
   /** The runs read: its `not_configured` answer is the panel's probe. */
@@ -124,6 +129,7 @@ export function buildRunRequest(version: Version, recordId: string, previewOnly:
 
 export function AgentTestPanel({
   agentName,
+  packageId,
   writeBack,
   runsState,
   onRunEnded,
@@ -172,7 +178,7 @@ export function AgentTestPanel({
     const id = recordId.trim();
     setRunning(true);
     setOutcome(null);
-    const result = await runAgent(agentName, buildRunRequest(version, id, previewOnly));
+    const result = await runAgent(agentName, buildRunRequest(version, id, previewOnly), undefined, packageId);
     setRunning(false);
     setOutcome({ result, recordId: id });
     setSpentUntil(result.kind === 'refused' ? allowanceSpentUntil(result.error) : null);

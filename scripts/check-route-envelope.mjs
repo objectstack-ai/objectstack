@@ -1161,6 +1161,9 @@ const DISPATCHER_DOMAINS = {
     handBuilt: 2,
     note: 'the translations 200, which must carry `ETag` and `Cache-Control: private, no-cache` (`deps.success` takes none) and whose body is `deps.success`\'s envelope spread; and the body-less 304 a matching `If-None-Match` is answered, carrying the same two headers',
   },
+  // [#42678] Not a domain: the object-level edit check `list_actions` marks an
+  // `operation: 'update'` action with. Its refusal is a value; it answers nothing.
+  'mcp-action-edit-gate.ts': { handBuilt: 0 },
   'mcp-authoring.ts': { handBuilt: 0 },
   'mcp-package-docs.ts': { handBuilt: 0 },
   // The "new similar" target rule both clone doors share (ADR-0146 D3/D6):

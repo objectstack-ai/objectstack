@@ -42,6 +42,7 @@ import { bootSchemaStack } from '../../utils/schema-migrate.js';
 import { buildDataMigrationPlugins } from '../../utils/data-migration-plugins.js';
 import { absentTableReads } from '../../utils/absent-table-reads.js';
 import { ownFieldRowNarrowingSites, printOwnFieldRowNarrowing, type OwnFieldRowNarrowingSite } from '../../utils/own-field-row-narrowing.js';
+import { lostGridTotals, printLostGridTotals, type LostGridTotalSite } from '../../utils/lost-grid-totals.js';
 import type { StoredMigrationReport } from '@objectstack/metadata-protocol';
 import { OCCUPANCY_HINT, probeMigrationTarget } from '../../utils/migrate-occupancy-gate.js';
 import { describeOccupancy, JOURNAL_MODE_SWITCH_NOTE } from '../../utils/sqlite-occupancy.js';
@@ -1082,6 +1083,8 @@ export interface MigrationReport {
   formMoveSites?: readonly FormMoveSite[];
   /** The own field rows beside Modify All protocol 19 narrows ({@link ownFieldRowNarrowingSites}); absent or empty when none. */
   ownFieldRowNarrowing?: readonly OwnFieldRowNarrowingSite[];
+  /** The line grids whose total 19.0 guessed and 19.1 does not draw ({@link lostGridTotals}); absent or empty when none. */
+  lostGridTotals?: readonly LostGridTotalSite[];
   /** The committed access matrix's drift `os build` will report, and whose sources it is about; absent when none. */
   accessMatrix?: { drift: AccessMatrixDrift; subject: AccessMatrixDriftSubject };
 }
@@ -1336,6 +1339,8 @@ export function printMigrationReport(report: MigrationReport): void {
   printFormMoveSites(report.formMoveSites ?? []);
   // ②c The own field rows beside Modify All the `viewAllFields: true` above does not keep.
   printOwnFieldRowNarrowing(report.ownFieldRowNarrowing ?? []);
+  // ②d The line grids that lose the total 19.0 guessed.
+  printLostGridTotals(report.lostGridTotals ?? []);
 
   // Per-hop checkpoints.
   if (report.step) {
@@ -1614,6 +1619,8 @@ export default class MigrateMeta extends Command {
       const formSites = formMoveSites(normalized, fromMajor, toMajor);
       // The own field rows beside Modify All that protocol 19 narrows (named, never rewritten).
       const ownRowSites = ownFieldRowNarrowingSites(normalized, fromMajor, toMajor);
+      // The line grids that lose the total 19.0 guessed (named, never rewritten).
+      const lostTotals = lostGridTotals(result);
 
       // Prove the migrated stack is schema-valid — the "generated, provably valid
       // diff" the consumer agent reviews (ADR-0087 D3/D5).
@@ -1687,6 +1694,8 @@ export default class MigrateMeta extends Command {
               ...(formSites.length > 0 ? { formMoveSites: formSites } : {}),
               // Only when the run crosses into protocol 19 and an own field row narrows.
               ...(ownRowSites.length > 0 ? { ownFieldRowNarrowing: ownRowSites } : {}),
+              // Only when the run crosses the declared-totals change and a grid loses its total.
+              ...(lostTotals.length > 0 ? { lostGridTotals: lostTotals } : {}),
               hops: flags.step
                 ? result.hops.map((h) => ({
                     toMajor: h.toMajor,
@@ -1751,6 +1760,7 @@ export default class MigrateMeta extends Command {
         elapsed: timer.display(),
         formMoveSites: formSites,
         ownFieldRowNarrowing: ownRowSites,
+        lostGridTotals: lostTotals,
         ...(matrixDrift
           ? {
               accessMatrix: {
