@@ -1468,7 +1468,8 @@ function memberIdsOfManifest(manifest: unknown): string[] {
  *                   artifact (`install` is that entry's manifest id)
  *   'local-code'  — registered before this door rehydrated its installs: the
  *                   host's configuration, or a package the platform registers
- *   'unrecorded'  — registered by an install whose ledger entry is gone
+ *   'unrecorded'  — registered since, with no ledger entry and not by the
+ *                   artifact being installed: an install whose record is gone
  *   'unreadable'  — a ledger file named after the package that cannot be read
  *                   (`file` is its basename)
  */
@@ -1480,8 +1481,10 @@ export interface HeldElsewhere {
     /**
      * [S4, ruling 7897899114 「列为已知限制」] Set when the artifact being
      * installed already holds the package too: two installs hold it, a state
-     * an earlier version allowed. A known limit: neither install can be
-     * upgraded, and the message names the one way out.
+     * an earlier version allowed and two concurrent installs can still reach.
+     * A known limit: neither install can be upgraded with a version that still
+     * delivers the package, and the message names the way out. Not set when
+     * this artifact's own ledger file cannot be read.
      */
     alsoHeldBy?: string;
     heldBy: string;
@@ -1497,19 +1500,37 @@ function heldElsewhereRemedies(held: readonly HeldElsewhere[]): string {
     for (const h of held) {
         if (h.kind !== 'install' || h.alsoHeldBy === undefined) continue;
         // [S4, ruling 7897899114 「列为已知限制」: remove the standalone install]
+        // The uninstall it sends the administrator to is refused for three
+        // causes, each asked of every package that install carries: the
+        // registry's two (`assertPackageUninstallable`: the customization
+        // package named for the package, a package extending its objects) and
+        // the runtime's dependent-rule guard. An extender the OTHER holder
+        // carries is still outside the install being removed, so that holder
+        // goes first, whole.
         const p = h.package;
+        const standalone = h.install === p || h.alsoHeldBy === p;
+        const carrier = h.alsoHeldBy === p ? h.install : h.alsoHeldBy;
         const way = h.install === p
             ? `The way out is to uninstall the standalone install of '${p}', then install this artifact again.`
             : h.alsoHeldBy === p
                 ? `The way out is to uninstall this standalone install of '${p}' and upgrade '${p}' through the install of `
                     + `'${h.install}' from then on: installing '${p}' on its own again is refused while that install delivers it.`
-                : `The way out is to uninstall the install of '${h.install}', then install this artifact again.`;
+                : `The way out is to uninstall the install of '${h.install}', with every package it carries, then install this artifact again.`;
+        const blocked = standalone
+            ? `a customization package of '${p}' is installed, another package extends its objects, or an active validation `
+                + 'rule of another package reads a field it adds.'
+            : 'a customization package of any package it carries is installed, a package outside it extends their objects, or '
+                + 'an active validation rule of another package reads a field one of them adds.';
         out.push(`'${p}' is already held by two installs here, '${h.install}' and '${h.alsoHeldBy}', so neither can be `
             + `upgraded with a version that still delivers it. ${way} That uninstall is refused, naming what blocks it, `
-            + `while a customization package of '${p}' (or of the app it belongs to) is installed or another package extends `
-            + 'its objects: a customization package must be deleted first, and the customizations made in it are lost. '
-            + `The uninstall also withdraws '${p}' from the running runtime and revokes the grants that name its permission `
-            + `sets; '${p}' is served again once the install that still holds it is upgraded or the runtime restarts, and `
+            + `while ${blocked} A customization package must be deleted first, and the customizations made in it are lost. `
+            + `If the package that extends the objects belongs to the install of '${carrier}', uninstall that whole install `
+            + 'first, and install it again afterwards. '
+            + (standalone
+                ? `The uninstall also withdraws '${p}' from the running runtime and revokes the grants that name its permission sets; `
+                : `The uninstall also withdraws every package of that install, '${p}' included, from the running runtime and `
+                    + 'revokes the grants that name their permission sets; ')
+            + `'${p}' is served again once the install that still holds it is upgraded or the runtime restarts, and `
             + 'those grants must be made again.');
     }
     if (kinds.has('local-code')) {
@@ -4062,7 +4083,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         // 2·. [M3, contract review 7890281103] ⭐ ONE PACKAGE, ONE INSTALL
         //     UNIT. An artifact that delivers a package another install unit
         //     holds here (another ledger entry, as its own id or a member of
-        //     its artifact; local code; an unrecorded install) is refused
+        //     its artifact; local code; an unrecorded install; a ledger file
+        //     named after the package that cannot be read) is refused
         //     `409 MANIFEST_CONFLICT` before any write. Two units holding one
         //     id would each keep a body of it, so an upgrade through either
         //     would be compared with a version that may no longer be in force,
@@ -4152,7 +4174,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         //      the first confirmation ceremony (2b) and the first write (3):
         //      the plan is what an installer reads before deciding, so it is
         //      answered whether or not a ceremony would stop the install.
-        if (dryRun) return this.answerUpgradeDryRun(c, ctx, { manifest, manifestId, version });
+        if (dryRun) return this.answerUpgradeDryRun(c, ctx, { manifest, manifestId, version, upgrade });
 
         // 2b. [ADR-0120 D5e] `isolated`-posture gate on installation-wide
         //     uniques. Runs BEFORE hot-register and before anything is written
@@ -7438,13 +7460,21 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      * [M2/M3, contract reviews 7889587738 and 7890281103] Each package this
      * artifact delivers (its own id and every `packages[]` member) that
      * ANOTHER install unit holds here: another ledger entry (its own id, or an
-     * artifact that carries it as a member), this runtime's local code, or a
-     * registered package no ledger entry accounts for. A package id belongs to
-     * one install unit, so the access upgrade check always has one installed
-     * version to compare and the S32 record one entry to land in. The unit
-     * this artifact re-installs (its own ledger entry, with the members it
-     * stored) is not another. An unreadable `packages[]` names nothing here:
-     * the resolver's refusal at the steps before answers it.
+     * artifact that carries it as a member), this runtime's local code, a
+     * registered package no ledger entry accounts for, or a ledger file named
+     * after the package that cannot be read. A package id belongs to one
+     * install unit, so the access upgrade check has one installed version to
+     * compare and the S32 record one entry to land in. The unit this artifact
+     * re-installs (its own ledger entry, with the members it stored) is not
+     * another, unless another entry holds the package too (the known limit,
+     * {@link HeldElsewhere.alsoHeldBy}). An unreadable `packages[]` names
+     * nothing here: the resolver's own refusal answers it before this step.
+     *
+     * [N17] Known limit: a ledger file that cannot be read is seen by its file
+     * name alone. A package only that file's artifact carried, and that this
+     * process never registered, is not seen here, and the install is admitted.
+     * What the file carried cannot be known, so the one way to close this
+     * would refuse every install while any record file is unreadable.
      */
     private packagesHeldElsewhere = (
         ctx: PluginContext,
@@ -7459,7 +7489,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         const listing = this.ledger.list();
         const others = listing.entries.filter((e) => e.manifestId !== manifestId);
         // [N17] A ledger file that cannot be read is an install this door
-        // cannot see into: the package its file is named after is held by it.
+        // cannot see into: the package its file is named after is held by it,
+        // and any member it carried goes unseen (the known limit above).
         const unreadable = new Set(listing.skipped.map((s) => s.file));
         const held: HeldElsewhere[] = [];
         const ownLeftovers: string[] = [];
@@ -8396,7 +8427,10 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      * A runtime whose `manifest` service answers no `planUpgrade` answers 503:
      * a preview that could not run is never answered as an empty one. A
      * ledger entry that will not parse is said so, and the plan is then
-     * against no installed version. [#34846] A side the artifact resolver
+     * against no installed version. So is an `upgrade` with no installed body
+     * anywhere (packages an earlier install registered in this process, its
+     * record gone): the answer says the install asks the
+     * `installed_record_missing` confirmation (step 2c′). [#34846] A side the artifact resolver
      * refuses — the incoming body, or the installed copy stored by an earlier
      * install — is answered with that refusal, as the real install answers it
      * at step 2c″ ({@link upgradeSideRefusal}), never thrown.
@@ -8404,9 +8438,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
     private answerUpgradeDryRun = async (
         c: any,
         ctx: PluginContext,
-        args: { manifest: any; manifestId: string; version: string },
+        args: { manifest: any; manifestId: string; version: string; upgrade: boolean },
     ): Promise<Response> => {
-        const { manifest, manifestId, version } = args;
+        const { manifest, manifestId, version, upgrade } = args;
         let service: { planUpgrade?: (installed: unknown, incoming: unknown) => Promise<unknown> } | undefined;
         try { service = ctx.getService('manifest') as typeof service; } catch { /* no manifest service */ }
         if (typeof service?.planUpgrade !== 'function') {
@@ -8430,6 +8464,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         // was thrown out of the door, which the transport answers 500.
         const refused = upgradeSideRefusal(manifestId, incoming, installed);
         if (refused) return c.json(refused.body, refused.status);
+        // The state step 2c′ answers with `installed_record_missing`.
+        const recordMissing = upgrade && !installedEntry && !ledgerRead.failure
+            && this.installedPackageSide(ctx, manifestId, ledgerRead) === undefined;
         const reading = await service.planUpgrade(installed, incoming) as {
             plan: unknown;
             environment: unknown;
@@ -8449,6 +8486,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                     : ledgerRead.failure
                         ? `Dry run: the record of the installed '${manifestId}' could not be read, so the plan lists everything `
                             + `${version} adds, against no installed version. Nothing was installed or written.`
+                        : recordMissing
+                            ? `Dry run: this runtime still runs a package an earlier install of '${manifestId}' registered, but no `
+                                + `longer holds its install record, so the plan lists everything ${version} adds, against no installed `
+                                + 'version. The install will ask you to confirm that the upgrade could not be checked against the '
+                                + 'installed version (`installed_record_missing`). Nothing was installed or written.'
                         : `Dry run: '${manifestId}' is not installed here, so the plan lists everything ${version} adds. Nothing was installed or written.`,
             },
         }, 200);
