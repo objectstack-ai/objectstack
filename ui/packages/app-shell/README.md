@@ -595,7 +595,7 @@ starts with `/` or `http(s)://`), and an `api` action `POST`s `values`
 (`{ key: dotted row path }`, read from the row; a key opening with `_` and
 `recordId` are the runner's own and refused) after its confirmation. Its
 `bodyExtra` (objectstack#41479), the object action's own key, is constant body
-fields sent beside them (`{ "role": "admin" }`); a key that is also a
+fields sent beside them (`{ "status": "paused" }`); a key that is also a
 `values` key or an input's `name` is refused, and so is a `${…}` token, since a
 row value goes in `values`. On success the page's bound lists read
 again; a refusal shows the server's sentence. An `api` action's `successMessage`

@@ -481,7 +481,7 @@ export const RowTableRowActionSchema = z
       .optional()
       .describe(
         'For `type: \'api\'`: constant request body fields, `{ key: value }`, sent beside `values`, such as '
-        + '`{ role: \'admin\' }`. The object action\'s own key (`@objectstack/spec` `ActionSchema.bodyExtra`). A key that '
+        + '`{ status: \'paused\' }`. The object action\'s own key (`@objectstack/spec` `ActionSchema.bodyExtra`). A key that '
         + 'is also a `values` key or an input\'s `name` is refused, since the body would hold only one of them; so are a '
         + 'key opening with `_`, `recordId`, and a `${…}` token, which would be sent as written: a row value goes in '
         + '`values`.',
