@@ -333,7 +333,7 @@ export class AutomationEngine implements IAutomationService {
     }
 
     constructor(logger: Logger, store?: SuspendedRunStore, options?: AutomationEngineOptions) {
-        this.collaborators = new EngineCollaborators(logger, this);
+        this.collaborators = new EngineCollaborators(logger, this, options);
         this.slots = new FlowSlotsModule(
             this.collaborators,
             () => this.flows,
@@ -408,6 +408,7 @@ export class AutomationEngine implements IAutomationService {
             (...a) => this.slots.isPackagedFlow(...a),
             (...a) => this.armedFlowPackage(...a),
             (...a) => this.slots.resolveFlowKey(...a),
+            (...a) => this.slots.resolveFlowCall(...a),
             (...a) => this.slots.servedBareFlowKey(...a),
             (...a) => this.slots.flowSlotName(...a),
             (...a) => this.slots.flowSlotKeysOf(...a),
@@ -452,8 +453,7 @@ export class AutomationEngine implements IAutomationService {
             () => this.suspension.readConsumedSuspensions(),
             (...a) => this.cancelRun(...a),
             (...a) => this.listRunsPage(...a),
-            (...a) => this.slots.resolveFlowKey(...a),
-            (...a) => this.flowCallerPackage(...a),
+            (...a) => this.slots.resolveFlowCallOfRun(...a),
             (...a) => this.slots.flowSlotPackage(...a),
             (...a) => this.slots.flowKeyNow(...a),
             (...a) => this.enablement.isFlowEnabled(...a),
@@ -2061,7 +2061,7 @@ export class AutomationEngine implements IAutomationService {
      * the service contract's off-switch (`IAutomationService.toggleFlow`), so
      * a caller that reaches it any other way must get the same durable
      * semantics. A route-side write would leave every non-HTTP caller on the
-     * retired in-process-only behaviour.
+     * retired in-process-only behaviour. Switches take turns (`./flow-switch-order.ts`).
      *
      * ## Where the AUTHORITY gate is, and why it is not here
      *

@@ -98,8 +98,11 @@ Blocks print whole:
 
 ## Compose the print service
 
-The service is composed explicitly; a deployment that does not list it never
-loads a browser driver.
+`os start`, `os dev` and `os serve` compose the print service on every boot,
+through the always-on `print` capability; the app lists nothing. A boot with
+`--preset minimal` composes none: there, and on a kernel you compose yourself,
+list `PrintServicePlugin` in `plugins`. An app that lists it keeps that one
+instance, with its options, and the boot adds no second.
 
 ```ts
 import { PrintServicePlugin } from '@objectstack/service-print';
@@ -109,6 +112,11 @@ export default defineStack({
   plugins: [new PrintServicePlugin()],
 });
 ```
+
+Composing the service starts no browser and detects none. The browser driver
+library (`playwright-core`) loads on the first browser open: with no engine
+configured it never loads, and with one configured the startup probe below
+loads it at boot.
 
 The engine is headless Chromium, in one of two placements. Configure exactly
 one, plus the URL the browser loads the console from:
@@ -168,6 +176,14 @@ to read the record. A user who may read a record but not edit it prints it as
 anyone else does; a user who cannot read it is refused, and never learns
 whether it exists.
 
+The page is opened in that user's language and time zone, so the PDF reads as
+the page does on their own screen. The language is the one saved on their
+profile; else the request's `Accept-Language`, when the app lists that language;
+else the organization's (**Setup → Localization**), then the app's
+`i18n.defaultLocale`. The time zone is the organization's: the platform saves
+none per user. A value the browser refuses is dropped and logged, and the print
+goes on.
+
 ## Print from the console
 
 `PrintServicePlugin` also mounts one HTTP route on the kernel's HTTP server,
@@ -226,7 +242,7 @@ print dialog by itself, so the user sees the document first.
 
 | Answer | Deployment |
 |:---|:---|
-| `ENDPOINT_NOT_FOUND` / 404 | No print service on a single-kernel server: the route is not mounted |
+| `ENDPOINT_NOT_FOUND` / 404 | No print service on a single-kernel server, which only a `--preset minimal` boot (or a kernel you compose yourself) leaves out: the route is not mounted |
 | `NOT_IMPLEMENTED` / 501 | No print service on a kernel behind a shared host (the dispatcher's bridge) |
 | `SERVICE_UNAVAILABLE` / 503 | The service is composed, but no engine is configured or the engine does not answer |
 

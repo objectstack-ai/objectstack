@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createServer, type Server } from 'node:http';
+import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createEgressGuard, createEnvEgressPolicy, EgressAllowlistError, type EgressContext } from '@objectstack/core/egress';
 import { MemoryHttpOutbox } from './memory-http-outbox.js';
@@ -19,11 +19,19 @@ import { MessagingServicePlugin } from './messaging-service-plugin.js';
 let server: Server;
 let base: string;
 let hits = 0;
+let received: Array<{ host: string; headers: IncomingHttpHeaders }> = [];
 
 beforeAll(async () => {
-    server = createServer((_req, res) => {
+    server = createServer((req, res) => {
         hits++;
-        res.writeHead(200, { 'content-type': 'text/plain' });
+        received.push({ host: (req.headers.host ?? '').split(':')[0]!, headers: req.headers });
+        const m = /^\/redirect\?to=(.+)$/.exec(req.url ?? '');
+        if (m) {
+            res.writeHead(307, { location: decodeURIComponent(m[1]!) });
+            res.end();
+            return;
+        }
+        res.writeHead(req.url === '/signed-only' && !req.headers['x-objectstack-signature'] ? 401 : 200, { 'content-type': 'text/plain' });
         res.end('received');
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -36,13 +44,14 @@ afterAll(async () => {
 
 beforeEach(() => {
     hits = 0;
+    received = [];
 });
 
 afterEach(() => {
     vi.unstubAllEnvs();
 });
 
-async function deliverOnce(url: string, options: { egress?: ReturnType<typeof createEgressGuard>; organizationId?: string } = {}) {
+async function deliverOnce(url: string, options: { egress?: ReturnType<typeof createEgressGuard>; organizationId?: string; headers?: Record<string, string>; signingSecret?: string } = {}) {
     const outbox = new MemoryHttpOutbox();
     const id = await outbox.enqueue({
         source: 'webhook',
@@ -51,6 +60,8 @@ async function deliverOnce(url: string, options: { egress?: ReturnType<typeof cr
         url,
         payload: { hello: 'world' },
         ...(options.organizationId ? { organizationId: options.organizationId } : {}),
+        ...(options.headers ? { headers: options.headers } : {}),
+        ...(options.signingSecret ? { signingSecret: options.signingSecret } : {}),
     });
     const dispatcher = new HttpDispatcher({ nodeId: 'n1', outbox, partitionCount: 1, egress: options.egress });
     await dispatcher.tick();
@@ -124,6 +135,52 @@ describe('CONTROL: an allowed target delivers', () => {
         expect(row.status).toBe('pending');
         expect(row.nextRetryAt).toBeTypeOf('number');
         expect(row.error?.startsWith('EGRESS_REFUSED')).toBe(false);
+    });
+});
+
+describe("a delivery's headers and signature go only to the origin its url names", () => {
+    const custom = ['authorization', 'x-api-key', 'x-objectstack-attempt', 'x-objectstack-delivery', 'x-objectstack-signature'];
+    const customAt = (i: number) => [received[i]!.host, custom.filter((name) => received[i]!.headers[name] !== undefined)];
+    const port = () => new URL(base).port;
+    const deliverSigned = (to: string) =>
+        deliverOnce(`http://hooks.example:${port()}/redirect?to=${encodeURIComponent(to)}`, {
+            egress: createEgressGuard({
+                policy: createEnvEgressPolicy({ allowedTargets: 'hooks.example,second.example' }),
+                resolve: async () => [{ address: '127.0.0.1' }],
+            }),
+            headers: { Authorization: 'Bearer t-1', 'X-Api-Key': 'k-1' },
+            signingSecret: 's-1',
+        });
+
+    it('a redirect to another origin is sent neither, and is still followed', async () => {
+        const row = await deliverSigned(`http://second.example:${port()}/landed`);
+        expect(row.status).toBe('success');
+        expect([customAt(0), customAt(1)]).toEqual([['hooks.example', custom], ['second.example', []]]);
+        expect(received[1]!.headers).toMatchObject({ 'content-type': 'application/json', 'user-agent': 'ObjectStack-Http/1.0' });
+    });
+
+    it('CONTROL: a redirect within the origin is sent both', async () => {
+        const row = await deliverSigned('/signed-only');
+        expect(row.status).toBe('success');
+        expect([customAt(0), customAt(1)]).toEqual([['hooks.example', custom], ['hooks.example', custom]]);
+    });
+
+    it('a failure status answered after such a redirect records both origins and the remedy, and no path', async () => {
+        const row = await deliverSigned(`http://second.example:${port()}/signed-only`);
+        expect(row.status).toBe('dead');
+        expect(row.responseCode).toBe(401);
+        expect(row.error).toContain(
+            `HTTP 401 from http://second.example:${port()}, reached by a redirect from http://hooks.example:${port()}. `,
+        );
+        expect(row.error).toContain('set the url to the final address');
+        expect(row.error).not.toContain('signed-only');
+    });
+
+    it('CONTROL: a failure status without such a redirect records the status alone', async () => {
+        const row = await deliverOnce(`${base}/signed-only`, {
+            egress: createEgressGuard({ policy: { canConnect: () => ({ allow: true }) } }),
+        });
+        expect(row.error).toBe('HTTP 401');
     });
 });
 

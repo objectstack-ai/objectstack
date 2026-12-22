@@ -18,8 +18,8 @@ import { describe, it, expect, vi } from 'vitest';
 import { registerPackageRoutes } from './package-routes.js';
 import { unknownQueryParamRefusalMessage } from './query-allowlist.js';
 
-const AUTHOR = { resolveExecutionContext: async () => ({ userId: 'u_pkg', systemPermissions: ['manage_metadata'] }) };
-const VIEWER = { resolveExecutionContext: async () => ({ userId: 'u_viewer', systemPermissions: [] as string[] }) };
+const AUTHOR = { resolveTenancyPosture: async () => undefined, resolveExecutionContext: async () => ({ userId: 'u_pkg', systemPermissions: ['manage_metadata'] }) };
+const VIEWER = { resolveTenancyPosture: async () => undefined, resolveExecutionContext: async () => ({ userId: 'u_viewer', systemPermissions: [] as string[] }) };
 
 const BODY = { manifest: { id: 'com.acme.app', version: '1.0.0' }, metadata: {} };
 

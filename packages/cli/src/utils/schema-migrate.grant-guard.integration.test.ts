@@ -40,6 +40,8 @@ import { collectSchemaSyncIndexes } from './schema-sync-indexes.js';
 // MODULE LOAD: `bootSchemaStack` reaches them through dynamic `import()`s,
 // which vitest clocks (`scripts/check-test-source-alias.mjs`).
 import '@objectstack/runtime';
+import '@objectstack/cloud-connection';
+import '@objectstack/spec/migrations';
 import '@objectstack/metadata-protocol';
 import '@objectstack/platform-objects/plugin';
 import '@objectstack/plugin-audit';
@@ -195,7 +197,8 @@ describe('[#32460] os migrate plan lists the guard os migrate apply builds, and 
     const file = join(dir, 'plan-fresh.db');
     const { steps } = await planListing(file);
 
-    expect(steps).toEqual([expect.objectContaining({ table: GRANTS, index: GUARD, status: 'build', onCreatedTable: true })]);
+    expect(steps.filter((s) => s.table === GRANTS))
+      .toEqual([expect.objectContaining({ table: GRANTS, index: GUARD, status: 'build', onCreatedTable: true })]);
   }, CASE_TIMEOUT_MS);
 
   it('an upgraded grant table without the guard: listed; after apply builds it, the plan lists nothing', async () => {

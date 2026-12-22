@@ -7,7 +7,7 @@
 | `os init` | Scaffold a new project (alternative to `npx create-objectstack`) |
 | `os dev` | Start the dev server with hot metadata reload. `--seed-admin` (default **on** for plain `os dev`) seeds a loginable dev admin **in-process via the runtime** (env vars `OS_SEED_ADMIN*`) with **no login** yet (default `admin@objectos.ai` / `admin123`; override with `--admin-email` / `--admin-password`; disable with `--no-seed-admin`). `--fresh` = ephemeral clean OS_HOME/DB, implies `--seed-admin`. |
 | `os dev --ui` | Also mount the bundled Console portal at `/_console/` (there is no separate `os studio` command) |
-| `os validate` | Validate `objectstack.config.ts` — see [Verify your work](#verify-your-work) |
+| `os validate` | Validate `objectstack.config.ts` — [Verify your work](#verify-your-work) |
 | `os lint` | Style/convention lint on metadata files |
 | `os info` | Print a metadata summary of the config (objects, apps, and other collections; `--json`) |
 | `os doctor` | Diagnose common setup issues |
@@ -72,11 +72,11 @@ Port resolution is the same for `os dev` and `os start` (both spawn `os serve`):
   `Invalid origin` 403 / CORS failures):
   - reverse-proxy upstream (`nginx`/`caddy`)
   - `OS_AUTH_URL` / better-auth `baseURL` + `callbackURL`, and an approvals
-    `publicBaseUrl` if set (a mismatch fails the boot, see pitfalls)
+    `publicBaseUrl` if set (a mismatch fails the boot: pitfalls)
   - `OS_TRUSTED_ORIGINS` (CORS allow-list)
   - the app's `hostname`
-- **Recommended topology:** terminate TLS on a reverse proxy (`:443`) and let
-  the app listen on an internal high port (e.g. `8080`).
+- **Recommended topology:** TLS on a reverse proxy (`:443`) in front of the
+  app's internal high port.
 
 ## Data & migrations
 
@@ -95,7 +95,7 @@ Port resolution is the same for `os dev` and `os start` (both spawn `os serve`):
 | `os environments use-runtime <url> --token <key>` | Deploy to a self-hosted runtime instead: the key (one it issued) is tried first (`--no-verify` skips), then kept in `~/.objectstack/cloud.json` (0600) across cloud login/logout. `--forget` or `os environments switch` targets the cloud again |
 | `os cloud login` / `logout` / `whoami` | Cloud auth subcommands (there are no `os cloud logs/metrics/status`) |
 | `os deploy` (or `npm run deploy`, or `d` in `os dev`) | See an edit on your org's ObjectOS Cloud environment: build, publish `<manifest.version>-dev.<timestamp>`, install, wait until served. Environment: `--env <id>`, else the one `os environments switch` recorded (kept across `os cloud login`), else your organization's only one. `--no-wait`; `--wait-timeout <seconds>` (600). A `use-runtime` target: below |
-| `os package publish [dist/objectstack.json] [--env … --install --visibility org]` | Upload the compiled artifact as a versioned package to the cloud catalog (ADR-0008 P3). Listing file, README, review and every screen the customer's administrator meets: [Marketplace handbook](https://objectstack.ai/docs/deployment/marketplace-handbook) |
+| `os package publish [dist/objectstack.json] [--env … --install --visibility org]` | Upload the compiled artifact as a versioned package to the cloud catalog (ADR-0008 P3). Listing, README, review, admin screens: [Marketplace handbook](https://objectstack.ai/docs/deployment/marketplace-handbook) |
 | `os package install <manifest-id │ ./dist/objectstack.json> [--version │ -u/--url]` | Install a package into a **running** runtime. Catalog mode (by manifest id) or air-gapped local-artifact mode. Auths as a **target runtime** user (`-t/--token` or `--email/--password`; env `OS_RUNTIME_TOKEN` or `OS_RUNTIME_EMAIL`/`OS_RUNTIME_PASSWORD`), not the cloud login. No `-u`: the `use-runtime` runtime and, with no `-t`/`--email`, its key; else `http://localhost:3000` |
 | `os mcp connect` | Register the cloud environment's MCP server (picked as `os deploy` picks it) with Claude Code (`claude mcp add`); `--url <base>` for a self-hosted or local server (named `objectstack`); `--name`; `--print` runs nothing (other clients). Stores no token: the client runs the server's own OAuth |
 
@@ -103,9 +103,8 @@ Port resolution is the same for `os dev` and `os start` (both spawn `os serve`):
 
 **A `use-runtime` target** (no `--env`) asks for no cloud login: build, dry-run plan, install, live on `hotLoaded`. Exit 1: a failed build; a dry run refused, unserved (no install-local) or ignored (an older runtime installed: upgrade it); an install refusal (rerun with the `--confirm-access-upgrade` / `--confirm-upgrade <token>` it printed, or `--confirm-global-uniques` if its installation-wide `unique` constraints are meant platform-wide, else set them `unique: 'organization'`); installed but not loaded (live after a restart).
 
-> **Cloud connection & marketplace (`@objectstack/cloud-connection`, ADR-0008/0009):**
-> the open runtime-side cloud client; its `MarketplaceInstallLocalPlugin` serves the
-> install-local endpoint `os package install` targets.
+> `os package install`'s install-local endpoint is served by `MarketplaceInstallLocalPlugin`
+> (`@objectstack/cloud-connection`, ADR-0008/0009).
 
 ## Mobile push
 
@@ -140,9 +139,8 @@ Test a plugin with `LiteKernel` — it skips the cloud bits and plugin
 discovery. An app tests itself with `bootStack` (objectstack-project). Assemble the same plugins the
 CLI would auto-register (`use()` is synchronous and chainable):
 `new ObjectQLPlugin()`, `new DriverPlugin(new InMemoryDriver())` and
-`new AppPlugin(stack)` (`AppPlugin`: `@objectstack/runtime`; `stack`: a fixture
-config). The vitest shape: [Testing Plugins](./plugin-development.md#testing-plugins);
-the other imports: [Using Plugins](./plugin-development.md#using-plugins).
+`new AppPlugin(stack)` (imports: [Programmatic Bootstrap](./bootstrap.md#programmatic-bootstrap-without-cli)).
+The vitest shape: [Testing Plugins](./plugin-development.md#testing-plugins).
 
 - **Reset between tests:** create a fresh `LiteKernel` per test, and there is no `reset()`.
 - **HTTP-level tests:** mount `createHonoApp({ kernel })` and drive it with `app.request(...)` / `fetch`.
@@ -166,7 +164,7 @@ own plugins), never a driver. Construct `DriverPlugin` yourself only when
 **you** own the runtime — embedding via `Runtime` / `ObjectKernel`, or a test
 that boots a kernel directly:
 `new DriverPlugin(new SqlDriver({ client: 'pg', connection: process.env.DATABASE_URL }))`
-(`@objectstack/runtime`; a full boot:
+(imports and a full boot:
 [Programmatic Bootstrap](./bootstrap.md#programmatic-bootstrap-without-cli)).
 
 ## HTTP Layer (Hono)
@@ -192,8 +190,13 @@ Pass `createHonoApp` its own `rateLimit: { budget: { enabled: true, windowMs, ma
 | Node.js server | `driver-sql` | `plugin-hono-server` / `@objectstack/hono` | Default |
 | Edge (Cloudflare Workers, Vercel Edge) | `driver-turso` | `@objectstack/hono` | Cold-start friendly; LiteKernel only |
 | Serverless (Lambda, Vercel functions) | `driver-sql` (`pg` with pooler) / `driver-mongodb` | `@objectstack/hono` | Mind cold-start: prefer LiteKernel |
-| Browser / WebContainer | `driver-sqlite-wasm` | none (in-process) | Playground, demos |
-| Docker / Kubernetes | any | any | Use `os start` as the entrypoint; pin `PORT` and `EXPOSE` it (see [Ports & networking](#ports--networking)). The official image (`ghcr.io/objectstack-ai/objectstack`): its required variables (pitfalls below) set at runtime, never baked in; an explicit `OS_DATABASE_URL=file:/path/on/a/mounted/volume/app.db` passes, so SQLite on a volume still works |
+| Docker / Kubernetes | any | any | Use `os start` as the entrypoint; pin `PORT` and `EXPOSE` it. The official image (`ghcr.io/objectstack-ai/objectstack`): its required variables (pitfalls below): never baked in; `OS_DATABASE_URL=file:/path/on/a/mounted/volume/app.db` keeps SQLite |
+
+**Office file preview** needs a host-run Gotenberg 9.x; without it Office files only download.
+`OS_STORAGE_PREVIEW_CONVERTER_URL`, `OS_STORAGE_PREVIEW_CONVERTER_USERNAME`, `OS_STORAGE_PREVIEW_CONVERTER_PASSWORD`
+(all or none); `OS_STORAGE_PREVIEW_MAX_SOURCE_MB` (30), `OS_STORAGE_PREVIEW_MAX_PAGES` (50),
+`OS_STORAGE_PREVIEW_TIMEOUT_SECONDS` (25). Setup and fonts:
+[Self-hosting](https://objectstack.ai/docs/deployment/self-hosting#file-preview-word-excel-powerpoint).
 
 ## Health & observability
 
@@ -214,6 +217,6 @@ Pass `createHonoApp` its own `rateLimit: { budget: { enabled: true, windowMs, ma
 | Adapter 404s on auto-generated routes | `enable.apiEnabled: false` on the object, or missing `os build` |
 | LiteKernel test passes, ObjectKernel boot fails | Test missed a plugin the CLI auto-registers — compare your test's `use()` list against the `os dev` boot log |
 | Hot reload misses new objects | Barrel `src/objects/index.ts` not re-exporting |
-| Login works but **Setup / Studio missing** | The logged-in user isn't a platform admin. Setup/Studio are gated by `setup.access` / `studio.access` on `admin_full_access`, auto-granted only to the first registered **human** (`bootstrapPlatformAdmin`). Either sign up first (`--seed-admin`/`--fresh` does this) or check `sys_user_permission_set` for a cross-tenant (`organization_id = NULL`) `admin_full_access` link on your user. Don't edit nav code first. |
+| Login works but **Setup / Studio missing** | The user isn't a platform admin: Setup/Studio are gated by `setup.access` / `studio.access` on `admin_full_access`, auto-granted only to the first registered **human** (`bootstrapPlatformAdmin`). Either sign up first or check `sys_user_permission_set` for a cross-tenant (`organization_id = NULL`) `admin_full_access` link on your user. Don't edit nav code first. |
 | Boot exits: `Public origin: '…' registers …, but '…' already registered` (`PublicOriginRegistrationError`) | plugin-auth's `baseUrl` (`os serve` fills it from `OS_AUTH_URL`, else `BETTER_AUTH_URL`, `OS_BASE_URL`; a loopback one registers nothing) and plugin-approvals' `publicBaseUrl` name two public origins. Set both to the same address, or drop `publicBaseUrl`. |
 | The official image exits at start naming `OS_DATABASE_URL` / `OS_AUTH_SECRET` / `OS_SECRET_KEY` | The image presets `OS_DEPLOYMENT_DURABILITY_CHECK_ENABLED=true`: with any of the three unset, `os start` exits 1 before it writes a database file or a secret. Set the named ones on the run command. Upgrading a container that ran on the image's defaults? **Keep its generated values**, read from the old container's `/home/node/.objectstack` (`docker exec <container> cat <file>`, or its volume): `OS_AUTH_SECRET` is the contents of `auth-secret`, `OS_SECRET_KEY` the contents of `dev-crypto-key`, and the data is `data/objectstack.db` (`OS_DATABASE_URL=file:…` on the kept volume, or migrate it). Fresh values leave every saved credential unreadable and sign everyone out. |

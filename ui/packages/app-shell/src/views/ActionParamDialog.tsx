@@ -171,6 +171,15 @@ export interface ParamDialogState {
    */
   cancelText?: string;
   /**
+   * The action destroys data: paint the submit button destructive. The
+   * caller sets it from the action's declared `variant: 'danger'` — the same
+   * signal, under the same name, that `ActionRunner`'s `confirmOptions` hands
+   * the param-less confirm dialog — so a danger action asks with the same
+   * red button whether or not it collects params. No new key. Absent, the
+   * submit keeps the default button style.
+   */
+  destructive?: boolean;
+  /**
    * Fills the `${...}` holes of each param's `helpText` — the runner's
    * `ParamCollectionHandler` `interpolate` argument, passed through. It runs on
    * the text the user reads (after an inline per-locale map is picked), in the
@@ -1300,6 +1309,7 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
         <DialogFooter>
           <Button variant="outline" className="h-11 sm:h-10" onClick={handleCancel} disabled={submitting}>{state.cancelText || t('actionDialog.cancel')}</Button>
           <Button
+            variant={state.destructive ? 'destructive' : undefined}
             className="h-11 sm:h-10"
             onClick={() => { void handleSubmit(); }}
             disabled={submitting || anyUploading || !!unresolvedKey}

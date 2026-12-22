@@ -564,6 +564,13 @@ object's `fieldGroups` alike. A bounded dialog (`lg` / `xl`) stops at 3 because
 the `xl` dialog's field area already reaches the four-column container tier;
 the fourth column is the `full` dialog's.
 
+The dialog's size follows the same field count, which it knows only once it has
+read the object's schema. A host that already holds the object's definition
+passes it as `ModalForm`'s `objectDef` prop, and the dialog has its final width
+from the first paint. Only the layout reads the prop, and only until the
+dialog's own read lands. Without it, a dialog of more than six fields that
+declares no size opens narrow and widens when the read answers.
+
 Every count is a container-query grid, so it is an upper bound: the form draws
 as many columns as its container is wide enough for, and one column below the
 `@md` tier (a phone, a narrow drawer). Wide field kinds (textarea, rich text,
