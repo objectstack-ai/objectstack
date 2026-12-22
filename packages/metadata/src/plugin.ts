@@ -14,7 +14,7 @@ import { Plugin, PluginContext } from '@objectstack/core';
 import { resolveArtifactPackageOrder, artifactPackageId } from '@objectstack/core';
 import { NodeMetadataManager } from './node-metadata-manager.js';
 import { MemoryLoader } from './loaders/memory-loader.js';
-import { endpointPackageRegistryOf } from './package-endpoints.js';
+import { endpointPackageRegistryOf, handOverEndpointPackageRegistry } from './package-endpoints.js';
 import { restoreWithheldSeedDatasets, withholdRetiredSeedModes, type WithheldSeedDataset } from './artifact-retired-seed-modes.js';
 import { PACKAGE_SLOTTED_STORE_TYPES, bundleEntryKey, carriesPlatformStamp, isBundledStoreType, isPlatformOrigin, storedItemPackageId } from './package-slotted-store.js';
 import { DEFAULT_METADATA_TYPE_REGISTRY, judgeCollectionItemOwnerStamp, OWNER_STAMP_JUDGED_COLLECTIONS } from '@objectstack/spec/kernel';
@@ -922,7 +922,7 @@ export class MetadataPlugin implements Plugin {
         // records, a package installed later included. Resolved when a request
         // is matched, never here: the engine may register after this plugin,
         // and a kernel without one matches the metadata service's own items.
-        this.manager.setEndpointPackageRegistry(() => {
+        handOverEndpointPackageRegistry(this.manager, () => {
             let engine: unknown;
             try { engine = ctx.getService('objectql'); } catch { return undefined; }
             return endpointPackageRegistryOf(engine);

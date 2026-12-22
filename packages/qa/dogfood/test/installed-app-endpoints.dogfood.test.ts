@@ -19,6 +19,8 @@ import { bootStack, type VerifyStack } from '@objectstack/verify';
 import { MarketplaceInstallLocalPlugin } from '@objectstack/cloud-connection';
 
 const INSTALL = '/marketplace/install-local';
+/** Every case here boots, installs and restarts servers, and the hook stops them: minutes on a loaded machine, not vitest's seconds. */
+const SLOW = 300_000;
 const ARMED = { enabled: true, windowMs: 60_000, maxRequests: 1000 };
 
 const object = (name: string) => ({
@@ -45,11 +47,17 @@ const BETA = {
 };
 const gamma = (version: string, apis: unknown[]) => ({
   id: 'com.qa.gamma', name: 'gamma', namespace: 'gamma', version, type: 'app', objects: [object('gamma_item')], apis,
+  flows: [{
+    name: 'gamma_flow', label: 'Gamma flow', type: 'api', runAs: 'user', status: 'active',
+    nodes: [{ id: 'start', type: 'start', label: 'Start' }, { id: 'end', type: 'end', label: 'End' }],
+    edges: [{ id: 'e1', source: 'start', target: 'end' }],
+  }],
 });
 const GAMMA_1 = gamma('1.0.0', [
   find('gamma_items', 'gamma/items', 'gamma_item'),
   find('gamma_old', 'gamma/old', 'gamma_item'),
   find('gamma_open', 'gamma/open', 'gamma_item', OPEN),
+  { name: 'gamma_run', path: '/api/v1/apps/gamma/run', method: 'POST', type: 'flow', target: 'gamma_flow' },
 ]);
 /** Drops `gamma_old`, moves `gamma_items`, adds `gamma_new`. */
 const GAMMA_2 = gamma('1.1.0', [
@@ -73,13 +81,13 @@ beforeAll(() => {
   root = mkdtempSync(join(tmpdir(), 'installed-app-endpoints-'));
   previousHome = process.env.OS_HOME;
   process.env.OS_HOME = join(root, 'home');
-});
+}, SLOW);
 afterAll(async () => {
   for (const server of booted) await server.stop().catch(() => undefined);
   if (previousHome === undefined) delete process.env.OS_HOME;
   else process.env.OS_HOME = previousHome;
   rmSync(root, { recursive: true, force: true });
-});
+}, SLOW);
 
 interface Session { server: VerifyStack; admin: string; member: string }
 
@@ -113,11 +121,11 @@ const callers = async (session: Session, path: string) => [
 async function announced({ server, admin }: Session, namespace: string) {
   const listed = await (await server.apiAs(admin, 'GET', '/meta/api')).json() as { data?: unknown; items?: unknown[] };
   const items = ((listed.data as { items?: unknown[] })?.items ?? listed.data ?? listed.items ?? []) as Array<{ name: string; path: string }>;
-  const document = await (await server.apiAs(admin, 'GET', '/openapi.json')).json() as { paths: Record<string, { get?: { operationId?: string } }> };
+  const document = await (await server.apiAs(admin, 'GET', '/openapi.json')).json() as { paths: Record<string, { get?: { operationId?: string }; post?: { operationId?: string } }> };
   const mount = `/apps/${namespace}/`;
   return {
     meta: items.filter((item) => item.path.includes(mount)).map((item) => item.name).sort(),
-    openapi: Object.entries(document.paths).filter(([path]) => path.includes(mount)).map(([, at]) => at.get?.operationId).sort(),
+    openapi: Object.entries(document.paths).filter(([path]) => path.includes(mount)).map(([, at]) => (at.get ?? at.post)?.operationId).sort(),
   };
 }
 const both = (...names: string[]) => ({ meta: names, openapi: names });
@@ -143,15 +151,17 @@ describe('endpoints of an app installed on a running server', () => {
 
     await install(session, GAMMA_1);
     expect(await callers(session, 'gamma/items')).toEqual(SERVED);
+    // One that starts the app's own flow, too.
+    expect(await answer(await session.server.apiAs(session.admin, 'POST', '/apps/gamma/run', {}))).toBe('200');
     // The one that needs no sign-in is not served, to anybody, and neither face announces it.
     expect(await callers(session, 'gamma/open')).toEqual(NOWHERE);
-    expect(await announced(session, 'gamma')).toEqual(both('gamma_items', 'gamma_old'));
+    expect(await announced(session, 'gamma')).toEqual(both('gamma_items', 'gamma_old', 'gamma_run'));
 
     await session.server.stop();
     session = await boot(dir, 'm2@example.com');
     expect(await callers(session, 'gamma/items')).toEqual(SERVED);
     expect(await callers(session, 'gamma/open')).toEqual(NOWHERE);
-    expect(await announced(session, 'gamma')).toEqual(both('gamma_items', 'gamma_old'));
+    expect(await announced(session, 'gamma')).toEqual(both('gamma_items', 'gamma_old', 'gamma_run'));
 
     for (const step of ['the upgrade', 'the same version again']) {
       await install(session, GAMMA_2);
@@ -166,7 +176,7 @@ describe('endpoints of an app installed on a running server', () => {
     expect(removed.status, await removed.clone().text()).toBe(200);
     expect(await callers(session, 'gamma/moved')).toEqual(NOWHERE);
     expect(await announced(session, 'gamma')).toEqual(both());
-  }, 300_000);
+  }, SLOW);
 });
 
 describe('endpoints of a module the server boots with', () => {
@@ -205,7 +215,7 @@ describe('endpoints of a module the server boots with', () => {
     session = await boot(dir, 'm4@example.com');
     expect((await session.server.apiAs(session.admin, 'POST', '/data/beta_item', { name: 'from beta' })).status).toBe(201);
     await contested();
-  }, 300_000);
+  }, SLOW);
 
   it('a boot from a configuration that carries `packages[]` serves its modules\' endpoints too', async () => {
     const dir = mkdtempSync(join(root, 'config-'));
@@ -217,5 +227,5 @@ describe('endpoints of a module the server boots with', () => {
     expect(await callers(session, 'beta/items')).toEqual(SERVED);
     expect(await anonymous(session, 'beta/open')).toBe('403 PERMISSION_DENIED');
     expect(await announced(session, 'beta')).toEqual(both('beta_host', 'beta_items', 'beta_open'));
-  }, 300_000);
+  }, SLOW);
 });

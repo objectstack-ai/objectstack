@@ -12,7 +12,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Logger } from '@objectstack/spec/contracts';
 import { EndpointMatcher, endpointIndexKey } from './endpoint-matcher.js';
-import { endpointPackageRegistryOf, type EndpointPackageRegistry } from './package-endpoints.js';
+import { endpointPackageRegistryOf, handOverEndpointPackageRegistry, type EndpointPackageRegistry } from './package-endpoints.js';
 import { MetadataManager } from './metadata-manager.js';
 import { MemoryLoader } from './loaders/memory-loader.js';
 import { MetadataPlugin } from './plugin.js';
@@ -234,7 +234,7 @@ describe('a disabled package is left out, wherever its items are held', () => {
 
   it('through the manager: a package-less row that customizes the package\'s item goes with the package', async () => {
     const manager = new MetadataManager({ formats: ['json'], loaders: [new MemoryLoader()] });
-    manager.setEndpointPackageRegistry(() => registry);
+    handOverEndpointPackageRegistry(manager, () => registry);
     registry.install('beta', 'code');
     // The holder of the name, and the package-less row that fills its slot first.
     manager.registerInMemory('api', 'beta_items', { ...endpoint('beta_items', 'beta/items'), summary: 'customized' });

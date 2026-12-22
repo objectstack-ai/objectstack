@@ -77,6 +77,26 @@ export function endpointPackageRegistryOf(engine: unknown): EndpointPackageRegis
     : undefined;
 }
 
+type EndpointPackageRegistryReader = () => EndpointPackageRegistry | undefined;
+const readers = new WeakMap<object, EndpointPackageRegistryReader>();
+
+/**
+ * Hand a metadata manager the reader of its kernel's package registry, so its
+ * `matchEndpoint` matches the endpoints of an installed package too. `read` is
+ * asked on every match and answers `undefined` where the kernel has none; a
+ * manager nobody handed one matches its own items alone. A function of this
+ * internal module, not a method, because only `MetadataPlugin` calls it and a
+ * method would be part of the published class.
+ */
+export function handOverEndpointPackageRegistry(manager: object, read: EndpointPackageRegistryReader): void {
+  readers.set(manager, read);
+}
+
+/** What the reader handed to `manager` answers now. */
+export function endpointPackageRegistryFor(manager: object): EndpointPackageRegistry | undefined {
+  return readers.get(manager)?.();
+}
+
 /**
  * THE one place that keeps an installed app's no-sign-in endpoint closed.
  *
