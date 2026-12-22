@@ -364,6 +364,7 @@ const FIELD = [
   'master-detail-related-list-tab-by-default',
   'body-table-currency-total-needs-sum-roll-up',
   'transfer-cascade-never-offered-refused',
+  'transfer-cascade-publish-door-refused',
   'publish-refuses-data-model-fields-that-save-and-do-not-work',
   'cel-list-equality-refused', 'cel-equality-ahead-of-a-mismatch-refused', 'record-site-date-number-ordering-refused', 'timestamp-call-number-field-ordering-refused', 'day-offset-field-refused',
 ];
