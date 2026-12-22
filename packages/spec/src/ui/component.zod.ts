@@ -69,7 +69,6 @@ import { AggregationFunction } from '../data/query.zod';
 // outside the `ui` barrel so the two carriers share it without publishing it.
 import { ListViewExportOptionsSchema } from './list-view-export-options';
 import { ActionSchema, ActionType, InlineActionSchema, PageComponentActionLocationSchema, RecordQuickActionsLocationSchema } from './action.zod';
-import { actionDisabledReason } from './action-disabled-reason';
 import { AlertSeveritySchema } from './alert-severity';
 import { ASK_AI_RETIRED } from './action-ask-ai-retired';
 import { CONFIRM_BESIDE_PARAMS_REFUSAL, declaresConfirmBesideParams } from './action-confirm-beside-params';
@@ -3955,6 +3954,13 @@ const actionOnSuccessBlock = () => ActionSchema.in.shape.onSuccess.unwrap();
  * judge both read ({@link rowDeclarativeUpdate}), with the action's own texts.
  */
 const actionOperation = () => ActionSchema.in.shape.operation.unwrap();
+
+/**
+ * [#41390] A container member's `disabledReason`: `ActionSchema`'s own slot (a
+ * non-blank string or an inline locale map), by reference, so a greyed action
+ * gives its reason under one rule wherever it is drawn.
+ */
+const actionDisabledReason = () => ActionSchema.in.shape.disabledReason.unwrap();
 
 /**
  * [#24394] A page action row's `patch` — REMOVED, a `retiredKey()` tombstone
