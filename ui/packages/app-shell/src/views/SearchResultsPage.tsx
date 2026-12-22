@@ -104,7 +104,7 @@ export function SearchResultsPage() {
   // Memoised for cost only (ui AGENTS.md #10): every consumer below re-derives
   // from the leaves' content, and the record search keys on the object names.
   const gates = useNavMemberGates(activeApp ?? undefined);
-  const { evaluateVisibility, checkPermission, checkCapability, can } = gates;
+  const { evaluateVisibility, checkPermission, checkCapability, can, entryData } = gates;
   const shownLeaves = useMemo(
     () =>
       flattenNavigation(
@@ -121,7 +121,7 @@ export function SearchResultsPage() {
   // Build searchable items from navigation
   const allItems = useMemo((): SearchResult[] => {
     if (!activeApp) return [];
-    const templateContext = { currentUserId: user?.id ?? null, currentOrgId: activeOrganization?.id ?? null };
+    const templateContext = { currentUserId: user?.id ?? null, currentOrgId: activeOrganization?.id ?? null, entryData };
     return shownLeaves.map((item: any) => {
       const { href } = resolveHref(item, baseUrl, templateContext);
 
@@ -138,7 +138,7 @@ export function SearchResultsPage() {
         description: item.description,
       };
     }).filter((item: SearchResult) => item.href !== '#');
-  }, [activeApp, shownLeaves, baseUrl, user?.id, t, targetLabel, language]);
+  }, [activeApp, shownLeaves, baseUrl, user?.id, entryData, t, targetLabel, language]);
 
   // Filter results
   const results = useMemo(() => {

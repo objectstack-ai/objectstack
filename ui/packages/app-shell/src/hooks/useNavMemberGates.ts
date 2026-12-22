@@ -56,8 +56,9 @@
  * An entry may declare the spec's API `dataSource`
  * (`{ provider: 'api', read: { url }, path? }`, `BaseNavItemSchema.dataSource`):
  * its `visible` reads the value the binding selects as `data`
- * (`data.total == 1`). Only `visible` reads it: not the label, not the target,
- * and not the entry's `children`. {@link useNavVisibility} is the one evaluator
+ * (`data.total == 1`), and an `object` entry's `recordId` reads it as `{data}`
+ * (objectstack#41604). Nothing else does: not the label, not another target
+ * key, and not the entry's `children`. {@link useNavVisibility} is the one evaluator
  * every navigation surface of the shell hands its guard: the sidebar, the
  * landing and the command palette through {@link useNavMemberGates}, the
  * `nav:menu` block directly. It reads each binding an app's navigation declares
@@ -70,7 +71,11 @@
  * `visible` holds over that value: while the read is pending, when it fails,
  * when `path` selects nothing, or when the spec refuses the binding, the entry
  * is hidden. An entry without the key is evaluated exactly as before, with no
- * read and no wait.
+ * read and no wait. An entry whose `recordId` reads `{data}` is hidden as well
+ * when the value it selects names no record (`null`, a list, a whole record):
+ * it has no page to open. The same reads give every surface's link its id
+ * (`entryData`, handed to `resolveHref` in the template context), so the row's
+ * address, its current-page mark and its visibility cannot disagree.
  *
  * ## An app's AI inquiry entry (objectstack#37833)
  *
@@ -94,7 +99,13 @@
  */
 
 import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { hasVisibleNavigationItems, type NavigationVisibilityOptions } from '@object-ui/layout';
+import {
+  hasVisibleNavigationItems,
+  navRecordIdFromData,
+  navRecordIdReadsData,
+  type NavTemplateContext,
+  type NavigationVisibilityOptions,
+} from '@object-ui/layout';
 import type { NavigationItem } from '@object-ui/types';
 import type { ExpressionEvaluator } from '@object-ui/core';
 import {
@@ -339,6 +350,8 @@ export function navEntryVisible(
   if (entry && isElementApiDataSourceShape(entry.dataSource)) {
     const read = readEntry(entry);
     if (read.status !== 'ready') return false;
+    // objectstack#41604 — a target the read did not name is no target.
+    if (navRecordIdReadsData(entry) && navRecordIdFromData(read.data) === null) return false;
     return evaluateNavigationVisibility(expression, evaluator.withContext({ data: read.data }), scopeBound);
   }
   return evaluateNavigationVisibility(expression, evaluator, scopeBound);
@@ -349,21 +362,17 @@ export function navEntryVisible(
  * the shell's expression evaluator and the bindings `app` declares. The sidebar
  * and the command palette (through {@link useNavMemberGates}) and the `nav:menu`
  * block each build theirs here, so they cannot disagree.
+ *
+ * It comes with the read state it is built on, so a consumer that must tell
+ * "hidden" from "not answered yet" asks the same reads instead of issuing its
+ * own (objectui#13097), and with `entryData`, the value each entry's binding
+ * selected, for the template context a surface resolves its links with
+ * (objectstack#41604).
  */
-export function useNavVisibility(
-  app: unknown,
-): (expression: NavigationItem['visible'], entry?: NavigationItem) => boolean {
-  return useNavVisibilityAndReads(app).evaluate;
-}
-
-/**
- * {@link useNavVisibility}'s evaluator together with the read state it is built
- * on, so a consumer that must tell "hidden" from "not answered yet" asks the
- * same reads instead of issuing its own (objectui#13097).
- */
-function useNavVisibilityAndReads(app: unknown): {
+export function useNavVisibility(app: unknown): {
   evaluate: (expression: NavigationItem['visible'], entry?: NavigationItem) => boolean;
   readEntry: (entry: NavigationItem) => NavEntryDataRead;
+  entryData: NonNullable<NavTemplateContext['entryData']>;
 } {
   const { evaluator } = useExpressionContext();
   const scopeBound = useHasExpressionScope();
@@ -382,7 +391,14 @@ function useNavVisibilityAndReads(app: unknown): {
       aiChat === 'pending' && isAiChatNavEntry(entry) ? AI_CHAT_PENDING : readEntryData(entry),
     [readEntryData, aiChat],
   );
-  return { evaluate, readEntry };
+  const entryData = useCallback(
+    (entry: NavigationItem): unknown => {
+      const read = readEntryData(entry);
+      return read.status === 'ready' ? read.data : undefined;
+    },
+    [readEntryData],
+  );
+  return { evaluate, readEntry, entryData };
 }
 
 /** The member's gates, as the sidebar applies them. */
@@ -403,9 +419,12 @@ export interface NavMemberGates {
  * app root's landing can tell an entry that is hidden from one whose read has
  * not answered yet, without a read of its own. An `ai:chat` entry reads as
  * pending while the agent catalog has not answered (objectstack#37833).
+ * `entryData` is the value those reads selected, for the template context the
+ * surface resolves its links with (objectstack#41604).
  */
 export interface NavMemberGatesWithReads extends NavMemberGates {
   readEntry: (entry: NavigationItem) => NavEntryDataRead;
+  entryData: NonNullable<NavTemplateContext['entryData']>;
 }
 
 /**
@@ -421,7 +440,7 @@ export function useNavMemberGates(forApp?: Record<string, unknown>): NavMemberGa
   const { app: frameApp } = useExpressionContext();
   const app: Record<string, unknown> = forApp ?? frameApp;
   // objectui#13029 — the entries of the app this frame renders may bind data.
-  const { evaluate: evalVis, readEntry } = useNavVisibilityAndReads(app);
+  const { evaluate: evalVis, readEntry, entryData } = useNavVisibility(app);
 
   // Permission check for nav `requiredPermissions` entries.
   //
@@ -547,7 +566,7 @@ export function useNavMemberGates(forApp?: Record<string, unknown>): NavMemberGa
     [registeredObjectNames, missingObjectNames, readObjectScope],
   );
 
-  return { evaluateVisibility: evalVis, checkPermission: checkPerm, checkCapability: checkCap, can, readEntry };
+  return { evaluateVisibility: evalVis, checkPermission: checkPerm, checkCapability: checkCap, can, readEntry, entryData };
 }
 
 /**

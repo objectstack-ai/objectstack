@@ -32,8 +32,8 @@
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, cleanup, within, act } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { render, screen, waitFor, cleanup, within, act, fireEvent } from '@testing-library/react';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 
 // Module scope, never a `beforeAll` (AGENTS.md §测试纪律, objectui#3010).
 import '@object-ui/components';
@@ -122,13 +122,18 @@ function SidebarHost({ items }: { items: NavigationItem[] }) {
           evaluateVisibility={gates.evaluateVisibility}
           checkPermission={gates.checkPermission}
           checkCapability={gates.checkCapability}
+          templateContext={{ entryData: gates.entryData }}
         />
       </div>
     </SidebarProvider>
   );
 }
 
-function renderSurface(surface: Surface, app: ReturnType<typeof appFor>, apiFetch: ApiFetch) {
+function LocationProbe() {
+  return <output data-testid="path">{useLocation().pathname}</output>;
+}
+
+function renderSurface(surface: Surface, app: ReturnType<typeof appFor>, apiFetch: ApiFetch, at = '/apps/crm') {
   const element =
     surface === 'sidebar' ? (
       <SidebarHost items={app.navigation} />
@@ -145,9 +150,10 @@ function renderSurface(surface: Surface, app: ReturnType<typeof appFor>, apiFetc
         <MePermissionsProvider initialPermissions={ANSWER}>
           <MetadataCtx.Provider value={metadata(app) as never}>
             <ExpressionProvider app={app}>
-              <MemoryRouter initialEntries={[surface === 'palette' ? '/apps/crm?palette=1' : '/apps/crm']}>
+              <MemoryRouter initialEntries={[surface === 'palette' ? `${at}?palette=1` : at]}>
+                <LocationProbe />
                 <Routes>
-                  <Route path="/apps/:appName" element={element} />
+                  <Route path="/apps/:appName/*" element={element} />
                 </Routes>
               </MemoryRouter>
             </ExpressionProvider>
@@ -239,4 +245,71 @@ describe.each(SURFACES)('objectui#13029 — a nav entry reads its API dataSource
     expect(drawn(surface)).toEqual(['Home']);
     expect(apiFetch).not.toHaveBeenCalled();
   });
+});
+
+/**
+ * objectstack#41604 — an `object` entry's `recordId` reads the same value as
+ * `{data}`: the entry opens that record inside the console, and is drawn only
+ * once the read has named one.
+ */
+describe.each(SURFACES)('objectstack#41604 — a nav entry opens the record its dataSource names (%s)', (surface) => {
+  function systemApp(url: string) {
+    const navigation = [
+      { id: 'nav_envs', type: 'object', objectName: 'env', label: 'Environments' },
+      {
+        id: 'nav_system', type: 'object', objectName: 'env', label: 'System', recordId: '{data}',
+        dataSource: { provider: 'api', read: { url }, path: 'data.id' },
+      },
+    ] as NavigationItem[];
+    return { name: 'crm', label: 'CRM', active: true, navigation };
+  }
+  const answers = (body: unknown, status = 200) => vi.fn<ApiFetch>(async () => jsonResponse(body, status));
+  /** The entry's element: a palette row is found by its text, the menus' rows are links. */
+  const entry = (label: string): HTMLElement | undefined =>
+    (surface === 'palette'
+      ? Array.from(document.querySelectorAll<HTMLElement>('[cmdk-item]'))
+      : screen.queryAllByRole('link')
+    ).find((el) => (el.textContent ?? '').trim() === label);
+
+  it('opens the record in the console, with no document load', async () => {
+    renderSurface(surface, systemApp(freshUrl()), answers({ data: { id: 'env_1' } }));
+    await waitFor(() => expect(entry('System')).toBeDefined());
+    if (surface !== 'palette') expect(entry('System')).toHaveAttribute('href', '/apps/crm/env/record/env_1');
+    // The router took the click: a plain link would leave the location as it was.
+    fireEvent.click(entry('System')!);
+    await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent('/apps/crm/env/record/env_1'));
+  });
+
+  it.each([
+    ['the read is refused (HTTP 403)', { error: 'x' }, 403],
+    ['`path` selects nothing', { data: {} }, 200],
+    ['the value is `null`', { data: { id: null } }, 200],
+    ['the value is a whole record', { data: { id: { id: 'env_1' } } }, 200],
+  ])('is not drawn when %s, and never opens the list instead', async (_name, body, status) => {
+    const apiFetch = answers(body, status);
+    renderSurface(surface, systemApp(freshUrl()), apiFetch);
+    await settle(apiFetch);
+    expect(entry('Environments')).toBeDefined();
+    expect(entry('System')).toBeUndefined();
+  });
+
+  if (surface !== 'palette') {
+    const current = () => {
+      const marked = surface === 'sidebar'
+        ? screen.queryAllByRole('link').filter((el) => el.getAttribute('data-active') === 'true')
+        : screen.queryAllByRole('link').filter((el) => el.getAttribute('aria-current') === 'page');
+      return marked.map((el) => (el.textContent ?? '').trim());
+    };
+
+    it('is the marked entry on its own record', async () => {
+      renderSurface(surface, systemApp(freshUrl()), answers({ data: { id: 'env_1' } }), '/apps/crm/env/record/env_1');
+      await waitFor(() => expect(current()).toEqual(['System']));
+    });
+
+    it('is not marked on another record of the same object', async () => {
+      renderSurface(surface, systemApp(freshUrl()), answers({ data: { id: 'env_1' } }), '/apps/crm/env/record/env_2');
+      await waitFor(() => expect(entry('System')).toBeDefined());
+      expect(current()).toEqual(['Environments']);
+    });
+  }
 });

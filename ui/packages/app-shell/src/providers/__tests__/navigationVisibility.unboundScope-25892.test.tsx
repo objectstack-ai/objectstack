@@ -83,7 +83,7 @@ describe('evaluateNavigationVisibility on a frame with no predicate scope (objec
 
 describe('useNavVisibility picks the frame from the mounted provider (objectstack#25892)', () => {
   it('no ExpressionProvider: withheld, and silent', () => {
-    const { result } = renderHook(() => ({ evaluate: useNavVisibility(undefined), scoped: useHasExpressionScope() }));
+    const { result } = renderHook(() => ({ evaluate: useNavVisibility(undefined).evaluate, scoped: useHasExpressionScope() }));
     expect(result.current.scoped).toBe(false);
     expect(result.current.evaluate(NOT_SALES_REP as never)).toBe(false);
     expect(result.current.evaluate(CAN_READ_LEAD as never)).toBe(false);
@@ -95,7 +95,7 @@ describe('useNavVisibility picks the frame from the mounted provider (objectstac
     const wrapper = ({ children }: { children: React.ReactNode }) => (
       <ExpressionProvider user={user}>{children}</ExpressionProvider>
     );
-    const { result } = renderHook(() => ({ evaluate: useNavVisibility(undefined), scoped: useHasExpressionScope() }), {
+    const { result } = renderHook(() => ({ evaluate: useNavVisibility(undefined).evaluate, scoped: useHasExpressionScope() }), {
       wrapper,
     });
     expect(result.current.scoped).toBe(true);

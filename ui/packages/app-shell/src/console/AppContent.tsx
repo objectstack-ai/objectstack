@@ -2167,6 +2167,12 @@ function carryQueryOntoLanding(target: string, search: string, hash: string): st
 }
 
 /**
+ * Stands in for a record id a pending read has not answered yet, in the app
+ * root's undecided landing only (objectstack#41604). Never navigated to.
+ */
+const PENDING_RECORD_ID = '-';
+
+/**
  * The app root (`/apps/:appName`): navigates to the app's landing, or says the
  * member has nothing here.
  *
@@ -2214,6 +2220,8 @@ function AppRootLanding({
   canonicalRoot: string | null;
 }) {
   const gates = useNavMemberGates();
+  // objectstack#41604 — an entry's own bound value gives its `recordId`'s `{data}`.
+  const landingCtx: NavTemplateContext = { ...ctx, entryData: gates.entryData };
   const location = useLocation();
   // objectstack#35881 — on a phone the app's root is the app's home: its whole
   // menu, drawn by the sidebar into this page (`PhoneAppHome`), rather than a
@@ -2251,7 +2259,7 @@ function AppRootLanding({
     app,
     [navigation, ...shownApp.areas.map((area) => area.navigation)],
     gates.evaluateVisibility,
-    ctx,
+    landingCtx,
   );
   // objectui#13097 — the same questions, as if every pending read showed its
   // entry. A different answer means a pending read is still deciding it.
@@ -2264,7 +2272,13 @@ function AppRootLanding({
     app,
     [undecided, ...undecidedApp.areas.map((area) => area.navigation)],
     gates.evaluateVisibility,
-    ctx,
+    // A record a pending read has not named yet is still a landing of its own:
+    // without the stand-in it would have no route, and the root would land on
+    // the next entry before the read answers.
+    {
+      ...ctx,
+      entryData: (item) => (gates.readEntry(item).status === 'pending' ? PENDING_RECORD_ID : gates.entryData(item)),
+    },
   );
   // objectstack#35881 — a phone never redirects to an entry: the menu is the
   // page. An app that shows this member no entry, now or once its pending

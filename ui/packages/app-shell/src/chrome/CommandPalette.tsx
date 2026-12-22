@@ -62,7 +62,7 @@ import {
 import { useObjectLabel, usePredicateScope, useRecordSearch, type RecordSearchHit } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
 import { useTheme } from './ThemeProvider.js';
-import { navEntriesShownToMember, useNavMemberGates, type NavMemberGates } from '../hooks/useNavMemberGates.js';
+import { navEntriesShownToMember, useNavMemberGates, type NavMemberGates, type NavMemberGatesWithReads } from '../hooks/useNavMemberGates.js';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { resolveKeyedI18nLabel, getRecordDisplayName, appRouteSegment } from '../utils/index.js';
 import { appAddressSegment, filterActiveApps } from '../utils/appRoute.js';
@@ -289,7 +289,7 @@ function AppCommandPaletteBody(props: AppCommandPaletteProps) {
  * `gates`: the member's navigation gates in the app scope, `null` in the
  * `studio` scope, which has no navigation and lists no app report.
  */
-function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates | null }) {
+function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGatesWithReads | null }) {
   const { gates } = props;
   const inStudio = props.scope === 'studio';
   const { apps, activeApp, objects, onAppChange, dataSource } = inStudio ? NO_APP : props;
@@ -336,9 +336,10 @@ function CommandPaletteBody(props: CommandPaletteProps & { gates: NavMemberGates
     return segment ? `/apps/${segment}` : baseUrl;
   };
   const { user, activeOrganization } = useAuth();
+  const entryData = gates?.entryData;
   const templateContext = useMemo(
-    () => ({ currentUserId: user?.id ?? null, currentOrgId: activeOrganization?.id ?? null }),
-    [user?.id, activeOrganization?.id],
+    () => ({ currentUserId: user?.id ?? null, currentOrgId: activeOrganization?.id ?? null, entryData }),
+    [user?.id, activeOrganization?.id, entryData],
   );
 
   // Close, then run. A plain function, not a memo: it must call THIS render's

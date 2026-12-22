@@ -92,8 +92,8 @@ Links to an object's list view:
 Three optional target fields refine where the entry lands. They are **mutually exclusive** — combining `filters` with `recordId` or `viewName` is rejected at validation, and the only tolerated pairing is the legacy `recordId` + `viewName` (where `recordId` wins and `viewName` is ignored):
 
 - `viewName` — anchor the entry to a named list view.
-- `recordId` — deep-link straight to one record ("My Profile"); supports `{current_user_id}` / `{current_org_id}` template variables.
-- `filters` — a one-off parameterized slice: the entry lands on the **bare data surface** (`/:objectName/data`) with each condition serialized as a removable `filter[<field>]=<value>` URL chip, not anchored to any saved view. Use it for drill-throughs and "assigned to me"-style links instead of authoring a view; values support the same template variables. The surface shows what row-level permissions allow — it is not a security feature.
+- `recordId` — deep-link straight to one record ("My Profile"); supports `{current_user_id}` / `{current_org_id}` template variables, and `{data}` for a record only the server can name — see [Open a record the server names](#open-a-record-the-server-names).
+- `filters` — a one-off parameterized slice: the entry lands on the **bare data surface** (`/:objectName/data`) with each condition serialized as a removable `filter[<field>]=<value>` URL chip, not anchored to any saved view. Use it for drill-throughs and "assigned to me"-style links instead of authoring a view; values support `{current_user_id}` / `{current_org_id}` too, not `{data}`. The surface shows what row-level permissions allow — it is not a security feature.
 
 ```typescript
 { id: 'nav_my_open', type: 'object', label: 'My Open Deals', objectName: 'opportunity',
@@ -120,6 +120,37 @@ A fourth optional field composes with any **list** landing (`viewName`,
 { id: 'nav_envs', type: 'object', label: 'Environments', objectName: 'sys_environment',
   runAction: 'create_environment', icon: 'server' }
 ```
+
+#### Open a record the server names
+
+Some entries stand for one record whose id you cannot write down, because it
+differs per organization. Declare a `dataSource` on the entry, point its `path`
+at the id, and write `recordId: '{data}'`:
+
+```typescript
+{ id: 'nav_our_company', type: 'object', label: 'Our Company', icon: 'building-2',
+  objectName: 'account', recordId: '{data}',
+  dataSource: {
+    provider: 'api',
+    read: { url: '/api/v1/data/account?is_own_company=true&pageSize=1' },
+    path: 'records.0.id',
+  } }
+```
+
+The console reads the endpoint once with its signed-in fetch and opens the
+record as every other entry opens its page, without reloading. The entry is
+marked on that record's page and on no other. A `url` entry over an endpoint
+that redirects to the record does neither: it loads the whole console again, and
+it is never marked.
+
+- The entry is hidden while the read is pending, after it fails (a member who
+  may not read the endpoint never sees it), and when `path` selects nothing or
+  something that is not an id. It never opens the object's list instead.
+- `{data}` is the whole selected value, so select the id itself with `path`.
+  `{data.id}` is not a template variable.
+- `{data}` needs a `dataSource` on the same entry. A group's `dataSource` is not
+  shared with its children.
+- `visible` can read the same value as `data`.
 
 ### Dashboard Navigation
 
@@ -362,6 +393,7 @@ rejected — a divider has nothing to label, gate, or badge.)
 | `order` | `number` | Sort order within the same level (lower = first); entries [contributed by another package](#contributing-navigation-to-another-app) sort in the same level |
 | `badge` | `string \| number` | Badge text or count displayed on the item |
 | `visible` | `Expression` | Visibility predicate (CEL expression) |
+| `dataSource` | `{ provider: 'api', read: { url }, path? }` | One same-origin API read for this entry. Its `visible` reads the selected value as `data`, and an `object` entry's `recordId` reads it as `{data}`. The entry is hidden until the read answers |
 | `requiredPermissions` | `string[]` | Permissions required to see/access this item |
 | `requiresObject` | `string` | Hide/disable unless the named object is registered |
 | `requiresService` | `string` | Hide/disable unless the named kernel service is registered |

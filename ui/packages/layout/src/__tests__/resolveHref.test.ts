@@ -214,6 +214,56 @@ describe('resolveActiveNavItem — single winner across the tree', () => {
 });
 
 // ============================================================================
+// objectstack#41604 — a record whose id the entry's own `dataSource` selects.
+// ============================================================================
+
+describe('`recordId: \'{data}\'` — the entry\'s own bound value (objectstack#41604)', () => {
+  const dataSource = { provider: 'api', read: { url: '/api/v1/env/production' }, path: 'data.id' } as const;
+  const SYSTEM: NavigationItem = {
+    id: 'nav_system', type: 'object', label: 'System', objectName: 'env', recordId: '{data}', dataSource,
+  };
+  const LIST: NavigationItem = { id: 'nav_envs', type: 'object', label: 'Environments', objectName: 'env' };
+  const NAV = [LIST, SYSTEM];
+  const bound = (value: unknown) => ({
+    entryData: (item: NavigationItem) => (item.id === 'nav_system' ? value : undefined),
+  });
+  const activeId = (path: string, value: unknown) =>
+    resolveActiveNavItem(NAV, `${BASE}${path}`, '', BASE, bound(value))?.id ?? null;
+
+  it('opens that record as an in-app route, never a document load', () => {
+    expect(resolveHref(SYSTEM, BASE, bound('env_1'))).toEqual({ href: `${BASE}/env/record/env_1`, external: false });
+    expect(resolveHref({ ...SYSTEM, recordMode: 'edit' }, BASE, bound(7)).href).toBe(`${BASE}/env/record/7/edit`);
+    expect(resolveHref(SYSTEM, BASE, bound('a/b')).href).toBe(`${BASE}/env/record/a%2Fb`);
+  });
+
+  it('is marked on its own record and on no other page', () => {
+    expect(activeId('/env/record/env_1', 'env_1')).toBe('nav_system');
+    expect(activeId('/env/record/env_2', 'env_1')).toBe('nav_envs');
+    expect(activeId('/env', 'env_1')).toBe('nav_envs');
+    expect(resolveActiveNavItem([SYSTEM], `${BASE}/env/record/env_2`, '', BASE, bound('env_1'))).toBeNull();
+    expect(resolveActiveNavItem([SYSTEM], `${BASE}/env`, '', BASE, bound('env_1'))).toBeNull();
+  });
+
+  it.each([
+    ['not answered or failed', undefined],
+    ['null', null],
+    ['an empty string', ''],
+    ['a whole record', { id: 'env_1' }],
+    ['a list', ['env_1']],
+  ])('has no address and marks nothing when the value is %s — never the object\'s list', (_name, value) => {
+    expect(resolveHref(SYSTEM, BASE, bound(value))).toEqual({ href: '#', external: false });
+    expect(resolveActiveNavItem([SYSTEM], `${BASE}/env/record/env_1`, '', BASE, bound(value))).toBeNull();
+    expect(resolveActiveNavItem([SYSTEM], `${BASE}/env`, '', BASE, bound(value))).toBeNull();
+  });
+
+  it('reads only the entry\'s own binding: with no `dataSource`, `{data}` stays a context selector\'s id', () => {
+    const { dataSource: _own, ...plain } = SYSTEM;
+    expect(resolveHref(plain, BASE, { ...bound('env_1'), contextValues: { data: 'ctx_9' } }).href).toBe(`${BASE}/env/record/ctx_9`);
+    expect(resolveHref(SYSTEM, BASE, { ...bound('env_1'), contextValues: { data: 'ctx_9' } }).href).toBe(`${BASE}/env/record/env_1`);
+  });
+});
+
+// ============================================================================
 // component targets (#2918) — the renderer half predates the vocabulary; these
 // items now typecheck as NavigationItem without casts.
 // ============================================================================
