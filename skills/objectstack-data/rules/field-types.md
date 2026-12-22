@@ -5,6 +5,8 @@
 - [Relational](#relational) · [Media](#media) · [Embedded](#embedded-json-sub-objects) · [Calculated](#calculated) · [Enhanced Types](#enhanced-types)
 - [Common Field Configurations](#common-field-configurations)
 
+`check:skill-examples` skips two Currency blocks of `fields` entries.
+
 ## Two spellings: `Field.*` factory or object literal
 
 The tables below give the **object-literal** spelling. Real apps mostly
@@ -14,13 +16,13 @@ per-helper JSDoc and inference (`Field.lookup`'s const generic is what lets
 except a few authored as literals (`tags`, `progress`, `repeater`, `vector`).
 
 <!-- os:check -->
-```typescript
+```ts
 import { Field } from '@objectstack/spec/data';
 
 const fields = {
-  name:       Field.text({ required: true, maxLength: 255 }),
-  stage:      Field.select(['new', 'won'], { required: true }),  // options 1st
-  account_id: Field.lookup('account', { required: true }),       // reference 1st
+  name: Field.text({ required: true, maxLength: 255 }),
+  stage: Field.select(['new', 'won'], { required: true }),  // options 1st
+  account_id: Field.lookup('account', { required: true }),  // reference 1st
 };
 ```
 
@@ -32,7 +34,7 @@ const fields = {
 ## Text & Content
 
 | Type | When to Use | Config |
-|:-----|:------------|:-------|
+|:-|:-|:-|
 | `text` | Single-line strings (names, codes, titles) | `maxLength`, `minLength`, `defaultValue`, `unitConfig` (→ Unit of measure) |
 | `textarea` | Multi-line plain text (notes, descriptions) | `maxLength`, `minLength` |
 | `email` | Email addresses — format validated | `required`, `unique` |
@@ -47,7 +49,7 @@ const fields = {
 ## Numbers
 
 | Type | When to Use | Config |
-|:-----|:------------|:-------|
+|:-|:-|:-|
 | `number` | Numeric value | `min`, `max`, `precision` (total digits, ≥ 1; decimal places are `scale`), `scale`, `unitConfig` (→ Unit of measure) |
 | `currency` | Monetary amounts | `currencyConfig` (→ Currency) |
 | `percent` | Percentage; stored as a fraction (0-1) unless the field declares `max` above 1 (`max: 100`), then whole points; seeds, defaults, API values use that scale | `min`, `max`, `precision`, `scale`, `percentDisplay` — the read-only face: unset or `'bar'` draws a progress bar, `'plain'` the number alone, for a rate or a probability |
@@ -55,7 +57,7 @@ const fields = {
 ## Date & Time
 
 | Type | When to Use | Config |
-|:-----|:------------|:-------|
+|:-|:-|:-|
 | `date` | Date only | `defaultValue` |
 | `datetime` | Date + time | `defaultValue` |
 | `time` | Time only | `defaultValue`, `format` |
@@ -63,14 +65,14 @@ const fields = {
 ## Logic
 
 | Type | When to Use | Config |
-|:-----|:------------|:-------|
+|:-|:-|:-|
 | `boolean` | Checkbox | `defaultValue` |
 | `toggle` | Switch (distinct UI from checkbox) | `defaultValue` |
 
 ## Selection
 
 | Type | When to Use | Config |
-|:-----|:------------|:-------|
+|:-|:-|:-|
 | `select` | Single-choice dropdown | `options` (value, label, color, default) |
 | `multiselect` | Tag-style multi-choice | `options`, `max` |
 | `radio` | Radio group (fewer choices, always visible) | `options` |
@@ -78,17 +80,20 @@ const fields = {
 
 **Critical:** Every option must have lowercase `value` and human-readable `label`.
 
-```typescript
-options: [
+<!-- os:check -->
+```ts
+import { Field } from '@objectstack/spec/data';
+
+Field.select({ options: [
   { label: 'In Progress', value: 'in_progress', color: '#3498db' },
   { label: 'Done', value: 'done', default: true },
-]
+] });
 ```
 
 ## Relational
 
 | Type | When to Use | Key Config |
-|:-----|:------------|:-----------|
+|:-|:-|:-|
 | `lookup` | Reference another object (independent) | `reference`, `lookupFilters`, `multiple`, `deleteBehavior`, `transferBehavior`, `lookupAutofill` |
 | `master_detail` | Parent–child with lifecycle control | `reference`, `deleteBehavior` (`cascade`/`restrict` — `set_null` is refused), `transferBehavior`, `lookupAutofill` |
 | `tree` | Hierarchical self-reference | `reference` — optional; when written, this object's own name (any other object is refused at parse) |
@@ -112,7 +117,7 @@ is converted.
 ## Media
 
 | Type | When to Use | Config |
-|:-----|:------------|:-------|
+|:-|:-|:-|
 | `image` | Images (PNG, JPG, GIF, WebP) | `multiple` |
 | `file` | Attachments | `multiple` |
 | `avatar` | Profile picture | — |
@@ -124,7 +129,7 @@ is converted.
 JSON on the parent row, no separate table/FK:
 
 | Type | When to Use |
-|:-----|:------------|
+|:-|:-|
 | `composite` | Single JSON object, **untyped**: a field declares no sub-fields (`fields`/`subFields` are refused) |
 | `repeater` | JSON **array**, **untyped**: no sub-fields or `columns`; a typed list is a `master_detail` child a parent `fieldGroups[].relatedList` names |
 | `record` | Name-keyed **map** of embedded sub-objects (insertion order = display order; ADR-0007) |
@@ -132,7 +137,7 @@ JSON on the parent row, no separate table/FK:
 ## Calculated
 
 | Type | When to Use | Config |
-|:-----|:------------|:-------|
+|:-|:-|:-|
 | `formula` | Computed on read: neither aggregatable nor a dataset or cube dimension (group key); both need a stored field of its return type with the same `expression` (objectstack-ui → Dashboards → Dataset-Bound Widgets) that reads only its own row (relationships.md → Computed column) | `expression` (CEL, `record.` prefixes), `returnType` (`'number' \| 'text' \| 'boolean' \| 'date' \| 'currency' \| 'percent'`); `'currency'` carries its own `currencyConfig`; `'percent'` is declared, never inferred: a fraction (`0.25` shows `25%`) unless its `max` is above 1; `scale` is its displayed decimal places |
 | `summary` | Roll-up over child records | `summaryOperations` ({ object, function, field? (none for `function: 'count'`), relationshipField?, filter? }) |
 | `autonumber` | Auto-incrementing display format (→ Autonumber) | `format` (shorthand) / `autonumberFormat` (canonical) |
@@ -140,7 +145,7 @@ JSON on the parent row, no separate table/FK:
 ## Enhanced Types
 
 | Type | When to Use | Config |
-|:-----|:------------|:-------|
+|:-|:-|:-|
 | `location` | Coordinates (lat/lng) | — |
 | `address` | Structured address (street, city, country) | — |
 | `code` | Syntax-highlighted code editor | `language` |
@@ -158,13 +163,13 @@ JSON on the parent row, no separate table/FK:
 
 ### Currency
 
-```typescript
-{
-  type: 'currency',
-  currencyConfig: { currencyMode: 'fixed', defaultCurrency: 'USD' },  // ISO 4217
-}
-// per record: { currencyMode: 'record', currencyField: 'currency_code',
-//   homeAmount: { field: 'amount_home', rateDate: 'invoice_date', rateField: 'amount_rate' } }
+<!-- os:check -->
+```ts
+import { Field } from '@objectstack/spec/data';
+
+Field.currency({ currencyConfig: { currencyMode: 'fixed', defaultCurrency: 'USD' } });  // ISO 4217
+Field.currency({ currencyConfig: { currencyMode: 'record', currencyField: 'currency_code',
+  homeAmount: { field: 'amount_home', rateDate: 'invoice_date', rateField: 'amount_rate' } } });
 ```
 
 **Currency resolution.** The value is a bare number in every mode, never
@@ -195,7 +200,7 @@ chain ends at a `currency` field: `defineStack` (`os validate`, the build)
 refuses a cycle (a summary over itself included), `'dynamic'` on any other
 roll-up, and any `currencyConfig` on a `count`.
 
-```typescript
+```ts
 // on project; expense.amount_home is a homeAmount.field
 actual_cost: Field.summary({ summaryOperations: { object: 'expense', field: 'amount_home', function: 'sum' },
   currencyConfig: { currencyMode: 'dynamic' } }),
@@ -207,7 +212,7 @@ is refused) to the parent's `iso_4217_currency` field. The line stores no code:
 a blank parent code refuses its amount (`ERR_CURRENCY_CODE_REQUIRED`), and the
 code backfill refuses a path (write the parents' codes).
 
-```typescript
+```ts
 invoice: Field.masterDetail('invoice'),  // on invoice_line
 amount: Field.currency({ currencyConfig: { currencyMode: 'record', currencyField: 'invoice.currency_code' } }),
 // on invoice; required on a sum/min/max/avg through that master_detail:
@@ -222,13 +227,13 @@ delete the lines and purge the recycle bin, or move them to another invoice.
 ### Unit of measure
 
 <!-- os:check -->
-```typescript
+```ts
 import { Field } from '@objectstack/spec/data';
 
 const fields = {
-  uom:       Field.text({ unitConfig: { unitMode: 'code' } }),  // a unit code, no quantity
-  weight:    Field.number({ unitConfig: { unitMode: 'fixed', unit: 'KGM' } }),
-  quantity:  Field.number({ unitConfig: { unitMode: 'record', unitField: 'unit_code' } }),
+  uom: Field.text({ unitConfig: { unitMode: 'code' } }),  // a unit code, no quantity
+  weight: Field.number({ unitConfig: { unitMode: 'fixed', unit: 'KGM' } }),
+  quantity: Field.number({ unitConfig: { unitMode: 'record', unitField: 'unit_code' } }),
   unit_code: Field.text(),  // no `unitConfig` or `valueDomain` of its own
 };
 ```
@@ -247,10 +252,11 @@ with `os migrate unit-codes`.
 
 ### Lookup (One-to-Many)
 
-```typescript
-{
-  type: 'lookup',  // price_book, on quote
-  reference: 'price_book',
+<!-- os:check -->
+```ts
+import { Field } from '@objectstack/spec/data';
+
+Field.lookup('price_book', {  // on quote
   required: true,
   lookupFilters: [
     { field: 'is_active', operator: 'eq', value: true },
@@ -258,7 +264,7 @@ with `os migrate unit-codes`.
     { field: 'valid_from', operator: 'lte', value: { $record: 'quote_date' }, orEmpty: true },
     { field: 'market', operator: 'eq', value: { $record: 'account.market' }, orEmpty: true },
   ],
-}
+});
 ```
 
 **`{ $record: 'path' }`** is the whole `value` (never an `in` / `notIn` member) and,
@@ -273,14 +279,12 @@ enforce belongs on the server too.
 
 ### Formula
 
-```typescript
+<!-- os:check -->
+```ts
 import { F } from '@objectstack/spec';
+import { Field } from '@objectstack/spec/data';
 
-const total = {
-  type: 'formula',
-  expression: F`record.amount * record.tax_rate`,
-  returnType: 'number',
-};
+Field.formula({ expression: F`record.amount * record.tax_rate`, returnType: 'number' });
 ```
 
 ### Autonumber
@@ -288,7 +292,7 @@ const total = {
 The `format` is literal text interleaved with `{...}` tokens:
 
 | Token | Renders | Example |
-|:------|:--------|:--------|
+|:-|:-|:-|
 | `{0000}` | The counter, zero-padded to that many digits. At most ONE slot. | `CASE-{0000}` → `CASE-0042` |
 | `{YYYY}` `{YY}` `{MM}` `{DD}` `{YYYYMMDD}` | Generation date in the request's business timezone | `AD{YYYYMMDD}{0000}` → `AD202606170001` |
 | `{field_name}` | The value of another field **on the same record** | `{plan_no}{000}` → `PLAN-001001` |
@@ -323,7 +327,7 @@ Beyond `SKILL.md` § Field Type Selection:
 Beyond `SKILL.md` trap 1:
 
 | Change | Existing DB on restart |
-|--|--|
+|-|-|
 | add object / field / index | ✅ applied automatically |
 | `storage: { notNull: true }` removed (relax `NOT NULL`) | ⚠️ **never auto-applied** — the drift is `category: 'needs_confirm'` (`relax_not_null`), so `os migrate apply` confirms it |
 | `unique` re-scoped global → per-tenant | dev auto-heals; otherwise `os migrate apply` (`replace_unique_index`) |
