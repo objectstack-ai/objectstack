@@ -73,6 +73,7 @@ import type { IObjectQLEngine } from '@objectstack/spec/contracts';
 import type { StoredObjectExtension } from '@objectstack/lint/runtime';
 import { ownPackageExtensionFieldsOf } from './object-write-own-extensions.js';
 import { objectDefaultVisibilityDoorRefusal } from './protocol-object-default-visibility-judge.js';
+import { heldNameCreateRefusal, type HeldNameHost } from './protocol-held-name.js';
 import { permissionSetAdjustmentDoorRefusal } from './protocol-permission-set-adjustment-judge.js';
 import { positionAdjustmentDoorRefusal } from './protocol-position-adjustment-judge.js';
 import type { PackageClosureRegistry } from '@objectstack/metadata-core';
@@ -1116,6 +1117,8 @@ function packagedRuleCopyRefusalOf(
 
 /** The members {@link draftPublishJudgement} and {@link draftPublishVerdict} read. */
 type DraftVerdictHost = RuntimeRulesHost & Pick<AuthoringGateHost, 'collectBatchPendingDeclarations' | 'credentialChannelFor' | 'getOverlayRepo' | 'objectNamespaceObjectNameClash' | 'objectNamespacePrefixViolation'> & {
+    /** What the held-name refusal reads (`protocol-held-name.ts`). */
+    heldNameHost: () => HeldNameHost;
     /**
      * [#35256] The protocol's services registry reader, read per call and
      * recorded nowhere: {@link draftConnectorAdvisories} asks its `automation`
@@ -1283,6 +1286,20 @@ export async function draftPublishJudgement(
             where: `object "${draft.name}"`,
             message: nameClash,
             hint: nameClash,
+            severity: 'error',
+        });
+    }
+    // …and the refusal of a create whose name stored assignments still carry,
+    // which both publish doors ask (`protocol-held-name.ts`): the author reads
+    // it on the draft, not first at Publish.
+    const heldName = await heldNameCreateRefusal(this.heldNameHost(), singular, draft.name, draft.packageId);
+    if (heldName) {
+        told.push({
+            rule: heldName.code,
+            path: 'name',
+            where: `${singular} "${draft.name}"`,
+            message: heldName.message,
+            hint: heldName.message,
             severity: 'error',
         });
     }

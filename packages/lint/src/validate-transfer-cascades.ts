@@ -52,6 +52,41 @@
 // `master_detail` field. Any other type, a multi-value reference and a
 // reference to a `sys_` object are refused by the field parse with their own
 // prescription, so judging them here would report one mistake twice.
+//
+// ## The runtime publish door (`object` and `object_extension` writes)
+//
+// There the objects are the registry's SERVED definitions, not authored ones,
+// and that differs in two ways:
+//
+//  - They carry the injected system columns (`owner_id` among them) as declared
+//    fields. The predicates answer the same with or without them:
+//    `resolveInjectedSystemColumns` reads the object's own keys, and
+//    `isOwnerAnchorUnprovable` tells a column identical to the platform's own
+//    definition from an author's. Pinned over the object shapes the predicates
+//    branch on in `runtime-gate.transfer-cascade-writes.test.ts`, so nothing is
+//    stripped back here.
+//  - An extension's field is already folded onto its object, so case 2 cannot
+//    be told by where the field was written. It is told by the parse instead:
+//    `ObjectSchema` refuses a cascade the object declares itself on an object
+//    that cannot take one, so a served one is an extension's
+//    ({@link TransferCascadeOptions.servedObjects}).
+//
+// The gate's differential decides whose finding it is. A write that makes a
+// stored object's cascade invalid (the parent turns Change Owner off) is
+// refused, located at that object's field; a cascade already invalid before the
+// write is not charged to it, and the object that declares it is refused on its
+// own next save. "Already invalid" holds when the write changes only WHY the
+// parent or the child is ineligible, so the gate compares these findings
+// without the reason clause ({@link transferCascadeStableMessage}).
+//
+// What the gate sees is the objects of the written package and of its declared
+// dependencies, platform objects and objects of no package, each SERVED, every
+// package's extension fields folded on. So of a package that depends on the
+// written one, a cascade on its own object is not judged, and a cascade its
+// extension adds to an object the gate sees is: a parent write that would stop
+// it is refused. The written body itself carries only its own package's
+// extension fields, so an object write that leaves another package's extension
+// cascade on it unable to run is not refused.
 
 import {
   apiExposureDenialReason,
@@ -63,7 +98,7 @@ import {
 } from '@objectstack/spec/data';
 
 import { collectionEntries } from './collection-entries.js';
-import { objectExtensionsByTarget, objectsAsServed } from './object-graph.js';
+import { objectExtensionsByTarget, objectsAsServed, type StoredObjectExtension } from './object-graph.js';
 
 /** Case 1: the referenced parent does not offer Change Owner. */
 export const TRANSFER_CASCADE_PARENT_WITHOUT_CHANGE_OWNER = 'transfer-cascade-parent-without-change-owner';
@@ -152,6 +187,28 @@ function parentOffReason(def: AnyRec): string | undefined {
     'userActions.transfer to true';
 }
 
+/**
+ * The reason clause of a parent or child finding: from the fixed words that
+ * introduce it to the fixed sentence that follows it.
+ */
+const REASON_CLAUSE =
+  /((?:does not offer Change Owner|cannot take a Change Owner cascade): )[\s\S]*(\. A cascade (?:runs only inside|moves this object's records by) )/;
+
+/**
+ * [#37397] A transfer-cascade sentence with its reason clause taken out: the
+ * finding's identity across the runtime gate's passes.
+ *
+ * The sentence says why the parent or the child is ineligible, so a write that
+ * only swaps one reason for another (`userActions.transfer: false` replaced by
+ * `ownership: 'none'`) respells a stored conflict it did not cause. The gate
+ * compares whole sentences, so it read that conflict as this write's and
+ * refused the save. The field, its parent and the case are kept. Any other
+ * sentence is returned unchanged.
+ */
+export function transferCascadeStableMessage(message: string): string {
+  return message.replace(REASON_CLAUSE, '$1(reason)$2');
+}
+
 /** Every cascade declaration of the stack: the objects' own fields, then the extensions' fields. */
 function cascadeSites(stack: AnyRec): CascadeSite[] {
   const sites: CascadeSite[] = [];
@@ -175,17 +232,45 @@ function cascadeSites(stack: AnyRec): CascadeSite[] {
   return sites;
 }
 
+/** What the runtime publish door states beyond the stack (see the module note). */
+export interface TransferCascadeOptions {
+  /**
+   * The stack's objects are the registry's served definitions, every stored
+   * extension's fields folded in, so case 2 is asked of a field on the object
+   * itself too. Set by the door only.
+   */
+  servedObjects?: boolean;
+  /**
+   * On an `object_extension` write: the target's other packages' published
+   * extensions, folded among the written entry by priority as the build folds
+   * them, so a field that decides eligibility (`owner_id`) is the one served.
+   */
+  storedObjectExtensions?: readonly StoredObjectExtension[];
+}
+
 /**
  * Refuse each `transferBehavior: 'cascade'` declaration in the stack that the
  * Change Owner action can never offer. One finding per case per field: the
  * cases have different fixes, and a field can fail more than one.
  */
 export function validateTransferCascades(stack: unknown): TransferCascadeFinding[] {
+  return transferCascadeFindings(stack);
+}
+
+/**
+ * {@link validateTransferCascades} with what the runtime publish door states
+ * beyond the stack. The registry entry calls this; it is not on the package's
+ * entries, so the published signature is unchanged.
+ */
+export function transferCascadeFindings(
+  stack: unknown,
+  options: TransferCascadeOptions = {},
+): TransferCascadeFinding[] {
   const out: TransferCascadeFinding[] = [];
   if (!isRec(stack)) return out;
 
   const served = new Map<string, AnyRec>();
-  for (const obj of objectsAsServed(stack).objects) {
+  for (const obj of objectsAsServed(stack, options.storedObjectExtensions).objects) {
     if (typeof obj.name === 'string') served.set(obj.name, obj);
   }
 
@@ -215,7 +300,7 @@ export function validateTransferCascades(stack: unknown): TransferCascadeFinding
     const childDef = served.get(site.child);
     if (childDef === undefined) continue;
 
-    if (site.viaExtension) {
+    if (site.viaExtension || options.servedObjects === true) {
       const childReason = transferCascadeIneligibilityReason(childDef);
       if (childReason !== undefined) {
         out.push({

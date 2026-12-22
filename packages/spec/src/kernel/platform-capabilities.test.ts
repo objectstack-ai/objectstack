@@ -270,7 +270,7 @@ describe('PLATFORM_ALWAYS_ON_CAPABILITIES', () => {
         [...PLATFORM_ALWAYS_ON_CAPABILITIES, 'secrets'],
         [...BIND_TARGETS, 'secrets'],
       ),
-    ).toEqual(['email', 'storage', 'sms', 'sharing', 'messaging', 'analytics', 'package-registry']);
+    ).toEqual(['email', 'storage', 'sms', 'sharing', 'messaging', 'analytics', 'package-registry', 'print']);
   });
 
   it('every member is a real platform capability token', () => {
@@ -479,6 +479,30 @@ describe('the cloud-loader-only capability tokens', () => {
 
   it('their near-miss spellings are not in the vocabulary', () => {
     for (const miss of ['audit_compliance', 'auditCompliance', 'access-policy', 'access_policy_console']) {
+      expect(isKnownPlatformCapability(miss), miss).toBe(false);
+    }
+  });
+});
+
+// The community edition prints out of the box: the print service is on the
+// always-on slate, so every served boot mounts its door, and a deployment with
+// no engine answers the door's own `503` instead of the transport's `404`.
+describe('the `print` capability — always-on, open edition, no browser', () => {
+  it('is a token with an open-edition row naming @objectstack/service-print', () => {
+    expect(isKnownPlatformCapability('print')).toBe(true);
+    expect(PLATFORM_CAPABILITY_PROVIDERS.print).toEqual({ package: '@objectstack/service-print', edition: 'open' });
+    expect(classifyRequiredCapability('print', () => true).status).toBe('ok');
+    expect(classifyRequiredCapability('print', () => false).status).toBe('installable');
+  });
+
+  it('is on the always-on slate, at its tail', () => {
+    expect(PLATFORM_ALWAYS_ON_CAPABILITIES).toContain('print');
+    expect(PLATFORM_ALWAYS_ON_CAPABILITIES.at(-1)).toBe('print');
+  });
+
+  it('defineStack accepts `requires: [print]`; near misses stay refused', () => {
+    expect(defineStack({ requires: ['print'] }).requires).toEqual(['print']);
+    for (const miss of ['printing', 'Print', 'print-service']) {
       expect(isKnownPlatformCapability(miss), miss).toBe(false);
     }
   });

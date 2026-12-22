@@ -158,7 +158,12 @@ function doorsOf(manager: AuthManager) {
  * fresh database. `adminPassword` is `os dev --admin-password`.
  */
 async function bootDevelopment(options: { adminPassword?: string; adminPlugin?: boolean } = {}) {
-  process.env.NODE_ENV = 'development';
+  return boot('development', options);
+}
+
+/** The same composition in the given mode. In production mode nothing is seeded: a new deployment. */
+async function boot(mode: 'development' | 'production', options: { adminPassword?: string; adminPlugin?: boolean } = {}) {
+  process.env.NODE_ENV = mode;
   if (options.adminPassword) process.env.OS_SEED_ADMIN_PASSWORD = options.adminPassword;
   kernel = new ObjectKernel({ logger: { level: 'silent' } });
   await kernel.use(sqliteDriverPlugin());
@@ -424,6 +429,54 @@ describe('a server outside development mode refuses a development seed credentia
     ]);
     expect(await storedHash(seeded, adminId)).toBe(hash);
     expect(await isStamped(seeded, adminId)).toBe(true);
+  });
+});
+
+describe('a server outside development mode refuses to set the development seed password', () => {
+  const expectChoiceRefusal = (answer: { status: number; code: unknown; message?: string }) => {
+    expect({ status: answer.status, code: answer.code }).toEqual({ status: 400, code: 'PASSWORD_POLICY_VIOLATION' });
+    expect(answer.message).toContain('Choose a different password');
+  };
+  const OWNER = { email: 'owner@company.example', name: 'First Owner' };
+
+  it('the first administrator cannot sign up with it: nothing is created, and the same address signs up and in with another password', async () => {
+    const server = await boot('production');
+    expectChoiceRefusal(await answerOf(await server.doors.post('/sign-up/email', { ...OWNER, password: SEED_PASSWORD })));
+    expect(await server.rows('sys_user', { email: OWNER.email })).toEqual([]);
+
+    const signedUp = await server.doors.post('/sign-up/email', { ...OWNER, password: NEW_PASSWORD });
+    expect(signedUp.status, await signedUp.clone().text()).toBe(200);
+    const signedIn = await server.doors.signIn(OWNER.email, NEW_PASSWORD);
+    expect(signedIn.status, await signedIn.clone().text()).toBe(200);
+    // The sign-in refusal of the seed password stays.
+    expectSeedPasswordRefusal(await answerOf(await server.doors.signIn(OWNER.email, SEED_PASSWORD)));
+  });
+
+  it('a password change to it is refused and the current password keeps working', async () => {
+    const server = await boot('production');
+    const cookie = cookieHeader(await server.doors.post('/sign-up/email', { ...OWNER, password: NEW_PASSWORD }));
+    const id = await server.userId(OWNER.email);
+    expect(await server.doors.sessionUser(cookie)).toBe(id);
+    expectChoiceRefusal(
+      await answerOf(await server.doors.post('/change-password', { currentPassword: NEW_PASSWORD, newPassword: SEED_PASSWORD }, { cookie })),
+    );
+    expect((await server.doors.signIn(OWNER.email, NEW_PASSWORD)).status).toBe(200);
+  });
+
+  it('a password reset to it is refused and the reset link stays usable', async () => {
+    const server = await boot('production');
+    await server.doors.post('/sign-up/email', { ...OWNER, password: NEW_PASSWORD });
+    const id = await server.userId(OWNER.email);
+    await server.ql.insert(
+      'sys_verification',
+      { identifier: 'reset-password:tok_owner', value: id, expires_at: new Date(Date.now() + 3_600_000) },
+      { context: SYS } as never,
+    );
+    expectChoiceRefusal(await answerOf(await server.doors.post('/reset-password', { token: 'tok_owner', newPassword: SEED_PASSWORD })));
+
+    const reset = await server.doors.post('/reset-password', { token: 'tok_owner', newPassword: ADMIN_CHOSEN_PASSWORD });
+    expect(reset.status, await reset.clone().text()).toBe(200);
+    expect((await server.doors.signIn(OWNER.email, ADMIN_CHOSEN_PASSWORD)).status).toBe(200);
   });
 });
 

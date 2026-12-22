@@ -28,9 +28,9 @@
 //
 // Pinned here, under each walled posture: every one of those doors refuses A
 // (`403 FORBIDDEN` on the REST `/meta` doors and `install-local`,
-// `403 PERMISSION_DENIED` on the `/packages` and `/automation` doors), the
-// message names the posture and ADR-0131 D12 items 7–8, and B reads what the
-// operator wrote, unchanged. CONTROLS: the platform operator runs every door;
+// `403 PERMISSION_DENIED` on the `/packages` and `/automation` doors, publish to
+// the package registry included), the message names the posture and ADR-0131 D12
+// items 7–8, and B reads what the operator wrote, unchanged. CONTROLS: the platform operator runs every door;
 // and under `single` the same `manage_metadata` holder, who is not the
 // platform operator, runs them as before.
 //
@@ -51,6 +51,7 @@ import { buildShapedArtifact } from './build-shaped-artifact.js';
 
 const SYS = { isSystem: true, positions: [], permissions: [] };
 const INSTALL_LOCAL = '/marketplace/install-local';
+const PUBLISH = '/packages/publish';
 
 interface Engine {
   find(object: string, options?: unknown): Promise<Array<Record<string, unknown>>>;
@@ -81,6 +82,11 @@ function packageBody(id: string, version: string, objects: unknown[] = []) {
   const { artifact } = buildShapedArtifact(stackDef as unknown as Record<string, unknown>);
   return { manifest: { ...artifact, id, version } };
 }
+/** A `POST /packages/publish` body: a manifest and the metadata stored beside it. */
+const registryBody = (id: string) => ({
+  manifest: { id, name: id, version: '1.0.0', type: 'app' },
+  metadata: { objects: [object('em_registry_obj', 'Registry object')] },
+});
 
 const META_AUTHOR = 'em_meta_author';
 const CATALOG_PKG = 'com.em.catalog';
@@ -98,6 +104,12 @@ interface Harness {
   tokB: string;
   userA: string;
   orgA?: string;
+}
+
+/** The row the environment's package registry stores for `id`, or `null`. */
+async function storedPackage(h: Harness, id: string): Promise<unknown> {
+  const registry = await h.stack.kernel.getServiceAsync<{ get(id: string): Promise<unknown> }>('package');
+  return registry.get(id);
 }
 
 /**
@@ -296,6 +308,12 @@ for (const posture of ['isolated', 'group'] as const) {
       expect((await h.stack.apiAs(h.operator, 'GET', `/packages/${pkg}`)).status).toBe(200);
     }, 60_000);
 
+    it("/packages/publish: A publishing a package to the environment's package registry is refused 403 PERMISSION_DENIED, and no row is stored", async () => {
+      const id = `com.em.${p}.pub`;
+      await refused(await h.stack.apiAs(h.tokA, 'POST', PUBLISH, registryBody(id)), 'PERMISSION_DENIED');
+      expect(await storedPackage(h, id)).toBeNull();
+    });
+
     it("install-local: A's install, upgrade and uninstall are refused 403 FORBIDDEN, and B reads the operator's object unchanged", async () => {
       const op = `com.em.${p}.il`;
       await ok(await h.stack.apiAs(h.operator, 'POST', INSTALL_LOCAL, packageBody(op, '1.0.0', [object(`em_${p}_ilobj`, 'IL v1')])));
@@ -352,6 +370,10 @@ for (const posture of ['isolated', 'group'] as const) {
       await ok(await h.stack.apiAs(h.operator, 'POST', `/packages/${pkg}/duplicate`, { targetPackageId: `com.em.${p}.opctl.copy` }));
       await ok(await h.stack.apiAs(h.operator, 'DELETE', `/packages/${pkg}`));
 
+      const registered = `com.em.${p}.oppub`;
+      await ok(await h.stack.apiAs(h.operator, 'POST', PUBLISH, registryBody(registered)));
+      expect(await storedPackage(h, registered)).toMatchObject({ id: registered, version: '1.0.0' });
+
       const il = `com.em.${p}.opil`;
       await ok(await h.stack.apiAs(h.operator, 'POST', INSTALL_LOCAL, packageBody(il, '1.0.0', [object(`em_${p}_opilobj`, 'v1')])));
       await ok(await h.stack.apiAs(h.operator, 'POST', INSTALL_LOCAL, packageBody(il, '1.1.0', [object(`em_${p}_opilobj`, 'v2')])));
@@ -398,6 +420,8 @@ describe('[ADR-0131 D12 items 7–8 · D11] single (CONTROL): the refusal is ine
     expect({ success: receipt?.success, outcome: receipt?.outcome, publishedCount: receipt?.publishedCount }, JSON.stringify(receipt?.failed))
       .toEqual({ success: true, outcome: 'published', publishedCount: 1 });
     await ok(await h.stack.apiAs(h.tokA, 'DELETE', '/packages/com.em.sin.a'));
+    await ok(await h.stack.apiAs(h.tokA, 'POST', PUBLISH, registryBody('com.em.sin.pub')));
+    expect(await storedPackage(h, 'com.em.sin.pub')).toMatchObject({ id: 'com.em.sin.pub', version: '1.0.0' });
     await ok(await h.stack.apiAs(h.tokA, 'POST', INSTALL_LOCAL, packageBody('com.em.sin.il', '1.0.0', [object('em_sin_ilobj', 'v1')])));
     await ok(await h.stack.apiAs(h.tokA, 'DELETE', `${INSTALL_LOCAL}/com.em.sin.il`));
     // [#38174] The create door is retired: created through `/meta` into a
