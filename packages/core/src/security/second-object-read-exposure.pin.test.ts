@@ -270,6 +270,17 @@ const CALLERS: Record<string, Classification> = {
       'executor asks that target of the read guard before any read, and checks that a `related` link field points at ' +
       'the root; each related list is a `query` of the child it names, judged by that door as any list.',
   },
+  // [#40212] The action door's `checkAsCaller` (an action's reference-param ids read as the caller).
+  'packages/runtime/src/action-execution.ts': {
+    kind: 'not-a-served-read',
+    reason:
+      "the action door's reference-param check (`actionParamCallerReads`) names the object a lookup, master_detail, " +
+      "user or tree param points at, so the door can read each id the caller passed, as the caller, before the action " +
+      'runs. It serves nothing of the target: no field, no title, no order and no match reaches the caller, and the ' +
+      'only outcome is whether the action runs. A row the caller cannot read and a row that does not exist get the same ' +
+      '404 RECORD_NOT_FOUND, so the read is no existence oracle; before the check the action ran on any id. It narrows ' +
+      'the door and widens no read. Pinned by `packages/runtime/src/action-param-check-as-caller-40212.test.ts`',
+  },
   'packages/core/src/utils/relation-condition-sites.ts': {
     kind: 'not-a-served-read',
     reason:
