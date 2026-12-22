@@ -271,6 +271,10 @@ const EN = {
 
   'write.working': 'Saving…',
   'write.failed': 'The save did not go through: {reason}',
+  'edit.scopeNotEnforced':
+    'Not saved: the permission set “{set}” uses the record scope “Own and reports”, “Own department” or “Department and below” on at least one object, and this environment does not enforce them. Close this window, set those scopes to “Own” or “Whole organization” under “Object permissions”, and try again.',
+  'new.scopeNotEnforced':
+    'Nothing was created: the permission set “{set}” uses the record scope “Own and reports”, “Own department” or “Department and below” on at least one object, and this environment does not enforce them. Choose another starting point, or change those scopes in “{set}” first.',
 
   'adj.adjust': 'Adjust',
   'adj.done': 'Finish adjusting',
@@ -611,6 +615,10 @@ const ZH: Record<PermissionSetsCopyKey, string> = {
 
   'write.working': '正在保存…',
   'write.failed': '保存没有成功：{reason}',
+  'edit.scopeNotEnforced':
+    '保存没有成功：权限集「{set}」里有对象用了「本人及下属」「本部门」或「本部门及下级」这几档记录范围，当前环境不支持。请先关闭这个窗口，在「对象权限」里把它们改为「本人」或「全组织」，再重试。',
+  'new.scopeNotEnforced':
+    '没有新建：权限集「{set}」里有对象用了「本人及下属」「本部门」或「本部门及下级」这几档记录范围，当前环境不支持。请换一个起点，或先改掉「{set}」里的这几档。',
 
   'adj.adjust': '调整',
   'adj.done': '结束调整',
@@ -702,6 +710,25 @@ const ZH: Record<PermissionSetsCopyKey, string> = {
 /** The copy for one locale: `zh` for a Chinese locale, `en` otherwise. */
 export function permissionSetsCopy(locale: string): Record<PermissionSetsCopyKey, string> {
   return isZhLocale(locale) ? ZH : EN;
+}
+
+/** The publish gate's rule for a hierarchy record depth this deployment does not enforce. */
+const HIERARCHY_SCOPE_RULE = 'hierarchy-scope-capability-required';
+
+/**
+ * Whether a permission set's publish was refused for its hierarchy record
+ * depths and for nothing else. That refusal carries no sentence for the
+ * person, so each Setup dialog that can meet it says its own
+ * (objectstack#42649, objectstack#42658); one that names another rule as well
+ * keeps the server's.
+ */
+export function refusedForHierarchyScope(error: unknown): boolean {
+  const issues = (error as { issues?: unknown } | null | undefined)?.issues;
+  return (
+    Array.isArray(issues) &&
+    issues.length > 0 &&
+    issues.every((issue) => (issue as { rule?: unknown } | null)?.rule === HIERARCHY_SCOPE_RULE)
+  );
 }
 
 export type PermissionSetsC = (key: PermissionSetsCopyKey, values?: Record<string, string | number>) => string;

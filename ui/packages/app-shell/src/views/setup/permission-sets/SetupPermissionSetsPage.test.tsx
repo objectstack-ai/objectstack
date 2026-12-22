@@ -38,6 +38,7 @@ import type { SetupPermissionSetsData } from './useSetupPermissionSets.js';
 import type { ServedPermissionSetUsage } from './permissionSetsModel.js';
 import type { PackageFacts, ServedPosition } from '../positions/positionsModel.js';
 import { permissionSetsCopy } from './permissionSetsCopy.js';
+import { fill } from '../positions/positionsCopy.js';
 
 const held = vi.hoisted(() => ({ canWrite: true, locale: 'zh-CN' }));
 
@@ -574,5 +575,55 @@ describe('[#41608] the system-functions tab names a platform capability from the
     const tab = await screen.findByTestId('permission-set-system');
     expect(labels().manage_users).toBe(packLabel('en', 'manage_users'));
     expect(tab).not.toHaveTextContent('REGISTRY');
+  });
+});
+
+describe('[#42658] a refusal for a hierarchy record scope the deployment does not enforce', () => {
+  const RULE = 'hierarchy-scope-capability-required';
+  const SENTENCE = "[invalid_metadata] permission/south_export failed author-time validation: No hierarchy resolver is mounted on this runtime";
+  const refusal = (...rules: string[]) => Object.assign(new Error(SENTENCE), { issues: rules.map((rule) => ({ rule, message: SENTENCE })) });
+
+  async function editName(error: Error) {
+    writes.readSetForWrite.mockResolvedValue({
+      body: { name: 'south_export', label: '华南导出', objects: { crm_account: { allowRead: true, readScope: 'unit' } } },
+      pin: { ifMatch: 'v1' },
+      pendingDraft: false,
+    });
+    writes.writeSetLive.mockResolvedValueOnce({ kind: 'refused', error } as never);
+    mount('/south_export/objects');
+    fireEvent.click(screen.getByTestId('permission-set-edit'));
+    fireEvent.click(screen.getByTestId('permission-set-edit-submit'));
+    return within(screen.getByTestId('permission-set-edit-dialog')).findByRole('alert');
+  }
+
+  async function copyOf(error: Error) {
+    door.clonePermissionSet.mockRejectedValueOnce(error);
+    mount('/crm_sales_user/objects');
+    fireEvent.click(screen.getByTestId('permission-set-new-similar'));
+    fireEvent.click(screen.getByTestId('permission-set-new-submit'));
+    return screen.findByTestId('permission-set-new-error');
+  }
+
+  it.each(['zh-CN', 'en-US'])('editing the name says it in the reader\'s words, and names the set (%s)', async (locale) => {
+    held.locale = locale;
+    const alert = await editName(refusal(RULE, RULE));
+    expect(alert.textContent).toBe(fill(permissionSetsCopy(locale)['edit.scopeNotEnforced'], { set: '华南导出' }));
+  });
+
+  it.each(['zh-CN', 'en-US'])('a copy of the set says it in the reader\'s words, and names the source (%s)', async (locale) => {
+    held.locale = locale;
+    const alert = await copyOf(refusal(RULE));
+    expect(alert.textContent).toBe(fill(permissionSetsCopy(locale)['new.scopeNotEnforced'], { set: 'CRM 销售用户' }));
+  });
+
+  it.each([
+    ['editing', editName],
+    ['copying', copyOf],
+  ])('CONTROL — %s: a refusal that names another rule as well keeps the server\'s sentence', async (_name, act) => {
+    expect(await act(refusal(RULE, 'some-other-rule'))).toHaveTextContent('failed author-time validation');
+  });
+
+  it('CONTROL — a refusal with no findings keeps the server\'s sentence', async () => {
+    expect(await copyOf(new Error('the name is taken'))).toHaveTextContent('the name is taken');
   });
 });
