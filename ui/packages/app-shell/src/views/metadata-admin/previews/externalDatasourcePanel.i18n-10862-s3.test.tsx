@@ -29,6 +29,7 @@
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, cleanup, act, fireEvent, screen } from '@testing-library/react';
+import { formatDateTimeStamp } from '@object-ui/core';
 import { I18nProvider, useDisplayLocale } from '@object-ui/i18n';
 
 const state = vi.hoisted(() => ({
@@ -181,7 +182,7 @@ describe('ExternalDatasourcePanel reads the locale DatasourcePreview threads to 
       fireEvent.click(refreshButton());
       await flush();
       const displayLocale = screen.getByTestId('display-locale').getAttribute('data-locale')!;
-      const time = new Date(state.snapshotAt).toLocaleString(displayLocale);
+      const time = norm(formatDateTimeStamp(state.snapshotAt, { locale: displayLocale }));
       expectSites(lang, [{ key: 'engine.externalDatasource.snapshot', vars: { time } }]);
     });
 

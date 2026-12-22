@@ -53,7 +53,7 @@
  * row per wiring, never per sync.
  */
 
-import { applyConversionsToStoredItem, type ConversionNotice } from '@objectstack/spec';
+import { ALL_CONVERSIONS, applyConversionsToStoredItem, type ConversionNotice } from '@objectstack/spec';
 import { LEGACY_OBJECT_FIRST_KEYS } from '@objectstack/spec/system';
 import type { IDataEngine, II18nService } from '@objectstack/spec/contracts';
 
@@ -101,6 +101,21 @@ export interface ReadAuthoredTranslationLayerOptions {
    * each legacy row warns once; omitted, every call warns.
    */
   warnedConversions?: Set<string>;
+}
+
+/**
+ * The `os migrate meta --from` start a conversion's notice names: the newest
+ * one that still replays the conversion and nothing the app has already passed.
+ * A shape a major's first release retired is reached from the major below; a
+ * shape a later release of that major retired, from the release that last
+ * accepted it (`retiredAfter`). The rule is `retiredKey()`'s, in
+ * `@objectstack/spec` (`shared/retired-key.ts`).
+ */
+function migrateStartOf(notice: ConversionNotice): string {
+  const retiredAfter = ALL_CONVERSIONS.find((c) => c.id === notice.conversionId)?.retiredAfter;
+  const [major, minor, patch] = (retiredAfter ?? '').split('.');
+  if (Number(major) !== notice.toMajor) return String(notice.toMajor - 1);
+  return patch === '0' ? `${major}.${minor}` : `${major}.${minor}.${patch}`;
 }
 
 /**
@@ -176,7 +191,7 @@ export async function readAuthoredTranslationLayer(
           + 'at that path is what the shipped bundles carry, or the source literal where they carry '
           + 'nothing. The row itself is unchanged — re-save it (Studio edit → save) or run '
           + '"os migrate meta --stored --apply" to persist the canonical shape; '
-          + `"os migrate meta --from ${n.toMajor - 1}" prints what the change means.`,
+          + `"os migrate meta --from ${migrateStartOf(n)}" prints what the change means.`,
         );
       },
     });
