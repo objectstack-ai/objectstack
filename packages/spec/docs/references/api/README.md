@@ -55,6 +55,7 @@ stay there).
 - [App Bundle](app-bundle.md) — `packages/spec/src/api/app-bundle.zod.ts`
 - [Comment Threads](comment-threads.md) — `packages/spec/src/api/comment-threads.zod.ts`
 - [Error Code Ledger](error-code-ledger.md) — `packages/spec/src/api/error-code-ledger.zod.ts`
+- [Loose Item Counts](loose-item-counts.md) — `packages/spec/src/api/loose-item-counts.zod.ts`
 - [Misc](misc.md)
 - [Package Api Assembled](package-api-assembled.md) — `packages/spec/src/api/package-api-assembled.zod.ts`
 - [Package Lifecycle](package-lifecycle.md) — `packages/spec/src/api/package-lifecycle.zod.ts`

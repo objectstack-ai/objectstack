@@ -3,8 +3,10 @@
 import { describe, it, expect } from 'vitest';
 import { isLooseMetadataItem, isPackageLessMetadataItem } from './loose-metadata-item';
 
+type Served = { _packageId?: unknown; _provenance?: unknown };
+
 describe('the loose reading of a served metadata item (#42690)', () => {
-  it.each([
+  it.each<[string, Served, boolean, boolean]>([
     ['no binding at all', {}, true, true],
     ['an empty binding', { _packageId: '' }, true, true],
     ['a null binding', { _packageId: null }, true, true],
