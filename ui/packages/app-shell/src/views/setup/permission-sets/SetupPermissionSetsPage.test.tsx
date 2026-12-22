@@ -786,6 +786,11 @@ describe('[#42386] the delete confirmation', () => {
     );
   });
 
+  it('en: one position and one person read in the singular', async () => {
+    expect(await confirmText('en', { _holderCount: 1 })).toContain('It is used by “华东区域经理”, 1 person in all.');
+    expect(screen.getByTestId('permission-set-page-intro')).toHaveTextContent('Used by 1 position, 1 person');
+  });
+
   it('zh-CN: reads as before, nothing between the sentences', async () => {
     expect(await confirmText('zh-CN')).toContain(
       '正在被 「华东区域经理」 使用，共 3 人。删除后他们立即失去这些权限。删除后无法恢复。',
