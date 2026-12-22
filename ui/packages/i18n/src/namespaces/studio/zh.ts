@@ -5225,6 +5225,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.agentBatch.descriptionNoTarget': '选出已有的记录，让这个 AI 员工逐条运行一次，把回答写回记录。一次最多 {max} 条。',
   'engine.agentBatch.pick': '选择记录',
   'engine.agentBatch.pickTitle': '选择要运行的{object}',
+  'engine.agentBatch.nameShared': '另一个应用包里也有叫「{name}」的 AI 员工，批量运行还分不清是哪一个',
   'engine.agentBatch.blocked': '现在不能选择记录：{reason}。',
   'engine.agentBatch.tooMany': '选了 {count} 条，一次最多 {max} 条：请重新打开列表，去掉一些。',
   'engine.agentBatch.loading': '正在读取批次…',

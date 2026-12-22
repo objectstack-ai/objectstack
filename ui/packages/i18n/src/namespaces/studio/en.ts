@@ -5765,6 +5765,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.agentBatch.descriptionNoTarget': 'Pick existing records and this agent runs once on each, writing its answer to the record. Up to {max} at a time.',
   'engine.agentBatch.pick': 'Pick records',
   'engine.agentBatch.pickTitle': 'Pick {object} records to run on',
+  'engine.agentBatch.nameShared': 'another package also has an agent named “{name}”, and a batch cannot tell the two apart yet',
   'engine.agentBatch.blocked': 'Records cannot be picked now: {reason}.',
   'engine.agentBatch.tooMany': 'You picked {count} records. One batch takes at most {max}: open the list again and clear some.',
   'engine.agentBatch.loading': 'Loading batches…',

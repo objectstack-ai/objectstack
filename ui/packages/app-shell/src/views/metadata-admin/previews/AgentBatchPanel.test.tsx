@@ -26,6 +26,13 @@ import { AdapterCtx } from '@object-ui/react';
 import { AgentBatchPanel, batchDurationText, batchProblemText, batchRefusalText } from './AgentBatchPanel';
 import type { AgentBackgroundState } from './agent-run-state';
 
+/** The agents the metadata list serves, one row for each package that holds one. */
+let agents: () => Promise<unknown[]>;
+vi.mock('../useMetadata', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../useMetadata')>()),
+  useMetadataClient: () => ({ list: () => agents() }),
+}));
+
 const WRITE_BACK = { object: 'support_ticket', field: 'ai_summary' };
 
 const background = (notRunningReason?: AiAgentBackground['notRunningReason']): AgentBackgroundState => ({
@@ -112,6 +119,7 @@ const listed = (...batches: AiAgentBatch[]) => () =>
 
 beforeEach(() => {
   calls = [];
+  agents = async () => [{ name: 'ticket_summarizer', _packageId: 'app.support' }];
   const unexpected = () => json(500, {});
   host = { list: listed(), one: unexpected, preview: () => ok(AiAgentBatchPreviewSchema, PREVIEW), start: unexpected, stop: unexpected };
   vi.stubGlobal(
@@ -340,6 +348,32 @@ describe('#42990 AgentBatchPanel', () => {
     open(props);
     expect((await screen.findByTestId('agent-batch-blocked')).textContent).toBe(`Records cannot be picked now: ${reason}.`);
     expect((await pickButton()).disabled).toBe(true);
+  });
+
+  it('starts nothing when two packages hold the name: the routes cannot say which one', async () => {
+    agents = async () => [
+      { name: 'ticket_summarizer', _packageId: 'app.support' },
+      { name: 'ticket_summarizer', _packageId: 'app.sales' },
+    ];
+    open();
+    expect((await screen.findByTestId('agent-batch-blocked')).textContent).toBe(
+      'Records cannot be picked now: another package also has an agent named “ticket_summarizer”, and a batch cannot tell the two apart yet.',
+    );
+    expect((await pickButton()).disabled).toBe(true);
+  });
+
+  it.each([
+    [
+      'a customization of the one package that holds it',
+      async () => [{ name: 'ticket_summarizer', _packageId: 'app.support' }, { name: 'ticket_summarizer' }, { name: 'other', _packageId: 'app.sales' }],
+    ],
+    ['an agent list that cannot be read', () => Promise.reject(new Error('503'))],
+  ])('is not held back by %s', async (_what, list) => {
+    agents = list;
+    open();
+    const button = await pickButton();
+    await waitFor(() => expect(button.disabled).toBe(false));
+    expect(screen.queryByTestId('agent-batch-blocked')).toBeNull();
   });
 
   it('needs no trigger: an agent without one can still run a batch', async () => {
