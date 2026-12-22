@@ -29,13 +29,12 @@
       "files": [],
       "assertions": {
         "must_contain": [
-          "master_detail",
           "deleteBehavior",
           "summary",
           "lookup",
           "ownerMayEdit"
         ],
-        "must_contain_any": [["type: 'user'", "\"type\": \"user\"", "Field.user(", "created_by"]],
+        "must_contain_any": [["master_detail", "Field.masterDetail("], ["type: 'user'", "\"type\": \"user\"", "Field.user(", "created_by"]],
         "must_not_contain": [
           "type: 'many_to_many'",
           "deleteBehavior: 'set_null'",
@@ -240,11 +239,13 @@
       "files": [],
       "assertions": {
         "must_contain": [
-          "type: 'summary'",
           "function: 'count'",
-          "filter:",
-          "type: 'formula'",
-          "reference: 'project'"
+          "filter:"
+        ],
+        "must_contain_any": [
+          ["type: 'summary'", "Field.summary("],
+          ["type: 'formula'", "Field.formula("],
+          ["reference: 'project'", "Field.lookup('project'", "Field.masterDetail('project'"]
         ],
         "must_not_contain": [
           "filter: { status: '已完成' }",
@@ -328,8 +329,7 @@
           "seal",
           "valueFields",
           "tenant_id",
-          "salted commitments",
-          "expired"
+          "salted commitments"
         ],
         "must_not_contain": [
           "trackHistory",

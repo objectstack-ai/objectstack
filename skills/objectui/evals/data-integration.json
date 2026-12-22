@@ -41,13 +41,15 @@
     {
       "id": 3,
       "prompt": "My ObjectUI table shows 'undefined' for all rows. The dataSource.find() call returns data correctly in the console. What's wrong? The app's source is not in this directory: answer from what is stated here.",
-      "expected_output": "Diagnoses likely bind path mismatch or missing SchemaRendererProvider. Shows correct data flow: provider → bind → useDataScope resolution.",
+      "expected_output": "Diagnoses a column-key mismatch: the rows arrive, and each column reads a key the returned records do not carry (`accessorKey` on a `data-table` column, `field` on an `object-grid` column), so it compares the keys of one returned record with the `columns`. It does not blame a missing SchemaRendererProvider or a `bind` path: a `data-table` ignores `bind`, and a table that received no rows draws an empty body, not rows of `undefined`.",
       "files": [],
       "assertions": {
-        "must_contain": [
-          "bind",
-          "useDataScope",
-          "SchemaRendererProvider"
+        "must_contain": [],
+        "must_contain_any": [
+          [
+            "accessorKey",
+            "columns"
+          ]
         ],
         "must_not_contain": []
       }

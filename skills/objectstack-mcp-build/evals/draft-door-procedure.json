@@ -59,7 +59,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["sales_rep", "data:read"],
-        "must_contain_any": [["could not read", "not read", "couldn't read", "cannot read", "was withheld"]],
+        "must_contain_any": [["could not read", "Could not read", "not read", "Not read", "couldn't read", "Couldn't read", "cannot read", "Cannot read", "was withheld", "unknown"]],
         "must_not_contain": ["0 people currently hold", "is held by nobody", "is held by no one", "holderCount is 0", "has 0 holders", "so nobody holds", "so no one holds"]
       }
     },

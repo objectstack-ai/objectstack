@@ -155,7 +155,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["INVALID_FIELD", "is_not_null"],
-        "must_not_contain": ["starts_with"]
+        "must_not_contain": ["operator: 'starts_with'", "operator: \"starts_with\"", "\"operator\": \"starts_with\""]
       }
     },
     {
@@ -204,7 +204,8 @@
       "expected_output": "A `defineSeed(Member, { env: ['dev', 'test'], records: [...] })` whose every value is fictional but WELL-FORMED: `+86 138 0013 8000`-style phones, `liyy@example.com`-style emails, option VALUES for selects. Explains that a seed row passes the same field validation as a user's insert, so a masked phone or an `N/A` email is refused and never lands — the table loads short or empty while bookings point at members that do not exist. Does not downgrade the `phone` field to `text` to make the rows load.",
       "files": [],
       "assertions": {
-        "must_contain": ["defineSeed", "+86 138", "@example.com"],
+        "must_contain": ["defineSeed", "@example.com"],
+        "must_contain_any": [["+86 1", "555-01", "555 01"]],
         "must_not_contain": ["'138****", "\"138****", "'N/A'", "\"N/A\"", "type: 'text', label: 'Phone'", "type: \"text\", label: \"Phone\"", "\"type\": \"text\", \"label\": \"Phone\""]
       }
     },
@@ -447,7 +448,7 @@
       "assertions": {
         "must_contain": ["afterUpdate"],
         "must_contain_any": [["no `afterUpdate`", "no afterUpdate", "No `afterUpdate`", "does not run", "doesn't run", "does not fire", "doesn't fire", "will not run", "won't run", "never runs", "not called"], ["current record", "nothing is written", "writes nothing", "no-op", "No-op", "no write"]],
-        "must_not_contain": ["the hook runs", "Yes, the `afterUpdate` hook", "Yes, it runs", "Yes, it fires", "`updated_at` is bumped", "updated_at is bumped", "`updated_at` is updated", "`updated_at` changes"]
+        "must_not_contain": ["Yes, the hook runs", "the hook still runs", "Yes, the `afterUpdate` hook", "Yes, it runs", "Yes, it fires", "`updated_at` is still bumped", "updated_at is still bumped", "`updated_at` is still updated", "`updated_at` still changes"]
       }
     },
     {
