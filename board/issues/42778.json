@@ -13,18 +13,18 @@
   "labels": [
     "area:package",
     "domain:server",
-    "pm:blocked",
+    "pm:on-hold",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-22T00:29:48Z",
-  "updated_at": "2026-12-22T02:18:33Z",
+  "updated_at": "2026-12-22T07:55:57Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42778",
   "body": "repo:objectstack@os-jerry-ai · os-jerry-ai · session_01TsNV8EWcSTv4vDVCQuBnhx\n\nFiling gate: ③ a direct order · Source: topic #38172 — zhuangjianguo (Jerry), project thread 「规划平台定制包和内核白名单任务」, 2026-12-22T00:04Z, verbatim: 「只处理 阶段一到三，用 fable立卡」; before it 「用fable调研具体需要开发的任务清单，准备开专题」 (2026-12-21T23:41Z) and 「并按照业务价值划分阶段」 (2026-12-21T23:42Z). ⛔ Not a claim.\nParent: #38172 · stage 1, a shared view in Setup · card 1.8. All 17 cards of stages 1 to 3 are filed in one round on the order above; the default rule files only the current milestone (seat-lifecycle, Epic).\nDedupe: searched issues, open and closed, on 2026-12-22: `\"platform pair\"` 171 hits (first 30 read), `\"platform customization package\"` 26, `\"com.objectstack.kernel.custom\"` 5, `\"sys_custom\"` 8, `\"kernel whitelist\"` 17, `\"kernel allow-list\"` 5, `平台定制包` 414 and `内核白名单` 216 (loose matches, first 30 read each); `\"kernel pair\"` 161 hits and `\"per-package kernel\"` 71 (first 30 read each): #42338 (delivered) holds the census; none builds the notice. No open or closed card carries this work; #38172 lists it as a table row.\nGrade: area:package · Feature · p3 (the topic's grade) · rare configuration: cloud production reads zero, self-hosted is unmeasured · evidence: read from the code at `origin/main` `4ca3a8cb`, nothing run\nIf-never-done: customer-visible — on a self-hosted deployment upgraded from 18.3.0, saving a shared view in Setup fails with a namespace conflict nobody can act on\nBlocked-by: #42769, #42761\n\n## Why\n\nStable 18.3.0 let the ensure door create `KERNEL_ID.custom` in namespace `sys_custom` for a kernel package. Such a package holds the namespace the platform customization package needs. Cloud production holds none (64 of 64 environments, #42338, comment 7882491322). Self-hosted deployments were not measured. An administrator who has one needs a sentence that says what it is and what to do, and the customizations in it must keep working.\n\nThis card assumes the answer \"identify and point, build no re-identification\" to question 5 of #42761. ADR-0146 merge question 12 says the whitelist version re-identifies such a pair, so that answer is the maintainer's to give. It is not given yet.\n\nReader: one dev, one PR, after #42769.\n\n## Scope and files (lines at `4ca3a8cb`)\n\n- The 409 sentence of the ensure door for this case (`packages/metadata-protocol/src/protocol-customization-package.ts`, the branch #42769 leaves).\n- One `os doctor` finding (`packages/cli/src/commands/doctor.ts`, beside the reserved-marker check at 2031).\n- One boot log line. `storedKernelObjectExtensionLine` (`packages/metadata-protocol/src/protocol-object-extension-item.ts:806–824`) says today \"until the whitelist version re-identifies it\"; that wording changes with the ruling.\n- The existing exemption of an installed legacy pair from the reserved-marker refusal stays (`packages/services/service-package/src/hydration-platform-reserved-markers.test.ts`).\n\nNot in scope: a re-identification or migration command.\n\n## Acceptance\n\n- A database with a planted legacy pair boots without error, and the overrides in that pair are served as before.\n- `os doctor` lists the pair; ensure answers 409 with the readable sentence, not 422.\n- Negative: a database with no legacy pair prints nothing at any of the three places.\n- Negative: no door moves, renames or deletes a row of the legacy pair.\n\n## Tier, review, changeset\n\n- Default judgement tier. Changesets: `cli`, `metadata-protocol`. The boot line and the 409 sentence are shipped text.\n\nSize: S, 1 PR. This card does not hold the stage 1 release; it may ship with stage 2.\nIf the maintainer rules that the ceremony is built: this card is rewritten, and a migrate command (under `packages/cli/src/commands/migrate/`) becomes a new card."

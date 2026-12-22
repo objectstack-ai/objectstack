@@ -1,0 +1,28 @@
+{
+  "number": 42950,
+  "kind": "issue",
+  "title": "Action param dialog: a carryOver lookup shows the raw record id and the framework's wording (「原样带入（只读）」) instead of the record's name",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "os-bob",
+    "id": 353326562,
+    "type": "User"
+  },
+  "labels": [],
+  "assignees": [
+    "os-bob"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T03:41:56Z",
+  "updated_at": "2026-12-22T04:17:28Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42950",
+  "body": "**Edition / version:** open source, 19.0.0 (`@objectstack/console` and `@objectstack/spec`). The same code is on `main` at `a9696c4d4c`.\n\n## What happened\n\nAn action on a quote opens a param dialog. The quote's customer is shown there locked, because the next param (a delivery site) depends on it:\n\n```ts\nparams: [\n  { field: 'crm_account', defaultFromRow: true, carryOver: true },   // a lookup / master_detail\n  { name: 'deliverySite', field: 'cb_delivery_site', objectOverride: 'crm_sales_order', required: true }, // dependsOn: ['crm_account']\n]\n```\n\nThe person reads this row:\n\n- **所属客户 · 原样带入（只读）** (en: \"Carried over unchanged (read-only)\"), collapsed, with no value in sight;\n- opened, the value is the raw record id in a monospace block, for example `Ee0OUe4IRsnlATS0`, not the customer's name.\n\nSo the row tells an end user how the framework handles the param, and does not tell them which customer it is.\n\n## What I expected\n\nWhat a read-only field looks like elsewhere in the Console: the label and the record's name, visible at once, not editable. No sentence about carrying over.\n\n## Where\n\n`ui/packages/app-shell/src/views/ActionParamDialog.tsx`, `CarryOverParam`:\n\n- it always draws `actionDialog.carryOverHint`, which an app cannot change or leave out;\n- `carryOverDisplayText` prints any string as it is, so a lookup's id is shown as the id;\n- it is always collapsed. The comment gives the reason: it was made for the large JSON facets of the permission-set Clone action. A lookup, a text or a number is one short value.\n\n## Why the app cannot work around it\n\n- `visible: false` drops the param from the dialog's values, so the dependent picker says \"请先选择crm_account\" and cannot be used.\n- Without `carryOver` the customer shows by name, but can be changed.\n- `helpText: '{{record.crm_account.name}}'` puts the name under the row, but the caption and the id stay.\n\n## Suggested fix (no new spec key)\n\nIn `CarryOverParam`, by the param's type:\n\n- a lookup / master_detail shows the record's display name, and other short scalar values show formatted, on the row itself, without opening it;\n- the collapsed block stays for JSON and long text;\n- drop the caption, or keep only the lock icon with \"Read-only\" for assistive technology.\n\nThe value still goes out verbatim and there is still no editing affordance, so the ruling behind objectui#6246 holds.\n\n## Steps\n\n1. On any object with a lookup, add a record-page action with a param `{ field: '<lookup>', defaultFromRow: true, carryOver: true }`.\n2. Open a record whose lookup is filled and press the action.\n3. Read the row, then open it.\n\nRelated: #41601 (closed, not planned) is about the caption of a *preflight-seeded* param and asked for new keys. This one is about `carryOver` on a lookup and needs none.\n"
+}

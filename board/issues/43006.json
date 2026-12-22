@@ -1,0 +1,33 @@
+{
+  "number": 43006,
+  "kind": "pull_request",
+  "title": "fix(plugin-audit): every audited write leaves its audit log row, whatever its size",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T05:04:17Z",
+  "updated_at": "2026-12-22T08:02:41Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43006",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsQUgxnasieSK8SzZgPDA4u4)_\n\nGHSA-fqfr-h6qm-mj9r\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n用 MySQL 的客户,在审计日志里能看到每一次被审计的改动,不论内容多大;太大的字段不显示内容,改为显示它的原始大小和摘要。\n属于安全加固:审计记录要完整,任何大小的改动都要留痕。\n出错时只影响 MySQL 上特别大的审计条目的显示;不改表结构,可以直接撤回。\n无,由安全席位复审后交接。\n\n## What changes\n\nThe rule: every audited write leaves its audit log row, whatever its size.\n\n- An `old_value`, `new_value` or `metadata` wider than the store's text column is recorded in a bounded form. This applies on MySQL, whose `TEXT` column holds 65,535 bytes. PostgreSQL and SQLite entries are stored whole, as before.\n- The entry stays a JSON object with its field names. Its largest values, only as many as needed to fit, are each replaced by a mark under the field's own name with the value's size and SHA-256 digest.\n- The rule is held by one before-insert hook on `sys_audit_log`, so it covers every writer of the ledger. It runs after every other before-insert hook.\n- No column, schema key or public export changes, and there is nothing to migrate.\n\nRead first: `packages/plugins/plugin-audit/src/audit-entry-bound.ts`. The part to judge is where a digest may stand: only under the field's own name, so the ledger's read-time field redaction serves it to exactly the readers the value is served to.\n\n## Tests\n\n`packages/plugins/plugin-audit/src/audit-entry-bound.test.ts`, 13 tests: the bounded form, what field redaction serves of it, and a real engine with the real audit plugin recording a create, an update, a delete, other writers' rows, and entries that other hooks on the ledger shape.\n\nTwo-minute check: `pnpm --filter @objectstack/plugin-audit exec vitest run src/audit-entry-bound.test.ts`, expect 13 passed. It needs the package's dependencies built.\n\n## Acceptance notes\n\n- A security item is with the owner seat.\n- The mark carries no preview of the cut value, only its size and digest.\n- The README of the package describes the bounded form, and the audit service page links to it.\n\n## Verification\n\n- Ablation run: the tests that state the rule depend on the hook, and the ordering test depends on its priority. 13 of 13 pass.\n- Full `@objectstack/plugin-audit` suite: 129 files, 2149 tests passed. Type check and lint are clean.\n- MySQL 8.0, PostgreSQL 16 and SQLite, with the real engine: every audited write leaves its row, and the sealed ledger verifies as unmodified.\n- Repo gates derived from this diff: 108, of which 104 pass here. Not measured here, left to CI: `check:dual-build-cjs-loads` and `check:i18n` (need a full build), `check-adr-0087-registration --self-test` and `check:changeset-gate-self-tests` (over 300 s here).\n- `overlap-check`: clean.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcUe7vrQ7nkxu4EU3bT\n\n<!-- signed: security@sunhaolin · sunhaolin · session_017xRBcUe7vrQ7nkxu4EU3bT -->\n"
+}

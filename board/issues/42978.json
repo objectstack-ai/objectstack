@@ -1,0 +1,35 @@
+{
+  "number": 42978,
+  "kind": "pull_request",
+  "title": "fix(approvals)!: when two calls meet on one request, one takes effect and the other gets 409",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:contract-review",
+    "needs:dogfood-battery",
+    "size/xl",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T04:17:56Z",
+  "updated_at": "2026-12-22T07:13:22Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42978",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgELz6RfbiDAGrATJtW21vE6)_\n\nFixes #42744\n\nClause-②: yes (narrowing) — an approve, reject, recall, send-back, resubmit or reassign that meets another action on the same approval request moves FROM both answered as taken TO one taken and the other refused `409 INVALID_STATE` with nothing written. Nothing widens in the contract: no key, code or shape is added.\nMetadata-protocol: none\nSkills-docs: none — no skill under `skills/**` says what happens when two actions meet on one request, and `content/docs/automation/approvals.mdx` already gives `409 INVALID_STATE` for a request that is no longer pending.\n\n## 维护者速读\n\n- 用户能看到什么变化:两个人同时处理同一张审批单时,只有一个生效,另一个马上看到「已被处理」的提示;会签步骤里同时投的票都算数。\n- 为什么做:以前两个操作可能都写进去,单据、流程和记录状态各说各的,有时流程停住,谁也没法再处理。\n- 出错会怎样:最坏是某次审批操作被误拒,重新加载后再点一次即可;撤回本次改动就恢复原样,不涉及数据迁移。\n- 要你做什么:复核都通过后,需要一位维护者批准合并;现在不用操作。\n\n## What changes\n\nEvery door that moves an approval request read the request, judged the caller in memory, and then wrote by id. Two calls that read the same row both passed.\n\nNow a door's first durable write is one conditional update of the request (`claimTransition`, on the engine's existing by-id `expect`). It lands only while the row still reads what the door judged. The action row, the approver index, the status field and the resume all come after it. The call that loses has written nothing and gets `409 INVALID_STATE`, the answer it already got when it came a moment later.\n\n- **Doors covered:** approve, reject, recall, send back (its auto-reject too), resubmit, reassign, the cancel of a deleted record's requests, the release of a dead run's request, and the SLA hand-off.\n- **Co-sign steps:** a vote or a hand-over changes who is still asked and leaves the request `pending`. A call that lost to one of those is judged again on the row as it reads now, at most 5 times. After its vote is recorded, a call reads the tally again, so the vote recorded last completes the step.\n- **The refused call** writes nothing and is answered `409 INVALID_STATE`.\n- **An action row that cannot be written** takes the claim back. If that fails too, it is logged at `error` with the request, the action, the actor and both states.\n- **The 404 on the card** came from clearing an approver row that the other call had already cleared. That is now a delete by predicate, which finds no rows.\n\nThe order of writes changes: the action row used to be first and is now second.\n\nFirst read: `approval-service/request-transition.ts` (new, the whole rule). The risky hunk is `decideNode`'s co-sign path in `approval-service.ts`, with `rowOfCompletedTally` and `claimCompletedTally`.\n\n## Tests\n\n`approval-transition-race-42744.integration.test.ts`, 41 cases on the real kernel, engine, automation service and approval node, over a file SQLite. The order is fixed by holding one call at a chosen write, not by timing. On a1ba7e5a's service, 31 of the 41 are red.\n\n- Whole package `@objectstack/plugin-approvals`: 180 files, 3314 tests; one unrelated case hit its 5 s limit while the machine was overloaded and passed when run again alone (6 of 6). `typecheck`: green.\n- Reverse check, the condition removed from the claim: 22 of the 41 go red.\n\nTwo calls sent at the same moment at the service doors, 40 pairs per cell, on Postgres 16.16 and on file SQLite, before (a1ba7e5a) and after. \"Disagree\": the run ended, and request, branch taken and status field do not all say the same. \"Stuck\": the request ended and its run stayed parked on it.\n\n| Pair | Step | Postgres disagree | Postgres stuck | Postgres 404 | SQLite disagree | SQLite stuck | SQLite 404 |\n|---|---|---|---|---|---|---|---|\n| approve + recall | first response | 36 → 0 | 0 → 0 | 22 → 0 | 40 → 0 | 0 → 0 | 20 → 0 |\n| approve + reject | first response | 34 → 0 | 0 → 0 | 36 → 0 | 40 → 0 | 0 → 0 | 40 → 0 |\n| approve + approve | first response | 0 → 0 | 0 → 0 | 38 → 0 | 0 → 0 | 0 → 0 | 40 → 0 |\n| approve + approve | unanimous | 0 → 0 | 3 → 0 | 33 → 0 | 0 → 0 | 0 → 0 | 40 → 0 |\n| approve + reject | unanimous | 0 → 0 | 7 → 0 | 28 → 0 | 0 → 0 | 9 → 0 | 32 → 0 |\n| approve + recall | unanimous | 0 → 0 | 2 → 0 | 3 → 0 | 0 → 0 | 0 → 0 | 0 → 0 |\n\nAfter the change, approve + approve on the unanimous step counted both votes in 40 of 40, and every other cell answered one 409 per pair. The exception is one Postgres pair of approve + reject on the unanimous step, where the vote landed first and the rejection then took effect. The Postgres cells were run by hand: `ci.yml` is not touched, and CI runs the fixed-order cases on SQLite.\n\n## Acceptance notes\n\n- Requests that were already left inconsistent are not repaired. That needs its own card.\n- `approval-service.ts` is also changed by #42735, and `approval-runs.ts` by #42957. Both merge cleanly with this head.\n\n## Verification\n\nTwo minutes: `pnpm --filter @objectstack/plugin-approvals exec vitest run src/approval-transition-race-42744.integration.test.ts`, expect 41 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CbQeiXvGK9Ykjnhn8J\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CbQeiXvGK9Ykjnhn8J -->\n"
+}

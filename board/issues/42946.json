@@ -1,0 +1,32 @@
+{
+  "number": 42946,
+  "kind": "issue",
+  "title": "Let an object with lines in its record page body open the edit dialog instead of editing in place",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "os-bob",
+    "id": 353326562,
+    "type": "User"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "enhancement",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Feature",
+  "created_at": "2026-12-22T03:30:38Z",
+  "updated_at": "2026-12-22T04:16:54Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42946",
+  "body": "**Edition**: ObjectOS Community, self-hosted. **Version**: `@objectstack/console` 19.0.0, measured in the browser. The code named below reads the same on `main` at c3fb44590a (read, not run).\n\n## Problem\n\nWhether Edit opens the record form dialog or edits the page in place is decided only by where the line table stands. `RecordDetailView` sets `recordEditEligible = bodyTableIds.size > 0`: one table in the page body means in place. The object cannot say which it wants, and `editMode` does not change it.\n\nThe customer wants all three of these on one object:\n\n- the lines shown on the record page, below the header fields\n- the lines editable together with the header, in one save\n- Edit in a dialog, as on the app's other objects\n\nTaking the lines out of the field group gives the dialog, but then the dialog has no line grid.\n\n## Workaround found (19.0.0)\n\nA slotted record page whose `details` slot puts the `record:related_list` inside a `page:section`. `relatedListIdsIn` reads only the direct children, so the table is not counted as a body table and Edit opens the dialog. The field group still names the child, so the dialog has the line grid. Saving a changed quantity there updated the line and the order total.\n\nThis rests on the walk not being recursive. If that changes, the app goes back to in-place editing with no error.\n\n## Ask\n\nOne of:\n\n1. A declared way for the object to say that Edit opens the dialog while its lines stay in the page body.\n2. If no new key is wanted (#41407), a statement that the wrapped-table page above is supported, with a test that pins it.\n\nRelated: #35599, #41075 (separates form inlining from page placement, but not the edit surface).\n"
+}

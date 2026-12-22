@@ -1,0 +1,33 @@
+{
+  "number": 43055,
+  "kind": "issue",
+  "title": "Queue flake: DataPillar.draftOnlyNoLayers reads the Studio header title before the draft label arrives",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:ui",
+    "pm:dispatched",
+    "priority:p1"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T07:25:02Z",
+  "updated_at": "2026-12-22T07:52:39Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43055",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CaV1tBwBmfbS949cSW\n\nSource: fleet. Reader: whoever has a pull request in the merge queue. If-never-done: the queue keeps ejecting unrelated pull requests, and each ejection rebuilds the ones behind it.\nDedupe: searched `draftOnlyNoLayers` over issues, open and closed: none.\n\n## What happens\n\n`ui/packages/app-shell/src/views/studio-design/DataPillar.draftOnlyNoLayers-12508.test.tsx`, line 147, failed in merge-queue build [50992666242](https://github.com/objectstack-ai/objectstack/actions/runs/50992666242), Test UI (16/16):\n\n```\nExpected element to have text content:  Ticket\nReceived:  st_ticket\n```\n\nIt ejected #42951 (p1), whose diff holds no file under `ui/`. The same shard was green in queue build 50992695571, created in the same minute.\n\n## Cause, read from code and not reproduced\n\nThe header is drawn with the object's name first. Its label arrives later: `DataPillar.tsx` sets it (`setServed`, about line 842) in an effect after the draft is read. The test drains 40 zero-delay timers, finds the title element and compares its text at once. On a loaded runner the label is not there yet. Line 161 (the control for an unlabelled draft) reads the title the same way, so it can pass before the draft is read.\n\n## Fix\n\nWait for the text (`waitFor` around the `toHaveTextContent('Ticket')` assertion, as `StudioPermissionSetPage.reader-41230.test.tsx` does), and give the control at line 161 a sign that the draft was read before it compares. Look for the same pattern in the sibling tests of that folder. No product change, no skip, no longer global timeout.\n\n## Acceptance\n\n- The test passes with the draft answer delayed by some hundred milliseconds, and fails when `setServed` is removed.\n- #42951 passes that shard in the queue."
+}

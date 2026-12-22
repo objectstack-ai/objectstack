@@ -1,0 +1,37 @@
+{
+  "number": 42963,
+  "kind": "pull_request",
+  "title": "fix(app-shell): keep mentions on different records as separate inbox entries",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T04:00:39Z",
+  "updated_at": "2026-12-22T06:07:05Z",
+  "closed_at": "2026-12-22T06:07:01Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T06:07:01Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42963",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9AucMBM8P7yYwMWh4pmrymP)_\nFixes #42810\n\n## 维护者速读\n\n- 用户能看到什么变化：有人在两条不同记录上提到你时，收件箱以前合成一条「某某提到了你 ×2」，只能打开最新那条；现在是两条，各自打开各自的记录。\n- 为什么做：以前打开合并后的那一条，会把另一条也标成已读，用户根本不知道还有一条记录在等他。\n- 出错会怎样：最坏是收件箱里的条目合并得多了或少了，未读数字随之变化；不改任何数据，可直接撤回。\n- 要你做什么：无\n\nClause-②: no\nMetadata-protocol: none\n\n## What changes\n\n`groupNotifications` keyed a group by topic and title. The key now also holds what the row's link points at:\n\n- a record link: the object and the record id;\n- an approval link: the request id;\n- any other link: the whole link;\n- no link: nothing, so those rows group as before.\n\nTwo notifications about one record can carry different links. The mention writer produces `/OBJECT/ID?comments=ROOT&comment=ID`, so each mention names its own comment. The key therefore reads the link with `notificationSubject`, the inbox page's existing link reader, and does not compare the string. Repeats for one record still collapse.\n\nThe consumers, all on this one function:\n\n- **Bell badge, phone bar, inbox page count, Home's count**: two mentions on two records count as 2. A recurring digest still counts as 1.\n- **Expand state and mark read**: both follow the group, so marking one record's mentions read leaves the other's unread.\n- **Arrival toast**: two mentions on two records arriving in one poll now read \"2 new messages\" and no longer \"2 new messages on this topic\". One mention reads as before.\n- **Approval notices**: notices with one title for different requests are now separate entries too, each opening its own request.\n\nThe sentences that stated the old rule are corrected: the docblocks in the hooks, the bell and the inbox page, and the notification-center item of the platform test checklist. That item used the seeded approval notices as its repeat fixture; it now uses repeated mentions on one record.\n\nRead first: `linkTarget` in `ui/packages/app-shell/src/layout/inboxGrouping.ts`.\n\n## Tests\n\n- New `InboxPopover.groupByRecord-42810.test.tsx` (7 cases) and one new case in `InboxPage-36741.test.tsx`. The rendered cases check that two mentions on two records are two rows, each opens its own record, and opening one leaves the other unread.\n- Bell, inbox page, phone bar, Home and arrival suites: 79 files, 612 tests. The first run had 9 failures in 4 files, all from fixtures that gave each repeat of a digest its own record link. The real digest has no link, so those fixtures now have none. Re-run of the changed files: 6 files, 118 passed.\n- With the old key put back, 7 of the new cases fail.\n- `@object-ui/app-shell` type-check, source and tests: exit 0. ESLint on the changed files: 0 errors.\n- Emitted declarations of the 7 changed source files, comments removed: identical to `main`.\n\n<details><summary>Gates</summary>\n\n40 of the 46 derived gates ran and pass. The changeset, checklist and test-file gates were run again on the final head. Left to CI, not measured here: `check-adr-0087-registration --self-test`, `check-comment-mask-corpus`, `check:changeset-gate-self-tests`, `check:query-options-erasure`, `check:type-check-debt`, and the `ui/scripts/` test suite.\n\n</details>\n\n## Screenshots\n\nThe real inbox components from this branch with stubbed server answers, light theme, two mentions on two accounts and a digest that fired three times. Files are in the seat's project files, folder `objectstack-seat-os-steve/card-42810/`:\n\n- `desktop-two-mentions.png` (1280 px): the inbox page, two mention rows, the digest folded as ×3.\n- `phone-two-mentions.png` (390 px): the same three entries in the bell's panel.\n- `desktop-first-opened.png` (1280 px): the first mention opened, the second still unread.\n\nQuality check: only the number of rows changes; layout, type sizes and colors are the existing ones, and nothing below the line was seen.\n\n## Acceptance notes\n\n- Two mentions have the same title, \"NAME mentioned you\". The row's body shows the start of the comment, and the inbox page also shows the app and object. The record's name is not on the row, so two identical comments on two accounts look alike in the list until opened.\n- Home's \"My work\" list still folds by title alone, as documented there: with two such mentions it counts 2 and lists the newest one. Opening it reads only that one, and the other then appears.\n- The group's mark-read button still says \"Mark all of this type read\". It now marks one record's repeats, or a link-less topic's.\n\n## Verification\n\nRun `pnpm --dir ui exec vitest run packages/app-shell/src/layout/__tests__/InboxPopover.groupByRecord-42810.test.tsx`; expect 7 passed. Or mention a user on two records and open the bell as that user: two entries, each opening its own record.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmP1osixURZLyoyKFfT\n"
+}

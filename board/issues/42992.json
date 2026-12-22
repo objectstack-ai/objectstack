@@ -1,0 +1,36 @@
+{
+  "number": 42992,
+  "kind": "pull_request",
+  "title": "docs(permissions): the offboarding row says a ban or a removal keeps the API keys and positions",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/xs",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T04:41:22Z",
+  "updated_at": "2026-12-22T06:06:08Z",
+  "closed_at": "2026-12-22T06:06:05Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T06:06:05Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42992",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wg1DhH5GH6MsPngKLeUdgvgc)_\n\nCloses #42849\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:管理员指南「快速路径」表里「离职处理」那一行,多了一句提醒:封禁或移出成员都不会撤销对方的密钥、也不会拿掉岗位,真正离职的人要一并处理,并链接到认证文档里的详细说明。\n- 为什么做:详细说明已经合并在认证文档里,但管理员处理离职时先看的是这张表。\n- 出错会怎样:只改一行文档,不影响任何运行行为;措辞不妥可直接撤回。\n- 要你做什么:无\n\n## What changes\n\nOne row of the *Quick paths* table in `content/docs/permissions/administrator-guide.mdx`, **Offboard someone**. The existing text stays. One sentence follows it: neither **Ban User** nor **Remove Member** revokes the person's API keys or removes their positions, so for someone who has left for good both need doing, or both work again when the ban is lifted or the person is added back. It links to the section PR 42917 added.\n\nThis is the second half of the card. It states today's behaviour only, and does not say whether the return is wanted.\n\nNo changeset: `content/docs/**` ships in no released package, so this PR carries `skip-changeset`.\n\n## Tests\n\nNo behaviour changes, so there is no new test and no ablation. The statement about removal was measured for PR 42917 (key 401 while out, the same key 200 after `add-member`, the key row still `revoked: false`). That a lifted ban lets the keys work again is what the authentication page already says; it was not measured again here.\n\n<details><summary>Derived gates, run at b3247636</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands` derived 47 commands. 45 exited 0, including `check:docs`, `check:doc-anchors` (the new link resolves), `check:doc-authoring` and `check:doc-security-posture`.\n\nNOT MEASURED, left to CI:\n- `check:skill-examples`: exit 3, PREREQUISITE NOT MET (a package dist it reads is not built locally).\n- `check-comment-mask-corpus`: not run here; the whole-tree sweep takes about five minutes. It exited 0 on PR 42917's tree (d650f07d).\n\n</details>\n\n## Verification\n\nOpen the *Quick paths* table on the docs preview and follow the **details** link in the **Offboard someone** row. Expect the section *Removing a member, and adding them back*.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6Ca89m2pzT9xPhLgsHi\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6Ca89m2pzT9xPhLgsHi -->\n"
+}

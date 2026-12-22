@@ -1,0 +1,32 @@
+{
+  "number": 43040,
+  "kind": "pull_request",
+  "title": "fix(console): the first-run checklist shows a default currency that is in use as locked",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T06:32:13Z",
+  "updated_at": "2026-12-22T07:09:51Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43040",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wg1DhH5GH6MsPngKLeUdgvgc)_\n\nFixes #42859\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:管理员在「首次设置清单」里填组织基本信息时,如果默认币种已经在使用,这一栏会显示为不可编辑,带「使用中锁定」标记,并说明被什么占用、什么时候能改。之前看着能改,点保存才被拒绝。\n- 为什么做:设置里的「本地化」页面已经这样显示,清单里的同一栏说法相反。\n- 出错会怎样:只影响这张清单里默认币种一栏的显示,服务器的判断没变;可直接撤回。\n- 要你做什么:无\n\n## What changes\n\n- `FirstRunChecklist.tsx`: while the server says the default currency is in use, the basics form draws the field disabled, with the \"Locked while in use\" badge, and Save never sends it. The other fields still save.\n- The Localization page's note says \"the notice at the top of this page\". This form draws no such notice, so it shows the server's own sentence instead, already in the reader's language. No new translation key.\n- `currencyInUseLock.ts`: `isCurrencyLockedInUse` keeps its rule and takes only the manifest and the values, which is what the checklist holds. New `currencyLockStatement` returns the sentence.\n- `firstRunChecklistState.tsx` is not touched: another card holds it.\n\nRead first: the `lockedInUse` lines in `OrganizationBasicsEditor`. The risk is the draft: a currency typed before a later read finds the lock is neither shown nor sent.\n\n## Tests\n\nNew `FirstRunChecklist.currencyInUseLock-42859.test.tsx`, 5 cases: in use and not recorded yet; in use and served `locked: true`; nothing uses it (editable, a change is saved); in use but unset (editable, the first choice is saved); the lock arriving while the form is open.\n\n- At this head, the five test files whose name starts with `firstRunChecklist` and `SettingsView.currencyInUseLock-41037`: 6 files, 168 tests passed.\n- Before the rebase onto today's `main`, the whole `pages/settings/__tests__` folder: 538 of 539 passed. The one failure was in the new file, whose test did not re-render the form; it was fixed and the file then passed 5 of 5.\n- With `FirstRunChecklist.tsx` put back to `main`, 3 of the new cases fail and the rest pass.\n- `pnpm type-check` of `ui/apps/console`: exit 0, before the rebase.\n- Measured on a running CRM app: one exchange rate, then USD chosen. `PUT` currency=EUR answers 400 `SETTINGS_VALIDATION`, and the form showed the field editable before and disabled after.\n\n<details><summary>Derived gates, run before the rebase</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands` derived 37 commands. 30 exited 0.\n\nNOT MEASURED, left to CI:\n- hit a 100 s limit on the shared box with no verdict: `check-adr-0087-registration --self-test`, `check:changeset-gate-self-tests`, `check:engine-double-contract`, `check:query-options-erasure`, `check:type-check-debt`.\n- not run: `check-comment-mask-corpus`, `pnpm --dir ui exec vitest run scripts/`.\n\n</details>\n\n## Screenshots\n\nFrom the real console, light theme, at 1280 and 390 px, device scale 2. The files are in the project folder `zone-ob-data-1221/card-42859/`:\n\n- `before-1280.png`, `before-390.png`: Default currency is an ordinary input.\n- `after-1280.png`, `after-390.png`: greyed input, badge, and the reason under it.\n\nAt 390 px the badge fits beside the label and the source name wraps under it; no page scrolls sideways. Interface self-check: content in the existing card, badge beside the field it describes, state shown as a badge, no new text size, title or card. All pass.\n\n## Acceptance notes\n\n- The console was the development server on this change; the backend was built from an earlier `main` (8f98dda0).\n- A recorded currency that nothing uses any more still reads \"Locked by env\" here, as on the Localization page. Card 42881 carries that.\n\n## Verification\n\nAdd an exchange rate, set a default currency, then open **Get started** and the organization basics form. Expect Default currency greyed out with \"Locked while in use\".\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6Ca89m2pzT9xPhLgsHi\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6Ca89m2pzT9xPhLgsHi -->\n"
+}

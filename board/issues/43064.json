@@ -1,0 +1,29 @@
+{
+  "number": 43064,
+  "kind": "issue",
+  "title": "ui skill: teach that a dashboard number filter binds only a numeric field and a text filter only a field that holds text (follow-up of #42096)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "finding"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T07:58:35Z",
+  "updated_at": "2026-12-22T07:58:35Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43064",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmRm5wSY9Gc64wACGKw\n\nFiling gate: ① follow-up owed by PR #42870 (#42096), its `Skills-docs: follow-up owed — skills/objectstack-ui/rules/dashboards.md` line (L1-a REWORK 7938499821 asks for this card) · Source: fleet\nType: Task · area:build · Suggested-grade: p3 · Parent: #42096 · Sibling: #42059 (the date half of the same file)\nDedupe: `repo:objectstack-ai/objectstack is:issue is:open dashboards.md number filter text filter field type` — #42059 only (date half).\nIf-never-done: shipped-text — an agent following the ui skill binds a `type: 'number'` global filter to a text field, or a `type: 'text'` filter to a number field, and from the release that carries PR #42870 that dashboard is refused at publish, `os validate` and `os build`.\n\n## What\nPR #42870 makes a `globalFilters` entry of `type: 'number'` bound (by `field` or a widget `filterBindings` re-target) to a non-numeric field, and one of `type: 'text'` bound to a field that holds no text, an error under `dashboard-filter-field-unknown`. Numeric = the rule's `NUMERIC_VALUE_TYPES` (number, currency, percent, rating, slider, progress, summary); \"holds text\" = the engine's `$contains` fit. `skills/objectstack-ui/rules/dashboards.md` does not say so. Add the rule beside #42059's date rule (one sentence per filter type, or one combined table row), with the repair (re-target to a matching field), paid in the same file under its token ceiling. #42059 and this card may ship as one PR.\n\n## Done when\nThe skill states the number and text rules and the repair; the token ratchet holds; an eval that exercises dashboard filters still discriminates. Lands after PR #42870 merges. `skills/**`: fable tier, Tier H."
+}

@@ -1,0 +1,37 @@
+{
+  "number": 43003,
+  "kind": "pull_request",
+  "title": "fix(auth): no HTTP cache serves /jwks from before a signing-key rotation",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T04:58:55Z",
+  "updated_at": "2026-12-22T06:41:16Z",
+  "closed_at": "2026-12-22T06:41:09Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T06:41:09Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43003",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgCVw3o4jCuy4UHsyCHoEACo)_\n\nFixes #42875\nFixes #42741\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:用本系统登录的第三方应用,在签名密钥每 90 天更换的那一刻不再拒绝新登录;管理员打开密钥的「过期时间」帮助,看到的是准确说法。\n- 为什么做:密钥自动更换刚刚上线,而公钥文件允许中间缓存保留旧版本最长一天,换钥后对方会查不到新钥匙。\n- 出错会怎样:中间缓存过早失效,只会多几次读取;改动可以直接撤回,没有数据变化。\n- 要你做什么:无。\n\n## What changes\n\n- **The `/jwks` cache lifetime follows the keys.** The answer now carries `public, max-age=N, must-revalidate`. `N` is 300 as before, less when the last live key stops signing sooner, and 0 while a rotation is under way or no key exists. `stale-while-revalidate=86400` is gone. The rule is `keyringHeldUntilMs`, the one a replica already holds its own keyring to; `jwksCacheControl` applies it to the rows the document is built from.\n- The header is set where the rows are read, so the block in `auth-plugin.ts` that set it by URL is deleted, with its stale \"~30 days\" comment.\n- The discovery documents keep their header: they carry no keys.\n- **`id_token_hint` at logout is documented**, in a new \"Signing-key rotation\" section of `environment-variables.mdx`.\n- **#42741:** the help on `sys_jwks.expires_at` says the key stops signing then and its tokens verify for 30 more days, in all 11 bundles. The `OS_AUTH_SIGNING_KEY_CACHE_TTL_MS` row says a held keyring also ends when its last key stops signing.\n\n## Why this route\n\n| Route | Measured |\n|:---|:---|\n| Leave it | A `jose` relying party behind a cache that honours the header refuses the new key (`no applicable key found`), whether the cache read the document 1 minute before the rotation, 2 hours before it, or after the expiry but before the successor was minted. |\n| Drop the cache lifetime altogether | With the vendor's production rate limit on, the 101st `/jwks` request in 10 seconds from one address answers 429. |\n| Publish the successor before it signs | Not measured. The vendor signs with the newest live key and has no option for it. |\n| End the lifetime at the rotation (this PR) | All three timings verify; away from a rotation the document is still cached for 5 minutes. |\n\n## Tests\n\n- `signing-key-rotation.test.ts`: four new cases, two replicas on one database, the real route, a cache that uses every permission the header gives, and `jose`'s remote key set. The three timings fail on `main`.\n- The 38 `plugin-auth` test files that touch keys, tokens or OAuth: 1,040 tests pass. The whole package is left to CI.\n- `plugin-auth` typecheck (tests and examples included) and eslint on the touched files: exit 0.\n- Ablation, each restored and verified against `HEAD`:\n\n| Changed | Result |\n|:---|:---|\n| lifetime always 300 away from a rotation | \"1 minute before\" fails |\n| lifetime 300 during a rotation | \"after the expiry\" fails |\n| `stale-while-revalidate` back | all three timings fail |\n| no 5-minute cap | \"still cached for five minutes\" fails |\n\n<details><summary>Logout with an ID token whose key has left /jwks, as measured</summary>\n\n| Request | Answer |\n|:---|:---|\n| browser, signed in | confirmation page; the session stays until the user confirms |\n| the same, after confirming, no `client_id` | \"Logged out\" page, no redirect |\n| the same, after confirming, with `client_id` | redirect to `post_logout_redirect_uri` |\n| browser, not signed in | 401 `invalid_token` |\n| API call, signed in or not | 401 `invalid_token`; the session stays |\n\n</details>\n\n<details><summary>Local gates</summary>\n\n`dispatch-gates --commands`: 90 non-self-test rows run at 0a4f7882, 87 exit 0. NOT MEASURED locally, left to CI: `check:skill-examples` and `check:dual-build-cjs-loads` (exit 3, prerequisite not built), `check-comment-mask-corpus` (over 150 s). Not started, left to CI: `check:type-check-debt`, `check:query-options-erasure`, `check:slot-lookup`, `check:changeset-gate-self-tests` and the self-test rows. `main` was merged once after that; nothing it brought touches these files.\n\n</details>\n\n## Acceptance notes\n\n- **A key minted off schedule.** When an operator deletes a key's row, no expiry announces the change, so a cache can serve the old document for up to 5 minutes (before: over a day). The removal runbook now says to purge the cache.\n- **A relying party that ignores the header** and holds `/jwks` longer still refuses new tokens after a rotation. The new section says so.\n- Logout is documented, not changed: the case needs an ID token at least 30 days old, and a newer one or `client_id` avoids it.\n- Caches filled before the upgrade hold the old header for a day at most; the first rotation is 90 days after it.\n\n## Verification\n\nRead first: `jwksCacheControl` in `signing-key-read-cache.ts`, the one line that decides `max-age`.\n\nTwo-minute check: `pnpm --filter @objectstack/plugin-auth exec vitest run --maxWorkers=2 src/signing-key-rotation.test.ts` prints 9 passed.\n\nHead: `e16026cf`\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CY97FNBTfETqwvrUQn\n"
+}

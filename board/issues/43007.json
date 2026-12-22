@@ -1,0 +1,32 @@
+{
+  "number": 43007,
+  "kind": "issue",
+  "title": "fix(service-analytics): a report grouped by a record key past 2^53 shows the key rounded, and its drill-down answers 400",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T05:04:24Z",
+  "updated_at": "2026-12-22T05:35:58Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43007",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CZQ1xyJzZf4uJEjuaj\n\nFiling gate: ① product defect with a named location · Source: fleet (N2 of the L1 on PR #42951, and N1 of the L1 on PR #42942, comment 7936912873)\nType: Bug · area:data · Suggested-grade: p3\nIf-never-done: user-visible. A label is wrong and a click is refused; no wrong row is reached or changed.\nreach: the native SQL strategy of the analytics service, on a report grouped by `id`. Read from the code by both reviews, not reproduced end to end.\nDedupe: `drill bigint group`, `analytics id rounded 2^53`: none. Nearest: #42913 (record doors), #42840 (group keys over decimal columns).\n\n## 维护者速读\n- 是什么：外部表的编号超过 16 位时，按编号分组的报表把编号显示成取整后的值，点进去看明细会报错。\n- 为什么：#42840 让数字分组返回数字，#42913 让记录接口返回精确编号，报表这条路还没跟上。\n- 影响谁：把大编号外部表拿来按编号分组的报表。\n- 要你做什么：无。\n\n## What happens once both PRs are in\n1. A group key over a number column is presented as a JS number. For a `bigint` key past 2^53 that is the nearest double, so the report shows a neighbour's number.\n2. The drill-down filters on that number, and the driver refuses it with 400.\n3. Same code, other side: a column the host has no declaration for falls to the dimension's own `type`, and `id` is such a column. An `id` of `\"0010\"` under a dimension declared `number` answers `10`.\n\n## Where\n`packages/services/service-analytics/src/strategies/native-sql-strategy.ts`, the `numberDimensions` filter.\n\n## Acceptance\n- Grouped by `id`, a report answers the key exactly as the record read door does (`presentRecordKey`), and its drill-down reaches that record. Pinned with 9007199254740993 on PostgreSQL and MySQL.\n- `\"0010\"` under a dimension declared `number` over an undeclared, named column stays `\"0010\"`; the fallback to the dimension's `type` applies to an expression only.\n- The ObjectQL strategy gives the same answers.\n\nBlocked-by: #42913, #42840"
+}

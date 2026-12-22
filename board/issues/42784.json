@@ -2,8 +2,8 @@
   "number": 42784,
   "kind": "issue",
   "title": "test(plugin-auth): a custom column on sys_user and sys_organization keeps its value through first sign-in of a pending person, SCIM writes and the admin doors",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,20 +12,21 @@
   },
   "labels": [
     "area:data",
-    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [
-    "os-wangyibo"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-22T00:31:33Z",
-  "updated_at": "2026-12-22T02:08:48Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T02:33:01Z",
+  "closed_at": "2026-12-22T02:30:09Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42784",
   "body": "repo:objectstack@os-jerry-ai · os-jerry-ai · session_01TsNV8EWcSTv4vDVCQuBnhx\n\nFiling gate: ③ a direct order · Source: topic #38172 — zhuangjianguo (Jerry), project thread 「规划平台定制包和内核白名单任务」, 2026-12-22T00:04Z, verbatim: 「只处理 阶段一到三，用 fable立卡」; before it 「用fable调研具体需要开发的任务清单，准备开专题」 (2026-12-21T23:41Z) and 「并按照业务价值划分阶段」 (2026-12-21T23:42Z). ⛔ Not a claim.\nParent: #38172 · stage 2, custom fields on Users and Organizations · card 2.2. All 17 cards of stages 1 to 3 are filed in one round on the order above; the default rule files only the current milestone (seat-lifecycle, Epic).\nDedupe: searched issues, open and closed, on 2026-12-22: `\"platform pair\"` 171 hits (first 30 read), `\"platform customization package\"` 26, `\"com.objectstack.kernel.custom\"` 5, `\"sys_custom\"` 8, `\"kernel whitelist\"` 17, `\"kernel allow-list\"` 5, `平台定制包` 414 and `内核白名单` 216 (loose matches, first 30 read each); `\"custom column\" sys_user` 13 hits and `\"sys_user\" \"__c\"` 4 hits: #42338 (delivered) names the two paths it left unread; no card pins them. No open or closed card carries this work; #38172 lists it as a table row.\nGrade: area:data · Task · p3 (the topic's grade) · tests only; the result decides whether stage 2 opens · evidence: read from the code at `origin/main` `4ca3a8cb`, nothing run\nIf-never-done: blocks #42786 — a path that loses the value stops the allow-list ADR\n\n## Why\n\nStage 2 puts customers' values in columns of the two identity tables. Before that is ruled into an ADR, every path that writes those rows must be shown to keep a custom column's value. Measured earlier (at `9337a63a`, recorded on #42338): profile update, ban, unban, a new sign-in, an administrator's password reset, and organization update keep it. Not measured, and all in this repository:\n\n- the first sign-in of a person who was added but has not signed in yet: does the user row keep its id (#42338, comment 7882259955, last section);\n- the framework's own SCIM `PATCH` and `PUT`;\n- `packages/plugins/plugin-auth/src/admin-set-user-manager.ts` and the update path of `packages/plugins/plugin-auth/src/admin-import-users.ts`.\n\nReader: one dev, one tests-only PR. It can run during stage 1.\n\n## Scope\n\n- Tests in `packages/plugins/plugin-auth/src/`, on the in-process stack with the real auth and security plugins. The column is added by an extension shipped with the test's code, as the earlier measurement did.\n- One assertion per path: the value is still there after the path ran.\n- Also assert the known loss case as it is today: a pending person removed through `admin/remove-sso-user` and added again gets a new row (`packages/plugins/plugin-auth/src/pending-sso-users.ts`), so the value is gone. Question 4 of #42783 rules whether that is accepted.\n\nNot in scope: any product code. A path that loses the value gets its own `Bug` card with the failing test as `reach:`.\n\n## Acceptance\n\n- Each path above has a named test, green or red, and the PR lists the verdict per path.\n- Negative control: a test that deletes and re-inserts the row by hand shows the assertion can fail.\n- Any red path is reported on #38172 and on #42783 the same round; #42786 stays blocked until it is green or ruled.\n\n## Tier, review, changeset\n\n- Default judgement tier. Tests only: no changeset (`skip-changeset` holds for a diff that publishes nothing).\n\nSize: S–M, 1 PR. Risk: PR #42680 (open) also edits `plugin-auth`; its file list was not compared file by file.\n"

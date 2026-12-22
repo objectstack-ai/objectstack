@@ -2,8 +2,8 @@
   "number": 42255,
   "kind": "issue",
   "title": "The admit door's other refusals (notPending, expired, severalTeams, alreadyMember) carry no userMessage",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,20 +13,21 @@
   "labels": [
     "area:ux",
     "domain:server",
-    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [
-    "os-steve"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-19T20:49:15Z",
-  "updated_at": "2026-12-22T01:22:30Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T06:31:42Z",
+  "closed_at": "2026-12-22T06:07:02Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 4,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42255",
   "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nSource: fleet · cards #42186/#42187 (PR #42253), out-of-scope finding from the dev report 7874423008, zone oy-agent\nIf-never-done: customer-visible — a user accepting an invitation that cannot be admitted sees a raw error instead of a localized sentence.\n\n## What\nPR #42253 gave one admit-door refusal a localized `userMessage`. The door's other refusals — `notPending`, `expired`, `severalTeams`, `alreadyMember` — still carry none.\n\n## Done when\n- Each of the four refusals returns a localized `userMessage` (en and zh-CN), pinned by a test per refusal.\n\nDedupe words: admit door refusals, userMessage, notPending, expired, severalTeams, alreadyMember, invitation."

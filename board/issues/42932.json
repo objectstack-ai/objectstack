@@ -1,0 +1,38 @@
+{
+  "number": 42932,
+  "kind": "pull_request",
+  "title": "fix(metadata-protocol)!: a disabled package's draft of a never-published object is no pending draft",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T03:11:51Z",
+  "updated_at": "2026-12-22T08:01:23Z",
+  "closed_at": "2026-12-22T08:01:20Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-22T08:01:20Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42932",
+  "body": "Fixes #42824\n\n## What changes\n\nA pending draft of an `object` that was never published, held by a disabled package, is now no pending draft on the by-name draft reads, whether or not the read names the package. The preview list and the draft list already left it out.\n\n| Draft-only object in a disabled package | before | now |\n|---|---|---|\n| `?state=draft` (served and execution read) | the draft | `404 NO_DRAFT` |\n| `?preview=draft` | the draft | no item |\n| `/layers` draft layer | the draft | `null` |\n| preview list, `listDrafts` | left out | left out, unchanged |\n\n**The wider cell: a disabled package's draft of an object an enabled package registers.** The draft may predate the enabled package's object. Where the by-name read reached that draft, it now answers:\n\n| Read | before | now |\n|---|---|---|\n| `?state=draft` (served and execution read) | the disabled package's draft | `404 NO_DRAFT` |\n| `?preview=draft` | the disabled package's draft | the published object |\n| `/layers` draft layer | the disabled package's draft | `null` |\n\nMeasured over the real `SchemaRegistry`: with the enabled package's object shipped in code, both the bare read and the one naming the disabled package reached the draft. With it stored as a published row, only the read naming the disabled package did; the bare read already answered as in the \"now\" column. No committed test pins this cell; #42922 does.\n\n**Consumers that change with these reads:**\n\n- MCP `get_metadata_item`, which served the draft. For a draft-only object, a call without `state` now answers `RESOURCE_NOT_FOUND`, and `state: \"draft\"` answers `NO_DRAFT`. In the wider cell, a call without `state` answers the published object.\n- Studio's item editor, which loads the strict draft read and `/layers`, has no draft to offer for review (by reading the code, not run in a browser).\n\n- `protocol-meta-item-face.ts`: `withheldByDisable` is told when it judges a draft (`state: 'draft'`), and then judges an `object` by the draft's own package binding, with the predicate the lists use. An active object is still not judged there.\n- `protocol-meta-layered-reads.ts`: the draft layer's call says it judges a draft.\n\nUnchanged: a published object of a disabled package (`404 OBJECT_PACKAGE_DISABLED` on every door), drafts of enabled packages, and the stored row, which every door serves again once the package is enabled. `package` items stay served: the lists exempt them on purpose, so the doors already agree.\n\n## Why\n\n#42824, from the contract review of #42814 (note 1). The by-name face refuses an `object` by its registered name, and an object never published has none, so its draft passed. Measured on `main` at 14f572cb over the real `SchemaRegistry` before coding: the by-name reads served the draft and both lists hid it.\n\n## Verification\n\n- `protocol.packageless-save-address.test.ts`: a new `[#42824]` case for the object draft over the strict read, execution read, preview, layered draft layer, preview list and draft list, bare and naming the package, then enabled again. It fails with the two source files reverted.\n- Two more `[#42824]` cases pin cells the #42814 review found unpinned: a disabled package's draft beside its own published row, and a package-unbound draft of a name only disabled packages hold. They already passed before this change.\n- `@objectstack/metadata-protocol` full suite: 24,800 passed, none failed. The `objectql` tests that touch disables or drafts (57 files, 2,630 passed) and the `rest` tests that read `/meta` items (239 files, 6,504 passed), run against a build of this diff.\n- The same measurement re-run on this diff (not committed): the by-name reads and the lists agree for the draft-only object.\n- `tsc --noEmit`, eslint on the touched files, `check-adr-0087-registration` and 16 path-matched repo gates pass locally. The rest of the gate list was not run locally; CI is its reference.\n\nClause-②: no (narrowing)\nMetadata-protocol: none\n\n**BREAKING** narrowing of the by-name draft reads of an `object` (changeset carries `adr-0087: not-required (no-migration-prescription)`). No switch restores the old behaviour; the remedy is enabling the package.\n\n## Acceptance notes\n\n- Not changed: a never-published object drafted in a disabled and an enabled package is refused `409` on the three by-name doors, naming both, while the preview list shows only the enabled package's draft. `judgeAmbiguousDraftHolders` counts every binding for a type the registry does not read by package. The seat files it separately.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes. (eslint run on the touched files; CI runs the whole.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\nhttps://claude.ai/code/session_01Lft5Dk9tSKmMu6rXDFFmWr\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_\n\n<!-- signed: repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5Dk9tSKmMu6rXDFFmWr -->\n"
+}

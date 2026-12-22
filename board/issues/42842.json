@@ -2,9 +2,9 @@
   "number": 42842,
   "kind": "pull_request",
   "title": "fix(app-shell): the position adjust line drops an added set the app default already grants",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -22,11 +22,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-22T01:01:11Z",
-  "updated_at": "2026-12-22T01:02:49Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 0,
+  "updated_at": "2026-12-22T05:10:42Z",
+  "closed_at": "2026-12-22T05:10:39Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T05:10:39Z",
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/42842",
   "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9T5KV3WkYgf4ZFUsV1iXsiB)_\n\nFixes #42641\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:管理员打开一个调整过的应用岗位的「权限集」页,顶部那行「与应用默认相比:加了…」不再把应用默认已经给了的权限集算成「加了」;只剩这一处差别时,整行不再出现。\n- 为什么做:收尾应用升级后的访问调整提醒,替升级后查看岗位的管理员去掉一句已经不成立的话,让岗位页和「升级提醒」页说法一致。\n- 出错会怎样:只影响这一行提示文字,实际授予的权限不变;改动可直接撤回。\n- 要你做什么:无\n\n## What changes\n\nThe Permission sets tab of an adjusted app position sums up the adjustment in one line (\"Compared with the APP default: added …; removed …\"). It listed every set in the adjustment's `addedSets`, so after an app upgrade whose default starts granting a set the organization had added, the line still said \"added\" that set. The server's classifier (`classifyPositionRow`, `@objectstack/core`) files that cell as `equal_to_app`, and Upgrade Notices offers to clean it up.\n\n- `positionsModel.ts`: new `appDefaultDiffSummary(adjustment)`. It splits `appDefaultDifferences` (the reading the \"Compare with app default\" dialog already uses) by direction. There is one rule for both: an added set the app's default declares is no difference, the same rule the server applies to an `addSets.SET` cell.\n- `PositionSetsTab.tsx`: the line is built from `appDefaultDiffSummary` instead of the raw `addedSets` / `removedSets`. A set added that the default does not grant still reads \"added\". A removed set reads as before, because the server serves `removedSets` as the app sets the app still declares. When nothing differs, the line is not drawn. The existing `diffParts.length > 0` condition handles this.\n\nSurface note: the line lives in `PositionSetsTab.tsx`, not `PositionPage.tsx`, so the change lands there and `PositionPage.tsx` is untouched. The `upgradeNotices/` client model classifies nothing (its header says so; the classifier is server-side), so no predicate was lifted there. The shared predicate is `appDefaultDifferences` in `positionsModel.ts`.\n\n## Tests\n\n- `positionsModel.test.ts`: one new case for `appDefaultDiffSummary`. An added set the app default grants is left out, another added set still reads added, the removed set is unchanged, and with only the equal set nothing differs.\n- `SetupPositionsPage.test.tsx` (the positions page harness), in zh-CN and en-US: (1) added `crm_manager` (granted by the app default) plus added `crm_export` and removed `crm_sales_user`. The line names only 「数据导出」 as added and 「CRM 销售用户」 as removed, and never 「CRM 经理」. (2) The only added set is equal to the default, so no line is drawn. The existing cases still pass: one added set, two added and two removed.\n- Local run at 728b9f637a: `cd ui && pnpm exec vitest run packages/app-shell/src/views/setup/positions/positionsModel.test.ts packages/app-shell/src/views/setup/positions/SetupPositionsPage.test.tsx` gave 2 files and 176 tests passed. `pnpm --filter @object-ui/app-shell type-check` exited 0.\n- Ablation: with the line set back to listing every `addedSets` entry on disk, the page harness fails exactly the 4 new cases (4 failed, 114 passed). The fix was restored after the run.\n\n## Screenshots\n\nThese are 1280 px, light theme, zh-CN. The throwaway page is rendered from the real positions page harness (`SetupPositionsPage` mounted at `/sales_rep/sets`) and styled with the console's Tailwind sheet. The position `sales_rep` adjusts CRM's default: it added CRM manager, which the app default now grants too, and removed CRM sales user.\n- Before (fix reverted): the line reads 与 CRM 的默认相比:加了「CRM 经理」;去了「CRM 销售用户」。 `card-42641/position-adjust-line-before-1280-light.png`\n- After: the line reads 与 CRM 的默认相比:去了「CRM 销售用户」。 `card-42641/position-adjust-line-after-1280-light.png`\n\nOnly the line's wording changes, not the layout. The text fits on one line at 1280. The quality lines are not re-judged.\n\n## Acceptance notes\n\n- Read first: `PositionSetsTab.tsx` at the `diffParts` hunk (the risk hunk), then `appDefaultDiffSummary` in `positionsModel.ts`.\n- Two-minute check: `cd ui && pnpm exec vitest run packages/app-shell/src/views/setup/positions/SetupPositionsPage.test.tsx -t \"app default\"` should pass the new cases.\n- Observation, not changed here: when every added set is equal to the default and nothing is removed, the header still shows the \"Adjusted\" badge and the More menu still offers Compare / Restore. That holds while the `position_extension` row exists. Upgrade Notices' Clean up removes the row, and the badge goes with it.\n\n## Verification\n\nThe gates derived by `dispatch-gates --commands` were run locally (see the report). CI runs the full set.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmRs1djSg59eH4MHV8Z\n"

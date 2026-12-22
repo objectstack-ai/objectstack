@@ -1,0 +1,37 @@
+{
+  "number": 42940,
+  "kind": "issue",
+  "title": "driver-sql: on Postgres a save answers 201 but the record is not stored, when a flow it triggers hits a database error",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "priority:p1"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T03:25:47Z",
+  "updated_at": "2026-12-22T06:13:11Z",
+  "closed_at": "2026-12-22T06:07:02Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42940",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CZHwM8nDNuBQVgsF1B\n\nFiling gate: ① product defect with a named location and a reproduction. Source: fleet\nGrade: p1. A save is answered 201 with an id and the record is not stored. Creating a record is a core path, and nothing tells the user.\nIf-never-done: wrong-data\nreach: public HTTP, `POST /api/v1/data/showcase_task`, measured on Postgres with a stock showcase app plus one object and one flow (main a1ba7e5a, 2026-12-22)\nDedupe: searched `25P02`, `201 record not stored postgres transaction`, `aborted transaction commit rollback flow`, `COMMIT ROLLBACK postgres silent`, open and closed. No card names this. Nearest: #8269 (closed, the autonumber race inside an aborted transaction), #42745 (lost concurrent PATCH), #42804 (the same after-save flow holding the write's connection).\nReader: the seat that takes the SQL driver's transactions, and zone `ob-workflow-2`, whose #42804 changes when the flow runs.\n\n## 维护者速读\n- 是什么：用 Postgres 时，保存一条记录，如果它触发的流程里有一步数据库操作失败（比如编号重复），系统回答「保存成功」，但记录其实没有存进去。\n- 为什么：流程的错误被接住了，但 Postgres 已把整次保存作废，提交时变成了撤销，系统没有发现。\n- 影响谁：用 Postgres、并且对象上有保存后流程和保存前钩子的应用；SQLite 不受影响，MySQL 没有测。\n- 要你做什么：无。\n\n## What happens\nOn Postgres, with a unit of work open around the write (`showcase_task` opens one, because it declares a `before` hook):\n1. Object `probe_ledger` has a unique `code`, and a row `DUP` exists.\n2. A `record-after-create` flow on `showcase_task`, with condition `record.title == \"LOSTROW2\"`, runs `create_record` on `probe_ledger` with code `DUP`.\n3. `POST /data/showcase_task` with title `LOSTROW2` answers **201** with an id. The table has no such row. The same request with title `KEPTROW2` answers 201 and the row is stored.\n4. The log shows the unique-constraint error, then `25P02`, and also the line \"A write landed and was answered as a success\".\n\nAn engine-level script agrees: Postgres stores 0 rows and SQLite stores 1.\n\n## Cause\nThe flow's error is swallowed, as ADR-0077 rules: a flow failure must not break the write that triggered it. The flow's statement ran on the write's own transaction, so Postgres had already marked that transaction failed. `COMMIT` on a failed transaction answers `ROLLBACK` and raises no error. `commit` in `packages/drivers/driver-sql/src/sql-driver-transactions.ts` does not look at that answer, so the save reads as a success. The symptom is measured; that this is the only place is a reading.\n\n## What should happen\n- A commit that Postgres turned into a rollback is an error, never a success. This is the fix at the root, and it covers every caller.\n- A failing after-save flow leaves the record stored. #42804's proposal, to run the flow after the commit, would give that. Until it lands, the save is refused, which is honest but not yet what ADR-0077 promises.\n\n## Acceptance\n- On Postgres, a unit whose transaction was aborted and is then committed raises an error, and the save does not answer 2xx. Pinned.\n- Measured and stated: whether an `after*` hook that catches its own database error loses the row the same way, and what MySQL does."
+}

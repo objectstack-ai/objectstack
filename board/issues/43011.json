@@ -1,0 +1,37 @@
+{
+  "number": 43011,
+  "kind": "pull_request",
+  "title": "fix(scenarios): the gallery screenshot boot tells the seed which lookups the build requires",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T05:23:52Z",
+  "updated_at": "2026-12-22T08:01:22Z",
+  "closed_at": "2026-12-22T08:01:20Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T08:01:20Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43011",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9CA3cRDAF9zV217CtZXwkyz)_\n\nFixes #42954\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：用户无感。内部评测画廊给生成的应用截图时，如果应用规定「部门必须有经理」，部门数据现在能装进去；以前装数据时漏掉经理，这样的部门会被应用拒收。\n- 为什么做：让画廊截图和正式评测用同一套装数据的方法，截图才反映应用真实的样子。\n- 出错会怎样：只影响内部画廊的截图，能直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n`captureScreenshots` passed `undefined` to `seedApp` for the lookups the build declares `required`. It now passes `requiredLookups(input.artifact)`, the function the runner calls on its own build. The gallery boot and the runner now hand `seedApp` the same three sets: required lookups, roll-ups and ownerless objects.\n\nThe set matters when a card's lookups form a cycle. In `requisition_to_receipt`, `department.manager` names an employee and `employee.department` names a department, so the seed loads one side without its lookup and sets it in a second pass. Without the set it left out `department.manager` even when the build required it. With the set it leaves out `employee.department`.\n\n`requiredLookups` was already exported from the internal module `src/runner/seed.ts`, which this file already imports from. No package entry gains an export and no type changes.\n\n## Tests\n\nOne new case in `packages/qa/scenarios/test/export/screenshots.test.ts`: the `requisition_to_receipt` card, a build that requires `department.manager`, and an app double that refuses a department with no manager.\n\nAll on `2f1850d8`:\n\n- Before the fix (source file at its parent, new test in place): 1 failed, 17 passed. All five departments were refused with \"Manager is required\".\n- After the fix, `@objectstack/scenarios`: 1570 passed, 15 skipped. The two `test/build` files that need the package's own `dist` stopped in that run on \"build first\"; after the build, `test/build` passed (3 files, 17 tests).\n- `typecheck`: exit 0, and its file list includes the test file.\n\n## Acceptance notes\n\n- The refusal is pinned with an app double. No generated app was booted and no real screenshot was taken.\n- When the build requires every lookup of a cycle, no load order can satisfy it; the seed still runs and some rows are refused, as in the runner.\n\n## Verification\n\n- Read first: the `seedApp` call in `packages/qa/scenarios/src/export/screenshots.ts`. The risk is argument position, so check it against the runner's call in `orchestrate.ts`.\n- Two minutes: `pnpm --filter @objectstack/scenarios exec vitest run test/export/screenshots.test.ts`; expect 18 passed.\n\n<details><summary>Local gates</summary>\n\n`dispatch-gates --ran`: 64 derived, 58 run (each exit 0), 6 NOT MEASURED, 0 unrun.\n\n- Killed at a per-command cap on the shared container, no verdict: `check:slot-lookup`, `check-adr-0087-registration --self-test`.\n- Exit 3, prerequisite not met: `check-plugin-teardown-shape --self-test`.\n- Not started: `check:type-check-debt`, `check:dual-build-cjs-loads`, `check:changeset-gate-self-tests`.\n\nThese are left to CI. `eslint --no-inline-config` on the two changed TypeScript files: exit 0.\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmQSwkFdygdELMzKMdd\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmQSwkFdygdELMzKMdd -->\n"
+}

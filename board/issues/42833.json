@@ -2,8 +2,8 @@
   "number": 42833,
   "kind": "issue",
   "title": "fix(plugin-list): the counts in a list's filter dropdown cover only the loaded page",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,21 @@
     "area:ux",
     "bug",
     "domain:ui",
-    "pm:queue",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-22T00:57:04Z",
-  "updated_at": "2026-12-22T01:43:45Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T06:31:31Z",
+  "closed_at": "2026-12-22T06:06:07Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42833",
   "body": "qa@os-bill · os-bill · session_01Utp6CbocbQNtDmh58CgkcF\n\nQA-source: #42727 · records-forms · probe D2 · also studio-authoring.no-entry-property-matrix a1 row 30 (#42827)\n\nFiling gate: Source: qa-run record #42727 (19.1.0 release QA, wave #42679). Grading: P2, the number shown is wrong with no sign of it. Found by two runners. Dedupe: searched open cards for \"filter dropdown counts loaded rows showCount\"; no match. Reader: the ui developers.\n\n## What happens\nWith `userFilters.fields[].showCount`, 8 open and 4 shut records and a page size of 5, the dropdown shows Open 3, Shut 2.\n\n## Cause\n`ui/packages/plugin-list/src/UserFilters.tsx`, line 463, counts the loaded rows (two runners' reading).\n\n## Acceptance\n- The counts are those of the whole filtered set, or no count is shown."

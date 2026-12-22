@@ -13,17 +13,17 @@
   "labels": [
     "area:ux",
     "pm:queue",
-    "priority:p3"
+    "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-15T05:20:57Z",
-  "updated_at": "2026-12-18T15:05:46Z",
+  "updated_at": "2026-12-22T07:27:50Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 6,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41390",
   "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\nSource: cloud#5752 (topic objectstack-ai/cloud#5744), PR objectstack-ai/cloud#5772, which ships a ghost 「离开」 button per card instead of the mockup ⋯ menu.\n\n\nSource: cloud#5752 (topic objectstack-ai/cloud#5744), PR objectstack-ai/cloud#5772, which ships a fallback for this gap.\n\n**What happens today.** An `action:menu` member's `label` is read through `renderableLabel` (`ui/packages/components/src/renderers/action/renderable-label.ts`). A string passes. An inline locale map (`{ en, zh, ja, es }`) is dropped, so the item draws its `name` instead (`action-menu.tsx`, `action.label || action.name`). The same holds for the trigger's own `label`. `element:button` localizes the same map: `elements.tsx` runs its action through `useActionTextLocalizer`, which collapses an `I18nLabel` to the active language for `label`, `confirmText`, `successMessage` and the dialog texts.\n\n**Where it bites.** cloud#5752: each 我的组织 card was designed with a ⋯ menu holding 「离开此组织」 (greyed for the owner, with 「需先转交所有权」). The cloud control plane's pages carry their copy as inline locale maps, so that menu would draw `leave_organization_at_0`. The PR ships a ghost 「离开」 button on each card instead, which takes more room than the mockup's menu.\n\n**Ask.** `action:menu` runs each member (and its own trigger `label`) through `useActionTextLocalizer`, so an `I18nLabel` works in a menu exactly as it does on `element:button`: `label`, `confirmText`, `successMessage`, `disabledReason` and the dialog texts. A plain string keeps working unchanged.\n\n**Acceptance.** An `action:menu` whose member has `label: { en: 'Leave organization', zh: '离开此组织' }` draws 「离开此组织」 under zh-CN and \"Leave organization\" under en, with its confirm dialog in the same language. Same on desktop and the phone drawer. An existing string label draws as before."

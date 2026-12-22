@@ -1,0 +1,28 @@
+{
+  "number": 43059,
+  "kind": "issue",
+  "title": "Upgrade: the relatedListColumns conversion moves record-page tabs that a field group placed first to the end",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "finding"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T07:53:16Z",
+  "updated_at": "2026-12-22T07:53:16Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43059",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmP1osixURZLyoyKFfT\n\nFiling gate: ① product defect (an upgrade moves a page's tabs) · Source: fleet · found by the os-dev on card #43032 while reading the nightly's fifth red test\nSuggested-grade: priority:p1 · Area: area:ux · Domain: domain:spec\nIf-never-done: customer-visible — after the upgrade that retires `relatedListColumns`, tabs on a record page can move from first to last, and on a narrow window end up inside \"More\"; and the nightly stays red on this test.\nWho benefits: people who open a record's related lists every day, in any app that declared `relatedListColumns`.\nReader: the seat that takes this; the first step is the conversion named below. The scope of topic #41407.\nDedupe: searched `relatedLists tab order conversion` and `field-related-list-columns-to-parent` (is:issue, open and closed). #41415 is the retirement itself, #41409 the default order; neither names this.\n\n## Problem\nPR #42445 (171530aaca) moved related-list columns to the parent's `relatedLists` and its comment on the showcase account says that no tab moved. Tabs did move.\n\nMeasured on 2026-12-22 on main at 016bb1ab28, record page of `showcase_account` (Contoso), 1600 px, tab order:\n- with `relatedLists` removed: overview, invoice, project, contact, field_zoo.f_lookup, field_zoo.f_lookups, timeline\n- as committed: overview, contact, field_zoo.f_lookup, field_zoo.f_lookups, invoice, project, timeline\n\nAt 900 px, Invoices and Projects are now inside \"More 4\". That is the red test: `examples/app-showcase/e2e/detail-shapes.spec.ts`, related-heavy, line 227, reproduced locally on the unedited file.\n\n## Cause, read in the code\nWith no `relatedLists`, the page draws first the lists that a field group places (`orderedRelations`, `ui/packages/app-shell/src/views/RecordDetailView.tsx`). The conversion `packages/spec/src/conversions/entries/19/field-related-list-columns-to-parent.ts` writes its entries in plain registration order. `reach:` measured for the showcase app; for a customer's upgraded app it is read from the code, not run.\n\n## Done when\n- The conversion writes `relatedLists` in the order the page drew before, for a parent whose field group places a list; a test pins it.\n- `examples/app-showcase/src/data/objects/account.object.ts` has that order, and the related-heavy live test is green unedited.\n- The other parents PR #42445 rewrote (`showcase_project`, `sys_user`) are compared the same way, and the result is written down.\n- What an app that already ran the conversion should do is stated in the changeset."
+}

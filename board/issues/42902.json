@@ -1,0 +1,32 @@
+{
+  "number": 42902,
+  "kind": "issue",
+  "title": "fix(driver-sql): explain shows a different ORDER BY from the one find runs on a Postgres datetime sort",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T02:29:37Z",
+  "updated_at": "2026-12-22T04:36:08Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42902",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CZQ1xyJzZf4uJEjuaj\n\nFiling gate: ① (an instrument that will report a query the product does not run) · Source: fleet (named by the card thread of #42844, outside its claimed files)\nType: Bug · area:data · Suggested-grade: p3 — wrong only in the plan a developer reads; no data is affected.\nIf-never-done: developer-visible — whoever tunes a slow sorted list reads the plan of another query.\nDedupe: `explain order by find mismatch` — no open card.\n\n## What\n#42844 changes how `find` orders a page on PostgreSQL when the first sort key is an instant. The explain path in `packages/drivers/driver-sql/src/sql-driver-query-plan.ts` builds its own statement and keeps the plain `ORDER BY`, so once #42844 merges the two differ.\n\n## Done when\n- Explain runs the statement `find` runs for the same query, from one shared builder, with a pin that compares the two.\n\nOrder: #42785 holds that file; re-check before claiming.\nBlocked-by: #42844\nBlocked-by: #42785"
+}

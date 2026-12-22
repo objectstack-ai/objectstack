@@ -1,0 +1,38 @@
+{
+  "number": 42929,
+  "kind": "pull_request",
+  "title": "refactor(automation): split the suspension module by concern, each module owning its state",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/xl",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T03:01:12Z",
+  "updated_at": "2026-12-22T08:01:22Z",
+  "closed_at": "2026-12-22T08:01:20Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-22T08:01:20Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42929",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgJt2w7fP5wFX123kFXrtyP6)_\n\nFixes #40550\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:流程暂停和恢复的行为、报错文字、接口都不变。\n- 把流程引擎里一个近两千行的文件按职责分成五个,以后改暂停和恢复时更好读,也更少互相冲突。\n- 出错时受影响的是正在暂停的流程能否继续;没有数据变更,可以整体撤回。\n- 要你做的一件事:因为改了一份架构决策记录里的两处文件名,需要人工批准后合并。\n\n## What changes\n\n`engine-suspension.ts` held four concerns in 1,966 lines. Each is now its own module that owns its state. `SuspensionModule` stays the host.\n\n| Module | Owns | Lines |\n|:---|:---|---:|\n| `SuspendedRunsModule` (`engine-suspended-runs.ts`) | the parked runs, their durable store, rekeying | 510 |\n| `ResumeAdmissionModule` (`engine-resume-admission.ts`) | the resume authority gate, screen input contract, advance claim | 570 |\n| `ConsumedSuspensionModule` (`engine-consumed-suspension.ts`) | the consumed-suspension journal and its restore | 383 |\n| `SubflowBubbleModule` (`engine-subflow-bubble.ts`) | parents stranded by a child's ending, and the walk up the chain | 354 |\n| `SuspensionModule` (`engine-suspension.ts`) | the resume gate, pending ancestor failures, the continuation of a parked run | 515 |\n\n- **No behaviour change.** Moved bodies kept their text. A parser comparison of the old class with the new ones finds 66 of 70 members identical, apart from doc links that name the new owner and `private` dropped where another module calls the member. The other four are the constructor, and three methods (`resume`, `resumeInternal`, `watchLateBranches`) whose host literals now point at the owning module.\n- **Same surface.** `SuspensionModule`'s constructor signature is unchanged, and each member the engine calls stays as a one-line delegation. `engine.ts` changes in comments only.\n- **Types follow the owner.** Host types and \"body of\" comments in the helper files name the owning module. No function body changes in them.\n- **ADR-0162** names `bubbleToParent`'s new file in two anchors. Nothing else on those lines changes. This makes the pull request governed.\n\nThe diff is about 4,000 lines because of the move. It is one pull request on purpose: a split would leave a half-moved state between two merges.\n\n**Read first**\n1. `engine-suspension.ts`, the constructor: it wires the four modules. A wrong thunk here is the main risk.\n2. `engine-suspension.ts`, `resumeInternal`: the retargeted lines of its host literal.\n3. The two ADR lines.\n\n## Tests\n\n- New case in `engine.test.ts`: a suspension one engine consumed and stranded, and the parent its child stranded, are invisible to a second engine, and the restore re-arms only the first.\n- Nine test files that read private state now read it from the owning module. Their assertions are unchanged.\n\n<details><summary>Commands and results</summary>\n\n- `vitest run` for the whole package, on the branch merged with main at 8f98dda0: 317 files, 4,898 tests passed.\n- `turbo run build --filter=@objectstack/service-automation`, then the package `typecheck` with its test layer: exit 0.\n- `check-adr-symbol-anchors`: exit 0. `check-platform-checklist --changed-from origin/main`: 23 anchors judged, 0 lost. `overlap-check`: clean.\n\n</details>\n\n## Acceptance notes\n\n- Left as they are, outside this card's files: `plugin-approvals/src/approval-service/approval-runs.ts` line 737 names `SuspensionModule.bubbleToParent`, and `spec/src/migrations/migrations.test.ts` names `refuseUndeclaredSuspension` in `engine-suspension.ts`, which still resolves through the delegation. Both are comments.\n- The ADR lines were edited by an isolated subagent at the contract-review tier, as the claim requires.\n- Not measured locally, left to CI: `check:query-options-erasure`, `check:slot-lookup` and `check:type-check-debt` (time cap), `check:dual-build-cjs-loads` and `check:published-readme-exports` (need a full workspace build), and three gate self-tests (`check-plugin-teardown-shape` needs full git history; `check-adr-0087-registration` and `check:changeset-gate-self-tests` hit the time cap).\n\n## Verification\n\nRun `pnpm --filter @objectstack/service-automation exec vitest run --maxWorkers=2 src/engine.test.ts src/consumed-suspension-restore.test.ts src/resume-authority-gate.test.ts`. Expect three files, all passing.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CYMnkJrr1pxzWbe4hA\n"
+}

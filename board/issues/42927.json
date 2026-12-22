@@ -1,0 +1,32 @@
+{
+  "number": 42927,
+  "kind": "issue",
+  "title": "Audit seal lock: on MySQL the lock is server-wide, so one database's audit rewrite blocks another's",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T02:58:37Z",
+  "updated_at": "2026-12-22T04:36:29Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42927",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbZW2anvQhc5Unw2en\n\nFiling gate: ① a product defect with a named location · Source: fleet\nreach: the audit sealer's timer and `os migrate audit-* --apply` — read from the code, not run; the lock call is the one measured on #42836\nGrade: area:data · Bug · p3 · size S · nothing is lost; a pass is skipped or a command is refused\nIf-never-done: customer-visible — on a MySQL server shared by several databases, one application's audit rewrite makes another's audit sealing skip its pass, and its own `--apply` run waits 10 minutes and is refused\nBusiness reason: an operator who hosts several applications on one MySQL server sees an audit command refused because of a database that has nothing to do with it.\nReader: the data zone.\nDedupe: searched issues, open and closed, on 2026-12-22: `audit seal lock MySQL server-wide` and `audit-seal GET_LOCK`, 2 hits each, titles read; none carries this. #42836 is the same defect on the schema-migration lock and leaves this one out.\n\n## What happens\n\n`AUDIT_SEAL_LOCK_NAME` (`objectstack:audit-seal`, `packages/plugins/plugin-audit/src/audit-seal/seal-lock.ts`) names no database. A MySQL `GET_LOCK` name holds for the whole server, so two databases on one server share one audit seal lock. On Postgres the advisory lock is per database already.\n\n## Ask\n\nMeasure it first on two databases of one MySQL server. Then name the lock per database on MySQL the way PR #42921 does for the migration lock. The comment beside the name forbids that because of rolling upgrades, and the lock itself rests on ruling 6885005594: read both, and say in the changeset what an operator does during that one upgrade.\n\n## Done when\n\n- Two databases on one MySQL server seal and rewrite at the same time.\n- Two sessions on one database still exclude each other.\n- The Postgres key is unchanged.\n\nBlocked-by: #42836"
+}

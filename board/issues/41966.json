@@ -2,8 +2,8 @@
   "number": 41966,
   "kind": "issue",
   "title": "skill evals: hooks 20 roll-up group and query 14 'sorted' accept wrong answers (follow-up of #41886)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,18 +12,24 @@
   },
   "labels": [
     "area:ai",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-18T08:13:10Z",
-  "updated_at": "2026-12-18T08:21:16Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T07:17:33Z",
+  "closed_at": "2026-12-22T07:17:33Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41966",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbGoh6tpGfshK9bGfH\n\nFiling gate: ① follow-up of PR #41886 (contract L2 7832334145, N2 and N3; L1 7832188172 nit) · Source: #41778 row 6\nType: Task · area:ai · priority:p3 · Parent: #41778 · Reader: zone ob-ai of `repo:objectstack@os-bill`.\nDedupe: `repo:objectstack-ai/objectstack is:issue hooks 20 summary query 14 sorted` — none.\n\n## What\nTwo eval cases PR #41886 touched check less than they look:\n1. `skills/objectstack-data/evals/` hooks 20: the roll-up any-of group now accepts the bare word `summary`, which most answers contain, so the group tests nothing (L2 N2). Keep `summaryOperations` / `roll-up` only, or drop the group. Its `must_contain: client_viewer` only echoes the prompt (L1 nit).\n2. `skills/objectstack-query/evals/` query 14: \"sorted\" or \"in the caller\" passes as proof the answer ranks in app code, so an answer that keeps `orderBy` inside `engine.aggregate(` and says \"sorted\" passes (L2 N3). Forbid `orderBy:` inside an `engine.aggregate(` answer if the grader can express it.\n\n## Done when\nBoth cases discriminate: a plausible wrong answer for each fails under the runner's grader (measured with its reader and grader, as PR #41886 did). `skills/**`: fable tier, Tier H.\n\nIf-never-done: two skill eval cases stay green on wrong answers, so a skill regression on roll-ups or aggregate ordering goes unseen."

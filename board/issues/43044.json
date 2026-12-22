@@ -1,0 +1,34 @@
+{
+  "number": 43044,
+  "kind": "pull_request",
+  "title": "fix(service-print): a PDF print follows the caller's language and time zone",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "dependencies",
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T06:33:49Z",
+  "updated_at": "2026-12-22T07:18:50Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43044",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9AucMBM8P7yYwMWh4pmrymP)_\n\nFixes #42930\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：用户把记录打印成 PDF 时，文字语言和日期跟自己屏幕上一致；之前账号里没存语言的中文用户，打出来是英文标签和美式日期。\n- 为什么做：属于「打印」专题，替打印单据的业务用户解决 PDF 和屏幕不一致的问题。\n- 出错会怎样：最多是 PDF 的语言或时区不对，打印本身不会失败，也不影响数据，可以直接撤回。\n- 要你做什么：无\n\n## What changes\n\nThe print's browser page was opened with `newContext()`, so it took headless Chromium's `en-US` and the container's zone. It is now opened with `newContext({ locale, timezoneId })`, on the local Chromium and on the remote print browser alike.\n\nNo new resolver: both values come from the readers behind `GET /auth/me/localization`, which the console itself formats with. `service-print` already depends on both packages.\n\n| Step | Language reads | Time zone reads |\n|:---|:---|:---|\n| 1 | `sys_user.locale`, the caller's saved language | none: the platform stores no time zone per user, so this step is left out |\n| 2 | the request's top `Accept-Language` tag, when the app lists that language | |\n| 3 | the organization's `localization.locale`, then the app's `i18n.defaultLocale` | the organization's `localization.timezone` |\n| 4 | the platform floor, `en-US` | the platform floor, `UTC` |\n\n- **`caller-locale.ts`** (new): calls `resolveSignedInUserLocale` (`@objectstack/plugin-hono-server`) and `resolveLocalizationContext` (`@objectstack/core`). A tag `Intl` does not accept, or a failed read, is logged and never refuses the print.\n- **`print-routes.ts`**: the caller's context now carries the request's language, from the `requestLocaleOf` the door already had.\n- **`print-service.ts`**: reads the two values after every refusal and before the session is minted.\n- **`chromium-driver.ts`**: when the browser refuses a value, the page is reopened without it and the driver logs what it dropped. When the browser fails whatever it is asked, the first error stands and nothing is blamed on the language.\n\nRead first: the attempts loop in `renderPdf` (`chromium-driver.ts`), then `caller-locale.ts`. The loop is the hunk with the most risk.\n\nNo UI diff, so no screenshots.\n\n## Tests\n\nNew file `print-caller-locale-42930.test.ts`, 11 tests. Six run a real headless Chromium against a page that reports `navigator.language` and `Intl`'s zone; five of those go through the composed plugin and the print door:\n\n- `Accept-Language: zh-CN` and no saved language: `zh-CN` and `Asia/Shanghai`, on **both** placements;\n- a saved `ja-JP` wins over `Accept-Language: zh-CN`;\n- neither: the organization's language;\n- an `Accept-Language` that is no language tag: printed in the organization's language, logged once;\n- a zone Chromium refuses (`Mars/Olympus`, at the driver): printed, language kept, logged once.\n\nThe other five stage the browser or the services: a refused language, no values at all, a dead browser, a kernel with no services, an unusable organization language.\n\n- `service-print` suite: 10 files, 169 tests passed. `typecheck` and `eslint` on the package: exit 0.\n- With the driver's `newContext(options)` put back to `newContext()`: 8 of the 11 fail.\n- The built `dist/index.d.ts` differs from the base only in one docblock, so `Clause-②: no`: no export or type of the package entry changes.\n\n## Acceptance notes\n\n- **The last step is the platform floor, not the browser's default.** The shared readers always answer (`en-US`, `UTC`), and the console formats with the same floor. The browser's own default is left only when a value cannot be used or read.\n- **A language the app does not list** is skipped at step 2, as the console's own endpoint does.\n- **One more visible effect:** a print refused `RECORD_NOT_FOUND` now carries its `userMessage` in the request's language, because the context names it. Pinned in `print-routes.test.ts`.\n- **An in-process caller** (`printRecordToPdf` from a hook or action) goes through the same steps, with its context's `locale` as step 2.\n- **Outside the claimed files:** `print-service-plugin.ts` (wiring); `package.json`, `vitest.config.ts` and `pnpm-lock.yaml` (a dev dependency on `@objectstack/metadata-core`, which the engine-double gate requires of the new test); `scripts/engine-double-contract.pinned.json` (written by that gate's `--write`); the README and `content/docs/ui/print-pages.mdx`.\n\n## Verification\n\n`PLAYWRIGHT_BROWSERS_PATH=/opt/pw-browsers pnpm --filter @objectstack/service-print exec vitest run src/print-caller-locale-42930.test.ts` prints 11 passed.\n\nDerived gates (`dispatch-gates --commands`): all run and green except seven left to CI as NOT MEASURED: `check-adr-0087-registration --self-test`, `check-comment-mask-corpus`, `check:changeset-gate-self-tests`, `check:query-options-erasure` and `check:type-check-debt` (do not finish in this container); `check:skill-examples` and `check:dual-build-cjs-loads` (need packages this change does not build).\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (`eslint` was run on the changed package; the whole-repo run is CI's.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmP1osixURZLyoyKFfT\n"
+}

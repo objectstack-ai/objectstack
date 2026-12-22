@@ -2,8 +2,8 @@
   "number": 41464,
   "kind": "issue",
   "title": "Permission set editor: a refused draft read still shows \"0 objects granted · 0 field overrides\" and Discard draft in the header",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,20 +12,21 @@
   },
   "labels": [
     "area:ux",
-    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [
-    "os-steve"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-15T10:35:31Z",
-  "updated_at": "2026-12-22T01:13:51Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T04:54:55Z",
+  "closed_at": "2026-12-22T04:27:24Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41464",
   "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzh2ua5ZyvGvGnMaTvi\n\nSource: fleet — follow-up of PR #41450 (card #41348), carried from its L1 N1 (7731236379, osw-L1-a), seen on the PR's own screenshot.\n\n## What is wrong\n\nIn `ui/packages/app-shell/src/views/metadata-admin/PermissionMatrixEditor.tsx`, when the draft read is refused (`draftRefused`, set on a 5xx and also on a 403), the body correctly shows the refusal block instead of the matrix (`draftRefusedEl`, around line 2182 on `main`). The header above it still renders the set's counts as `0 objects granted · 0 field overrides` and offers **Discard draft**. Beside a refusal those counts read like a real reading of the set, and Discard acts on a draft nobody could read. Pre-existing behaviour; PR #41450 did not change the header.\n\n## Done when\n\nWith `draftRefused` set, the header draws no grant counts (or says they are unknown) and offers no Discard draft; the refused path's existing test covers the header too. No new copy is expected if the counts and button are simply not drawn; if new copy is needed, that is a Clause-② widening and the card says so in its claim.\n\nIf-never-done: shipped-text — an admin whose permission-set draft failed to load sees \"0 objects granted · 0 field overrides\" and may conclude the set grants nothing, or press Discard draft on a draft the console never read.\nRe-check: `git grep -n \"draftRefused\" -- ui/packages/app-shell/src/views/metadata-admin/PermissionMatrixEditor.tsx`"

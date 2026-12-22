@@ -1,0 +1,37 @@
+{
+  "number": 42996,
+  "kind": "pull_request",
+  "title": "fix(plugin-dashboard): a dashboard drill lists its date range once",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T04:53:38Z",
+  "updated_at": "2026-12-22T06:41:10Z",
+  "closed_at": "2026-12-22T06:41:08Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T06:41:08Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42996",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9AucMBM8P7yYwMWh4pmrymP)_\nFixes #42903\n\n## 维护者速读\n\n- 用户能看到什么变化：点开仪表盘数字查看明细时，筛选条里的日期范围以前列两遍（带时间的字段还相差 8 小时），现在只列一遍，按组织时区显示。\n- 为什么做：两组日期并排，看的人分不清明细到底是哪一段时间的。\n- 出错会怎样：最坏是筛选条里多列或少列一个日期条件；不改任何数据，可直接撤回。\n- 要你做什么：无\n\nClause-②: no\nMetadata-protocol: none\n\n## What changes\n\nA widget that compares with an earlier period sends its date window to the server as a time dimension. The answer reports the window the number was counted by, as `[start, next day)` in `drillRanges`. The drill then added the widget filter, which still held the same window as `start` to `last day`. So the filter bar read \"≤ Dec 31, 2026\" beside \"before Jan 1, 2027\".\n\nOn a date-time column both copies filter from the same instant, midnight UTC. Only the display differed: the bare day was drawn as 12:00 AM and the instant as 08:00 AM at UTC+8. The 08:00 AM one is where the count really starts.\n\n`withoutRangeWindows` in `metricDrill.ts` now drops the widget filter's window when the answer's range selects exactly the same records, and the answer's range stays. Everything else is kept: a range on another field, a different range on the same field, a one-sided condition, and anything under `$or` or `$not`.\n\nWhich drills share it:\n\n- **KPI tiles** through `metricDrillFilter`.\n- **Charts, tables and pivots** through `openDrill` in `DatasetWidget.tsx`.\n- **\"Open in list\"** receives the drill's own filter, so it is fixed with them.\n- Page-block metrics, charts and pivots that read an object directly get no `drillRanges`, so they never had the second range.\n\nRead first: `isRangeWindow` in `ui/packages/plugin-dashboard/src/metricDrill.ts`. It decides that two windows are the same.\n\n## Tests\n\n- New `drillDateRangeOnce-42903.test.tsx` (8 cases): the real dashboard and the real list at Asia/Shanghai, with a stub server that counts and answers ranges by the server's rule (`drill-window.ts`; its own suite pins that rule). No real server was run. It checks the chips and the listed records for a KPI on a date column, a KPI under the dashboard's range on a date-time column, table, pivot, chart and \"Open in list\", and the two cases where both ranges stay.\n- New `metricDrill.rangeOnce-42903.test.ts` (12 cases) for the window comparison.\n- With the fix switched off, 10 of those cases fail. The date-time KPI then shows \"≥ Oct 1, 2026, 12:00 AM\", \"≤ Dec 31, 2026, 12:00 AM\", \"≥ Oct 1, 2026, 08:00 AM\" and \"before Jan 1, 2027, 08:00 AM\", which is the card's reading. The listed records do not change: a bare-day end covers the whole day, so both ways of writing the range select the same ones.\n- All of `plugin-dashboard` plus the drill suites in `app-shell`: 226 files, 2273 passed, 6 skipped.\n- Type-check of `plugin-dashboard` (source and tests) and of the `app-shell` test project: exit 0. ESLint on the changed files: 0 errors.\n\n<details><summary>Gates</summary>\n\n33 of the 39 derived gates ran and pass. Left to CI, not measured here: `check-adr-0087-registration --self-test`, `check-comment-mask-corpus`, `check:changeset-gate-self-tests`, `check:query-options-erasure`, `check:type-check-debt`, and the `ui/scripts/` test suite.\n\n`Clause-②: no` was measured on the built declarations: the new function appears only in `dist/metricDrill.d.ts`, which the package's entry does not export.\n\n</details>\n\n## Screenshots\n\nThe real dashboard and drill from this branch with stubbed server answers, light theme, display zone Asia/Shanghai, dashboard range \"This quarter\". Files are in the seat's project files, folder `objectstack-seat-os-steve/card-42903/`:\n\n- `desktop-date-column.png` (1280 px): three won deals, \"Close Date: ≥ Oct 1, 2026\" and \"before Jan 1, 2027\".\n- `desktop-datetime-column.png` (1280 px): two open cases, one range from 08:00 AM to 08:00 AM.\n- `phone-date-column.png` and `phone-datetime-column.png` (390 px): the drill panel; the filter button counts 3 conditions.\n- `phone-date-column-filters-open.png` and `phone-datetime-column-filters-open.png` (390 px): the filter panel with the range once.\n\nQuality check: only the number of chips changes. Layout, type sizes and colors are the existing ones, and nothing below the line was seen.\n\n## Acceptance notes\n\n- **A dashboard range on a date-time column is cut at midnight UTC, not at the organization's midnight.** At UTC+8 \"This quarter\" counts from 08:00 on Oct 1. This PR shows that truthfully and does not change it: the count and the drill agree. A widget without a comparison still shows such a range as \"12:00 AM\" although it also starts at 08:00.\n- A chart grouped by period on a date-time column can still list two ranges 8 hours apart. There they are different ranges (the bucket is cut at the organization's midnight), so both are kept.\n- The report drill composes its filter in its own code and is unchanged. It could show the same pair when a report's own filter restates its picked period; that was read in the code, not reproduced.\n\n## Verification\n\nRun `pnpm --dir ui exec vitest run packages/app-shell/src/views/drillDateRangeOnce-42903.test.tsx`; expect 8 passed. Or open a dashboard KPI that shows \"vs previous period\" and click it: the date range appears once.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmP1osixURZLyoyKFfT\n"
+}

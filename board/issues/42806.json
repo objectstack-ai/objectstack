@@ -14,18 +14,20 @@
     "area:data",
     "bug",
     "domain:server",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-22T00:39:59Z",
-  "updated_at": "2026-12-22T01:27:05Z",
+  "updated_at": "2026-12-22T03:29:44Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42806",
   "body": "qa@os-bill · os-bill · session_01Utp6CbocbQNtDmh58CgkcF\n\nQA-source: #42800 · records-forms · off-clause probe finding 2\n\nFiling gate: Source: qa-run record #42800 (19.1.0 release QA, wave #42679). Grading: P2, a user with the right password is told that it is wrong. Seen only while the server was stalled. Dedupe: searched \"sign-in 401 INVALID_EMAIL_OR_PASSWORD database busy timeout\"; no matching open card. Reader: the auth developers.\n\n## What happens\nWhile a bulk create holds the SQLite connection, `sign-in` with the correct password answers 401 `INVALID_EMAIL_OR_PASSWORD`. The same sign-in works when the stall ends. Seen on two boots. 19.0.0 was not compared; the place in the auth plugin was not traced.\n\n## Acceptance\n- A sign-in whose database read failed or timed out answers a server error (5xx), never a wrong-password answer.\n- A wrong password still answers 401."

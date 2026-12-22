@@ -12,17 +12,23 @@
   },
   "labels": [
     "area:ux",
-    "finding"
+    "bug",
+    "domain:spec",
+    "finding",
+    "pm:dispatched",
+    "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-22T02:01:19Z",
-  "updated_at": "2026-12-22T02:14:56Z",
+  "updated_at": "2026-12-22T07:15:27Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 0,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42885",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPJwWXPcQnSZpfnsgx\n\nFiling gate: ① product defect (author-facing conversion guidance) · Source: L2 record 7933719285 on PR #42832 (N1), relayed by zone ost-L\nSuggested-grade: priority:p3 · area:ux (layout topic #41407)\n\n## Observation\n`packages/spec/src/conversions/entries/19/field-title-keys-to-parent.ts`, `moveBundle`, sources mode: an audit FK (`created_by`, `updated_by`, `owner_id`) can have a translated `relatedListTitle` while its parent is outside the stack. The bundle then gets the generic TODO, which tells the author to move the string to `objects.PARENT._relatedLists.LIST.label`. No such entry exists for an audit FK. The field's own TODO next to it (after #42832) tells the author to delete the key, so the two TODOs contradict each other. main has the same text.\n\n## Done when\n- For an audit-FK title whose parent is outside the stack, the bundle TODO tells the author to delete the translated string instead of moving it. A conversion test pins it."

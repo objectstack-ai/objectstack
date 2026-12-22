@@ -1,0 +1,32 @@
+{
+  "number": 43012,
+  "kind": "issue",
+  "title": "A Studio formula test goes red on a slow CI shard: it expects the hold to be gone before the reopened field has reported",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "finding",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T05:31:27Z",
+  "updated_at": "2026-12-22T06:34:05Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43012",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmP1osixURZLyoyKFfT\n\nFiling gate: ④ test that can go red without a defect · Source: fleet · CI on PR #42961 (card #42609), read by its os-dev, accepted as this reading by its L1\nSuggested-grade: priority:p3 · Area: area:ux · Domain: domain:ui\nIf-never-done: noise — on a slow Test UI shard one test goes red on a pull request that did not cause it, and someone reads it again each time.\nWho benefits: everyone who lands UI pull requests.\nReader: the seat that takes `area:ux`; the first step is the one test named below.\nDedupe: searched `DataPillar celGate` and `LINT_DEBOUNCE_MS` (is:issue, open and closed). The hits (#27485, #27511, #36511) are the product behaviour, not this test.\n\n## Problem\n`ui/packages/app-shell/src/views/studio-design/DataPillar.celGate.test.tsx`, the case '\"Show me\" reopens the field, and fixing it there releases the hold', changes the formula and asserts in the same tick that `studio-held` is gone. That is true only while the reopened field has not yet reported its own lint result. When a slow machine lets the lint delay (`LINT_DEBOUNCE_MS`) pass first, the hold is released by the next delay, so the assertion fails.\n\nMeasured on 2026-12-22 by the dev of PR #42961: 7 runs in the container were green, 3 of them under load. In a temporary copy of the test, a 1.5 second pause before the fix gave the same assertion failure, both on that branch and with main's code. `reach:` CI only: red once, Test UI (12/16) at 55222687.\n\n## Done when\n- The case passes whether or not the reopened field has reported first, and still fails if fixing the formula does not release the hold.\n- The other cases of the file are read for the same pattern."
+}

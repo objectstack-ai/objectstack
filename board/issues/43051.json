@@ -1,0 +1,31 @@
+{
+  "number": 43051,
+  "kind": "issue",
+  "title": "The pre-enqueue check says a narrowing PR may land; the queue guard then refuses it, and every PR behind it is rebuilt",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "pm:queue",
+    "priority:p2",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T07:14:21Z",
+  "updated_at": "2026-12-22T07:14:21Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43051",
+  "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nIf-never-done: `nothing — kept: fleet-decision — a pull request that the queue is certain to refuse still enters it, and every pull request behind it is tested twice.`\n\n## 维护者速读\n- 是什么：入队前的自查工具说「可以正常入队」，队列里的守卫却以「收紧了作者能写的内容、需要审批」拒绝同一个 PR。\n- 影响：被拒的 PR 占着位置，直到前面的 PR 合完才移出；排在它后面的全部重跑。\n- 要你做什么：无。\n\n## Readings (2026-12-22)\n- PR #42735, enqueued 05:32Z. `Governed Surface Queue Guard` refused both of its groups (jobs 157391756302 at 05:34Z, 157393976543 at 05:40Z), because the PR reads as a narrowing. It left the queue at 06:07:01Z. At 06:07Z the groups behind it were all built again, eleven of them.\n- `node scripts/pm/check-governed-merges.mjs --pr 42735`, run 06:36Z: \"NOT governed — ordinary queue landing applies\". It answers on paths and size and says nothing about the narrowing reading.\n- The landing seat's note on that PR names #42455 as an earlier case of the same kind.\n\n## Done when\n- The check a seat runs before it enqueues gives the queue guard's own answer on the narrowing question, from the same function and not a second copy.\n- A pull request the guard would refuse is reported before it is enqueued, with what is missing.\n- Pinned with a case shaped like #42735: no governed path, under the size line, a changeset that reads as a narrowing.\n- ⛔ The guard itself is not loosened.\n\nSuggested-grade: p2\n"
+}

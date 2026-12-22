@@ -2,9 +2,9 @@
   "number": 42868,
   "kind": "pull_request",
   "title": "fix(scenarios): read a runs list that carries a newer failure or skip word",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -20,11 +20,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-22T01:36:38Z",
-  "updated_at": "2026-12-22T01:38:43Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 1,
+  "updated_at": "2026-12-22T04:14:15Z",
+  "closed_at": "2026-12-22T04:14:13Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T04:14:13Z",
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/42868",
   "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9CA3cRDAF9zV217CtZXwkyz)_\n\nFixes #42644\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：用户无感。内部评测工具连到比它更新的环境时，遇到不认识的失败原因或跳过原因，能照常读完运行列表；以前整张评测卡都记成“没测到”。\n- 为什么做：替后台智能体评测解决“工具比环境旧就整轮作废”的问题，Studio 的运行面板已经这样处理。\n- 出错会怎样：只影响内部评测轮的读数，能直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n`run-scenarios background` parses the target's runs list with its own copy of the run schema. A newer host can record a word that copy does not hold, and one such run made the whole list read as off-schema.\n\n`listBackgroundRuns` now drops such a word before the strict parse, on the same two members as the Studio reader (`dropUnknownRunWords` in `agent-run-api.ts`):\n\n- `error.reason` on a run whose `status` is `failed`; `error.code` and `error.message` stay.\n- `skipReason` on a run whose `status` is `skipped`.\n\nA word that is not a string, a word on a run of another status, and any other off-schema member still fail the parse and are reported.\n\nNo score reads the dropped words. A failed run is graded from its `status` and still scores 0; a skipped run is still not measured, and its case line then says \"no reason given\".\n\nThe helper is a small private copy in `background.ts`. The spec package only exports the enums, so sharing one helper would need a new published export. No export is added or widened.\n\n## Tests\n\nThree cases in `packages/qa/scenarios/test/runner/background.test.ts`: unknown words dropped with the message kept and known words kept; five other off-schema members still refused by path; a failed run with an unknown word still scores 0 and a skipped one is still not measured.\n\nAll on `2c5affefe0`:\n\n- `background.test.ts`: 21 passed.\n- `@objectstack/scenarios`: 1568 passed, 15 skipped. The two `test/build` files that need the package's own `dist` stopped in that run on \"build first\"; after the build, `test/build` passed (3 files, 17 tests).\n- `typecheck`: exit 0, and its file list includes the test file.\n- Ablation: with the drop taken out of `listBackgroundRuns`, the first and third new cases fail (\"off the published run schema: runs.0.error.reason\") and 19 pass; restored to HEAD with an empty diff.\n\n## Acceptance notes\n\n- The Studio reader and this copy must change together; the comment in `background.ts` names it.\n\n## Verification\n\n- Read first: `dropUnknownRunWords` in `packages/qa/scenarios/src/runner/background.ts`. The risk is dropping too much, so check its two `status` conditions.\n- Two minutes: `pnpm --filter @objectstack/scenarios exec vitest run test/runner/background.test.ts`; expect 21 passed.\n\n<details><summary>Local gates</summary>\n\n`dispatch-gates --ran`: 67 derived, 59 run (each exit 0), 8 NOT MEASURED, 0 unrun.\n\n- Killed at a 170 to 200 s cap on the shared container, no verdict: `check-adr-0087-registration --self-test`, `check-comment-mask-corpus`, `check:changeset-gate-self-tests`, `check:query-options-erasure`, `check:slot-lookup`, `check:type-check-debt`.\n- Exit 3, prerequisite not met: `check-plugin-teardown-shape --self-test` (full history), `check:dual-build-cjs-loads` (full build).\n\nThese are left to CI. `eslint --no-inline-config` on the two changed TypeScript files: exit 0.\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmQSwkFdygdELMzKMdd\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmQSwkFdygdELMzKMdd -->\n"

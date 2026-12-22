@@ -1,0 +1,37 @@
+{
+  "number": 42912,
+  "kind": "pull_request",
+  "title": "fix(driver-sql): a federated read that names its columns works on Oracle and SQL Server",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T02:42:40Z",
+  "updated_at": "2026-12-22T04:15:24Z",
+  "closed_at": "2026-12-22T04:15:22Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T04:15:22Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42912",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nFixes #42785\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：从 Oracle 或 SQL Server 接进来的表，控制台列表能打开，记录能改能删，指向这类表的关联字段也能正常保存；以前这些操作报错或被拒绝。\n- 为什么做：19.1.0 发布测试发现，这两种数据库的外部表在控制台里基本用不了，PostgreSQL 没有这个问题。\n- 出错会怎样：影响限于外部表的读取，以及保存时对关联记录的检查；可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n**A federated read selects the remote columns.** `find()` with `fields` sent the field names; it now sends the columns `external.columnMap` names, as the filter and the sort already did. `explain` plans the same statement.\n\n**Unknown-column errors of Oracle and SQL Server are recognised.** The driver already retries a read without a column the remote table lacks, but knew only the SQLite, PostgreSQL and MySQL texts. It now also reads Oracle's `errorNum` 904 and SQL Server's `number` 207. SQL Server reports two or more bad columns as an `AggregateError` with an empty message, so the individual errors are read too. As on PostgreSQL, an unknown field in the projection or sort no longer costs the rows, and an unknown filter, `groupBy` or distinct field answers 400 instead of 500. This repairs the Console list and the sharing check behind PATCH and DELETE.\n\n**A reference check whose read failed no longer says \"no such record\".** When the caller's read of a referenced record fails with a declared server fault (including a datasource that cannot answer), the write is refused with that fault. An access refusal and an undeclared error still answer `reference_not_found`, and an update that repeats a stored reference is still not refused.\n\n## Tests\n- Live, `SQL Server 2022` and `Oracle 23ai Free`: the new file and both federation conformance files, 534 passed, 0 skipped. The live cases are opt-in by environment; CI runs the compiled-SQL and stubbed-error pins for both dialects.\n- Over HTTP on a booted showcase, as admin, against both live servers: `?select=title`, `?select=id,owner_id` and the list answer 200; PATCH and DELETE of a row answer 200; a lookup to an existing parent answers 201 (`RAW(16)` key on Oracle), to an absent one 400 `reference_not_found`.\n- Full suites: `driver-sql` 4824 passed, 300 skipped (live databases); `objectql` 15417 passed. The `driver-sql` run predates a type-only edit to tests and joining two lines in `sql-driver.ts`; the `objectql` run predates joining two lines in `engine.ts`. The affected test files were run again after.\n- Ablation, each restored afterwards: projection mapping removed, 4 failed; error recognition removed, 16; the aggregate arm removed, 3; `explain` mapping removed, 2; the fault rethrow removed, 7; the stored-reference exception removed, 2.\n\n## Acceptance notes\n- Not driven in a browser: the Console list was checked through the API request it sends.\n- `engine.ts` and `sql-driver.ts` are at their line ceilings, so one parameter and one host delegation share a line with their neighbour.\n- PATCH on a writable federated table that has no audit columns answers 503 on both servers, because the engine stamps `updated_at` and `updated_by`. That looks like the family of #42787, which names create; not traced here and not changed.\n- `findWithWindowFunctions` still does not map its window and sort columns through `external.columnMap`. Not changed.\n- `check:fetch-history` fails one case in this container on unmodified `main` too. `check:dual-build-cjs-loads` and `check:published-readme-exports` need a full build and were not measured locally; CI runs them.\n\n## Verification\nRead first, by risk:\n1. `packages/objectql/src/engine-referential-integrity.ts`: which failures are rethrown, and that a stored reference is forgiven first.\n2. `packages/drivers/driver-sql/src/sql-driver-top-level.ts`: `federationUnresolvableColumnOf`.\n\nTwo-minute check: run `sql-driver-42785-federated-projection.test.ts` in `driver-sql` and `engine-unreadable-reference-target.test.ts` in `objectql`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzHACftQxmEU4jAA5eTi\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzHACftQxmEU4jAA5eTi -->\n"
+}

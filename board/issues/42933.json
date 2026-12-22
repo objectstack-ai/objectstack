@@ -1,0 +1,37 @@
+{
+  "number": 42933,
+  "kind": "pull_request",
+  "title": "fix(app-shell): the access overview names editing when a default visibility widens from read to read/write",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T03:12:07Z",
+  "updated_at": "2026-12-22T05:10:44Z",
+  "closed_at": "2026-12-22T05:10:39Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T05:10:39Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42933",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\n\nFixes #42406\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 管理员在「访问总览」把对象从「所有人能看」放宽到「所有人都能看和改」时,确认框和「恢复应用默认」链接现在写「更多成员能修改这些记录」,不再写「看到更多记录」。\n- 属于权限专题的界面文案修正:原来的说法和实际效果对不上,管理员可能误判这次放宽的影响。\n- 写错的后果只是一句提示不准;只改界面文字的选择逻辑,不改保存行为,可直接撤回。\n- 要你做什么:无。\n\n## What changes\n\n`ui/packages/app-shell/src/views/setup/accessOverview/`:\n\n- `accessOverviewModel.ts`: new `wideningCopyKind(from, to)`, `'edit'` only for `public_read` to `public_read_write`, `'see'` for every other pair.\n- `accessOverviewCopy.ts`: two new keys in en and zh-CN, `owd.restoreWidensEdit` and `owd.confirmEdit`. The existing `owd.restoreWidens` and `owd.confirm` are unchanged.\n- `AccessOverviewPage.tsx`: the restore link picks its key by `wideningCopyKind(effective, appDefault)`. The confirm checkbox picks by `wideningCopyKind(effective, choice)` when the choice widens the current value, and by `wideningCopyKind(appDefault, choice)` when the confirm shows only because the choice is wider than the app's own value (or the door asked).\n\n`private` to either public value keeps the wording about seeing. A patch changeset for `@object-ui/app-shell`.\n\nPR for card #42651 (another seat) also adds lines to `accessOverviewCopy.ts`; its seat agreed to parallel edits on different lines. Whichever lands second merges `main` first.\n\n## Tests\n\nHead `847c58ce`.\n\n- `pnpm exec vitest run --maxWorkers=2 packages/app-shell/src/views/setup/accessOverview/AccessOverviewPage.test.tsx packages/app-shell/src/views/setup/accessOverview/accessOverviewModel.test.ts` from `ui/`: 2 files, 46 tests passed.\n- New pins: read to read/write names editing on the restore link and on the confirm (zh-CN, rendered); `private` to read and `private` to read/write keep \"see\" on the confirm; the wider-than-app-only confirm keeps \"see\"; the helper's five pairs; the four new strings in en and zh-CN.\n- Ablation, one: `wideningCopyKind` made to return `'see'` always, on disk. Same command: 2 failed, 44 passed (the helper pin and the read to read/write page test). Restored; 46 passed.\n- `eslint` on the five changed files: 0 errors (4 warnings, all on lines this PR does not touch).\n\n<details><summary>Local gate readings</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands` derived 38 families; all 38 run.\n\n- 33 exit 0, including `check-empty-changeset --base origin/main`, `check-changeset-no-major --base origin/main`, `check-adr-0087-registration --base origin/main`, `check-sdui-manifest`, `check:nul-bytes`, `check:published-files`, `check:type-check-coverage`, `check:type-check-debt`, `check:undeclared-dep-imports`, `check:closed-ceremony-text`.\n- 5 timed out locally (120 to 150 s), NOT MEASURED, left to CI: `check-adr-0087-registration --self-test`, `check-comment-mask-corpus`, `pnpm --dir ui exec vitest run scripts/`, `check:changeset-gate-self-tests`, `check:query-options-erasure`.\n\n</details>\n\n## Screenshots\n\nCopy-only change, layout unchanged. Fresh showcase (`objectstack dev --seed-admin`, own port, empty database), console from this branch through the dev proxy, seeded admin, zh-CN, light theme. Row 产品 (app default 所有人都能看和改), first set to 所有人能看. Files are with the seat for L1 (card-42406 folder):\n\n- `zh-1440-1-restore-label.png`, 1440, row adjusted: the link reads 「恢复应用默认（更多成员能修改这些记录）」.\n- `zh-1440-2-confirm-dialog.png`, 1440, dialog with 所有人都能看和改 chosen: the checkbox reads 「我确认放宽：更多成员能修改这些记录」, under the unchanged sentence 「…都能修改全部产品…」.\n- `zh-390-1-restore-label.png`, 390, the same link, scrolled into view in the table; it fits on one line.\n- `zh-390-2-confirm-dialog.png`, 390, the same dialog; the checkbox text fits on one line.\n\nQuality lines, judged on the pictures:\n- ① Weight. Pass: the restore link and the checkbox label keep the weight they had; only their words change, and neither draws more attention than the dialog's own sentence above it.\n- ② Alignment. Pass: no control moved; the link stays in its cell under the value and the checkbox stays on the dialog's left edge above the buttons.\n- ③ Containers. Pass: no new container, border or badge.\n- ④ Wording. Pass: both lines now name editing, matching the dialog sentence 「…都能修改全部产品…」 above the checkbox; the other widenings still say seeing.\n- ⑤ Phone wrap. Pass: on 390 the link and the checkbox text each fit on one line, with nothing cut off or overlapping.\n- ⑥ Type sizes and colours. Pass: none added; the diff has no class or style change, and Lint UI is green on this head.\n\n## Acceptance notes\n\nNone.\n\n## Verification\n\nRead first: `AccessOverviewPage.tsx`, the `confirmKey` line (which pair is judged in the wider-than-app branch), then the `restoreWidensKey` line.\n\nTwo minutes: Setup, 访问总览, any object whose app default is 所有人都能看和改. 修改, 所有人能看, 保存. The row's link reads 恢复应用默认（更多成员能修改这些记录）. 修改 again, 所有人都能看和改: the checkbox reads 我确认放宽：更多成员能修改这些记录.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzHAscCCeEAbMCZoLoG8\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzHAscCCeEAbMCZoLoG8 -->\n"
+}

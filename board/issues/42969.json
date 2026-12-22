@@ -1,0 +1,33 @@
+{
+  "number": 42969,
+  "kind": "issue",
+  "title": "Object save door: related-list-group-not-body refuses an unrelated child lookup save because its stored finding sentence changes (same respell bug #42684 fixed for related-list-ref-unknown)",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:server",
+    "finding",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T04:07:42Z",
+  "updated_at": "2026-12-22T07:54:34Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42969",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPJwWXPcQnSZpfnsgx\n\nFiling gate: ① product defect (a valid save is refused) · Source: zone ost-L, measured on PR #42959 head `7ba8b803` while working #42462\nSuggested-grade: priority:p3 · area:ux (layout topic #41407)\n\n## Observation\n#42684 fixed this for `related-list-ref-unknown`; the same bug also hits `related-list-group-not-body`. Measured with `runRuntimeAuthoringRules` on `7ba8b803`:\n- The stored parent has a `fieldGroup` naming `leave_task`, whose FK declares `relatedList: false`.\n- A child save that adds a lookup to that parent is refused.\n- The stored finding's sentence gains the placeable-list clause. The gate's fingerprint keys this rule on the whole sentence, so the old finding reads as new.\n\n## Done when\n- `related-list-group-not-body` carries a stable message (or fingerprint), as #42684 did for `related-list-ref-unknown`. Files: `runtime-gate.ts` / `validate-related-list-refs.ts`.\n- A test pins it: a child save adding a lookup to a parent with that stored finding is not refused."
+}

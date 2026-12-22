@@ -1,0 +1,32 @@
+{
+  "number": 42988,
+  "kind": "issue",
+  "title": "fix(driver-sql): on MySQL, a unit of work that catches a deadlock and writes on loses its earlier rows and still commits as a success",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T04:38:18Z",
+  "updated_at": "2026-12-22T06:21:32Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42988",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CZQ1xyJzZf4uJEjuaj\n\nFiling gate: ① product defect with a named location and a measurement · Source: fleet (out-of-scope finding of the card thread of #42940, report 7937245707)\nType: Bug · area:data · Suggested-grade: p2\nIf-never-done: wrong-data. Part of a unit is stored, the rest is not, and the caller is told it succeeded.\nreach: driver-sql `beginTransaction` / `commit` on MySQL, measured at the driver on 8.0.46. Not measured over HTTP.\nDedupe: `deadlock 1213 transaction`, `ER_LOCK_DEADLOCK`: no card names this. Nearest: #42940 (Postgres answers COMMIT with ROLLBACK) and #42843 (the status the loser of a deadlock gets).\n\n## 维护者速读\n- 是什么：用 MySQL 时，一次保存里如果有一步撞上死锁，而错误被接住后又继续写，前面写的行丢了，后面写的行存下了，系统仍回答成功。\n- 为什么：MySQL 遇到死锁会撤销整个事务，之后的语句不再属于原来那次保存，提交时看不出来。\n- 影响谁：用 MySQL、并且有保存后流程或钩子会接住数据库错误的应用。\n- 要你做什么：无。\n\n## What happens\n1. A unit opens a transaction and writes row A.\n2. A later statement loses a deadlock (1213). MySQL rolls the whole transaction back, A included.\n3. The caller catches the error and writes row B on the same handle.\n4. `commit` resolves. B is stored and A is not.\n\n#42940's fix reads the answer to COMMIT. That cannot see this case, because MySQL answers the COMMIT normally.\n\n## Acceptance\n- On MySQL, once a statement of a unit has ended in an error that rolled the whole transaction back, a later statement on that unit is refused and `commit` raises. Nothing of the unit is stored. Pinned on a real MySQL.\n- Measured and stated: whether a save over HTTP reaches it through an `after*` hook or a flow, and whether a lock wait timeout (1205) does the same under `innodb_rollback_on_timeout`.\n- An error that rolls back only its own statement, such as a duplicate key, keeps today's behaviour on MySQL.\n\nOrder: after #42940 and #42843, which edit the same transaction and error code.\nBlocked-by: #42940"
+}

@@ -1,0 +1,39 @@
+{
+  "number": 42939,
+  "kind": "pull_request",
+  "title": "fix(plugin-auth)!: refuse to set the development seed password outside development mode",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "pm:awaiting-merge",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T03:25:31Z",
+  "updated_at": "2026-12-22T08:01:21Z",
+  "closed_at": "2026-12-22T08:01:20Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-22T08:01:20Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42939",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wg5HVchirsZ8o4dbmkn3GRpu)_\n\nFixes #42816\n\nClause-②: no (narrowing)\nMetadata-protocol: none\nSkills-docs: none — no skill under `skills/**` teaches a password door or the development seed password; `content/docs/deployment/self-hosting.mdx` states the rule in this change\n\n## 维护者速读\n\n- 用户能看到什么变化：在正式环境里，注册、改密码、重置密码时如果填开发用的默认密码，会当场被拒绝，并提示换一个密码。\n- 为什么做：以前注册时能用这个密码，之后每次登录却都被拒绝，新部署的第一个管理员会把自己锁在门外，只能上服务器执行命令解锁。\n- 出错会怎样：只影响填了这一个密码的人，换个密码就能继续；已有账号不受影响，可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nOutside development mode a server refuses every sign-in with the development seed password, but the doors that set a password still accepted it. The first administrator of a new deployment could sign up with it, get one session, and be refused at every later sign-in.\n\n- **Every door that sets a password refuses it** with `400 PASSWORD_POLICY_VIOLATION`: \"This password is the development seed password, and a server that is not in development mode does not accept it. Choose a different password.\" The doors are sign-up, password change, the three resets (email link, emailed code, texted code), the one-step invitation acceptance, set-initial-password, and an administrator's create-user and set-user-password.\n- **Nothing is written or spent.** The refusal runs ahead of the endpoint, so a reset link or an invitation still works with another password.\n- **Unchanged:** the sign-in refusal, development mode (`os dev`), and accounts already on that password. `os user set-password` is still their way out.\n\nThe rule lives in `dev-seed-credential.ts` beside the sign-in rule. The global before-hook applies it to the vendor's endpoints; set-initial-password and the administrator routes ask it directly, because their password does not reach an endpoint that carries a path.\n\n## Tests\n\n- `dev-seed-credential-production.test.ts`: on a production boot the first administrator's sign-up, a password change and a reset are each refused, and the account, or the reset link, still works with another password.\n- `dev-seed-credential.test.ts`: each door refuses it in either body field, and nothing is refused in development mode, on another door or for another password. The door list is also held to cover every door the breached-password check covers.\n- `set-initial-password.test.ts`, `admin-user-endpoints.test.ts`: the doors outside the before-hook.\n\n<details><summary>Local runs</summary>\n\n- At db37c08b, before main was merged: the full `@objectstack/plugin-auth` suite, 344 files, 7234 passed, 10 skipped.\n- At 2bea3928, after main was merged: the five affected files, 173 passed; `typecheck` clean, `check:test-typecheck` included.\n- At ee351a7d (head; one import added to one test file): `dev-seed-credential.test.ts`, 10 passed; `check:test-source-alias` green, which had asked for that import.\n- Gates: 107 of the 111 commands derived for this change are green, run at 2bea3928 except the one above.\n- Not measured locally, left to CI: `check:query-options-erasure` and `check:type-check-debt` (each ran past its local time limit), `check:dual-build-cjs-loads` and `check:skill-examples` (each needs packages built that this change does not touch).\n\n</details>\n\n## Acceptance notes\n\n- The Console shows the server's English sentence for this refusal. `PASSWORD_POLICY_VIOLATION` has no localized text today, and the password-complexity refusal shows the same way.\n\n## Verification\n\nRead first: rule 4 in the header of `dev-seed-credential.ts` and `refuseDevSeedPasswordChoice` below it; the call in `auth-manager-auth-instance.ts`; `resolvePassword` in `admin-user-endpoints.ts`.\n\nTwo-minute check: `pnpm --filter @objectstack/plugin-auth exec vitest run src/dev-seed-credential-production.test.ts` passes, with the first administrator's sign-up refused and then accepted with another password.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CYkUFuw4xuSmeyQWw8\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CYkUFuw4xuSmeyQWw8 -->\n"
+}

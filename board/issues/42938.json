@@ -1,0 +1,34 @@
+{
+  "number": 42938,
+  "kind": "issue",
+  "title": "os migrate apply does not build three unique indexes, so a server under a restricted role never gets them",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T03:25:01Z",
+  "updated_at": "2026-12-22T07:10:43Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42938",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbZW2anvQhc5Unw2en\n\nFiling gate: ① a product defect, reproduced · Source: fleet\nreach: deployment path (`os migrate apply`, then a server under a role without DDL rights) — run on PostgreSQL 16 by the developer of #42845\nGrade: area:data · Bug · p2 · size M · a duplicate tenant-level settings row can be written, and three errors on every boot\nIf-never-done: customer-visible — a deployment that migrates with an owner role and runs with a restricted one never gets three unique indexes, logs three ERROR lines on each boot, and accepts a duplicate tenant-level settings row\nBusiness reason: this is the order the documentation recommends for production, so the operators who follow it most closely are the ones without the guard.\nReader: the data zone.\nDedupe: searched issues, open and closed, on 2026-12-22: `migrate apply runtime index sys_setting` (45 loose hits, first 8 titles read) and `schema-synced index restricted role` (1). None carries this. #42845 covers indexes that exist already; these three do not.\n\n## What happens\n\n1. An owner role runs `os migrate apply` on an empty database.\n2. The server boots under a role that may not create anything.\n\nThe server starts, and every boot reports three errors. The errors are right: the indexes are not in the shape the platform needs. They appear only after a server has booted once under the owner role.\n\n| Index | Guards |\n| :--- | :--- |\n| `sys_setting`, NULL-safe unique | one row per setting for each tenant |\n| `sys_notification_preference`, NULL-safe unique | one row per preference |\n| `sys_metadata_activation`, rows with no package | one activation row |\n\n## Cause, as read\n\nThey are built by the server's own start, not on `objectql:schema-synced`, the event that `os migrate apply` runs as well. The same kind of index on `sys_user_permission_set` was moved to that event and is built by the apply.\n\n## Ask\n\nBuild the three on `objectql:schema-synced` too, and list them in the plan. Files, as read: `packages/metadata-protocol/src/plugin.ts`, `packages/cli/src/utils/schema-sync-indexes.ts`.\n\n## Done when\n\n- After `os migrate apply` on an empty database, a server under a restricted role boots with no error, and a duplicate tenant-level settings row is refused.\n- The plan output names the three indexes before it builds them.\n- A database that already holds duplicate rows gets an answer that says which rows, and nothing is deleted.\n\nBlocked-by: #42845"
+}

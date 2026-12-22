@@ -1,0 +1,37 @@
+{
+  "number": 42942,
+  "kind": "pull_request",
+  "title": "fix(service-analytics): a dimension over a numeric column answers a number on MySQL and PostgreSQL",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T03:28:26Z",
+  "updated_at": "2026-12-22T04:58:30Z",
+  "closed_at": "2026-12-22T04:58:28Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T04:58:28Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42942",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wg8We3wFykjwV9Jpc39K36SF)_\n\nFixes #42840\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:在 MySQL 和 PostgreSQL 上,按货币、数字或百分比字段分组的图表和报表,标签从「90000」后面拖着 30 个零变成正常的 90000。\n- 为什么做:发版测试在 MySQL 上发现标签没法看;实测 PostgreSQL 也一样,只有 SQLite 正常。\n- 出错会怎样:分组标签的数字显示不对,数据本身不受影响,可直接撤回。\n- 要你做什么:无\n\n## What changes\n\n`NativeSQLStrategy.execute` turned measure columns into numbers but left group keys as the SQL client returned them. mysql2 and node-postgres return an exact-decimal column as text, so a group key read `\"90000.000000000000000000000000000000\"`.\n\nGroup keys now go through the same presenter as measures (`presentAsNumber`). Which ones is decided by the column's declaration, not by how the value looks:\n\n| Dimension over | Answer |\n|:--|:--|\n| a declared numeric column, on the base object or a joined one, whatever `type` the dimension states | a number |\n| a text, date or datetime column | unchanged; `\"007\"` stays text even under a dimension declared `number` |\n| a column the host cannot name (an expression) | a number only when the dimension is declared `number` |\n\nThis is the rule `driver-sql`'s own `aggregate()` applies to its group keys, so both analytics strategies now agree. `null` stays `null`. A key with more digits than a double holds answers the nearest double, the policy measures already have.\n\nRead first: the `numberDimensions` hunk in `native-sql-strategy.ts`.\n\n## Tests\n\nMeasured on `main` at c3fb4459, through `AnalyticsService.queryDataset`:\n\n| Group by | SQLite | PostgreSQL 16.16 | MySQL 8.0.46 |\n|:--|:--|:--|:--|\n| `currency` | `90000` | `\"90000.000…\"` (30 decimals) | `\"90000.000…\"` (30 decimals) |\n| `percent` | `12.5` | `\"12.500…\"` | `\"12.500…\"` |\n| `rating`, text, date | correct | correct | correct |\n\nThe card names MySQL only; PostgreSQL had the same defect.\n\nNew cases in `native-sql-measure-number-presentation.test.ts`, on all three databases (the file's measure cases gain a MySQL cell too):\n\n- currency, number, percent, rating and joined-column keys, `null` included, equal to the ObjectQL strategy;\n- text, date and datetime keys unchanged;\n- sorting (9 before 10) and paging;\n- a measure with its own filter, which runs as a second statement, lands on the same group;\n- the answered key and the drill value select the same rows when filtered on;\n- a key above 2^53.\n\n`service-analytics` at 400fe031 with both live databases: 6606 passed, 34 skipped, 1 failed. The failure was the premise check \"the server is not on UTC\" of `read-scope-temporal-coercion.test.ts`: my local PostgreSQL ran on UTC. With the server on `Asia/Shanghai` that file passes, 15 passed and 1 skipped. `typecheck` exits 0.\n\nAblation: with the group keys taken out of the presented columns, 19 of the 58 cases in the file fail, on PostgreSQL, MySQL and the expression case; SQLite stays green. Restored, blob equal to HEAD.\n\n<details><summary>Derived gates, run at 400fe031</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands` derived the list. 71 were run and 69 exited 0.\n\nNOT MEASURED, left to CI:\n\n- exit 3, prerequisite not met: `check-plugin-teardown-shape --self-test`, `check:dual-build-cjs-loads`;\n- not started, too long for this container: `check:type-check-debt`.\n\n`check:query-options-erasure` was red in CI at 400fe031: one new test call carried an untyped options cast. Fixed in 6c6209fc, a one-line test change; at that head the gate and `typecheck` exit 0, and the test file passes 58 of 58 with live PostgreSQL and MySQL. PR CI skips the live-database job (`Temporal Conformance`); the merge queue runs it.\n\n</details>\n\n## Acceptance notes\n\n- Two distinct stored values that round to the same double now show the same key in two rows. SQLite and the ObjectQL strategy already answer this way.\n- A dimension that states no `type` still publishes `string` in `fields[]` while its value over a numeric column is a number. SQLite already answered this way; not changed here.\n- Exports were not run. They read the same rows, and SQLite has always put numbers there.\n\n## Verification\n\nWith `OS_TEST_MYSQL_URL` set: `pnpm --filter @objectstack/service-analytics exec vitest run src/__tests__/native-sql-measure-number-presentation.test.ts`. Expect the `live mysql` cells to pass, not skip.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CaRCCDH7NiP1bta8ts\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CaRCCDH7NiP1bta8ts -->\n"
+}

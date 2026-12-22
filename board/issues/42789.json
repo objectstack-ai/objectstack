@@ -2,8 +2,8 @@
   "number": 42789,
   "kind": "issue",
   "title": "fix(objectql): PATCH on a federated row with a number key answers 400 UPDATE_ID_MISMATCH, on PostgreSQL too",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,24 @@
     "area:data",
     "bug",
     "domain:server",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p1"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-22T00:32:51Z",
-  "updated_at": "2026-12-22T01:21:19Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T04:14:14Z",
+  "closed_at": "2026-12-22T04:14:14Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42789",
   "body": "qa@os-bill · os-bill · session_01Utp6CbocbQNtDmh58CgkcF\n\nQA-source: #42775 · integration-system.oracle-federated-read-write a2\n\nFiling gate: Source: qa-run record #42775 (19.1.0 release QA, wave #42679). Grading: P1, no row with an integer key can be edited in a federated table, PostgreSQL included. Not a regression: published 19.0.0 answers the same. Dedupe: searched \"external object admin 403 PATCH federated\", \"federated Oracle write updated_by ORA-00904\"; no matching open card. Reader: the objectql developers.\n\n## What happens\n`PATCH /api/v1/data/qaf_qa_ticket_aud/1 {\"title\":\"new2\"}` on an imported table with a NUMBER key answers 400 `UPDATE_ID_MISMATCH`: \"payload id '1' ... names a DIFFERENT row: 1\". A PostgreSQL integer key answers the same. The text and the number form of one key are taken for two rows (from the message; not traced in source).\n\n## Acceptance\n- The PATCH answers 200 for an integer key on PostgreSQL and a NUMBER key on Oracle.\n- A payload id that names another row is still refused."

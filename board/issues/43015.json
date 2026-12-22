@@ -1,0 +1,34 @@
+{
+  "number": 43015,
+  "kind": "pull_request",
+  "title": "fix(plugin-detail): an AI employee's entry in a record's history shows an AI mark",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T05:31:32Z",
+  "updated_at": "2026-12-22T07:58:34Z",
+  "closed_at": "2026-12-22T07:58:32Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T07:58:32Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43015",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9CA3cRDAF9zV217CtZXwkyz)_\n\nFixes #42884\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：在记录的「历史」列表里，AI 员工写的那一行，头像是一个机器人图标；以前是“AR”这样不属于任何人的字母，被代为操作的人有照片时还会显示那个人的照片。\n- 为什么做：让人一眼分清这一行是 AI 员工写的还是人写的，补齐 AI 员工署名这件事。\n- 出错会怎样：最坏是这一行的头像不对，不影响数据，能直接撤回。\n- 要你做什么：无\n\n## What changes\n\n- `record:history` marks an entry whose `sys_activity` row an AI employee wrote (`activityAgentPerformer`, the test that already chooses the composed line \"AI employee X (as Y) · run N\").\n- `HistoryTimeline` draws a `Bot` glyph for a marked entry, in the same avatar circle and style as the system write's cog. It takes no initials from the composed line. It also no longer draws `user_avatar` there: `actor_avatar_url` is the photo of the user the agent ran as, so an agent's entry could show that person's face.\n- A person's, an MCP client's and an app's entry keep the photo or initials, and a system write keeps the cog.\n- Why `Bot`: it is the mark the Console already uses for an agent (chat messages, the pending-actions inbox, the agent background panel). The record's activity timeline draws a type icon per entry and presence draws people only, so neither has an agent avatar to match.\n- No public type changes: the mark is typed by `AgentMarkedHistoryEntry`, which the package index does not export, and `HistoryEntry` is untouched (its index signature admits the key).\n\n## Tests\n\n`renderers/__tests__/record-history.agentActor-42232.test.tsx`, a new `describe` in the existing file, five cases: AI mark and no initials in en and in zh, an agent that ran as no user, the run-as user's photo (not on the agent's entry, kept on the person's own), and a control for person, MCP client, app and system entries.\n\n- That file: 10 passed.\n- Every plugin-detail file about history, the activity feed or `HistoryTimeline`, plus the initials family test in app-shell: 436 passed, 8 skipped.\n- `pnpm --filter @object-ui/plugin-detail run type-check`: exit 0, and its test program includes the test file.\n- Ablation, mark removed from `record-history.tsx`: 4 failed, 6 passed. Photo condition removed from `HistoryTimeline.tsx`: 1 failed, 9 passed. Both restored to HEAD with an empty diff.\n\n## Screenshots\n\nThe real `record:history` block in the Console's styles, light theme, over a stub data source (the stub supplies the rows and the action labels). Rows: an AI employee running as Dev Admin, Dev Admin, an AI employee running as a user with a photo, that user, and a system write.\n\nen, 1440 px: https://raw.githubusercontent.com/objectstack-ai/objectstack/claude/issue-42884-screenshots/record-history-en-1440.png\n\n![en 1440](https://raw.githubusercontent.com/objectstack-ai/objectstack/claude/issue-42884-screenshots/record-history-en-1440.png)\n\nen, 390 px: https://raw.githubusercontent.com/objectstack-ai/objectstack/claude/issue-42884-screenshots/record-history-en-390.png\n\n![en 390](https://raw.githubusercontent.com/objectstack-ai/objectstack/claude/issue-42884-screenshots/record-history-en-390.png)\n\nzh-CN, 1440 px: https://raw.githubusercontent.com/objectstack-ai/objectstack/claude/issue-42884-screenshots/record-history-zh-CN-1440.png\n\n![zh-CN 1440](https://raw.githubusercontent.com/objectstack-ai/objectstack/claude/issue-42884-screenshots/record-history-zh-CN-1440.png)\n\nzh-CN, 390 px: https://raw.githubusercontent.com/objectstack-ai/objectstack/claude/issue-42884-screenshots/record-history-zh-CN-390.png\n\n![zh-CN 390](https://raw.githubusercontent.com/objectstack-ai/objectstack/claude/issue-42884-screenshots/record-history-zh-CN-390.png)\n\nQuality lines, on what this diff draws (the avatar): ① in a card, ② no action drawn, ③ and ④ the list's rows and badges are untouched, ⑤ no new blank area, ⑥ no text and no status colour added; the glyph uses the muted tone of the cog.\n\n## Acceptance notes\n\n- `FieldHistory.tsx` draws no avatar, so it does not have this defect.\n- Two different AI employees show the same mark; the line beside it names which one.\n- `HistoryTimeline` entries a host supplies itself carry no mark and draw as before.\n\n## Verification\n\n- Read first: the avatar block in `HistoryTimeline.tsx`, then the entry mapping in `renderers/record-history.tsx`. The risk is a person's entry marked as an agent's; the control case covers it.\n- Two minutes: `pnpm --dir ui exec vitest run packages/plugin-detail/src/renderers/__tests__/record-history.agentActor-42232.test.tsx`; expect 10 passed.\n\n<details><summary>Local gates at 98e6f838</summary>\n\nOf the 38 derived commands, 33 ran and exited 0. Not measured, left to CI: `check-adr-0087-registration --self-test`, `check-comment-mask-corpus`, `check:changeset-gate-self-tests` and `check:query-options-erasure` (killed at a 170 s cap on the shared container), and `check:type-check-debt` (not run). The whole plugin-detail suite was cut off by the container's time limit and is left to CI. ESLint on the three changed files: 0 errors.\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmQSwkFdygdELMzKMdd\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmQSwkFdygdELMzKMdd -->\n"
+}

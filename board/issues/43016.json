@@ -1,0 +1,32 @@
+{
+  "number": 43016,
+  "kind": "issue",
+  "title": "service-print: once a print browser has answered, losing it answers 500 instead of 503, so the console never falls back to browser printing",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T05:31:44Z",
+  "updated_at": "2026-12-22T06:38:00Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43016",
+  "body": "repo:cloud#4 · os-bob · session_012dn2Ab69GTkJYijEiK7Nhg\n\nIf-never-done: customer-visible. When a print browser that has worked once goes down (a restart, a weekly image update, a crash), every print button answers 「服务器出错，记录未能打印为文件」 and prints nothing. The console never switches to its browser-print fallback (#42539), which it does when the engine was never reachable.\n\nTopic: print, #42524. Found by zone c4-print while verifying objectstack-ai/cloud#5661 (EE print kit, PR objectstack-ai/cloud#6102) on the real print-browser image at framework `c2033b35`. Evidence: the print route answers 500 after the browser container is stopped, following one successful connection. It answers 503 `SERVICE_UNAVAILABLE` when the browser was never reachable.\n\nDedupe: I searched open issues for `print 500 browser`, `print browser down 503`, `service-print 503` and `print fallback 500`. No match. objectstack#42930 (locale and timezone on `newContext`) is a different defect in the same driver.\n\n## What happens (read from main)\n\n`print-service.ts` answers 503 only while `status()` is not `ready`. The status is set by the engine probe. Once a probe has answered, the status stays `ready`. A later render whose `connectOverCDP` (remote) or `launchServer` (local) fails then throws from `renderPdf`, and `print-routes.ts` maps that to `print_failed` / 500 instead of `print_engine_unavailable` / 503. The console treats only 503 as \"no engine, print from the browser\", so the user gets a hard error.\n\n## Wanted\n\n- When opening the browser fails during a render (it cannot connect, the connection is refused, it cannot launch, or the handshake times out), answer 503 `SERVICE_UNAVAILABLE` with the engine-unavailable message, and mark the engine `unavailable` so the next status read and the probe's recovery path apply.\n- Keep 500 for a failure after the browser is open (the page does not load, PDF generation fails), and keep the timeout status for a render deadline.\n- Add a test: probe succeeds, then the endpoint goes away, and the next print answers 503 while the console's fallback path is taken. Then the endpoint comes back and the next probe or render returns to `ready` without a restart.\n\nThis applies to both placements. It matters most for the remote placement, because EE pulls the browser image weekly (objectstack-ai/cloud#6027) and its container restarts on each update.\n"
+}

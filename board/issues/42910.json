@@ -1,0 +1,36 @@
+{
+  "number": 42910,
+  "kind": "pull_request",
+  "title": "fix(setup): the access impact list reads as one sentence for a person with no change",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T02:39:47Z",
+  "updated_at": "2026-12-22T04:27:25Z",
+  "closed_at": "2026-12-22T04:27:23Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T04:27:23Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42910",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9AucMBM8P7yYwMWh4pmrymP)_\n\nFixes #42651\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 管理员用英文界面保存权限调整时，「实际影响」名单里「没有变化」的人，后面的原因以前和它粘在一起，现在读成一句完整的话；中文界面不变。\n- 为什么做：每次调整权限都会看到这份名单，两句粘连、句首小写，读起来像出错了。\n- 出错会怎样：只影响这行文字，不影响权限本身，可以直接撤回。\n- 要你做什么：无\n\n## What changes\n\n- The save dialogs of an access change list who the change really affects. For a person with no change, the English line read `no change.also holds \"Sales Manager\", …`. It now reads `no change; also holds \"Sales Manager\", which carries this permission set too.`\n- A space alone would have left a sentence that starts in lower case after a full stop, so the two parts are now one sentence, joined the way the rest of the line already joins its parts.\n- Each language owns that join through one new line in the panel's copy table, `impact.noChangeWith`. The Chinese text is the same as before: two sentences, no space after the full stop.\n- The table ships two languages; every other language reads the English, so it is corrected there too.\n\nRead first: `AccessImpactPanel.tsx`, the unchanged branch at the end of `personImpactDetail`.\n\n## Tests\n\nRead at head `601de446`, except where a line says otherwise.\n\n- New `impactUnchangedSentence-42651.test.tsx`, 4 passed: the rendered panel for an unchanged person with no, one and two sources, in `en`, `ja-JP` (English copy), `zh-CN` and `zh-TW` (Chinese copy).\n- `setup/accessOverview`, `setup/positions` and `setup/permission-sets`: 26 files, 590 tests passed.\n- `app-shell` `type-check` passes.\n- Before the merge of `main` (`54861000`, same change): with the two source files put back, the 2 English cases fail on `no change.also holds` and the 2 Chinese cases pass; eslint on `accessOverview` gives 0 errors and 14 warnings, none on a line this change adds; the 3 i18n files of the `ui` `scripts/` suite pass (363 tests).\n\n## Screenshots\n\nThe real save dialog from this branch's source with a stubbed answer from the impact read: one person who changes, one unchanged with one source, one unchanged with two. 900 px wide, light theme. The text wraps inside its box in both. The files are in the seat's project files, folder `objectstack-seat-os-steve/card-42651/`:\n\n- `impact-dialog-en-900-light.png`\n- `impact-dialog-zh-CN-900-light.png`\n\n## Acceptance notes\n\n- `Clause-②: no` is measured. The package publishes its root entry only. Following the relative imports from the built `dist/index.d.ts` of a sibling checkout of this package (274 files) never reaches the copy table or the panel, so the new key is on no exported type.\n- The panel's other joins were read for the same fault: `sep`, `clauseSep`, `end`, `overriding`, the name-and-detail line, the external-holder list and the row-level line. Each carries its own language's spacing, and none starts a new sentence in lower case. The total and count lines are separate paragraphs.\n- Seen, not changed: in English this dialog's own \"Removes:\" line uses curly quotes and the impact list uses straight ones. The \"Removes:\" copy belongs to another file.\n\n## Verification\n\n`pnpm --dir ui exec vitest run packages/app-shell/src/views/setup/accessOverview/impactUnchangedSentence-42651.test.tsx`: expect 4 passed.\n\n<details><summary>Local gates</summary>\n\nDerived by `dispatch-gates.mjs --commands` (38 commands), run at `601de446`: 32 exit 0. Left to CI, not measured here: the self-test of `check-adr-0087-registration.mjs`, `check-comment-mask-corpus.mjs`, `check:changeset-gate-self-tests`, `check:query-options-erasure`, `check:type-check-debt`, and the whole `ui` `scripts/` suite apart from its i18n files.\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmP1osixURZLyoyKFfT\n"
+}

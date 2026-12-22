@@ -2,8 +2,8 @@
   "number": 42609,
   "kind": "issue",
   "title": "带时间的 DATEFORMAT 和 Studio 运行面板按浏览器时区显示，与工作区时区规则不一致",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "hotlong",
@@ -14,20 +14,21 @@
     "area:ux",
     "bug",
     "domain:ui",
-    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [
-    "os-steve"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-21T14:02:19Z",
-  "updated_at": "2026-12-22T01:13:54Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T07:54:17Z",
+  "closed_at": "2026-12-22T07:17:33Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42609",
   "body": "来源：objectstack-ai/cloud#6040（专题 objectstack-ai/cloud#5023 的企业版冒烟测试）。\n\n## 现象\n\n工作区内的时间规则是：工作区时区，然后部署默认，最后 UTC，不用查看者自己的时区（#40187）。控制台里有几处没有遵守，于是同一时刻在不同地方显示不同。\n\n实测：浏览器在 UTC-8，工作区没设时区。企业版「AI 员工」页的暂停说明显示 05:05，同一页表格的最近运行显示下午 1:04，两件事只隔约一分钟。\n\n## 原因\n\n- **`DATEFORMAT`：** `ui/packages/core/src/evaluator/FormulaFunctions.ts` 对带时间的值按浏览器时区输出。表格的 datetime 列则用宿主声明的显示时区（`ui/packages/core/src/utils/date-display.ts`）。\n- **Studio 运行记录：** `AgentRunsPanel.tsx` 用 `toLocaleString` 且没有传时区。审核时看到 `FlowRunsPanel`、`JobPreview`、`AgentTestPanel` 也有同样的写法，开工时逐个确认。\n\n2026-12-21 的 main 仍是这样（只读了源码）。\n\n## 要做\n\n1. `DATEFORMAT` 对带时间的值按显示时区输出；没有声明显示时区时，行为要先查清再定。只有日期的值保持现状。\n2. Studio 里这几个运行面板统一按显示时区，不要只改一个，否则 Studio 内部又会不一致。\n3. 开工先查谁在用 `DATEFORMAT` 处理带时间的值，列出显示会变的地方。`DATEDIFF`、`DATEADD` 不在本卡范围；如果只改 `DATEFORMAT` 会让它们互相矛盾，先在卡里说明再动手。\n\n控制面按查看者时区显示是 #42495 的例外，本卡不能破坏它。\n\n## 完成标准\n\n- 浏览器时区和工作区时区不同时，`DATEFORMAT`、datetime 列和上述运行面板对同一时刻显示一致。\n- 工作区设了时区、没设时区两种情况都有测试。\n- 只有日期的值，输出不变。\n"

@@ -2,8 +2,8 @@
   "number": 42462,
   "kind": "issue",
   "title": "An object extension's placing group that names a non-body relationship gets no related-list-group-not-body finding",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,23 @@
     "area:ux",
     "domain:server",
     "finding",
-    "pm:queue",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-20T20:05:09Z",
-  "updated_at": "2026-12-20T20:15:25Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T07:52:28Z",
+  "closed_at": "2026-12-22T07:28:07Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 8,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42462",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmR4dbfZ4aKgeMjU4Rh\n\nFiling gate: ① product defect with named sites (reach: noted by the os-dev on PR #42456, report 7892212162; L1 7893606168 condition 3 asks it filed; not measured through a public door) · Source: topic #41407 · Part of #41414\nSuggested-grade: priority:p3 · a rare authoring shape on an extension; an object's own placing group already gets the finding.\n\nIf-never-done: customer-visible — an extension's placing group whose `relatedList` names a relationship that is not a body table (an FK declaring `relatedList: false`, or record pointers only) saves and draws nothing, with no finding on the CLI or at the save door, while the same group on the object itself is refused.\n\n## Problem\n- `packages/lint/src/validate-related-list-refs.ts:472-473` refuses an object's placing group with `fieldGroupPointerListRefusal` / `fieldGroupBodyTableRefusal` (`related-list-group-not-body`).\n- An object extension's `fieldGroups[]` and `place[].group` (judged for `related-list-ref-unknown` / `related-list-column-unknown` since PR #42456) do not get this check: the spec helpers in `packages/spec/src/data/related-list-body-table.ts` (~l.137) hard-code the sentence prefix `Object 'X' fieldGroups[i]`, so an extension group has no sentence to report with.\n\n## Change\nGive the two helpers a location argument (or an extension-shaped sibling), and run the not-body judgement on extension placing groups at the CLI and at the `object_extension` save door with the extended object as parent. If this refuses a save the door accepted, declare it as a narrowing (semantic entry + `Metadata-protocol: narrowed`).\n\n## Done when\nAn extension placing group naming a non-body relationship is refused with `related-list-group-not-body` (pin), and the object's own message is unchanged (pin).\n\n## For the dev\nSites: `packages/spec/src/data/related-list-body-table.ts`, `packages/lint/src/validate-related-list-refs.ts`. Start after PR #42456 merges (same file). Duplicate search: `repo:objectstack-ai/objectstack is:issue related-list-group-not-body extension` (none open)."

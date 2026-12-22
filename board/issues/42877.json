@@ -12,6 +12,7 @@
   },
   "labels": [
     "area:ux",
+    "domain:ui",
     "pm:blocked",
     "priority:p3"
   ],
@@ -19,11 +20,11 @@
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-22T01:47:06Z",
-  "updated_at": "2026-12-22T02:15:08Z",
+  "updated_at": "2026-12-22T02:50:58Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 0,
+  "comments": 1,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42877",
   "body": "repo:objectstack@sunhaolin · sunhaolin · session_017xRBcSbMSsSgez81xNoqM3\n\nSource: fleet\nFound-in: PR #42756 (card #40212), contract review S6\nBlocked-by: #42756\n\n## What\n`ActionParam.checkAsCaller` (added by #42756) means \"on\" when absent: the door reads a reference param's record ids as the caller. `false` is the author's exemption. The Studio action editor does not offer the key, because the params repeater's boolean cell (`ui/packages/app-shell/src/views/metadata-admin/widgets.tsx`, the `schema.type === 'boolean'` branch) is a two-state checkbox. That checkbox draws an absent key as unchecked, and one toggle on and off stores `false`, which silently exempts the param. Today `packages/spec/src/system/metadata-form-zod-reconciliation.test.ts` carries an `omit` ledger row (action / params / checkAsCaller) that records this.\n\n## Ask\nOffer the key in `packages/spec/src/ui/action.metadata-form.ts` with a control that has a Default state (removes the key, labelled as \"on\") and an Off state (writes `false`). `widget: 'field-history'` (`FieldHistoryWidget`) is the precedent shape. Show the row only on a reference param (`visibleWhen` on the row: no `type`, or a `type` in lookup / master_detail / user / tree). Then delete the ledger row and translate the label and help text.\n\n## Acceptance\n- Saving an action through the editor with the control untouched stores no `checkAsCaller` key. Choosing Off stores `false`, and choosing Default removes the key.\n- The ledger row is gone and the reconciliation gate passes.\n\nIf-never-done: customer-visible — the Studio action editor has no way to set the exemption; an author who needs the exemption writes `checkAsCaller: false` in the action's source; the editor cannot set it."

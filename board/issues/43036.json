@@ -1,0 +1,33 @@
+{
+  "number": 43036,
+  "kind": "pull_request",
+  "title": "fix(spec): audit-FK translated title TODO says delete, not move to _relatedLists",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T06:14:28Z",
+  "updated_at": "2026-12-22T07:15:27Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43036",
+  "body": "Fixes #42885\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:在源码里运行升级的作者,遇到审计关系(创建人、修改人、负责人)的翻译标题时,提示从\"搬到父对象相关列表\"改为\"删掉它\",与同一字段上的提示一致。\n- 为什么做:属于布局升级转换的提示修正,替升级作者消除两条互相矛盾的待办提示。\n- 出错会怎样:只影响升级时打印的待办文字,转换写出的内容不变,可直接撤回。\n- 要你做什么:无\n\n## What changes\n\n`packages/spec/src/conversions/entries/19/field-title-keys-to-parent.ts`, sources mode only. When an audit FK (`created_by`, `updated_by`, `owner_id`) carries `relatedListTitle` and its parent is not an object of the stack, the field pass now records the parent on the `todo` outcome (`auditParent`). `moveBundle` reads it and gives that translated string a TODO built from the existing `auditTitleReason`: delete it, because no related list is drawn for an audit FK. Before, the bundle TODO told the author to move the string to `objects.PARENT._relatedLists.LIST.label`, an entry that never exists for an audit FK, while the field's own TODO said to delete the key.\n\nUnchanged: what the conversion writes (the string stays in place, as before); an ordinary FK's translated title and any translated `inlineTitle` keep the move TODO; at-rest mode (the title and its string are deleted with notices, as before).\n\nParent IN the stack: no contradiction arises. The field pass gives an audit FK's title a `deleted` outcome, so `moveBundle` deletes the bundle string with the notice \"the relatedListTitle it translated was deleted\" and writes no TODO. The existing test `deletes the audit title bundle string rather than moving it` already pins that.\n\nRead first: the `moveBundle` todo branch (new audit arm above the generic one), then the `outcomes.set` line in the parent-outside-the-stack arm.\n\n## Why\n\nTwo TODOs on the same title told the author opposite things (L2 record N1 on PR #42832).\n\n## Tests\n\n<details><summary>Module tests, at 520e5dd5bd</summary>\n\n`pnpm exec vitest run --maxWorkers=2 src/conversions/entries/19/field-title-keys-to-parent.test.ts` (in `packages/spec`): `Tests 32 passed (32)`, `VERDICT command-exit 0`.\n\nNew pins: `it.each` over `created_by` / `updated_by` / `owner_id`, each asserting the bundle TODO names the audit relationship, says `delete it`, and contains no `_relatedLists`; and a control asserting the ordinary `manager` FK keeps `move it to objects.PARENT._relatedLists.LIST.label` and an audit FK `inlineTitle` keeps the `_sections` move TODO.\n</details>\n\n<details><summary>Ablations (via scripts/ablation-replace.mjs, restored to HEAD blob, git diff HEAD empty)</summary>\n\n- A1, the new audit arm disabled (`if (false && ...)`): `Tests 3 failed | 29 passed (32)`, the three audit pins; received text was the old move-to-`_relatedLists` TODO.\n- A2, the audit arm fired for every todo: `Tests 1 failed | 31 passed (32)`, the control.\n</details>\n\n<details><summary>Gates</summary>\n\n- `pnpm --filter @objectstack/spec typecheck`: exit 0.\n- `eslint --no-inline-config` on the two touched files: exit 0.\n- Local subset of the derived list, all exit 0: `check-adr-0087-registration`, `check-changeset-no-major`, `check-empty-changeset`, `check-issue-citations`, `check-comment-mask-corpus`, `check-affected-docs`, `check-drift-comment`, `check:nul-bytes`, `check:issue-citations`, `check:spec-docblock-symbol-anchors`, `check:test-source-alias`.\n- NOT MEASURED locally, declared narrowing: the remaining 77 derived families (`dispatch-gates --ran` lists them), left to CI. `check:changeset-gate-self-tests` exceeded the foreground limit and was stopped.\n</details>\n\n## Acceptance notes\n\n- A translated title for an audit-named field on a child the stack does not carry still gets the generic move TODO: no outcome exists there and the parent is unknown, so there is no field TODO to contradict. Noted, not changed.\n\n## Verification\n\n`cd packages/spec && pnpm exec vitest run src/conversions/entries/19/field-title-keys-to-parent.test.ts`: expect 32 passed, including the three `translated title says to delete it` cases.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmR4dbfZ4aKgeMjU4Rh\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmR4dbfZ4aKgeMjU4Rh -->\n"
+}

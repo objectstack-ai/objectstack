@@ -1,0 +1,31 @@
+{
+  "number": 43048,
+  "kind": "pull_request",
+  "title": "fix(pm): hold the fleet App JWT exp 60 s under the platform ceiling",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-jerry-ai"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T07:10:55Z",
+  "updated_at": "2026-12-22T07:11:43Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43048",
+  "body": "Fixes #42702\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:车队席位换取写令牌时,本机时钟比平台快几十秒也不再被拒,所有评论、标签、认领照常落地。\n- 属于车队写通道的稳定性,替时钟略快的桌面席位解决「一次车队写都做不了」的问题。\n- 出错的话最坏是令牌提前一分钟过期并自动续签,席位无感;改动只在一个内部工具里,可直接撤回。\n- 无\n\n## What changes\n\n`scripts/pm/fleet-token.mjs#buildAppJwt` signed `exp = now + 600`, the platform's exact ceiling. The platform measures `exp` against its own clock, so any seat whose clock leads GitHub's was refused with `'exp' is too far in the future` (measured on the card: a seat 10-30 s ahead failed six times in a row). The fix mirrors the existing `iat` backdate on the other end:\n\n- new `JWT_EFFECTIVE_TTL_S = JWT_TTL_S - JWT_BACKDATE_S` (540 s); the signed `exp` is `now + min(ttlS, 540)`.\n- a requested lifetime over 600 s is still refused (`RangeError`), unchanged.\n- the module docblock and the `buildAppJwt` doc comment state the margin and why.\n\nA seat clock up to 60 s ahead of or behind GitHub's now mints. The installation token's own lifetime (one hour, set by the platform) is unaffected: the App JWT is used only for the single mint POST.\n\nRead first (by risk):\n1. `buildAppJwt` payload line - the `Math.min` cap.\n2. the JWT battery in `selfTest()` - the new 540 s pin and the 30 s-ahead case.\n\nTwo-minute verification: `node scripts/pm/fleet-token.mjs --self-test` prints `78 cases pass across 8 batteries`.\n\n## Tests\n\n<details><summary>self-test (offline, no GitHub API) at efd85eeb</summary>\n\n```\nnode scripts/pm/fleet-token.mjs --self-test  -> EXIT=0\n✓ fleet-token self-test: 78 cases pass across 8 batteries\n```\n\nThe JWT battery floor moves 9 -> 12 for three new cases: `exp = now + 540`; a simulated seat clock 30 s ahead (platform now = seat now - 30) keeps `exp - platform now <= 600` and `iat <= platform now`; a shorter requested lifetime (300 s) is signed as asked. The existing `ttlS: 601` refusal case stays.\n</details>\n\n<details><summary>ablation</summary>\n\nReverted the cap on disk (`exp: nowS + ttlS`), re-ran: EXIT=1, `2 of 78 case(s) failed` - the 540 s pin (`got 1790068200, want 1790068140`) and the 30 s-ahead case (`exp - platform now = 630`). Restored from HEAD (`git restore --source=HEAD --staged --worktree`), clean status, re-ran: EXIT=0, 78 pass.\n</details>\n\n<details><summary>dispatch-gates derived set at efd85eeb</summary>\n\n`node scripts/pm/dispatch-gates.mjs --commands --repo objectstack-ai/objectstack`: 65 commands; 63 exited 0. `--ran` reconciliation: 65 derived, 65 run, 0 UNRUN.\n\n- `node scripts/check-self-test-workflow-commands.mjs` exit 1: `REFUSED - scripts/check-adr-0087-registration.mjs --self-test could not be run: spawnSync node ETIMEDOUT`, twice, on a loaded shared container (load avg about 7 on 4 cores). That self-test alone ran over 300 s here. NOT MEASURED locally, CI owns it; this diff does not touch either script.\n- `pnpm check:i18n-coverage` exit 3, PREREQUISITE NOT MET (no `dist/` built for the configs it lints). NOT MEASURED locally; this diff touches no package.\n- `node scripts/check-nul-bytes.mjs` exit 0.\n</details>\n\n## Acceptance notes\n\n- No changeset: `scripts/pm/**` publishes nothing (fast lane), so `skip-changeset` rides on this create.\n- The card's re-check (a machine clock set 30 s ahead, `--export` exits 0) needs real App credentials and the real API; it is pinned offline by the simulated-clock case instead and stays with the seat that hit it.\n\n## Verification\n\n`node scripts/pm/fleet-token.mjs --self-test` -> `78 cases pass across 8 batteries`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01TsNV8CK47GXvD6SMGzNoyw\n"
+}

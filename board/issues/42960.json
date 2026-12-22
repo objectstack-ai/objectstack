@@ -1,0 +1,36 @@
+{
+  "number": 42960,
+  "kind": "pull_request",
+  "title": "fix(plugin-list): the counts in a list's filter dropdown cover the whole filtered set, not the loaded page",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T04:00:03Z",
+  "updated_at": "2026-12-22T06:06:07Z",
+  "closed_at": "2026-12-22T06:06:05Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T06:06:05Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42960",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9AucMBM8P7yYwMWh4pmrymP)_\n\nFixes #42833\n\n## 维护者速读\n\n用户能看到什么变化：列表上方的筛选下拉里，每个选项旁边的数字以前只数当前这一页，现在数全部符合条件的记录；例如 8 条打开、4 条关闭、每页 5 条时，以前显示 3 和 2，现在显示 8 和 4。\n为什么做：发版前测试两次发现这个数字是错的，而且页面上看不出错，看列表的人会按错的数字做判断。\n出错会怎样：数字读不到时只列出选项、不显示数字，筛选照常能用；改动可以直接撤回。\n要你做什么：无\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## What changes\n\n- `ui/packages/plugin-list/src/userFilterCounts.ts` (new): for each chip field with `showCount`, one grouped `COUNT(*)` through `DataSource.queryGroupHeaders`, the door that grouped list headers, paged grid footers and board lane figures already use. The filter is the list's own `buildEffectiveFilter` output with only that field's own choice left out, lowered by the shared `composeDrillFilter`; the search is the pair the list sends.\n- `ListView.tsx` asks for the counts and no longer hands the loaded page to the bar. Rows a host hands in whole are the complete set, so those are still counted in place with no request.\n- `UserFilters.tsx` draws a count only when it is given one. The snapshot that replayed the page's numbers while a value was selected is gone. `UserFiltersProps` gains the optional `optionCounts`, and `data` is now documented as every row the filters choose from.\n- The package README says where the number comes from and when there is none.\n\nNo count is drawn while the counts load, when the read is refused or fails, when its answer is cut, when the filter cannot be lowered, over a data source without the door, on a field the reader may not read, and on a multi-value field (the platform refuses a list of values as a group key).\n\nRequests: none when no field has `showCount`; none for a render, a rebuilt but equal view, a page turn or a sort. Picking a value re-asks only the other counted fields. A refresh or a write to the object asks the same question again and keeps the previous whole-set number until the new one lands. An answer to an older question is dropped.\n\n## Why\n\nThe dropdown counted `data`, which is one loaded page, so the number was wrong with nothing to show it.\n\n## Tests\n\nAt head `a507d98351`. The landing head `b73495bc38` changes one word after it, the changeset's grade:\n\n- New `ListView.filterOptionCounts-42833.test.tsx`: 15 passed. It holds the card's case (8 open, 4 shut, page size 5), no door, refused, pending, cut and malformed answers, no `showCount`, the filter sent, one request per real change, a late answer, a write to the object, and rows handed in whole.\n- `packages/plugin-list/` plus `ObjectDataPage.relationUserFilters-13310.test.tsx`: 198 files, 2153 tests passed.\n- `pnpm --filter @object-ui/plugin-list type-check`: exit 0. Package build: exit 0.\n- Ablation: handing the page back to the bar in `ListView.tsx` turns 9 of the 15 new tests red, the card's case first. Restored after.\n- `pnpm --dir ui exec vitest run scripts/`: 175 files passed and 2 skipped, 5256 tests passed and 2 skipped.\n- eslint on the four changed source files: 0 errors.\n\n## Screenshots\n\n`ListView` from this branch's source over a stubbed data source with 12 tickets, page size 5, light theme. Files are in the seat's project files, folder `objectstack-seat-os-steve/card-42833/`:\n\n- `filter-counts-desktop-1280-light.png`: 1280 px wide, Status dropdown open, Open 8 and Shut 4, 12 records.\n- `filter-counts-phone-390-light.png`: 390 px wide, the same dropdown open over the cards.\n\nIn the same browser run, picking Open kept 8 and 4 in the Status dropdown, sent one more request, and changed Priority to High 3 and Normal 5. The six quality lines were read against both shots and hold; the layout, sizes and colours are unchanged.\n\n## Acceptance notes\n\n- A multi-value field with `showCount` lists its options with no number. Before, it was compared by equality with the whole list and read 0. A per-member count would need one query per option.\n- A custom data source without `queryGroupHeaders` now shows no count, also when all its rows fit on one page.\n- Not measured: a live server run. The browser check used a stubbed data source.\n- `userFilterCounts.ts` and the README are outside the two files the claim names. `ListView.tsx` and `UserFilters.tsx` are both over 1,000 lines, so the new concern went into its own module.\n\n## Verification\n\n- Derived gates: 39 families. 34 ran locally, all exit 0.\n- NOT MEASURED, left to CI (they do not finish in this container): `check-adr-0087-registration --self-test`, `check-comment-mask-corpus`, `check:changeset-gate-self-tests`, `check:query-options-erasure`, `check:type-check-debt`.\n- Built declarations: `dist` root entry exports `UserFiltersProps`, which now carries the optional `optionCounts`. No root export is added. That is the widening the claim names, declared here and in the changeset. The changeset is graded `patch`, the only grade the gate accepts beside `Metadata-protocol: none`.\n- Two-minute check: open a list with a counted filter and more records than one page, open the dropdown, and compare the numbers with the record count after picking each value. They match.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmP1osixURZLyoyKFfT\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmP1osixURZLyoyKFfT -->"
+}

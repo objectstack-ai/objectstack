@@ -1,0 +1,36 @@
+{
+  "number": 42997,
+  "kind": "pull_request",
+  "title": "fix(fields): two lookupFilters entries on one column both reach the picker's query",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T04:53:40Z",
+  "updated_at": "2026-12-22T06:41:10Z",
+  "closed_at": "2026-12-22T06:41:08Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T06:41:08Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42997",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9AucMBM8P7yYwMWh4pmrymP)_\n\nFixes #42909\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：在关联字段里选记录时，如果字段限定了日期或金额的起止范围，现在起止两头都生效；之前只按最后一条筛选，会列出范围外的记录。\n- 为什么做：给关联字段设了范围的应用作者，设置被悄悄丢掉一半，而且没有任何报错。\n- 出错会怎样：选记录的列表可能多筛或少筛，不影响已保存的数据，可以直接撤回。\n- 要你做什么：无\n\n## What changes\n\n- **`lookupFiltersToRecord`** (`ui/packages/fields/src/widgets/RecordPickerDialog.tsx`): plain entries on one column now share the column's key as one operator map: a `gte` and an `lte` give `{ close_date: { $gte, $lte } }`, and an `eq` beside another entry is written `$eq`. An entry that map cannot hold (a second one with the same operator, or an `eq` whose value is null or an object) becomes one more member of the `$and` list that `orEmpty` entries already use.\n- **One entry per column is unchanged**, `orEmpty: true` included. A test pins the serialized text.\n- **The dialog's merge**: a record-form `baseFilter` that carries its own `$and` no longer replaces the `$and` members of `lookupFilters`; both lists apply.\n\nWhy merge first instead of putting every extra entry into `$and`: the dropdown, the table picker and the people picker all let a cascaded `dependsOn` value replace the `lookupFilters` entries on its column by key overwrite, and the `baseFilter` docblock calls that precedence load-bearing. A merged map is still replaced as a whole.\n\nRead first: `lookupFiltersToRecord`, then the `combined.$and` lines in `mergedFilter`. The hunk with the most risk is the merge branch in `lookupFiltersToRecord`.\n\nNo visible change, so no screenshot: the diff changes only the request a picker sends.\n\n## Why\n\n`lookupFilters` is a list of entries that all apply. The function wrote `result[f.field] = condition`, so the second plain entry on a column replaced the first and nothing reported it.\n\n## Tests\n\nNew file `RecordPickerDialog.sameColumnFilters-42909.test.tsx`, 11 tests: a range, two entries with one operator, an `eq` beside a range in either order, `eq` null, all 81 ordered pairs of the nine operators lowered through `convertFiltersToAST`, the unchanged one-entry shape, a rendered `RecordPickerDialog` and a rendered `PeoplePicker` whose request carries both bounds, a cascaded value over merged entries, and two `$and` lists.\n\n- New file: 11 passed. With the source file put back to `f727a7c256`: 9 failed, 2 passed (the two that pin unchanged behaviour).\n- The neighbouring suites (`RecordPickerDialog*`, `LookupField*`, `PeoplePicker*`, `picker*` in fields, plus three picker suites in plugin-detail and plugin-grid): 48 files, 338 tests. All passed but one new test whose own expected shape was wrong; it was corrected and is in the 11 above.\n- `pnpm --filter @object-ui/fields type-check`: exit 0. `eslint` on both files: exit 0.\n\n## Acceptance notes\n\n- **`Clause-②: no`, measured**: the emitted declarations of `@object-ui/fields` before and after differ only in this function's comment.\n- **`filterValuesToRecord` does not have the defect**: the panel holds one value per column (`values[col.field]`), so there is no from/to pair to lose.\n- **Narrower than before in one case**: two entries with the same operator on a column that a `dependsOn` value also sets. The cascaded value replaces the first entry; the second stays in force beside it, where before both were replaced.\n- **`PeoplePicker.tsx` spreads its `baseFilter` over `lookupFilters` the same way**, so a `baseFilter` record with its own `$and` would replace the other list. No caller in this repo passes one there (`LookupField` passes only the `dependsOn` record, keyed by column), so that file is not touched.\n- The open pull request for `{ $record }` lists (42735) does not change `RecordPickerDialog.tsx` at the head read, so there is no textual overlap.\n- Two older defects of the filter panel, found while testing a range and not changed here: it draws the same filter input twice for a range, and a value typed there replaces the author's limit on that column. Both are in the report.\n\n## Verification\n\nTwo-minute check: `cd ui && pnpm exec vitest run packages/fields/src/widgets/RecordPickerDialog.sameColumnFilters` prints `Tests  11 passed (11)`.\n\n<details><summary>Gates on 31cb85e5da</summary>\n\n`dispatch-gates --ran`: 39 derived, 34 run (all exit 0), 5 not measured, 0 unrun.\n\n- `pnpm --dir ui exec vitest run scripts/`: 175 files passed, 2 skipped; 5256 tests passed, 2 skipped.\n- `check-platform-checklist --changed-from origin/main`: exit 0.\n- NOT MEASURED, left to CI because they do not finish in this container: `check-adr-0087-registration --self-test`, `check-comment-mask-corpus`, `check:changeset-gate-self-tests`, `check:query-options-erasure`, `check:type-check-debt`.\n\n</details>\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (No formatter ran; eslint passed on the two changed source files, the full run is left to CI.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done. (Targeted tests and gates only; the full suites are left to CI.)\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmP1osixURZLyoyKFfT\n"
+}

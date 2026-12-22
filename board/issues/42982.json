@@ -1,0 +1,33 @@
+{
+  "number": 42982,
+  "kind": "issue",
+  "title": "spec: a refusal for a key retired on the 18.x line names an upgrade start that changes flow branching on an app already on 18",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "domain:spec",
+    "finding",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T04:22:15Z",
+  "updated_at": "2026-12-22T05:31:51Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42982",
+  "body": "security@sunhaolin · sunhaolin · session_017xRBcVxp7LuR1qnLfsFBU1\n\nFiling gate: ① product defect with a named location and a measurement · Source: fleet\nType: Bug · area:build · Grade: p2. An author on 18 who follows the printed upgrade command gets flows that run every matching branch instead of the first, with nothing said at run time.\nIf-never-done: customer-visible\nreach: named real producer: the refusal texts for keys retired in 18.0.0 to 18.2.0 print `os migrate meta --from 17`. Measured on the conversion chain 2026-12-22: `--from 17` makes the change below, `--from 18.2` changes nothing. Not driven through the CLI on a whole project.\nDedupe: searched issues, open and closed: `flow-decision-mode-inclusive-explicit` (10), `retirement hint --from 17` (27), first titles of each read. None is about the start version a refusal names. #20620 (closed) is about how the command reports its findings.\nReader: the `spec` file owner, after #42891, which edits the same texts and the same pin.\n\n## 维护者速读\n- 是什么：应用已经在 18 版本，保存时遇到一个 18.x 才废弃的旧写法，报错让人运行「从 17 开始」的升级命令。这条命令会顺带重做 17 到 18 的改动，把没写模式的判断节点改成「所有成立的分支都走」。\n- 为什么：在 18 上，没写模式的意思是「只走第一个成立的分支」。改完之后，同一个流程会多走分支。\n- 影响谁：已经在 18、流程里有多个条件分支且没写模式的应用。\n- 要你做什么：无。\n\n## What happens\n`flow-decision-mode-inclusive-explicit` was retired after 17.4.0. On a flow whose `decision` node has no `mode` and two conditioned out-edges, it writes `config.mode: 'inclusive'`. That is right for a 17 source. On an app already on 18 an omitted mode means first match, so after `--write` every true branch runs.\n\n## Expected\nThe hint names the key's own `retiredAfter` release, so the chain replays nothing the app has already passed. #42891 does this for keys retired after 19.0.0, with `retired-key-removal-version.pin.test.ts` holding it.\n\n## Ask\nCorrect the texts of keys retired on the 18.x line the same way, and widen the pin's floor to them. A text that must serve both a 17 and an 18 source needs both starts, each said for its own reader."
+}

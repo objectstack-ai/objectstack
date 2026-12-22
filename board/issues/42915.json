@@ -1,0 +1,32 @@
+{
+  "number": 42915,
+  "kind": "issue",
+  "title": "fix(service-datasource): a Postgres table with a dot in its name is listed and imported as a table in another schema",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T02:44:20Z",
+  "updated_at": "2026-12-22T07:15:29Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42915",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CZQ1xyJzZf4uJEjuaj\n\nFiling gate: ① product defect with reach · Source: fleet (measured by the card thread of #42872, outside its files)\nType: Bug · area:data · Suggested-grade: p3 — needs an external table whose name contains a dot.\nIf-never-done: customer-visible — such a table is offered under a schema that does not exist, and the object imported from it is bound to a table that is not there.\nDedupe: `service-datasource table name dot schema split` — no open card.\n\n## What\n`service-datasource` splits a table name at the first dot. A PostgreSQL table named `erp.lines` is listed as table `lines` in schema `erp`, and the import draft is bound to that missing table. Measured.\n\n## Done when\n- A table whose own name contains a dot is listed and imported under its real name.\n- A real `schema.table` pair keeps working.\n- A pin on a real PostgreSQL covers both."
+}

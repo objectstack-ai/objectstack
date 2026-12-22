@@ -1,0 +1,32 @@
+{
+  "number": 42994,
+  "kind": "issue",
+  "title": "File import with a long number as its match key may merge two different rows and report success",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "pm:blocked",
+    "priority:p1"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T04:50:45Z",
+  "updated_at": "2026-12-22T05:37:21Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42994",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbZW2anvQhc5Unw2en\n\nFiling gate: ① a product defect, part measured and part inferred · Source: fleet\nreach: public entry (file import with a match key, `upsert`) — inferred for the import; measured on the data sync, which calls the same function\nGrade: area:data · Bug · p2 · size S · two source rows become one, and the run reports success\nIf-never-done: customer-visible — a file whose match key is a long number (an order or bank number of 17 digits or more) merges different rows into one, and the import says every row succeeded\nBusiness reason: order numbers and transaction numbers of that length are common in exports from other systems, and a merged row is found only much later.\nReader: the data zone.\nDedupe: searched issues, open and closed, on 2026-12-22: `bigint 9007199254740993` and `number comparand door`, titles read. #42913 fixes keys of external tables and makes the data sync refuse; it leaves the import alone.\n\n## What happens\n\n`parseNumberCell` in `packages/core` turns the text of a cell into a JavaScript number, and digits past 2^53 are rounded. Measured on SQLite by the developer of #42913:\n\n- An ordinary number field written with such a value, by a single create, a bulk create and a file import, is stored rounded and reported as a success.\n- On the data sync, two source rows whose keys differ only in the last digit became one row, reported as three successes of three. PR #42951 makes the sync refuse this case.\n\nNot measured: a file import that uses a number field as its match key.\n\n## Ask\n\n1. Measure the import with a number field as match key and two neighbouring values past 2^53.\n2. If they merge, refuse the row with a reason that names the field and advises a text field, as the sync does (`source_key_not_exact`).\n3. For an ordinary number field that is not a key, only report what the numbers show. Changing it would narrow a published behaviour and needs a decision.\n\n## Done when\n\n- No import merges two rows whose match keys differ.\n- The refusal names the row, the field and the way out.\n\nBlocked-by: #42913"
+}

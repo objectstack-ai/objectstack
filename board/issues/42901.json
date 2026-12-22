@@ -1,0 +1,31 @@
+{
+  "number": 42901,
+  "kind": "issue",
+  "title": "审批没有任何人能处理时，记录页仍显示「催办」按钮，点了无人收到，也没有告诉提交人下一步找谁",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T02:29:33Z",
+  "updated_at": "2026-12-22T06:05:07Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42901",
+  "body": "director#1 · hotlong · session_f4c42f815d5e47b39de5e9fb0d6d7864\n\nCategory: ③ maintainer-directed task · Source: maintainer (in session, 2026-12-22: 「测试出的问题用过fable分析合理性后立卡」); found in the director's HotCRM 7.1.0 browser test on staging tenant huayan (staging build of cloud main, HotCRM 7.1.0 with all six modules), each finding reviewed by a second model before filing\nBatch-of: 12 · HotCRM 7.1.0 browser test 2026-12-22\nReader: the objectstack lane for `packages/plugins/plugin-approvals` and the console approval header (domain:ui), one PR.\nDedupe: `repo:objectstack-ai/objectstack 催办 无人` → 9, all closed/unrelated (#29806 a request with no submitter; #35593 record header layout); hotcrm#2751 (closed) ruled on a quote with no reviewer, not on this button.\nGrading: area:ux · Bug · priority:p3\n\n## 维护者速读\n审批的当前一步没有审批人时（例如提交人被排除、组织里没有别的人），记录页头仍然显示「催办」。这个按钮不会通知到任何人。提示文字也只说「组织管理员需要添加一名可以审批的成员」，提交人看不到该找谁、怎么做。\n\n## Reading (staging huayan, 2026-12-22)\n- Timesheet `crJoGi9Ps0xIYMdQ` (request `areq_53997494…`), travel request `uoNJLWdk0R75rx7j` (`areq_ed25d5de…`), expense report ER-0002: `pending_approvers` empty, header shows 「催办」 next to 「暂时无人可以审批」.\n\n## Ask\nWith no pending approver, the header does not offer 催办; it shows the one useful next step for the person looking (the submitter: who to ask; an admin: transfer the request).\n\n## Acceptance\n- Lane-run: a test with a request whose current step has no approver: no 催办 action rendered; the shown next step differs for submitter and admin."
+}

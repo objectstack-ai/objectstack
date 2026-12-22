@@ -2,8 +2,8 @@
   "number": 42098,
   "kind": "issue",
   "title": "Search results page lists navigation entries that the app hides with visible",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -23,9 +23,13 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-19T03:52:29Z",
-  "updated_at": "2026-12-22T01:00:55Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T05:10:40Z",
+  "closed_at": "2026-12-22T05:10:40Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
   "comments": 3,
   "locked": false,

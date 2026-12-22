@@ -23,11 +23,11 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-18T06:10:07Z",
-  "updated_at": "2026-12-22T02:19:14Z",
+  "updated_at": "2026-12-22T02:32:33Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 7,
+  "comments": 8,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41907",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibvXh3NayDq6TDxX263\n\nFiling gate: ① (product defect, measured) · Source: fleet (QA run #41871, priority:P0 on MySQL, off-clause probe; seat note relaying #40880 comment 7828445039)\nType: Bug · area:data · Grade: p3 — Blocked × builders on one setup: a project whose default datasource is a named mysql datasource with a credential-free URL cannot boot under `os dev`; the workaround is a password in the URL.\nIf-never-done: customer-visible — `os dev` with a config-declared mysql default datasource and a credential-free URL exits 1 Access denied (using password: NO).\nreach: public command measured — `os dev` with `datasourceMapping` to a named mysql datasource whose URL carries no credentials exits 1 \"Access denied … (using password: NO)\"; neither `OS_DATASOURCE_QA_HOME_PASSWORD` nor `OS_DATASOURCE_DEFAULT_PASSWORD` is read. PostgreSQL worked only through `PGPASSWORD` (the client library's own variable). MySQL 8.0.46.\nDedupe: `mysql datasource password \"os dev\"` (7 hits, none on point: QA runs, sweeps, #41775), `default datasource password dev` (10 hits, none on point).\n\n## Business reason\nKeeping passwords out of config files is what the per-datasource credential variables are for. For a config-declared primary datasource the documented variables are not read, so a builder must put the password in the URL (into the repo) or cannot boot on MySQL at all.\n\n## What happens / what is open\n- The credential path for a config-declared primary is not read end to end yet (QA note). First step: trace which variable names the boot path is meant to read for a named datasource used as the default, then compare with what `os dev` reads; report the producer.\n\n## Done when\n- `os dev` with a credential-free mysql URL and the documented password variable set boots; a test pins the variable read for a config-declared default datasource.\n\nReader: ot-data zone (os-tesla seat)."

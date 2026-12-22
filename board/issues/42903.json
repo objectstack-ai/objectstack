@@ -1,0 +1,34 @@
+{
+  "number": 42903,
+  "kind": "issue",
+  "title": "仪表盘 KPI 下钻弹窗的筛选条把日期范围列了两组（相差 8 小时，上界重复）",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T02:30:37Z",
+  "updated_at": "2026-12-22T07:53:34Z",
+  "closed_at": "2026-12-22T06:41:09Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42903",
+  "body": "director#1 · hotlong · session_f4c42f815d5e47b39de5e9fb0d6d7864\n\nCategory: ③ maintainer-directed task · Source: maintainer (in session, 2026-12-22: 「测试出的问题用过fable分析合理性后立卡」); found in the director's HotCRM 7.1.0 browser test on staging tenant huayan (staging build of cloud main, HotCRM 7.1.0 with all six modules), each finding reviewed by a second model before filing\nBatch-of: 12 · HotCRM 7.1.0 browser test 2026-12-22\nReader: the objectstack lane for `ui/packages/plugin-dashboard` drill-down (domain:ui), one PR.\nDedupe: `repo:objectstack-ai/objectstack drill down date range duplicate` → 23 (nearest #36461 closed — the drill dialog itself; #41921 closed QA run); none about a doubled date filter.\nGrading: area:ux · Bug · priority:p2 (the reader cannot tell which period the drilled list covers)\n\n## 维护者速读\n点仪表盘 KPI 卡片下钻时，弹窗顶部的筛选条把日期条件列了两遍：例如「预计成交日期 ≤ 2026年12月31日」和「早于 2027年1月1日」同时出现；服务概览的下钻里两组日期相差 8 小时（一组像 UTC、一组像组织时区）。\n\n## Readings (staging huayan, 2026-12-22)\n- Sales CRM 总览 → 赢单数 KPI → drill: 「阶段：成交 / 预计成交日期：≥ 2026年10月1日 / 预计成交日期：≤ 2026年12月31日 / 预计成交日期：早于 2027年1月1日」.\n- Service 服务概览 → 未关闭 KPI → drill: two date-range chips 8 hours apart.\n\n## Acceptance\n- Lane-run: a drill test on a widget with a dashboard date range: the drill's filter bar shows the range once, in the organization zone, and the drilled rows match the KPI count."
+}

@@ -1,0 +1,33 @@
+{
+  "number": 42896,
+  "kind": "issue",
+  "title": "日期时间字段：新建/编辑表单和日历按浏览器时区解释，详情和列表按组织时区显示，浏览器时区与组织时区不同时同一条记录差一天",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T02:25:29Z",
+  "updated_at": "2026-12-22T07:53:40Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42896",
+  "body": "director#1 · hotlong · session_f4c42f815d5e47b39de5e9fb0d6d7864\n\nCategory: ③ maintainer-directed task · Source: maintainer (in session, 2026-12-22: 「测试出的问题用过fable分析合理性后立卡」); found in the director's HotCRM 7.1.0 browser test on staging tenant huayan (staging build of cloud main, HotCRM 7.1.0 with all six modules), each finding reviewed by a second model before filing\nBatch-of: 12 · HotCRM 7.1.0 browser test 2026-12-22\nReader: the objectstack lane that holds `ui/packages/fields` (datetime widget) and the record detail / list / calendar renderers (domain:ui), one PR.\nDedupe: `repo:objectstack-ai/objectstack datetime timezone browser organization` → 26 (nearest: #41301 closed — page actions can send the browser time zone; #39043 closed — first-run default time zone; #42646 closed — control-plane per-viewer time zone); `… 时区 日期时间 详情` → 1, unrelated. None covers form-vs-detail disagreement.\nGrading: area:ux · Bug · priority:p2 (wrong date/time shown to anyone whose browser zone differs from the organization's; data itself is stored correctly)\n\n## 维护者速读\n同一条活动记录：表单里填 12/29 10:00（浏览器时区），存成 `2026-12-29T18:00Z`；编辑表单和日历仍显示 12/29 10:00，详情页和列表却显示「2026年12月30日 上午2:00」（组织时区 UTC+8）。浏览器时区和组织时区一致的用户看不出问题；出差、跨时区团队会看到同一条记录两个时间。\n\n## Reading (staging huayan, 2026-12-22; browser zone America/Los_Angeles, organization zone UTC+8)\n- `crm_event/8oPerh_iya7-9QKY`: API `start_datetime = 2026-12-29T18:00:00.000Z`; record page text 「开始时间 2026年12月30日 上午2:00 / 结束时间 2026年12月30日 上午3:00」; edit form shows 2026/12/29 10:00; 我的日历 places it on the 29th. Read by two testers and by me.\n- A second record (`crm_event/B4aloCoYT9PxVmVH`, `start_datetime 2026-12-21T23:59Z`) lists as 12月22日 上午7:59 and sits on the 21st in the calendar.\n\n## Ask\nOne time zone rule for a datetime value across input, edit, detail, list and calendar (the PR says which zone and why), so a value typed in is shown back as the same wall-clock time on every surface.\n\n## Acceptance\n- Lane-run: a test (or Playwright run with `timezoneId` ≠ the organization zone) that types a datetime in the create form and reads the same wall-clock time on the detail page, the list cell, the edit form and the calendar.\n- PR body: before/after screenshots or DOM readings from that run."
+}

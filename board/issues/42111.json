@@ -22,11 +22,11 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-19T07:29:40Z",
-  "updated_at": "2026-12-22T00:39:23Z",
+  "updated_at": "2026-12-22T06:41:08Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 4,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42111",
   "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxowKGJAZK2mJ8kKuL\n\nCarries the governed half of #41911 (ruling 7862476726, item 4) and the `Skills-docs:` follow-up #41779 declared; #41911 keeps the code half (PR #42109).\n\n## 维护者速读\n\n技能说明 `agents.md` 还在教「技能名存在就能发布」。12-18 #41779 上线后，发布 AI 智能体时会拒绝引用已停用的技能（含不属于任何应用的智能体：看本环境的同名技能）、以及智能体所在应用及其依赖都用不到的技能。只补这段技能文字，不改行为。\n\n## What\n\n`skills/objectstack-ai/references/agents.md` lines 68–69 (main 7658dc86) read: \"`skills` take `ask`-surface skills …; a name no skill carries is refused at publish and at install.\" Since #41779 the publish door also refuses:\n- a skill switched off where the agent's skills are held (`inactive`): the agent's own app and its pair, or, for an agent in no app, the environment (ruling 7862476726: the refusal stands);\n- a skill outside the agent's reach (`outside-closure`): not in its app, an app it depends on, or the platform skills;\n- two same-named skills within reach (`ambiguous-in-closure`).\n\nTeach these refusals and the fix for each (re-enable or remove; declare the dependency; keep one), in the fewest lines.\n\nGoverning text: the #41779 contract review and its merged behaviour; ruling 7862476726.\nRe-check: `grep -n \"a name\" skills/objectstack-ai/references/agents.md` — still the name-only sentence.\nTier: `skills/**` is governed: Tier H, contract-review tier build (`dispatch-gates.mjs --tier` MANDATORY). Net line budget: +6."

@@ -1,0 +1,33 @@
+{
+  "number": 42931,
+  "kind": "issue",
+  "title": "Set Accountable Owner: the door's refusals reach a non-English Console in English with a raw user id",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "bug",
+    "domain:server",
+    "finding",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T03:06:40Z",
+  "updated_at": "2026-12-22T03:41:38Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42931",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmQSwkFdygdELMzKMdd\n\nFiling gate: ① product defect with a named place and a reproduction · Source: fleet (dev report and Acceptance notes of PR #42718, card #42233; L1-d asked for the card)\nSuggested-grade: priority:p3 · Area: area:ai · Type: Bug\nreach: public door `POST /api/v1/auth/service-account/set-owner`, measured in the zh-CN Console on 2026-12-21 (screenshots zh-1440-5 and zh-390-5 on PR #42718)\n\n## Problem\nAn administrator who uses the Console in Chinese and names a person the server turns down sees the refusal in English, with a raw user id. `runSetServiceAccountOwner` in `packages/plugins/plugin-auth/src/service-account-lifecycle.ts` answers no `userMessage` on any refusal. The resume door in the same file does (`resumeRefusal`, `RESUME_REFUSAL_COPY`).\n\nThe four sentences:\n- 400: \"The accountable owner 'USER_ID' is not a member of the AI service account's organization. Name a person who is.\"\n- 400: \"The accountable owner 'USER_ID' is disabled: banned by an administrator, or deactivated by the organization's directory. Name a person whose account is active.\"\n- 409: \"The AI service account 'USER_ID' was retired: it belongs to no organization.\"\n- 403: \"Only an administrator of the AI service account's organization, or a platform administrator, can change its owner.\"\n\nIf-never-done: customer-visible. PR #42718 gives this door its first Console button, so a non-English administrator meets these sentences where only API callers did before.\n\n## Change\nGive the set-owner refusals a `userMessage` in the request's language the way the resume door does, with no raw id in it. `code`, `status` and `message` stay.\n\n## Done when\nEach refusal above carries a `userMessage` in every language the resume door covers, pinned by a test, and the Console toast shows it.\n\nReader: zone ost-AI2, after #42235 frees `service-account-lifecycle.ts`.\nDedupe: `set-owner refusal userMessage` (is:issue, open and closed): 6 hits, none on this door's language. Nearest: #42233 (the button), #42133 (closed, the resume door).\nBlocked-by: #42235"
+}

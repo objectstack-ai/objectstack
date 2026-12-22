@@ -2,8 +2,8 @@
   "number": 42406,
   "kind": "issue",
   "title": "Access overview: the widening confirm and restore labels say \"members will see more records\" when the widening is read → read/write",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,21 @@
   "labels": [
     "area:ux",
     "domain:ui",
-    "pm:queue",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-20T13:23:51Z",
-  "updated_at": "2026-12-20T14:14:01Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T05:33:59Z",
+  "closed_at": "2026-12-22T05:10:40Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42406",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## 维护者速读\n- 在「访问总览」把对象从「所有人能看」放宽到「所有人都能看和改」时，确认框写「更多成员会看到这些记录」，恢复按钮写「成员会看到更多记录」；其实大家本来就都能看，放宽的是修改。\n- 文案和实际效果对不上，管理员可能误判这次放宽的影响。\n- 要你做什么：无。\n\n## What happens\n\nFound during phase-2 acceptance of #41795 (PR #42021) on `main` at `87e7ebd146`, examples/app-showcase, as the dev admin.\n\n1. Setup → 访问总览, row 产品 (app default `public_read_write`). 修改 → 所有人能看 → 保存. The row reads 已调整 and the restore button reads **恢复应用默认（成员会看到更多记录）**.\n2. 修改 again → 所有人都能看和改. The body sentence is correct (`owd.change.widenEditFromRead`: 「…都能修改全部产品，现在只有负责人和被共享可修改的人能改」), but the checkbox reads **我确认放宽：更多成员会看到这些记录**.\n\nUnder `public_read` every member who can use the object already sees every record, so in both places a `public_read → public_read_write` widening is described as a read widening. The sentence above the checkbox says the opposite of the checkbox.\n\n## Where\n\n`ui/packages/app-shell/src/views/setup/accessOverview/accessOverviewCopy.ts`. Both keys are fixed strings, whatever the from/to values:\n\n- `owd.restoreWidens` (en line 104, zh-CN line 235)\n- `owd.confirm` (en line 127, zh-CN line 258)\n\n## Acceptance\n\n- For a `public_read → public_read_write` widening, by restore or in the dialog, the confirm checkbox and the restore label name editing (for example 「更多成员能修改这些记录」), in zh-CN and en.\n- `private → public_read` and `private → public_read_write` keep a wording that names seeing.\n- A test in `AccessOverviewPage.test.tsx` pins the read → read/write wording for both the confirm and the restore label."

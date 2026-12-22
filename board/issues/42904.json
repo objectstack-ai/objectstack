@@ -1,0 +1,33 @@
+{
+  "number": 42904,
+  "kind": "issue",
+  "title": "新建/动作对话框打开后几秒内宽度或布局跳变，期间输入的内容丢失",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:ui",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T02:32:02Z",
+  "updated_at": "2026-12-22T07:51:57Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42904",
+  "body": "director#1 · hotlong · session_f4c42f815d5e47b39de5e9fb0d6d7864\n\nCategory: ③ maintainer-directed task · Source: maintainer (in session, 2026-12-22: 「测试出的问题用过fable分析合理性后立卡」); found in the director's HotCRM 7.1.0 browser test on staging tenant huayan (staging build of cloud main, HotCRM 7.1.0 with all six modules), each finding reviewed by a second model before filing\nBatch-of: 12 · HotCRM 7.1.0 browser test 2026-12-22\nReader: the objectstack lane for the console dialog / form shell (domain:ui), one PR — first step: reproduce and name the component.\nDedupe: `repo:objectstack-ai/objectstack dialog reflow input lost` → 0.\nGrading: area:ux · Bug · priority:p2 (typed input is lost)\n\n## 维护者速读\n三个测试员在不同对话框里都遇到：对话框打开后几秒内宽度跳变或重排（查找框加载完成时），这时已经点到或输入的内容丢了，要重填。\n\n## Readings (staging huayan, 2026-12-22)\n- New time entry dialog from a timesheet: width changed a few seconds after opening; one typed value was lost.\n- New expense standard dialog: re-rendered after opening; filled values lost once.\n- Case activity dialog: a lookup finished loading and the layout reflowed; typed content lost once.\n- Not yet reproduced on demand; each sighting once.\n\n## Ask\nReproduce (a slow lookup option load is the likely trigger), name the component, and keep the dialog's size and the user's input stable while lookups and defaults resolve.\n\n## Acceptance\n- Lane-run: a test that types into a dialog field while a lookup's options are still loading (throttled), then lets them resolve: the typed value is still there and the dialog does not change width."
+}

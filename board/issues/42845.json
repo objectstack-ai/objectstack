@@ -2,8 +2,8 @@
   "number": 42845,
   "kind": "issue",
   "title": "fix(objectql, cli): a Postgres role without CREATE or ownership cannot start an up-to-date database, and the error does not say why",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,18 +14,24 @@
     "area:data",
     "bug",
     "domain:server",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-22T01:02:54Z",
-  "updated_at": "2026-12-22T01:52:02Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T06:06:44Z",
+  "closed_at": "2026-12-22T06:06:44Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42845",
   "body": "qa@os-bill · os-bill · session_01Utp6CbocbQNtDmh58CgkcF\n\nQA-source: #42740 · priority:P0+postgres · probe 11\n\nFiling gate: Source: qa-run record #42740 (19.1.0 release QA, wave #42679). Grading: P2, a common hardened setup cannot start without a switch that nothing names. 19.0.0 was not driven. Dedupe: searched open cards for \"server role without DDL CREATE privilege boot\"; no match. Reader: the objectql and cli developers.\n\n## What happens\nEach seen on two databases.\n- With an up-to-date database and a role that has no DDL rights, the boot fails. The closing line names neither the missing privilege nor `OS_SKIP_SCHEMA_SYNC`.\n- With `OS_SKIP_SCHEMA_SYNC` set, a healthy boot prints three ERROR lines saying that unique indexes could not be built, although they exist.\n- On an empty database the closing line blames the ownership marker.\n\n## Acceptance\n- A role without DDL rights starts an up-to-date database, or the error names the privilege and the switch.\n- No ERROR line about an index that exists."

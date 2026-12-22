@@ -1,0 +1,29 @@
+{
+  "number": 43039,
+  "kind": "issue",
+  "title": "fix(service-datasource): importing a table by its schema can bind a same-named table of another schema",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:server"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T06:31:48Z",
+  "updated_at": "2026-12-22T06:31:48Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43039",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CZQ1xyJzZf4uJEjuaj\n\nFiling gate: ① product defect with a named location · Source: fleet (out-of-scope finding of the card thread of #42915)\nType: Bug · area:data · Suggested-grade: p2\nIf-never-done: wrong-data. An imported object reads, and with the write opt-in writes, a table the author did not choose, with no error.\nreach: the draft and import doors of an external datasource whose driver lists tables of more than one schema under `schema.table` names, SQL Server first. Read from the code, not run.\nDedupe: `import wrong schema table SQL Server datasource`: none. Nearest: #42915, a table whose own name contains a dot.\n\n## 维护者速读\n- 是什么：外部库里两个 schema 有同名的表时，导入 `Sales.Customers` 可能导进来的是 `dbo.Customers`，没有任何提示。\n- 为什么：找表时只比表名、不比 schema，谁排在前面就用谁。\n- 影响谁：对接 SQL Server 等多 schema 数据库、并且有同名表的客户。\n- 要你做什么：无。\n\n## Where\n`packages/services/service-datasource/src/external-datasource-service.ts`, `findTable`:\n\n- it walks the listed tables once and returns the first one that matches either the full name or the name without its schema;\n- so `dbo.Customers`, listed first, answers a request for `Sales.Customers` before the exact match is reached. The columns and the binding both come from the wrong table.\n\n## Acceptance\n- A name that states a schema, in the name or as `remoteSchema`, binds the table of that schema or is refused as not found. It never falls back to another schema.\n- A bare name that fits tables of more than one schema is refused with the candidates named; a bare name that fits one table keeps working.\n- Validation and the catalog refresh, which look the table up again, follow the same rule. An object that is bound correctly today still passes.\n- Reproduced first, then pinned with two same-named tables, on a real SQL Server and PostgreSQL where the driver lists both.\n\nOrder: after #42915, which edits the same function.\nBlocked-by: #42915"
+}

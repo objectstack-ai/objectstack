@@ -2,8 +2,8 @@
   "number": 42683,
   "kind": "issue",
   "title": "Setup: a refused permission-set publish still shows a \"Saved\" toast over the dialog's \"Not saved\"",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,21 @@
   "labels": [
     "area:ux",
     "domain:ui",
-    "pm:queue",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-21T23:14:45Z",
-  "updated_at": "2026-12-22T00:26:33Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T05:34:35Z",
+  "closed_at": "2026-12-22T05:10:40Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42683",
   "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nFiling gate: ① · Source: seat (L1 7929883723 on PR #42664, card #42649; recorded in that PR's Acceptance notes)\nType: Bug · area:ux · Grade: p3 — Confusing × administrators adding a permission on a position: a refused save shows a success toast beside the refusal.\nIf-never-done: customer-visible wrong behaviour. When the server refuses the publish (for example, a stored scope the environment does not enforce), the shared draft-save advisory toast still reads 「已保存 — 编辑检查提出了 1 条建议」 with an untranslated English diagnostic, over the dialog's own 「保存没有成功…」. On a phone it covers the dialog's message until it is closed.\nreach: measured live on showcase in the #42649 run (screenshot 03 under card-42649/ in the seat's project files); the toast comes from the shared save-at-once flow (`detailSaveAtOnce.ts`), so other Setup editors that publish through it may show the same.\nDedupe: `toast saved refused publish`, `编辑检查提出了` — none found.\n\n## What is owed\n- A publish the server refuses shows no \"Saved\" toast: the advisory toast belongs to a save that actually landed, or says that the save did not go through.\n- Its diagnostic body is localized.\n- Check whether a refused publish of an existing supplemental set leaves an unpublished draft (a new set does not: two 422s in a row in the #42649 run, no 409). If the discard after a refusal fails, it is only logged to the console today."

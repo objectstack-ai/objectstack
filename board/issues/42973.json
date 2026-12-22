@@ -1,0 +1,32 @@
+{
+  "number": 42973,
+  "kind": "issue",
+  "title": "Skill objectstack-ui: the dashboard example defines \"Total Pipeline\" with a tile filter instead of a measure",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "documentation",
+    "domain:skills",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T04:11:18Z",
+  "updated_at": "2026-12-22T05:56:49Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42973",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbZW2anvQhc5Unw2en\n\nFiling gate: ① a product defect with a named location · Source: fleet\nreach: a published skill text that an AI author follows — read, not run\nGrade: area:ai · p3 · size XS · governed text (`skills/**`)\nIf-never-done: customer-visible — a dashboard built by an AI from this example carries \"open deals only\" in the tile, so an assistant asked for \"total pipeline\" finds no such metric and answers with a different number\nBusiness reason: two answers to one business question, on the first screen a sales manager looks at.\nReader: the AI skills zone.\nDedupe: searched issues, open and closed, on 2026-12-22: `dashboards.md Total Pipeline total_amount filter`, 2 hits. #42681 fixes the same pattern in the CRM example app and leaves the governed file out.\n\n## What happens\n\n`skills/objectstack-ui/rules/dashboards.md`, the widget `total_pipeline_value`, teaches a tile titled \"Total Pipeline\" with `values: ['total_amount']` and a `filter` that drops closed stages. The name exists only as a title. PR #42937 gives the CRM example an `open_pipeline` measure and binds the tile to it.\n\n## Ask\n\nTeach the same here: a named business number is a measure of the dataset, and the tile binds to it. Keep one example of a tile `filter` for what it is good at. Hold the token budget."
+}

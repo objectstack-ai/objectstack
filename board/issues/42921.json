@@ -1,0 +1,37 @@
+{
+  "number": 42921,
+  "kind": "pull_request",
+  "title": "fix(objectql): the MySQL schema-migration lock belongs to one database, not the whole server",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T02:50:53Z",
+  "updated_at": "2026-12-22T04:30:56Z",
+  "closed_at": "2026-12-22T04:30:54Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T04:30:54Z",
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42921",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgYYCRGbhzRB4zJ3xGpk9Lj9)_\n\nFixes #42836\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：在一台 MySQL 服务器上放多个应用的运维人员，以前一个应用在升级表结构时，别的应用启动要等 60 秒然后失败；现在各应用互不等待。\n- 为什么做：替共用一台 MySQL 的部署清障，19.1.0 发布验收时发现。\n- 出错会怎样：只影响 MySQL；从旧版本升上来的这一次，新旧进程不会互相等待，要先停旧版本再启动新版本。可以直接撤回，撤回时同样要先停再启。\n- 要你做什么：无\n\n## What changes\n\n- On MySQL the schema-migration lock is taken under `objectstack:schema-migrate:` plus 32 hex digits of SHA-256 of the database's name: 59 characters, inside MySQL's 64.\n- The session is asked which database it is on (one more statement). Where the server folds database names (`lower_case_table_names` is not 0) the name is lowercased first, so two spellings of one database take one lock.\n- The refusal prints the lock name that was waited for, so an operator can find it in `performance_schema.metadata_locks`.\n- Postgres, its advisory-lock key and SQLite do not change.\n\n## Why\n\n`GET_LOCK` names are server-wide, and the lock's name held no database. One application's migration made every other application on that server wait 60 s at boot and exit 1.\n\nA digest is used and not the database name itself, because a database name alone may be 64 characters, and because MySQL compares lock names without case while a case-sensitive server keeps `App` and `app` apart.\n\n**The rolling-upgrade cost, chosen on purpose.** The old code comment forbade a name derived from the database, so that an old and a new version always exclude each other. On MySQL that rule and this card's acceptance cannot both hold, and the comment cited no ruling. So for one upgrade an old and a new process on MySQL do not wait for each other. The changeset tells the operator to stop the old version first, or to let one process migrate. The comments in both modules now say the same.\n\n## Tests\n\nMeasured on MySQL 8.0.46, one lock held while another is asked for:\n\n| Second taker | Before | After |\n|---|---|---|\n| another database (`app` while `App` is held) | refused after the wait | taken in 4 ms |\n| a second database whose 64-character name differs in the last character | refused after the wait | taken in 5 ms |\n| the same database | waits, then refused | waits, then refused |\n| the same database after a release | taken | taken |\n| `appdb` while `AppDb` is held, server with `lower_case_table_names=1` | waits, then refused | waits, then refused |\n\n- `os migrate apply` end to end, with the locks of database `shop` and the old server-wide name held for 45 s: the run on `billing` finished in 19 s with no wait line; the run on `shop` printed one wait line, waited, and finished.\n- `@objectstack/objectql`: 674 files, 15,406 tests pass; after the merge of `main`, the three lock files again, 72 of 72, and `typecheck` clean.\n- With the `perDatabase` line removed, 8 of the 24 tests in `schema-migration-lock.test.ts` fail; restored, all pass.\n\n## Verification\n\n- Read first: `scopeToDatabase` in `packages/objectql/src/database-session-lock.ts` (the risky part), then the comment on `SCHEMA_MIGRATION_LOCK_NAME`.\n- Run `pnpm --filter @objectstack/objectql exec vitest run src/schema-migration-lock.test.ts`. Expect 24 passed.\n- NOT MEASURED locally, left to CI: `check:type-check-debt`, `check-comment-mask-corpus` and one `check-adr-0087-registration` self-test (each passed my local time limit), `check:dual-build-cjs-loads` (needs a full build) and `check-plugin-teardown-shape --self-test` (needs an unshallow clone).\n\n## Acceptance notes\n\n- The live MySQL readings come from a script, not from a committed test: no CI leg gives this package a MySQL server. The committed tests pin the statements, the name and a server-wide lock table with MySQL's case rule and 64-character limit.\n- One file beyond the claimed surface: a comment in `packages/objectql/src/plugin.ts` that said the uncontended lock is one statement now says two on MySQL.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (not touched)\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes. (eslint run on the touched files; CI runs the whole tree)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (not touched)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CbVMzqiSkXTHkrJ1Rd\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CbVMzqiSkXTHkrJ1Rd -->\n"
+}

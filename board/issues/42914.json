@@ -1,0 +1,39 @@
+{
+  "number": 42914,
+  "kind": "pull_request",
+  "title": "fix(plugin-security)!: a delegate no longer staffs a position that carries no permission set",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "pm:awaiting-merge",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T02:43:22Z",
+  "updated_at": "2026-12-22T08:05:16Z",
+  "closed_at": "2026-12-22T08:05:14Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-22T08:05:14Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42914",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsEWu3Htt6QcpGWwFvSQf9SH)_\n\nGHSA-27wp-xf46-r4jq (the delegated-administrator part)\n\nClause-②: no (narrowing) — a delegated administrator neither assigns, edits nor removes an assignment of a position that carries no permission set, and an edit that changes an assignment's position is judged on both positions. Nothing is widened: no export, error code or status is added.\nMetadata-protocol: none\nSkills-docs: updated here — `content/docs/permissions/delegated-administration.mdx`; no page under `skills/` teaches a delegate's position assignment.\n\n## 维护者速读\n\n- 不带权限集的岗位(例如只用于审批流转的岗位),分级管理员不能再分配,也不能移除其人员,改由总管理员或组织管理员处理;分级管理员的可分配岗位列表里也不再出现这类岗位。\n- 按维护者 2026-12-21 的裁决「B 不能,由总管理员分配」落地。\n- 分级管理员操作这类岗位会收到明确拒绝,请总管理员或组织管理员代办即可;改动可直接撤回。\n- 要你做的事:批准并合并。\n\n## What changes\n\nA delegated scope's allowlist names permission sets, so a position that carries none is covered by no allowlist. `DelegatedAdminGate` now says so (ADR-0090 D12):\n\n- A delegated administrator's `sys_user_position` insert, update, restore or removal for such a position is refused `403 DELEGATION_SCOPE_VIOLATION`, and so is an invitation placement on it at issuance.\n- `GET /api/v1/security/my-delegable-scope` leaves such a position out of a delegate's `assignablePositions`. The write and the listing ask one predicate, `delegablePosition`.\n- An update that changes the position of a stored assignment is judged on the stored position as well as the new one, as removing that assignment is (ADR-0168 M3) and as a re-named direct grant already was.\n- `inviteePending` speaks for an insert alone, and a pin holds `invitation-placement.ts` as its one caller.\n- Unchanged: tenant-level administrators, organization administrators inside the organization boundary, self-service delegation of duty, and every position carrying at least one allowlisted set.\n\nRead first: `assertAssignmentWrite`, `delegablePosition` and `describeDelegableScope` in `packages/plugins/plugin-security/src/delegated-admin-gate.ts`. The risk is a legitimate assignment refused.\n\n## Tests\n\n- `delegated-admin-gate.test.ts`: eight write shapes on a position with no permission set, each with a tenant-level control; the invitation placement; the listing; both positions of an edit; the invitation argument. Against the gate before this change the new pins are red.\n- `showcase-permission-zoo.dogfood.test.ts`: the listing, the refused assignment and the refused removal over the real HTTP door, and the administrator doing both. Red against the package built without the change.\n- Two suites change an expected answer:\n  - `objects/reserved-identity-names.test.ts` pinned the gate admitting a delegate's assignment of a built-in identity name. The gate now refuses the delegate, admits a tenant-level administrator, and the object layer still refuses the name.\n  - `delegable-scope-no-identity-positions.posture.test.ts`: a delegate meets the gate's 403 first for every built-in identity name, not for `org_external` alone.\n- Three fixtures bound no security catalog, so the position they assign carried no set. They now bind one, assertions unchanged: `can-write-object-admission.test.ts`, `delegated-admin-gate-cross-organization.test.ts`, and the \"anchor is picked by organization\" block of `delegated-admin-gate.test.ts`.\n\n## Acceptance notes\n\n- Order of refusals: a delegate who names a position the catalog does not hold, or a built-in identity name, now gets this 403 before the 400 that names the problem. Tenant-level and organization administrators still get the 400.\n- Organization administrators keep assigning and removing these positions; the ruling is about delegated administrators.\n- Accepted by the ruling: a position that carries one allowlisted set and is also an approver slot stays assignable by the delegate.\n\n## Verification\n\n`pnpm --filter @objectstack/plugin-security exec vitest run src/delegated-admin-gate.test.ts` should print 231 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcVKBBmii6U9EpN87sE\n\n<!-- signed: security@sunhaolin · sunhaolin · session_017xRBcVKBBmii6U9EpN87sE -->"
+}

@@ -1,0 +1,39 @@
+{
+  "number": 42895,
+  "kind": "pull_request",
+  "title": "feat(lint)!: the publish gate refuses a Change Owner cascade that can never run (#37397)",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "needs:dogfood-battery",
+    "pm:awaiting-merge",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T02:24:41Z",
+  "updated_at": "2026-12-22T08:05:16Z",
+  "closed_at": "2026-12-22T08:05:14Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
+  "merged_at": "2026-12-22T08:05:13Z",
+  "comments": 9,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42895",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wg4BC82iwvSL5MzFqVY3qGT9)_\n\nFixes #37397\n\nClause-②: no (narrowing)\nMetadata-protocol: narrowed\nSkills-docs: follow-up #42920\n\n## 维护者速读\n\n- 用户能看到什么变化：在 Studio、接口或 AI 工具里，把“转移所有者时带上子记录”配在一个永远不会生效的地方，保存时会直接报错并说明怎么改；以前能存下，但从不生效。\n- 为什么做：以前只有开发者在命令行检查时才会发现这个错，在界面里配置的人不会知道。\n- 出错会怎样：最坏是某个对象或扩展存不下，已存的配置照常使用，不会被改写；撤回本改动即恢复原样。\n- 要你做什么：确认接受这次收紧。\n\n## What changes\n\nThe three never-offered `transferBehavior: 'cascade'` shapes were refused by `os validate`, `os build` and `os lint` only. A Studio, `/api/v1/meta` or MCP save stored them, and Change Owner silently never offered the cascade. The same rule now runs at the runtime publish gate for `object` and `object_extension` writes, and answers `422 INVALID_METADATA` with the same rule ids and messages.\n\nRead first:\n\n1. `packages/lint/src/authoring-rules.ts`: the `validateTransferCascades` entry moves to `CLI_AND_RUNTIME`.\n2. `packages/lint/src/validate-transfer-cascades.ts`: at the door, an extension's fields are already folded onto the object, so an object's own fields are also asked whether the object can take a cascade. Without this, an object save could disable a cascade its own package's extension declares. The exported function keeps its signature.\n3. `packages/lint/src/runtime-gate.ts`: the rule joins `LIVE_SELF_PASS_ENTRIES`. This is the risky hunk. Without it, \"Publish all\" with only the parent drafted compares the draft with itself and publishes what a single save refuses. The gate also compares two of this rule's findings without their reason clause, so a parent save that only swaps one reason for another is not charged with a cascade that could not run before it.\n\nAlso here: an ADR-0087 semantic migration entry, the rule's explanation, a paragraph in `content/docs/api/data-api.mdx`, and a changeset.\n\n## Tests\n\n- `packages/lint/src/runtime-gate.transfer-cascade-writes.test.ts` (new): each shape at the door, the batch publish, and a parity sweep between authored and served object forms.\n- `packages/objectql/src/protocol-transfer-cascade-door.test.ts` (new): the real `saveMetaItem`; a refusal answers 422 and stores nothing. Two cases use a second, dependent package.\n- Three rule-roster tests and two migration-coverage tests gain this rule's rows.\n\n## Acceptance notes\n\n- **Refused, though the edited object declares no cascade:** a parent save that turns Change Owner off while a stored child cascades to it. The refusal names the child's field.\n- **Not charged:** a conflict that was already stored does not block a label edit on the parent or a save of any other object. The child that declares it is refused at its own next save.\n- **Judged across packages:** a cascade that a dependent package's extension adds to an object the save sees. Turning Change Owner off on its parent is refused, because the gate judges served objects, with every package's extension fields.\n- **Not judged:** a cascade to an object outside the saved package's declared dependencies; a cascade on a dependent package's own object; and an object save that leaves another package's extension cascade on it unable to run. That is the gate's existing scope.\n- The messages are English only, like the other object rules at this door.\n- **Shared files:** #42870 (#42096), #42807 (#42716), #42858 (#42738) and #42880 (#42648) also add rows to `semantic-relevance.test.ts` or `semantic-relevance-coverage-38929.test.ts`. #42096 consented in comment 7933549329: each side adds only its own rows, and whichever lands second merges `main`. `overlap-check.mjs` merges cleanly with all four, and with #42892, which edits the same page `content/docs/api/data-api.mdx`.\n- `skills/objectstack-data/rules/relationships.md` still names only `os validate` and lint. It is true but incomplete, and it is a governed file, so it is not edited here; #42920 carries it.\n- The declared narrowing owes contract review and a dogfood run before landing.\n\n## Verification\n\nTwo-minute check: `pnpm --filter @objectstack/objectql exec vitest run src/protocol-transfer-cascade-door.test.ts`. Expect 8 passed.\n\n<details><summary>Local readings at b7b4d828, the contract review's S1 (texts and tests only)</summary>\n\n- objectql door test 8 passed; lint transfer-cascade and explanation tests 54 passed; spec `src/migrations` 276 passed, 21 todo; `typecheck` for lint and objectql: pass.\n- 16 gates reading the changed files, and `overlap-check.mjs`: pass.\n\n</details>\n\n<details><summary>Local readings at 5c2a2c48, the review rework</summary>\n\n- Full lint suite: 11,384 passed in 287 files; `typecheck` and build: pass. objectql door test 6 passed; spec `src/migrations`: pass.\n- Ablation: with the reason clause compared again, the 5 new reason-only cases go red.\n- 15 gates reading the changed files: pass. `overlap-check.mjs`: exit 0.\n\n</details>\n\n<details><summary>Local readings at 5d50fdc4, after merging main 1b37ab0a</summary>\n\n- Builds of the lint and objectql closures: pass.\n- Targeted tests: lint 1,049 passed in 41 files; objectql door test 6 passed; spec `src/migrations` 276 passed, 21 todo.\n- `typecheck` for lint, objectql and spec: pass.\n- Derived gates: 91 run, 90 passed first time. `check:docs` failed once because another gate was rebuilding `packages/spec/json-schema` at the same moment; run alone, it passed.\n- `overlap-check.mjs`: exit 0.\n- NOT MEASURED locally, left to CI: the gates' own `--self-test` runs, `check:skill-examples`, `check:type-check-debt`, `check:dual-build-cjs-loads`, `check:dts-closure`, `check:changeset-gate-self-tests`, `check:query-options-erasure` and the comment-mask corpus check (long-running); the CLI test `migrate-meta-engine-guidance.test.ts` (its dependencies were not built); the full objectql and spec suites; `test:repo`; the dogfood battery.\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CZyQuayrYfx25EVPWG\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CZyQuayrYfx25EVPWG -->\n"
+}

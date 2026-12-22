@@ -1,0 +1,33 @@
+{
+  "number": 43035,
+  "kind": "pull_request",
+  "title": "fix(plugin-auth): a refused organization switch leaves you in the organization you were in",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T06:13:08Z",
+  "updated_at": "2026-12-22T07:10:36Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43035",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wg8rbJb2BX7VUcfvPiucAvYr)_\n\nRefs #42847\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:有人切换到自己不在的组织被拒绝后,仍留在原来的组织里继续工作;以前会变成「没有当前组织」,接着保存什么都被拒绝。\n- 为什么做:这是 19.1.0 发版测试收集的小缺陷之一,替属于一个或多个组织的普通成员解决。\n- 出错会怎样:最多是被拒绝后当前组织又被清空,回到现在的样子;没有数据改动,可以直接撤回。\n- 要你做什么:无。\n\n## What changes\n\nOne line of the card: \"A refused `organization/set-active` clears the caller's active organization\". The approve-link line comes in its own pull request; the card stays open.\n\nbetter-auth 1.7.29 writes `activeOrganizationId: null` onto the session **before** it refuses a non-member, whichever organization the request named. The write passes through our `session.update.before` hook. The hook now drops it when both hold:\n\n- the write is a refusal's: `set-active` with anything but `organizationId: null`, or one of the two reads;\n- the user is still a member of the organization the session is in, asked by the same membership read the vendor's refusal uses.\n\nThe refusal itself is unchanged: `403 USER_IS_NOT_A_MEMBER_OF_THE_ORGANIZATION`.\n\n## Measured on main 087da53e\n\nA member of Beta, signed in to Beta, through the real routes. The last column is the session's organization afterwards.\n\n| Request | Answer | main | this PR |\n|:---|:---|:---|:---|\n| `set-active` another organization, by id | 403 | none | Beta |\n| `set-active` another organization, by slug | 403 | none | Beta |\n| `set-active` an id that does not exist | 403 | none | Beta |\n| `get-organization` for another organization | 403 | none | Beta |\n| `get-full-organization` for another organization | 403 | none | Beta |\n| `set-active` after being removed from Beta (names another, Beta, or none) | 403 | none | none |\n| `set-active` with `organizationId: null` | 200 | none | none |\n\nThe two reads are not on the card. They hold the same vendor code, and a refused read moved the session too, so the one rule covers them.\n\n## Tests\n\n- `organization-access-policy-doors.test.ts`: nine new cases, one per row above (three for the removed member). The first five fail on main; all 14 in the file pass here.\n- The 30 `plugin-auth` test files that touch the active organization: 1,094 tests passed. The rest of the package is left to CI.\n- Typecheck and eslint on the touched files: exit 0.\n\n| Ablation (restored) | Red |\n|:---|:---|\n| membership not asked | the 3 removed-member cases |\n| the two reads not covered | the 2 read cases |\n| `organizationId: null` treated as a refusal | the control case |\n\n<details><summary>Local gates</summary>\n\n`dispatch-gates --commands` derives 74 rows; 53 were run at 013c619d and 50 exit 0. `check:test-source-alias` was red there and passes since the next commit. NOT MEASURED locally, left to CI: `check:query-options-erasure` (over 400 s), `check:dual-build-cjs-loads` (exit 3, prerequisite not built), `check:type-check-debt`, `check-comment-mask-corpus`, `check-dev-prereqs` and the self-test rows. `main` was merged once after that run.\n\n</details>\n\n## Acceptance notes\n\n- If the membership read fails, the request answers the fault and the session is not written.\n- A user removed from their active organization is still cleared by the refusal, as today.\n\n## Verification\n\nRead first: `organization-refusal-keeps-active.ts`, the condition that decides which writes are a refusal's.\n\nTwo-minute check: `pnpm --filter @objectstack/plugin-auth exec vitest run --maxWorkers=2 src/organization-access-policy-doors.test.ts` prints 14 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CZjH6j2yuPU8YbZNpG\n"
+}

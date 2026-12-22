@@ -2,8 +2,8 @@
   "number": 42138,
   "kind": "issue",
   "title": "Docs: the package disable section of the metadata API page does not say which saves keep a field the disabled package withholds, or what an analytics query naming it now answers",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,20 +13,21 @@
   "labels": [
     "area:package",
     "domain:server",
-    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [
-    "os-wangyibo"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-19T11:00:15Z",
-  "updated_at": "2026-12-22T02:14:50Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T05:34:49Z",
+  "closed_at": "2026-12-22T04:37:48Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 5,
+  "comments": 8,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42138",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibvdvatdXFXe1sSbmiv\n\nFiling gate: ① (named landing: `content/docs/api/metadata-api.mdx`, the `PATCH /packages/:id/disable` section; read at origin/main and at PR #42126 head 4b598c77) · Source: fleet (L1 R1 7865783973 on PR #42126; os-dev report 7865708301 on #40959)\nGrade: area:package · Docs · Minor (an admin reading the page cannot tell which edits survive a disable) · rare configuration (a package disabled while a dataset, report or dashboard names its extension field) · read, not run → priority:p3\nParent: #40959\nBlocked-by: #42126\nIf-never-done: shipped-text — the disable door's section says a disabled package's extension fields are withheld, but not that view, form, dataset, report and dashboard saves keep a reference to such a field, or that an analytics query naming it is refused `INVALID_FIELD` with a sentence naming the disabled package. An admin learns both only from the behaviour.\n\n## Business reason\nPR #42126 (card #40959) widens the storage fold from view and form writes to dataset, report and dashboard writes, so a label rename of a dataset bound to a disabled package's field now saves. A misspelt field is still refused 422. The analytics refusal for a withheld field stays 400 `INVALID_FIELD`, and its sentence now names the package and says re-enabling restores the read. The PR declares `Skills-docs: follow-up owed` for this page.\n\n## Expected\nIn the disable section of `content/docs/api/metadata-api.mdx`: one sentence naming the five save kinds that keep a reference to a withheld field (a name no contributor declares is still refused), and one sentence on what an analytics query or dashboard tile naming a withheld field answers. No other page moves.\n\nDedupe: searched (REST search, is:issue is:open) `metadata-api.mdx withheld dataset` (4 hits: #40959 itself, the sweeps #39769 and #39764, the triage seat post). No open card on this section's sentences.\n\n**Dedupe words:** metadata api disable package withheld field dataset report dashboard save analytics INVALID_FIELD docs"

@@ -2,8 +2,8 @@
   "number": 37774,
   "kind": "issue",
   "title": "Decide: do the approvals-family lock-read routes retire, redirect to the one read, or stay (ADR-0162 item 6)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:data",
     "domain:spec",
-    "pm:dispatched",
     "priority:p3"
   ],
   "assignees": [
@@ -22,9 +21,13 @@
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-11-27T01:52:30Z",
-  "updated_at": "2026-12-22T02:20:04Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T03:28:00Z",
+  "closed_at": "2026-12-22T03:14:55Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
   "comments": 9,
   "locked": false,

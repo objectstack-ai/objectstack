@@ -2,9 +2,9 @@
   "number": 42706,
   "kind": "pull_request",
   "title": "docs(spec): the object-query source roster no longer promises a block from get_record",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -23,11 +23,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-21T23:28:21Z",
-  "updated_at": "2026-12-22T00:52:01Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 5,
+  "updated_at": "2026-12-22T04:14:15Z",
+  "closed_at": "2026-12-22T04:14:13Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T04:14:13Z",
+  "comments": 8,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/42706",
   "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9CA3cRDAF9zV217CtZXwkyz)_\n\nFixes #42494\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感:规范里「回答会附来源」的工具名单从五个改成四个,去掉按编号读单条记录的那个,参考文档同步改写。\n- 云端已不再给「按编号读单条记录」的回答附来源,这次让公开规范和它一致。\n- 只有拿这份名单写代码的开发者会碰到:名单少一项,补回一个名字即可;可以直接撤回。\n- 无。\n\n## What changes\n\n- `OBJECT_QUERY_SOURCE_TOOL_NAMES` drops `get_record`. It is now `query_records`, `query_data`, `aggregate_data`, `visualize_data`.\n- The `ObjectQuerySourceSchema` doc comment no longer says \"on every successful call\". The block comes with a result that states a figure or a filtered read. From the Ask data tools, a read of one record by its id (`get_record`, or a list read whose whole filter is `id = X`) carries none.\n- The `records` description drops \"1 for `get_record`\". Two generated reference pages follow.\n- The schema's shape is unchanged. A `get_record` block from an older producer still parses, and the test that pins this keeps its fixture.\n\nTypeScript consumers can see this: the element type of the constant loses `'get_record'`. The changeset says so and gives the one-line fix.\n\nReaders in this repo, both checked:\n\n- `packages/qa/scenarios/src/score/scenario-dataset-grade.ts` lists `get_record` itself in its union, so the set has the same members.\n- `ui/packages/plugin-chatbot` uses the constant in one test, which loops over the names. The chat reader parses whatever block arrives and never looks at the roster.\n\n## Tests\n\nRun at 9384b37a.\n\n- `@objectstack/spec` `test`: 980 files passed, 30834 tests passed, 22 todo.\n- `@objectstack/spec` `typecheck`: passed, scripts and test layers included.\n- `scenario-dataset-grade.test.ts`: 28 passed. `ChatbotEnhanced.answerSource-31868.test.tsx`: 34 passed.\n\n<details><summary>Gates</summary>\n\n- `check:generated --fix` found one stale artifact, the reference docs, regenerated it and re-checked it green. `api-surface`, `export-origins` and `authorable-surface` did not move.\n- `check-adr-0087-registration --base origin/main`: \"this PR adds no declared-breaking changeset (1 non-breaking changeset(s) seen)\".\n- `check-changeset-no-major --base origin/main`: exit 0. Its level axis reads the PR, so that part is CI's.\n- Exit 0 as well: `check-empty-changeset`, `check-issue-citations`, `check-adr-links`, `check:doc-authoring`, `check:spec-docblock-symbol-anchors`, `check:adr-anchors`, `check:nul-bytes`, `check:corpus-claim-drift`, `check:published-files`, and spec's `check:liveness`, `check:exported-any`, `check:api-surface`.\n- The other derived families are left to CI. NOT MEASURED locally.\n\n</details>\n\n## Acceptance notes\n\n- The cloud half is taken from the card. That repository is not readable from here.\n- The new sentence is scoped to the Ask data tools on purpose. The open MCP door (`packages/mcp`) answers the same block from `query_records` and `aggregate_records`, and it has no exception for a list read filtered by `id` alone. Its `get_record` never sent the block. Nothing there changes here.\n\n## Verification\n\nRead first: `packages/spec/src/ai/object-query-source.zod.ts`, the opening doc comment and the constant at the end.\n\nTwo-minute check: `pnpm --filter @objectstack/spec exec vitest run src/ai/object-query-source.test.ts`. Expect every test to pass, with the roster test naming four tools.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmQSwkFdygdELMzKMdd\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmQSwkFdygdELMzKMdd -->\n"

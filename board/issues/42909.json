@@ -1,0 +1,36 @@
+{
+  "number": 42909,
+  "kind": "issue",
+  "title": "Lookup picker: two lookupFilters entries on one column keep only the last, so a from/to range filters by one bound",
+  "state": "closed",
+  "state_reason": "completed",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "finding",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T02:39:33Z",
+  "updated_at": "2026-12-22T07:52:36Z",
+  "closed_at": "2026-12-22T06:41:09Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42909",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmP1osixURZLyoyKFfT\n\nFiling gate: ① product defect (wrong records offered) · Source: fleet · dev finding on PR #42735 (card #42083), handed on by its L1 record 7932880451\nSuggested-grade: priority:p2 · Area: area:ux · Domain: domain:ui\nIf-never-done: customer-visible — a lookup limited to a date or amount range offers records outside the range, and the author sees no error.\nWho benefits: app authors who limit a lookup field to a range, and the people picking from it.\nReader: the seat that takes `area:ux`; the first step is the conversion function below.\nDedupe: searched `lookupFiltersToRecord`, `lookupFilters range two entries same field`, `RecordPickerDialog` (is:issue, open and closed). Hits: #42083, #34197, #34201; none is this defect.\n\n## Problem\n`lookupFilters` is a list of entries that all apply. When two plain entries name the same column, the picker keeps only the last one, so a from/to range filters by one bound.\n\n`lookupFiltersToRecord` (`ui/packages/fields/src/widgets/RecordPickerDialog.tsx`) writes `result[f.field] = condition`, and the second entry replaces the first.\n\nMeasured on 2026-12-22 by calling the exported function:\n\n```\nlookupFiltersToRecord([\n  { field: 'close_date', operator: 'gte', value: '2026-01-01' },\n  { field: 'close_date', operator: 'lte', value: '2026-12-31' },\n])\n→ {\"close_date\":{\"$lte\":\"2026-12-31\"}}\n```\n\nThe `gte` bound is gone. `reach:` the console's lookup picker builds its query filter with this function. The function was measured; the picker in a running app was not.\n\nAn entry with `orEmpty: true` is not affected: those are kept as members of a `$and` list.\n\n## Done when\n- Two or more plain entries on one column all reach the query, for any pair of operators, including two of the same operator.\n- A test pins a from/to range, and one pins two entries with the same operator.\n- Every caller that reads the returned record by column still works (`filterValuesToRecord` and the merge in the picker)."
+}

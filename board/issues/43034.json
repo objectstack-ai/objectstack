@@ -1,0 +1,33 @@
+{
+  "number": 43034,
+  "kind": "pull_request",
+  "title": "fix(driver-sql): introspect SQLite tables whose names need quoting",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T06:08:29Z",
+  "updated_at": "2026-12-22T07:53:33Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43034",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wg6e5DtAaMwM1fFVv8Ui2Q1W)_\n\nFixes #42916\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n管理员连接外部 SQLite 时，表名带空格、点号或引号的表，以前导入后没有主键，也不提示；现在主键、唯一列、外键和索引都能读到。\n这是今天修好的 PostgreSQL 同类问题在 SQLite 上的那一半，补上后两种库的读法一致。\n出错时受影响的只有外部 SQLite 的读表结构这一步，不改任何数据，可直接撤回。\n无\n\n## What changes\n\nThe SQLite catalog reads in `sql-driver-introspection.ts` dropped every character outside `[a-zA-Z0-9_]` from a table name before asking about it. `order items` was looked up as `orderitems`. They now quote the name instead, through one small function in `sql-driver-introspection-table.ts`.\n\nMeasured on SQLite before and after:\n\n| Database holds | Before | Now |\n|:--|:--|:--|\n| a table named with a space, a dot, a quote or an apostrophe | columns only; no key, no unique column, no foreign key, no index, no error | all of them |\n| `order items` beside `orderitems` | the first answers with the key of the second | each answers with its own |\n| a table whose name has no ASCII letter, digit or underscore (`订单`) | the whole database fails to introspect | read like any other |\n| a unique index named `plain-idx`, on any table | the whole database fails to introspect | read like any other |\n\nThe last three rows are not on the card. They come from the same stripped or unquoted names.\n\n## Verification\n\nTwo-minute check: `pnpm --filter @objectstack/driver-sql exec vitest run src/sql-driver-introspect-sqlite-quoted-table-names.test.ts`, expect 9 passed. No database server is needed.\n\nRead first: `quoteSqliteIdentifier` in `sql-driver-introspection-table.ts`. A `PRAGMA` takes no bind, so a double quote inside a name has to be doubled there.\n\n<details><summary>Tests</summary>\n\n- New file, 9 tests: six kinds of name, the `orderitems` twin, a unique index that needs quoting, and a table that does not exist. With the fix taken out, the setup itself fails (`PRAGMA table_info()`: syntax error, from the `订单` table), so none of the 9 runs.\n- The whole `@objectstack/driver-sql` package at ca78454a, on SQLite and PostgreSQL 16, with the process in `America/New_York`: 6199 passed, 165 skipped, 1 file failed. That file, `sql-driver-37095-pgvector-extension.test.ts`, needs the pgvector extension, which this machine does not have. The skips include the MySQL cells. CI runs both.\n- `typecheck` exit 0. `eslint --no-inline-config` on the three TypeScript files exit 0.\n\n</details>\n\n<details><summary>Gates</summary>\n\n`dispatch-gates.mjs --commands` derives 70 commands for this diff: 60 exited 0, and none reported a violation. The other 10 gave no reading here and are left to CI.\n\n- Stopped by a 200-second limit: `check-adr-0087-registration --self-test`, `check-comment-mask-corpus`, `check:changeset-gate-self-tests`, `check:slot-lookup`.\n- Prerequisite missing (shallow clone, or packages with no `dist`): `check-plugin-teardown-shape --self-test`, `check:dual-build-cjs-loads`.\n- Not run: `check:type-check-debt`, `check:query-options-erasure`, `plan-test-core-shards --self-test`, `release-rehearsal-clone --self-test`.\n\n</details>\n\n## Acceptance notes\n\n- **A SQLite table with a dot in its name still cannot be imported.** Its key now reads correctly, but `service-datasource` splits the name at the dot. That is #42915, which follows in its own pull request.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes. (Run on the changed source files only; the whole-repo run is left to CI.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English. (The maintainer summary is Chinese, as the fleet's PR convention asks.)\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CXTP4dRztP9ugqQd5H\n"
+}

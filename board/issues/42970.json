@@ -1,0 +1,31 @@
+{
+  "number": 42970,
+  "kind": "pull_request",
+  "title": "feat(service-settings): export SettingsCloudManagedError and its details type from the package entry",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T04:08:28Z",
+  "updated_at": "2026-12-22T04:51:03Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42970",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bob\"} -->\n_Requested by **bob** · [project thread](https://claude.ai/code/project/chan_013Ae3mTPsPLvKnjVpJF7Hgc?thread=cmsg_013Ae3mTPsPLvKnjVpJF7HgcGnRYd7hE4ACug7TNfCHbrF)_\n\nFixes #41135\n\nClause-②: yes (widening) — SettingsCloudManagedError and SettingsCloudManagedDetails are exported from the package entry; nothing removed or renamed\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户无感;在托管环境里写设置的服务端代码,现在能直接引入\"被平台托管而拒绝写入\"这个错误来判断,不用再比对错误名字。\n- 补完设置服务托管写入口那一轮的收尾:让这个拒绝和服务的其它拒绝一样能被引入。\n- 只新增一个对外导出,拒绝本身的行为不变;出错可直接撤回本 PR,无数据影响。\n- 无。\n\n## What changes\n\n- `packages/services/service-settings/src/index.ts`: exports `SettingsCloudManagedError` and `type SettingsCloudManagedDetails` from `./cloud-managed-settings.js`, placed right after the package's other refusals (`SettingsLockedError`, `SettingsValidationError`, ...), with a comment in the file's style.\n- `content/docs/kernel/runtime-services/settings-service.mdx`: the sentence that said the class is not exported now says it and its details type are exported, and that a caller uses `err instanceof SettingsCloudManagedError` and reads `err.details.managedBy === 'platform'`. Name, details shape and the 409 mapping are unchanged in the text.\n- New changeset `.changeset/41135-settings-cloud-managed-error-export.md` (`@objectstack/service-settings`, patch).\n- `cloud-managed-write-entry.pin.test.ts`: one new case importing both symbols from `./index.js` (the entry) and asserting a hosted in-process `setMany` refusal is `instanceof` the entry class with the entry-typed `details`.\n\n### DELIBERATE CORRECTION — pending release note `.changeset/34288-settings-hosted-write-entry.md`\n\nThat note (not yet released) said the class is unexported and that the export is carried by #41135. Both changesets ship in the same release, so that sentence would publish false. Corrected sentence:\n\n> `SettingsCloudManagedError` and its `SettingsCloudManagedDetails` type are exported from the package entry, so an in-process caller recognises the refusal with `err instanceof SettingsCloudManagedError` and reads `err.details.managedBy === 'platform'`.\n\n`check-empty-changeset` is red on this by design; confirmation is the dispatching seat's record.\n\n## Tests\n\n<details><summary>service-settings test + typecheck (head c4173df4d)</summary>\n\n```\npnpm --filter @objectstack/service-settings test   -> Test Files 92 passed (92) / Tests 1771 passed (1771)\npnpm --filter @objectstack/service-settings typecheck   -> tsc --noEmit, exit 0 (tsconfig includes src, so test files are compiled)\nos-verify-lock: VERDICT command-exit 0\n```\n</details>\n\n<details><summary>Reverse check of the new case</summary>\n\nRemoved the new export block from `index.ts` on disk, ran the single file: `1 failed | 14 passed`, `The instanceof assertion needs a constructor but undefined was given.` Restored: `15 passed`.\n</details>\n\n## Acceptance notes\n\n- The card asked to regenerate API-surface artifacts; this package has none (no `api-surface` file or exports snapshot for `service-settings`), as the claim also recorded.\n- No consumer catches the refusal in-process today (the card's own measurement).\n\n## Verification\n\nRead first: `packages/services/service-settings/src/index.ts` (the new export block), then `.changeset/34288-settings-hosted-write-entry.md` (the corrected sentence).\n\nTwo-minute check: `pnpm --filter @objectstack/service-settings exec vitest run --maxWorkers=2 src/cloud-managed-write-entry.pin.test.ts` -> 15 passed, including \"the cloud-managed refusal, as the package entry exports it\".\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_012dn2AbbwQkjELDSVQsn2Up\n\n<!-- signed: repo:objectstack@os-bob · os-bob · session_012dn2AbbwQkjELDSVQsn2Up -->\n"
+}

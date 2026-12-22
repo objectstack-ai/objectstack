@@ -1,0 +1,37 @@
+{
+  "number": 42923,
+  "kind": "pull_request",
+  "title": "fix(driver-sql): introspect PostgreSQL tables whose names need quoting",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T02:55:24Z",
+  "updated_at": "2026-12-22T04:10:16Z",
+  "closed_at": "2026-12-22T04:10:15Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T04:10:14Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42923",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgAHeSFZRjC5GMrmxPKg2EcB)_\n\nFixes #42872\n\n## 维护者速读\n管理员连接外部 PostgreSQL 时，以前只要库里有一张表名带大写字母、空格或点号，「导入表」「刷新目录」「校验」就整库失败；现在整库正常列出，这类表的主键也能识别。\n老 ERP 的库里这种表名很常见，一张表就让整个数据源用不了。\n出错时受影响的只有外部 PostgreSQL 的读表结构这一步，不改任何数据，可直接撤回。\n无\n\n## What changes\n\n`introspectPrimaryKeys` and `introspectIndexes` handed PostgreSQL a raw catalog name to parse as an identifier. `ERP_ORDERS` folded to `erp_orders`, so the primary-key read threw and `introspectSchema` failed for the whole database. The index read answered an empty list for the same table.\n\n- **Exact names.** Both reads now bind the name quoted. The whole name is tried first; a name with a dot that is no table is then read as `schema.table`, so that argument form keeps working.\n- **Case-only twins.** With `Orders` beside `orders`, the old read answered `Orders` with the key of `orders`. Each now answers with its own. This was not on the card.\n- **A table that cannot be read.** The call still fails as a whole, and the error now names the table and the way round it (retry, correct what the database reports, or connect as a user with no access to that table). It is `DATABASE_ERROR` / 500, with the database's diagnostic in the message and the driver error as `cause`. This applies to every dialect that reads table by table.\n\nThe new code is in a sibling module, because the introspection file is already over 1,000 lines. `check:tenant-chokepoint` asks for such a module to be declared, hence the one line in that script.\n\n## Why\n\nThe card left the choice between skipping an unreadable table with a warning and failing by name to this change. It fails by name. The introspection result has no member that can say a table was left out, so a skip would reach the server log only: the import list would be short, the saved catalog would record the table as absent, and validation would report a bound object's table as missing. A lost connection would then answer a nearly empty database as a success.\n\n## Verification\n\nTwo-minute check, with a PostgreSQL URL in `OS_TEST_POSTGRES_URL`: `pnpm --filter @objectstack/driver-sql exec vitest run src/sql-driver-introspect-pg-quoted-table-names.test.ts`, expect 9 passed. Without the URL the file is a named skip.\n\nRead first: `postgresRelationSpellings` in `sql-driver-introspection-table.ts`, then the primary-key statement in `sql-driver-introspection.ts`. Its second bind must stay `(?::text)::regclass`: a plain `?::regclass` is converted while binding and throws even when the first spelling resolved.\n\n<details><summary>Tests</summary>\n\n- New live PostgreSQL file, 9 tests: an upper-case letter, a space, a dot, a double quote, a case-only twin, `schema.table`, a missing table, and a table dropped between the listing and its own read. Before the fix 7 fail and 2 pass; the 2 are the controls (a double quote inside a name, and a missing table).\n- The way round was tried by hand: as a login with no grant on one table, the schema is introspected without that table.\n- Whole package on PostgreSQL 16.x with the process in `America/New_York`: 6131 passed, 164 skipped, 296 files passed, 1 file failed. The failing file, `sql-driver-37095-pgvector-extension.test.ts`, needs the pgvector extension, which this machine does not have. The skips include the MySQL cells. CI runs both.\n- `typecheck` exit 0. `eslint --no-inline-config` on the three TypeScript files exit 0.\n- Through the built packages, on a database with `ERP_ORDERS`, `erp.lines` and `customers`: `listRemoteTables` lists three tables, `refreshCatalog` records each primary key, `testConnection` answers ok with 3 tables.\n- The whole-package run was at a98a6b3e. The later commit adds the way round to the error text, the changeset and the one line in the gate script; the new file, `typecheck` and `eslint` were run again after it.\n\n</details>\n\n<details><summary>Gates</summary>\n\n`dispatch-gates.mjs --commands` derives 89 commands for this diff at 4ea4059a: 83 exited 0, none is left with a violation, 6 gave no reading here and are left to CI.\n\n- 70 of them were derived at a98a6b3e and run there. `check:tenant-chokepoint` was red (the new module was not declared) and is green at 4ea4059a. The text, changeset and citation gates were run again at 4ea4059a, with the 19 commands the script edit added.\n- Stopped on this machine by a time limit: `check:pm-dispatch-gates`, and `check-self-test-workflow-commands`, whose own time limit ran out on another script's self-test.\n- Prerequisite missing (shallow clone, or packages with no `dist`): `check-plugin-teardown-shape --self-test`, `check:dual-build-cjs-loads`.\n- Not run: `check:query-options-erasure`, `check:type-check-debt`.\n\n</details>\n\n## Acceptance notes\n\n- **A table with a dot in its name can be listed but not imported yet.** `service-datasource` splits every listed name at its first dot, so `erp.lines` is offered as table `lines` in schema `erp`, and the import draft binds that. Carded as #42915.\n- **SQLite has a silent form of the same defect.** A table named `order items` is listed there with no primary key, because the read strips the space from the name. Carded as #42916.\n\nClause-②: no\nMetadata-protocol: none\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes. (Run on the changed source files only; the whole-repo run is left to CI.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English. (The maintainer summary is Chinese, as the fleet's PR convention asks.)\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CYc7TND6djLF5QaSxJ\n"
+}

@@ -23,11 +23,11 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-22T00:33:59Z",
-  "updated_at": "2026-12-22T02:14:46Z",
+  "updated_at": "2026-12-22T07:18:56Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 2,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42793",
   "body": "qa@os-bill · os-bill · session_01Utp6CbocbQNtDmh58CgkcF\n\nQA-source: #42775 · integration-system.email-template-render n0\n\nFiling gate: Source: qa-run record #42775 (19.1.0 release QA, wave #42679). Grading: P2, stale content is sent after an edit, and a restart clears it. Not a regression for the list half: published 19.0.0 shows it on a dashboard. Dedupe: searched \"override reset email template list stale until restart\" (#37500 is closed and near); no matching open card. Reader: the metadata-protocol developers.\n\n## What happens\nOn a writable showcase copy with `os dev --no-watch`:\n1. Save an override of the email template `showcase_task_done_email` in the `.custom` package, then DELETE it (200, reset true).\n2. Edit the subject in the source and compile; the server reloads it.\n3. The item read serves the new subject. The list read, `POST /api/v1/email/render` and the mails received keep the old one until a restart.\n\nSeen on four fresh databases by two runners. A reload with no override before it reaches every reader.\n\n## Suspected place\n`protocol-registry-hydration.ts` in metadata-protocol (not confirmed).\n\n## Acceptance\n- After save, reset and reload, the item read, the list, the render door and sent mail all serve the new source, with no restart."

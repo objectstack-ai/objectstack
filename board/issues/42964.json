@@ -1,0 +1,33 @@
+{
+  "number": 42964,
+  "kind": "issue",
+  "title": "Studio on a phone: the item page's header hides the title and its last action runs past the right edge",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "finding",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T04:02:20Z",
+  "updated_at": "2026-12-22T04:24:35Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42964",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmP1osixURZLyoyKFfT\n\nFiling gate: ① product defect · Source: fleet · L1 read of PR #42908 (card #41464) and its dev report\nSuggested-grade: priority:p3 · Area: area:ux · Domain: domain:ui\nIf-never-done: customer-visible — on a phone, an item's page in Studio shows no title, and its last action runs past the right edge.\nWho benefits: administrators who open Studio on a phone.\nReader: the seat that takes `area:ux`; first step: the shared detail header.\nDedupe: searched `ResourceDetailHeader phone`, `Studio detail header 390 title` (is:issue, open and closed). No card on this defect.\n\n## What happens\n`reach:` Studio, a permission set's page at 390 px wide, real page from source with stubbed answers. The full-screen header draws no visible title: the actions take the whole row. The last action (Explain access, or the more menu when the draft was refused) runs past the right edge.\n\nIt happens with a readable draft too, and it was there before PR #42908. Screenshots are in the seat's project files, folder `card-41464/` (`phone-readable.png`, `phone-refused-403.png`).\n\n## Where\nProbably the shared header `ResourceDetailHeader.tsx` in `ui/packages/app-shell`, so other item pages may be affected. Not measured on them.\n\n## Done when\n- At 390 px the title is readable (cut with an ellipsis is fine) and every action is reachable inside the screen.\n- The same is checked on one other item page that uses this header."
+}

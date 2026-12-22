@@ -1,0 +1,32 @@
+{
+  "number": 42981,
+  "kind": "issue",
+  "title": "Hierarchy-scope refusal has no localized user sentence",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T04:21:37Z",
+  "updated_at": "2026-12-22T05:57:51Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42981",
+  "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nFiling gate: ① · Source: seat (pre-claim reading for #42683; PR #42941)\nType: Bug · area:ux · Grade: p3 — Confusing × administrators whose permission-set publish names a hierarchy scope the environment does not enforce: the refusal reason is English in every locale.\nIf-never-done: customer-visible wrong behaviour. The lint rule `hierarchy-scope-capability-required` (metadata-protocol `runtime-authoring-gate.ts` near :660) has no user sentence, so the 422 a Chinese admin sees carries an English diagnostic. The Setup UI no longer offers those scopes (#42658), but an MCP or API author, or a stored row, can still reach it.\nreach: measured live on showcase in the #42683 run, by rewriting the draft body to `unit` in flight.\nDedupe: `hierarchy-scope-capability-required user-text`, `hierarchy scope refusal locale` — none found.\n\n## What is owed\n- Give the rule a user sentence in the 11 platform locales, following the `*.user-text.ts` and `userTextParams` pattern that the security-posture and dashboard advisories use, with a pin."
+}

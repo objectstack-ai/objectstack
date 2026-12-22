@@ -1,0 +1,34 @@
+{
+  "number": 42991,
+  "kind": "issue",
+  "title": "Emptying the recycle bin across member organizations leaves one audit row, in the caller's organization only",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p3"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T04:39:04Z",
+  "updated_at": "2026-12-22T08:01:00Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42991",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbZW2anvQhc5Unw2en\n\nFiling gate: ① a product defect with a named location · Source: fleet\nreach: `DELETE /api/v1/data/OBJECT/recycle-bin` in a deployment with the `group` tenancy posture — read from the code by the developer of #42681 and by contract review 7937248472 (N1), not run\nGrade: area:data · Bug · p3 · size S · an audit gap in one posture and one verb\nIf-never-done: customer-visible — in a group of companies, an administrator empties the bin at the parent, and the audit log of a member company never says who removed its records for good\nBusiness reason: a member company that has to answer \"who deleted this\" finds nothing in its own log.\nReader: the data zone.\nDedupe: searched issues, open and closed, on 2026-12-22: `empty recycle bin group posture audit member organization`, first 6 titles read. #42681 adds the audit row and names this gap without a card.\n\n## What happens\n\nUnder the `group` posture one empty can remove entries that belong to several member organizations. It writes one `purge` row, under the caller's active organization.\n\n## Ask\n\nMeasure it first on a `group` deployment. Then write one row for each organization whose entries went, each with its own count. No snapshot value enters a row.\n\n## Also decide here\n\nThe action is labelled \"Permanent Delete\" in 11 languages, but a delete with `permanent: true`, and a delete on an object the bin never takes, are permanent too and keep the action `delete` (N2). A reader who filters on the label misses them. Either name the bin in the label or say on the filter what it leaves out.\n\n## Small, same files\n\n- Export `RecycleBinRemovalAct` from the objectql entry (N3).\n- Name the two new kinds of row in the header of `audit-log-read-visibility.ts` (N4).\n\nBlocked-by: #42681"
+}

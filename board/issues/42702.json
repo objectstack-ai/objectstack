@@ -13,19 +13,21 @@
   "labels": [
     "area:fleet",
     "domain:devx",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2",
     "tooling"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-jerry-ai"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-21T23:23:19Z",
-  "updated_at": "2026-12-22T00:31:21Z",
+  "updated_at": "2026-12-22T07:11:39Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42702",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## Observed\n2026-12-21/22, a desktop seat (macOS). The local clock was within 2 s of `time.apple.com`, but 10–30 s ahead of the `Date` header `api.github.com` answered. Every `scripts/pm/with-fleet.sh -- …` call failed before running its command:\n\n```\n✗ fleet-token: POST /app/installations/…/access_tokens → HTTP 401 'Expiration time' claim ('exp') is too far in the future\nwith-fleet: fleet-token.mjs --export failed (exit 3); the command was not run.\n```\n\nIt failed six times in a row over three minutes, and earlier in the same session it failed and then cleared up on its own. While it fails, the seat can't do any fleet write: issue creates, comments or labels.\n\n## Cause\n`scripts/pm/fleet-token.mjs#buildAppJwt` sets `iat = now − JWT_BACKDATE_S` (60 s) to absorb drift, but `exp = now + JWT_TTL_S` with `JWT_TTL_S = 600`, which is exactly the platform's ceiling. Any amount by which the seat clock leads GitHub's pushes `exp` past the ceiling, and the platform refuses the JWT. The backdate covers a seat clock that lags GitHub's, but nothing covers one that leads it.\n\n## Expected\nA seat clock up to about a minute ahead of or behind GitHub's still mints a token.\n\n## Fix direction\nKeep `exp` below the ceiling by the same margin `iat` is backdated: for example `exp = now + JWT_TTL_S − JWT_BACKDATE_S` (540 s). Update the self-test that pins the 600 s refusal so it pins the new lifetime. A local workaround that confirmed the cause: shifting `Date.now` back 45 s in the process (`NODE_OPTIONS=--import <shim>`) minted the token on the first try.\n\n## Re-check\nOn a machine whose clock is set 30 s ahead, run `node scripts/pm/fleet-token.mjs --export`: it exits 0."

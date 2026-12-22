@@ -1,0 +1,37 @@
+{
+  "number": 42986,
+  "kind": "pull_request",
+  "title": "fix(driver-sql): a save whose COMMIT stored nothing is an error, not a success",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T04:27:23Z",
+  "updated_at": "2026-12-22T06:07:07Z",
+  "closed_at": "2026-12-22T06:07:01Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T06:07:01Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42986",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wg7B3HMuuMWUkmb5AeoKEZqE)_\n\nFixes #42940\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：在 Postgres 上，如果保存时触发的流程或后置钩子撞上数据库错误，导致记录其实没存进去，保存现在会报错，不再显示成功。\n- 为什么做：以前页面提示保存成功还给了记录编号，但库里没有这条记录，用户不会知道数据丢了。\n- 出错会怎样：最坏情况是某些保存从「假成功」变成报错。这些保存以前就没有存进去，所以不会多丢数据。正常的保存不受影响。\n- 要你做什么：不用做什么，复核通过后由座位合并。\n\n## What changes\n\n`commit` in `packages/drivers/driver-sql/src/sql-driver-transactions.ts` now reads what the database answered. It did not before, and there were two ways to lose a write in silence:\n\n- **PostgreSQL answers `ROLLBACK`.** A failed statement aborts the transaction, also when the code that issued it catches the error. COMMIT then succeeds as a command and answers `ROLLBACK`, and knex resolves that. `commit` now throws `DATABASE_ERROR` (status 500).\n- **The database refuses the COMMIT itself**: a deferred constraint, a dead connection, `SQLITE_BUSY`. knex rejects only the transaction's `executionPromise`, which nobody awaited. `commit` now awaits it, so the caller gets the database's own error. SQLite keeps the transaction open after `SQLITE_BUSY`, so it is rolled back; otherwise the refused row would ride on the next transaction.\n\nWhen flows and hooks run does not change here. PR #42985 (the card about slow flows) moves after-save flows behind the commit, so a flow's error stops reaching the save's transaction. The two changes share no file and either can land first: this one still covers `after*` hooks, atomic batches, `ctx.api.transaction(...)`, and a COMMIT the database refuses.\n\n## Measured\n\nPostgreSQL 16, MySQL 8.0.46 and SQLite, before the fix, with a statement error caught inside the transaction:\n\n| Case | PostgreSQL | MySQL | SQLite |\n|---|---|---|---|\n| Caught statement error, then commit | commit \"ok\", nothing stored | stored | stored |\n| Engine insert, `after*` hook catches its own database error | save \"ok\", row lost | stored | stored |\n| Connection killed before COMMIT | commit \"ok\", nothing stored | commit \"ok\", nothing stored | n/a |\n| Deferred constraint judged at COMMIT | commit \"ok\", nothing stored | n/a | commit refused, reported \"ok\" |\n\nSo a hook that catches its own database error loses the row in the same way as a flow, on PostgreSQL only.\n\n**Other `knex.transaction` call sites in driver-sql** (read, not driven one by one): they use the callback form, whose promise already rejects when COMMIT is refused. Only a callback that swallows a statement error could still hit the `ROLLBACK` answer on PostgreSQL, and none does. No change there.\n\n## Tests\n\n- `packages/drivers/driver-sql/src/sql-driver-42940-commit-outcome.test.ts`: the commit outcomes on every dialect cell. CI runs it on live PostgreSQL and MySQL in \"Temporal Conformance (live PG + MySQL)\".\n- `packages/runtime/src/commit-outcome-save-real-driver.integration.test.ts`: the save itself, through the `createData` method behind `POST /data/:object`, with a real engine and driver.\n\nBoth go red without the fix: 5 failures in the driver file and 3 in the save file.\n\n## Acceptance notes\n\n- The PostgreSQL cell of the save test runs only where `OS_TEST_POSTGRES_URL` is set. The CI live step for `packages/runtime` selects one other file by name, so in CI this cell is a named skip and its only reading is the local one below; its SQLite cell always runs. Adding it is a workflow edit, left out here. The driver file above covers the root cause on live servers, in the merge queue and on `main`, not on the pull request itself.\n- Not fixed here: on MySQL, a deadlock rolls the whole transaction back. If the caller catches that error and writes again, the earlier rows are lost, the later ones are stored, and commit still says \"ok\". Commit cannot see this one; it is tracked in #42988.\n\n## Verification\n\n- Showcase app on PostgreSQL over HTTP, with a temporary after-create flow that hits a unique constraint: the save answers 500 `DATABASE_ERROR` and stores no row. A save that does not trigger the flow answers 201 and is stored.\n- driver-sql on live PostgreSQL and MySQL, before the last merge of `main`: 7393 passed; `sql-driver-37095-pgvector-extension.test.ts` could not run because pgvector is not installed on this machine. The two new test files were run again after the merge: 13 passed and 3 skipped in the driver file, 4 passed in the save file, its PostgreSQL cell included.\n- driver-sqlite-wasm 771 passed, driver-turso 2707 passed. Typecheck of driver-sql and runtime, and eslint on the changed files, are clean.\n- Not measured locally, left to CI: `check:dual-build-cjs-loads` (needs a full build), `check-plugin-teardown-shape --self-test` (needs full git history), and `check-adr-0087-registration --self-test` with `check:changeset-gate-self-tests` (which contains it), stopped by the local time limit.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CXxFte9zj8PpFkguKk\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CXxFte9zj8PpFkguKk -->\n"
+}

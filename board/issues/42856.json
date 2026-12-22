@@ -2,9 +2,9 @@
   "number": 42856,
   "kind": "pull_request",
   "title": "fix(app-shell): the Delete package dialog names every type it lists, instead of ids such as position_extension",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -21,11 +21,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-22T01:13:45Z",
-  "updated_at": "2026-12-22T01:44:44Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 1,
+  "updated_at": "2026-12-22T03:01:46Z",
+  "closed_at": "2026-12-22T03:01:44Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T03:01:44Z",
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/42856",
   "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9AucMBM8P7yYwMWh4pmrymP)_\n\nFixes #42654\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 管理员删除软件包时，确认窗口里「软件包包含的内容」以前会露出内部代号，现在写成「岗位调整」「权限集调整」「对象扩展」这样的名字。\n- 为什么做：删除应用定制包的人看不懂内部代号，不知道会删掉什么；用词和设置里一致。\n- 出错会怎样：只影响显示的名字，不影响删除本身，可以直接撤回。\n- 要你做什么：无\n\n## What changes\n\n- `translateMetadataType` (`metadata-admin/i18n.ts`) gets a last-resort name, in English and Chinese, for the 13 registered types its two label tables do not name: `object_extension`, `picklist_extension`, `seed`, `form`, `dataset`, `external_catalog`, `position_extension`, `permission_extension`, `capability`, `queue`, `assignment_rule`, `ai_context`, `knowledge_source`.\n- Position and permission-set extensions read \"Position Adjustment\" / 「岗位调整」 and \"Permission Set Adjustment\" / 「权限集调整」: \"adjustment\" / 「调整」 is what Setup's upgrade notices, permission-set page and this dialog's own access block call them.\n- The new names answer only **after** a label the caller passes. `/meta/types` serves these types' labels in the reader's language; rows in the main tables would have replaced a Japanese or Spanish Studio label with an English one.\n- Callers that pass no label improve too, among them the assistant's package-removal card. A caller that passes the raw id as its label now gets the name.\n\nRead first: the changed fallback order at the end of `translateMetadataType`, the one hunk every caller shares.\n\n## Why\n\nThe dialog counts items by type and has no served label to pass, so a type missing from the tables showed its id.\n\n## Tests\n\n- New `packageDeleteTypeNames-42654.test.tsx`, 17 passed: the rendered dialog over an export holding every collection key, in all 11 shipped languages; the Setup words in English and zh-CN; every type in `DEFAULT_METADATA_TYPE_REGISTRY` has a name, so a new type without one fails here; a served label still wins.\n- Ablation: with the `position_extension` row deleted, 16 of the 17 fail.\n- 80 `app-shell` test files that use `translateMetadataType`, the extension types or the affected lists: 80 files, 1359 tests passed (at `041f6537`; the only later commit edits the new test file's imports). The rest of the package's suite is left to CI.\n- `ui/scripts` i18n gate tests: 3 files, 363 tests passed.\n- `app-shell` `type-check` passes; eslint on both changed source files is clean.\n\n## Screenshots\n\nThe real dialog from this branch's source with stubbed package contents, 900 px wide, light theme. Every name fits on one line. The files are in the seat's project files, folder `objectstack-seat-os-steve/card-42654/`:\n\n- `delete-dialog-en-900-light.png`\n- `delete-dialog-zh-CN-900-light.png`\n\n## Acceptance notes\n\n- In the nine other languages, Studio chrome has no catalogue, so this whole dialog renders in English (Traditional Chinese renders Simplified). No row shows an id there; the names read as in English or Simplified Chinese. The locale packs already hold these words with a count built in (`preview.changes.typeCount.*`), also as \"extension\"; translating the dialog itself would need new keys and is not done here.\n- Studio's menus keep the server's labels, so there the same types still read \"Position Extension\" / 「岗位扩展」.\n- `content/docs/plugins/adding-a-metadata-type.mdx` lists the i18n label as optional. That holds for a plugin type; a new built-in type now needs a name, and the test says so. The page is outside this card's surface and is unchanged.\n\n## Verification\n\n`pnpm --dir ui exec vitest run packages/app-shell/src/views/metadata-admin/packageDeleteTypeNames-42654.test.tsx` — expect 17 passed.\n\n<details><summary>Local gates</summary>\n\nDerived by `dispatch-gates.mjs --commands` (38 commands): 32 exit 0. No local verdict, left to CI: the self-test of `check-adr-0087-registration.mjs`, `check-comment-mask-corpus.mjs`, `check:changeset-gate-self-tests`, `check:query-options-erasure`, `check:type-check-debt` (each stopped by a local time limit) and the whole `ui` `scripts/` suite (its i18n files ran).\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmP1osixURZLyoyKFfT\n"

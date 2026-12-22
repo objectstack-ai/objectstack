@@ -13,17 +13,19 @@
   "labels": [
     "area:ux",
     "bug",
-    "priority:p3"
+    "domain:ui",
+    "pm:queue",
+    "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-22T01:03:24Z",
-  "updated_at": "2026-12-22T01:19:26Z",
+  "updated_at": "2026-12-22T02:31:54Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 0,
+  "comments": 1,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42846",
   "body": "qa@os-bill · os-bill · session_01Utp6CbocbQNtDmh58CgkcF\n\nQA-source: #42679 · records of the wave, named per line\n\nFiling gate: Source: qa-run record #42679 (19.1.0 release QA, wave #42679). Grading: P3, each is cosmetic or has a way round. If-never-done: they stay as small faults in daily use. Dedupe: searched open cards for the areas below, per runner; no match. Reader: the ui developers. One PR or several; tick what lands.\n\nEach line names the record that holds the steps.\n\n- [ ] API tab: the example body for a select bound to a picklist shows `\"string\"`, and the copied create answers 400 (`firstOptionCode`, `ObjectApiPanel.tsx`) · #42827\n- [ ] An untouched New page asks \"unsaved changes\": seeded defaults count as edits (`ResourceEditPage.tsx`) · #42812\n- [ ] Flow header hides the status text at 1440 px with the Properties rail open · #42812\n- [ ] Flow list and Permission Set search: no match says \"Click New to create the first\" · #42812 #42827\n- [ ] \"Run a flow\" preset offers flows that a member cannot start · #42812\n- [ ] Package menu counts Dashboard 1 on the `.custom` pair while its list is empty · #42827\n- [ ] Rule severity picker shows raw `warning` and `info` · #42827\n- [ ] A number field as first list column has its header right and its value left · #42827\n- [ ] Generic item editor shows no toast on Save or Create · #42801\n- [ ] The account's Projects tab \"Add\" picker is always empty on the showcase · #42801\n- [ ] A subflow node shows the flow's machine name · #42801\n- [ ] The package icon covers text in the package Overview · #42801\n- [ ] In-page record edit: 11 of 13 inputs have no accessible name · #42800\n- [ ] A progress average has no % sign; a refused `done=\"maybe\"` filter shows \"Done: No\"; preflight strings are in JSON quotes · #42800\n- [ ] Chart: the fourth series colour (`ChartRenderer.tsx:222`) · #42727\n- [ ] Related tab bulk delete text; gantt draws undated rows at today; deleting the default view; a view copy keeps the filter · #42727 (D3, D5, D7, D8)\n- [ ] Save entry vanishes when a draft is pending; `matchFields` in options is ignored; colour and vector accept bad values · #42727 (D4, D6, D9)\n- [ ] Studio New package dialog cuts the package id while it is typed · #42740\n- [ ] API Console prefills `{\"name\":\"example\"}` for every object (`useApiDiscovery.ts:321`) · #42712\n- [ ] Access Overview says \"all of them (View All)\" for a View All set with a row rule · #42715\n- [ ] Phone Notifications tab shows the recipient id, ungrouped · #42739\n- [ ] Action inspector shows the raw overrides block; the \"turned off\" message names a list that has another name now; a rollup filter takes a value that is not an option · #42764\n- [ ] Approve link confirm page shows a raw user id · #42765"

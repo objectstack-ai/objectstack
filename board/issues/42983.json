@@ -1,0 +1,32 @@
+{
+  "number": 42983,
+  "kind": "issue",
+  "title": "Sign-up, reset and change password: a refused password is explained in English in every language",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T04:23:21Z",
+  "updated_at": "2026-12-22T05:56:16Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42983",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbZW2anvQhc5Unw2en\n\nFiling gate: ① a product defect with a named location · Source: fleet\nreach: public entry (the Console's sign-up, password reset and password change forms) — read from the code, not run\nGrade: area:ux · p3 · size S · an untranslated refusal; nothing is lost\nIf-never-done: customer-visible — an administrator who sets up a new deployment in Chinese reads an English sentence when the password is refused\nBusiness reason: it is the first screen of a new deployment, and the sentence is the only thing that says what to do next.\nReader: the ux zone.\nDedupe: searched issues, open and closed, on 2026-12-22: `password refusal English locale sign-up reset` and open cards for `auth error untranslated console`, titles read. #40296 (closed) translated the raw messages of these forms; `PASSWORD_POLICY_VIOLATION` was not among them.\n\n## What happens\n\nThe server refuses a password with the code `PASSWORD_POLICY_VIOLATION` and an English sentence. The Console has no text of its own for the code, so it shows the English one in every language. Today this is met with the complexity rule. PR #42939 adds a second case: a production deployment refuses the sample password. Found by contract review 7936921778, N1.\n\n## Ask\n\nGive the code a localized text on the three forms, in all shipped languages. The two cases need different advice, so check first whether the answer lets the Console tell them apart; do not match on the English sentence.\n\n## Done when\n\n- In a Console set to Chinese, each of the two refusals reads in Chinese on all three forms and says what to do.\n- An unknown refusal still shows the server's sentence."
+}

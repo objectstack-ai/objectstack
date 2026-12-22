@@ -1,0 +1,34 @@
+{
+  "number": 42974,
+  "kind": "issue",
+  "title": "automation: a stored flow that calls its own subflow fails when another package holds the same flow name",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:workflow",
+    "bug",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T04:12:09Z",
+  "updated_at": "2026-12-22T07:11:08Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42974",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CZHwM8nDNuBQVgsF1B\n\nFiling gate: ① product defect with a named location and a reproduction. Source: fleet\nGrade: p2. An author's working automation starts to fail when they save a flow whose name an installed package also uses. The insert that starts it still answers 201, so only the run history shows it.\nIf-never-done: customer-visible\nreach: public HTTP on a real boot (`bootStack`, admin), measured 2026-12-22 on main plus PR #42952\nDedupe: searched `flowCallerPackage`, `subflow held by 2 packages caller names no package`, `stored flow calls subflow own package`, open and closed. Nearest: #41306 (closed, gave a package's flow and another package's stored flow a slot each) and #42773 (open, two writable packages). Neither names the caller.\nReader: zone `ob-workflow-2`. #42773 is built on top of this card.\n\n## 维护者速读\n- 是什么：我在自己的应用里做了一个流程 X，恰好和已安装应用的流程同名。我另一个流程用「子流程」步骤调用 X 时会失败，系统说有两个包都有 X，不知道要哪一个。\n- 为什么：系统只认得出厂流程属于哪个应用；自己保存的流程去调用别人时，被当成「不知道是谁」。\n- 影响谁：自建流程与已装应用的流程同名、并用子流程步骤调用它的人。\n- 要你做什么：无。规则早已定好（各归各的应用），这里只是补上没做到的一处。\n\n## What happens\n1. An installed package ships a flow X.\n2. A writable package A saves its own flow X. Each has its slot since #41306.\n3. A flow of A that calls X in a subflow node ends `FLOW_FAILED`: \"held by 2 packages and the caller names no package\".\n\n## Cause\n`flowCallerPackage` in `packages/services/service-automation/src/engine-flow-slots.ts` answers a package only for a shipped flow. The stored flow of a writable package therefore calls as nobody, and a bare name with two holders is refused.\n\n## What should happen\nADR-0150 D3 and ruling 7666203447 on #34402 (「一:各归各的应用」): a caller that has a package resolves a bare name to its own package first, then to a declared dependency.\n- A's flow runs A's X.\n- A flow of a package that declares a dependency on A runs A's X.\n- A flow of a package that declares neither is refused, with the message that names the remedy.\n\n## Acceptance\n- The three cases above are pinned, over a subflow node and over a record-change start.\n- A name that only one package holds resolves exactly as it does today, a stored caller included."
+}

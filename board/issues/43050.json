@@ -1,0 +1,33 @@
+{
+  "number": 43050,
+  "kind": "pull_request",
+  "title": "fix(audit): emptying a recycle bin that spans organizations leaves an audit row in each of them",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T07:11:12Z",
+  "updated_at": "2026-12-22T08:00:59Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43050",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgCD8bYeKMF8a2d31EEKM9RM)_\n\nFixes #42991\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 改了什么：集团模式下，一个人清空回收站会清掉他所在每个组织的记录，现在每个组织各记一行审计，写明是谁、清掉几条。\n- 为什么要改：以前只在操作人当前的组织记一行总数，其他组织的审计员看不到自己的记录被永久删除了。\n- 风险：只有一个组织时和以前一样只有一行；清空时改成逐个组织删除，每多一个组织多一次删除操作。\n- 要你做什么：无\n\n## What changes\n\n`empty(object)` (`DELETE /api/v1/data/OBJECT/recycle-bin`) removes everything its caller's scope reaches. Under the `group` posture that is every organization the caller is a member of. It wrote one `purge` row, under the caller's active organization, with the total.\n\n- **`@objectstack/objectql`** (`recycle-bin/purge.ts`): an empty first groups the entries by organization, then removes one organization's entries at a time. Each count goes on the act the dispatch already carries, `options.recycleBin.removals`, as soon as that removal has landed. It is still one dispatch and one authorization, and the answer is still the total. A driver that cannot delete or group in bulk keeps the page-by-page path and counts per organization there.\n- **`@objectstack/plugin-audit`** (`recycle-bin-removal-audit.ts`): one row per organization whose entries went, under that organization, with its own count. An empty that fails part way now records what was already gone, and its error still reaches the caller. Entries that belong to no organization go under the caller's organization, as a purge of one does.\n- **The label.** `purge` was \"Permanent Delete\", but a permanent delete that skips the bin is a `delete` row, so a filter by that label missed it. The label now names the bin: \"Delete from Recycle Bin\", in 11 languages. The old label has not been released; the changeset says that it replaces the one the #42681 note names.\n- **Small.** `RecycleBinRemovalAct` and `RecycleBinOrganizationRemoval` are exported from the `@objectstack/objectql` entry, and the header of `audit-log-read-visibility.ts` names the two kinds of `purge` row.\n\n## Measured before the change\n\nReal kernel, real SQLite, `group` posture, a member of two organizations: three entries (two in one organization, one in the other), one `empty`. All three went, and the ledger got one row, `removed: 3`, under the caller's organization.\n\n## Tests\n\n- `packages/objectql` `src/recycle-bin/purge.test.ts`: an empty over several organizations reports each one's count, in bulk, on a driver with no `deleteMany` and on one that cannot group; an empty that fails part way has listed what is already gone, in bulk and one by one.\n- `packages/plugins/plugin-audit` `recycle-bin-removal-audit.test.ts`: one row per organization, and the rows of an empty that failed part way, with the caller still getting the original error.\n- `recycle-bin-removal-audit.integration.test.ts`: real kernel, real SQLite, `group` posture: `removed: 2` under one organization and `removed: 1` under the other, no value of a deleted record in either row.\n\n## Acceptance notes\n\n- One organization, the `isolated` posture and `single`: one row, as before.\n- An entry that enters the bin while an empty runs is removed only if its organization was already in the list; otherwise it stays in the bin. It was never promised to go.\n- An empty was one delete statement and is now one per organization. If it fails part way, some organizations may already be emptied and the others not. Each organization already emptied has its audit row, and running the empty again removes the rest.\n- No row carries a value of a deleted record.\n- The audit row is still written after the removal. A row that cannot be written is logged at `error` and does not fail the removal; the other organizations' rows are still tried.\n\n## Verification\n\n- `packages/plugins/plugin-audit`, whole suite: 2151 passed in 130 files. Type checks of `objectql` and `plugin-audit`: clean.\n- `packages/objectql`, whole suite: 15445 passed in 675 files. Both suites ran before the merge of main; after it, the changed test files passed again.\n- The tenant audit census (`scripts/tenant-audit-census.mjs --write`) moves no file.\n- Ablation, restored after each run: with the organization dropped from the engine's count, 3 tests of `purge.test.ts` fail; with it dropped from the row, 5 tests of the two writer files fail.\n- The local gate list is in the report on the card.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CY1BFf9wJSjmKwYopM\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CY1BFf9wJSjmKwYopM -->\n"
+}

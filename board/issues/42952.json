@@ -1,0 +1,37 @@
+{
+  "number": 42952,
+  "kind": "pull_request",
+  "title": "fix(service-automation): deleting a flow or disabling its package stops that flow alone when another package holds the same name",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T03:43:38Z",
+  "updated_at": "2026-12-22T04:37:49Z",
+  "closed_at": "2026-12-22T04:37:46Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T04:37:46Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42952",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgUkrxn2nfN3CNZEidByiZCZ)_\n\nFixes #42772\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 开发者删除一个流程后,它马上停止运行;以前如果别的包有同名流程,被删的会一直跑到重启。停用一个包时,也不再连带停掉别的包的同名流程。\n- 替两类人解决问题:删了流程却发现它还在写数据的开发者,和停用一个包后别处自动化悄悄停掉的管理员。\n- 出错会影响有同名流程的环境里流程的启停,可以直接撤回,不动已存的数据。\n- 无。\n\n## What changes\n\nTwo packages can each hold a flow of one name, and each runs in its own slot. When one of the two went away, the engine was left with a slot nothing stood for. There were two ways in, and a different result on each:\n\n| The user did | Before | Now |\n|:---|:---|:---|\n| Deleted one package's flow | 200, the stored row is gone, but the deleted flow keeps running until a restart | Only the other package's flow runs |\n| Disabled one of the packages | **Both** flows stop, the enabled package's included, and the name reads `refused` | Only the disabled package's flow stops; enabling the package brings it back |\n\nThe card names the first path only. Correction to its cause section: the same standing slot also made disabling a package stop the other package's flow.\n\n**Cause.** The sync after a delete withdrew slots only when no package held the name. The sync after a reload does withdraw, but last. While the leftover slot stands, the engine names no single owner for the name, so the surviving shipped flow ranks as a stored row and its registration is refused over two slots; the teardown then removed both.\n\n**Fix.** Both syncs in `packages/services/service-automation/src/plugin.ts` now withdraw every slot whose package no longer serves the name, before they ask which flow to arm. It is one helper, called from both. The engine, the precedence rules and the spec are unchanged.\n\n## Tests\n\nFour new cases in `flow-own-item-slot-arming.integration.test.ts`, on the real metadata protocol, driver-sql and automation plugin, with real inserts firing the triggers and no restart:\n\n- a deleted flow stops, the shipped one keeps running, and saving it again brings it back;\n- with two writable packages beside the shipper, only the deleted one stops;\n- the survivor is a declared `.custom` override: it keeps running;\n- a disabled package's flow stops alone, and comes back when the package is enabled.\n\nAll four fail with `plugin.ts` put back to `main`, and pass with the fix.\n\n<details><summary>Commands and results</summary>\n\nAt 05b5cecc:\n\n- `vitest run src/flow-*.test.ts src/packaged-flow-source.test.ts src/connector-definition-cluster.test.ts`: 776 passed.\n- `tsc --noEmit` for the package: exit 0.\n- The gates derived for this diff (without their `--self-test` runs), at f83b777c with the changeset in place: green except five. `check-comment-mask-corpus`, `check:slot-lookup` and `check:watch-hint-literal` failed there on a time limit or a clash with a parallel run, and passed on a rerun at 05b5cecc. The other two are under Acceptance notes.\n\nAt f83b777c, before the second path was added: the whole package suite, 4900 passed.\n\n</details>\n\n## Acceptance notes\n\n- NOT MEASURED locally: `check:query-options-erasure` (time limit), `check:dual-build-cjs-loads` (needs a full build), and the whole package suite at the final head. CI runs all three.\n- NOT MEASURED: a browser or HTTP run on the showcase app. The tests call the same protocol methods the HTTP routes call, and switch the registry and announce the reload as the disable route does.\n- The bind at `kernel:ready` only ever adds flows, by design, and has no such gap.\n- Two writable packages that hold one name with no shipper beside them still share one slot, so only one of the two flows runs. That is #42773 and is not changed here.\n\n## Verification\n\nRead first: `withdrawSlotsGoneFromView` and `slotsGoneFromView` in `plugin.ts`. The risk is there: withdrawing a slot that is still served.\n\nRun `pnpm --filter @objectstack/service-automation exec vitest run src/flow-own-item-slot-arming.integration.test.ts -t 42772`. Expect 4 passed.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01Utp6CbngYB44ZrBPeapZVX)_\n"
+}

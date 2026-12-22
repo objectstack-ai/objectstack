@@ -1,0 +1,36 @@
+{
+  "number": 42908,
+  "kind": "pull_request",
+  "title": "fix(app-shell): no grant counts and no Discard draft in the permission set header beside a refused draft read",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T02:39:26Z",
+  "updated_at": "2026-12-22T04:27:25Z",
+  "closed_at": "2026-12-22T04:27:23Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T04:27:23Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42908",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9AucMBM8P7yYwMWh4pmrymP)_\nFixes #41464\n\n## 维护者速读\n\n- 用户能看到什么变化：管理员在搭建界面打开一个草稿读取失败的权限集时，页头以前显示「已授权 0 个对象」和「放弃草稿」按钮，现在两者都不再显示，只留下错误说明。\n- 为什么做：草稿没读到时这个「0」像真实读数，会让人误以为该权限集什么都没授权，甚至放弃一份谁也没看到的草稿。\n- 出错会怎样：最坏是草稿能读时少了数量或按钮；不改任何权限数据，可直接撤回。\n- 要你做什么：无\n\nClause-②: no\nMetadata-protocol: none\n\n## What changes\n\nWhen the pending draft of a permission set could not be read (a 403, or a 5xx the layers could not stand in for), the header above the error now draws none of:\n\n- the \"N objects granted · N field overrides\" counts and the save status line;\n- **Discard draft** (`StudioPermissionSetPage.tsx`). It is drawn only once the matrix has read the draft, so it also waits while a read is under way;\n- the AI-draft notice with its own discard, when an earlier load read the draft and the re-read is refused;\n- \"Edit name and label\" in the more menu, whose panel is not drawn there.\n\nAll of them are back once the draft can be read. No new copy, no new export and no new member on an exported type.\n\nRead first: the `renderHeader` condition in `StudioPermissionSetPage.tsx`. It uses the absence of the counts text as \"no draft read yet\", which `PermissionStudioHeaderParts.meta` now documents.\n\n## Screenshots\n\nThe real page from this branch's source with stubbed server answers, light theme. Files are in the seat's project files, folder `objectstack-seat-os-steve/card-41464/`:\n\n- `desktop-refused-403.png`, `desktop-refused-502.png` (1280 px): the error only; no counts, no Discard draft, no more menu.\n- `desktop-readable.png` (1280 px): control; counts, Discard draft and the more menu are there.\n- `phone-refused-403.png`, `phone-refused-502.png`, `phone-readable.png` (390 px): the same three states.\n\nQuality check: error in a bordered block, actions in the header, sets in a table, status as badges, no type size or color added. The empty area under the error is the refused page's existing layout. On the phone the title is squeezed out; see Acceptance notes.\n\n## Tests\n\n- `StudioPermissionSetPage.*` and `PermissionMatrixEditor.draftUnreadable-29148`: 3 files, 56 passed. New cases on the real page: 403, 502, an AI draft whose re-read is refused, and a readable control.\n- All `PermissionMatrixEditor*` and `StudioPermissionSetPage*` suites: 50 files, 372 passed (before the last commit, which only adds two test-file imports, and the one before it, a comment).\n- With the two new conditions removed: 3 of the new page cases fail, 33 pass; the control stays green.\n- `@object-ui/app-shell` type-check, source and tests: exit 0.\n\n<details><summary>Gates</summary>\n\n33 of the 39 derived gates ran and pass. Left to CI, not measured here because they do not finish in this container: `check-adr-0087-registration --self-test`, `check-comment-mask-corpus`, `check:changeset-gate-self-tests`, `check:query-options-erasure`, `check:type-check-debt`, and the `ui/scripts/` test suite.\n\n</details>\n\n## Acceptance notes\n\n- At 390 px the header's title has no room and the last action runs past the right edge, with a readable draft as well as a refused one. The shared detail header draws that layout; this change does not touch it.\n- On the phone the more menu stays beside a refusal, because the header folds its own chips into it; it holds no item of the page.\n- `PermissionMatrixEditor`'s own header, drawn when no page hosts it, keeps its more menu. Only tests mount it that way.\n\n## Verification\n\nOpen a permission set in Studio whose draft read answers 403 or 5xx: above the error block there is no \"objects granted\" text and no Discard draft button. Or run `pnpm --dir ui exec vitest run packages/app-shell/src/views/studio-design/StudioPermissionSetPage.fullScreen-36905.test.tsx`; expect 36 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmP1osixURZLyoyKFfT\n"
+}

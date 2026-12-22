@@ -1,0 +1,37 @@
+{
+  "number": 42937,
+  "kind": "pull_request",
+  "title": "fix(audit): the audit log names who purged a recycle-bin entry and who emptied a bin",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T03:24:40Z",
+  "updated_at": "2026-12-22T06:07:06Z",
+  "closed_at": "2026-12-22T06:07:01Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T06:07:01Z",
+  "comments": 9,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42937",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgCD8bYeKMF8a2d31EEKM9RM)_\n\nFixes #42681\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：管理员在审计日志里能查到是谁把一条记录从回收站永久删除、是谁清空了回收站，动作显示为「永久删除」。示例 CRM 里按「total pipeline」问数，能直接查到看板上那个数字。\n- 为什么做：普通删除和恢复都有审计行，唯独不可恢复的那一步没有，事后查不到人。\n- 出错会怎样：审计行写失败时，删除照样完成，用户看到的是成功，只有服务日志报错，与恢复的做法一致。只新增记录，不改已有数据，可以直接撤回。\n- 要你做什么：无\n\n## What changes\n\n**A purge and an empty each write one audit row.** `DELETE /api/v1/data/OBJECT/recycle-bin/ENTRY` and `DELETE /api/v1/data/OBJECT/recycle-bin` ran no hook, so the audit writers never saw them.\n\n| Act | `action` | names | `metadata` |\n|:--|:--|:--|:--|\n| purge one entry | `purge` | the person, the object, the deleted record's id | event `recycle_bin.purge`, entry id, number of rows the entry held |\n| empty a bin | `purge` | the person, the object | event `recycle_bin.empty`, number of entries removed |\n\n- **No snapshot value enters either row.** `old_value` and `new_value` are null, and the engine passes the writer only ids and counts. #37391 and #38861 are about values that stay behind; this adds none.\n- **A live record's permanent delete keeps its single `delete` row.** It runs the delete hooks already and gains no `purge` row. A test holds this.\n- **Not recorded:** a call that removed nothing, a refused call, and the retention sweep's removal of an expired entry, which is nobody's act.\n- The new action value is labelled \"Permanent Delete\" in 11 languages and is listed by the `recent`, `writes_only` and `all_events` views.\n\nHow it is wired: the engine's `purge` dispatch for the two recycle-bin verbs now says what it is about in `options.recycleBin`, and a middleware in `plugin-audit` writes the row after the removal succeeded, the same seam the restore writer uses.\n\n**When the audit write fails** (measured, see Live check): the entry is already gone, the caller gets the same `200` success as always, and the server logs one `error` line per cause saying the audit trail is incomplete. The user is not told. This is the restore writer's behaviour.\n\n**`examples/app-crm`: Total Pipeline is a measure.** The dashboard tile summed `total_amount` with its own filter, so nobody could look the number up by name. The dataset now declares `open_pipeline` (label \"Open Pipeline\", synonyms include \"total pipeline\"), which carries the filter, and the tile binds it. The tile shows the same number.\n\n## Tests\n\n- New: 8 unit tests of the writer; 4 through a real kernel, the real recycle bin and SQLite (purge, empty, and two controls: a permanent delete, the sweep's removal); 3 for what the engine's dispatch says; 1 pin that a lookup by the name \"total pipeline\" finds the measure.\n- `plugin-audit`, whole package: 130 files, 2148 passed.\n- `objectql`, whole package: 15410 of 15411 passed. The one failure was `federated-injected-column-readers.test.ts`, a register that lists every reader of an injected column. `purge.ts` now reads the entry's organization, so commit 0dd3170c adds its row; that file then passed 5 of 5. The whole package was not run again locally.\n- `app-crm`: 55 passed, `validate` exit 0. `typecheck` exit 0 for all three packages.\n- Reverse check, each mutation confirmed on disk and restored to the committed file:\n\n| Removed | Result |\n|:--|:--|\n| the writer's hold on `purge` | 5 of 12 failed: the purge, empty and failed-insert tests. The tests that expect no row stay green |\n| `recycleBin` on the purge dispatch | 1 of 49 failed: what a purge says about itself |\n| the synonym \"total pipeline\" | 1 of 25 failed: the lookup pin |\n\n- Gates: `dispatch-gates.mjs --commands` derives 111. 107 exited 0. Four gave no reading here and are left to CI: `check:pm-dispatch-gates`, `check:changeset-gate-self-tests` and `check:type-check-debt` ran past the 500 s limit I set, and `check-self-test-workflow-commands` timed out on the slow self-test inside it.\n\n## Live check\n\n`pnpm dev:crm -- --fresh` on this branch, driven over REST and MCP with an admin API key.\n\n| Step | Before | After |\n|:--|:--|:--|\n| `list_datasets` with the terms \"total pipeline\" and \"在途商机总额\" | `no_measure` (dataset files of `main`) | `one_measure`: `open_pipeline` |\n| `query_dataset` on `open_pipeline` | `INVALID_FIELD` | 710000, equal to the hand sum of the 4 open of 12 opportunities |\n| Purge one lead | no row (the card's reading) | `200`, one `purge` row with the admin's user id and the lead's id |\n| Empty a bin of two | no row (the card's reading) | `200`, one `purge` row with the admin's user id, `removed: 2` |\n| Purge and restore with the audit table renamed away | not run | both answer `200` and take effect; one `error` line each in the server log |\n\nNOT MEASURED: a model asking the question. This container has no Claude login, so the check stops at the tool's answer, which tells the client which measure to use. The eval seat can run the turn.\n\n## Screenshots\n\nAudit Logs, 1280 px wide, light theme, English: the \"Permanent Delete\" badge fits its column on both rows. The image is with the project thread linked above (`audit-log-permanent-delete.png`). No layout changed.\n\n## Acceptance notes\n\n- In the Audit Logs list, an empty's row shows \"—\" under Record because it is about no single record. The object is on the row (`object_name`), not in that column.\n- Under the `group` posture one empty can remove entries of several member organizations. It writes one row, under the caller's active organization.\n- On a driver without `deleteMany`, an empty that fails part way records nothing for the entries it had already removed.\n- `skills/objectstack-ui/rules/dashboards.md` teaches the same tile-with-its-own-filter shape. It is a governed file and is not touched here.\n\n## Verification\n\nRead first: `packages/plugins/plugin-audit/src/recycle-bin-removal-audit.ts`, `packages/objectql/src/recycle-bin/purge.ts`, `examples/app-crm/src/datasets/opportunity.dataset.ts`.\n\nTwo-minute check: `pnpm --filter @objectstack/plugin-audit exec vitest run src/recycle-bin-removal-audit`, expect 12 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CY1BFf9wJSjmKwYopM\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CY1BFf9wJSjmKwYopM -->\n"
+}

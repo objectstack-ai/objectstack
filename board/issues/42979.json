@@ -1,0 +1,37 @@
+{
+  "number": 42979,
+  "kind": "pull_request",
+  "title": "fix(runtime): the sandboxed ctx.api.transaction callback gets its transaction",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T04:19:58Z",
+  "updated_at": "2026-12-22T06:35:39Z",
+  "closed_at": "2026-12-22T06:35:37Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T06:35:37Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42979",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgVqLLPkndhqwRUz2P7kA87Z)_\n\nFixes #42848\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：照文档写的事务代码，放进触发器或动作里能正常保存和执行，以前一运行就报 500。\n- 为什么做：官网座位实测出来的问题，文档教的写法能通过校验，运行时却必定失败，报错还看不出原因。\n- 出错会怎样：只影响在触发器或动作里使用事务的应用；不带参数的旧写法不变，可直接撤回。\n- 要你做什么：无\n\n## What changes\n\nThe sandbox called the `ctx.api.transaction` callback with no argument, so the documented `async (tx) => { await tx.object(…) }` died on `undefined.object`.\n\n- `quickjs-runner.ts`: the callback now gets the two arguments the published `HookApi.transaction` type declares and `ScopedContext.transaction` passes in process.\n  - `tx` is the body's own `ctx.api`. While the transaction is open the host already routes every `object(…)` operation through the transaction-scoped context, so `tx.object(…)` and `ctx.api.object(…)` reach the same transaction.\n  - `{ owned }` is `true` when this call opened the transaction, and `false` when it joined one or the driver has none. Those are the in-process answers.\n- `error-handling-server.mdx` section 6 says the example runs in both places. `hook-bodies.mdx` gains the missing `ctx.api.transaction` row in the sandbox table.\n- `turbo.json` and `scripts/cross-package-test-inputs.mjs`: one line each, because the new CLI test reads the docs page. `scripts/check-ci-filter-parity.mjs`: its self-test records that page by name, so its pinned count goes from 26 to 27. No workflow file changes.\n\nNo lint or build change is needed: the extractor already infers `api.transaction` and `api.write` from `tx.object(…).insert(…)`.\n\nRead first: `packages/runtime/src/sandbox/quickjs-runner.ts` (the `__txBegin` leaf and the sugar), then `packages/cli/test/documented-transaction-hook.test.ts`.\n\n## Why\n\nAn author who copied the documented form got a passing `os validate`, a passing `os build`, and a bare 500 on every save or run. This takes option 1 on the card, so the same source behaves alike in process and in a body.\n\n## Tests\n\n- `packages/cli/test/documented-transaction-hook.test.ts` (new) reads the section 6 example from the page, lowers it with the extractor `os build` uses, and fires it through a real `ObjectQL` on SQLite and the real QuickJS runner. It pins the commit and the rollback.\n- `action-body-transaction-rollup-child.integration.test.ts`: the callback-argument form in an action body, through the real actions door on SQLite. It commits on return, and a throw leaves neither row on disk.\n- `quickjs-runner.test.ts`: `tx` operations share the handle, and `owned` in the opened, joined and no-transaction cases.\n\n<details><summary>Local readings</summary>\n\n- At ccc6f85a, the three runtime transaction files: 81 passed, 2 skipped (live Postgres cells). The runner and those tests have not changed since.\n- At efea274f, the new CLI file: 2 passed.\n- Ablation, with the call put back to a bare `fn()` and `@objectstack/runtime` rebuilt: 5 failed in runtime, 2 failed in cli, exactly the 7 new cases, with `TypeError: cannot read property 'object' of undefined`. The cli leg was run again after the test moved to SQLite: 2 failed, same error. Restored blob equals HEAD, and the marker is back in `dist`.\n- `typecheck`: `@objectstack/runtime` (ccc6f85a) and `@objectstack/cli` (efea274f) exit 0.\n- At aebac6c2, `check:ci-filter-parity` and `check:cross-package-test-inputs` exit 0.\n- NOT MEASURED locally: the whole `@objectstack/runtime` suite, reason: it did not finish in 30 minutes on a shared 4-core box. CI runs it.\n\n</details>\n\n## Acceptance notes\n\n- `tx` in a body is `ctx.api` itself, not a separate context. A body that keeps `tx` and uses it after the callback has returned writes outside any transaction, as a late `ctx.api` call always has.\n- The published type also declares `opts.require`, which refuses when the driver has no transactions. The sandbox ignores it. Reproduced and filed separately as #42989; not changed here.\n- The no-argument form the data skill shows still works, so `skills/**` is untouched.\n\n## Verification\n\n`pnpm --filter @objectstack/cli exec vitest run test/documented-transaction-hook.test.ts` after building `@objectstack/runtime`: 2 tests pass.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CaaV3bFQ3uorXZGbqK\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CaaV3bFQ3uorXZGbqK -->\n"
+}

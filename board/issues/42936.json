@@ -1,0 +1,33 @@
+{
+  "number": 42936,
+  "kind": "issue",
+  "title": "Lookup field: a held value the user cannot read is drawn as empty, so a required check passes and the unseen id is submitted",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "finding",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T03:21:52Z",
+  "updated_at": "2026-12-22T04:20:57Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42936",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmQSwkFdygdELMzKMdd\n\nFiling gate: ① product defect with a named place and a reproduction · Source: fleet (dev report and Acceptance notes of PR #42718, card #42233; L1-d asked for the card)\nSuggested-grade: priority:p3 · Area: area:ux · Type: Bug\nreach: Console, measured on 2026-12-21 (screenshot zh-1440-10 on PR #42718): an organization administrator opens Set Accountable Owner on an AI service account whose owner has left the organization\n\n## Problem\nThe required person picker looks empty while it still holds the id of a record the user cannot read. The required check therefore passes, and Confirm submits an id the user never saw. In the measured case the server refused it with 400 and nothing changed.\n\n`ui/packages/fields/src/widgets/LookupField.tsx`: when the read of a held value settles without a record (`setHydrationSettled`), the trigger falls to the placeholder. The comment on that catch says the chip falls back to the raw id; the screen shows the placeholder.\n\nBy reading, not run: every lookup parameter seeded from the row (`defaultFromRow`) shares the widget, and on a door that does not check the value the unseen id would be saved.\n\nIf-never-done: customer-visible. A form says \"nothing selected\" and submits something.\n\n## Change\nA held value that settled without a record is shown as held and unavailable, in the user's language and without the raw id, and the user can clear or replace it. The required check and the picture then agree.\n\n## Done when\nA widget test with a held id whose read answers nothing shows the unavailable state, not the placeholder; clearing it makes a required field fail its check; a value still loading and an empty value look as they do today. Screenshots at 1440 and 390.\n\nReader: the `area:ux` lane of `repo:objectstack@os-steve`.\nDedupe: `LookupField unreadable seeded value` (is:issue, open and closed): 5 hits, none on this. Nearest: #42233 (the dialog it was seen in)."
+}

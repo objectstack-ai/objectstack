@@ -1,0 +1,32 @@
+{
+  "number": 42955,
+  "kind": "issue",
+  "title": "Skill objectstack-ai: agents.md does not say what the pair is, nor that a skill switched off elsewhere reads as a missing name",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:skills",
+    "finding",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-22T03:49:53Z",
+  "updated_at": "2026-12-22T04:23:56Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42955",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmQSwkFdygdELMzKMdd\n\nFiling gate: ① published text that leaves a refusal out · Source: fleet (L2 7936086063 on PR #42750, N1 and N2; card #42111)\nSuggested-grade: priority:p3 · Area: area:ai · Type: Bug · Governed: `skills/**` (Tier H)\nreach: named producer, an author who follows `skills/objectstack-ai/references/agents.md`; read from the resolver, not run\n\n## Problem\nThe `skills` bullet of that page, as PR #42750 leaves it:\n- N1: it says \"its pair\" for the agent package's customization pair, and the page never says what the pair is.\n- N2: a skill that is switched off outside the agent's home (its package, its pair, or the environment for an agent in no package) is refused as a missing name. The page does not say so, so an author looks for a typing error where the fix is to switch the skill on.\n\nIf-never-done: shipped-text. An AI author reads \"no skill carries this name\" for a skill it can see, and the page gives it no way to explain that.\n\n## Change\nName the pair once and add the switched-off case to the missing-name refusal, paid for on the same page: the file is at its token ceiling (1312).\n\n## Done when\nBoth facts are on the page, true against `packages/metadata-core/src/agent-skill-resolution.ts`, with no ceiling raised.\n\nReader: zone ost-AI2.\nDedupe: `agents.md skill switched off customization pair` (is:issue): nearest #42111, which PR #42750 closes.\nBlocked-by: #42111"
+}

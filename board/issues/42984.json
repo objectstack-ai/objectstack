@@ -1,0 +1,37 @@
+{
+  "number": 42984,
+  "kind": "pull_request",
+  "title": "fix(objectql,plugin-security,driver-sql): an imported table's create and update write only the columns and the kind of key it has",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/xl",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T04:24:29Z",
+  "updated_at": "2026-12-22T06:36:21Z",
+  "closed_at": "2026-12-22T06:36:19Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T06:36:19Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42984",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wg3w8dtq7tVkg8prHQQVeP7g)_\n\nFixes #42787\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：从别的数据库接进来的表，打开写入开关后，新建和修改记录都能保存；以前一律报错。SQL Server 和 Oracle 上用 uuid 或自动编号做主键的表，也能新建了。\n- 为什么做：平台会给每条记录自动写上创建时间、修改人、负责人，可接进来的表多半没有这些列，数据库就整条拒绝。\n- 出错会怎样：影响限于接进来的表的写入，平台自己建的表照旧；可以直接撤回。谁能看、能改哪些记录没有变。\n- 要你做什么：无。\n\n## What changes\n**Stamps ask whether the column exists.** The registry injects the audit columns and `owner_id` into every object, and an external table has none of them unless its author says so. The audit hooks (`plugin.ts`) and both owner stamps (`security-plugin-authz-middleware.ts`) now read the provenance the platform already keeps: a column is stamped on an external object only where `fields` declare it or `external.columnMap` names it. A platform table is stamped as before.\n\n**The key takes the form its column holds, on SQL Server and Oracle.** A row that arrives without an `id` used to get a nanoid. The driver now reads the key column's type from the catalog, once per table: a `uniqueidentifier` or `RAW(16)` key gets a uuid, and a numeric key is left out of the INSERT so the database makes it (identity, sequence default or trigger), and the create answers it. A text key keeps the nanoid. This is the new module `sql-driver-federated-key.ts`; `create` and `bulkCreate` call it.\n\n**Behaviour change to know about.** A remote `updated_at` that the object neither declares nor maps used to be written by accident, and no longer is. The changeset says how to keep it. A plugin driver's `update` likewise no longer receives the two audit stamps; `plugin-driver-external-object.spike.test.ts` pinned them as something no remote column declares, and now pins their absence.\n\n## Tests\n- Over HTTP on a booted stack (`federated-writes-stamp-only-real-columns.dogfood.test.ts`): POST, PATCH and a batch insert on SQLite, SQL Server 2022 and Oracle 23ai, 27 passed. On unmodified `main` every create in this file failed on all three, and so did a PATCH of a row the remote system wrote itself (503).\n- Key forms at the driver (`sql-driver-42787-insert-key-form.test.ts`), both live servers: uuid, uuid with a default, identity, sequence default, trigger-filled (Oracle), text, a schema-qualified name, and a rollback; 43 passed. The live cases are opt-in by environment and no CI job provisions either server; CI runs the catalog decision over a stand-in.\n- Access: `federated-insert-owner-stamp.test.ts`, \"a row with no provable owner is admitted to nobody by ownership\" (read, create, edit and delete under an owner policy), and \"a supplied foreign owner is still refused there\".\n- Full suites: `driver-sql` 5252 passed (SQL Server and Oracle live), `objectql` 15411, `plugin-security` 9624, `driver-odata` 1455, `driver-turso` 2707, `driver-sqlite-wasm` 771. These runs predate the last merge of `main` (the `driver-sql` run also carried a by-id update edit that was then taken out). After that merge the affected files were run again: 693 in `driver-sql`, both federation conformance suites live, and 230 in `objectql`.\n- Ablation, each restored afterwards: audit-column guard off, 6 failed; timestamp guard off, 6; `columnMap` arm off, 1; direct-create owner guard off, 3; action-body owner guard off, 1; key reading off, 31; Oracle key not learned, 7.\n\n## Acceptance notes\n- An update of a row whose key is an identity column also needed #42924, which is merged; this branch carries it, and the HTTP test edits such a row on both servers.\n- The catalog is read for a platform table on those two databases too, once, and answers \"text key\", so its ids do not change. A failed read, or a synonym the catalog does not list as a table, keeps the nanoid.\n- An imported PostgreSQL table with a uuid or identity key still refuses a create, and so does an SQLite one with an automatic key (both measured; MySQL not). The same nanoid, on dialects this card does not name. Not changed here; reported on the card.\n- `security-plugin-authz-middleware.ts` is also edited by #42919, in another hunk.\n- Not measured locally, left to CI: `check:changeset-gate-self-tests` and `check:query-options-erasure` (did not finish here), `check:dual-build-cjs-loads` and `check:skill-examples` (need a full build), and `check-plugin-teardown-shape --self-test`, which exits 3 in this container on unmodified `main` as well.\n\n## Verification\nRead first, by risk:\n1. `packages/plugins/plugin-security/src/security-plugin-authz-middleware.ts`: only the platform's own stamp is withheld; the refusals of a supplied owner run as before.\n2. `packages/drivers/driver-sql/src/sql-driver-federated-key.ts`: `insertKeySource`.\n3. `packages/objectql/src/federated-object.ts`: `isStampableColumn`.\n\nTwo-minute check: run `plugin-audit-federated-columns.test.ts` in `objectql` and `federated-insert-owner-stamp.test.ts` in `plugin-security`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CY5RkTxcc2XmoEFQXU\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CY5RkTxcc2XmoEFQXU -->\n"
+}

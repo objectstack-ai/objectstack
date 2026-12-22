@@ -1,0 +1,38 @@
+{
+  "number": 42995,
+  "kind": "pull_request",
+  "title": "fix(service-datasource): a generated source file writes every name it did not author as an escaped literal",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "security",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T04:51:59Z",
+  "updated_at": "2026-12-22T07:17:33Z",
+  "closed_at": "2026-12-22T07:17:31Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T07:17:31Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42995",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjs8C8vSWgBwypbykasiaFJMx)_\n\nGHSA-7pv6-3mgf-g8rf\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 开发者用命令从外部数据库的表生成对象文件时,表名、列名里带引号等特殊字符也能生成正确可用的文件;普通名字生成的内容一字不变。\n- 为了守住一条规则:从外部读来的名字只当作文字写进生成的文件。\n- 只影响生成文件的那一步,已经生成并提交的文件不受影响;出错时可以直接撤回。\n- 要你做的事:无。\n\n## What changes\n\n- **Object drafts** (`os datasource introspect`, the object-draft doors). Every value the renderer did not write itself goes through one of three functions in the new `ts-source-text.ts`: a quoted literal, an object key (bare only when it is a plain identifier), or the text of a line comment. Control characters, line and paragraph separators, bidirectional controls and lone surrogates are written as `\\uXXXX`. This covers the remote schema and table, column and type names in review comments, the primary-key comment, the object's name, label and datasource, a caller's rename, and the export's binding, which is always an identifier.\n- **Generated record types** (`os generate types`). An object's or a field's label stays inside its block comment.\n- **The generated ui app** (`objectui dev`, `serve`, `build`). A route path taken from a file name is written as an attribute value holding exactly that path, and the app title as escaped HTML text.\n- An ordinary name renders byte for byte as before.\n\nRead first: `renderObjectSource` in `packages/services/service-datasource/src/external-datasource-service.ts`, then `ts-source-text.ts`. The risk is an ordinary draft that changes; one test holds a whole ordinary file, taken from the renderer before this change.\n\n## Tests\n\n- `external-object-draft-authorised-shape.test.ts`: drafts whose every name holds a special character, 18 cases, each with no namespace, an ordinary one and a marked one. The file is parsed as a whole: it must be one import and one export of a single object literal whose values equal the draft's definition. A control proves the parser refuses a second statement. 19 cases were red before the change, and the ordinary-draft case was green before and after.\n- `generate-types-comment-text.pin.test.ts`: 6 cases, 4 red before.\n- `app-generator.test.ts`: 2 new cases, 1 red before.\n- Suites: `@objectstack/service-datasource` 1,361 tests, `ui/packages/cli` 427 tests, both passing, with their typechecks and the typecheck of `@objectstack/cli`. The full `@objectstack/cli` suite is left to CI.\n\n## Acceptance notes\n\n- A remote table whose whole name is a JavaScript reserved word, drafted with no namespace, still gives an export binding that does not compile, as before. It is not part of this rule.\n\n## Verification\n\n`pnpm --filter @objectstack/service-datasource exec vitest run src/__tests__/external-object-draft-authorised-shape.test.ts` should print 34 tests passed.\n\nDerived gates ran locally: 86 commands. The ones that need every package built (`check:dual-build-cjs-loads`, the three `check:i18n*`), a commit the shallow clone lacks (`check-plugin-teardown-shape --self-test`) or more time or memory than this container has are left to CI, whose check runs on this head are the reading.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcTi3YwCm9c2cBW5hPw\n\n<!-- signed: security@sunhaolin · sunhaolin · session_017xRBcTi3YwCm9c2cBW5hPw -->\n"
+}

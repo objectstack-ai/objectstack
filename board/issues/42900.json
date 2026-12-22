@@ -1,0 +1,34 @@
+{
+  "number": 42900,
+  "kind": "issue",
+  "title": "fix(driver-sql): on external SQL Server and Oracle tables, paging by a datetime column skips and repeats rows",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T02:28:53Z",
+  "updated_at": "2026-12-22T07:10:40Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/42900",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CZQ1xyJzZf4uJEjuaj\n\nFiling gate: ① product defect with reach · Source: fleet (measured by the card thread of #42844, whose fix covers PostgreSQL only)\nType: Bug · area:data · Suggested-grade: p2 — same silent loss as #42844, on external tables read from SQL Server and Oracle.\nIf-never-done: wrong-data — an integration that reads an external SQL Server or Oracle table in pages by a datetime column skips rows and repeats others with no error.\nDedupe: `paging updated_at skips rows`, `datetime2 order millisecond` — only #42844 (PostgreSQL).\n\n## What\nThe filter compares an instant at the millisecond (ruling 7838010433). `ORDER BY` uses the stored value, which is finer on these two databases.\n\nMeasured through the driver's `find` with 120 rows and the same stamps as on PostgreSQL, ascending / descending:\n- page size 1 returned 59 / 40 rows;\n- page size 5 returned 130 / 118 rows, of which 99 / 94 were distinct.\n\nSQL Server 2022 with `datetime2(7)` and Oracle Free with `TIMESTAMP(6) WITH TIME ZONE` gave exactly these numbers. MySQL and SQLite returned 120 of 120.\n\n## Done when\n- The loop returns each row once on both databases, at page sizes 1 and 5, ascending and descending.\n- The cost on an indexed column is measured and stated, as #42844 does for PostgreSQL.\n\nOrder: after #42844, whose bounding approach it should reuse where the dialect allows.\nBlocked-by: #42844"
+}

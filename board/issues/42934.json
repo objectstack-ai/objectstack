@@ -1,0 +1,37 @@
+{
+  "number": 42934,
+  "kind": "pull_request",
+  "title": "fix(lint): refuse an agent write-back to a picklist-backed select at the publish door",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T03:12:53Z",
+  "updated_at": "2026-12-22T04:15:24Z",
+  "closed_at": "2026-12-22T04:15:22Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T04:15:22Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/42934",
+  "body": "Fixes #42753\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:在运行时发布智能体时,把回写目标指向“引用共享选项列表的单选字段”会被拒收(422),与命令行校验和构建的结论一致,此前这里会被放行。\n- 为什么做:修复智能体回写功能的一个校验漏洞,让发布入口与命令行两处给出同一判定(发版质检发现)。\n- 出错会怎样:若判错,作者会被拒收一个本应接受的回写字段;本改动只读不写,撤回即可恢复原状。\n- 要你做什么:无。\n\n## What changes\n\n`agent-write-back-select-no-inline-options` refuses a select field that reads its options from a shared `picklist`. The runtime publish door judges the agent against objects as the host serves them, and a served picklist field carries the list's options written beside `picklist`. `inlineOptionValues` read those options as the field's own, so the rule never fired at the door: the one-field and several-field write-back forms published (200) while `os validate` / `os build` refused them.\n\n`inlineOptionValues` now returns \"no inline options\" for any field that names a `picklist`, the same reading `selectOptionsOf` in `flow-select-options.ts` already uses. The schema refuses an authored field carrying both `picklist` and `options`, so the only field that has both is a served one, and it is the one this rule must refuse. A genuine inline select (no `picklist`) is judged exactly as before, including the `allowedValues` \"is not an option\" check. The rule's doc comment now says a served picklist field is judged the same way.\n\nFiles: `packages/lint/src/validate-agent-write-back.ts`, its test file, and a `patch` changeset for `@objectstack/lint`.\n\n## Tests\n\nNew pin in `validate-agent-write-back.test.ts`: a served `showcase_account` object whose `lead_source` is `{ type: 'select', picklist: 'lead_sources', options: [...] }`, judged through `runRuntimeAuthoringRules` (the publish door's rule runner). The one-field form, the several-field form (`lead_source` + `name`) and a form narrowing to a served option are each refused with exactly one error, under the no-inline-options rule, worded for the shared picklist.\n\n<details><summary>Readings (at b9c196a27)</summary>\n\n- `pnpm --filter @objectstack/lint exec vitest run --maxWorkers=2 src/validate-agent-write-back.test.ts`: 49 passed.\n- Ablation (fix line deleted through `scripts/ablation-replace.mjs`, anchor 1 to 0): 3 failed / 46 passed, exactly the three new pins; restored to the HEAD blob `b964bf6`, `git diff HEAD` empty.\n- `pnpm --filter @objectstack/lint test`: 286 files, 11362 passed, 5 skipped.\n- `pnpm --filter @objectstack/lint typecheck`: tsc clean; `check:test-typecheck` OK.\n- `dispatch-gates --commands` (66 families): 62 exit 0. Not measured: `check:docs-transcript-drift`, `check:dual-build-cjs-loads`, `check:lean-entry-closure` (exit 3, prerequisite: built `dist/` of packages this diff does not touch) and `check:type-check-debt` (killed by a 280 s local timeout). CI runs all four.\n\n</details>\n\n## Acceptance notes\n\n- The card's runtime-door acceptance (PUT answers 422 and GET answers 404) is not driven by an HTTP integration test here. The claim's file surface is the rule and its unit test. The pin drives the rule through the same runner the door calls (`runRuntimeAuthoringRules`), with the served object shape. An HTTP-level pin would live outside this surface.\n\n## Verification\n\nRead first: `packages/lint/src/validate-agent-write-back.ts`, `inlineOptionValues` (the one-line guard is the whole fix).\n\nTwo-minute check: `pnpm --filter @objectstack/lint exec vitest run --maxWorkers=2 src/validate-agent-write-back.test.ts`. Expect 49 passed. Delete the `picklist` guard line and three tests go red.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmRpjD1aRkbpKmp9mZW\n"
+}

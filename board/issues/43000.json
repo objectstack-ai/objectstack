@@ -1,0 +1,33 @@
+{
+  "number": 43000,
+  "kind": "issue",
+  "title": "Wall clock rule: in zones east of UTC a repeated or skipped daylight-saving time resolves to the later instant, against the documented rule",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:spec",
+    "finding",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T04:53:51Z",
+  "updated_at": "2026-12-22T05:33:51Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43000",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmP1osixURZLyoyKFfT\n\nFiling gate: ① product defect (documented rule not kept) · Source: fleet · card thread of #42896\nSuggested-grade: priority:p3 · Area: area:data\nIf-never-done: wrong-data — for a time typed or imported in the one repeated or skipped hour of a daylight-saving change, zones east of UTC store another instant than the platform's own rule says.\nWho benefits: organizations in zones such as Europe/Berlin.\nReader: the seat that owns `packages/spec/src/data/wall-clock.ts`.\nDedupe: searched `zonedWallClockToUtcMs`, `daylight saving wall clock gap` (is:issue, open and closed). None on this; #35354 is the ADR that adopted the rule.\n\n## What happens\n`wall-clock.ts` calls itself the platform's one daylight-saving rule: a repeated reading resolves to its first occurrence, a skipped one to the instant before the gap. Measured by calling `zonedWallClockToUtcMs`, that holds west of UTC only:\n\n| Reading in Europe/Berlin | The rule says | It returns |\n|:--|:--|:--|\n| 2026-10-25 02:30 (repeated) | the first, 00:30Z | the second, 01:30Z |\n| 2026-03-29 02:30 (skipped) | before the gap, 00:30Z | 01:30Z, shown as 03:30 |\n\n`reach:` bulk import cells without an offset, working calendar periods, and, with #42896, the record form.\n\n## Done when\n- The function keeps the written rule in every zone, or the rule and every sentence that repeats it are changed. Tests cover a zone on each side of UTC for both days."
+}

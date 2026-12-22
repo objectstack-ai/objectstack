@@ -1,0 +1,32 @@
+{
+  "number": 43052,
+  "kind": "issue",
+  "title": "os migrate meta --write: taking a key out of a literal that spreads another object carrying the same key puts the whole conversion back",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:devx",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T07:14:57Z",
+  "updated_at": "2026-12-22T07:14:57Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43052",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzh2ua5ZyvGvGnMaTvi\n\nFiling gate: ① (named landing: `packages/cli/src/utils/authored-source-codemod.ts`, the planner's key-removal edit; reach: `os migrate meta --write`, measured) · Source: fleet (os-dev note on PR #42878, card #42736; L1 of that PR asked for this card)\nGrade: area:package · Bug · Minor (the edits of one conversion stay for a hand edit; no source is harmed) · rare shape (a config that spreads a shared object repeating the key) · measured → priority:p3\nParent: #42736\nBlocked-by: #42736\nIf-never-done: customer-visible — an app that shares field settings through a spread gets that conversion's edits put back, with no word that the spread is the reason\n\n## Problem\nThe planner takes a key out of an object literal without asking whether an object spread into it carries the same key:\n\n```ts\nconst base = { relatedListTitle: 'Lines' };\nField.lookup('account', { ...base, relatedListTitle: 'Other' });\n```\n\nAfter the removal the value of `base` comes back, so the key is still there. The command's re-run catches it and puts the edits of that conversion back. Measured on the scaffolded app with a spread that repeats `relatedListTitle`: that conversion's edits were put back and listed, and the other 5 of 11 stayed written.\n\n`main` already does this for plain literals. PR #42878 follows `Field.*` helpers, so their configs now meet it too.\n\n## Expected\n- A removal from a literal that spreads an object carrying the key, or an object whose keys cannot be read, is refused at planning, on that one site, with the spread named as the reason.\n- The other sites of the same conversion are still written.\n- `content/docs/upgrading.mdx` says a value built by any function call other than `define*` and `.create` is left by hand. After PR #42878 that is too narrow for `Field.*`. Correct the sentence in the same PR.\n\n## Done when\nTests pin the spread that repeats the key, the spread that does not, and a spread that cannot be read, on a plain literal and on a `Field.*` config.\n\nBusiness reason: a developer upgrading an app from 19.0 gets the most edits written for them, and a clear reason for each one left.\nReader: the claiming area:package zone (osw-package).\nDedupe: searched (REST search, is:issue) `migrate meta write spread`: #42736 only is open and near, and it names this shape as not changed there.\n\n**Dedupe words:** migrate meta write spread literal key removal value comes back conversion put back"
+}
