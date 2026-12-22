@@ -43,8 +43,6 @@
 
 import type {
     CreateDataRequest,
-    UpdateDataRequest,
-    DeleteDataRequest,
     BatchDataRequest,
     CreateManyDataRequest,
     UpdateManyDataRequest,
@@ -124,8 +122,8 @@ type CrossObjectBatchOp = {
     data?: Record<string, any>;
     /**
      * The single-record door's optimistic lock, per operation (update and
-     * delete only; the spec refuses it on a create). See
-     * {@link runVersionedWrite}.
+     * delete only; the spec refuses it on a create), judged before the first
+     * op runs — see the route's version phase.
      */
     expectedVersion?: string;
 };
@@ -242,51 +240,6 @@ function namingFailedOperation(res: any, failedOperation: FailedBatchOperation |
         body && typeof body === 'object' && !Array.isArray(body) ? { ...body, failedOperation } : body,
     );
     return named;
-}
-
-/**
- * Run one update or delete of the cross-object batch that carries an
- * `expectedVersion`, through the single-record door's own write:
- * `updateData` / `deleteData` of the protocol, the methods
- * `PATCH` / `DELETE /data/:object/:id` call with the `If-Match` token. They
- * compare the token with the record's current version before anything is
- * written, and a stale one throws the protocol's `ConcurrentUpdateError`,
- * which the route's catch answers `409 CONCURRENT_UPDATE` with
- * `currentVersion` / `currentRecord` (the error door's structured arm) and
- * `failedOperation`. The throw leaves the transaction, so every earlier op of
- * the batch rolls back: one version check, one 409 body, on both doors.
- *
- * `trxCtx` carries the caller's context and the open transaction, as for the
- * create arm; the version probe reads through the ambient transaction store,
- * so it sees this batch's own uncommitted writes.
- *
- * What the echo is: an update echoes the record as the protocol answers it
- * (its write-response rules applied there), and its `droppedFields` ride the
- * batch's list with this op's index; a delete echoes the protocol's
- * `success`. An op WITHOUT a token keeps the direct engine arms below.
- */
-async function runVersionedWrite(
-    p: any,
-    op: CrossObjectBatchOp,
-    data: Record<string, any> | undefined,
-    index: number,
-    trxCtx: any,
-    dropped: Array<DroppedFieldsEvent & { index: number }>,
-): Promise<unknown> {
-    const id = String(batchOpRowAddress(op, data));
-    if (op.action === 'update') {
-        const request: ServerScopedDataRequest<UpdateDataRequest> = {
-            object: op.object, id, data: data ?? {}, expectedVersion: op.expectedVersion, context: trxCtx,
-        };
-        const answer: any = await p.updateData(request);
-        for (const e of (answer?.droppedFields ?? []) as DroppedFieldsEvent[]) dropped.push({ ...e, index });
-        return answer?.record;
-    }
-    const request: ServerScopedDataRequest<DeleteDataRequest> = {
-        object: op.object, id, expectedVersion: op.expectedVersion, context: trxCtx,
-    };
-    const answer: any = await p.deleteData(request);
-    return answer?.success;
 }
 
 /**
@@ -448,8 +401,13 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                 // blank) is refused as the single-record door refuses it
                 // (`versionTokenRefusal`), before the transaction opens. The
                 // spec has already refused a non-string and a token on a create.
+                // An op whose row is a `{ $ref }` addresses a record this batch
+                // creates, which has no version the caller could have read.
                 for (const [index, op] of ops.entries()) {
-                    const refusal = versionTokenRefusal(op.expectedVersion, `Operation ${index}'s \`expectedVersion\``);
+                    const refusal = versionTokenRefusal(op.expectedVersion, `Operation ${index}'s \`expectedVersion\``)
+                        ?? (op.expectedVersion !== undefined && isBatchRef(batchOpRowAddress(op, op.data))
+                            ? `Operation ${index}'s \`expectedVersion\` addresses a record this batch creates, which has no stored version to compare: drop the token`
+                            : undefined);
                     if (refusal) {
                         res.status(400).json({
                             error: refusal,
@@ -475,6 +433,16 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                 // nothing under the short name, and the op passed on as unknown
                 // to an engine that does resolve it.
                 const p = await this.resolveProtocol(environmentId, req);
+                // [#42729] A protocol that cannot judge a version refuses a
+                // versioned batch rather than run it unguarded: the caller asked
+                // for a conditional write.
+                if (typeof p.assertRecordVersion !== 'function' && ops.some((op) => op.expectedVersion !== undefined)) {
+                    res.status(501).json({
+                        error: 'This runtime cannot check expectedVersion on a batch operation: send the batch without it, or save each record through its own door with If-Match',
+                        code: 'NOT_IMPLEMENTED',
+                    });
+                    return;
+                }
                 const objects = new Map<string, any>();
                 const checked = new Set<string>();
                 for (const op of ops) {
@@ -564,6 +532,29 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                 let entered = false;
                 const runOps = async (trxCtx: any): Promise<any[]> => {
                     entered = true;
+                    // [#42729] The version phase: every operation that carries
+                    // `expectedVersion` is judged by the protocol's own check
+                    // (`assertRecordVersion`, the one `PATCH` / `DELETE` ask
+                    // with `If-Match`) BEFORE the first operation writes, inside
+                    // this transaction. So a token is judged against the record
+                    // as it stood when the batch began: an earlier op of this
+                    // batch that moves a later op's record (a line write that
+                    // recomputes its header's roll-up, a header written last
+                    // because it closes the record) is the batch's own write,
+                    // not another writer's. A stale token throws the protocol's
+                    // `ConcurrentUpdateError` out of the transaction, which the
+                    // catch answers 409 CONCURRENT_UPDATE (`currentVersion`,
+                    // `currentRecord`) naming the op, and nothing is written.
+                    for (const [index, op] of ops.entries()) {
+                        if (op.expectedVersion === undefined) continue;
+                        failedOperation = { index, object: op.object };
+                        await p.assertRecordVersion!({
+                            object: op.object,
+                            id: String(batchOpRowAddress(op, op.data)),
+                            expectedVersion: op.expectedVersion,
+                            context: trxCtx,
+                        });
+                    }
                     const out: any[] = [];
                     for (const [index, op] of ops.entries()) {
                         failedOperation = { index, object: op.object };
@@ -598,11 +589,6 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                                 dropped.push({ ...e, index });
                             }
                             out.push(created?.record);
-                        } else if (op.expectedVersion !== undefined) {
-                            // A versioned update or delete runs through the
-                            // single-record door's own write, which asks the
-                            // version first (see `runVersionedWrite`).
-                            out.push(await runVersionedWrite(p, op, data, index, trxCtx, dropped));
                         } else if (op.action === 'update') {
                             // Update needs no ingress detour for the WRITE half:
                             // the engine enforces both static `readonly` (#2948)

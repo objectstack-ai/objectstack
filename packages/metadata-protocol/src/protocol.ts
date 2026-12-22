@@ -5343,6 +5343,27 @@ export class ObjectStackProtocolImplementation implements
     }
 
     /**
+     * [#42729] The optimistic-lock check of `updateData` / `deleteData`, on its
+     * own and writing nothing: `expectedVersion` judged against the record's
+     * current version exactly as those two doors judge it (the same
+     * {@link assertVersionMatch}), throwing `ConcurrentUpdateError` (409
+     * `CONCURRENT_UPDATE`, `currentVersion` / `currentRecord` as the caller
+     * reads them) on a mismatch and `MalformedVersionTokenError` (400) on the
+     * quoted-empty token. A record that is not there, or that the caller's read
+     * returns no row for, is no conflict, as on those doors.
+     *
+     * The cross-object batch asks it for every versioned operation BEFORE the
+     * first one runs, inside its transaction, so each token is judged against
+     * the record as it stood when the batch began: an earlier operation of the
+     * same batch that moves a later one's record (a line write recomputing its
+     * header's roll-up) is the batch's own write, never a conflict.
+     */
+    async assertRecordVersion(request: { object: string, id: string, expectedVersion?: string, context?: any }): Promise<void> {
+        this.assertObjectRegistered(request.object);
+        await this.assertVersionMatch(request.object, request.id, request.expectedVersion, request.context);
+    }
+
+    /**
      * [#7823] The write-response `internal: true` strip, exposed for generic
      * write ingresses that live OUTSIDE this class. The one consumer today is
      * the REST cross-object transactional batch (`POST /batch` in

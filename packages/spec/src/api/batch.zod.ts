@@ -464,12 +464,14 @@ export const CrossObjectBatchOperationSchema = lazySchema(() => z.object({
   expectedVersion: z.string().optional().describe(
     'Update and delete only: the optimistic concurrency token of the record this operation addresses '
     + '(typically the `updated_at` value the client read), the same token `expectedVersion` / `If-Match` '
-    + 'carries on the single-record door. The operation is then run as that door runs it: when the token '
-    + 'does not match the record\'s current version the request answers 409 CONCURRENT_UPDATE with '
-    + '`currentVersion` and `currentRecord` (the record as the caller reads it) and `failedOperation` '
-    + 'naming this operation, and nothing in the batch is written. An empty or blank token is refused '
-    + '400 VALIDATION_FAILED, not treated as omitted, and a delete of a record that is gone answers 404 '
-    + 'RECORD_NOT_FOUND as that door does. Refused on a create. Optional: omit to write without the check.'),
+    + 'carries on the single-record door, judged by the same check. Every token of the batch is judged '
+    + 'before the first operation runs, against the record as it stood when the batch began, so a write of '
+    + 'this batch that moves a later operation\'s record is never a conflict. A token that does not match '
+    + 'answers 409 CONCURRENT_UPDATE with `currentVersion` and `currentRecord` (the record as the caller '
+    + 'reads it) and `failedOperation` naming this operation, and nothing in the batch is written. An empty '
+    + 'or blank token is refused 400 VALIDATION_FAILED, not treated as omitted, and so is a token on an '
+    + 'operation that addresses a record the same batch creates. Refused on a create. Optional: omit to '
+    + 'write without the check.'),
 }).superRefine((op, ctx) => {
   // Declared ≠ enforced: a create has no stored version to compare, so a
   // token on one is refused rather than silently ignored.

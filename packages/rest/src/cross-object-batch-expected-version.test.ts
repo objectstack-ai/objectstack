@@ -13,6 +13,10 @@
  * SQLite driver that rolls back, so "nothing landed" is read from the table.
  * The parent and the child row are each pinned as the stale op, each placed
  * AFTER a fresh write in the same batch, so the refusal must undo that write.
+ * Every token is judged before the first op runs, so a line write that moves
+ * its header's version through the roll-up is the batch's own write and never
+ * a conflict for the header written after it (the order a closing header save
+ * takes).
  */
 
 import { describe, it, expect, afterEach } from 'vitest';
@@ -26,6 +30,9 @@ const INVOICE = {
   name: 'ev_invoice', label: 'Invoice',
   fields: {
     memo: { name: 'memo', type: 'text' as const },
+    // A roll-up of the lines: a line write recomputes it, which moves the
+    // invoice's own `updated_at` inside the batch.
+    quantity_sum: { name: 'quantity_sum', type: 'summary' as const, summaryOperations: { object: 'ev_line', function: 'sum', field: 'quantity' } },
   },
 };
 const LINE = {
@@ -182,6 +189,18 @@ describe('[#42729] a stale version on a cross-object batch op refuses the whole 
     expect((await ctx.read('ev_line', 'line-2')).quantity).toBe(2);
   });
 
+  it('a line write that moves the header through its roll-up is not a conflict for the header written after it', async () => {
+    const ctx = await boot();
+    const answer = await ctx.batch([
+      { object: 'ev_line', action: 'update', id: 'line-1', data: { quantity: 4 }, expectedVersion: ctx.asRead.line.updated_at },
+      { object: 'ev_invoice', action: 'update', id: 'inv-1', data: { memo: 'closed' }, expectedVersion: ctx.asRead.invoice.updated_at },
+    ]);
+    expect(answer.status).toBe(200);
+    const invoice = await ctx.read('ev_invoice', 'inv-1');
+    expect(invoice.memo).toBe('closed');
+    expect(invoice.quantity_sum).toBe(4);
+  });
+
   it('control: an op with no version writes unguarded, as before', async () => {
     const ctx = await boot();
     await ctx.engine.update('ev_invoice', { id: 'inv-1', memo: 'from A' });
@@ -204,6 +223,18 @@ describe('[#42729] a version token the batch cannot judge is refused before anyt
     expect(answer.body.code).toBe('VALIDATION_FAILED');
     expect(answer.body.failedOperation).toEqual({ index: 1, object: 'ev_invoice' });
     expect((await ctx.read('ev_line', 'line-1')).quantity).toBe(1);
+  });
+
+  it('a token on an op that addresses a record this batch creates: 400 VALIDATION_FAILED naming the op, nothing written', async () => {
+    const ctx = await boot();
+    const answer = await ctx.batch([
+      { object: 'ev_line', action: 'create', data: { id: 'line-2', invoice: 'inv-1', quantity: 2 } },
+      { object: 'ev_line', action: 'update', data: { id: { $ref: 0 }, quantity: 3 }, expectedVersion: ctx.asRead.line.updated_at },
+    ]);
+    expect(answer.status).toBe(400);
+    expect(answer.body.code).toBe('VALIDATION_FAILED');
+    expect(answer.body.failedOperation).toEqual({ index: 1, object: 'ev_line' });
+    expect(await ctx.read('ev_line', 'line-2')).toBeNull();
   });
 
   it('a token on a create: 400 VALIDATION_FAILED at expectedVersion, nothing written', async () => {
