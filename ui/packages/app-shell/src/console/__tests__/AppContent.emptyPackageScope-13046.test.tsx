@@ -305,11 +305,14 @@ describe('a record route reads the objects its declared record page binds (objec
 describe('the root of an app whose package holds none of its objects reads by name too (objectstack#34211)', () => {
   it("Setup's open (the root of an app whose package holds no objects of its own): its entries' required objects in one presence read, no package list (objectstack#41809), never the whole registry (objectstack#34211)", async () => {
     boot('/apps/setup');
-    await waitFor(() => expect(objectCalls()).toContain('object?names=sys_member'));
+    // Then it lands on its first entry, an object's route, which reads its own
+    // names by name; the whole registry is read at no point. The landing's read
+    // goes out only once the presence read has answered and the redirect has
+    // rendered, so the wait covers both reads: a fixed settle after the first
+    // one alone loses that race on a loaded runner.
+    await waitFor(() => expect(objectCalls().slice(0, 2)).toEqual(['object?names=sys_member', 'object/sys_environment']));
     await settle();
 
-    // Then it lands on its first entry, an object's route, which reads its own
-    // names by name; the whole registry is read at no point.
     expect(objectCalls().slice(0, 2)).toEqual(['object?names=sys_member', 'object/sys_environment']);
     expect(objectCalls().some((c) => c.startsWith('object?package='))).toBe(false);
     expect(objectCalls()).not.toContain('object');

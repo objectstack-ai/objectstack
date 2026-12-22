@@ -415,6 +415,55 @@ describe('empty(object)', () => {
   });
 });
 
+describe('what a `purge` dispatch says about the act (`options.recycleBin`)', () => {
+  /** The act each `purge` dispatch carried, beside its answer. */
+  function recordActs(engine: ObjectQL) {
+    const acts: Array<{ object: string; act: unknown; result: unknown }> = [];
+    engine.registerMiddleware(async (opCtx: any, next: () => Promise<void>) => {
+      await next();
+      if (opCtx.operation === 'purge') acts.push({ object: opCtx.object, act: opCtx.options?.recycleBin, result: opCtx.result });
+    });
+    return acts;
+  }
+
+  it('one entry: its id, the record it held, its row count and its organization, and no value of a deleted row', async () => {
+    const { engine, driver } = await makeEngine();
+    const acts = recordActs(engine);
+    driver.seed('contact', { id: 'c1', name: 'Ada Secret', account: 'acc1' });
+    const seeded = await seedEntries(engine, driver);
+    const entry = seeded.of('acc1');
+
+    await expect(engine.purge(entry.id as string, ORG1_USER)).resolves.toBe(true);
+
+    expect(acts).toEqual([{
+      object: 'account',
+      act: { kind: 'purge', entryId: entry.id, recordId: 'acc1', recordCount: 2, organizationId: 'org_1' },
+      result: true,
+    }]);
+    expect(JSON.stringify(acts)).not.toMatch(/Acme|Ada Secret/);
+  });
+
+  it('an empty says it is one, and its answer is the count', async () => {
+    const { engine, driver } = await makeEngine();
+    const acts = recordActs(engine);
+    await seedEntries(engine, driver);
+
+    await engine.empty('loner', ORG1_USER);
+
+    expect(acts).toEqual([{ object: 'loner', act: { kind: 'empty' }, result: 2 }]);
+  });
+
+  it('a permanent delete carries none: its delete hooks name the record', async () => {
+    const { engine, driver } = await makeEngine();
+    const acts = recordActs(engine);
+    driver.seed('loner', { id: 'l1', name: 'one' });
+
+    await engine.delete('loner', { where: { id: 'l1' }, permanent: true, ...ORG1_USER });
+
+    expect(acts.map((a) => a.act)).toEqual([undefined]);
+  });
+});
+
 /** A security layer that records `verdict` as its Layer-0 tenant verdict on every `purge` dispatch. */
 function recordVerdictOnPurge(engine: ObjectQL, verdict: unknown) {
   engine.registerMiddleware(async (opCtx: any, next: () => Promise<void>) => {

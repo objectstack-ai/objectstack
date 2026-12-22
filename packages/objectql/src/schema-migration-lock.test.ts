@@ -185,15 +185,23 @@ describe('Postgres', () => {
 });
 
 describe('MySQL', () => {
-  it('uncontended: GET_LOCK with no wait, NOT ONE line printed; release is RELEASE_LOCK on the same session', async () => {
-    const f = fakeDriver('mysql', () => ({ locked: 1 }));
+  /** What a MySQL session answers the question which database it is on; every other statement is `answer`'s. */
+  const onDatabase = (db: unknown, answer: (sql: string, bindings: readonly unknown[]) => unknown) =>
+    (sql: string, bindings: readonly unknown[]) => (sql === WHICH_DATABASE ? { db } : answer(sql, bindings));
+  const WHICH_DATABASE = 'select if(@@lower_case_table_names = 0, database(), lower(database())) as db';
+  /** The lock's name on the database `app`, spelled out: a changed derivation lets an old and a new migrator run side by side. */
+  const APP_LOCK = 'objectstack:schema-migrate:a172cedcae47474b615c54d510a5d84a';
+
+  it('uncontended: it asks its database, then GET_LOCK with no wait, NOT ONE line printed; release is RELEASE_LOCK on the same session', async () => {
+    const f = fakeDriver('mysql', onDatabase('app', () => ({ locked: 1 })));
     const warn = vi.fn();
     const lock = await acquireSchemaMigrationLock(f.driver, { database: DB, warn });
     expect(warn).not.toHaveBeenCalled();
     await lock!.release();
     expect(f.statements.map((s) => [s.sql, s.bindings])).toEqual([
-      ['select GET_LOCK(?, 0) as locked', [SCHEMA_MIGRATION_LOCK_NAME]],
-      ['select RELEASE_LOCK(?)', [SCHEMA_MIGRATION_LOCK_NAME]],
+      [WHICH_DATABASE, []],
+      ['select GET_LOCK(?, 0) as locked', [APP_LOCK]],
+      ['select RELEASE_LOCK(?)', [APP_LOCK]],
     ]);
     expect(new Set(f.statements.map((s) => s.connection))).toEqual(new Set([f.connection]));
     expect(f.destroyed).toEqual([f.connection]);
@@ -201,25 +209,80 @@ describe('MySQL', () => {
 
   it('contended: ONE line, then GET_LOCK bounded in whole seconds', async () => {
     let tries = 0;
-    const f = fakeDriver('mysql', () => ({ locked: tries++ === 0 ? 0 : 1 }));
+    const f = fakeDriver('mysql', onDatabase('app', () => ({ locked: tries++ === 0 ? 0 : 1 })));
     const warn = vi.fn();
     await acquireSchemaMigrationLock(f.driver, { database: DB, warn, waitMs: 4_500 });
     expect(warn).toHaveBeenCalledTimes(1);
     expect(f.statements.map((s) => [s.sql, s.bindings])).toEqual([
-      ['select GET_LOCK(?, 0) as locked', [SCHEMA_MIGRATION_LOCK_NAME]],
-      ['select GET_LOCK(?, ?) as locked', [SCHEMA_MIGRATION_LOCK_NAME, 5]],
+      [WHICH_DATABASE, []],
+      ['select GET_LOCK(?, 0) as locked', [APP_LOCK]],
+      ['select GET_LOCK(?, ?) as locked', [APP_LOCK, 5]],
     ]);
   });
 
-  it.each([[0, 'timed out'], [null, 'errored']])('⛔ GET_LOCK answering %s (%s) REFUSES and closes the session', async (answer, _why) => {
+  it.each([[0, 'timed out'], [null, 'errored']])('⛔ GET_LOCK answering %s (%s) REFUSES, naming this database\'s lock, and closes the session', async (answer, _why) => {
     let tries = 0;
-    const f = fakeDriver('mysql', () => ({ locked: tries++ === 0 ? 0 : answer }));
+    const f = fakeDriver('mysql', onDatabase('app', () => ({ locked: tries++ === 0 ? 0 : answer })));
     const failure = await acquireSchemaMigrationLock(f.driver, { database: DB, warn: vi.fn() }).then(
       () => null,
       (e: unknown) => e,
     );
     expect(failure).toBeInstanceOf(Error);
     expect((failure as Error).message).toMatch(/^Refusing to migrate /);
+    expect((failure as Error).message).toContain(`'${APP_LOCK}'`);
+    expect(f.destroyed).toEqual([f.connection]);
+  });
+
+  /**
+   * One MySQL server: `GET_LOCK` names are server-wide and compared without
+   * case, and a name past 64 characters is refused.
+   */
+  function server() {
+    const holders = new Map<string, object>();
+    return (db: string) => {
+      const session = {};
+      return fakeDriver('mysql', onDatabase(db, (sql, bindings) => {
+        const name = String(bindings[0]);
+        if (name.length > 64) return new Error('ER_USER_LOCK_WRONG_NAME');
+        const key = name.toLowerCase();
+        if (sql.startsWith('select RELEASE_LOCK')) return { released: holders.delete(key) ? 1 : null };
+        if (holders.has(key) && holders.get(key) !== session) return { locked: 0 };
+        holders.set(key, session);
+        return { locked: 1 };
+      }));
+    };
+  }
+
+  it.each([
+    ['two names', 'crm', 'billing'],
+    ['two names that differ by case alone', 'App', 'app'],
+    ['two names of 64 characters that differ in the last', `${'d'.repeat(63)}1`, `${'d'.repeat(63)}2`],
+  ])('two databases on one server migrate at the same time: %s', async (_what, one, other) => {
+    const connect = server();
+    const warn = vi.fn();
+    const first = await acquireSchemaMigrationLock(connect(one).driver, { database: DB, warn });
+    const second = await acquireSchemaMigrationLock(connect(other).driver, { database: DB, warn });
+    expect(first).not.toBeNull();
+    expect(second).not.toBeNull();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('two migrators on ONE database still exclude each other, and the second takes the lock once the first lets go', async () => {
+    const connect = server();
+    const warn = vi.fn();
+    const first = await acquireSchemaMigrationLock(connect('crm').driver, { database: DB, warn });
+    await expect(acquireSchemaMigrationLock(connect('crm').driver, { database: DB, warn, waitMs: 1_000 }))
+      .rejects.toThrow(/^Refusing to migrate /);
+    expect(warn).toHaveBeenCalledTimes(1);
+    await first!.release();
+    await expect(acquireSchemaMigrationLock(connect('crm').driver, { database: DB, warn })).resolves.not.toBeNull();
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('⛔ a session on no database is refused before any lock statement, and closed', async () => {
+    const f = fakeDriver('mysql', onDatabase(null, () => ({ locked: 1 })));
+    await expect(acquireSchemaMigrationLock(f.driver, { database: DB, warn: vi.fn() })).rejects.toThrow(/is on no database/);
+    expect(f.statements.map((s) => s.sql)).toEqual([WHICH_DATABASE]);
     expect(f.destroyed).toEqual([f.connection]);
   });
 });

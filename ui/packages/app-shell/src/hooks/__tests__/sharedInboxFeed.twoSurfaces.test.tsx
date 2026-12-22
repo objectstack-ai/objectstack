@@ -194,9 +194,9 @@ const NINE = Array.from({ length: 9 }, (_, i) => ({
 }));
 
 /**
- * Ten messages, five of them read — the mixed cut. Three share a `(topic,
- * title)` so BOTH consumers' coalescing passes are exercised: the bell folds by
- * `(topic, title)`, Home by title, and the unread subset has to survive each.
+ * Ten messages, five of them read — the mixed cut. Three share a topic
+ * and title so BOTH consumers' coalescing passes are exercised: the bell folds
+ * by topic, title and linked record, Home by title, and the unread subset has to survive each.
  */
 const MIXED = [
   { id: 'ibx_01', notification_id: 'ntf_01', topic: 'approval.reminder', title: 'Approval reminder: INV-1008', created_at: '2026-08-11T04:30:00Z' },
@@ -209,7 +209,13 @@ const MIXED = [
   { id: 'ibx_08', notification_id: 'ntf_08', topic: 'invoice.paid', title: 'Invoice INV-1004 paid', created_at: '2026-08-10T22:00:00Z' },
   { id: 'ibx_09', notification_id: 'ntf_09', topic: 'deal.won', title: 'Deal won: Globex renewal', created_at: '2026-08-10T21:00:00Z' },
   { id: 'ibx_10', notification_id: 'ntf_10', topic: 'system.maintenance', title: 'Scheduled maintenance Sunday 02:00', created_at: '2026-08-10T20:00:00Z' },
-].map((r) => ({ ...r, user_id: 'u1', action_url: `/apps/showcase/x/record/${r.id}` }));
+].map((r) => ({
+  ...r,
+  user_id: 'u1',
+  // The digest links nowhere, as the real one does: a row linked to its own
+  // record is a group of its own (objectstack#42810).
+  action_url: r.topic === 'project.digest' ? null : `/apps/showcase/x/record/${r.id}`,
+}));
 
 /** Rows 06-10 are read; 01-05 are not. */
 const MIXED_READ_IDS = ['ntf_06', 'ntf_07', 'ntf_08', 'ntf_09', 'ntf_10'];
@@ -231,7 +237,7 @@ const READ_TITLES = [
 /**
  * Two unread messages sharing a TITLE across two different topics — the one
  * fixture where the surfaces' two folds disagree. The bell folds by
- * `(topic, title)` and sees two topics; Home's LIST folds by title alone (its
+ * topic first and sees two topics; Home's LIST folds by title alone (its
  * digest-collapsing rule, deliberately unchanged here) and renders one row.
  * The badge is the bell's question, so it answers the bell's fold: 2.
  */
@@ -281,6 +287,11 @@ const fakeAdapter = {
 
 vi.mock('../../providers/AdapterProvider', () => ({ useAdapter: () => fakeAdapter }));
 
+// Load the source's dynamic imports during collection, not inside a clocked case.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { AppHeader } from '../../layout/AppHeader';
 import { HomeActionCenter } from '../../console/home/HomeRail';
 import { useHomeInbox } from '../useHomeInbox';

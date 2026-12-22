@@ -36,8 +36,8 @@ export const PipelineDashboard: Dashboard = {
   widgets: [
     // --- Row 1: KPI tiles -------------------------------------------------
     // No `options` on these tiles: the number face comes from the dataset
-    // measure (`total_amount` / `avg_amount` declare `format` in
-    // `opportunity.dataset.ts`; their currency is the `amount` field's, the
+    // measure (`open_pipeline` / `total_amount` / `avg_amount` declare `format`
+    // in `opportunity.dataset.ts`; their currency is the `amount` field's, the
     // tenant default). A dataset-bound widget reads only the `options`
     // keys the spec declares (plus the `description` sub-caption), so an
     // `options.format` / `options.currency` here was inert.
@@ -46,9 +46,10 @@ export const PipelineDashboard: Dashboard = {
       type: 'metric',
       title: 'Total Pipeline',
       description: 'Total value of all open opportunities.',
-      filter: { stage: { $nin: ['closed_won', 'closed_lost'] } },
+      // "Open" is the measure's own filter, never this tile's, so the tile and a
+      // question that names the total pipeline read one number.
       dataset: 'crm_opportunity_metrics',
-      values: ['total_amount'],
+      values: ['open_pipeline'],
       layout: { x: 0, y: 0, w: 4, h: 2 },
     },
     {

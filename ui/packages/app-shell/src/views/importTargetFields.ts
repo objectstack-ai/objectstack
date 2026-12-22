@@ -34,6 +34,8 @@ export interface ImportTargetField {
   matchOnly?: boolean;
   options?: unknown;
   multiple?: boolean;
+  /** A platform column (`owner_id`): the wizard leaves it out of a template it names the columns of. */
+  system?: boolean;
 }
 
 /** Minimal slice of the permissions channel this helper consults. */
@@ -80,6 +82,7 @@ export function importTargetFields(
       ...(def?.options ? { options: def.options } : {}),
       // A field holding a list is never offered as a match key (#27567).
       ...(def?.multiple === true ? { multiple: true } : {}),
+      ...(def?.system === true ? { system: true } : {}),
     });
   }
   return out;

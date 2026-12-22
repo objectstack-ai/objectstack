@@ -16,8 +16,10 @@
  * - The package page's confirm in front of the local Install draws each
  *   refusal's findings in turn, and its button sends them confirmed.
  * - The catalog org card opens its own confirm for the same refusals; on a
- *   hosted environment (the tenant-runtime door, which forwards only
- *   `confirm_schema_upgrade`) it confirms the schema family alone.
+ *   hosted environment (the tenant-runtime door, which forwards
+ *   `confirm_schema_upgrade` and `confirm_access_upgrade`, objectstack#42663)
+ *   it confirms those two families and not the unique-scope one.
+ * - The package page's hosted dialog confirms the same two.
  *
  * Real subjects: `MarketplacePackagePage` and `MarketplacePage`, the real
  * `installLocal` and `installPackage` and the genuine runtime-config boot;
@@ -403,14 +405,120 @@ describe('the catalog org card confirms what the door stops its install for', ()
     expect(localPosts).toHaveLength(0);
   });
 
-  it('CONTROL hosted: an access refusal, which the tenant-runtime door forwards no key for, keeps the door\'s message and opens no confirm', async () => {
+  it('hosted: access then schema, each confirmed in the card\'s confirm, the resend carrying both tokens (objectstack#42663)', async () => {
     await boot(false);
-    const refusal = accessRefusal({ findings: [ACCESS_ORPHAN], findingSet: 'access-upgrade:h1' });
+    installs = [
+      accessRefusal({ findings: [ACCESS_ORPHAN], findingSet: 'access-upgrade:h1' }),
+      schemaRefusal({ findings: [RETYPE], findingSet: 'schema-upgrade:h1' }),
+    ];
+    await installFromOrgCard();
+
+    let dialog = await screen.findByTestId('org-install-confirm-dialog');
+    expect((await within(dialog).findAllByTestId('access-upgrade-finding')).map((li) => li.textContent)).toEqual([ACCESS_ORPHAN.describe]);
+    // The control plane asked, relayed: said as its ask, not this runtime's.
+    expect(within(dialog).getByTestId('access-upgrade-refused')).toHaveTextContent('«marketplace.install.accessUpgrade.refusedControlPlane»');
+    expect(cloudPosts[0]).not.toHaveProperty('confirm_access_upgrade');
+    fireEvent.click(within(dialog).getByTestId('org-install-confirm'));
+    await waitFor(() => expect(cloudPosts).toHaveLength(2));
+    expect(cloudPosts[1]).toMatchObject({ package_id: 'pkg_crm', confirm_access_upgrade: 'access-upgrade:h1' });
+    expect(cloudPosts[1]).not.toHaveProperty('confirm_schema_upgrade');
+
+    dialog = await screen.findByTestId('org-install-confirm-dialog');
+    await within(dialog).findAllByTestId('schema-upgrade-finding');
+    fireEvent.click(within(dialog).getByTestId('org-install-confirm'));
+    await waitFor(() => expect(cloudPosts).toHaveLength(3));
+    expect(cloudPosts[2]).toMatchObject({ confirm_access_upgrade: 'access-upgrade:h1', confirm_schema_upgrade: 'schema-upgrade:h1' });
+  });
+
+  it('hosted: an access refusal that lists nothing says it cannot be confirmed here, and opens no confirm', async () => {
+    await boot(false);
+    installs = [accessRefusal()];
+    await installFromOrgCard();
+
+    expect(await screen.findByText('«marketplace.install.accessUpgrade.refusedUnreadableControlPlane»')).toBeInTheDocument();
+    expect(screen.queryByTestId('org-install-confirm-dialog')).not.toBeInTheDocument();
+  });
+
+  it('CONTROL hosted: a unique-scope refusal, which the tenant-runtime door forwards no key for, keeps the door\'s message and opens no confirm', async () => {
+    await boot(false);
+    const refusal = uniqueRefusal([UNIQUE_CODE]);
     installs = [refusal];
     await installFromOrgCard();
 
     expect(await screen.findByText((refusal.body.error as { message: string }).message)).toBeInTheDocument();
     expect(screen.queryByTestId('org-install-confirm-dialog')).not.toBeInTheDocument();
     expect(cloudPosts).toHaveLength(1);
+  });
+});
+
+describe('the hosted dialog on the package page confirms the access findings the control plane stops an update for (objectstack#42663)', () => {
+  async function openHosted() {
+    await boot(false);
+    render(<MarketplacePackagePage />);
+    fireEvent.click(await screen.findByRole('button', { name: '«marketplace.action.installToCloud»' }));
+    const dialog = await screen.findByRole('dialog');
+    const install = within(dialog).getByRole('button', { name: '«marketplace.action.install»' });
+    await waitFor(() => expect(install).toBeEnabled());
+    return { dialog, install };
+  }
+
+  it('draws each finding in the door\'s sentence, sends exactly their token, and keeps it beside a later schema confirmation', async () => {
+    const { dialog, install } = await openHosted();
+    installs = [
+      accessRefusal({ findings: [ACCESS_ORPHAN], findingSet: 'access-upgrade:h1' }),
+      schemaRefusal({ findings: [RETYPE], findingSet: 'schema-upgrade:h1' }),
+    ];
+
+    fireEvent.click(install);
+    expect((await within(dialog).findAllByTestId('access-upgrade-finding')).map((li) => li.textContent)).toEqual([ACCESS_ORPHAN.describe]);
+    expect(within(dialog).getByTestId('access-upgrade-refused')).toHaveTextContent('«marketplace.install.accessUpgrade.refusedControlPlane»');
+    expect(screen.queryByText(/confirmAccessUpgrade|confirm_access_upgrade/)).not.toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '«marketplace.install.accessUpgrade.confirm»' }));
+    await within(dialog).findAllByTestId('schema-upgrade-finding');
+    expect(cloudPosts[1]).toEqual({ package_id: 'pkg_crm', seed_sample_data: false, confirm_access_upgrade: 'access-upgrade:h1' });
+    expect(within(dialog).queryByTestId('access-upgrade-findings')).not.toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '«marketplace.install.schemaUpgrade.confirm»' }));
+    await waitFor(() => expect(cloudPosts).toHaveLength(3));
+    expect(cloudPosts[2]).toEqual({
+      package_id: 'pkg_crm', seed_sample_data: false, confirm_schema_upgrade: 'schema-upgrade:h1', confirm_access_upgrade: 'access-upgrade:h1',
+    });
+  });
+
+  it('a token the findings outgrew is refused again: the fresh findings replace the old, and the next click sends the fresh token', async () => {
+    const { dialog, install } = await openHosted();
+    const fresh = { ...ACCESS_ORPHAN, describe: 'a finding that appeared since' };
+    installs = [
+      accessRefusal({ findings: [ACCESS_ORPHAN], findingSet: 'access-upgrade:old' }),
+      accessRefusal({ findings: [fresh], findingSet: 'access-upgrade:new' }),
+    ];
+
+    fireEvent.click(install);
+    fireEvent.click(await within(dialog).findByRole('button', { name: '«marketplace.install.accessUpgrade.confirm»' }));
+    expect(await within(dialog).findByText(fresh.describe)).toBeInTheDocument();
+    expect(within(dialog).queryByText(ACCESS_ORPHAN.describe)).not.toBeInTheDocument();
+    fireEvent.click(await within(dialog).findByRole('button', { name: '«marketplace.install.accessUpgrade.confirm»' }));
+    await waitFor(() => expect(cloudPosts).toHaveLength(3));
+    expect(cloudPosts.map((b) => b.confirm_access_upgrade)).toEqual([undefined, 'access-upgrade:old', 'access-upgrade:new']);
+  });
+
+  it('a refusal that lists nothing is said in the console\'s words, with no list and no confirm', async () => {
+    const { dialog, install } = await openHosted();
+    installs = [accessRefusal()];
+
+    fireEvent.click(install);
+    expect(await within(dialog).findByText('«marketplace.install.accessUpgrade.refusedUnreadableControlPlane»')).toBeInTheDocument();
+    expect(within(dialog).queryByTestId('access-upgrade-findings')).not.toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: '«marketplace.action.install»' })).toBeInTheDocument();
+  });
+
+  it('CONTROL — an install nobody refused draws no access findings and sends no token', async () => {
+    const { dialog, install } = await openHosted();
+
+    fireEvent.click(install);
+    await waitFor(() => expect(cloudPosts).toHaveLength(1));
+    expect(cloudPosts[0]).toEqual({ package_id: 'pkg_crm', seed_sample_data: false });
+    expect(within(dialog).queryByTestId('access-upgrade-findings')).not.toBeInTheDocument();
   });
 });

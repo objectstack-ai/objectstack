@@ -19,20 +19,25 @@ import {
   TooltipTrigger,
   cn,
 } from '@object-ui/components';
-import { EyeOff, GripVertical, MoreHorizontal } from 'lucide-react';
+import { EyeOff, GripVertical, MoreHorizontal, Upload } from 'lucide-react';
 import type { RelatedCardChrome } from './relatedListCompact';
 import { useDetailTranslation } from './useDetailTranslation';
 
 /**
  * A related panel's own `⋯` menu (objectstack#27524, Target 1): it holds
- * 隐藏 and nothing else. Moving is the ⠿ handle's ({@link RelatedPanelHandle});
+ * Import where the list offers it (objectstack#42538: the header row keeps ＋
+ * alone), and 隐藏. Moving is the ⠿ handle's ({@link RelatedPanelHandle});
  * a panel does not collapse — its header row opens its whole list.
  */
 export const RelatedCardMenu: React.FC<{
   chrome: RelatedCardChrome;
   /** The panel's title, for the trigger's accessible name. */
   title: string;
-}> = ({ chrome, title }) => {
+  /** Imports into this list; absent, the menu offers no Import. */
+  onImport?: () => void;
+  /** The host's `importDisabled` verdict. */
+  importDisabled?: boolean;
+}> = ({ chrome, title, onImport, importDisabled }) => {
   const { t } = useDetailTranslation();
   return (
     <DropdownMenu>
@@ -49,6 +54,17 @@ export const RelatedCardMenu: React.FC<{
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-36">
+        {onImport && (
+          <DropdownMenuItem
+            className="gap-2"
+            disabled={importDisabled}
+            onSelect={() => onImport()}
+            data-testid="related-list-import"
+          >
+            <Upload className="h-3.5 w-3.5" />
+            {t('common.import')}
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem className="gap-2" onSelect={() => chrome.onHide()}>
           <EyeOff className="h-3.5 w-3.5" />
           {t('detail.relatedCardHide', { defaultValue: 'Hide' })}

@@ -527,3 +527,22 @@ describe('[#41804] the clearing request removes the row of a set the app no long
         expect((await rig.put(SALES_USER, { permissionSet: {} })).response?.status).toBe(404);
     }, 120_000);
 });
+
+describe('[#42598] a permission set authored in the organization\'s own package takes no adjustment', () => {
+    it('is refused 400 not_adjustable; no row is stored and no pair is installed', async () => {
+        const OWN = 'com.acme.access';
+        const rig = await bootAdjustmentRig();
+        await rig.protocol.installPackage({ manifest: { id: OWN, name: 'acme-access', version: '1.0.0', type: 'app', namespace: 'acme' } });
+        const saved = await rig.protocol.saveMetaItem({
+            type: 'permission', name: 'acme_audit', packageId: OWN,
+            item: { name: 'acme_audit', label: 'Audit', objects: { crm_account: { allowRead: true } } },
+        });
+        expect(saved).toBeTruthy();
+        const refused = await rig.put('acme_audit', { permissionSet: { objects: { crm_account: { allowRead: true, allowExport: true } } } });
+        expect(refused.response?.status, JSON.stringify(refused.response?.body)).toBe(400);
+        expect(refused.response?.body?.error?.code).toBe('VALIDATION_ERROR');
+        expect(JSON.stringify(refused.response?.body)).toContain('"reason":"not_adjustable"');
+        expect(await rig.rows()).toEqual([]);
+        expect(rig.engine.registry.getPackage(`${OWN}.custom`)).toBeUndefined();
+    }, 60_000);
+});

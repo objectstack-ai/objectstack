@@ -1972,7 +1972,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.form.skillRefusedHint.not-found': 'No skill of this name exists here. Create or publish it first, or remove it.',
   'engine.form.skillRefusedHint.inactive': "This skill is switched off in the agent's own app (for an agent in no app, in this environment), so the agent's runs fail. Switch it back on, or remove it.",
   'engine.form.skillRefusedHint.outside-closure': "This app cannot use this skill: it is not in this app, an app this app depends on, or the built-in skills. If another app ships it, add that app as a dependency of this app; otherwise pick a skill this app can use.",
-  'engine.form.skillRefusedHint.ambiguous-in-closure': "More than one skill of this name is within the agent's reach (its app and the apps that app depends on; for an agent in no app, this environment), so a run cannot tell which to use. Keep one, or pick another skill.",
+  'engine.form.skillRefusedHint.ambiguous-in-closure': "More than one skill of this name is within the agent's reach (its app, the apps that app depends on, and the built-in skills; for an agent in no app, this environment), so a run cannot tell which to use. Keep one, or pick another skill.",
   'engine.form.skillRefusedHint.wrong-surface': 'This skill is for building apps; an agent can use only question-answering skills. Pick another skill.',
   'engine.form.skillRefusedHint.unreadable': 'The app list could not be read, so this skill could not be checked. Reload the page to try again.',
   // The `ref-multi:capability` picker of an audience gate (`requiredPermissions`
@@ -5702,6 +5702,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.agentRun.failure.creditExhausted': 'the AI credits ran out before the run finished, so nothing was written',
   'engine.agentRun.failure.stopped': 'the run was stopped before it finished, so nothing was written',
   'engine.agentRun.failure.emptyReply': 'the model answered with no text, so nothing was written',
+  'engine.agentRun.failure.writeBackAnswerInvalid': 'the model\'s answer was not one JSON object or did not fit the fields the agent writes (a missing or unknown field, the wrong type, a number out of range or a value that is not allowed), so nothing was written',
   'engine.agentRun.failure.notAnswered': 'the run ended without the agent’s answer, so nothing was written',
   'engine.agentRun.failure.skillUnresolved': 'a skill this agent uses could not be used (it is missing, switched off or out of reach), so the run did not start',
   'engine.agentRun.failure.allowanceUncounted': 'the AI allowance could not be counted, so the model was not called',

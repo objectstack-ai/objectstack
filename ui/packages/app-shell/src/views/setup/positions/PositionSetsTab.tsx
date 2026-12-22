@@ -68,6 +68,7 @@ import {
   isPlatformAdmin,
   otherPositionsUsing,
   adjustedSetRows,
+  appDefaultDiffSummary,
   changeSummary,
   delegatesLosingReach,
   distributedSetsOf,
@@ -401,9 +402,10 @@ export function PositionSetsTab({ position, source, editable }: PositionTabProps
   const diffParts: string[] = [];
   if (adjustment?.adjusted) {
     const quoted = (list: string[]) => list.map((n) => c('adjust.quoted', { set: setLabelOf(data.setsByName, n) })).join(c('ops.sep'));
-    const addedNames = adjustment.addedSets.map((a) => a.name);
-    if (addedNames.length > 0) diffParts.push(c('adjust.bannerAdded', { sets: quoted(addedNames) }));
-    if (adjustment.removedSets.length > 0) diffParts.push(c('adjust.bannerRemoved', { sets: quoted(adjustment.removedSets) }));
+    // An added set the app's default grants too is no difference (`equal_to_app`).
+    const diff = appDefaultDiffSummary(adjustment);
+    if (diff.added.length > 0) diffParts.push(c('adjust.bannerAdded', { sets: quoted(diff.added) }));
+    if (diff.removed.length > 0) diffParts.push(c('adjust.bannerRemoved', { sets: quoted(diff.removed) }));
   }
 
   return (

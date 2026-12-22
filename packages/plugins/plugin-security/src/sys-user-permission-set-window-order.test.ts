@@ -62,9 +62,11 @@ const SYS = { isSystem: true } as const;
 const ADMIN = { userId: 'u_admin', positions: [], permissions: ['qa_admin'] };
 const GRANTS = 'sys_user_permission_set';
 
-const T0 = '2026-11-01T00:00:00.000Z';
-const T1 = '2026-12-01T00:00:00.000Z';
-const T2 = '2027-01-01T00:00:00.000Z';
+// Far ahead, so what is judged is the ORDER of the bounds: a new grant whose end
+// has already passed is refused on its own (`grant-exception-terms.test.ts`).
+const T0 = '2098-11-01T00:00:00.000Z';
+const T1 = '2098-12-01T00:00:00.000Z';
+const T2 = '2099-01-01T00:00:00.000Z';
 
 /** [#29029] Every user this suite's writes name or act as: each gets a `sys_user` row. */
 const RIG_USERS = [

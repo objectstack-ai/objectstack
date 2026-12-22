@@ -852,6 +852,7 @@ export async function computeWriteCheckFilter(
       !applicable.some((p) => !isPlatformOwnershipFloorPolicy(p) && policyDeclaresClause(p, 'using')));
   // [ruling of record 7403226966, B] A Modify All holder's update was admitted by the composition carrying its owner
   // term, so a defaulted check is that composition (`modify-all-owner-delete-term.ts`); a declared `check` bounds alone.
+  // [#40217] Not a row the holder owns: `modifyAllRecordAccess` answered it above, with no stand-in.
   const ownerCheckTerm = holdsModifyAll && !!preImageOpts?.dropPlatformOwnershipFloor && rlsOperationForVerb(operation) === 'update' &&
     !floorReplaced && !applicable.some((p) => policyDeclaresClause(p, 'check'))
     ? modifyAllOwnerWriteTerm(object, 'update', this.ql?.getSchema?.(object), await this.getObjectFieldNames(this.metadata, object, this.ql))

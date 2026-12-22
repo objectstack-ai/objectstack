@@ -348,6 +348,16 @@ const DECLARED: Exemption[] = [
       'guarantee Latin digits and the 24-hour cycle the arithmetic assumes; nothing is shown to a reader.',
   },
   {
+    file: 'packages/app-shell/src/views/metadata-admin/previews/JobPreview.tsx',
+    expression: "format = new Intl.DateTimeFormat('en-US', {",
+    count: 1,
+    verdict: 'deliberate fallback',
+    reason:
+      "`wallClockIn`'s PARSER of clock parts for the next-run cron walk (objectstack#42609), as `tzShift.ts`'s: " +
+      '`formatToParts` is read back as numbers to find the wall clock of the zone the job runs in; nothing is ' +
+      'shown to a reader. The run times themselves are drawn in the display locale.',
+  },
+  {
     file: 'packages/plugin-gantt/src/useGanttTranslation.ts',
     expression: "const EN_PLURAL_RULES = new Intl.PluralRules('en');",
     count: 1,

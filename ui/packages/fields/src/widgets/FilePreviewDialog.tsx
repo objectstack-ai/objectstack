@@ -101,12 +101,25 @@ export interface FilePreviewDialogProps {
    * shown as it is, so pass the copy the download would have shown.
    * Default: the door's redirecting route (`…/files/:fileId/preview`) beside
    * the file's stable storage endpoint, probed without following the redirect.
+   * A host that reads the door's JSON answer may return `{ url, truncation }`
+   * as it came: a copy of a workbook cut to its first rows then says so above
+   * the view.
    */
-  resolvePreviewUrl?: (file: FilePreviewItem, index: number) => Promise<string>;
+  resolvePreviewUrl?: (file: FilePreviewItem, index: number) => Promise<string | FilePreviewCopy>;
   /** The download. Default: a link to the resolved URL with `download` set. */
   onDownload?: (file: FilePreviewItem, index: number) => void;
   /** The fetch used to read text and CSV, and to probe the default URL. */
   fetchImpl?: typeof fetch;
+}
+
+/**
+ * The PDF copy the preview door answers (`GET …/files/:fileId/preview/url`).
+ * `truncation` is there when the door converted a cut copy of a workbook:
+ * each sheet holds at most `maxSheetRows` rows, the workbook `maxWorkbookRows`.
+ */
+export interface FilePreviewCopy {
+  url: string;
+  truncation?: { maxSheetRows: number; maxWorkbookRows: number };
 }
 
 /**
@@ -128,6 +141,7 @@ const DEFAULT_COPY: Record<string, string> = {
   'fields.filePreview.pdfOutside': 'On this device, a PDF opens in a new tab or in the device viewer.',
   'fields.filePreview.truncatedRows': 'Showing the first {{limit}} rows.',
   'fields.filePreview.truncatedLines': 'Showing the first {{limit}} lines.',
+  'fields.filePreview.truncatedSheets': 'Showing the first {{limit}} rows of each sheet. Download the file for the full content.',
   'fields.filePreview.empty': 'This file is empty.',
   'fields.filePreview.generating': 'Generating the preview…',
   'fields.filePreview.passwordProtected': 'This file is password-protected and cannot be previewed. Please download it.',
@@ -251,7 +265,15 @@ const GENERATING_AFTER_MS = 400;
 
 type BodyState =
   | { status: 'loading' }
-  | { status: 'ready'; url: string; text?: string; rows?: string[][]; truncated?: boolean }
+  | {
+      status: 'ready';
+      url: string;
+      text?: string;
+      rows?: string[][];
+      truncated?: boolean;
+      /** An Office copy cut to each sheet's first rows: the per-sheet limit. */
+      sheetRows?: number;
+    }
   /** Refused or failed: the message says which. */
   | { status: 'error'; message: string }
   /** The browser could not read the bytes in the page (cross-origin without CORS). */
@@ -345,19 +367,22 @@ function usePreviewResolver(
   fetchImpl: typeof fetch,
   t: (key: string, params?: Record<string, unknown>) => string,
 ) {
-  const cache = React.useRef(new Map<string, Promise<string>>());
+  const cache = React.useRef(new Map<string, Promise<FilePreviewCopy>>());
   const latest = React.useRef({ resolvePreviewUrl, fetchImpl, t });
   React.useEffect(() => {
     latest.current = { resolvePreviewUrl, fetchImpl, t };
   });
   return React.useCallback(
-    (file: FilePreviewItem, index: number): Promise<string> => {
+    (file: FilePreviewItem, index: number): Promise<FilePreviewCopy> => {
       const { resolvePreviewUrl, fetchImpl, t } = latest.current;
       const key = fileKey(file, index);
       const hit = cache.current.get(key);
       if (hit) return hit;
-      const run = (async () => {
-        if (resolvePreviewUrl) return resolvePreviewUrl(file, index);
+      const run = (async (): Promise<FilePreviewCopy> => {
+        if (resolvePreviewUrl) {
+          const answer = await resolvePreviewUrl(file, index);
+          return typeof answer === 'string' ? { url: answer } : answer;
+        }
         const route = previewRouteOf(file);
         if (!route) throw new PreviewDoorAnswer('PREVIEW_NOT_CONFIGURED');
         let res: Response;
@@ -370,7 +395,7 @@ function usePreviewResolver(
         }
         if (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400) || res.ok) {
           void res.body?.cancel().catch(() => undefined);
-          return route;
+          return { url: route };
         }
         let code: string | undefined;
         try {
@@ -498,10 +523,10 @@ export function FilePreviewDialog({
       }, GENERATING_AFTER_MS);
       (async () => {
         try {
-          const url = await resolvePreview(file, index);
+          const { url, truncation } = await resolvePreview(file, index);
           // The PDF copy's link is the view's own, never the download's:
           // the remembered URL stays the original file's.
-          if (live) setState({ status: 'ready', url });
+          if (live) setState({ status: 'ready', url, sheetRows: truncation?.maxSheetRows });
         } catch (err) {
           if (!live) return;
           const code = previewCodeOf(err);
@@ -652,6 +677,14 @@ export function FilePreviewDialog({
     </Button>
   );
 
+  // A workbook converted from a cut copy says so, beside the view.
+  const sheetRowsNote = (limit: number | undefined) =>
+    limit ? (
+      <p className="text-xs text-muted-foreground" data-preview-truncation="sheets">
+        {t('fields.filePreview.truncatedSheets', { limit })}
+      </p>
+    ) : null;
+
   const doorRefusal = state.status === 'door' ? state.refusal : undefined;
   let body: React.ReactNode;
   if (kind === 'unsupported' || doorRefusal === 'unsupported') {
@@ -699,15 +732,31 @@ export function FilePreviewDialog({
     );
   } else if (kind === 'office' && isMobile) {
     // The PDF copy is ready; a phone opens it as it opens any PDF.
-    body = notice(<ExternalLink className="size-10" aria-hidden="true" />, t('fields.filePreview.pdfOutside'), 'pdf-outside', newTabButton);
+    body = notice(
+      <ExternalLink className="size-10" aria-hidden="true" />,
+      t('fields.filePreview.pdfOutside'),
+      'pdf-outside',
+      <>
+        {sheetRowsNote(state.sheetRows)}
+        {newTabButton}
+      </>,
+    );
   } else if (kind === 'pdf' || kind === 'office') {
-    body = (
+    const frame = (
       <iframe
         src={state.url}
         title={file.name}
         className="size-full rounded-md border-0"
         data-preview-state={kind === 'office' ? 'office' : 'pdf'}
       />
+    );
+    body = state.sheetRows ? (
+      <div className="flex h-full flex-col gap-2">
+        {sheetRowsNote(state.sheetRows)}
+        <div className="min-h-0 flex-1">{frame}</div>
+      </div>
+    ) : (
+      frame
     );
   } else if (kind === 'csv') {
     const [header = [], ...rest] = state.rows ?? [];

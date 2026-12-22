@@ -251,6 +251,8 @@ const de = {
         intro: "Prüfen Sie jeden Befund unten. Mit der Bestätigung wird das Update mit diesen Änderungen wie aufgeführt installiert.",
         refused: "Diese Laufzeit verlangt vor diesem Update eine Bestätigung der unten aufgeführten Zugriffsbefunde. Prüfen Sie sie und bestätigen Sie erneut.",
         refusedUnreadable: "Diese Laufzeit verlangt eine Bestätigung von Änderungen an dem, was hier getroffene Zugriffsentscheidungen abdecken, ihre Antwort führt sie aber nicht auf, daher kann dieses Update nicht in der Konsole bestätigt werden.",
+        refusedControlPlane: "Die Control Plane verlangt vor diesem Update eine Bestätigung der unten aufgeführten Zugriffsbefunde. Prüfen Sie sie und bestätigen Sie erneut.",
+        refusedUnreadableControlPlane: "Die Control Plane verlangt eine Bestätigung von Änderungen an dem, was hier getroffene Zugriffsentscheidungen abdecken, ihre Antwort führt sie aber nicht auf, daher kann dieses Update nicht in der Konsole bestätigt werden.",
         confirm: "Befunde bestätigen und aktualisieren",
       },
       targetNamespace: {

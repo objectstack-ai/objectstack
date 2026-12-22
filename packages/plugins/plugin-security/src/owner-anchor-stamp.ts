@@ -40,9 +40,18 @@
  *   queue leaves the owner unset; an absent owner is stamped, and the queue is
  *   the row's home queue.
  * - Batch inserts: every row with an empty owner.
+ *
+ * ## The object neither stamp touches
+ *
+ * A federated object (ADR-0015 `external`) carries the platform's injected
+ * `owner_id` in its registered schema and no such column in its remote table,
+ * unless its author declared or mapped one. {@link ownerIsStampable} is the
+ * question both places ask first: a stamp there names a column the remote
+ * refuses the whole INSERT for.
  */
 
 import { appAutomationElevationOf } from '@objectstack/core';
+import { isOwnerAnchorUnprovable } from '@objectstack/spec/data';
 import { QUEUE_FIELD, writesQueue } from './ownership-queue-gate.js';
 
 /** The row-ownership anchor column (`applySystemFields`, objectql). */
@@ -56,6 +65,17 @@ export const OWNER_FIELD = 'owner_id';
 export function writesOwner(row: unknown): row is Record<string, unknown> {
   return !!row && typeof row === 'object' && !Array.isArray(row) &&
     Object.prototype.hasOwnProperty.call(row, OWNER_FIELD);
+}
+
+/**
+ * May an insert into the object `schema` describes be stamped with an owner?
+ * `false` only where no column can hold it: the owner anchor is the platform's
+ * injected one, on an object whose storage the platform does not provision
+ * (`isOwnerAnchorUnprovable`, the one reader of that fact). A supplied owner
+ * is judged as on any object; only the platform's own stamp asks this.
+ */
+export function ownerIsStampable(schema: unknown): boolean {
+  return !isOwnerAnchorUnprovable(schema);
 }
 
 /** Is the row's owner EMPTY — absent, `null`, `undefined` or `''`? */
