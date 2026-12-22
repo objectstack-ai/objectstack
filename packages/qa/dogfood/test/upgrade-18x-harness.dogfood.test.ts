@@ -104,6 +104,24 @@ function expectCertified(file: string): void {
 
 const rowsOf = (body: any): any[] => (Array.isArray(body) ? body : (body?.records ?? body?.data ?? []));
 
+/**
+ * The limit of case 3, whose first act is to stop a booted stack. The stop
+ * waits for the webhook delivery in flight, which 2b caused, and that delivery
+ * waits for `hooks.example` to fail to resolve. The whole case is normally
+ * under 300 ms (10 merge-queue builds of 2026-12-22). In job 154782557809 the
+ * stop took 18.6 s and ended 60 ms after that name failed to resolve, and the
+ * case met Vitest's default of 5000 ms. The kernel gives up on a shutdown after
+ * 60 s, so this limit is above the longest stop it allows.
+ */
+const STACK_STOP_LIMIT_MS = 120_000;
+
+/**
+ * The limit of case 2b, which polls for a delivery for up to 5 s and then
+ * settles for 1 s. Vitest's default is 5000 ms; it ran for 2588 to 3056 ms in
+ * the same 10 builds.
+ */
+const DELIVERY_WAIT_LIMIT_MS = 60_000;
+
 describe(`[#24522] an 18.0 database (fixture from ${manifest.ref} @ ${manifest.sha.slice(0, 12)}) takes the ceremony, upgrades to HEAD and keeps its data`, () => {
   const dir = mkdtempSync(join(tmpdir(), 'dogfood-upgrade-18x-'));
   const file = join(dir, 'upgraded.db');
@@ -212,7 +230,7 @@ describe(`[#24522] an 18.0 database (fixture from ${manifest.ref} @ ${manifest.s
     // [ADR-0150 D5/D10, #31699 PR 2] One delivery, from the showcase's own slot: the
     // declaration's reference names its package now, and nothing dispatches it twice.
     expect(fresh.map((d) => d.ref_id), 'one delivery, from the declaration').toEqual([`declared:com.example.showcase/${FIXTURE_NAMES.webhook}`]);
-  });
+  }, DELIVERY_WAIT_LIMIT_MS);
 
   it('3. every 18.0 row of every reshaped table is where the ceremony put it, with its key columns', async () => {
     await stack?.stop();
@@ -262,7 +280,7 @@ describe(`[#24522] an 18.0 database (fixture from ${manifest.ref} @ ${manifest.s
     } finally {
       db.close();
     }
-  });
+  }, STACK_STOP_LIMIT_MS);
 
   it('4. R3, restated: the same database with a v17 trait is refused at boot, takes the ceremony, and boots', async () => {
     const v17 = join(dir, 'v17-shaped.db');
