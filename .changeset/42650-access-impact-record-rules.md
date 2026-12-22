@@ -1,6 +1,6 @@
 ---
-'@objectstack/spec': patch
-'@objectstack/core': patch
+'@objectstack/spec': minor
+'@objectstack/core': minor
 '@object-ui/app-shell': patch
 ---
 
@@ -11,4 +11,4 @@ Permission sets add grants up, but a row-level rule narrows what the grants open
 In Setup, the confirm dialog that shows who a change really affects now says it before saving: the person's line reads "may see fewer records of Task", and a highlighted notice names the permission set, the object and how many people it reaches. The reverse is said when the set comes off.
 
 Clause-②: yes (widening)
-Metadata-protocol: none
+Metadata-protocol: added
