@@ -966,8 +966,8 @@ const WRITE_SITES: Record<string, WriteSite> = {
   'packages/plugin-gantt/src/ObjectGantt.tsx :: ObjectGantt > renderRecordOverlay :: delete': mapped(['recordDelete'], DETAIL_VIEW),
   // ── plugin-grid ──
   'packages/plugin-grid/src/ImportWizard.tsx :: ImportWizard > legacyImport :: create': {
-    ...mapped(['listImport'], CONSOLE_LIST, 'packages/app-shell/src/views/importTargetFields.ts'),
-    note: "the console list's Import reads the row where it offers Import; HOST_GATED below holds every mount of the wizard to this list",
+    ...mapped(['listImport'], CONSOLE_LIST, 'packages/app-shell/src/views/RelatedListImportWizard.tsx', 'packages/app-shell/src/views/importTargetFields.ts'),
+    note: "the console list's Import and a related list's (objectstack#42538) each read the row where they offer Import; HOST_GATED below holds every mount of the wizard to these files",
   } as WriteSite,
   // The inline-edit save (objectui#12292): `defaultRowSave` writes through
   // `writeRowGuarded`, the `If-Match` write; `resolveRowConflict` is the same save's Overwrite after a 409, re-keyed

@@ -74,6 +74,7 @@ import {
   type SqlDriver,
   unsupportedFilterError,
 } from './sql-driver.js';
+import { federationUnresolvableColumnOf } from './sql-driver-top-level.js';
 
 /**
  * The `SqlDriver` members the functions below read — every one of them, and
@@ -119,6 +120,9 @@ export interface ReadExitFaultHost {
  * `[]` for every dialect message this function has not been taught.
  */
 export function unresolvableColumnNameOf(error: unknown): string | null {
+  // Oracle and SQL Server, read off the error's number [#42785]
+  const federated = federationUnresolvableColumnOf(error);
+  if (federated !== undefined) return federated;
   const message = (error as { message?: unknown } | null | undefined)?.message;
   if (typeof message !== 'string') return null;
   // SQLite: `… - no such column: title.x`
