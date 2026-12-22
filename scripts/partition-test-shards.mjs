@@ -120,6 +120,15 @@ import { maskCommentsAndLiterals } from './js-comment-mask.mjs';
 import { samplesFromSummary } from './measure-test-shard-timings.mjs';
 import { packageListDocument } from './nightly-tiers.mjs';
 import { workspacePackages } from './workspace-enumerator.mjs';
+import {
+  DEFAULT_SUITE_PEAK_GB,
+  LEG_PEAK_CAP_GB,
+  SUITE_PEAK_GB,
+  WHOLE_LEG_CONCURRENCY,
+  legPeakGb,
+  overCapLegs,
+  refineToMemory,
+} from './partition-test-shards-memory.mjs';
 import { SLICE_REPO_TASK_INDEX, judgeSliceRepoLeg, taskSecondsOfDataset } from './partition-test-shards-split-tasks.mjs';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -1687,13 +1696,30 @@ export function placeByWall(
   return bins.map(({ total, names }) => ({ total, names }));
 }
 
-// The split a run actually runs: a split with no slice is partition(), the
-// plain LPT split it always was, byte for byte; a split that carries one is
+// The split placement by seconds gives: a split with no slice is partition(),
+// the plain LPT split it always was, byte for byte; a split that carries one is
 // placeByWall(), then refineToCap() against the density cap.
-export function placeItems(items, shardCount, cap = Infinity) {
+export function placeBySeconds(items, shardCount, cap = Infinity) {
   if (!items.some((i) => i.slice)) return partition(items, shardCount);
   const bins = placeByWall(items, shardCount);
   return Number.isFinite(cap) ? refineToCap(bins, items, cap) : bins;
+}
+
+// The split a run actually runs: placement by seconds, then the memory repair
+// (refineToMemory(), #39940), which only touches a split whose suites could hold
+// more than one runner has. The repair is bounded by the split it starts from --
+// its slowest modelled wall and, where it is finite, the density cap -- so
+// memory is never bought with a slower run.
+export function placeItems(items, shardCount, cap = Infinity, { peaks = SUITE_PEAK_GB } = {}) {
+  const bins = placeBySeconds(items, shardCount, cap);
+  const byName = new Map(items.map((i) => [i.name, i]));
+  return refineToMemory(bins, items, {
+    peaks,
+    densest: cap,
+    slowest: Math.max(...bins.map((b) => wallOfBin(b, byName))) * WHOLE_LEG_WALL_DIVISOR,
+    legCap: WHOLE_LEG_CAP_SECONDS,
+    apart: LOAD_SENSITIVE_APART,
+  });
 }
 
 // ── WHETHER THIS RUN SLICES: THE RUN'S OWN PACKAGE LIST (#22075) ─────────────
@@ -2272,6 +2298,8 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the declaration-reading slice carries the closure (#25870)': 16,
   // 3 grade the committed dataset as CI splits it, 5 are fixtures.
   'a split that carries a slice is placed by wall (#36646)': 8,
+  // 3 read the committed dataset, the peak table and ci.yml, 6 are fixtures.
+  'no shard holds more suites at once than a runner has memory for (#39940)': 9,
   'predicted-vs-measured drift (#16173)': 9,
   'drift warning tier under the red (#16465)': 12,
   'file-level slice items (#16173)': 20,
@@ -2295,7 +2323,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
 
 // DELETING an entry silences that battery's floor exactly as effectively as
 // zeroing it, so the roster's own size is pinned too.
-const SELF_TEST_BATTERY_FLOOR = 19;
+const SELF_TEST_BATTERY_FLOOR = 20;
 
 // The key an assertion is filed under when no battery is open. It is not a
 // declared battery, so it reds by the same set difference rather than silently
@@ -3213,6 +3241,99 @@ function selfTest() {
       const whole = [mk('a', 50), mk('b', 40), mk('c', 30), mk('d', 20)].map((p) => ({ ...p, slice: null, pkg: p.name }));
       if (JSON.stringify(placeItems(whole, 3, 100)) !== JSON.stringify(partition(whole, 3))) {
         throw new Error('wall placement: a split with no slice was not the plain LPT split');
+      }
+    });
+  }
+
+  // -- WHAT ONE RUNNER'S MEMORY HOLDS (#39940) ----------------------------
+  //
+  // The first three cases read live data: the committed dataset's split, the
+  // peak table against that dataset, and ci.yml's concurrency. The fixtures
+  // drive the repair where placement by seconds puts the heavy suites together.
+  battery('no shard holds more suites at once than a runner has memory for (#39940)');
+  const isSlice = (n) => Boolean(parseShardItem(n).slice);
+  check(() => {
+    const over = overCapLegs(real, isSlice);
+    if (over.length > 0) {
+      throw new Error(
+        `memory: the committed dataset at ${SHARD_COUNT} shards leaves ${over.length} whole leg(s) past the cap:\n` +
+          over.map((o) => `  - ${o}`).join('\n') +
+          '\nLower what a listed suite holds, or widen the Test Core matrix; raising LEG_PEAK_CAP_GB needs a measured peak.'
+      );
+    }
+  });
+  check(() => {
+    const gone = Object.keys(SUITE_PEAK_GB).filter((n) => !Object.hasOwn(timings.packages, n));
+    const idle = Object.entries(SUITE_PEAK_GB).filter(([, gb]) => !(gb > DEFAULT_SUITE_PEAK_GB)).map(([n]) => n);
+    if (gone.length > 0 || idle.length > 0) {
+      throw new Error(
+        `memory: SUITE_PEAK_GB rows for no package of the dataset: ${gone.join(', ') || 'none'}; ` +
+          `rows at or under the ${DEFAULT_SUITE_PEAK_GB} GB default: ${idle.join(', ') || 'none'}`
+      );
+    }
+  });
+  check(() => {
+    const ciYml = readFileSync(path.join(REPO_ROOT, '.github', 'workflows', 'ci.yml'), 'utf8');
+    const found = [...ciYml.matchAll(/turbo run test test:repo \$FILTERS --concurrency=(\d+)/g)].map((m) => Number(m[1]));
+    if (found.length !== 1 || found[0] !== WHOLE_LEG_CONCURRENCY) {
+      throw new Error(`memory: ci.yml runs the whole leg at --concurrency=[${found.join(', ')}], the cap counts ${WHOLE_LEG_CONCURRENCY} suites at once`);
+    }
+  });
+  {
+    // Two shards. By seconds h1/h3 and h2/h4 pair up with the light suites
+    // between them; under a cap of 9 for up to four at once, 5 + 5 may not meet.
+    const whole = (name, weight) => ({ ...mk(name, weight), pkg: name, slice: null });
+    const peaks = { h1: 5, h2: 5, l1: 1, l2: 1 };
+    const items = [whole('h1', 40), whole('l1', 30), whole('l2', 30), whole('h2', 20)];
+    const together = [
+      { total: 60, names: ['h1', 'h2'] },
+      { total: 60, names: ['l1', 'l2'] },
+    ];
+    check(() => {
+      if (overCapLegs(together, isSlice, { cap: 9, peaks }).length !== 1) throw new Error('memory: 5 GB beside 5 GB was not named past a 9 GB cap');
+      const bins = refineToMemory(together, items, { cap: 9, peaks, slowest: 70 });
+      const names = bins.flatMap((b) => b.names).sort().join();
+      const totals = bins.every((b) => b.total === b.names.reduce((sum, n) => sum + items.find((i) => i.name === n).weight, 0));
+      if (overCapLegs(bins, isSlice, { cap: 9, peaks }).length > 0 || names !== 'h1,h2,l1,l2' || !totals || Math.max(...bins.map((b) => b.total)) > 70) {
+        throw new Error(`memory: the pair fixture was repaired to ${JSON.stringify(bins)}`);
+      }
+    });
+    check(() => {
+      // Within the cap, nothing moves: the split comes back as it went in.
+      const bins = refineToMemory(together, items, { cap: 10, peaks });
+      if (JSON.stringify(bins) !== JSON.stringify(together)) throw new Error(`memory: a split within the cap was changed to ${JSON.stringify(bins)}`);
+    });
+    check(() => {
+      // Never slower: every way apart passes 60s here, so the split stays, named.
+      const bins = refineToMemory(together, items, { cap: 9, peaks, slowest: 60 });
+      if (JSON.stringify(bins) !== JSON.stringify(together) || overCapLegs(bins, isSlice, { cap: 9, peaks }).length !== 1) {
+        throw new Error(`memory: the repair passed the slowest shard it was given: ${JSON.stringify(bins)}`);
+      }
+    });
+    check(() => {
+      // The other two bounds: the pair `apart` never joins, and a leg cap holds.
+      const kept = refineToMemory(together, items, { cap: 9, peaks, slowest: 70, apart: ['h2', 'l1'] });
+      const joined = kept.some((b) => b.names.includes('h2') && b.names.includes('l1'));
+      const capped = refineToMemory(together, items, { cap: 9, peaks, slowest: 70, legCap: 60 });
+      if (joined || overCapLegs(kept, isSlice, { cap: 9, peaks }).length > 0 || capped.some((b) => b.total > 60)) {
+        throw new Error(`memory: a placement bound was broken: ${JSON.stringify({ kept, capped })}`);
+      }
+    });
+    check(() => {
+      // A shard with a slice is no place to put a whole package, however empty.
+      const cut = { ...mk('c 1/2', 10), pkg: 'c', slice: { index: 1, count: 2 } };
+      const bins = refineToMemory([together[0], { total: 10, names: ['c 1/2'] }], [...items, cut], { cap: 9, peaks });
+      if (bins[1].names.join() !== 'c 1/2') throw new Error(`memory: a whole package was put beside a slice: ${JSON.stringify(bins)}`);
+    });
+    check(() => {
+      // The peaks reach the split a run computes, not only the repair: the
+      // same items through placeItems(), light and then heavy.
+      const run = [whole('h1', 30), whole('l1', 25), whole('l2', 20), whole('h2', 15), whole('l3', 8)];
+      const heavy = { h1: LEG_PEAK_CAP_GB / 2 + 1, h2: LEG_PEAK_CAP_GB / 2 + 1 };
+      const meets = (bins) => bins.some((b) => b.names.includes('h1') && b.names.includes('h2'));
+      const [light, spread] = [placeItems(run, 2, Infinity, { peaks: {} }), placeItems(run, 2, Infinity, { peaks: heavy })];
+      if (!meets(light) || meets(spread) || JSON.stringify(light) !== JSON.stringify(partition(run, 2))) {
+        throw new Error(`memory: placeItems() placed the heavy pair as ${JSON.stringify({ light, spread })}`);
       }
     });
   }
@@ -4747,6 +4868,7 @@ function main() {
       `max/mean ${ratio.toFixed(2)}x of the ${MAX_SHARD_OVER_MEAN}x bound` +
       `${ownShard.length > 0 ? ` over the ${sharedCount} shared shard(s)` : ''}, max ${max.toFixed(0)}s, mean ${mean.toFixed(0)}s; ` +
       `density cap ${cap.toFixed(2)}s; ` +
+      `whole leg up to ${legPeakGb(mine.names.filter((n) => !parseShardItem(n).slice)).toFixed(1)} GB at once of the ${LEG_PEAK_CAP_GB} GB cap; ` +
       `${packages - estimated} measured, ${estimated} estimated from test-file count)`
   );
   // Only a document that states its own slicing prints this, so a Test Core
