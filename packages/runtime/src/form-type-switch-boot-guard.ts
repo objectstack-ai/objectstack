@@ -31,8 +31,8 @@ import { resolveRuntimeVersion } from './runtime-version.js';
  * The guard reads the switch's `sys_migration` row
  * ({@link FORM_TYPE_SWITCH_MIGRATION_ID}) and decides on one question, the
  * spec's own (`isDataMigrationFlagVerified`): is it there and verified. It
- * never compares versions and never reads a stored form: counting what is left
- * to move is the command's census, not a boot's.
+ * never compares versions and never judges by a stored form: counting what is
+ * left to move is the command's census, not a boot's.
  *
  * 1. A VERIFIED row boots: the command's record, or the birth marker below.
  * 2. No row, on a datastore this boot observed being CREATED FROM EMPTY: the
