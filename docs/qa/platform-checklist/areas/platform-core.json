@@ -3726,7 +3726,7 @@
       "title": "A v18 server refuses to boot rather than serve wrongly: against a 17.x-shaped database (a physical organization_id on a non-tenant table, no verified ADR-0131 ceremony marker) it stops before listening with ORGANIZATION_OWNERSHIP_MIGRATION_REQUIRED, naming the tables and the ownership ceremony's plan and apply, and with security on but no identity objects it stops with AuthzIdentityObjectsMissingError",
       "since": "v18",
       "status": "active",
-      "revision": 11,
+      "revision": 12,
       "priority": "P0",
       "surface": "cli",
       "personas": [
@@ -3736,7 +3736,7 @@
         "app": "showcase",
         "requires": [
           "a SCRATCH copy of examples/app-showcase (or a scaffolded blank app) for every planted-metadata step — never edit the shared fixtures; a file DB under /tmp/RUN/ for every boot",
-          "a v17-shaped SQLite file, copied, never the original, by one of two routes. (a) A DB created by a 17.x boot of a blank scaffold: `os dev` on npm `@objectstack/cli@17.7.0` (on npm 10.9.4 the install needs `--legacy-peer-deps`, without which it dies on 'Cannot read properties of null (reading 'edgesOut')'). It is a blank scaffold, not the showcase, because the showcase is a private workspace package (examples/app-showcase/package.json `private: true`) and no 17.x build of it was ever published. (b) The guard's planted shape: copy a file DB this release's own boot created, then in the copy DELETE FROM sys_migration WHERE id = 'adr-0131-organization-ownership' (the marker, ORGANIZATION_OWNERSHIP_MIGRATION_ID) and ALTER TABLE sys_metadata_activation ADD COLUMN organization_id TEXT (an object declaring systemFields { tenant: false } whose table lives in the primary file DB, so the refusal has a table to name)"
+          "a v17-shaped SQLite file, copied, never the original, by one of two routes. (a) A DB created by a 17.x boot of a blank scaffold: `os dev` on npm `@objectstack/cli@17.7.0` (on npm 10.9.4 the install needs `--legacy-peer-deps`, without which it dies on 'Cannot read properties of null (reading 'edgesOut')'). It is a blank scaffold, not the showcase, because the showcase is a private workspace package (examples/app-showcase/package.json `private: true`) and no 17.x build of it was ever published. (b) The guard's planted shape: copy a file DB this release's own boot created, then in the copy DELETE FROM sys_migration WHERE id = 'adr-0131-organization-ownership' (the marker, ORGANIZATION_OWNERSHIP_MIGRATION_ID) and ALTER TABLE sys_metadata_activation ADD COLUMN organization_id TEXT (an object declaring systemFields { tenant: false } whose table lives in the primary file DB, so the refusal has a table to name). On Postgres or MySQL, route (a) is the same scaffold booted over the server: add pg and mysql2 to it before its boot, or 17.7.0's `os dev -d postgres://…` exits 1 on Cannot find module 'pg' (cli.organization-ownership-ceremony fixtures.requires[1] gives the install, the boot over the server URL and the per-leg copy, each measured on PostgreSQL 16.16 and MySQL 8.0.46: 78 tables, 52 organization_id columns, no ownership marker). There steps[0]'s snapshot is read through psql or mysql (information_schema.columns for the schema, and every table's rows) instead of sqlite_master and pragma_table_info, and OS_DATABASE_URL names the copy's server URL"
         ],
         "knownGaps": [
           "an 18.0 pre-release database (18.0.0-next.*) is refused by the same guard, with the same absent-marker refusal (or, once a generation-0 ceremony certified it, the shape-generation refusal). Its path through refusal, ceremony and served boot, with its data carried over, is cli.organization-ownership-ceremony acceptance[5], scored there on that item's own fixture (its fixtures.requires[2]); this item's clauses judge the v17-shaped copy only"
@@ -3855,6 +3855,12 @@
           "date": "2026-11-15",
           "change": "acceptance[0].verify names `--reporter=tree`, the reporter that prints the one line per pin file this is scored on: in a runner's non-TTY shell vitest's default reporter prints the run's totals only (RUNNER.md's environment facts; QA run #33784's note 10, comment 6893243542). No clause or threshold changed. Card #33969",
           "ref": "#34068"
+        },
+        {
+          "revision": 12,
+          "date": "2026-12-21",
+          "change": "fixtures.requires[1] route (a) gains its server-database arm for the P0 runs on Postgres and MySQL: the 17.7.0 blank scaffold needs pg / mysql2 added before its `os dev` boots on a server database, and the snapshot of steps[0] is read through the server's client. A fixture gap of QA runs #41870 and #41871 at ce0c0e20, parked on #41775 by comment 7828266788. Driven on 2026-12-21 on PostgreSQL 16.16 and MySQL 8.0.46 in the run container: the scaffold's boot without the drivers (exit 1, Cannot find module 'pg'), its boots with pg 8.23.1 and mysql2 3.27.0, the information_schema reads and the per-leg copies. The v18 serve over those copies was not driven here. No clause changed. Re-read against main 35f08b1c",
+          "ref": "#41775"
         }
       ]
     },

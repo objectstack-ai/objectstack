@@ -186,6 +186,33 @@ describe('showcase: ADR-0090 permission-model zoo', () => {
     expect(a.message).toMatch(/business unit 'bu_hq_finance' is outside the delegated subtree/);
   });
 
+  it('the same delegate assigns only a user inside their subtree, on the scope-violation code', async () => {
+    // plainId holds no business unit, then one outside Field Operations, then one inside it.
+    const assign = () => stack.apiAs(delegateTok, 'POST', '/data/sys_user_position', {
+      user_id: plainId,
+      position: 'showcase_contributor',
+      business_unit_id: 'bu_field_ops',
+    });
+    const refused = async (state: string) => {
+      const a = await refusalEnvelope(await assign());
+      expect([a.status, a.code], `${state}: ${a.message}`).toEqual([403, 'DELEGATION_SCOPE_VIOLATION']);
+      expect(a.message, state).toContain(`target user '${plainId}' is outside the delegated subtree`);
+      expect(await ql.findOne('sys_user_position', {
+        where: { user_id: plainId, position: 'showcase_contributor' }, context: SYS,
+      }), `${state}: nothing is written`).toBeFalsy();
+    };
+    await refused('no business unit');
+    await ql.insert('sys_business_unit_member', { business_unit_id: 'bu_hq_finance', user_id: plainId }, { context: SYS });
+    await refused('a business unit outside the subtree');
+    const inside: any = await ql.insert('sys_business_unit_member', { business_unit_id: 'bu_west_coast', user_id: plainId }, { context: SYS });
+    const admitted = await assign();
+    expect(admitted.status, await admitted.clone().text()).toBeLessThan(300);
+    // Leave the plain member as the other cases expect it.
+    const row = await ql.findOne('sys_user_position', { where: { user_id: plainId, position: 'showcase_contributor' }, context: SYS });
+    await ql.delete('sys_user_position', { where: { id: row.id }, context: SYS });
+    await ql.delete('sys_business_unit_member', { where: { id: inside.id }, context: SYS });
+  });
+
   it('the delegate cannot hand out a set OFF the allowlist (no self-escalation), on the scope-violation code', async () => {
     // showcase_auditor is not in assignablePermissionSets — direct grant refused.
     const r = await stack.apiAs(delegateTok, 'POST', '/data/sys_user_permission_set', {

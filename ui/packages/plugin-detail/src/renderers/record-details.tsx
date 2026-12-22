@@ -39,6 +39,7 @@ import { deriveFieldGroupDetailEntries, type FieldGroupDetailEntry } from '../sy
 import { useRecordAriaProps } from './recordComponentAria';
 import { recordBindingBlock } from './recordBinding';
 import { dropFieldPredicateHidden, fieldGroupPredicateVisible, lazyPredicateRecord } from '../fieldPredicateVisibility';
+import { ProvisionalRecordContext } from '../provisionalRecord';
 
 /** Normalize a field entry (string | {field} | {name}) to its machine name. */
 const fieldName = (entry: any): string | null => columnIdentity(entry) ?? null;
@@ -688,7 +689,17 @@ const RecordDetailsBody: React.FC<RecordDetailsRendererProps> = ({
   // a stripping backend's H1 would show; gating that host is its own change.
   // A denied field's own row is hidden by `DetailView`'s field gate whatever
   // this ladder picks. Before the policy loads nothing is removed.
-  const data: any = withoutDeniedFields(ctx.data ?? {}, perms, objectName);
+  // objectstack#42428 — while the record loads, the row a list showed for it
+  // (`RecordContextValue.provisionalData`): drawn at once, marked provisional,
+  // with what it does not carry still loading (`../provisionalRecord`). It is
+  // display only: no in-place edit is offered on it, and the `visibleWhen`
+  // record below stays the loaded one.
+  const provisionalRow: Record<string, unknown> | null =
+    ctx.data == null && ctx.provisionalData && typeof ctx.provisionalData === 'object'
+      ? (ctx.provisionalData as Record<string, unknown>)
+      : null;
+  const shownRecord: any = ctx.data ?? provisionalRow ?? undefined;
+  const data: any = withoutDeniedFields(shownRecord ?? {}, perms, objectName);
   // The `.filter(…): n is string` guard is back, for a different reason than
   // the one objectui#7586 retired: it used to drop an `objSchema?.primaryField`
   // entry that was absent always, and now it drops the two resolver rungs when
@@ -1127,13 +1138,13 @@ const RecordDetailsBody: React.FC<RecordDetailsRendererProps> = ({
     objectName,
     perms,
   }).allowed;
-  const inlineEditDefault = (schema.inlineEdit ?? true) && objectInlineEditable;
+  const inlineEditDefault = (schema.inlineEdit ?? true) && objectInlineEditable && provisionalRow === null;
 
   const synthesized: any = {
     type: 'detail-view',
     objectName: ctx.objectName,
     resourceId: ctx.recordId as any,
-    data: ctx.data,
+    data: shownRecord,
     // Constant by contract, not by omission. `record:details` HAD a `layout`
     // key; @objectstack/spec 17.0.0 removed it (objectstack#6946, ADR-0087 D2)
     // because its published `auto` | `custom` values were never implemented —
@@ -1177,7 +1188,13 @@ const RecordDetailsBody: React.FC<RecordDetailsRendererProps> = ({
     (schema as { dataSource?: unknown }).dataSource,
   );
   return (
-    <div className={className} {...designer} {...ariaProps}>
+    <div
+      className={className}
+      {...designer}
+      {...ariaProps}
+      {...(provisionalRow ? { 'data-record-provisional': '', 'aria-busy': true } : {})}
+    >
+      <ProvisionalRecordContext.Provider value={provisionalRow}>
       <RecordPageProvenanceContext.Provider value={readsPageRecord}>
         {/* objectstack#27146 — the in-place edit's field locks are this
             stored row's, asked of the server (`../recordFieldAccess`). */}
@@ -1202,6 +1219,7 @@ const RecordDetailsBody: React.FC<RecordDetailsRendererProps> = ({
           </EmptySectionsLineContext.Provider>
         </RecordFieldAccessForRecord>
       </RecordPageProvenanceContext.Provider>
+      </ProvisionalRecordContext.Provider>
     </div>
   );
 };

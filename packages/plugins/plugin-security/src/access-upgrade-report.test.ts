@@ -27,9 +27,11 @@ import {
   type DeclaredRuleLike,
   ACCESS_UPGRADE_NOTICE_LISTED_LIMIT,
   accessUpgradeNotice,
+  accessUpgradeSummary,
   accessAdjustmentSentence,
 } from './access-upgrade-report.js';
 import { ObjectKernel } from '@objectstack/core';
+import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
 import { SetupAppTranslations } from '@objectstack/platform-objects/apps';
 import { SecurityTranslations } from './translations/index.js';
@@ -727,6 +729,59 @@ describe('item 6: the access adjustments after the upgrade are the plan\'s findi
     ql.registry.listItems('position_extension'), ql.registry.listItems('permission_extension'), ql.registry.getObjectExtensionsOf(PAIR),
   ]);
   const shape = (f: AccessAdjustmentFinding) => [f.class, f.type, f.name, f.cell ?? null];
+
+  it('[ADR-0168 D4.7] names an object that keeps the customer\'s default visibility when the rest of its row is not registered', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const ql = new ObjectQL();
+    (ql.registry as { logLevel?: string }).logLevel = 'silent';
+    ql.registerApp(V410 as any);
+    ql.registerApp({ ...PAIR_BODY, objectExtensions: [], positionExtensions: [], permissionExtensions: [] } as any);
+    const protocol = new ObjectStackProtocolImplementation(ql as any, () => new Map(), undefined) as any;
+    const stored = (keys: Record<string, unknown>) => protocol.registerStoredObjectExtension({ extend: 'crm_account', sharingModel: 'public_read', ...keys }, PAIR);
+    expect(() => stored({ fields: { odd__c: { label: 'Odd' } } })).toThrow(expect.objectContaining({ code: 'INVALID_METADATA', status: 422 }));
+
+    const d = deployment({});
+    (d.engine as any).registry = ql.registry;
+    const refused = await boot(d, 'single');
+    expect(refused.report.keptDefaultVisibility).toEqual([{ object: 'crm_account', packageId: PAIR, sharingModel: 'public_read' }]);
+    // The value itself is judged as any other: in force, against the app's.
+    expect(refused.report.adjustments.map(shape)).toEqual([['in_force_wider_than_app', 'object_extension', 'crm_account', 'sharingModel']]);
+    expect(refused.log.error.mock.calls.filter(([, , meta]) => meta?.keptDefaultVisibility !== undefined)).toHaveLength(1);
+    expect((refused.messaging.emit.mock.calls[0]![0].payload.findings as any).keptDefaultVisibility).toHaveLength(1);
+
+    stored({ fields: { odd__c: text } });
+    const corrected = await boot(d, 'single');
+    expect(corrected.report.keptDefaultVisibility).toBeUndefined();
+    expect(corrected.report.adjustments).toEqual(refused.report.adjustments);
+    expect(accessUpgradeSummary(corrected.report)).not.toHaveProperty('keptDefaultVisibility');
+  });
+
+  it('[ADR-0168 D4.7] names an object as keeping the customer\'s default visibility only where that value is in force', async () => {
+    const ql = new ObjectQL();
+    (ql.registry as { logLevel?: string }).logLevel = 'silent';
+    const zone = { name: 'crm_zone', sharingModel: 'private', fields: { name: text } };
+    // Beside two objects that take the adjustment, stored in the reverse of the listing order: one that takes none,
+    // one another app ships, and one this app no longer ships.
+    const OTHER = 'com.example.other';
+    ql.registerApp({ id: OTHER, name: OTHER, version: '1.0.0', type: 'app', namespace: 'other', objects: [{ name: 'other_note', sharingModel: 'private', fields: { name: text } }] } as any);
+    ql.registerApp({ ...V410, objects: [...(V410 as any).objects, zone,
+      { name: 'crm_account_line', sharingModel: 'controlled_by_parent', fields: { account: { type: 'master_detail', reference: 'crm_account', required: true } } },
+    ] } as any);
+    ql.registerApp({ ...PAIR_BODY, objectExtensions: [], positionExtensions: [], permissionExtensions: [] } as any);
+    const protocol = new ObjectStackProtocolImplementation(ql as any, () => new Map(), undefined) as any;
+    const targets = ['crm_zone', 'other_note', 'crm_gone', 'crm_account_line', 'crm_account'];
+    for (const extend of targets) {
+      expect(() => protocol.registerStoredObjectExtension({ extend, sharingModel: 'public_read', fields: { odd__c: { label: 'Odd' } } }, PAIR)).toThrow();
+    }
+    // Each value is held by the registry, so only the verdict on it tells them apart.
+    expect(targets.filter((name) => ql.registry.getObjectContributors(name).some((c) => c.packageId === PAIR))).toEqual(targets);
+    const d = deployment({});
+    (d.engine as any).registry = ql.registry;
+    const report = await collectAccessUpgradeFindings(d.engine, d);
+    expect(report.adjustments.filter((f) => f.class === 'orphan_harmless').map((f) => f.name)).toEqual(['crm_gone', 'other_note']);
+    expect(report.adjustments.map(shape)).toContainEqual(['orphan_tightening_lost', 'object_extension', 'crm_account_line', 'sharingModel']);
+    expect(report.keptDefaultVisibility?.map((k) => k.object)).toEqual(['crm_account', 'crm_zone']);
+  });
 
   it('the boot report lists the plan\'s findings (less the plan-only information line), and the rows are untouched', async () => {
     // The installed version, booted with the engine plugin: its `manifest` service answers the plan.

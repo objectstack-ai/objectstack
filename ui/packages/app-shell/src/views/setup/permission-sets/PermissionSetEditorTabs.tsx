@@ -11,7 +11,8 @@
  * The tabs hold no data reads of their own beyond the registries they label
  * from (objects, capabilities, apps), so Studio's set editor can mount the
  * same tabs over its own draft (epic objectstack#41276, #41283). The one
- * exception is asked only in 「调整」 mode: the object tab reads whether the
+ * exception is asked only where Setup edits: in 「调整」 mode, and on an own set
+ * (`enforcedScopesOnly`, objectstack#42658), the object tab reads whether the
  * server enforces the hierarchy depths (`useHierarchyScopesEnforced`).
  *
  * objectstack#41801 — an app's set passes `adjust`: changed cells are framed
@@ -143,7 +144,7 @@ function ScopeSelect({
   onChange: (scope: RecordScope | undefined) => void;
   c: PermissionSetsC;
   testId: string;
-  /** The depths offered (an adjustment offers only the enforced ones, risk R12). */
+  /** The depths offered (Setup offers only the enforced ones, risk R12). */
   choices?: readonly RecordScope[];
   /** Whether 「按对象默认」 is offered (not for a scope the app's set sets). */
   offerDefault?: boolean;
@@ -308,7 +309,17 @@ export function ObjectPermissionsTab({
   offerObject,
   addObjectHint,
   adjust,
-}: EditorTabProps & Pick<EditorTabNarrowing, 'offerObject' | 'addObjectHint'>): React.ReactElement {
+  enforcedScopesOnly = false,
+}: EditorTabProps &
+  Pick<EditorTabNarrowing, 'offerObject' | 'addObjectHint'> & {
+    /**
+     * objectstack#42658 — offer only the record depths this deployment
+     * enforces, plus the one a cell already holds. Setup passes it: its save
+     * publishes at once, and the publish refuses the others. Studio does not:
+     * it saves a draft, which the server only warns on.
+     */
+    enforcedScopesOnly?: boolean;
+  }): React.ReactElement {
   const { c } = usePermissionSetsCopy();
   const { label, objects } = useObjectLabels();
   const [open, setOpen] = React.useState<string | null>(null);
@@ -318,7 +329,7 @@ export function ObjectPermissionsTab({
   const ro = !onChange;
   const app = adjust?.editing ? adjust.app : null;
   // ADR-0168 R12: the hierarchy depths are offered only once the server says they are enforced.
-  const hierarchyEnforced = useHierarchyScopesEnforced(app !== null);
+  const hierarchyEnforced = useHierarchyScopesEnforced(app !== null || (enforcedScopesOnly && !ro));
   const columns: ObjectFlag[] = [...OBJECT_FLAG_COLUMNS];
   // An adjustment may not add a platform object or the all-objects entry (the door refuses both).
   const candidates = objects.filter(
@@ -338,7 +349,8 @@ export function ObjectPermissionsTab({
         disabled={ro}
         c={c}
         testId={testId}
-        {...(app ? { choices: scopeChoicesOf(value, hierarchyEnforced), offerDefault: !appSetsScope(app, object, key) } : {})}
+        {...(app || enforcedScopesOnly ? { choices: scopeChoicesOf(value, hierarchyEnforced) } : {})}
+        {...(app ? { offerDefault: !appSetsScope(app, object, key) } : {})}
         onChange={(s) => onChange?.(withObjectScope(definition, object, key, s))}
       />
     </MarkedCell>
