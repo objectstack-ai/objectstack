@@ -1499,6 +1499,12 @@ nothing is applied, and the run stays parked. The engine's own continuations (a
 `map` item handing back, a subflow child finishing) are not judged, so a run
 paused before this rule still completes.
 
+A fourth: **a `branchLabel` names a branch the suspended node has.** When the
+node's out-edges carry labels and none of them is the one the signal names, the
+resume answers **400** `INVALID_SIGNAL` with the node's branches listed, no node
+runs, and the run stays parked. Name one of those labels, or leave `branchLabel`
+out.
+
 ### A `screen` resume is checked against the declared fields
 
 A screen node's `config.fields` is a **contract**, not just a rendering hint:

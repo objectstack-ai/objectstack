@@ -26,6 +26,7 @@
  */
 
 import { decisionEndsAgentChain } from '@objectstack/core';
+import { branchesNotNaming } from './dag-traversal.js';
 import { withFlowRunSlot } from './flow-slots.js';
 import { resumeRunFlowChecksum } from './run-flow-checksum.js';
 import { deriveRunLinks, isRunLinkStamped, RECORD_RUN_CONTEXT_KEY, ROOT_RUN_CONTEXT_KEY, type RunLinkDerivation } from './root-run.js';
@@ -1905,6 +1906,27 @@ export async function resumeInternal(
                 success: false,
                 code: 'INVALID_SIGNAL',
                 error: `${RESERVED_VARIABLE_KEY_REFUSAL} Refused key(s): ${reservedKeys.join(', ')}. Nothing was applied.`,
+            };
+        }
+        // A named branch must be one the parked node has. Refused here, before
+        // the suspension is consumed, so no node runs and the run stays parked.
+        // A `map` re-runs its node and follows no branch, so none is asked of it.
+        const reentersMap = typeof run.correlation === 'string' && run.correlation.startsWith('map:');
+        const branches = signal.branchLabel && !reentersMap ? branchesNotNaming(flow, node, signal.branchLabel) : undefined;
+        if (branches) {
+            // Both the named label and the edge labels are free text, so they
+            // ride the structured slot, never the log message.
+            this.logger.warn(
+                `[automation] refused resume of run '${runId}': no out-edge of node '${node.id}' carries the branch it ` +
+                    `names — the named label and the node's own are in this record's meta.`,
+                { branchLabel: signal.branchLabel, branches },
+            );
+            return {
+                success: false,
+                code: 'INVALID_SIGNAL',
+                error:
+                    `Resume names branch '${signal.branchLabel}', which node '${node.id}' does not have (its branches: ` +
+                    `${branches.map((l) => `'${l}'`).join(', ')}). Nothing was applied.`,
             };
         }
         const screenRefusal = this.refuseInvalidScreenInput(run, runId, signal);
