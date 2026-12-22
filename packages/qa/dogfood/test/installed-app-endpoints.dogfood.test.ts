@@ -48,7 +48,7 @@ const BETA = {
 const gamma = (version: string, apis: unknown[]) => ({
   id: 'com.qa.gamma', name: 'gamma', namespace: 'gamma', version, type: 'app', objects: [object('gamma_item')], apis,
   flows: [{
-    name: 'gamma_flow', label: 'Gamma flow', type: 'api', runAs: 'user', status: 'active',
+    name: 'gamma_flow', label: 'Gamma flow', type: 'autolaunched', runAs: 'user', status: 'active',
     nodes: [{ id: 'start', type: 'start', label: 'Start' }, { id: 'end', type: 'end', label: 'End' }],
     edges: [{ id: 'e1', source: 'start', target: 'end' }],
   }],
