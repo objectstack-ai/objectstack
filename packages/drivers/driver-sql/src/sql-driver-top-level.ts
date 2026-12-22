@@ -677,9 +677,11 @@ export function unsupportedFilterError(message: string): Error {
  * one condition ended up with two behaviours: `find()` swallowed it into `[]`
  * and `count()`, having no copy of the test, threw the dialect's own error.
  *
- * REACH — all three dialects this driver speaks: SQLite (`no such column: x`),
- * Postgres (`column "x" does not exist`) and, since #8926, MySQL
- * (`Unknown column 'x' in 'where clause'` / `'field list'` / `'order clause'`
+ * REACH — every dialect this driver speaks. Since #42785 the two
+ * federation-only ones, Oracle (`ORA-00904`) and SQL Server (error 207), are
+ * read by {@link federationUnresolvableColumnOf}; the others by their wording:
+ * SQLite (`no such column: x`), Postgres (`column "x" does not exist`) and,
+ * since #8926, MySQL (`Unknown column 'x' in 'where clause'` / `'field list'` / `'order clause'`
  * — `ER_BAD_FIELD_ERROR` spells every clause position with one sentence).
  *
  * [#8926, maintainer ruling 2026-08-16] The MySQL arm is the late one, and it
@@ -699,6 +701,7 @@ export function unsupportedFilterError(message: string): Error {
  * WHERE.
  */
 export function isUnresolvableColumnError(error: unknown): boolean {
+  if (federationUnresolvableColumnOf(error) !== undefined) return true;
   const message = (error as { message?: unknown } | null | undefined)?.message;
   if (typeof message !== 'string') return false;
   return (
@@ -706,6 +709,54 @@ export function isUnresolvableColumnError(error: unknown): boolean {
     (message.includes('column') && message.includes('does not exist')) ||
     message.includes("Unknown column '")
   );
+}
+
+/** SQL Server's "Invalid column name" error number. */
+const MSSQL_INVALID_COLUMN_NAME = 207;
+
+/** Oracle's "invalid identifier" error number (`ORA-00904`). */
+const ORACLE_INVALID_IDENTIFIER = 904;
+
+/**
+ * [#42785] The column an Oracle or SQL Server error could not resolve: its
+ * name, `null` when the error is that class but names no column, `undefined`
+ * when it is not that class at all.
+ *
+ * Read off the error NUMBER the client reports, never off the statement text a
+ * knex message starts with.
+ *
+ * - Oracle: `errorNum` 904, `ORA-00904: "TITLE": invalid identifier`, the name
+ *   qualified as `"CUST"."TITLE"` where the statement qualified it. Answered
+ *   without its quotes.
+ * - SQL Server: `number` 207, `Invalid column name 'title'.` ⚠️ A statement
+ *   with TWO or more unresolvable names is reported as an `AggregateError`
+ *   whose own message is EMPTY and which carries no number: the entries, one
+ *   per name, are in `errors`. A projection of two unknown fields, or one
+ *   unknown `groupBy` (the name is in the SELECT and in the GROUP BY), is that
+ *   shape. The first entry names the column, as the other dialects name only
+ *   their first.
+ */
+export function federationUnresolvableColumnOf(error: unknown): string | null | undefined {
+  if (typeof error !== 'object' || error === null) return undefined;
+  const { errorNum, number, message, errors } = error as {
+    errorNum?: unknown; number?: unknown; message?: unknown; errors?: unknown;
+  };
+  const text = typeof message === 'string' ? message : '';
+  if (errorNum === ORACLE_INVALID_IDENTIFIER) {
+    const named = /ORA-00904:\s*((?:"[^"]+"\.)*"[^"]+")/.exec(text);
+    return named ? named[1].replace(/"/g, '') : null;
+  }
+  if (number === MSSQL_INVALID_COLUMN_NAME) {
+    const named = /Invalid column name '(.+?)'\.?\s*$/.exec(text);
+    return named ? named[1] : null;
+  }
+  if (Array.isArray(errors)) {
+    for (const entry of errors) {
+      const column = federationUnresolvableColumnOf(entry);
+      if (column !== undefined) return column;
+    }
+  }
+  return undefined;
 }
 
 /**
