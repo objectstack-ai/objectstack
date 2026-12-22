@@ -147,11 +147,11 @@ interface ParseableSchema {
 }
 
 /** The console's authenticated fetch: the stored bearer token beside the session cookie. */
-function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+export function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   return createAuthenticatedFetch()(input, init);
 }
 
-function agentPath(agentName: string): string {
+export function agentPath(agentName: string): string {
   return `${apiBase()}/ai/agents/${encodeURIComponent(agentName)}`;
 }
 
@@ -215,7 +215,7 @@ function dropUnknownRunResponseWords(data: unknown): unknown {
   return run === answer.run ? data : { ...answer, run };
 }
 
-async function classify<T, E = AiAgentRunError>(
+export async function classify<T, E = AiAgentRunError>(
   res: Response,
   dataSchema: ParseableSchema,
   errorSchema: ParseableSchema = AiAgentRunErrorSchema,
