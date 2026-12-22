@@ -7,7 +7,7 @@ feat(lint): warn when an action that deletes is open to AI and does not ask a pe
 Clause-②: yes
 Metadata-protocol: none
 
-A new advisory, `action-delete-unconfirmed`. An agent's `run_action` call is held for a person only when the action declares `ai.requiresConfirmation: true`. `confirmText` is the console's own dialog and gates no AI call, so an action with a delete confirmation in the console and `ai.exposed: true` runs for an agent with nobody asked.
+A new advisory, `action-delete-unconfirmed`. An agent's `run_action` call is held for a person only when the action declares `ai.requiresConfirmation: true`. `confirmText` is the console's own dialog and gates no AI call, so an action with a delete confirmation in the console and `ai.exposed: true` runs for an agent without the platform asking anyone.
 
 - **What it reports.** An action with `ai.exposed: true` that the server can run for an agent, that deletes, and that does not declare `ai.requiresConfirmation: true`. It deletes when its script body calls `delete` or `deleteMany` on `ctx.api.object(…)`, when it is an `api` action with `method: 'DELETE'`, or when it declares `mode: 'delete'`.
 - **Where.** `os validate`, `os build` and `os lint`; the verdict on an `action` or `object` draft saved over MCP; and the answer to that draft's publish.
