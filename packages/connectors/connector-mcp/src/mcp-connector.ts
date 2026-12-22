@@ -207,6 +207,22 @@ const MCP_REQUEST_TIMEOUT_MS = 30_000;
 export const MCP_TOOLS_LIST_MAX_PAGES = 100;
 
 /**
+ * Run one exchange with the server. A JSON parser quotes the body it could not
+ * parse, and a server may echo a request's credential in it, so an answer that
+ * is not JSON fails without the parser's text.
+ */
+async function readingJson<T>(exchange: () => Promise<T>): Promise<T> {
+    try {
+        return await exchange();
+    } catch (err) {
+        if (err instanceof Error && err.name === 'SyntaxError') {
+            throw new Error('the MCP server answered with a body that is not valid JSON');
+        }
+        throw err;
+    }
+}
+
+/**
  * The default {@link McpClientLike} — lazily imports the official MCP SDK so it
  * is only loaded when a real connection is made (tests inject their own client).
  */
@@ -232,12 +248,11 @@ export async function defaultMcpClientFactory(
         const { StreamableHTTPClientTransport } = await import(
             '@modelcontextprotocol/sdk/client/streamableHttp.js'
         );
-        await client.connect(
-            new StreamableHTTPClientTransport(new URL(transport.url), {
-                requestInit: transport.headers ? { headers: transport.headers } : undefined,
-                ...(transport.fetch ? { fetch: transport.fetch } : {}),
-            }),
-        );
+        const http = new StreamableHTTPClientTransport(new URL(transport.url), {
+            requestInit: transport.headers ? { headers: transport.headers } : undefined,
+            ...(transport.fetch ? { fetch: transport.fetch } : {}),
+        });
+        await readingJson(() => client.connect(http));
     }
 
     return {
@@ -245,9 +260,9 @@ export async function defaultMcpClientFactory(
             const tools: McpToolDescriptor[] = [];
             let cursor: string | undefined;
             for (let page = 0; page < MCP_TOOLS_LIST_MAX_PAGES; page++) {
-                const res = await client.listTools(cursor === undefined ? undefined : { cursor }, {
+                const res = await readingJson(() => client.listTools(cursor === undefined ? undefined : { cursor }, {
                     timeout: MCP_REQUEST_TIMEOUT_MS,
-                });
+                }));
                 tools.push(...((res.tools ?? []) as McpToolDescriptor[]));
                 // MCP pagination: an absent (or empty) `nextCursor` is the last page.
                 if (typeof res.nextCursor !== 'string' || res.nextCursor.length === 0) return tools;
@@ -259,7 +274,7 @@ export async function defaultMcpClientFactory(
             );
         },
         async callTool(name, args) {
-            return client.callTool({ name, arguments: args }, undefined, { timeout: MCP_REQUEST_TIMEOUT_MS });
+            return readingJson(() => client.callTool({ name, arguments: args }, undefined, { timeout: MCP_REQUEST_TIMEOUT_MS }));
         },
         async close() {
             await client.close();

@@ -13,7 +13,9 @@ import {
     assertSendableHeaders,
     callWithBorrowedCredential,
     fetchWithinCredentialOrigin,
+    readConnectorAnswer,
     withoutBorrowedCredentialThrown,
+    type PresentedConnectorAuth,
 } from '@objectstack/types';
 
 /**
@@ -257,9 +259,13 @@ export function createRestConnector(opts: RestConnectorOptions): RestConnectorBu
         const req = input as RestRequestInput;
         const method = (req.method ?? 'GET').toUpperCase();
 
+        // What the last attempt presented: the credential its answer may echo.
+        let sent: PresentedConnectorAuth = auth;
+
         /** One attempt, with the static auth or the credential the handle answered. */
         const send = async (credential?: BorrowedConnectorAuth): Promise<Response> => {
             const presented = credential ?? auth;
+            sent = presented;
             const headers: Record<string, string> = { ...opts.defaultHeaders, ...req.headers };
             const query: Record<string, string | number | boolean | null | undefined> = { ...req.query };
             applyAuth(presented, headers, query);
@@ -296,7 +302,7 @@ export function createRestConnector(opts: RestConnectorOptions): RestConnectorBu
         // Parse JSON when advertised; fall back to text so non-JSON endpoints
         // don't throw. A signed instance's response is verified first, when
         // its scheme signs responses.
-        return readConnectorResponse(response, opts.requestSigner);
+        return readConnectorAnswer(name, response, sent, () => readConnectorResponse(response, opts.requestSigner));
     }
 
     return { def, handlers: { request } };

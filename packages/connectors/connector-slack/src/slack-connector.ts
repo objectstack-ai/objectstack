@@ -2,7 +2,7 @@
 
 import type { Connector } from '@objectstack/spec/integration';
 import { resilientFetch } from '@objectstack/spec/shared';
-import { assertSendableHeaders, fetchWithinCredentialOrigin, withoutBorrowedCredentialThrown } from '@objectstack/types';
+import { assertSendableHeaders, fetchWithinCredentialOrigin, readConnectorAnswer, withoutBorrowedCredentialThrown } from '@objectstack/types';
 
 /**
  * Slack connector — a *concrete* connector (ADR-0018 §Addendum) and the second
@@ -171,7 +171,7 @@ export function createSlackConnector(opts: SlackConnectorOptions): SlackConnecto
         }
 
         // The Slack Web API always answers with JSON; `ok` is the real outcome.
-        const body = (await response.json()) as Record<string, unknown>;
+        const body = await readConnectorAnswer(def.name, response, auth, () => response.json() as Promise<Record<string, unknown>>);
         const ok = body.ok === true;
         return {
             ok,

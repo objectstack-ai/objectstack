@@ -27,7 +27,7 @@
  * a status and a revision, never the value.
  */
 
-import { borrowedCredentialForms } from '@objectstack/types';
+import { borrowedCredentialForms, textsOfThrown } from '@objectstack/types';
 import { defaultEnvCredentialResolver, type CredentialResolver } from './credential-resolver.js';
 
 /** The object a connector credential lives in (`sys-connector-credential.object.ts`). */
@@ -495,21 +495,14 @@ export function withoutCredentialThrown(err: unknown, secret: WithheldCredential
 /**
  * `err` with every text it carries passed through `rewrite`, keeping the
  * structural marks a caller branches on (`code`, `status`, `name`). Returned
- * unchanged when `rewrite` changes no message or stack along its cause chain;
- * otherwise rebuilt from its rewritten message, without its stack and cause,
- * which carry the same text. A thrown string is rewritten as it is.
+ * unchanged when `rewrite` changes no text it carries (`textsOfThrown`: its
+ * own and those of the errors under it); otherwise rebuilt from its rewritten
+ * message, without its stack and cause, which carry the same text. A thrown string is rewritten as it is.
  */
 export function rewrittenThrown(err: unknown, rewrite: (text: string) => string): unknown {
     if (typeof err === 'string') return rewrite(err);
     if (!(err instanceof Error)) return err;
-    let changes = false;
-    let cur: unknown = err;
-    for (let depth = 0; depth < 8 && cur instanceof Error; depth++) {
-        const text = `${cur.message}\n${cur.stack ?? ''}`;
-        if (rewrite(text) !== text) changes = true;
-        cur = (cur as { cause?: unknown }).cause;
-    }
-    if (!changes) return err;
+    if (!textsOfThrown(err).some((text) => rewrite(text) !== text)) return err;
     const rewritten = new Error(rewrite(err.message));
     rewritten.name = err.name;
     rewritten.stack = undefined;

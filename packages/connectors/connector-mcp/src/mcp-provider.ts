@@ -219,6 +219,13 @@ function normalizeTransport(
     }
     const headers: Record<string, string> = { ...(isStringRecord(t.headers) ? t.headers : {}) };
     applyAuthToHeaders(auth, headers);
+    try {
+      assertSendableHeaders(connectorName, headers, auth ?? { type: 'none' });
+    } catch (err) {
+      // Degrades the instance until the value is set again, as a failed send
+      // does; a plain throw would be a configuration fault and fail the boot.
+      throw new ConnectorUpstreamUnavailableError(`connector-mcp provider: ${(err as Error).message}`, { cause: err });
+    }
     return { kind: 'http', url: t.url, headers: Object.keys(headers).length > 0 ? headers : undefined };
   }
   throw new Error(

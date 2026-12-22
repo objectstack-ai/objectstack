@@ -41,6 +41,7 @@
 
 import {
     BORROWED_CREDENTIAL_SKEW_MS,
+    borrowedCredentialForms,
     connectorCredentialRefusal,
     type BorrowedConnectorCredential,
     type ConnectorCredentialHandle,
@@ -116,6 +117,39 @@ export interface OAuth2GrantHandle extends ConnectorCredentialHandle {
     seed(organizationId: string, revision: number, token: OAuth2TokenResponse, rowId: string): void;
     /** Drop every cached access token (a revoke, a reconnect, the instance torn down). */
     forget(organizationId?: string): void;
+}
+
+/** How many of the credentials last answered for one organization {@link rememberingAnswered} keeps. */
+const ANSWERED_PER_ORGANIZATION = 4;
+
+/**
+ * `handle`, with the credentials it answered lately kept beside it, in memory
+ * only: a provider presents one per dispatch, and a call's failure text has to
+ * be withheld from the one it presented, whichever provider threw it. `forms`
+ * answers every spelling of them (`borrowedCredentialForms`).
+ */
+export function rememberingAnswered(handle: OAuth2GrantHandle): { readonly handle: OAuth2GrantHandle; forms(): string[] } {
+    const answered = new Map<string | undefined, BorrowedConnectorCredential['auth'][]>();
+    const remembered = async (
+        request: ConnectorCredentialRequest | undefined,
+        answer: Promise<BorrowedConnectorCredential>,
+    ): Promise<BorrowedConnectorCredential> => {
+        const credential = await answer;
+        const spelled = JSON.stringify(credential.auth);
+        const others = (answered.get(request?.organizationId) ?? []).filter((auth) => JSON.stringify(auth) !== spelled);
+        answered.set(request?.organizationId, [credential.auth, ...others].slice(0, ANSWERED_PER_ORGANIZATION));
+        return credential;
+    };
+    return {
+        handle: {
+            connector: handle.connector,
+            get: (request) => remembered(request, handle.get(request)),
+            refresh: (request) => remembered(request, handle.refresh(request)),
+            seed: (organizationId, revision, token, rowId) => handle.seed(organizationId, revision, token, rowId),
+            forget: (organizationId) => handle.forget(organizationId),
+        },
+        forms: () => [...answered.values()].flat().flatMap((auth) => borrowedCredentialForms(auth)).sort((a, b) => b.length - a.length),
+    };
 }
 
 /** How long a refresh may hold the connection's cluster lock, and how long another replica waits for it. */

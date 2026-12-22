@@ -16,6 +16,8 @@ import {
     borrowedCredentialForms,
     callWithBorrowedCredential,
     fetchWithinCredentialOrigin,
+    readConnectorAnswer,
+    textsOfThrown,
     withoutBorrowedCredential,
     withoutBorrowedCredentialThrown,
     type BorrowedConnectorAuth,
@@ -249,6 +251,48 @@ describe('withoutBorrowedCredentialThrown — an error carries no spelling of th
         expect(out.message).toBe('fetch failed');
         expect((out as { cause?: unknown }).cause).toBeUndefined();
     });
+
+    it('reads the errors an AggregateError holds, and an error\'s own string properties', () => {
+        const several = Object.assign(new Error('every attempt failed'), { errors: [new Error('refused'), new Error('sent tok-secret-1')] });
+        const received = Object.assign(new Error('unreadable answer'), { data: 'HTTP tok-secret-1' });
+        for (const err of [several, received]) {
+            const out = withoutBorrowedCredentialThrown(Object.assign(new Error('fetch failed'), { cause: err }), auth) as Error;
+            expect(out.message).toBe('fetch failed');
+            expect(textsOfThrown(out).join(' ')).not.toContain('tok-secret-1');
+        }
+    });
+
+    it('ends on a chain that refers to itself', () => {
+        const err = new Error('refused') as Error & { cause?: unknown };
+        err.cause = err;
+        expect(withoutBorrowedCredentialThrown(err, auth)).toBe(err);
+    });
+
+    it('lists the spellings of a value no URL encoder takes as it is', () => {
+        const forms = borrowedCredentialForms({ type: 'bearer', token: 'tok-\ud800-secret' });
+        expect(forms).toEqual(expect.arrayContaining(['tok-\ud800-secret', encodeURIComponent('tok-\ufffd-secret')]));
+    });
+});
+
+describe('readConnectorAnswer — reading a response carries no credential into an error', () => {
+    const auth: BorrowedConnectorAuth = { type: 'bearer', token: 'tok-secret-1' };
+
+    it('answers what was read', async () => {
+        expect(await readConnectorAnswer('crm_api', { status: 200 }, auth, async () => ({ a: 1 }))).toEqual({ a: 1 });
+    });
+
+    it.each(['tok-secret-1', '{"echo": tok-secret-1, "more": "text after it to make the body long"}'])(
+        'says that a body is not valid JSON, with the status and none of the body: %s', async (body) => {
+            const response = new Response(body, { status: 502 });
+            const err = await readConnectorAnswer('crm_api', response, auth, () => response.json()).catch((e: unknown) => e);
+            expect(textsOfThrown(err)[0]).toBe("connector 'crm_api': the upstream answered HTTP 502 with a body that is not valid JSON");
+            expect(textsOfThrown(err).join(' ')).not.toMatch(/tok-|secret/);
+        });
+
+    it('passes any other failure on without the credential', async () => {
+        const read = async () => { throw new Error('verification of tok-secret-1 failed'); };
+        await expect(readConnectorAnswer('crm_api', { status: 200 }, auth, read)).rejects.toThrow(/^verification of \[credential withheld\] failed$/);
+    });
 });
 
 describe('assertSendableHeaders — a header that cannot be sent is refused before the request', () => {
@@ -354,6 +398,15 @@ describe('fetchWithinCredentialOrigin — a credential goes only to the origin t
                 : { method: 'GET', body: undefined, headers: {} });
             expect(hops[1].headers['x-api-key']).toBeUndefined();
         }
+    });
+
+    it('takes a URL and its init, and refuses a Request object before anything is sent', async () => {
+        const { hops, base } = routed({ [`${HOME}/a`]: [307, `${HOME}/b`] });
+        const within = fetchWithinCredentialOrigin(base);
+        await expect(within(new Request(`${HOME}/a`, { method: 'POST', body: '{}' }))).rejects.toThrow('not as a Request object');
+        expect(hops).toHaveLength(0);
+        await within(new URL(`${HOME}/a`), { method: 'POST', body: '{}' });
+        expect(hops[1]).toMatchObject({ url: `${HOME}/b`, method: 'POST', body: '{}' });
     });
 
     it('answers a redirect with no location as it is', async () => {

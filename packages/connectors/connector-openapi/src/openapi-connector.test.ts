@@ -206,6 +206,16 @@ describe('createOpenApiConnector — the configured credential', () => {
         expect(calls).toHaveLength(0);
     });
 
+    it('is in no error about a body that is not JSON', async () => {
+        const fetchImpl = (async (_url: string, init: RequestInit) => new Response(
+            String(new Headers(init.headers).get('x-api-key')), { status: 200, headers: { 'content-type': 'application/json' } },
+        )) as unknown as typeof fetch;
+        const { handlers } = createOpenApiConnector({ name: 'pets', document: doc, auth: { type: 'api-key', key: 'k-secret-1' }, fetchImpl });
+        const err = await handlers.getPetById({ path: { petId: 1 } }, {}).then(() => undefined, (e: unknown) => e as Error);
+        expect(err?.message).toBe("connector 'pets': the upstream answered HTTP 200 with a body that is not valid JSON");
+        expect(`${err?.stack} ${String(err?.cause)}`).not.toMatch(/k-secret/);
+    });
+
     it('is withheld from an error that names the request URL', async () => {
         const { handlers } = createOpenApiConnector({
             document: moving, baseUrl: 'https://svc:pw@api.example.com',

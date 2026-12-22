@@ -13,7 +13,9 @@ import {
     assertSendableHeaders,
     callWithBorrowedCredential,
     fetchWithinCredentialOrigin,
+    readConnectorAnswer,
     withoutBorrowedCredentialThrown,
+    type PresentedConnectorAuth,
 } from '@objectstack/types';
 import {
     defaultParameterEncoding,
@@ -295,9 +297,13 @@ export function createOpenApiConnector(config: OpenApiConnectorConfig): OpenApiC
     async function request(input: RequestInput, ctx: unknown, anonymous: boolean): Promise<Record<string, unknown>> {
         const method = input.method.toUpperCase();
 
+        // What the last attempt presented: the credential its answer may echo.
+        let sent: PresentedConnectorAuth = auth;
+
         /** One attempt, with the static auth or the credential the handle answered. */
         const send = async (credential?: BorrowedConnectorAuth): Promise<Response> => {
             const presented = credential ?? auth;
+            sent = presented;
             const headers: Record<string, string> = { ...config.defaultHeaders, ...input.headers };
             const authQuery: Record<string, string> = {};
             applyAuth(presented, headers, authQuery);
@@ -331,7 +337,7 @@ export function createOpenApiConnector(config: OpenApiConnectorConfig): OpenApiC
 
         // A signed instance's response is verified first, when its scheme
         // signs responses.
-        return readConnectorResponse(response, config.requestSigner);
+        return readConnectorAnswer(name, response, sent, () => readConnectorResponse(response, config.requestSigner));
     }
 
     const actions: ConnectorAction[] = [];

@@ -150,6 +150,14 @@ describe('createSlackConnector — the token stays with the configured origin an
         expect(second.get('content-type')).toContain('application/json');
     });
 
+    it('puts no part of a body that is not JSON in the error', async () => {
+        const impl = (async () => new Response('xoxb-secret-1', { status: 200 })) as unknown as typeof fetch;
+        const { handlers } = createSlackConnector({ token: 'xoxb-secret-1', fetchImpl: impl });
+        const err = await handlers.call({ method: 'auth.test' }, {}).then(() => undefined, (e: unknown) => e as Error);
+        expect(err?.message).toBe("connector 'slack': the upstream answered HTTP 200 with a body that is not valid JSON");
+        expect(`${err?.stack} ${String((err as { cause?: unknown }).cause)}`).not.toMatch(/xoxb|secret/);
+    });
+
     it('refuses a token no header can carry before anything is sent, naming the connector only', async () => {
         const { impl, calls } = stubSlack();
         const { handlers } = createSlackConnector({ token: 'part-one\npart-two\n', fetchImpl: impl });

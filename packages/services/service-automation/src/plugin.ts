@@ -94,6 +94,7 @@ import {
     createAppCredentialHandle,
     createAuthorizationState,
     createOAuth2GrantHandle,
+    rememberingAnswered,
     createPkcePair,
     discoverMcpAuthorization,
     insecureOAuth2EndpointFields,
@@ -1187,14 +1188,15 @@ function declaredInstanceFingerprint(declared: readonly unknown[]): string {
  * `handlers` with every failure a call throws passed through `rewrite` (the
  * instance's {@link connectorReadWithheldText}) and then stripped of `secret`
  * (every spelling of the instance's resolved credential, from whichever arm it
- * came) before any caller reads it — a run's step error, the pull door, a log
+ * came, and of the ones its credential handle answered; asked for when a call
+ * fails) before any caller reads it — a run's step error, the pull door, a log
  * record. A result is returned as the
  * handler answered it; a failure keeps its `code`, `status` and `name`.
  */
 function withFailureTextRewritten(
     handlers: Record<string, ConnectorMaterializationHandler>,
     rewrite: ConnectorFailureTextRewrite,
-    secret: readonly string[],
+    secret: () => readonly string[],
 ): Record<string, ConnectorMaterializationHandler> {
     const rewritten: Record<string, ConnectorMaterializationHandler> = {};
     for (const [key, handler] of Object.entries(handlers)) {
@@ -1202,7 +1204,7 @@ function withFailureTextRewritten(
             try {
                 return await handler(input, callCtx);
             } catch (err) {
-                throw withoutCredentialThrown(rewrittenThrown(err, rewrite), secret);
+                throw withoutCredentialThrown(rewrittenThrown(err, rewrite), secret());
             }
         };
     }
@@ -3902,6 +3904,7 @@ export class AutomationServicePlugin implements Plugin {
             let auth: ResolvedConnectorAuth | undefined;
             let requestSigner: ConnectorRequestSigner | undefined;
             let credentialHandle: OAuth2GrantHandle | undefined;
+            let answeredForms: (() => string[]) | undefined;
             // The handle the provider is given while it materializes an `mcp`
             // `authorization_code` instance: see `askingDuringMaterializationAs`.
             let materializingHandle: ReturnType<typeof askingDuringMaterializationAs> | undefined;
@@ -3955,7 +3958,9 @@ export class AutomationServicePlugin implements Plugin {
                         continue;
                     }
                 }
-                credentialHandle = this.createGrantHandle(ctx, name, packageId, entry, entry.auth, credential?.value);
+                ({ handle: credentialHandle, forms: answeredForms } = rememberingAnswered(
+                    this.createGrantHandle(ctx, name, packageId, entry, entry.auth, credential?.value),
+                ));
                 const state = entry.auth.grant === 'authorization_code' && provider === 'mcp' ? connectionStates.get(key) : undefined;
                 if (state?.kind === 'read' && state.discovery !== undefined) {
                     materializingHandle = askingDuringMaterializationAs(credentialHandle, state.discovery);
@@ -3968,13 +3973,13 @@ export class AutomationServicePlugin implements Plugin {
                 // ADR-0143 D2.2 — the vendor exchange the closed `vendor` names,
                 // run from the app secret its `credentialRef` resolved to; the
                 // token lives in the handle's memory only (D3).
-                credentialHandle = createAppCredentialHandle({
+                ({ handle: credentialHandle, forms: answeredForms } = rememberingAnswered(createAppCredentialHandle({
                     connector: name,
                     vendor: entry.auth.vendor,
                     appId: entry.auth.appId,
                     appSecret: credential?.value ?? '',
                     ...(typeof entry.requestTimeoutMs === 'number' ? { timeoutMs: entry.requestTimeoutMs } : {}),
-                });
+                })));
             } else {
                 auth = resolveInstanceAuth(entry.auth, credential?.value);
             }
@@ -4037,6 +4042,12 @@ export class AutomationServicePlugin implements Plugin {
                     : createInstalledPackageRefRefusal(name, notHost, 'paths'),
             };
 
+            // What no failure of this instance may carry: its resolved credential, and those its handle answers per dispatch.
+            const withheldFromFailures = () => [
+                ...credentialForms(credential?.value, basicUsernameOf(entry.auth)),
+                ...(answeredForms?.() ?? []),
+            ];
+
             let materialization;
             try {
                 try {
@@ -4066,7 +4077,7 @@ export class AutomationServicePlugin implements Plugin {
                 // `thrown`, never `err`.
                 const thrown = withoutCredentialThrown(
                     rewrittenThrown(err, connectorReadWithheldText(entry)),
-                    credentialForms(credential?.value, basicUsernameOf(entry.auth)),
+                    withheldFromFailures(),
                 );
                 // ADR-0143 D4 — the upstream refused the token borrowed from the
                 // discovery organization's connection while the instance listed
@@ -4215,7 +4226,7 @@ export class AutomationServicePlugin implements Plugin {
                 withFailureTextRewritten(
                     handlers,
                     connectorReadWithheldText(entry),
-                    credentialForms(credential?.value, basicUsernameOf(entry.auth)),
+                    withheldFromFailures,
                 ),
                 'declarative',
                 { packageId },

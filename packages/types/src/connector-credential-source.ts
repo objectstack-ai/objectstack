@@ -151,7 +151,8 @@ export function borrowedCredentialForms(auth: PresentedCredential): string[] {
     const forms = new Set<string>();
     for (const spelling of [value, value.trim()]) {
         forms.add(spelling);
-        forms.add(encodeURIComponent(spelling));
+        // `encodeURIComponent` throws on half a surrogate pair; the other encoders send U+FFFD for one.
+        forms.add(encodeURIComponent(spelling.replace(/\p{Surrogate}/gu, '\ufffd')));
         forms.add(new URLSearchParams({ v: spelling }).toString().slice(2));
         forms.add(base64Unpadded(spelling));
     }
@@ -174,25 +175,41 @@ export function withoutBorrowedCredential(text: string, auth: PresentedCredentia
 }
 
 /**
+ * Every text a thrown value carries, its own and those of the errors under it
+ * (`cause`, and an `AggregateError`'s `errors`, at any depth): each error's
+ * message, stack and own string properties. What a withholding has to read
+ * before it may pass an error on as it is.
+ */
+export function textsOfThrown(err: unknown): string[] {
+    const texts: string[] = [];
+    const seen = new Set<unknown>();
+    const pending: unknown[] = [err];
+    while (pending.length > 0) {
+        const current = pending.pop();
+        if (typeof current === 'string') texts.push(current);
+        if (!(current instanceof Error) || seen.has(current)) continue;
+        seen.add(current);
+        texts.push(current.message, current.stack ?? '');
+        for (const value of Object.values(current)) if (typeof value === 'string') texts.push(value);
+        const { cause, errors } = current as { cause?: unknown; errors?: unknown };
+        pending.push(cause, ...(Array.isArray(errors) ? errors as unknown[] : []));
+    }
+    return texts;
+}
+
+/**
  * `err` with every spelling of the presented credential withheld from its
  * message, keeping the marks a caller branches on (`name`, `code`, `status`,
- * `statusCode`). Returned as it is when nothing along its cause chain carries
- * one; otherwise rebuilt without its stack and cause, which carry the same
- * text. A connector runs every error of a call through this, whichever way its
+ * `statusCode`). Returned as it is when no text it carries
+ * ({@link textsOfThrown}) holds one; otherwise rebuilt without its stack,
+ * cause and other properties, which carry the same text. A connector runs every error of a call through this, whichever way its
  * credential was configured.
  */
 export function withoutBorrowedCredentialThrown(err: unknown, auth: PresentedConnectorAuth): unknown {
     if (auth.type === 'none') return err;
     if (typeof err === 'string') return withoutBorrowedCredential(err, auth);
     if (!(err instanceof Error)) return err;
-    let carries = false;
-    let current: unknown = err;
-    for (let depth = 0; depth < 8 && current instanceof Error; depth++) {
-        const text = `${current.message}\n${current.stack ?? ''}`;
-        if (withoutBorrowedCredential(text, auth) !== text) carries = true;
-        current = (current as { cause?: unknown }).cause;
-    }
-    if (!carries) return err;
+    if (!textsOfThrown(err).some((text) => withoutBorrowedCredential(text, auth) !== text)) return err;
     const rebuilt = new Error(withoutBorrowedCredential(err.message, auth));
     rebuilt.name = err.name;
     rebuilt.stack = undefined;
@@ -201,6 +218,30 @@ export function withoutBorrowedCredentialThrown(err: unknown, auth: PresentedCon
         if (marks[mark] !== undefined) Object.assign(rebuilt, { [mark]: marks[mark] });
     }
     return rebuilt;
+}
+
+/**
+ * Run `read`, the read of a response's body, under the same rule: an upstream
+ * may echo the credential in the body, and a JSON parser quotes what it could
+ * not parse, in part or whole. A body that is not JSON is therefore answered
+ * with an error of its own, naming the connector and the response's status and
+ * carrying none of the parser's text; any other failure goes through
+ * {@link withoutBorrowedCredentialThrown}.
+ */
+export async function readConnectorAnswer<T>(
+    connector: string,
+    response: { readonly status: number },
+    auth: PresentedConnectorAuth,
+    read: () => Promise<T>,
+): Promise<T> {
+    try {
+        return await read();
+    } catch (err) {
+        if (err instanceof Error && err.name === 'SyntaxError') {
+            throw new Error(`connector '${connector}': the upstream answered HTTP ${response.status} with a body that is not valid JSON`);
+        }
+        throw withoutBorrowedCredentialThrown(err, auth);
+    }
 }
 
 /** Whitespace a runtime trims off both ends of a header value before it judges the value. */
@@ -286,6 +327,9 @@ function headersWhere(headers: RequestInit['headers'], keep: (name: string) => b
  * Every hop is its own call of `base` (the global `fetch` when absent), so
  * whatever `base` checks about a target it checks on each one. An origin is
  * scheme, host and port, as `fetch` compares it.
+ *
+ * A request is given as a URL and its init. A `Request` object is refused: its
+ * method, headers and body could not be carried to the next hop from the init.
  */
 export function fetchWithinCredentialOrigin(
     base: typeof fetch | undefined,
@@ -293,7 +337,10 @@ export function fetchWithinCredentialOrigin(
 ): typeof fetch {
     return async (input, init = {}) => {
         const doFetch = base ?? globalThis.fetch;
-        let url = new URL(input instanceof Request ? input.url : String(input));
+        if (typeof input !== 'string' && !(input instanceof URL)) {
+            throw new TypeError('fetchWithinCredentialOrigin: a request is sent as a URL and its init, not as a Request object');
+        }
+        let url = new URL(input);
         const { origin } = url;
         let next: RequestInit = { ...init, redirect: 'manual' };
         let left = false;

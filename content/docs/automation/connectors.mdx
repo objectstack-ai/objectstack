@@ -510,9 +510,11 @@ DELETE /api/v1/automation/connectors/credential-refs/BILLING_API_TOKEN
   encrypted. Writes on one server run one at a time, each with its reconcile, so
   the instances always end on the value the store ends on. A value may span
   several lines, which a signing key or a stdio server's environment can need. A
-  credential sent in a request header must be one line of text: a call whose
-  credential is not is refused before anything is sent, naming the connector and
-  never the value.
+  `bearer` token, or an `api-key` sent in a header, must be one line of text: a
+  request that would carry one that is not is refused before it is sent, naming
+  the connector and never the value. An `mcp` instance over http meets the
+  refusal while it connects, and is degraded with it. A `basic` password may hold
+  any character, because it is encoded before it is sent.
 - **`DELETE`** removes the stored value. The instances naming the reference
   are torn down and registered degraded again.
 

@@ -353,6 +353,22 @@ describe('createRestConnector — no error of a call carries the credential', ()
         expect(text).not.toMatch(/secret/);
     });
 
+    it('a body that is not JSON fails the call without any of the body, static or borrowed', async () => {
+        const echoing = (async (_url: string, init: RequestInit) => new Response(
+            String(new Headers(init.headers).get('authorization')).slice('Bearer '.length),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+        )) as unknown as typeof fetch;
+        const answer = async () => ({ auth: { type: 'bearer', token: 'tok-secret-1' } as const });
+        for (const options of [
+            { auth: { type: 'bearer', token: 'tok-secret-1' } as RestAuth },
+            { credentialHandle: { connector: 'vendor', get: answer, refresh: answer } },
+        ]) {
+            const { err, text } = await failure({ ...options, fetchImpl: echoing });
+            expect(err.message).toBe("connector 'vendor': the upstream answered HTTP 200 with a body that is not valid JSON");
+            expect(text).not.toMatch(/tok-|secret/);
+        }
+    });
+
     it('every static kind is withheld from a transport error that echoes it, trimmed or not', async () => {
         for (const auth of [
             { type: 'bearer', token: 'tok-secret-1 ' },
