@@ -10,9 +10,9 @@
  * `protocol.getMetaItems` — ObjectQL's SchemaRegistry plus the `sys_metadata`
  * rows. The thing that decides whether a declared route is actually SERVED is
  * a different reader entirely: `IMetadataService.matchEndpoint` ->
- * `EndpointMatcher` -> `MetadataManager.listForIndex('api')`, which sees the
- * manager's own registry and its registered loaders (`filesystem`, `memory`)
- * and nothing else. A real showcase boot measured the gap exactly: a row
+ * `EndpointMatcher`, whose index holds the metadata service's own items and
+ * the endpoints the installed, enabled packages SHIPPED (their package
+ * records), and never a stored row of `getMetaItems`. A real showcase boot measured the gap exactly: a row
  * written straight through `PUT /meta/api/{name}` is enumerated by
  * `getMetaItems` and invisible to the matcher, so both faces advertised
  * `GET /api/v1/apps/showcase/backdoor` — the OpenAPI one with `security: []`,
@@ -37,17 +37,16 @@
  * stale the first time the matcher's rules changed, silently, in the direction
  * of announcing more than is served.
  *
- * It equally does not touch the matcher's own data source. Whether
- * `matchEndpoint` and `getMetaItems` should read ONE store is a real and
- * larger architectural question (the issue's first option); this module is
- * correct under either answer, because it never assumes where the matcher
- * looks — only that it is the one that decides.
+ * It equally does not touch the matcher's own data sources: it never assumes
+ * where the matcher looks, only that it is the one that decides. So an app
+ * installed on the running server is announced exactly while it is served, and
+ * an endpoint the matcher holds back is announced by neither face, with nothing
+ * here to change.
  *
  * ## Why the match is confirmed by NAME, not by mere presence
  *
- * Two stored items may claim the same METHOD+path. `buildEndpointIndex`
- * resolves that deterministically — lexicographically-first `name` keeps the
- * route — and the loser is served by nobody. Asking "does something own this
+ * Two items may claim the same METHOD+path. `buildEndpointIndex` resolves that
+ * deterministically (its module header states the rule) and the loser is served by nobody. Asking "does something own this
  * route" would announce both claimants; asking "does THIS declaration own this
  * route" announces the winner alone, which is what the runtime does. The
  * duplicate rule therefore stays spelled in exactly one place, and this file is
@@ -198,9 +197,10 @@ export async function selectServedEndpoints<T>(
         `matcher will not serve them — their routes answer 404, so announcing them would describe ` +
         `endpoints that do not exist: ` +
         omitted.map((o) => `'${o.name}' (${o.route}) — ${o.reason}`).join('; ') +
-        `. This surface now reports only what the runtime serves; to make one of these live, publish it ` +
-        `through a gated path (a stack artifact, or \`publishPackage\` with the package's ` +
-        `\`manifest.namespace\`) rather than a direct metadata write.`,
+        `. This surface now reports only what the runtime serves. Where a package ships the declaration, the ` +
+        `'[EndpointMatcher]' line of this log names the reason; one that was only written as metadata goes ` +
+        `live by publishing it through a gated path (a stack artifact, or \`publishPackage\` with the ` +
+        `package's \`manifest.namespace\`) rather than a direct metadata write.`,
       { omitted },
     );
   }
