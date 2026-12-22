@@ -3,7 +3,13 @@
 import { defineConfig } from 'vitest/config';
 import path from 'node:path';
 
+import { workspaceDistWithoutSourceMaps } from '../../scripts/vitest-workspace-dist-maps.mjs';
+
 export default defineConfig({
+  // [#39940] Memory. Whole suite, `VITEST_MAX_WORKERS=3`, RSS summed over the
+  // vitest process tree: 4.98 GB with the workspace `dist/` maps, 2.28 GB
+  // without. The plugin's header says why.
+  plugins: [workspaceDistWithoutSourceMaps()],
   test: {
     // Late console writes must not redden a green suite (#10374) — see the
     // mechanism docblock in examples/app-showcase/vitest.config.ts. Enforced
