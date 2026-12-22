@@ -11,6 +11,7 @@ import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/re
 import { ComponentRegistry } from '@object-ui/core';
 // Module-scope import (not `beforeAll`) — objectui#3010/#3021.
 import '../../../renderers';
+import '@object-ui/react-runtime'; // the barrel's one lazy import, loaded here rather than inside a case
 
 type Rec = Record<string, unknown>;
 
