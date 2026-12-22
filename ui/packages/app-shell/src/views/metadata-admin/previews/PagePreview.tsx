@@ -26,7 +26,7 @@ import {
   loadPersistedSectionLabels,
   type RecordDetailSectionLabels,
 } from '../../recordDetailSections.js';
-import { PageBlockCanvas } from './PageBlockCanvas.js';
+import { PageBlockCanvas, type CanvasRecordBinding } from './PageBlockCanvas.js';
 import { InterfaceListPage } from '../../InterfaceListPage.js';
 import { t as tr, tFormat } from '../i18n.js';
 import { createAuthenticatedFetch } from '@object-ui/auth';
@@ -404,41 +404,38 @@ export function PagePreview({ draft, editing, selection, onSelectionChange, onPa
       )}
     </div>
   ) : null;
-  // Wrap record-page content in the record context (+ a sample-record picker)
-  // so detail/highlights/path/alert blocks render real data. No-op for
-  // non-record pages and for record pages with no rows yet (renders the node
-  // unchanged so the existing placeholder still shows).
-  const withRecordBinding = (node: React.ReactNode): React.ReactNode => {
-    if (!recordObject || !selectedRecord) return node;
-    return (
-      <RecordContextProvider
-        objectName={recordObject}
-        recordId={recordIdOf(selectedRecord)}
-        data={selectedRecord}
-        objectSchema={recordSchema ?? undefined}
-        embedded
-      >
-        {recordSamples.length > 0 && (
-          <div className="flex items-center gap-2 px-3 py-1.5 border-b bg-muted/30 text-xs">
-            <span className="text-muted-foreground shrink-0">{tr('engine.pagePreview.previewRecord', locale)}</span>
-            <SampleRecordPicker
-              at={recordSamples.indexOf(selectedRecord)}
-              options={recordSamples.map((r) => ({ value: String(recordIdOf(r)), label: recordLabelOf(r) }))}
-              onPick={setSelectedRecordId}
-            />
-            <span className="text-muted-foreground/70 shrink-0">
-              {tFormat(
-                recordSamples.length === 1 ? 'engine.pagePreview.sampleOne' : 'engine.pagePreview.sampleOther',
-                locale,
-                { count: recordSamples.length },
-              )}
-            </span>
-          </div>
+  // The record a record page's blocks draw against, so detail/highlights/path/
+  // alert render real data. `null` for non-record pages and for record pages
+  // with no rows yet: the blocks then keep their existing placeholder.
+  // The samples arrive after the first paint, so neither the binding nor the
+  // picker may sit ABOVE the editing surface: an element that appears around it
+  // makes React mount it again, which closed an open "Add block" picker. The
+  // canvas takes the binding as a prop, and the picker is a sibling before it.
+  const recordBinding: CanvasRecordBinding | null = recordObject && selectedRecord
+    ? {
+        objectName: recordObject,
+        recordId: recordIdOf(selectedRecord),
+        data: selectedRecord,
+        objectSchema: recordSchema ?? undefined,
+      }
+    : null;
+  const samplePicker = recordBinding ? (
+    <div className="flex items-center gap-2 px-3 py-1.5 border-b bg-muted/30 text-xs">
+      <span className="text-muted-foreground shrink-0">{tr('engine.pagePreview.previewRecord', locale)}</span>
+      <SampleRecordPicker
+        at={recordSamples.indexOf(selectedRecord)}
+        options={recordSamples.map((r) => ({ value: String(recordIdOf(r)), label: recordLabelOf(r) }))}
+        onPick={setSelectedRecordId}
+      />
+      <span className="text-muted-foreground/70 shrink-0">
+        {tFormat(
+          recordSamples.length === 1 ? 'engine.pagePreview.sampleOne' : 'engine.pagePreview.sampleOther',
+          locale,
+          { count: recordSamples.length },
         )}
-        {node}
-      </RecordContextProvider>
-    );
-  };
+      </span>
+    </div>
+  ) : null;
 
   // Interface page → always mirror the runtime (InterfaceListPage), in BOTH
   // design and preview modes. These pages are config-driven, not region-
@@ -512,15 +509,15 @@ export function PagePreview({ draft, editing, selection, onSelectionChange, onPa
     return (
       <PreviewShell hint={`page · design`}>
         {slottedNote}
-        {withRecordBinding(
-          <PageBlockCanvas
-            draft={draft}
-            onPatch={canEdit ? onPatch : undefined}
-            selection={selection ?? null}
-            onSelectionChange={onSelectionChange}
-            locale={locale}
-          />
-        )}
+        {samplePicker}
+        <PageBlockCanvas
+          draft={draft}
+          onPatch={canEdit ? onPatch : undefined}
+          selection={selection ?? null}
+          onSelectionChange={onSelectionChange}
+          locale={locale}
+          recordBinding={recordBinding}
+        />
       </PreviewShell>
     );
   }
@@ -539,23 +536,25 @@ export function PagePreview({ draft, editing, selection, onSelectionChange, onPa
             addLabel={tr('engine.inspector.add.block', locale)}
           />
         )}
-        {withRecordBinding(
-          <div className="min-h-[200px] max-h-[70vh] overflow-auto p-4">
-            <SchemaRenderer schema={renderSchema as any} />
-            {/* The record's provenance footer, once for the page, at its foot —
-                as the runtime `RecordDetailView` draws it (objectui#12307): a
-                `record:details` node reading the page's record no longer draws
-                its own. Only where a sample record is bound, which is exactly
-                when `withRecordBinding` mounts the record context. */}
-            {recordObject && selectedRecord && (
+        {samplePicker}
+        <div className="min-h-[200px] max-h-[70vh] overflow-auto p-4">
+          {recordBinding ? (
+            <RecordContextProvider {...recordBinding} embedded>
+              <SchemaRenderer schema={renderSchema as any} />
+              {/* The record's provenance footer, once for the page, at its foot —
+                  as the runtime `RecordDetailView` draws it (objectui#12307): a
+                  `record:details` node reading the page's record no longer draws
+                  its own. Only where a sample record is bound. */}
               <RecordMetaFooter
-                data={selectedRecord}
+                data={recordBinding.data}
                 objectSchema={recordSchema ?? undefined}
-                objectName={recordObject}
+                objectName={recordBinding.objectName}
               />
-            )}
-          </div>
-        )}
+            </RecordContextProvider>
+          ) : (
+            <SchemaRenderer schema={renderSchema as any} />
+          )}
+        </div>
       </PreviewErrorBoundary>
     </PreviewShell>
   );
