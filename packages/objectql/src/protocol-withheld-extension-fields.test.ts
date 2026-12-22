@@ -1,8 +1,9 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [#34901] A view over a field a DISABLED package contributes, through the
- * real protocol over the real `ObjectQL` engine and an in-memory driver.
+ * [#34901, #42179] A view, a form, a dataset, a report and a dashboard over a
+ * field a DISABLED package contributes, through the real protocol over the real
+ * `ObjectQL` engine and an in-memory driver.
  *
  * Package P extends Q's object with `crm_project`; Q's list view names it as a
  * column and as its sort. Disabling P withholds the field from the served
@@ -15,8 +16,11 @@
  *  - the view save door judges a view write against the storage fold, so the
  *    view saves into Q's customization pair while P is off, and a typo'd
  *    column is still refused;
- *  - that fold is for view writes only: an object write whose embedded list
- *    view names the withheld field is still judged against the served object.
+ *  - so do a dataset, a report and a dashboard over the field (the types
+ *    `JUDGED_AGAINST_STORAGE_FOLD` names, `protocol-authoring-gate.ts`); a page
+ *    is not one of them and is still judged against the served object;
+ *  - only the withheld names come from that fold: a field the disabled package
+ *    redeclares is judged as the served object declares it.
  *
  * Test-path resolution: the protocol is `@objectstack/metadata-protocol`'s
  * `dist/`, so a change there is read here after that package is rebuilt.
@@ -87,7 +91,8 @@ const O = 'crm_expense';
 const VIEW = 'crm_expense.all';
 const PAIR = `${Q}.custom`;
 
-async function boot() {
+/** @param redeclared Fields of Q's own that P's extension declares again, beside the `crm_project` it adds. */
+async function boot(redeclared: Record<string, unknown> = {}) {
   const engine = new ObjectQL();
   engine.registerDriver(makeMemoryDriver().driver, true);
   await engine.init();
@@ -109,7 +114,7 @@ async function boot() {
   } as any);
   engine.registerApp({
     id: P, name: 'projects', version: '1.0.0', namespace: 'crm', type: 'app', dependencies: { [Q]: '^1.0.0' },
-    objectExtensions: [{ extend: O, fields: { crm_project: { name: 'crm_project', label: 'Project', type: 'text' } } }],
+    objectExtensions: [{ extend: O, fields: { crm_project: { name: 'crm_project', label: 'Project', type: 'text' }, ...redeclared } }],
   } as any);
   const protocol = new ObjectStackProtocolImplementation(engine, () => new Map());
   await (protocol as any).installPackage({ manifest: { id: PAIR, name: 'expenses-custom', version: '0.1.0', type: 'app', namespace: 'crm_custom', dependencies: { [Q]: '^1' } } });
@@ -193,7 +198,7 @@ describe('[#34901] a view over a field a disabled package contributes', () => {
     expect((saved as any).message).toContain('config.columns[3].field');
   });
 
-  it('the fold is for view writes only: a page sorting by the withheld field is still refused while P is off', async () => {
+  it('the fold is not for a page: one sorting by the withheld field is still refused while P is off', async () => {
     const { registry, protocol } = await boot();
     const page = (field: string) => ({
       name: 'crm_custom_expenses', label: 'Expenses', type: 'list', object: O,
@@ -288,5 +293,92 @@ describe('[#34901 L2 S1] a served view judges the withheld field as the save doo
     registry.disablePackage(P);
     const off = (await protocol.getMetaItem({ type: 'form', name: FORM })).item;
     expect(warningsOf(off).filter((w) => w.includes('crm_project'))).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The three analytics readers: a dataset, a report and a dashboard
+// ---------------------------------------------------------------------------
+
+const DATASET = 'crm_custom_expense_by_project';
+
+const datasetBody = (label: string, field = 'crm_project') => ({
+  name: DATASET, label, object: O,
+  dimensions: [{ name: 'project', field, synonyms: ['project'] }],
+  measures: [{ name: 'expense_count', aggregate: 'count', synonyms: ['number of expenses'] }],
+});
+const reportBody = (label: string, field = 'crm_project') => ({
+  name: 'crm_custom_expense_report', label, type: 'summary', dataset: DATASET,
+  values: ['expense_count'], rows: ['project'], runtimeFilter: { [field]: 'apollo' },
+});
+const dashboardBody = (label: string, field = 'crm_project') => ({
+  name: 'crm_custom_expense_board', label,
+  widgets: [{ id: 'kpi', type: 'metric', title: 'Apollo expenses', dataset: DATASET, values: ['expense_count'], filter: { [field]: 'apollo' } }],
+});
+
+/** Each analytics reader, its body naming the field, and the rule that refuses its typo. */
+const ANALYTICS_READERS: Array<[string, (label: string, field?: string) => { name: string }, string]> = [
+  ['dataset', datasetBody, 'dataset-field-unknown'],
+  ['report', reportBody, 'report-filter-field-unknown'],
+  ['dashboard', dashboardBody, 'widget-filter-field-unknown'],
+];
+
+const saveInPair = (protocol: any, type: string, item: { name: string }) =>
+  outcome(() => protocol.saveMetaItem({ type, name: item.name, item, packageId: PAIR }));
+
+describe('[#42179] a dataset, a report and a dashboard over a field a disabled package contributes', () => {
+  for (const [type, body, rule] of ANALYTICS_READERS) {
+    it(`a ${type} saved while P was on is renamed while P is off, and its typo is refused by ${rule}; with P on both answers are the same`, async () => {
+      const { registry, protocol } = await boot();
+      expect(await saveInPair(protocol, 'dataset', datasetBody('By project')), 'precondition: the dataset the readers bind').toEqual({ ok: true });
+      const refused = { ok: false, code: 'INVALID_METADATA', status: 422, rules: [rule] };
+
+      expect(await saveInPair(protocol, type, body('First name')), 'P on').toEqual({ ok: true });
+      expect(await saveInPair(protocol, type, body('First name', 'crm_projcet')), 'P on, typo').toMatchObject(refused);
+
+      registry.disablePackage(P);
+      expect(await saveInPair(protocol, type, body('Renamed')), 'P off').toEqual({ ok: true });
+      expect((await protocol.getMetaItem({ type, name: body('').name })).item.label).toBe('Renamed');
+      expect(await saveInPair(protocol, type, body('Renamed', 'crm_projcet')), 'P off, typo').toMatchObject(refused);
+    });
+  }
+});
+
+describe('[#42179] a field a disabled package redeclares is judged as the owner declares it', () => {
+  /** P adds `crm_project` AND redeclares Q's own `amount` (a number) as text. */
+  const REDECLARED = { amount: { name: 'amount', label: 'Amount', type: 'text' } };
+  const sumOf = (field: string) => ({
+    name: 'crm_custom_expense_totals', label: 'Totals', object: O,
+    dimensions: [{ name: 'project', field: 'crm_project', synonyms: ['project'] }],
+    measures: [{ name: 'total', aggregate: 'sum', field, synonyms: ['total'] }],
+  });
+
+  it('a sum over the owner\'s number saves while P is off, as the served object and the query read it', async () => {
+    const { registry, protocol } = await boot(REDECLARED);
+    registry.disablePackage(P);
+    const served = (await protocol.getMetaItem({ type: 'object', name: O })).item;
+    expect(served.fields.amount.type, 'precondition: the served object carries the owner\'s definition').toBe('number');
+    expect(served._withheldFields, 'precondition: the redeclared name is not withheld').toEqual({ crm_project: { packageId: P } });
+
+    expect(await saveInPair(protocol, 'dataset', sumOf('amount'))).toEqual({ ok: true });
+    expect(await saveInPair(protocol, 'dataset', sumOf('name')), 'control: a sum over the owner\'s text is refused')
+      .toMatchObject({ ok: false, code: 'INVALID_METADATA', status: 422, rules: ['measure-aggregate-field-type-refused'] });
+    expect(await saveInPair(protocol, 'dataset', sumOf('crm_project')), 'control: the withheld field is judged by its own type')
+      .toMatchObject({ ok: false, code: 'INVALID_METADATA', status: 422, rules: ['measure-aggregate-field-type-refused'] });
+  });
+
+  it('the other direction: a sum over the owner\'s text that P redeclares as a number is refused while P is off', async () => {
+    const { registry, protocol } = await boot({ name: { name: 'name', label: 'Name', type: 'number' } });
+    expect(await saveInPair(protocol, 'dataset', sumOf('name')), 'control: with P on it is a number and saves').toEqual({ ok: true });
+    registry.disablePackage(P);
+    expect(await saveInPair(protocol, 'dataset', sumOf('name')))
+      .toMatchObject({ ok: false, code: 'INVALID_METADATA', status: 422, rules: ['measure-aggregate-field-type-refused'] });
+  });
+
+  it('with P on, the redeclared definition is the served one and is what the door judges', async () => {
+    const { protocol } = await boot(REDECLARED);
+    expect((await protocol.getMetaItem({ type: 'object', name: O })).item.fields.amount.type).toBe('text');
+    expect(await saveInPair(protocol, 'dataset', sumOf('amount')))
+      .toMatchObject({ ok: false, code: 'INVALID_METADATA', status: 422, rules: ['measure-aggregate-field-type-refused'] });
   });
 });
