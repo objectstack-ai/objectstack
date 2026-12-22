@@ -181,6 +181,10 @@ gradeCardAnswer(card, { question: 'account_count', persona: 'sdr', turn }); // a
   and `USD3,000` still are. A figure a `query_dataset` answer served over its object is cited by a
   source line naming that answer's dataset, or by the answer's `sourceLine` carried verbatim — the
   source the door tells the client to cite, which names the dataset rather than the object.
+  A grouped or ranked figure is also cited by naming the parent object whose rows, as this turn read them, carry every
+  figure on its own group's row (`citedByRollup`: "Source: Project" for `total_estimate`). In a decline of an
+  unanswerable question a count of an object's fields ("19 fields") is no figure, up to the widest object the turn's
+  outputs show (`withoutFieldCounts`).
   On a `withheld` truth a sentence about what a dataset or report covers ("The Approved Leave
   dataset can't group by medical note") is no decline unless it binds to the asker
   (`datasetCoverage`).

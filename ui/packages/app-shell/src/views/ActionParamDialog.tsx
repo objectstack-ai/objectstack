@@ -45,6 +45,16 @@
  * run's own `error`, shown as it came. Without `run` the dialog closes on
  * Confirm, as it always did.
  *
+ * ## A new user scope keeps what the user typed (objectstack#43014)
+ *
+ * A param's `visible` is judged against the user scope, which becomes a new
+ * object whenever the user's positions, permissions or features are read
+ * again. While the dialog stays open, a new scope changes only the params
+ * whose visibility it changes: one it reveals starts from its default, one it
+ * hides loses its value, mark and pending upload, so it is not submitted and
+ * starts from its default if it is shown again. Every other value, mark and
+ * refusal, and a run in flight, stays. A new opening starts from the defaults.
+ *
  * ## A refusal naming a required param marks it (objectstack#28289)
  *
  * A refused run whose `ActionResult.fieldErrors` holds a `required` entry for
@@ -689,6 +699,9 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
   // the preflight read waits for it, so it never reads with the last
   // opening's values.
   const [valuesSeeded, setValuesSeeded] = useState(false);
+  // The opening `values` belongs to: the params it was opened with and the
+  // names of those visible now. `null` while the dialog is closed.
+  const opening = useRef<{ params: ActionParamDef[]; visible: Set<string> } | null>(null);
   // The preflight read's last answer, with the URL it answers
   // (objectstack#31808).
   const [answer, setAnswer] = useState<PreflightAnswer | null>(null);
@@ -775,8 +788,38 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.open, state.title, unresolvedKey]);
 
-  // Reset values when params change
+  // One opening keeps what the user typed (objectstack#43014; see the header).
+  // The defaults fill the values once, when the dialog opens or the host hands
+  // it other params. A later scope only drops the params it hides and starts
+  // the ones it reveals from their defaults.
   useEffect(() => {
+    const opened = opening.current;
+    if (state.open && opened?.params === state.params) {
+      const visible = new Set(visibleParams.map((p) => p.name));
+      const hidden = [...opened.visible].filter((name) => !visible.has(name));
+      const revealed = visibleParams.filter((p) => !opened.visible.has(p.name));
+      if (hidden.length === 0 && revealed.length === 0) return;
+      opened.visible = visible;
+      const without = <T,>(prev: Record<string, T>): Record<string, T> => {
+        const next = { ...prev };
+        for (const name of hidden) delete next[name];
+        return next;
+      };
+      setValues((prev) => {
+        const next = without(prev);
+        for (const param of revealed) {
+          if (param.defaultValue !== undefined) next[param.name] = param.defaultValue;
+        }
+        return next;
+      });
+      setErrors(without);
+      // A hidden param's widget is gone, so its upload would hold Confirm for good.
+      setUploading(without);
+      return;
+    }
+    opening.current = state.open
+      ? { params: state.params, visible: new Set(visibleParams.map((p) => p.name)) }
+      : null;
     if (state.open) {
       const defaults: Record<string, any> = {};
       for (const param of visibleParams) {
@@ -795,7 +838,7 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
     // The preflight reads from the values of THIS opening only: until the
     // reset above has run, `values` may still hold the last opening's.
     setValuesSeeded(state.open);
-  }, [state.open, visibleParams]);
+  }, [state.open, state.params, visibleParams]);
 
   // ── The declared preflight read (objectstack#31808; see the header) ──────
   const preflightCompanion = state.companion?.kind === 'preflight' ? state.companion : undefined;
@@ -973,6 +1016,9 @@ export function ActionParamDialog({ state, onOpenChange }: ActionParamDialogProp
   };
 
   const updateValue = (name: string, value: any) => {
+    // An upload can settle after a new scope hid its param; a hidden param's
+    // value is not submitted.
+    if (!opening.current?.visible.has(name)) return;
     setValues(prev => ({ ...prev, [name]: value }));
     setErrors(prev => ({ ...prev, [name]: '' }));
   };
