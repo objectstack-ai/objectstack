@@ -278,8 +278,8 @@ const first = (v: string | string[]): string => (Array.isArray(v) ? v[0] : v);
 /**
  * The target field a `fieldMapping` entry copies `field` onto, unchanged —
  * the only entry whose target holds the pulled watermark value as it was
- * pulled. A transformed entry (`map`, `split`, `join`, `constant`, `lookup`)
- * writes something else, and a compound-field part is not a column a single
+ * pulled. Any other transform (`constant`, `map`, `split`, `join`, `trim`,
+ * `uppercase`, `lowercase`, `lookup`) writes something else, and a compound-field part is not a column a single
  * read can order by.
  */
 function watermarkTarget(artifact: MappingArtifactLike, field: string): string | undefined {

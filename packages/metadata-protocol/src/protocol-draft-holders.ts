@@ -22,6 +22,10 @@
  *    `version` the read gives is that row's;
  *  - none (only disabled packages hold drafts) → `none`: no pending draft.
  *
+ * [#42708] A name whose draft address is not ambiguous never asks this: its
+ * one draft is judged by `withheldByDisable` (`protocol-meta-item-face.ts`),
+ * so a disabled package's lone draft is no pending draft on the three doors.
+ *
  * Before (#23715), each door served the first draft row the store returned,
  * of any package, with `version: null`.
  */

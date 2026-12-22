@@ -15,6 +15,7 @@ import {
   computeAccessImpact,
   deniedByAdjustment,
   fieldAdjustment,
+  fieldsClosedByUnreadableAdjustment,
   objectCellAdjustment,
   proposedPositionGrantedSets,
   type ExplainAdjustmentProvenance,
@@ -67,6 +68,7 @@ describe('explain provenance off the per-cell sources', () => {
     ]),
     addedBy: new Map([['auditor', 'finance_approver']]),
     removed: [],
+    unreadable: new Map([['ops', { packageId: 'com.example.crm.custom', fields: ['project.budget', 'project_task.cost'] }]]),
   };
 
   it('a deciding cell the organization changed is cell_adjusted, with the app\'s value', () => {
@@ -87,6 +89,13 @@ describe('explain provenance off the per-cell sources', () => {
     expect(fieldAdjustment(provenance, ['sales_user'], 'project', 'budget'))
       .toEqual({ kind: 'cell_adjusted', permissionSet: 'sales_user', cell: 'readable', appValue: true });
     expect(fieldAdjustment(provenance, ['sales_user'], 'project', 'name')).toBeUndefined();
+  });
+
+  it('a held set whose adjustment cannot be read is named with the object\'s fields it keeps closed', () => {
+    expect(fieldsClosedByUnreadableAdjustment(provenance, ['sales_user', 'ops'], 'project'))
+      .toEqual([{ set: 'ops', packageId: 'com.example.crm.custom', fields: ['budget'] }]);
+    expect(fieldsClosedByUnreadableAdjustment(provenance, ['ops'], 'account')).toEqual([]);
+    expect(fieldsClosedByUnreadableAdjustment(provenance, ['sales_user'], 'project')).toEqual([]);
   });
 });
 
