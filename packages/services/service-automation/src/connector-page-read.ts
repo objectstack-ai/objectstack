@@ -259,9 +259,12 @@ export async function* readConnectorPages(init: ConnectorPageReadInit): AsyncGen
                 // between, so its pages are compared by whole content, not by key.
                 const digest = digestOf(answer, paging.style === 'cursor' ? [] : init.matchFields);
                 if (readPages.has(digest)) {
+                    const asked = paging.style === 'cursor'
+                        ? `the cursor it was sent (query parameter '${param}')`
+                        : `${param}=${String(position)}`;
                     return refuse(
                         'INTEGRATION_ERROR', 502, 'paging_not_advancing',
-                        `Mapping "${mapping}": ${at} answered ${param}=${String(position)} with the same ${records.length} record(s) as an `
+                        `Mapping "${mapping}": ${at} answered ${asked} with the same ${records.length} record(s) as an `
                         + `earlier page, so the read would never end. ${leftBehind(page)} Check that the source pages by the query `
                         + `parameter '${param}'`
                         + (paging.style === 'cursor' ? '.' : '; if it answers its last page again for a page past the end, name its "more pages" '

@@ -329,6 +329,16 @@ describe('[ADR-0153 D2] a read that would never end is refused, and commits noth
         expect(await e.committed()).toEqual([]);
     });
 
+    it('cursor: the refusal of a repeated page names the query parameter, not the cursor it was sent', async () => {
+        const e = await onEngine({ paging: BY_CURSOR }, (_q, call) => ok({ items: range(1, 3), next: `cursor-text-${call}` }));
+        const err = await e.refused();
+        expect(envelope(err)).toEqual(NOT_ADVANCING);
+        expect(e.queries[1].after).toBe('cursor-text-1');
+        expect(err.message).not.toContain('cursor-text');
+        expect(err.message).toContain("query parameter 'after'");
+        expect(JSON.stringify(await e.ql.find(SYNC_RUN_OBJECT, { context: SYS } as never))).not.toContain('cursor-text');
+    });
+
     it('CONTROL: a cursor over a change feed may send a record again, changed in between', async () => {
         const e = await onEngine({ ...incremental, paging: BY_CURSOR },
             (_q, call) => ok({ items: [rec(1, { updated_at: stamp(call) })], ...(call < 3 ? { next: `k${call}` } : {}) }));
