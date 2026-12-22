@@ -26,7 +26,10 @@
  */
 
 // Paid at collection, not inside a case's clock (check:test-source-alias):
-// ObjectView reaches `import('@objectstack/lint')` through the CEL editor.
+// ObjectView reaches each of these by a dynamic `import()`.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import '@objectstack/lint';
 import '@object-ui/plugin-grid';
 import * as React from 'react';
