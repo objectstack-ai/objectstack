@@ -660,9 +660,12 @@ function reportForeign(rows) {
       'Do not ask the maintainer to confirm it, and do not wait for one.',
     ].join('\n'),
   );
+  // The ready line is the LAST thing in the annotation, and stays so: a paste
+  // from its key to the end is then the line and nothing more, which the reader
+  // refuses for its placeholder REASON. Text after it would ride into the reason.
   for (const { file } of rows) {
     console.error(
-      `::error file=${file}::${file} exists on the merge base and was not added by this PR, so changing or deleting it silently replaces somebody else's release note (#17712). ${FOREIGN_TWO_CLASS_TEXT} For this file the line is: ${CORRECTION_LINE_SHAPE.replace('.changeset/FILE.md', file)} -- with REASON replaced by what this PR changed under the note; the line pasted as printed is ignored.`,
+      `::error file=${file}::${file} exists on the merge base and was not added by this PR, so changing or deleting it silently replaces somebody else's release note (#17712). ${FOREIGN_TWO_CLASS_TEXT} For this file, write this line in the PR body with REASON replaced by what this PR changed under the note, because the line pasted as printed is ignored: ${CORRECTION_LINE_SHAPE.replace('.changeset/FILE.md', file)}`,
     );
   }
 }
@@ -737,7 +740,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   '#6129, the other half: a base branch that DELETES': 2,
   "A' (#17712): a changeset the PR did not add is neither modified nor deleted": 29,
   'D (#18160): the refusal names BOTH classes, body and annotation pinned equal': 14,
-  'A (#42615): a Changeset-correction line settles exactly the notes it names': 54,
+  'A (#42615): a Changeset-correction line settles exactly the notes it names': 59,
   '#4690, one step later: no merge base at all is a failure': 1,
   'The consumer: this gate\'s own CI step (#6129)': 34,
   'The second consumer: where THIS SELF-TEST runs (#6509)': 12,
@@ -1660,8 +1663,10 @@ function selfTest() {
         // The refusal's own printed line, pasted back unedited, settles NOTHING:
         // it names the note for the author, so the reason is the one thing left
         // for them to supply (the ADR-0087 registration gate's EM-R6 shape).
-        const printed = errors[0].slice(errors[0].lastIndexOf('Changeset-correction: '), errors[0].lastIndexOf(' -- with REASON'));
-        assert(printed === `Changeset-correction: ${OTHER} — REASON`, 'A placeholder: CONTROL -- the exact line the annotation prints was cut out of it');
+        // The ready line ENDS the annotation, so a paste from its key to the end
+        // carries nothing after it into the reason.
+        const printed = errors[0].slice(errors[0].lastIndexOf('Changeset-correction: '));
+        assert(printed === `Changeset-correction: ${OTHER} — REASON`, 'A placeholder: CONTROL -- the annotation ends with the exact ready line, nothing after it');
         const pasted = judgeCorrections(foreign, bodyOf(line(THEIRS), printed));
         assert(
           pasted.unsettled.length === 1 && pasted.unsettled[0].file === OTHER && !pasted.settled.some((r) => r.file === OTHER) && !pasted.routeZeroSettles,
@@ -1671,6 +1676,29 @@ function selfTest() {
         assert(pasted.malformed.length === 1 && warned.length === 1 && warned[0].includes('placeholder REASON'), 'A placeholder: and it is reported as a warning naming the placeholder');
         const shape = judgeCorrections(foreign, bodyOf(CORRECTION_LINE_SHAPE.replace('REASON', 'a real reason')));
         assert(shape.malformed.length === 1 && shape.stray.length === 0 && shape.settled.length === 0, 'A placeholder: the .changeset/FILE.md path placeholder is malformed too, never a stray name');
+        // A paste from ANY key occurrence in the rendered annotation to its END
+        // settles nothing: the annotation's own text, unedited, never turns it green.
+        const starts = [];
+        for (let at = errors[0].indexOf('Changeset-correction: '); at !== -1; at = errors[0].indexOf('Changeset-correction: ', at + 1)) starts.push(at);
+        assert(starts.length >= 2, 'A placeholder to end: CONTROL -- the annotation carries the key in its remedy text and in its ready line');
+        const tails = starts.map((at) => judgeCorrections(foreign, bodyOf(line(THEIRS), errors[0].slice(at))));
+        assert(
+          tails.every((t) => t.unsettled.length === 1 && t.unsettled[0].file === OTHER && !t.routeZeroSettles && t.malformed.length === 1),
+          'A placeholder to end: a paste from the key to the end of the rendered annotation leaves its row unsettled and route 0 red',
+        );
+        assert(
+          tails.every((t) => renderCorrectionReading(t, t.malformed).filter((l) => l.startsWith('::warning::')).length === 1),
+          'A placeholder to end: and each such paste is reported as one ::warning',
+        );
+        // The reader holds on its own, whatever follows the printed line: a reason
+        // whose first word is the bare placeholder is the printed text, not a reason.
+        const trailing = judgeCorrections(foreign, bodyOf(line(THEIRS), `Changeset-correction: ${OTHER} — REASON -- with REASON replaced by what this PR changed under the note; the line pasted as printed is ignored.`));
+        assert(
+          trailing.unsettled.length === 1 && trailing.unsettled[0].file === OTHER && trailing.malformed.length === 1 && !trailing.routeZeroSettles,
+          'A placeholder first word: a reason that starts with the bare REASON and runs on is malformed and settles nothing',
+        );
+        const prose = judgeCorrections(foreign, bodyOf(line(THEIRS), `Changeset-correction: ${OTHER} — Reason: the note named a flag this PR removed`));
+        assert(prose.malformed.length === 0 && prose.routeZeroSettles, 'A placeholder first word: CONTROL -- a real reason that opens with the word Reason still settles');
       }
 
       // 4. A named file the PR does not modify clears NOTHING and is reported.

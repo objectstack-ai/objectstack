@@ -27,7 +27,8 @@
 //   - a line naming a file this PR does not modify or delete clears nothing and
 //     is reported, so a stale or mistyped line cannot read as a settlement;
 //   - a malformed line (no `.changeset/` path, no reason, or a placeholder
-//     left as printed -- `FILE.md`, `REASON`) is ignored and reported, never
+//     left as printed: `FILE.md`, `REASON`, or a reason whose first word is
+//     the bare `REASON`) is ignored and reported, never
 //     guessed at: the refusal prints the line with the file filled in, so a
 //     paste of it unedited must not settle the note it names;
 //   - no verdict of any other kind moves: `--diff-filter=MD`, `--no-renames`,
@@ -74,6 +75,12 @@ const FENCE = /^[ \t]*(?:```|~~~)/;
 const PLACEHOLDER_REASON = /^REASON$/i;
 const PLACEHOLDER_FILE = /^\.changeset\/FILE\.md$/i;
 const bare = (text) => text.trim().replace(/^[`'"<[(\s]+/, '').replace(/[`'">\]).,;:!\s]+$/, '');
+// A reason that merely STARTS with the placeholder is printed text pasted with
+// whatever followed it, not a declaration: its first whitespace-delimited token,
+// with only wrapping backticks, quotes and brackets peeled, is the bare `REASON`.
+// Compared case-sensitively, as printed, so prose such as `Reason: ...` or
+// `REASON: ...` still reads as a reason.
+const PLACEHOLDER_FIRST_TOKEN = /^[`'"<[(]*REASON[`'">\])]*(?:\s|$)/;
 
 const clip = (text, max = 160) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
@@ -120,7 +127,7 @@ export function readCorrectionLines(body) {
       malformed.push({ line, why: 'it carries no REASON after a dash, and the reason is what the reviewer reads' });
       continue;
     }
-    if (PLACEHOLDER_REASON.test(bare(reason[1]))) {
+    if (PLACEHOLDER_REASON.test(bare(reason[1])) || PLACEHOLDER_FIRST_TOKEN.test(reason[1].trim())) {
       malformed.push({ line, why: 'its reason is the placeholder REASON, pasted as printed; say what this PR changed under the note' });
       continue;
     }
