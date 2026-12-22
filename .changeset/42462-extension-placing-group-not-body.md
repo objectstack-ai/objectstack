@@ -5,7 +5,7 @@
 
 fix(lint)!: an object extension's placing group naming a list it cannot place is refused with related-list-group-not-body
 
-Clause-②: no (narrowing)
+Clause-②: yes (narrowing)
 Metadata-protocol: narrowed
 Skills-docs: none — skills/ teach a placing group only in its valid shape, and the generated object reference already says a group naming a list its FK suppresses is refused where the child's fields are known; this change makes that sentence true for an extension's groups too
 
