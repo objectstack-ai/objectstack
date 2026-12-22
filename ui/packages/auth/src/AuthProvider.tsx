@@ -16,6 +16,7 @@ import { TWO_FACTOR_CHALLENGE_ENDED_CODES } from './two-factor-codes.js';
 import { AuthCtx, type AuthContextValue } from './AuthContext.js';
 import { createAuthClient, sessionReadWasInconclusive, takePreflightSession, TokenStorage } from './createAuthClient.js';
 import { ActiveOrganizationStorage, SessionUserScope, purgeSignedOutUserClientState } from './ActiveOrganizationStorage.js';
+import { notifyActiveOrganizationMayHaveMoved } from './organization-change-events.js';
 import { clearSignOutRoundTrip, readSignOutReturnTo, readSignOutRoundTrip } from './signOutRoundTrip.js';
 
 /**
@@ -735,12 +736,34 @@ export function AuthProvider({
   const changePassword = useCallback(
     async (currentPassword: string, newPassword: string, options?: { revokeOtherSessions?: boolean }) => {
       setError(null);
+      // Ending the other sessions replaces this one too, and the server opens
+      // the new one in the account's default organization. The person stays in
+      // the one they are working in: it is set active again, then the new
+      // session is read. The held user stays, since only its stamps moved and
+      // a new object would mount the page again and drop its confirmation.
+      const keepOrgId = options?.revokeOtherSessions ? activeOrgIdRef.current : null;
+      const generation = keepOrgId ? ++sessionLoadGeneration.current : null;
+      if (keepOrgId) sessionLoadInFlight.current = true;
       try {
         await client.changePassword(currentPassword, newPassword, options);
       } catch (err) {
+        if (keepOrgId) sessionLoadInFlight.current = false;
         const authError = err instanceof Error ? err : new Error(String(err));
         setError(authError);
         throw authError;
+      }
+      if (!keepOrgId) return;
+      try {
+        await client.setActiveOrganization(keepOrgId);
+        const reading = await client.getSession();
+        if (reading && sessionLoadGeneration.current === generation) setSession(reading.session);
+        sessionLoadInFlight.current = false;
+      } catch {
+        // The password IS changed, so this is not its failure. Adopt the
+        // organization the server put the new session in instead; the flag is
+        // lowered first, for that re-read to hold it.
+        sessionLoadInFlight.current = false;
+        notifyActiveOrganizationMayHaveMoved();
       }
     },
     [client],

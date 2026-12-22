@@ -3716,6 +3716,7 @@ const ar = {
       forcedPasswordChangeDescription: "عيّن لك أحد المسؤولين كلمة مرور مؤقتة. اختر كلمة مرور جديدة خاصة بك للمتابعة.",
       forcedPasswordChangeNewPasswordLabel: "كلمة المرور الجديدة",
       forcedPasswordChangeConfirmPasswordLabel: "تأكيد كلمة المرور الجديدة",
+      forcedPasswordChangeSignOutOthersLabel: "تسجيل الخروج من الأجهزة الأخرى",
       forcedPasswordChangeRuleText: "استخدم {min} أحرف على الأقل.",
       forcedPasswordChangeSubmitButton: "تغيير كلمة المرور والمتابعة",
       forcedPasswordChangeSubmittingButton: "جارٍ التحديث…",
@@ -3763,6 +3764,9 @@ const ar = {
       atLeast: "استخدم {{min}} أحرف على الأقل.",
       tooShort: "كلمة المرور هذه قصيرة جدًا. استخدم {{min}} أحرف على الأقل.",
       tooLong: "كلمة المرور هذه طويلة جدًا. استخدم {{max}} حرفًا كحد أقصى.",
+    },
+    passwordChange: {
+      signOutOthers: "تسجيل الخروج من الأجهزة الأخرى",
     },
     register: {
       title: "إنشاء حساب",

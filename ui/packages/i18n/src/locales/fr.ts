@@ -3477,6 +3477,7 @@ const fr = {
       forcedPasswordChangeDescription: "Un administrateur vous a attribué un mot de passe temporaire. Choisissez votre propre nouveau mot de passe pour continuer.",
       forcedPasswordChangeNewPasswordLabel: "Nouveau mot de passe",
       forcedPasswordChangeConfirmPasswordLabel: "Confirmer le nouveau mot de passe",
+      forcedPasswordChangeSignOutOthersLabel: "Déconnecter les autres appareils",
       forcedPasswordChangeRuleText: "Utilisez au moins {min} caractères.",
       forcedPasswordChangeSubmitButton: "Changer le mot de passe et continuer",
       forcedPasswordChangeSubmittingButton: "Mise à jour…",
@@ -3524,6 +3525,9 @@ const fr = {
       atLeast: "Utilisez au moins {{min}} caractères.",
       tooShort: "Ce mot de passe est trop court. Utilisez au moins {{min}} caractères.",
       tooLong: "Ce mot de passe est trop long. Utilisez au plus {{max}} caractères.",
+    },
+    passwordChange: {
+      signOutOthers: "Déconnecter les autres appareils",
     },
     register: {
       title: "Créer un compte",

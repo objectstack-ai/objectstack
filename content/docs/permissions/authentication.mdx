@@ -364,6 +364,11 @@ one-step invitation acceptance — ends every session opened before its
 password write, and a password sign-in during which the password changes is
 refused with what a wrong password answers.
 
+The Console's change-password forms (the profile page, the forced change at
+sign-in and the expired-password screen) send `revokeOtherSessions: true`
+unless the person clears **Sign out other devices**. The person stays signed
+in, in the organization they were working in.
+
 The change's moment is the last time the account's local password was
 written, so an administrator's `set-user-password` counts too. An account's
 first password counts when it is set onto an account that was already there:

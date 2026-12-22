@@ -3525,6 +3525,7 @@ const zh = {
       forcedPasswordChangeDescription: '管理员为您设置了临时密码。请设置您自己的新密码后继续。',
       forcedPasswordChangeNewPasswordLabel: '新密码',
       forcedPasswordChangeConfirmPasswordLabel: '确认新密码',
+      forcedPasswordChangeSignOutOthersLabel: '退出其他设备',
       forcedPasswordChangeRuleText: '至少使用 {min} 个字符。',
       forcedPasswordChangeSubmitButton: '修改密码并继续',
       forcedPasswordChangeSubmittingButton: '正在更新…',
@@ -3572,6 +3573,9 @@ const zh = {
       atLeast: '至少使用 {{min}} 个字符。',
       tooShort: '密码太短，请至少使用 {{min}} 个字符。',
       tooLong: '密码太长，最多可使用 {{max}} 个字符。',
+    },
+    passwordChange: {
+      signOutOthers: '退出其他设备',
     },
     register: {
       title: '创建账户',
