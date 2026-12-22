@@ -719,7 +719,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       display_title: {
         label: "제목",
-        help: "레코드 제목: 고정 레이블(식별자와 토큰 열은 내부용이며 제목으로 쓰이지 않음)"
+        help: "레코드 제목: 인증이 만료되는 시각(식별자와 토큰 열은 내부용이며 제목으로 쓰이지 않음)"
       },
       created_at: {
         label: "생성 시각"

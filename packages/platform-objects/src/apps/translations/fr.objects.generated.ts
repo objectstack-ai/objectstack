@@ -719,7 +719,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       display_title: {
         label: "Titre",
-        help: "Titre de l’enregistrement : un libellé fixe (les colonnes d’identifiant et de jeton sont internes et ne servent jamais de titre)"
+        help: "Titre de l’enregistrement : le moment où la vérification expire (les colonnes d’identifiant et de jeton sont internes et ne servent jamais de titre)"
       },
       created_at: {
         label: "Créé le"

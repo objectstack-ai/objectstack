@@ -719,7 +719,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       display_title: {
         label: "Titel",
-        help: "Datensatztitel: eine feste Bezeichnung (die Spalten für Kennung und Token sind intern und werden nie als Titel verwendet)"
+        help: "Datensatztitel: der Zeitpunkt, zu dem die Verifizierung abläuft (die Spalten für Kennung und Token sind intern und werden nie als Titel verwendet)"
       },
       created_at: {
         label: "Erstellt am"

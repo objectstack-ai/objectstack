@@ -719,7 +719,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       display_title: {
         label: "标题",
-        help: "记录标题：正在验证的标识符（读取时计算）"
+        help: "记录标题：验证的过期时间（标识和验证令牌两列为内部字段，从不用作标题）"
       },
       created_at: {
         label: "创建时间"

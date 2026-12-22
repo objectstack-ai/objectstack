@@ -719,7 +719,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       display_title: {
         label: "標題",
-        help: "記錄標題：正在驗證的識別碼（讀取時計算）"
+        help: "記錄標題：驗證的到期時間（識別碼與驗證權杖兩欄為內部欄位，從不用作標題）"
       },
       created_at: {
         label: "建立時間"

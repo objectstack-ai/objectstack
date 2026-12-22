@@ -169,10 +169,14 @@ export const SysTwoFactor = ObjectSchema.create({
     // READER's own authority: a user the reader may not read, or one that no
     // longer exists, leaves the title null, never the id. `user_id` is
     // required, and `sys_user.email` is required stored text (no second hop).
+    // The person alone, with no words around them: a formula literal is no
+    // translatable leaf, so an English prefix reached every locale's record
+    // page, lookups and recent items; the object's own label already says the
+    // record is a two-factor credential.
     display_title: Field.formula({
       label: 'Title',
       returnType: 'text',
-      expression: F`'Two-factor for ' + (isBlank(trim(record.user_id.name)) ? record.user_id.email : record.user_id.name)`,
+      expression: F`isBlank(trim(record.user_id.name)) ? record.user_id.email : record.user_id.name`,
       description: 'Record title: the user the credential belongs to (computed on read)',
     }),
     

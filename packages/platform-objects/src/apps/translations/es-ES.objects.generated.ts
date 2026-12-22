@@ -719,7 +719,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       display_title: {
         label: "Título",
-        help: "Título del registro: el identificador que se verifica (calculado al leer)"
+        help: "Título del registro: el momento en que caduca la verificación (las columnas de identificador y token son internas y nunca se usan como título)"
       },
       created_at: {
         label: "Creado el"
