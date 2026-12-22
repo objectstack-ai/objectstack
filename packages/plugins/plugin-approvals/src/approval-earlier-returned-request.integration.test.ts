@@ -1,8 +1,8 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * Closing an earlier returned request leaves the record alone when a newer
- * approval exists on it.
+ * A request that ends without its approval leaves the record to another
+ * approval that opened on it since and was approved or is still open.
  *
  * The real kernel, engine, automation service, approval nodes and record lock,
  * over a file SQLite.
@@ -201,5 +201,86 @@ describe('an earlier returned request is closed', () => {
     expect(closed.restore).toMatchObject({ status: 'restored' });
     expect(await requestOf(old.id)).toMatchObject({ status: 'recalled' });
     expect(await memoOf(memo)).toMatchObject({ approval_status: 'recalled', amount: 100 });
+  });
+});
+
+describe('an approval that began before another one ends without approving', () => {
+  /** The request `flow`'s approval opens next on `memo`, once another approval, by `other`, was decided or recalled. */
+  async function nextRequestAfter(other?: { flow: string; ends: 'approve' | 'reject' | 'recall' }): Promise<{ memo: string; id: string }> {
+    const { memo, old } = await sentBack();
+    if (other) await end((await submit(memo, 900, other.flow)).id, other.ends);
+    await svc.resubmit(old.id, { actorId: 'owner' } as any, as('owner'));
+    const [next] = await ql.find('sys_approval_request', { where: { record_id: memo, status: 'pending' }, context: SYS }) as any[];
+    return { memo, id: next.id };
+  }
+  const end = (id: string, how: 'approve' | 'reject' | 'recall') => (how === 'recall'
+    ? svc.recall(id, { actorId: 'owner' }, as('owner'))
+    : svc.decide(id, { decision: how, actorId: 'ann', comment: 'read' }, as('ann')));
+
+  const ENDS = [['recall', 'recalled'], ['reject', 'rejected']] as const;
+
+  it.each(ENDS)('by %s: puts no value back over an approved one, and writes its own status', async (how, status) => {
+    const { memo, id } = await nextRequestAfter({ flow: 'sign_off', ends: 'approve' });
+
+    const closed = await end(id, how);
+
+    expect(closed.restore).toBeUndefined();
+    expect(await requestOf(id)).toMatchObject({ status });
+    expect(await memoOf(memo)).toMatchObject({ approval_status: status, amount: 900 });
+  });
+
+  it.each(ENDS)('by %s: leaves the status field of an approved one alone', async (how, status) => {
+    const { memo, id } = await nextRequestAfter({ flow: 'legal_review', ends: 'approve' });
+
+    await end(id, how);
+
+    expect(await memoOf(memo)).toMatchObject({ approval_status: status, legal_status: 'approved', amount: 900 });
+  });
+
+  it.each(ENDS)('by %s: puts the record back where the other one was rejected or recalled', async (how, status) => {
+    for (const ends of ['reject', 'recall'] as const) {
+      const { memo, id } = await nextRequestAfter({ flow: 'sign_off', ends });
+
+      const closed = await end(id, how);
+
+      expect(closed.restore).toMatchObject({ status: 'restored' });
+      expect(await memoOf(memo)).toMatchObject({ approval_status: status, amount: 100 });
+    }
+  });
+
+  it.each(ENDS)('by %s: puts the record back where no other approval opened', async (how, status) => {
+    const { memo, id } = await nextRequestAfter();
+
+    const closed = await end(id, how);
+
+    expect(closed.restore).toMatchObject({ status: 'restored' });
+    expect(await memoOf(memo)).toMatchObject({ approval_status: status, amount: 100 });
+  });
+
+  it('by the revision limit, or by a run that ended: puts no value back over an approved one', async () => {
+    const limited = await nextRequestAfter({ flow: 'sign_off', ends: 'approve' });
+    const row = await requestOf(limited.id);
+    await ql.update('sys_approval_request', {
+      id: limited.id, node_config_json: JSON.stringify({ ...JSON.parse(row.node_config_json), maxRevisions: 0 }),
+    }, { context: SYS });
+    await svc.sendBack(limited.id, { actorId: 'ann' } as any, as('ann'));
+    expect(await memoOf(limited.memo)).toMatchObject({ approval_status: 'rejected', amount: 900 });
+
+    const dead = await nextRequestAfter({ flow: 'sign_off', ends: 'approve' });
+    await automation.cancelRun((await requestOf(dead.id)).flow_run_id, 'stopped');
+    await svc.releaseDeadRunRequests();
+    expect(await requestOf(dead.id)).toMatchObject({ status: 'recalled' });
+    expect(await memoOf(dead.memo)).toMatchObject({ approval_status: 'recalled', amount: 900 });
+  });
+
+  it('puts the record back when a returned request is recalled after a newer approval was rejected or recalled', async () => {
+    for (const ends of ['reject', 'recall'] as const) {
+      const { memo, old } = await sentBack();
+      await end((await submit(memo, 900)).id, ends);
+
+      await svc.recall(old.id, { actorId: 'owner' }, as('owner'));
+
+      expect(await memoOf(memo)).toMatchObject({ amount: 100 });
+    }
   });
 });

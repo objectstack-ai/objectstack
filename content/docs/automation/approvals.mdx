@@ -1780,10 +1780,12 @@ on the record, declare `recalled` among the field's options and do not close on
 it.
 
 A returned request does not hold its record, so another approval can open on the
-record before the old request ends. Where the old request is then closed, by any
-of these writers, the record's values stay as they are, and the old request
-writes its mirror field, as above, only where no newer approval mirrors onto the
-same field.
+record before the first one ends. Where the first one then ends without its
+approval, by any of these writers or by a rejection, the record's values stay as
+they are if the other approval was approved or is still open. If the other one
+was itself rejected or recalled, the record is put back as usual. A returned
+request that is closed writes its mirror field, as above, only where no newer
+approval mirrors onto the same field; a pending one always writes its own.
 
 Where the platform cannot tell whether the approval wrote the closed value the
 field holds, because the abandoned request, or one opened on the record since the
