@@ -38,6 +38,8 @@ import type { IDataEngine } from '@objectstack/core';
 import { sso } from '@better-auth/sso';
 import { twoFactor } from 'better-auth/plugins/two-factor';
 import { organization } from 'better-auth/plugins/organization';
+import { defaultStatements } from 'better-auth/plugins/organization/access';
+import { createAccessControl } from 'better-auth/plugins/access';
 import { AuthManager } from './auth-manager';
 import { createMemoryEngine } from './impersonation-bearer-rotation.test';
 
@@ -761,6 +763,28 @@ describe('an unbounded ssoProvider read reads every row (the 100-row factory def
       ['sys_user', 100],
       ['sys_sso_provider', 151],
     ]);
+  });
+
+  it('the organization plugin\'s own models are read whole too, each to its own row count', async () => {
+    const engine = createMemoryEngine();
+    const adapter = createObjectQLAdapterFactory(engine as any)({
+      plugins: [organization({ teams: { enabled: true }, dynamicAccessControl: { enabled: true }, ac: createAccessControl(defaultStatements) })],
+    } as any);
+    const inOrg = [{ field: 'organizationId', value: 'org_big' }];
+    const reads = [
+      ['member', inOrg], ['invitation', inOrg], ['team', inOrg], ['organizationRole', inOrg],
+      ['teamMember', [{ field: 'teamId', value: 'team_big' }]],
+    ] as const;
+    for (const [model] of reads) {
+      engine.tables.set(model, Array.from({ length: 130 }, (_, i) => ({
+        id: `${model}_${i}`, organizationId: 'org_big', teamId: 'team_big',
+      })));
+      engine.tables.get(model)!.push({ id: `${model}_other`, organizationId: 'org_other', teamId: 'team_other' });
+    }
+    for (const [model, where] of reads) {
+      expect(await (adapter as any).findMany({ model, where }), model).toHaveLength(130);
+      expect(await (adapter as any).findMany({ model, where, limit: 5 }), `${model}, limit 5`).toHaveLength(5);
+    }
   });
 });
 

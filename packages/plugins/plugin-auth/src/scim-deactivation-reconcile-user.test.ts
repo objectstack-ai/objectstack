@@ -1295,6 +1295,29 @@ describe('a directory deactivation revokes the user\'s API keys, and a re-activa
     expect(await keyDoor(h, fresh)).toBe('admitted');
   }, 60_000);
 
+  it('(i) active:false revokes every key the user holds, however many', async () => {
+    const h = await boot();
+    const kim = await provision(h, 'kim');
+    const ids = Array.from({ length: 1_010 }, (_, i) => `key_kim_${String(i).padStart(4, '0')}`);
+    await h.engine.insert(
+      'sys_api_key',
+      ids.map((id) => ({ id, name: id, key: hashApiKey(`osk_${id}`), prefix: id.slice(0, 12), user_id: kim.userId, revoked: false })) as never,
+      SYSTEM,
+    );
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect((await setActive(h, kim.scimId, false)).status).toBe(200);
+      expect(errors.mock.calls.filter(([m]) => String(m).includes('API key revocation INCOMPLETE'))).toEqual([]);
+    } finally {
+      errors.mockRestore();
+    }
+    const rows = (await h.engine.find(
+      'sys_api_key', { where: { user_id: kim.userId }, fields: ['id', 'revoked', 'revoked_reason'], limit: 5_000 }, SYSTEM,
+    )) as Array<Record<string, unknown>>;
+    expect(rows).toHaveLength(ids.length);
+    expect(rows.filter((r) => !(r.revoked === true || r.revoked === 1) || r.revoked_reason !== SCIM_DEACTIVATION_REVOKE_REASON)).toEqual([]);
+  }, 60_000);
+
   it('(i) a key revoked earlier with a reason someone could lift is restamped; organization_membership_ended is kept', async () => {
     const h = await boot();
     const lea = await provision(h, 'lea');

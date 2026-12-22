@@ -431,3 +431,55 @@ describe('#8289 organization/remove-member — a permission denial answers as on
     expect(removalAnswer.code).toMatch(/^YOU_ARE_NOT_ALLOWED_TO_/);
   });
 });
+
+describe('the owner rule is judged on every member of the organization, however many', () => {
+  /** `first`, then 120 plain members, then the rows `after` names. */
+  const bootLarge = async (first: string, after: Record<string, string>) => {
+    const stage = await bootWorkspace({ lisi: first });
+    for (let i = 0; i < 120; i++) {
+      await stage.engine.insert('sys_member', {
+        id: `mem_fill_${i}`, organization_id: ORG, user_id: `usr_fill_${i}`, role: 'member', created_at: new Date(),
+      });
+    }
+    for (const [who, role] of Object.entries(after)) {
+      await stage.engine.insert('sys_member', {
+        id: `mem_${who}`, organization_id: ORG, user_id: `usr_${who}`, role, created_at: new Date(),
+      });
+    }
+    const self = membersOf(stage.engine).find((m) => m.user_id === stage.actors.lisi!.userId)!;
+    const leave = () => post(stage.manager, '/organization/leave', { organizationId: ORG }, stage.actors.lisi!.cookie);
+    const stepDown = () => post(
+      stage.manager,
+      '/organization/update-member-role',
+      { memberId: String(self.id), role: 'member', organizationId: ORG },
+      stage.actors.lisi!.cookie,
+    );
+    const owners = () => membersOf(stage.engine).filter((m) => m.role === 'owner').map((m) => m.user_id);
+    return { leave, stepDown, owners, self: stage.actors.lisi!.userId };
+  };
+
+  it('an owner may leave while another owner remains', async () => {
+    const { leave, owners } = await bootLarge('owner', { wangwu: 'owner' });
+    const res = await leave();
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(owners()).toEqual(['usr_wangwu']);
+  });
+
+  it('an owner may step down while another owner remains', async () => {
+    const { stepDown, owners } = await bootLarge('owner', { wangwu: 'owner' });
+    const res = await stepDown();
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(owners()).toEqual(['usr_wangwu']);
+  });
+
+  it('CONTROL: the only owner may neither leave nor step down', async () => {
+    const { leave, stepDown, owners, self } = await bootLarge('owner', { wangwu: 'admin' });
+    expect(await answer(await leave())).toMatchObject({
+      status: 400, code: 'YOU_CANNOT_LEAVE_THE_ORGANIZATION_AS_THE_ONLY_OWNER',
+    });
+    expect(await answer(await stepDown())).toMatchObject({
+      status: 400, code: 'YOU_CANNOT_LEAVE_THE_ORGANIZATION_WITHOUT_AN_OWNER',
+    });
+    expect(owners()).toEqual([self]);
+  });
+});

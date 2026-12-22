@@ -1465,7 +1465,7 @@ export function createObjectQLAdapterFactory(
   // Capture the WRAPPED adapter (transforms applied) so `config.transaction`
   // above can hand it to transaction callbacks — see the #3653 note there.
   return (options: Parameters<typeof factory>[0]) => {
-    const adapter = readEverySsoProviderRowWhenUnbounded(factory(options));
+    const adapter = readWholeSetWhenUnbounded(factory(options));
     wrappedAdapter = adapter;
     const built = options as { secondaryStorage?: unknown; verification?: { storeIdentifier?: unknown } } | undefined;
     const cache = built?.secondaryStorage as ResetTokenCache | undefined;
@@ -1515,39 +1515,54 @@ async function removedByThisDelete(deletion: Promise<unknown>, objectName: strin
 }
 
 /**
- * The SSO provider table is read WHOLE when its caller asks for no limit.
+ * The models whose unbounded read is the whole set to its caller, by the name
+ * the vendor's code reads them under ({@link readWholeSetWhenUnbounded}).
+ *
+ *  - `ssoProvider`, read by `@better-auth/sso` (1.7.12): the domain match of
+ *    `/sign-in/sso` by email, the owner-filtered `/sso/providers` list, and
+ *    the `providersLimit` count of `/sso/register`.
+ *  - every model of better-auth's organization plugin (1.7.29), whose rules
+ *    are judged on the rows such a read answers: the owner rules of
+ *    `/organization/leave` and `/organization/update-member-role` (`member`),
+ *    the pending-invitation limit (`invitation`), the team limit, the
+ *    last-team rule and the team memberships a removed member leaves with
+ *    (`team`), a role's holders and grants where dynamic access control is on
+ *    (`member`, `organizationRole`), and the lists of each.
+ */
+const WHOLE_SET_MODELS: ReadonlySet<string> = new Set([
+  'ssoProvider',
+  'member',
+  'invitation',
+  'team',
+  'teamMember',
+  'organizationRole',
+]);
+
+/**
+ * A read of one of {@link WHOLE_SET_MODELS} answers every row it selects when
+ * its caller asks for no limit.
  *
  * better-auth's `createAdapterFactory` turns a `findMany` with no `limit` into
  * `options.advanced.database.defaultFindManyLimit ?? 100` before this adapter
  * runs — so the adapter's own `limit || 100` below never sees an unbounded
- * read on this path. `@better-auth/sso` (1.7.12) issues three such reads of
- * `ssoProvider` and treats each answer as the whole table:
+ * read on this path, while the vendor code that issued it takes the answer as
+ * the whole set.
  *
- *  - `/sign-in/sso` by email, step 2: `findMany({ model: "ssoProvider" })`
- *    then `.find(domainMatches)` — a provider matched only here (a subdomain
- *    of its domain, a non-first entry of its list) at row 101 or later never
- *    routes, and the address is answered `404 No provider found`;
- *  - `/sso/providers`: every row, then filtered by owner — a caller's own
- *    provider past row 100 is missing from the list;
- *  - `/sso/register`'s quota: a user's providers, counted against
- *    `providersLimit`.
- *
- * So exactly that model, and only when the caller passed no `limit`, is read
- * as `count(where)` then `findMany` with that count as an explicit limit:
+ * So exactly those models, and only when the caller passed no `limit`, are
+ * read as `count(where)` then `findMany` with that count as an explicit limit:
  * the same factory pipeline (model/field mapping, output transforms, this
  * adapter's read seams), no `sortBy` added — the order a `.find` picks its
  * first match from is the one it always was — and no other model's bound
  * moves. A row written between the two reads is missed exactly as a row
  * written after a single read would be.
  */
-function readEverySsoProviderRowWhenUnbounded<A extends {
+function readWholeSetWhenUnbounded<A extends {
   findMany: (args: any) => Promise<any>;
   count: (args: any) => Promise<number>;
 }>(adapter: A): A {
-  const ssoProviderObject = resolveProtocolName('ssoProvider');
   const boundedFindMany = adapter.findMany.bind(adapter);
   adapter.findMany = (async (args: { model: string; where?: unknown; limit?: number }) => {
-    if (args.limit !== undefined || resolveProtocolName(args.model) !== ssoProviderObject) {
+    if (args.limit !== undefined || !WHOLE_SET_MODELS.has(args.model)) {
       return boundedFindMany(args);
     }
     const rows = await adapter.count({ model: args.model, where: args.where });
