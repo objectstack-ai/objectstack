@@ -1,0 +1,163 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * A field of an external object that `external.columnMap` names no column for
+ * reads the remote column of its own name (ADR-0015 §18), unless the map gives
+ * that column to another field. The field then has no remote column: a read
+ * answers what it answers for any field the table has no column for, and a
+ * write is refused before it sends a statement.
+ *
+ * SQLite always runs; the live cells run where the suite provisions them
+ * (`OS_TEST_POSTGRES_URL`, `OS_TEST_MYSQL_URL`, `OS_TEST_MSSQL_URL`,
+ * `OS_TEST_ORACLE_URL`).
+ */
+
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { Knex } from 'knex';
+import { SqlDriver } from './sql-driver.js';
+import {
+  DIALECT_CELLS,
+  MSSQL_FEDERATION_CELL,
+  ORACLE_CELL,
+  declareDialectCell,
+  type FederationDialectCell,
+} from './live-dialect-matrix.testkit.js';
+
+const REMOTE = 'os_field_without_column';
+const ROWS = [
+  { id: 'r1', alpha: 'a-1', beta: 'b-1', created_at: null },
+  { id: 'r2', alpha: 'a-2', beta: 'b-2', created_at: null },
+];
+
+/** A federated cell answers to its own expectation flag: the job that provisions PostgreSQL and MySQL provisions no SQL Server. */
+const MSSQL_CELL = {
+  ...MSSQL_FEDERATION_CELL, expectEnv: 'OS_EXPECT_MSSQL_FEDERATION', live: true,
+} as unknown as FederationDialectCell;
+
+const refusalOf = (run: () => Promise<unknown>): Promise<any> =>
+  run().then((value) => expect.fail(`expected a refusal, got ${JSON.stringify(value)}`), (e) => e);
+
+for (const cell of [...DIALECT_CELLS, MSSQL_CELL, ORACLE_CELL]) {
+  declareDialectCell(cell, 'external field without a column', () => {
+    /** Column names resolve without regard to case on every dialect but these two. */
+    const exactNames = cell === ORACLE_CELL || cell.id === 'pg';
+
+    describe(`an external field whose column the map gives to another field (${cell.label})`, () => {
+      let driver: SqlDriver;
+      let knex: Knex;
+      const stored = async () => (await knex(REMOTE).select('*').orderBy('id')).map((r: any) => ({ ...r }));
+      const register = (columnMap: Record<string, string>, fields: string[]) =>
+        driver.registerExternalObject({
+          name: 'ext_field',
+          external: { remoteName: REMOTE, columnMap },
+          fields: Object.fromEntries(fields.map((f) => [f, { type: 'text' }])),
+        });
+
+      beforeEach(async () => {
+        driver = new SqlDriver({ ...cell.config(), schemaMode: 'external' } as any);
+        (driver as any).logger = { debug() {}, info() {}, warn() {}, error() {} };
+        await driver.connect();
+        knex = driver.getKnex();
+        await knex.schema.dropTable(REMOTE).catch(() => {});
+        await knex.schema.createTable(REMOTE, (t) => {
+          t.string('id', 40).notNullable().primary();
+          t.string('alpha', 40);
+          t.string('beta', 40);
+          t.string('created_at', 40);
+        });
+        for (const row of ROWS) await knex(REMOTE).insert(row);
+        // `alpha` is declared, and the remote column `alpha` belongs to `gamma`.
+        register({ alpha: 'gamma' }, ['alpha', 'beta', 'gamma']);
+      });
+
+      afterEach(async () => {
+        await knex?.schema.dropTable(REMOTE).catch(() => {});
+        await driver?.disconnect();
+      });
+
+      it('a row carries the value under the mapped field only, whatever the projection', async () => {
+        for (const query of [{}, { fields: ['id', 'alpha'] }, { fields: ['id', 'alpha', 'gamma'] }]) {
+          const rows = await driver.find('ext_field', query);
+          expect(rows.map((r: any) => r.id).sort()).toEqual(['r1', 'r2']);
+          for (const row of rows as any[]) expect(row).not.toHaveProperty('alpha');
+        }
+        expect(await driver.findOne('ext_field', { where: { gamma: 'a-1' } })).toMatchObject({ id: 'r1', gamma: 'a-1', beta: 'b-1' });
+      });
+
+      it('a filter by the field is refused, at every door that takes one', async () => {
+        for (const where of [{ alpha: 'a-1' }, { $or: [{ alpha: { $contains: 'a' } }, { id: 'r1' }] }, { beta: { $ne: { $field: 'alpha' } } }]) {
+          expect(await refusalOf(() => driver.find('ext_field', { where } as any))).toMatchObject({ code: 'INVALID_FILTER', status: 400 });
+          expect(await refusalOf(() => driver.count('ext_field', { where } as any))).toMatchObject({ code: 'INVALID_FILTER', status: 400 });
+          await refusalOf(() => driver.updateMany('ext_field', { where } as any, { beta: 'x' }));
+          await refusalOf(() => driver.deleteMany('ext_field', { where } as any));
+        }
+        expect(await stored()).toEqual(ROWS);
+      });
+
+      it('a group, an aggregate and a distinct over the field are refused', async () => {
+        for (const read of [
+          () => driver.aggregate('ext_field', { groupBy: ['alpha'], aggregations: [{ function: 'count', alias: 'n' }] }),
+          () => driver.aggregate('ext_field', { aggregations: [{ function: 'max', field: 'alpha', alias: 'm' }] }),
+          () => driver.distinct('ext_field', 'alpha'),
+        ]) expect(await refusalOf(read)).toMatchObject({ status: 400 });
+        expect([...(await driver.distinct('ext_field', 'gamma'))].sort()).toEqual(['a-1', 'a-2']);
+      });
+
+      it('a write that names the field is refused and stores nothing', async () => {
+        const row = (id: string) => ({ id, alpha: 'x', beta: 'y' });
+        for (const write of [
+          () => driver.create('ext_field', row('n1')),
+          () => driver.create('ext_field', { ...row('n1'), gamma: 'z' }),
+          () => driver.bulkCreate('ext_field', [{ id: 'n1', beta: 'y' }, row('n2')]),
+          () => driver.update('ext_field', 'r1', { alpha: 'x' }),
+          () => driver.updateMany('ext_field', {}, { alpha: null }),
+          // Oracle refuses every upsert, before it reads the row.
+          ...(cell === ORACLE_CELL ? [] : [() => driver.upsert('ext_field', row('r1'))]),
+        ]) {
+          expect(await refusalOf(write)).toMatchObject({ code: 'INVALID_FIELD', status: 400, field: 'alpha', object: 'ext_field' });
+        }
+        expect(await stored()).toEqual(ROWS);
+      });
+
+      it('a write that leaves the field out, or undefined, reaches the mapped column', async () => {
+        await driver.update('ext_field', 'r1', { gamma: 'set', alpha: undefined });
+        await driver.create('ext_field', { id: 'n1', gamma: 'new', beta: 'y' });
+        expect((await stored()).map((r: any) => [r.id, r.alpha])).toEqual([['n1', 'new'], ['r1', 'set'], ['r2', 'a-2']]);
+      });
+
+      it('a field the map leaves to its own column reads and writes that column', async () => {
+        expect((await driver.find('ext_field', { where: { beta: 'b-2' } })).map((r: any) => r.id)).toEqual(['r2']);
+        await driver.update('ext_field', 'r1', { beta: 'set' });
+        expect((await stored())[0].beta).toBe('set');
+        // `createdAt` is an alias of the mapped field, not another field.
+        register({ created_at: 'created_at', alpha: 'gamma' }, ['gamma', 'created_at']);
+        expect((await driver.find('ext_field', { orderBy: [{ field: 'createdAt', order: 'asc' }, { field: 'id', order: 'desc' }] })).map((r: any) => r.id)).toEqual(['r2', 'r1']);
+      });
+
+      it('the tenant field is held to the same rule: a scoped call is refused, never answered unscoped', async () => {
+        register({ organization_id: 'site', alpha: 'gamma' }, ['organization_id', 'site', 'gamma']);
+        await knex.schema.alterTable(REMOTE, (t) => { t.string('organization_id', 40); });
+        await knex(REMOTE).update({ organization_id: 'org_a' });
+        expect(await refusalOf(() => driver.find('ext_field', {}, { tenantId: 'org_a' }))).toMatchObject({ code: 'INVALID_FILTER', status: 400 });
+        await refusalOf(() => driver.update('ext_field', 'r1', { gamma: 'x' }, { tenantId: 'org_a' }));
+        await refusalOf(() => driver.delete('ext_field', 'r1', { tenantId: 'org_a' }));
+        expect((await stored()).map((r: any) => r.alpha)).toEqual(['a-1', 'a-2']);
+      });
+
+      it.skipIf(exactNames)('a map that spells the column in another case names the same column', async () => {
+        register({ ALPHA: 'gamma' }, ['alpha', 'gamma']);
+        expect(await refusalOf(() => driver.find('ext_field', { where: { alpha: 'a-1' } }))).toMatchObject({ code: 'INVALID_FILTER' });
+        expect(await refusalOf(() => driver.update('ext_field', 'r1', { alpha: 'x' }))).toMatchObject({ code: 'INVALID_FIELD' });
+      });
+
+      it.runIf(exactNames)('a column that differs in case only is a column of its own', async () => {
+        await knex.schema.alterTable(REMOTE, (t) => { t.string('ALPHA', 40); });
+        await knex(REMOTE).where('id', 'r1').update({ ALPHA: 'upper' });
+        register({ ALPHA: 'gamma' }, ['alpha', 'beta', 'gamma']);
+        expect(await driver.findOne('ext_field', { where: { alpha: 'a-1' } })).toMatchObject({ id: 'r1', alpha: 'a-1', gamma: 'upper' });
+        await driver.update('ext_field', 'r1', { alpha: 'set' });
+        expect((await stored())[0]).toMatchObject({ alpha: 'set', ALPHA: 'upper' });
+      });
+    });
+  });
+}

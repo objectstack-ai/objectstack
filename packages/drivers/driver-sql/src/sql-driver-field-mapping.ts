@@ -29,6 +29,7 @@
  * evaluation cycle. `index.ts` re-exports nothing from this module.
  */
 
+import { StandardErrorCode } from '@objectstack/spec/api';
 import type { DriverQuery } from '@objectstack/spec/contracts';
 import { isComposedReadableIds } from '@objectstack/spec/data';
 import { StorageNameMapping } from '@objectstack/spec/system';
@@ -203,17 +204,28 @@ export class FieldMappingFacet {
   }
 
   /** The body of `SqlDriver#remoteColumn`; the method's docblock there is its contract. */
-  static remoteColumn(this: Pick<FieldMappingHost, 'fieldColumnByObject'>, object: string | null | undefined, field: string, fallback: string): string {
+  static remoteColumn(this: Pick<FieldMappingHost, 'columnFieldByObject' | 'fieldColumnByObject' | 'isOracle' | 'knex'>, object: string | null | undefined, field: string, fallback: string): string {
     const m = object ? this.fieldColumnByObject[object] : undefined;
-    return (m && m[field]) || fallback;
+    if (!m) return fallback;
+    if (m[field]) return m[field];
+    // A column the map gives to another field is not this field's column. The
+    // name answered instead is no column of the remote table, so every door
+    // answers what it answers for a field the table has no column for.
+    return columnOfAnotherField(this, object!, field, fallback) ? `${field.slice(0, 40)}__no_remote_column` : fallback;
   }
 
   /** The body of `SqlDriver#applyWriteColumnMap`; the method's docblock there is its contract. */
-  static applyWriteColumnMap(this: Pick<FieldMappingHost, 'fieldColumnByObject'>, object: string, data: any): any {
+  static applyWriteColumnMap(this: Pick<FieldMappingHost, 'columnFieldByObject' | 'fieldColumnByObject' | 'isOracle' | 'knex'>, object: string, data: any): any {
     const m = this.fieldColumnByObject[object];
     if (!m || !data || typeof data !== 'object') return data;
     const out: any = {};
-    for (const [k, v] of Object.entries(data)) out[m[k] ?? k] = v;
+    for (const [k, v] of Object.entries(data)) {
+      if (!m[k] && columnOfAnotherField(this, object, k, k)) {
+        if (v === undefined) continue;
+        throw fieldWithoutRemoteColumnError(object, k);
+      }
+      out[m[k] ?? k] = v;
+    }
     return out;
   }
 
@@ -223,6 +235,42 @@ export class FieldMappingFacet {
     if (lowering !== undefined) return lowering;
     refuseAggregateFunction(func);
   }
+}
+
+/**
+ * Whether the external object's column map gives the remote column `column` to
+ * a field other than `field`. `createdAt` and `updatedAt` resolve to a column
+ * spelled as the field they are an alias of, which is the same field. SQLite, MySQL and SQL Server resolve a column
+ * name without regard to case, so the names are compared that way there;
+ * PostgreSQL and Oracle resolve a quoted name exactly.
+ */
+function columnOfAnotherField(
+  host: Pick<FieldMappingHost, 'columnFieldByObject' | 'isOracle' | 'knex'>,
+  object: string,
+  field: string,
+  column: string,
+): boolean {
+  const fields = host.columnFieldByObject[object];
+  if (!fields) return false;
+  const exact = host.isOracle || (host.knex?.client as { dialect?: string } | undefined)?.dialect === 'postgresql';
+  const spelled = exact ? column : column.toLowerCase();
+  return Object.entries(fields).some(
+    ([remote, owner]) => owner !== field && owner !== column && (exact ? remote : remote.toLowerCase()) === spelled,
+  );
+}
+
+/** A write names a field of an external object that has no remote column of its own: `INVALID_FIELD` / 400, before any statement. */
+function fieldWithoutRemoteColumnError(object: string, field: string): Error {
+  const err = new Error(
+    `Field '${field}' of external object '${object}' has no remote column, so it cannot be written and nothing was. ` +
+      "The remote column of that name is mapped to another field. Name this field's own column in " +
+      '`external.columnMap`, or remove the field from the object.',
+  ) as Error & { code?: string; status?: number; field?: string; object?: string };
+  err.code = StandardErrorCode.enum.INVALID_FIELD;
+  err.status = 400;
+  err.field = field;
+  err.object = object;
+  return err;
 }
 
 /**
