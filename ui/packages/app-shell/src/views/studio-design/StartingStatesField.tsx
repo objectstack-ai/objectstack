@@ -14,7 +14,7 @@ import { t, tFormat } from '../metadata-admin/i18n.js';
  * record may be created in, or set to once its field was emptied.
  *
  * - A status field that declares its options offers them as checkboxes. A
- *   stored state that is not one of them keeps a box of its own, marked, and
+ *   stored state that is not one of them has a box of its own, marked, and
  *   leaves the rule only when the author unticks it.
  * - Any other field takes the comma-separated text its transitions take. The
  *   box keeps its own text while it is being edited, so a typed `,` survives
@@ -44,7 +44,9 @@ export function StartingStatesField({
   const [text, setText] = React.useState<string | null>(null);
   const chosen = Array.isArray(states) ? states.filter((s): s is string => typeof s === 'string') : [];
   const write = (next: string[]) => onCommit(next.length > 0 ? next : undefined);
-  const outside = options ? chosen.filter((s) => !options.some((o) => o.value === s)) : [];
+  // The states the rule held when it was opened keep their boxes, so an untick can be taken back.
+  const [opened] = React.useState(chosen);
+  const outside = [...new Set([...opened, ...chosen])].filter((s) => !options?.some((o) => o.value === s));
   const box = (value: string, label: React.ReactNode) => (
     <label key={value} className="flex items-center gap-1 text-xs">
       <input

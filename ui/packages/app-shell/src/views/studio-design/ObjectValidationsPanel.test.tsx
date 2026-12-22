@@ -571,7 +571,7 @@ describe('a State machine rule names the states a record may start in', () => {
     edit();
     expect(onPatch).not.toHaveBeenCalled();
     expect(heldLine()).toMatch(NEEDS_START);
-    expect(screen.getByTestId('rule-unsaved')).toHaveTextContent('Not saved — needs a starting state');
+    expect(screen.getByTestId('rule-unsaved')).toHaveTextContent('Not saved — no starting state');
 
     // Another rule's change is written, and nothing of the held edit with it.
     fireEvent.click(screen.getByText('no_negative'));
@@ -617,6 +617,11 @@ describe('a State machine rule names the states a record may start in', () => {
     expect(flow()).toMatchObject({ initialStates: ['archived', 'open', 'closed'] });
     fireEvent.click(box('Open (open)'));
     expect(flow()).toMatchObject({ initialStates: ['archived', 'closed'] });
+    // Unticked, it keeps its box, so the author can take that back.
+    fireEvent.click(box('archived (not an option of this field)'));
+    expect(flow()).toMatchObject({ initialStates: ['closed'] });
+    fireEvent.click(box('archived (not an option of this field)'));
+    expect(flow()).toMatchObject({ initialStates: ['closed', 'archived'] });
   });
 
   it('a rule the draft already holds without one says so, and its edits are still written', () => {
