@@ -28,6 +28,7 @@ import type { AuthClient, AuthOrganization } from '@object-ui/auth';
 import { I18nProvider } from '@object-ui/i18n';
 // Reached through dynamic imports by the shells under test: their first load is
 // paid here, at collection, never inside a case's clock (`check:test-source-alias`).
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 import '@object-ui/plugin-detail';
 
@@ -187,7 +188,10 @@ const MOUNTS: Record<string, Mount> = {
 
 let auth: ReturnType<typeof useAuth>;
 function AuthHandle() {
-  auth = useAuth();
+  const value = useAuth();
+  React.useEffect(() => {
+    auth = value;
+  }, [value]);
   return null;
 }
 
