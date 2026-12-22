@@ -12,8 +12,8 @@ Moving between a Studio section page (`/studio/<package>/overview`) and a type
 list (`/studio/<package>/metadata/<type>`) used to tear the whole builder down
 and build it again, and every move read the packages, the metadata types and the
 diagnostics again. The builder now stays mounted for as long as the package is
-the same, so the menu keeps its scroll position, its search text and its open
-groups, and those reads are sent once.
+the same: it sends those reads once, and the left menu keeps its scroll position
+and its search text. A page that reads the package list for itself still does.
 
 - Opening another package still starts clean: the builder is new for each
   package. A base package and its customization package count as one.
