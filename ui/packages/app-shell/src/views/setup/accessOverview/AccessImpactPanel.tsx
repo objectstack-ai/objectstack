@@ -385,17 +385,22 @@ interface SystemObjectChange extends RuledObject {
 /**
  * The notices as they are drawn. The changes a rule written for every object
  * makes to system objects' own rules join that rule's one notice; nothing is
- * dropped, and an object of an app keeps its own notice.
+ * dropped. An object of an app keeps its own notice, and comes before the one
+ * for every object: it is what the administrator may otherwise miss.
  */
 function drawnNotices(notices: readonly Notice[]): Array<{ notice: Notice; system: SystemObjectChange[] }> {
   const read = (notice: Notice) => ({
     notice, object: str(notice.params.object), permissionSets: strings(notice.params.permissionSets), people: num(notice.params.people),
   });
-  const every = notices.filter((n) => n.code.startsWith('record_rule')).map(read).filter(isEvery);
+  const isRule = (n: Notice) => n.code.startsWith('record_rule');
+  const every = notices.filter(isRule).map(read).filter(isEvery);
   const counted = countedSystemObjects(notices.filter((n) => n.code === 'record_rules_changed').map(read), every);
   const joins = (r: RuledObject) => every.find((e) => answersFor(e, r))?.notice;
-  return notices
-    .filter((notice) => !counted.some((r) => r.notice === notice))
+  const kept = notices.filter((notice) => !counted.some((r) => r.notice === notice));
+  const isForEvery = (n: Notice) => every.some((e) => e.notice === n);
+  const rules = [...kept.filter((n) => isRule(n) && !isForEvery(n)), ...kept.filter(isForEvery)];
+  return kept
+    .map((n) => (isRule(n) ? rules.shift()! : n))
     .map((notice) => ({ notice, system: counted.filter((r) => joins(r) === notice) }));
 }
 
@@ -481,7 +486,8 @@ export function AccessImpactPanel({ change, labels, omitNotices, read = readAcce
   const l = labelsWithDefaults(labels);
   const seenMore = countedAsMore(people);
   return (
-    <section className="space-y-1.5 text-sm" data-testid="access-impact" data-state="ready">
+    // Scrolls inside the dialog it sits in, so a long answer never pushes the dialog's buttons off the screen.
+    <section className="max-h-[40vh] space-y-1.5 overflow-y-auto text-sm" data-testid="access-impact" data-state="ready">
       <h3 className="text-xs font-medium text-muted-foreground">{c('impact.title')}</h3>
       <p data-testid="access-impact-total" data-total={answer.total} data-holders={holders}>
         {answer.total === 0 ? c('impact.none', { holders }) : c('impact.total', { total: answer.total, holders })}

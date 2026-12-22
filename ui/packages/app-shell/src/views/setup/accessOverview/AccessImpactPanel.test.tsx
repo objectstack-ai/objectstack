@@ -388,7 +388,7 @@ describe('[#43018] a rule written for every object is one notice', () => {
   ])('added: system objects are counted in it with their names kept, and the app object is named (%s)', async (locale, sentence, names, line) => {
     held.locale = locale;
     await draw(ADDED);
-    const [one, own, ...rest] = screen.getAllByTestId('access-impact-notice');
+    const [own, one, ...rest] = screen.getAllByTestId('access-impact-notice');
     expect(rest).toEqual([]);
     expect(one).toHaveAttribute('data-code', 'record_rule_limits_records');
     expect(within(one).getByTestId('access-impact-system-objects')).toHaveTextContent(sentence);
@@ -403,7 +403,7 @@ describe('[#43018] a rule written for every object is one notice', () => {
   it('taken off: the notice that some see more is drawn as a warning, for the system objects where they may see fewer', async () => {
     held.locale = 'en';
     await draw(ruled([every('record_rule_lifted'), ...OWN.map((o) => changed(o))], OWN, ['*', ...OWN]));
-    const [one, own, ...rest] = screen.getAllByTestId('access-impact-notice');
+    const [own, one, ...rest] = screen.getAllByTestId('access-impact-notice');
     expect(rest).toEqual([]);
     expect(one).toHaveAttribute('data-code', 'record_rule_lifted');
     expect(one.className).toContain('warning');
