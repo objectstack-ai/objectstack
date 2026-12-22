@@ -65,6 +65,7 @@ import { holdPrincipalSessionExpiry } from './principal-session-mint.js';
 import { canonicalClientAddress } from './client-address-canonical.js';
 import { readRequestClientAddress } from './request-client-address.js';
 import { SESSION_SCOPING_REFUSAL } from './organization-access-policy.js';
+import { refusalKeepsActiveOrganization } from './organization-refusal-keeps-active.js';
 import { orderActiveOrganizationCandidates, readActiveOrganizationCandidates } from './session-organization-candidates.js';
 import { readSessionUserRow, refuseAgentAccountCredential } from './service-account-identity.js';
 import { refuseInactiveUserSession, SESSION_ADMISSION_ROW_FIELDS } from './user-session-admission.js';
@@ -615,6 +616,7 @@ export function composeDatabaseHooks(
         if (typeof userId === 'string' && userId) await this.enforceConcurrentCap(userId, target, sessionId);
       }
     }
+    if (target === null && (await refusalKeepsActiveOrganization(ctx))) return false;
     const held = holdPrincipalSessionExpiry(draft, ctx);
     if (held) return { data: held };
     return draft === update ? undefined : { data: draft };

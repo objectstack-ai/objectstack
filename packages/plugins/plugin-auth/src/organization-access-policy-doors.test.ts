@@ -239,3 +239,55 @@ describe('the real /organization/set-active: no heartbeat before the switch is j
     expect(scopedTo(row)).toBe(ORG_A);
   });
 });
+
+describe('an organization door that refuses a non-member leaves the session where it was', () => {
+  const ORG_C = 'org_gamma';
+  const get = (manager: AuthManager, path: string, cookie: string) =>
+    manager.handleRequest(
+      new Request(`http://localhost:3000/api/v1/auth${path}`, { method: 'GET', headers: { cookie } }),
+      { remoteAddress: IN_B },
+    );
+  /** Alice, a member of Beta alone and signed in to it. Alpha and Gamma exist and are not hers. */
+  const signedInToBeta = async () => {
+    const { engine, manager } = await deployment({}, [ORG_B]);
+    await engine.insert('sys_organization', { id: ORG_C, name: ORG_C, slug: 'org-gamma', created_at: new Date() });
+    const cookie = cookieFrom(await post(manager, '/sign-in/email', { email: EMAIL, password: PASSWORD }, IN_B));
+    const row = sessionRow(engine, ORG_B);
+    expect(row, 'the sign-in scoped its session to Beta').toBeTruthy();
+    return { engine, manager, cookie, row };
+  };
+
+  it.each([
+    ['set-active by id', (m: AuthManager, c: string) => post(m, '/organization/set-active', { organizationId: ORG_A }, IN_B, c)],
+    ['set-active by slug', (m: AuthManager, c: string) => post(m, '/organization/set-active', { organizationSlug: 'org-alpha' }, IN_B, c)],
+    ['set-active to an unknown id', (m: AuthManager, c: string) => post(m, '/organization/set-active', { organizationId: 'org_nowhere' }, IN_B, c)],
+    ['get-organization', (m: AuthManager, c: string) => get(m, `/organization/get-organization?organizationId=${ORG_A}`, c)],
+    ['get-full-organization', (m: AuthManager, c: string) => get(m, `/organization/get-full-organization?organizationId=${ORG_C}`, c)],
+  ])('%s: 403, and the session is still scoped to the organization it was in', async (_door, call) => {
+    const { manager, cookie, row } = await signedInToBeta();
+    const refused = await call(manager, cookie);
+    expect(refused.status, await refused.clone().text()).toBe(403);
+    expect(((await refused.json()) as any)?.code).toBe('USER_IS_NOT_A_MEMBER_OF_THE_ORGANIZATION');
+    expect(scopedTo(row)).toBe(ORG_B);
+    expect(row.revoked_at).toBeFalsy();
+  });
+
+  it.each([
+    ['naming another organization', { organizationId: ORG_A }],
+    ['naming the active one', { organizationId: ORG_B }],
+    ['naming none', {}],
+  ])('a member removed from the active organization is refused and cleared of it: set-active %s', async (_case, body) => {
+    const { engine, manager, cookie, row } = await signedInToBeta();
+    engine.tables.set('sys_member', []);
+    const refused = await post(manager, '/organization/set-active', body, IN_B, cookie);
+    expect(refused.status, await refused.clone().text()).toBe(403);
+    expect(row.active_organization_id).toBeNull();
+  });
+
+  it('the control: asking for no organization still clears it', async () => {
+    const { manager, cookie, row } = await signedInToBeta();
+    const cleared = await post(manager, '/organization/set-active', { organizationId: null }, IN_B, cookie);
+    expect(cleared.status, await cleared.clone().text()).toBe(200);
+    expect(row.active_organization_id).toBeNull();
+  });
+});
