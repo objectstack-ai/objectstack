@@ -13,7 +13,7 @@
 
 import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 
 vi.mock('@object-ui/i18n', async (importOriginal) => ({
@@ -44,8 +44,10 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
 import { LinkedAccountsPage } from './LinkedAccountsPage';
 import { getAppComponent } from '../../services/componentRegistry';
 // The registry check loads every built-in page, which reaches the metadata
-// admin's dynamic `@objectstack/lint` and `@objectstack/metadata-core`
-// imports: pay those loads at collection, never inside a test's clocked window.
+// admin's dynamic `@objectstack/*` imports: pay those loads at collection,
+// never inside a test's clocked window.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 import '@objectstack/metadata-core';
 import '../../services/builtinComponents';
@@ -148,7 +150,9 @@ describe('unlink', () => {
   it('asks a stale session to sign in again, says nothing changed, and comes back here', async () => {
     serve([PASSWORD, GITHUB]);
     auth.unlinkAccount.mockRejectedValue(Object.assign(new Error('Session is not fresh'), { code: 'SESSION_NOT_FRESH', status: 403 }));
-    auth.signOut.mockResolvedValue(undefined);
+    // Held here, so the case, not the machine, decides when the sign-out lands.
+    let signedOut!: () => void;
+    auth.signOut.mockReturnValue(new Promise<void>((done) => { signedOut = done; }));
     renderAt(PAGE);
 
     fireEvent.click(await screen.findByTestId('linked-accounts-unlink-github'));
@@ -158,7 +162,13 @@ describe('unlink', () => {
 
     fireEvent.click(screen.getByTestId('linked-accounts-sign-in-again'));
     await waitFor(() => expect(auth.signOut).toHaveBeenCalledTimes(1));
-    expect(await screen.findByTestId('where')).toHaveTextContent(`/login?redirect=${encodeURIComponent(PAGE)}`);
+    // Still here while the sign-out runs: the sign-in page must not open on a live session.
+    expect(screen.getByTestId('where')).toHaveTextContent(new RegExp(`^${PAGE}$`));
+    await act(async () => signedOut());
+    // `where` is on the page before and after the move, so wait for the address, not the element.
+    await waitFor(() =>
+      expect(screen.getByTestId('where')).toHaveTextContent(`/login?redirect=${encodeURIComponent(PAGE)}`),
+    );
   });
 
   it('says a refused unlink failed, naming the method', async () => {
