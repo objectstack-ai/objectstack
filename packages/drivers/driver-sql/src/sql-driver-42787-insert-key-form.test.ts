@@ -217,6 +217,16 @@ function declareLiveKeys(cell: LiveCell): void {
     expect(String(row.id).toLowerCase()).toBe(id);
   });
 
+  it('[#43023] an upsert is refused and stores nothing, whether or not it has something to match on', async () => {
+    for (const shape of ['uuid', 'identity', 'text']) {
+      const before = await driver.count(object(shape), {} as never, BYPASS);
+      for (const keys of [undefined, ['title']]) {
+        await expect(driver.upsert(object(shape), keys ? {} : { title: 'x' }, keys, BYPASS)).rejects.toThrow(/onConflict|upsert/i);
+      }
+      expect(await driver.count(object(shape), {} as never, BYPASS)).toBe(before);
+    }
+  });
+
   it('a numeric key nothing fills in is refused by the database as missing', async () => {
     await expect(driver.create(object('none'), { title: 'x' }, BYPASS)).rejects.toThrow(/NULL/i);
   });

@@ -81,7 +81,7 @@ for (const dialect of DIALECT_CELLS) {
         }
       });
       afterAll(async () => {
-        for (const shape of [...Object.keys(keys), 'extra', 'behind', 'unfilled']) await knex.raw(`DROP TABLE IF EXISTS t43023_${shape}`);
+        for (const shape of [...Object.keys(keys), 'extra', 'behind', 'unfilled', 'unbacked', 'big']) await knex.raw(`DROP TABLE IF EXISTS t43023_${shape}`);
         if (cell.id === 'pg') {
           await knex.raw('DROP SEQUENCE IF EXISTS os43023_seq');
           await knex.raw('DROP DOMAIN IF EXISTS os43023_key');
@@ -146,6 +146,27 @@ for (const dialect of DIALECT_CELLS) {
         await knex.raw('DROP TABLE t43023_managed');
       });
 
+      it('a conflict target no unique index backs is refused, whether or not the row fills it', async () => {
+        const name = await setUp('t43023_unbacked', generated);
+        for (const row of [{ title: 'x' }, { sku: 'a' }]) {
+          await expect(driver.upsert(name, row, ['title'], BYPASS)).rejects.toThrow(/conflict/i);
+        }
+        expect(await stored('t43023_unbacked')).toEqual([]);
+      });
+
+      if (cell.id === 'mysql') {
+        it('a generated key past 2^53 is answered exactly', async () => {
+          const name = await setUp('t43023_big', generated);
+          await knex.raw('ALTER TABLE t43023_big AUTO_INCREMENT = 9007199254740993');
+          const answers = [
+            await driver.create(name, { sku: 'a' }, BYPASS),
+            ...(await driver.bulkCreate(name, [{ sku: 'b' }, { sku: 'c' }], BYPASS)),
+            await driver.upsert(name, { sku: 'd' }, undefined, BYPASS),
+          ];
+          expect(answers.map((row) => row.id)).toEqual(['9007199254740993', '9007199254740994', '9007199254740995', '9007199254740996']);
+        });
+      }
+
       if (cell.id === 'pg') {
         it('a number the database hands out twice is refused, and never overwrites the row that has it', async () => {
           const name = await setUp('t43023_behind', 'serial PRIMARY KEY');
@@ -175,3 +196,31 @@ for (const dialect of DIALECT_CELLS) {
     });
   });
 }
+
+/**
+ * An upsert that left the key to the database would have nothing to match on
+ * and go out as a plain INSERT, past the conflict clause knex refuses there.
+ * knex's own SQL Server compiler over a connection that answers nothing.
+ */
+it.each([
+  ['no conflict keys', { sku: 'a' }, undefined],
+  ['an empty conflict key', { title: 'x' }, ['sku']],
+  ['a filled conflict key', { sku: 'a' }, ['sku']],
+  ['no values at all', {}, undefined],
+])('[#43023] SQL Server refuses an upsert, and sends nothing: %s', async (_label, row, conflictKeys) => {
+  const driver = new SqlDriver({ client: 'mssql', connection: { server: 'nowhere' } as never });
+  const sent: string[] = [];
+  Object.assign((driver.getKnex() as unknown as { client: object }).client, {
+    acquireConnection: async () => ({}),
+    releaseConnection: async () => undefined,
+    _query: async (_connection: unknown, query: { sql: string }) => { sent.push(query.sql); return { ...query, response: [{ type: 'int' }] }; },
+    processResponse: (query: { response: unknown }) => query.response,
+  });
+  driver.registerExternalObject({
+    name: 'o_mssql',
+    external: { remoteName: 't43023', columnMap: { key_col: 'id' } },
+    fields: { sku: { type: 'text' }, title: { type: 'text' } },
+  });
+  await expect(driver.upsert('o_mssql', row, conflictKeys, BYPASS)).rejects.toThrow(/onConflict/);
+  expect(sent).toEqual([]);
+});

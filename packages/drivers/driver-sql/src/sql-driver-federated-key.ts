@@ -232,7 +232,8 @@ export async function insertLearningKeys(
     return;
   }
   if (isMysqlBuilder(builder)) {
-    // Exact past 2^53, where mysql2 answers the insert id as text.
+    // Past 2^53 mysql2 answers the insert id as its exact text, the form the
+    // driver reads the key column in too (`exact-integer-read.ts`).
     const [insertId] = (await builder.insert(formatted)) as unknown as Array<number | string>;
     written[0]!.id = insertId;
     return;

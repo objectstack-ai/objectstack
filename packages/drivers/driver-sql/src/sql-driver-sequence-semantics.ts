@@ -83,6 +83,7 @@ export interface SequenceSemanticsHost {
   getBuilder: SqlDriver['getBuilder'];
   injectTenantOnInsert: SqlDriver['injectTenantOnInsert'];
   insertOnlyUpsertColumns: SqlDriver['insertOnlyUpsertColumns'];
+  readonly isMssql: SqlDriver['isMssql'];
   readonly isMysql: SqlDriver['isMysql'];
   readonly isOracle: SqlDriver['isOracle'];
   readonly isPostgres: SqlDriver['isPostgres'];
@@ -562,7 +563,7 @@ export class SequenceSemanticsFacet {
   }
 
   /** The body of `SqlDriver#upsert`; the method's docblock there is its contract. */
-  static async upsert(this: Pick<SequenceSemanticsHost, 'applyTenantScope' | 'applyWriteColumnMap' | 'assertConflictTargetBackedWithoutClause' | 'assertConflictTargetHonoured' | 'assertMergeLandedInWrittenOrganization' | 'assertMergeLandedOnSuppliedIdentity' | 'auditMissingTenant' | 'collidingAutoNumberReservations' | 'fillAutoNumberFields' | 'formatInput' | 'formatOutput' | 'getBuilder' | 'injectTenantOnInsert' | 'insertOnlyUpsertColumns' | 'isMysql' | 'isOracle' | 'knex' | 'mergeLandsInWrittenOrganization' | 'physicalTableByObject' | 'remoteColumn' | 'resolveTenantField' | 'resyncSequenceToDataMax' | 'rotationWriteTarget' | 'stampInsertTimestamps' | 'stampUpsertUpdatedAt' | 'upsertTenantGuard' | 'valueShapeFields'>, object: string, data: Record<string, any>, conflictKeys?: string[], options?: DriverOptions): Promise<Record<string, unknown>> {
+  static async upsert(this: Pick<SequenceSemanticsHost, 'applyTenantScope' | 'applyWriteColumnMap' | 'assertConflictTargetBackedWithoutClause' | 'assertConflictTargetHonoured' | 'assertMergeLandedInWrittenOrganization' | 'assertMergeLandedOnSuppliedIdentity' | 'auditMissingTenant' | 'collidingAutoNumberReservations' | 'fillAutoNumberFields' | 'formatInput' | 'formatOutput' | 'getBuilder' | 'injectTenantOnInsert' | 'insertOnlyUpsertColumns' | 'isMssql' | 'isMysql' | 'isOracle' | 'knex' | 'mergeLandsInWrittenOrganization' | 'physicalTableByObject' | 'remoteColumn' | 'resolveTenantField' | 'resyncSequenceToDataMax' | 'rotationWriteTarget' | 'stampInsertTimestamps' | 'stampUpsertUpdatedAt' | 'upsertTenantGuard' | 'valueShapeFields'>, object: string, data: Record<string, any>, conflictKeys?: string[], options?: DriverOptions): Promise<Record<string, unknown>> {
     if (this.isOracle) throw oracleUpsertUnsupportedError(object);
     const { _id, ...rest } = data;
     const toUpsert = { ...rest };
@@ -570,8 +571,10 @@ export class SequenceSemanticsFacet {
     if (_id !== undefined && toUpsert.id === undefined) {
       toUpsert.id = _id;
     } else if (toUpsert.id === undefined) {
-      // [#43023] In the form the key column holds, as in `create`.
-      assignInsertKey(toUpsert, await insertKeySource(this, object, options));
+      // [#43023] In the form the key column holds, as in `create`. Not on SQL
+      // Server, where knex refuses the conflict clause of every upsert (#43049):
+      // a key left to the database would go out below as a plain INSERT instead.
+      assignInsertKey(toUpsert, this.isMssql ? 'nanoid' : await insertKeySource(this, object, options));
     }
 
     this.auditMissingTenant(object, 'upsert', options);
@@ -767,7 +770,7 @@ export class SequenceSemanticsFacet {
       const columnsToMerge = mergeColumns.length > 0 ? mergeColumns : noopMergeColumns;
       // …and that plain INSERT still refuses a conflict target nothing backs,
       // as every dialect does when there is something to merge.
-      if (columnsToMerge.length === 0 && !insertsOnly) await this.assertConflictTargetBackedWithoutClause(object, writeTable, conflictColumns);
+      if (columnsToMerge.length === 0 || insertsOnly) await this.assertConflictTargetBackedWithoutClause(object, writeTable, conflictColumns);
 
       // [#21185] The fence for THIS attempt: the tenant column, and the value
       // the row is written under in storage form (what the statement sends).
