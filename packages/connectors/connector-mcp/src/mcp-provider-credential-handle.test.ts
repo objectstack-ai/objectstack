@@ -236,3 +236,21 @@ describe('mcp provider — a grant-bearing instance over http through its creden
         await kernel.shutdown();
     });
 });
+
+describe('mcp provider — a credential no header can carry', () => {
+    it('is refused before the request is sent, and appears in no error', async () => {
+        const server = await startServer();
+        const handle: ConnectorCredentialHandle = {
+            connector: 'notion',
+            get: async () => ({ auth: { type: 'bearer', token: 'part-one\npart-two\n' } }),
+            refresh: async () => ({ auth: { type: 'bearer', token: 'part-one\npart-two\n' } }),
+        };
+        const err = await Promise.resolve(createMcpProviderFactory()(ctx(server.url, { credentialHandle: handle })))
+            .then(() => undefined, (e: unknown) => e as Error);
+        expect(err?.message).toContain("connector 'notion' cannot send its credential");
+        for (let cur: unknown = err; cur instanceof Error; cur = cur.cause) {
+            expect(`${cur.message} ${cur.stack ?? ''}`).not.toMatch(/part-one|part-two/);
+        }
+        expect(server.received).toEqual([]);
+    });
+});

@@ -9,7 +9,12 @@ import type {
 } from '@objectstack/spec/integration';
 import { connectorFetchOptions, readConnectorResponse } from '@objectstack/spec/integration';
 import { resilientFetch } from '@objectstack/spec/shared';
-import { callWithBorrowedCredential, withoutBorrowedCredential } from '@objectstack/types';
+import {
+    assertSendableHeaders,
+    callWithBorrowedCredential,
+    fetchWithinCredentialOrigin,
+    withoutBorrowedCredentialThrown,
+} from '@objectstack/types';
 import {
     defaultParameterEncoding,
     resolveParameterEncoding,
@@ -49,6 +54,11 @@ import {
  *     verification, when the scheme has one, runs before a body is returned
  *     (`connectorFetchOptions` / `readConnectorResponse`, shared with
  *     `@objectstack/connector-rest`).
+ *
+ * Whichever way, the credential goes only to the origin the request was made
+ * to (a redirect elsewhere is followed without it), one a header cannot carry
+ * is refused before anything is sent, and no error a call throws carries it —
+ * the shared rules of `@objectstack/types`.
  *
  * **What the document's security says** (OpenAPI 3.x §4.8.27, §4.8.30), read
  * for a connector with a credential handle — the token comes from the
@@ -258,7 +268,7 @@ export function createOpenApiConnector(config: OpenApiConnectorConfig): OpenApiC
     // connector; the policy is fixed for the bundle's lifetime.
     const fetchOptions = connectorFetchOptions(
         { retryConfig: config.retryConfig, requestTimeoutMs: config.requestTimeoutMs },
-        { fetchImpl: config.fetchImpl },
+        { fetchImpl: fetchWithinCredentialOrigin(config.fetchImpl) },
         config.requestSigner,
     );
     const name = config.name ?? slug(document.info?.title ?? 'openapi_connector');
@@ -286,10 +296,11 @@ export function createOpenApiConnector(config: OpenApiConnectorConfig): OpenApiC
         const method = input.method.toUpperCase();
 
         /** One attempt, with the static auth or the credential the handle answered. */
-        const send = (credential?: BorrowedConnectorAuth): Promise<Response> => {
+        const send = async (credential?: BorrowedConnectorAuth): Promise<Response> => {
+            const presented = credential ?? auth;
             const headers: Record<string, string> = { ...config.defaultHeaders, ...input.headers };
             const authQuery: Record<string, string> = {};
-            applyAuth(credential ?? auth, headers, authQuery);
+            applyAuth(presented, headers, authQuery);
 
             const url = buildUrl(baseUrl as string, input.path, withAuthQuery(input.query ?? [], authQuery));
             const hasBody = input.body !== undefined && method !== 'GET' && method !== 'HEAD';
@@ -297,25 +308,25 @@ export function createOpenApiConnector(config: OpenApiConnectorConfig): OpenApiC
                 headers['Content-Type'] = 'application/json';
             }
 
-            return resilientFetch(url, {
-                method,
-                headers,
-                body: hasBody ? JSON.stringify(input.body) : undefined,
-            }, fetchOptions);
+            try {
+                assertSendableHeaders(name, headers, presented);
+                return await resilientFetch(url, {
+                    method,
+                    headers,
+                    body: hasBody ? JSON.stringify(input.body) : undefined,
+                }, presented.type === 'none'
+                    ? fetchOptions
+                    : { ...fetchOptions, fetchImpl: fetchWithinCredentialOrigin(config.fetchImpl, presented) });
+            } catch (err) {
+                // A transport error can name the header or the URL it refused.
+                throw withoutBorrowedCredentialThrown(err, presented);
+            }
         };
 
         // ADR-0143 D4 — ask the handle on every request an operation that
-        // requires security sends; a `401` refreshes once and retries once. A
-        // thrown transport error is scrubbed of the credential first.
+        // requires security sends; a `401` refreshes once and retries once.
         const response = handle && !anonymous
-            ? await callWithBorrowedCredential(handle, async (credential) => {
-                try {
-                    return await send(credential);
-                } catch (err) {
-                    if (err instanceof Error) err.message = withoutBorrowedCredential(err.message, credential);
-                    throw err;
-                }
-            }, { organizationId: organizationOfDispatch(ctx) })
+            ? await callWithBorrowedCredential(handle, send, { organizationId: organizationOfDispatch(ctx) })
             : await send();
 
         // A signed instance's response is verified first, when its scheme

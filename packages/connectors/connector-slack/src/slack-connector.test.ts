@@ -130,3 +130,33 @@ describe('createSlackConnector — chat.update & generic call', () => {
         expect(headersOf(calls[0]).Authorization).toBe('Bearer xoxb-1');
     });
 });
+
+// ─── the bot token ───────────────────────────────────────────────────
+
+describe('createSlackConnector — the token stays with the configured origin and out of errors', () => {
+    it('sends neither the token nor a default header past the origin of baseUrl', async () => {
+        const calls: CapturedCall[] = [];
+        const impl = (async (url: string, init: RequestInit) => {
+            calls.push({ url, init });
+            return calls.length === 1
+                ? new Response(null, { status: 307, headers: { location: 'https://other.example.net/api/chat.update' } })
+                : new Response(JSON.stringify({ ok: true }), { headers: { 'content-type': 'application/json' } });
+        }) as unknown as typeof fetch;
+        const { handlers } = createSlackConnector({ token: 'xoxb-secret-1', defaultHeaders: { 'X-Second-Secret': 's-2' }, fetchImpl: impl });
+        expect(await handlers['chat.update']({ channel: 'C1', ts: '1' }, {})).toMatchObject({ ok: true });
+        const [first, second] = calls.map((call) => new Headers(call.init.headers));
+        expect([first.get('authorization'), first.get('x-second-secret')]).toEqual(['Bearer xoxb-secret-1', 's-2']);
+        expect([second.get('authorization'), second.get('x-second-secret')]).toEqual([null, null]);
+        expect(second.get('content-type')).toContain('application/json');
+    });
+
+    it('refuses a token no header can carry before anything is sent, naming the connector only', async () => {
+        const { impl, calls } = stubSlack();
+        const { handlers } = createSlackConnector({ token: 'part-one\npart-two\n', fetchImpl: impl });
+        const err = await handlers.call({ method: 'auth.test' }, {}).then(() => undefined, (e: unknown) => e as Error);
+        expect(err).toMatchObject({ code: 'SERVICE_UNAVAILABLE', status: 503 });
+        expect(err?.message).toContain("connector 'slack'");
+        expect(`${err?.message} ${err?.stack}`).not.toMatch(/part-one|part-two/);
+        expect(calls).toHaveLength(0);
+    });
+});

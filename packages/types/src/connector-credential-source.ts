@@ -46,7 +46,10 @@
  * the driver's request. Nothing here logs, stores or echoes it, and the
  * refusals below name the connector instance, never a value. An upstream's
  * own text, which may echo it, goes through {@link withoutBorrowedCredential}
- * before a driver throws it.
+ * before a driver throws it. A connector presenting a credential of its own,
+ * static or per dispatch, sends it under the same three rules
+ * ({@link assertSendableHeaders}, {@link fetchWithinCredentialOrigin},
+ * {@link withoutBorrowedCredentialThrown}).
  */
 
 // The four handle types — `BorrowedConnectorAuth`, `BorrowedConnectorCredential`,
@@ -105,8 +108,23 @@ export function connectorCredentialRefusal(message: string, code: 'VALIDATION_ER
     return Object.assign(new Error(message), { code, status, statusCode: status });
 }
 
+/**
+ * The credential one request presents: a {@link BorrowedConnectorAuth}, or a
+ * connector's own static `auth`, whose `headerName` may be left to its default
+ * and whose `none` presents nothing.
+ */
+export type PresentedConnectorAuth = PresentedCredential | { type: 'none' };
+
+type PresentedCredential =
+    | Exclude<BorrowedConnectorAuth, { type: 'api-key' }>
+    | { type: 'api-key'; key: string; headerName?: string; paramName?: string };
+
 /** The shortest spelling a scrub withholds: a shorter one would blank ordinary words. */
 const MIN_WITHHELD_LENGTH = 4;
+
+function secretValueOf(auth: PresentedCredential): string {
+    return auth.type === 'bearer' ? auth.token : auth.type === 'api-key' ? auth.key : auth.password;
+}
 
 function base64Unpadded(text: string): string {
     let binary = '';
@@ -121,19 +139,22 @@ function base64Unpadded(text: string): string {
  * parameter travels in the request URL; base64; and, for `basic`,
  * base64(`username:password`), the `Authorization: Basic` header. A base64
  * form is kept without its `=` padding, so an echo that drops it is caught
- * too. Longest first, so a longer form is replaced before a shorter one
+ * too. The value is listed as given and with its surrounding whitespace
+ * trimmed, since a runtime trims a header value before it words an error
+ * about it. Longest first, so a longer form is replaced before a shorter one
  * inside it. `@objectstack/service-automation`'s connector call path takes
  * its list from here too, so the connector and a datasource borrowing its
  * credential withhold the same spellings.
  */
-export function borrowedCredentialForms(auth: BorrowedConnectorAuth): string[] {
-    const value = auth.type === 'bearer' ? auth.token : auth.type === 'api-key' ? auth.key : auth.password;
-    const forms = new Set<string>([
-        value,
-        encodeURIComponent(value),
-        new URLSearchParams({ v: value }).toString().slice(2),
-        base64Unpadded(value),
-    ]);
+export function borrowedCredentialForms(auth: PresentedCredential): string[] {
+    const value = secretValueOf(auth);
+    const forms = new Set<string>();
+    for (const spelling of [value, value.trim()]) {
+        forms.add(spelling);
+        forms.add(encodeURIComponent(spelling));
+        forms.add(new URLSearchParams({ v: spelling }).toString().slice(2));
+        forms.add(base64Unpadded(spelling));
+    }
     if (auth.type === 'basic') forms.add(base64Unpadded(`${auth.username}:${auth.password}`));
     return [...forms].filter((f) => f.length >= MIN_WITHHELD_LENGTH).sort((a, b) => b.length - a.length);
 }
@@ -146,10 +167,183 @@ export function borrowedCredentialForms(auth: BorrowedConnectorAuth): string[] {
  * with it), and an upstream that echoes the request URI carries a
  * query-parameter API key with it.
  */
-export function withoutBorrowedCredential(text: string, auth: BorrowedConnectorAuth): string {
+export function withoutBorrowedCredential(text: string, auth: PresentedCredential): string {
     let out = text;
     for (const form of borrowedCredentialForms(auth)) out = out.split(form).join('[credential withheld]');
     return out;
+}
+
+/**
+ * `err` with every spelling of the presented credential withheld from its
+ * message, keeping the marks a caller branches on (`name`, `code`, `status`,
+ * `statusCode`). Returned as it is when nothing along its cause chain carries
+ * one; otherwise rebuilt without its stack and cause, which carry the same
+ * text. A connector runs every error of a call through this, whichever way its
+ * credential was configured.
+ */
+export function withoutBorrowedCredentialThrown(err: unknown, auth: PresentedConnectorAuth): unknown {
+    if (auth.type === 'none') return err;
+    if (typeof err === 'string') return withoutBorrowedCredential(err, auth);
+    if (!(err instanceof Error)) return err;
+    let carries = false;
+    let current: unknown = err;
+    for (let depth = 0; depth < 8 && current instanceof Error; depth++) {
+        const text = `${current.message}\n${current.stack ?? ''}`;
+        if (withoutBorrowedCredential(text, auth) !== text) carries = true;
+        current = (current as { cause?: unknown }).cause;
+    }
+    if (!carries) return err;
+    const rebuilt = new Error(withoutBorrowedCredential(err.message, auth));
+    rebuilt.name = err.name;
+    rebuilt.stack = undefined;
+    const marks = err as { code?: unknown; status?: unknown; statusCode?: unknown };
+    for (const mark of ['code', 'status', 'statusCode'] as const) {
+        if (marks[mark] !== undefined) Object.assign(rebuilt, { [mark]: marks[mark] });
+    }
+    return rebuilt;
+}
+
+/** Whitespace a runtime trims off both ends of a header value before it judges the value. */
+const HEADER_EDGE_WHITESPACE = /^[\t\n\r ]+|[\t\n\r ]+$/g;
+
+/** A character an HTTP header value cannot carry: a control character other than tab, or one past Latin-1. */
+const UNSENDABLE_IN_HEADER = /[^\t\x20-\x7e\x80-\xff]/;
+
+/** The request header a credential of this kind is presented in; `undefined` when it rides the URL or there is none. */
+function credentialHeaderOf(auth: PresentedConnectorAuth): string | undefined {
+    if (auth.type === 'none') return undefined;
+    if (auth.type !== 'api-key') return 'Authorization';
+    return auth.paramName ? undefined : (auth.headerName ?? 'X-API-Key');
+}
+
+/**
+ * Refuse, before anything is sent, a request whose headers cannot be sent as
+ * they are. A header-sending connector calls it on the headers it is about to
+ * send, credential included. The refusal names the connector and the header,
+ * never a value: `503 SERVICE_UNAVAILABLE` for the credential's own header (a
+ * condition of the connection), `422 VALIDATION_ERROR` for any other.
+ * Whitespace around a value is not judged: the runtime trims it.
+ */
+export function assertSendableHeaders(
+    connector: string,
+    headers: Readonly<Record<string, string>>,
+    auth: PresentedConnectorAuth,
+): void {
+    const credentialHeader = credentialHeaderOf(auth)?.toLowerCase();
+    for (const [name, value] of Object.entries(headers)) {
+        if (!UNSENDABLE_IN_HEADER.test(String(value).replace(HEADER_EDGE_WHITESPACE, ''))) continue;
+        if (name.toLowerCase() === credentialHeader) {
+            throw connectorCredentialRefusal(
+                `connector '${connector}' cannot send its credential: the value holds a line break or another character the `
+                    + `request header '${name}' cannot carry. Nothing was sent. Set the connector's credential again as a `
+                    + 'single line of text.',
+                'SERVICE_UNAVAILABLE',
+                503,
+            );
+        }
+        throw connectorCredentialRefusal(
+            `connector '${connector}' cannot send request header '${name}': its value holds a line break or another `
+                + 'character a header cannot carry. Nothing was sent.',
+            'VALIDATION_ERROR',
+            422,
+        );
+    }
+}
+
+/** The redirect statuses `fetch` follows. */
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
+/** The most redirects one request follows — `fetch`'s own limit. */
+const MAX_REDIRECTS = 20;
+
+/** The headers that describe the request itself; the only ones another origin is sent. */
+const HEADERS_FOR_ANOTHER_ORIGIN = new Set(['accept', 'accept-language', 'content-language', 'content-type', 'user-agent']);
+
+/** The headers that describe a body, dropped with it when a redirect turns the request into a GET. */
+const BODY_HEADERS = new Set(['content-encoding', 'content-language', 'content-length', 'content-location', 'content-type']);
+
+function headersWhere(headers: RequestInit['headers'], keep: (name: string) => boolean): Record<string, string> {
+    const kept: Record<string, string> = {};
+    new Headers(headers).forEach((value, name) => { if (keep(name)) kept[name] = value; });
+    return kept;
+}
+
+/**
+ * A fetch that follows redirects the way `fetch` does, with one rule on top:
+ * **a configured credential goes only to the origin the request was made to.**
+ * `fetch` itself drops `Authorization` when a redirect changes origin and
+ * keeps every other header, so an API key in a header of its own would travel
+ * on. Here, from the first hop to another origin on:
+ *
+ * - only the headers that describe the request ({@link HEADERS_FOR_ANOTHER_ORIGIN})
+ *   are sent. Any other may be configured on the connector and hold a secret,
+ *   and nothing in a header tells the two apart;
+ * - a query pair of the redirect target that carries the presented credential
+ *   (`auth`) is removed;
+ * - nothing dropped comes back, even when a later hop returns to the first
+ *   origin.
+ *
+ * Every hop is its own call of `base` (the global `fetch` when absent), so
+ * whatever `base` checks about a target it checks on each one. An origin is
+ * scheme, host and port, as `fetch` compares it.
+ */
+export function fetchWithinCredentialOrigin(
+    base: typeof fetch | undefined,
+    auth: PresentedConnectorAuth = { type: 'none' },
+): typeof fetch {
+    return async (input, init = {}) => {
+        const doFetch = base ?? globalThis.fetch;
+        let url = new URL(input instanceof Request ? input.url : String(input));
+        const { origin } = url;
+        let next: RequestInit = { ...init, redirect: 'manual' };
+        let left = false;
+        let response = await doFetch(input, next);
+        for (let followed = 0; REDIRECT_STATUSES.has(response.status); followed++) {
+            const location = response.headers.get('location');
+            if (location === null) return response;
+            if (followed === MAX_REDIRECTS) throw new Error(`the upstream redirected the request more than ${MAX_REDIRECTS} times`);
+            let target: URL;
+            try {
+                target = new URL(location, url);
+            } catch {
+                throw new Error('the upstream redirected the request to an address that is not a valid URL');
+            }
+            if (target.protocol !== 'http:' && target.protocol !== 'https:') {
+                throw new Error('the upstream redirected the request to an address that is not http or https');
+            }
+            // `fetch` takes no URL with a userinfo, and names the whole URL when it refuses one.
+            target.username = '';
+            target.password = '';
+
+            const method = (next.method ?? 'GET').toUpperCase();
+            const becomesGet = response.status === 303
+                ? method !== 'GET' && method !== 'HEAD'
+                : (response.status === 301 || response.status === 302) && method === 'POST';
+            if (becomesGet) {
+                next = { ...next, method: 'GET', body: undefined, headers: headersWhere(next.headers, (name) => !BODY_HEADERS.has(name)) };
+            }
+            if (!left && target.origin !== origin) {
+                left = true;
+                next = { ...next, headers: headersWhere(next.headers, (name) => HEADERS_FOR_ANOTHER_ORIGIN.has(name)) };
+            }
+            if (left) withoutCredentialPairs(target, auth);
+
+            await response.body?.cancel();
+            url = target;
+            response = await doFetch(url.toString(), next);
+        }
+        return response;
+    };
+}
+
+/** Remove from `target` every query pair whose value carries the presented credential. */
+function withoutCredentialPairs(target: URL, auth: PresentedConnectorAuth): void {
+    if (auth.type === 'none') return;
+    const secret = secretValueOf(auth);
+    const forms = borrowedCredentialForms(auth);
+    const pairs = [...target.searchParams];
+    const kept = pairs.filter(([, value]) => value !== secret && !forms.some((form) => value.includes(form)));
+    if (kept.length !== pairs.length) target.search = new URLSearchParams(kept).toString();
 }
 
 /** The margin before `expiresAt` inside which a credential is refreshed rather than sent. */

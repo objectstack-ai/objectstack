@@ -1185,13 +1185,16 @@ function declaredInstanceFingerprint(declared: readonly unknown[]): string {
 
 /**
  * `handlers` with every failure a call throws passed through `rewrite` (the
- * instance's {@link connectorReadWithheldText}) before any caller reads it —
- * a run's step error, the pull door, a log record. A result is returned as the
+ * instance's {@link connectorReadWithheldText}) and then stripped of `secret`
+ * (every spelling of the instance's resolved credential, from whichever arm it
+ * came) before any caller reads it — a run's step error, the pull door, a log
+ * record. A result is returned as the
  * handler answered it; a failure keeps its `code`, `status` and `name`.
  */
 function withFailureTextRewritten(
     handlers: Record<string, ConnectorMaterializationHandler>,
     rewrite: ConnectorFailureTextRewrite,
+    secret: readonly string[],
 ): Record<string, ConnectorMaterializationHandler> {
     const rewritten: Record<string, ConnectorMaterializationHandler> = {};
     for (const [key, handler] of Object.entries(handlers)) {
@@ -1199,7 +1202,7 @@ function withFailureTextRewritten(
             try {
                 return await handler(input, callCtx);
             } catch (err) {
-                throw rewrittenThrown(err, rewrite);
+                throw withoutCredentialThrown(rewrittenThrown(err, rewrite), secret);
             }
         };
     }
@@ -4204,11 +4207,16 @@ export class AutomationServicePlugin implements Plugin {
                     ? retryOnVendorTokenRefusal(name, entry.auth.vendor, credentialHandle, materialization.handlers)
                     : materialization.handlers;
             // A call's failure text is the provider's too: what the connector
-            // metadata read withholds from the entry never reaches a run's
-            // step error or a log record through it.
+            // metadata read withholds from the entry, and the credential the
+            // instance was materialized with, never reach a run's step error
+            // or a log record through it.
             engine.registerConnector(
                 def,
-                withFailureTextRewritten(handlers, connectorReadWithheldText(entry)),
+                withFailureTextRewritten(
+                    handlers,
+                    connectorReadWithheldText(entry),
+                    credentialForms(credential?.value, basicUsernameOf(entry.auth)),
+                ),
                 'declarative',
                 { packageId },
             );

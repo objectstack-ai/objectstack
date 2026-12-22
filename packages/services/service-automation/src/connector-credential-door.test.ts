@@ -1016,3 +1016,41 @@ describe("[ruling 6271152775] a runAs:'user' hook on a credential write made for
         }
     });
 });
+
+describe('a call\'s failure carries no spelling of the instance\'s credential, whichever arm it came from', () => {
+    const VALUE = 'dummy part-one\ndummy part-two\n';
+
+    /** A custom provider whose calls throw what they were sent, trimmed as a runtime trims a header value. */
+    function echoingProvider() {
+        const provider = fakeProvider();
+        const factory: ConnectorProviderFactory = (ctx) => {
+            provider.state.materialized.push(ctx);
+            const token = ctx.auth?.type === 'bearer' ? ctx.auth.token : '';
+            return {
+                def: { name: ctx.name, label: ctx.label, type: 'api', actions: [{ key: 'request', label: 'Request' }] } as unknown as Connector,
+                handlers: {
+                    request: async () => { throw Object.assign(new TypeError(`"Bearer ${token.trim()}" was refused`), { code: 'X_CODE', status: 502 }); },
+                },
+            };
+        };
+        return { ...provider, factory };
+    }
+    const failureOf = (run: Promise<unknown>) => run.then(() => undefined, (e: unknown) => e as Error);
+
+    it.each(['object', 'env', 'vault'] as const)('%s', async (arm) => {
+        if (arm === 'env') {
+            process.env[REF] = VALUE;
+            envKeys.push(REF);
+        }
+        const { engine, call } = await boot([billing()], {
+            provider: echoingProvider(),
+            ...(arm === 'vault' ? { credentialResolver: () => VALUE } : {}),
+        });
+        // The door stores a multi-line value: a stdio server takes one in its environment.
+        if (arm === 'object') await engine.setConnectorCredential({ ref: REF, value: VALUE, context: ADMIN });
+        const err = await failureOf(call());
+        expect(err).toMatchObject({ code: 'X_CODE', status: 502 });
+        expect(err?.message).toBe('"Bearer [credential withheld]" was refused');
+        expect(err?.stack).toBeUndefined();
+    });
+});

@@ -9,7 +9,12 @@ import type {
 } from '@objectstack/spec/integration';
 import { connectorFetchOptions, readConnectorResponse } from '@objectstack/spec/integration';
 import { resilientFetch } from '@objectstack/spec/shared';
-import { callWithBorrowedCredential, withoutBorrowedCredential } from '@objectstack/types';
+import {
+    assertSendableHeaders,
+    callWithBorrowedCredential,
+    fetchWithinCredentialOrigin,
+    withoutBorrowedCredentialThrown,
+} from '@objectstack/types';
 
 /**
  * Generic REST connector — the reference *concrete* connector (ADR-0018
@@ -33,6 +38,11 @@ import { callWithBorrowedCredential, withoutBorrowedCredential } from '@objectst
  *     verification, when the scheme has one, runs before a body is returned
  *     (`connectorFetchOptions` / `readConnectorResponse`, the one site for
  *     both built-in HTTP connectors).
+ *
+ * Whichever way, the credential goes only to the origin the request was made
+ * to (a redirect elsewhere is followed without it), one a header cannot carry
+ * is refused before anything is sent, and no error a call throws carries it —
+ * the shared rules of `@objectstack/types`.
  */
 
 /** Auth config understood by the REST connector (the static subset). */
@@ -198,7 +208,7 @@ export function createRestConnector(opts: RestConnectorOptions): RestConnectorBu
     // bundle) whenever the author edits it.
     const fetchOptions = connectorFetchOptions(
         { retryConfig: opts.retryConfig, requestTimeoutMs: opts.requestTimeoutMs },
-        { fetchImpl: opts.fetchImpl },
+        { fetchImpl: fetchWithinCredentialOrigin(opts.fetchImpl) },
         opts.requestSigner,
     );
 
@@ -248,10 +258,11 @@ export function createRestConnector(opts: RestConnectorOptions): RestConnectorBu
         const method = (req.method ?? 'GET').toUpperCase();
 
         /** One attempt, with the static auth or the credential the handle answered. */
-        const send = (credential?: BorrowedConnectorAuth): Promise<Response> => {
+        const send = async (credential?: BorrowedConnectorAuth): Promise<Response> => {
+            const presented = credential ?? auth;
             const headers: Record<string, string> = { ...opts.defaultHeaders, ...req.headers };
             const query: Record<string, string | number | boolean | null | undefined> = { ...req.query };
-            applyAuth(credential ?? auth, headers, query);
+            applyAuth(presented, headers, query);
 
             const url = buildUrl(opts.baseUrl, req.path ?? '', query);
 
@@ -260,26 +271,26 @@ export function createRestConnector(opts: RestConnectorOptions): RestConnectorBu
                 headers['Content-Type'] = 'application/json';
             }
 
-            return resilientFetch(url, {
-                method,
-                headers,
-                body: hasBody ? JSON.stringify(req.body) : undefined,
-            }, fetchOptions);
+            try {
+                assertSendableHeaders(name, headers, presented);
+                return await resilientFetch(url, {
+                    method,
+                    headers,
+                    body: hasBody ? JSON.stringify(req.body) : undefined,
+                }, presented.type === 'none'
+                    ? fetchOptions
+                    : { ...fetchOptions, fetchImpl: fetchWithinCredentialOrigin(opts.fetchImpl, presented) });
+            } catch (err) {
+                // A transport error can name the header or the URL it refused.
+                throw withoutBorrowedCredentialThrown(err, presented);
+            }
         };
 
         // ADR-0143 D4 — ask the handle on every request; a `401` refreshes
         // once and retries once, a second `401` ends in the seam's `503`
-        // refusal naming the instance. A thrown transport error is scrubbed
-        // of the credential first: a query-parameter token rides the URL.
+        // refusal naming the instance.
         const response = handle
-            ? await callWithBorrowedCredential(handle, async (credential) => {
-                try {
-                    return await send(credential);
-                } catch (err) {
-                    if (err instanceof Error) err.message = withoutBorrowedCredential(err.message, credential);
-                    throw err;
-                }
-            }, { organizationId: organizationOfDispatch(ctx) })
+            ? await callWithBorrowedCredential(handle, send, { organizationId: organizationOfDispatch(ctx) })
             : await send();
 
         // Parse JSON when advertised; fall back to text so non-JSON endpoints
