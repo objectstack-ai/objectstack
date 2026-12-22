@@ -20,6 +20,8 @@ import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+// The page's source loads it lazily; paid during collection, never in a clocked case.
+import '@objectstack/spec/kernel';
 
 const client = {
   history: vi.fn(async () => ({
