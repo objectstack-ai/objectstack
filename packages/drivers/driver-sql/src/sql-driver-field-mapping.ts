@@ -38,6 +38,7 @@ import type { SqlAggregateLowering } from './sql-driver-top-level.js';
 import type { SqlDriver } from './sql-driver.js';
 import { oracleRawUuidColumns } from './sql-driver-oracle-dialect.js';
 import { readableIdsLeafObject } from './readable-ids-leaf-object.js';
+import { unresolvableColumnNameOf } from './sql-driver-read-exit-fault.js';
 
 /**
  * The `SqlDriver` members the bodies of {@link FieldMappingFacet} read — every one of
@@ -139,7 +140,7 @@ export class FieldMappingFacet {
       return;
     }
     const keyColumn = keyColumns.length === 1 ? keyColumns[0]! : null;
-    const field = keyColumn === null ? null : (this.columnFieldByObject[object]?.[keyColumn] ?? keyColumn);
+    const field = keyColumn === null ? null : (fieldOfColumn(this.columnFieldByObject[object], keyColumn, false) ?? keyColumn);
     this.mssqlPagingKeyByObject.set(object, field);
   }
 
@@ -211,7 +212,7 @@ export class FieldMappingFacet {
     // A column the map gives to another field is not this field's column. The
     // name answered instead is no column of the remote table, so every door
     // answers what it answers for a field the table has no column for.
-    return columnOfAnotherField(this, object!, field, fallback) ? `${field.slice(0, 40)}__no_remote_column` : fallback;
+    return columnOfAnotherField(this, object!, field, fallback) ? noRemoteColumn(field) : fallback;
   }
 
   /** The body of `SqlDriver#applyWriteColumnMap`; the method's docblock there is its contract. */
@@ -240,9 +241,10 @@ export class FieldMappingFacet {
 /**
  * Whether the external object's column map gives the remote column `column` to
  * a field other than `field`. `createdAt` and `updatedAt` resolve to a column
- * spelled as the field they are an alias of, which is the same field. SQLite, MySQL and SQL Server resolve a column
- * name without regard to case, so the names are compared that way there;
- * PostgreSQL and Oracle resolve a quoted name exactly.
+ * spelled as the field they are an alias of, which is the same field. SQLite,
+ * MySQL and SQL Server resolve a column name without regard to case, so the
+ * names are compared that way there; PostgreSQL and Oracle resolve a quoted
+ * name exactly.
  */
 function columnOfAnotherField(
   host: Pick<FieldMappingHost, 'columnFieldByObject' | 'isOracle' | 'knex'>,
@@ -250,21 +252,59 @@ function columnOfAnotherField(
   field: string,
   column: string,
 ): boolean {
-  const fields = host.columnFieldByObject[object];
-  if (!fields) return false;
   const exact = host.isOracle || (host.knex?.client as { dialect?: string } | undefined)?.dialect === 'postgresql';
-  const spelled = exact ? column : column.toLowerCase();
-  return Object.entries(fields).some(
-    ([remote, owner]) => owner !== field && owner !== column && (exact ? remote : remote.toLowerCase()) === spelled,
-  );
+  const owner = fieldOfColumn(host.columnFieldByObject[object], column, exact);
+  return owner !== undefined && owner !== field && owner !== column;
 }
 
-/** A write names a field of an external object that has no remote column of its own: `INVALID_FIELD` / 400, before any statement. */
+/**
+ * The field a column map (remote column to field) gives `column` to. With
+ * `exact` false the map may spell the column in another case, as the dialects
+ * that resolve a name without regard to case let it; the exact spelling wins.
+ */
+export function fieldOfColumn(columnFields: Record<string, string> | undefined, column: string, exact: boolean): string | undefined {
+  if (!columnFields) return undefined;
+  if (Object.prototype.hasOwnProperty.call(columnFields, column)) return columnFields[column];
+  if (exact) return undefined;
+  let folded = foldedColumnFields.get(columnFields);
+  if (!folded) {
+    folded = new Map(Object.entries(columnFields).map(([remote, field]) => [remote.toLowerCase(), field]));
+    foldedColumnFields.set(columnFields, folded);
+  }
+  return folded.get(column.toLowerCase());
+}
+
+/** The case-folded reading of each column map, made once: `formatOutput` asks it for every key of every row. */
+const foldedColumnFields = new WeakMap<Record<string, string>, Map<string, string>>();
+
+/** What `remoteColumn` answers for a field without a remote column ends in this, and is no column of the remote table. */
+const NO_REMOTE_COLUMN = '__no_remote_column';
+const noRemoteColumn = (field: string): string => `${field.slice(0, 40)}${NO_REMOTE_COLUMN}`;
+
+/**
+ * The refusal for a WRITE that found its rows by a field without a remote
+ * column: an id, a filter or a conflict key. The payload of a write is refused
+ * before its statement; these reach the database, which refuses the statement
+ * and stores nothing. `undefined` for any other error.
+ */
+export function rowsByFieldWithoutRemoteColumnRefusal(
+  host: { remoteColumn: SqlDriver['remoteColumn'] },
+  object: string,
+  fields: readonly string[],
+  error: unknown,
+): Error | undefined {
+  const column = unresolvableColumnNameOf(error)?.split('.').pop();
+  if (!column?.endsWith(NO_REMOTE_COLUMN)) return undefined;
+  const field = [...fields, 'id', column.slice(0, -NO_REMOTE_COLUMN.length)].find((name) => host.remoteColumn(object, name, name) === column);
+  return field === undefined ? undefined : fieldWithoutRemoteColumnError(object, field);
+}
+
+/** A write names, or finds its rows by, a field of an external object that has no remote column of its own: `INVALID_FIELD` / 400. */
 function fieldWithoutRemoteColumnError(object: string, field: string): Error {
   const err = new Error(
-    `Field '${field}' of external object '${object}' has no remote column, so it cannot be written and nothing was. ` +
-      "The remote column of that name is mapped to another field. Name this field's own column in " +
-      '`external.columnMap`, or remove the field from the object.',
+    `Field '${field}' of external object '${object}' has no remote column, so this write was refused and nothing was stored. ` +
+      "The remote column of that name is mapped to another field in `external.columnMap`. Name this field's own " +
+      'column there, or take the entry of the other field out. A field the object declares can also be removed.',
   ) as Error & { code?: string; status?: number; field?: string; object?: string };
   err.code = StandardErrorCode.enum.INVALID_FIELD;
   err.status = 400;

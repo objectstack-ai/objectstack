@@ -88,8 +88,10 @@ for (const cell of [...DIALECT_CELLS, MSSQL_CELL, ORACLE_CELL]) {
         for (const where of [{ alpha: 'a-1' }, { $or: [{ alpha: { $contains: 'a' } }, { id: 'r1' }] }, { beta: { $ne: { $field: 'alpha' } } }]) {
           expect(await refusalOf(() => driver.find('ext_field', { where }))).toMatchObject({ code: 'INVALID_FILTER', status: 400 });
           expect(await refusalOf(() => driver.count('ext_field', { where }))).toMatchObject({ code: 'INVALID_FILTER', status: 400 });
-          await refusalOf(() => driver.updateMany('ext_field', { where }, { beta: 'x' }));
-          await refusalOf(() => driver.deleteMany('ext_field', { where }));
+          for (const run of [() => driver.updateMany('ext_field', { where }, { beta: 'x' }), () => driver.deleteMany('ext_field', { where })]) {
+            // A comparison with the field is refused while the filter compiles, the others by the statement.
+            expect(await refusalOf(run)).toMatchObject({ code: 'beta' in where ? 'INVALID_FILTER' : 'INVALID_FIELD', status: 400 });
+          }
         }
         expect(await stored()).toEqual(ROWS);
       });
@@ -148,6 +150,47 @@ for (const cell of [...DIALECT_CELLS, MSSQL_CELL, ORACLE_CELL]) {
         register({ ALPHA: 'gamma' }, ['alpha', 'gamma']);
         expect(await refusalOf(() => driver.find('ext_field', { where: { alpha: 'a-1' } }))).toMatchObject({ code: 'INVALID_FILTER' });
         expect(await refusalOf(() => driver.update('ext_field', 'r1', { alpha: 'x' }))).toMatchObject({ code: 'INVALID_FIELD' });
+        for (const query of [{}, { fields: ['id', 'gamma'] }, { fields: ['id', 'alpha'] }, { where: { gamma: 'a-1' } }]) {
+          const row = (await driver.find('ext_field', query)).find((r) => r.id === 'r1')!;
+          expect(row).toMatchObject({ id: 'r1', gamma: 'a-1' });
+          for (const key of ['alpha', 'ALPHA']) expect(row).not.toHaveProperty(key);
+        }
+        await driver.update('ext_field', 'r1', { gamma: 'set' });
+        expect((await stored())[0]).toMatchObject({ id: 'r1', alpha: 'set' });
+      });
+
+      it.skipIf(exactNames)('a map that spells the key column in another case still reads pages in order', async () => {
+        register({ ID: 'code' }, ['code', 'alpha', 'beta']);
+        const pages = [];
+        for (const offset of [0, 1]) pages.push(...(await driver.find('ext_field', { limit: 1, offset, orderBy: [{ field: 'code', order: 'desc' }] })));
+        expect(pages.map((r) => r.code)).toEqual(['r2', 'r1']);
+        expect((await driver.find('ext_field', { limit: 5, offset: 0 })).map((r) => r.code).sort()).toEqual(['r1', 'r2']);
+      });
+
+      it('an object whose id column is mapped to another field refuses every write that needs the id, and stores nothing', async () => {
+        register({ id: 'code' }, ['code', 'alpha', 'beta']);
+        for (const run of [
+          () => driver.create('ext_field', { code: 'n1', beta: 'x' }),
+          () => driver.bulkCreate('ext_field', [{ code: 'n1', beta: 'x' }]),
+          () => driver.update('ext_field', 'r1', { beta: 'x' }),
+          () => driver.bulkUpdate('ext_field', [{ id: 'r1', data: { beta: 'x' } }]),
+          () => driver.delete('ext_field', 'r1'),
+          () => driver.bulkDelete('ext_field', ['r1']),
+        ]) {
+          expect(await refusalOf(run)).toMatchObject({ code: 'INVALID_FIELD', status: 400, field: 'id', object: 'ext_field' });
+        }
+        expect(await stored()).toEqual(ROWS);
+        // The other field reads the column, and a bulk write by it goes through.
+        expect((await driver.find('ext_field', { where: { code: 'r1' } })).map((r) => [r.code, r.beta])).toEqual([['r1', 'b-1']]);
+        await driver.updateMany('ext_field', { where: { code: 'r1' } }, { beta: 'set' });
+        expect((await stored())[0]).toMatchObject({ id: 'r1', beta: 'set' });
+      });
+
+      // Oracle and SQL Server refuse every upsert; MySQL refuses the conflict key first, as one no unique key backs.
+      it.skipIf(cell === ORACLE_CELL || cell === MSSQL_CELL)('an upsert whose conflict key is the field is refused', async () => {
+        expect(await refusalOf(() => driver.upsert('ext_field', { id: 'r1', beta: 'x' }, ['alpha'])))
+          .toMatchObject({ code: cell.id === 'mysql' ? 'VALIDATION_ERROR' : 'INVALID_FIELD', status: 400 });
+        expect(await stored()).toEqual(ROWS);
       });
 
       it.runIf(exactNames)('a column that differs in case only is a column of its own', async () => {

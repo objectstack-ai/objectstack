@@ -36,6 +36,7 @@ import {
 import type { SqlDriver } from './sql-driver.js';
 import { presentRecordKey } from './exact-integer-read.js';
 import { isDateOnInstantColumn, utcMidnightOfDay } from './date-on-instant-column.js';
+import { fieldOfColumn } from './sql-driver-field-mapping.js';
 
 /**
  * The `SqlDriver` members the bodies of {@link SqliteSerialisationFacet} read — every one of
@@ -474,14 +475,16 @@ export class SqliteSerialisationFacet {
     // `findRows()` relies on it.
     const colToField = this.columnFieldByObject[object];
     if (colToField && typeof data === 'object') {
+      // Where the dialect resolves a column name without regard to case, the row
+      // key is the remote's own spelling and the map may spell it in another one:
+      // it is the same column, and it is presented under the field it is mapped to.
+      const exact = !(this.isSqlite || this.isMysql || this.isMssql);
       const renamed: Array<[string, unknown]> = [];
-      for (const [remoteCol, localField] of Object.entries(colToField)) {
-        if (remoteCol !== localField && Object.prototype.hasOwnProperty.call(data, remoteCol)) {
-          renamed.push([localField, data[remoteCol]]);
-        }
-      }
-      for (const [remoteCol, localField] of Object.entries(colToField)) {
-        if (remoteCol !== localField) delete data[remoteCol];
+      for (const column of Object.keys(data)) {
+        const localField = fieldOfColumn(colToField, column, exact);
+        if (localField === undefined || localField === column) continue;
+        renamed.push([localField, data[column]]);
+        delete data[column];
       }
       // Explicit columnMap wins: the remote column is the source of truth for
       // this local field, even if a same-named native column also exists.
