@@ -364,3 +364,91 @@ describe('[ADR-0006 D2] client.environments — the control-plane namespace afte
         expect(typeof updateVisibilityIsRetiredFromTheNamespace).toBe('function');
     });
 });
+
+/**
+ * A control plane whose upgrade plan has findings: it refuses with the findings
+ * and their token until the body carries that token as `confirm_schema_upgrade`,
+ * then upgrades. The key and the refusal are the hosted door's (`POST
+ * /cloud/environments/:id/packages/:pkgId/upgrade`).
+ */
+function clientUpgradingWithFindings(findingSet: string) {
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
+        const confirmed = JSON.parse(String(init.body)).confirm_schema_upgrade === findingSet;
+        const body = confirmed
+            ? { success: true, data: { package: { package_version: '2.0.0' } } }
+            : {
+                success: false,
+                error: {
+                    code: 'SCHEMA_UPGRADE_CONFIRMATION_REQUIRED',
+                    message: 'Upgrading would change stored fields. Nothing was installed.',
+                    httpStatus: 409,
+                    details: {
+                        findingSet,
+                        findings: [{ kind: 'type_change', object: 'crm_lead', field: 'score', describe: 'crm_lead.score: text to number.' }],
+                    },
+                },
+            };
+        return new Response(JSON.stringify(body), { status: confirmed ? 200 : 409 });
+    });
+    const client = new ObjectStackClient({
+        baseUrl: 'http://localhost:3000',
+        fetch: fetchMock as unknown as typeof globalThis.fetch,
+    });
+    const sent = () => fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init.body)));
+    return { client, fetchMock, sent };
+}
+
+describe('client.environments.packages.upgrade: confirming a schema-changing upgrade', () => {
+    it('without a confirmation, rejects with the refusal, its findings and their token', async () => {
+        const { client, fetchMock } = clientUpgradingWithFindings('fs_1');
+
+        await expect(client.environments.packages.upgrade('env_1', 'com.acme.crm', '2.0.0')).rejects.toMatchObject({
+            code: 'SCHEMA_UPGRADE_CONFIRMATION_REQUIRED',
+            httpStatus: 409,
+            details: { findingSet: 'fs_1', findings: [{ describe: 'crm_lead.score: text to number.' }] },
+        });
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('completes the upgrade when called again with the token read off the refusal', async () => {
+        const { client, fetchMock, sent } = clientUpgradingWithFindings('fs_1');
+        const { packages } = client.environments;
+
+        const refusal = await packages.upgrade('env_1', 'com.acme.crm', '2.0.0').catch((err) => err);
+        const res = await packages.upgrade('env_1', 'com.acme.crm', '2.0.0', {
+            confirmSchemaUpgrade: refusal.details.findingSet,
+        });
+
+        expect(res.package.package_version).toBe('2.0.0');
+        expect(sent()).toEqual([
+            { targetVersion: '2.0.0' },
+            { targetVersion: '2.0.0', confirm_schema_upgrade: 'fs_1' },
+        ]);
+        expect(fetchMock.mock.calls[1][0]).toBe(
+            'http://localhost:3000/api/v1/cloud/environments/env_1/packages/com.acme.crm/upgrade',
+        );
+    });
+
+    it('a token for other findings is refused again, with the token that would confirm', async () => {
+        const { client } = clientUpgradingWithFindings('fs_2');
+
+        await expect(
+            client.environments.packages.upgrade('env_1', 'com.acme.crm', '2.0.0', { confirmSchemaUpgrade: 'fs_1' }),
+        ).rejects.toMatchObject({ code: 'SCHEMA_UPGRADE_CONFIRMATION_REQUIRED', httpStatus: 409, details: { findingSet: 'fs_2' } });
+    });
+
+    it('sends no new key unless a confirmation is given', async () => {
+        const { client, fetchMock } = clientAnswering({ package: {} });
+        const { packages } = client.environments;
+
+        await packages.upgrade('env_1', 'com.acme.crm');
+        await packages.upgrade('env_1', 'com.acme.crm', '2.0.0');
+        await packages.upgrade('env_1', 'com.acme.crm', '2.0.0', {});
+
+        expect(fetchMock.mock.calls.map(([, init]) => init.body)).toEqual([
+            '{}',
+            '{"targetVersion":"2.0.0"}',
+            '{"targetVersion":"2.0.0"}',
+        ]);
+    });
+});

@@ -4335,11 +4335,62 @@ export class ObjectStackClient {
         return this.unwrapResponse<{ id: string; success: boolean }>(res);
       },
 
-      /** Upgrade an installed package to a newer version. */
-      upgrade: async (envId: string, pkgId: string, targetVersion?: string) => {
+      /**
+       * Upgrade an installed package to a newer version (the one the control
+       * plane's registry holds when `targetVersion` is omitted).
+       *
+       * **An upgrade that would rename or retype stored fields without carrying
+       * their values has to be confirmed.** A rename the package declares
+       * (`renamedFrom`) is carried and asks for nothing. Without a confirmation
+       * the call rejects before anything is written, with `err.httpStatus` `409`
+       * and `err.code` `SCHEMA_UPGRADE_CONFIRMATION_REQUIRED`:
+       *
+       * - `err.details.findings`: what has to be confirmed, each entry with a
+       *   one-line `describe` to show to a person.
+       * - `err.details.findingSet`: the token that confirms exactly those
+       *   findings.
+       *
+       * Show the findings to the person who decides. Once they accept them, call
+       * again with the token as `confirmSchemaUpgrade`, naming the same
+       * `targetVersion`. ⛔ Do not send the token on without that step: it
+       * accepts each finding as listed, stored values included.
+       *
+       * The token stands for the findings, not for the upgrade. When they have
+       * changed since (another target version, another version installed in
+       * between), the call rejects again, with the new findings and their token.
+       *
+       * @example
+       * <!-- os:check -->
+       * ```ts
+       * import type { ObjectStackClient } from '@objectstack/client';
+       *
+       * declare const client: ObjectStackClient;
+       * declare function personAccepts(changes: string[]): Promise<boolean>;
+       *
+       * const { packages } = client.environments;
+       * try {
+       *   await packages.upgrade('env_1', 'com.acme.crm', '2.0.0');
+       * } catch (err: any) {
+       *   if (err.code !== 'SCHEMA_UPGRADE_CONFIRMATION_REQUIRED') throw err;
+       *   const { findings, findingSet } = err.details;
+       *   if (await personAccepts(findings.map((f: { describe: string }) => f.describe))) {
+       *     await packages.upgrade('env_1', 'com.acme.crm', '2.0.0', { confirmSchemaUpgrade: findingSet });
+       *   }
+       * }
+       * ```
+       */
+      upgrade: async (envId: string, pkgId: string, targetVersion?: string, opts?: {
+        /**
+         * The `findingSet` token of the `SCHEMA_UPGRADE_CONFIRMATION_REQUIRED`
+         * refusal this call answers, copied from `err.details.findingSet`. Omit
+         * it unless an upgrade was refused for want of it.
+         */
+        confirmSchemaUpgrade?: string;
+      }) => {
         const res = await this.fetch(`${this.baseUrl}/api/v1/cloud/environments/${encodeURIComponent(envId)}/packages/${encodeURIComponent(pkgId)}/upgrade`, {
           method: 'POST',
-          body: JSON.stringify({ targetVersion }),
+          // An absent confirmation is `undefined`, which JSON drops: the body is then `{ targetVersion }` alone.
+          body: JSON.stringify({ targetVersion, confirm_schema_upgrade: opts?.confirmSchemaUpgrade }),
         });
         return this.unwrapResponse<{ package: any }>(res);
       },
