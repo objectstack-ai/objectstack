@@ -732,8 +732,9 @@ type ServedObjectLayer = 'served' | 'code';
  * names it: the item keeps naming it, and re-enabling the package serves it
  * again with no write. A field a disabled package REDECLARES is judged as
  * served, and by this fold's definition only where that refuses (#42179). A
- * name no contributor declares is unknown either way. A flow, a formula or a validation rule stays out: written while the package is
- * off, it would read or write a value the served object does not carry.
+ * name no contributor declares is unknown either way. A flow, a formula or a
+ * validation rule stays out: written while the package is off, it would read
+ * or write a value the served object does not carry.
  */
 export interface ObjectExtensionFoldOptions {
   withoutExtensionsOf?: string;
