@@ -22,7 +22,7 @@ Pick the layer that matches the requirement:
 | Which *rows* a user sees | Row-level security (RLS) | permission-set `rowLevelSecurity` (CEL `using` / depth `readScope`) |
 | A functional capability (export, approve, manage) | Capability | `systemPermissions` ↔ resource `requiredPermissions` |
 | Can open an app / nav entry / page | Surface access | `App.requiredPermissions`, `tabPermissions`, nav gating |
-| Can run / configure an automation | Capability + run-identity | `manage_metadata` to edit; flow `runAs` to execute |
+| Can run / configure an automation | Capability + run-identity | `manage_metadata` to edit ([administrators only](/docs/permissions/permission-sets#who-may-build-apps-is-an-administrator)); flow `runAs` to execute |
 
 ### Data: CRUD + FLS + RLS, combined
 
@@ -95,7 +95,7 @@ Full semantics, including how a write with no judgeable row is treated: [Row-con
 
 Two separate questions:
 
-1. **Who can configure it?** Editing flows/automations needs `manage_metadata` (typically Studio users). Don't expose automation config to end users — see [audience-based interfaces](/docs/ui/audience-based-interfaces).
+1. **Who can configure it?** Editing flows/automations needs `manage_metadata`, whose holder [counts as an administrator](/docs/permissions/permission-sets#who-may-build-apps-is-an-administrator). Don't expose automation config to end users — see [audience-based interfaces](/docs/ui/audience-based-interfaces).
 2. **As whom does it run?** A flow's `runAs` (ADR-0049):
    - `runAs: 'user'` (default) — runs as the triggering user; CRUD nodes respect that user's RLS. **Safer default.**
    - `runAs: 'system'` — elevated, bypasses RLS but not the organization wall: a run for a user has its reads and writes judged by that user's organization wall ([system context](/docs/permissions/system-context)). Make elevation *explicit*, and surface it in the UI as "runs as system".

@@ -142,7 +142,9 @@ implementation detail:
    [who holds `admin_full_access`](/docs/permissions/permission-sets#built-in-permission-sets)
    for both. A *scoped* grant, or
    piecemeal platform capabilities (`studio.access`, `manage_users`, …), grant
-   Studio/admin *functions* but never widen the tenant data boundary. A tenant
+   Studio/admin *functions* but never widen the tenant data boundary.
+   `manage_metadata` is not a lesser one of these: its holder
+   [counts as an administrator](/docs/permissions/permission-sets#who-may-build-apps-is-an-administrator). A tenant
    `organization_admin` never crosses it (invariant I1).
 4. **Explicit deny — reserved.** There is no deny layer yet; the only implicit
    denies are the AND-gates in (1) and fail-closed defaults. Permission-set

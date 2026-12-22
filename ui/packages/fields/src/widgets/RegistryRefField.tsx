@@ -28,6 +28,7 @@ import { columnIdentity } from '@object-ui/core';
 import { SchemaRendererContext, type ApiFetch } from '@object-ui/react';
 import { AUDIENCE_ANCHOR_POSITIONS } from '@objectstack/spec';
 import { MCP_AGENT_PERMISSION_SETS } from '@objectstack/spec/ai';
+import type { DataSource } from '@object-ui/types';
 import type { FieldWidgetComponentProps } from './types.js';
 import { registryLister, type RegistryItemHeader, type RegistryLister } from './registryCatalog.js';
 import {
@@ -44,6 +45,7 @@ import { NOTIFICATION_TEMPLATE_OBJECT, NotificationTopicVariables } from './Noti
 import { rankedMatches, type MatchableOption } from './fillableMatch.js';
 import { toDomProps } from './toDomProps.js';
 import { useFieldTranslation } from './useFieldTranslation.js';
+import { ADMINISTRATOR_CAPABILITY, AdministratorCapabilityNotice } from './AdministratorCapabilityNotice.js';
 
 /**
  * RegistryRefField — a record-form field that names ONE item of ONE metadata
@@ -126,6 +128,16 @@ import { useFieldTranslation } from './useFieldTranslation.js';
  * A stored name is shown as the holder the server reads it as: the holder the
  * row's package column names, else the environment's own set, else — two
  * packages and none named — the name marked as naming no holder.
+ *
+ * ## A pick that makes its holder an administrator
+ *
+ * Both names are grants to a person, so once the field holds one whose set (or,
+ * for a position, one of whose sets) carries the metadata-authoring capability,
+ * the shared notice says so under the field, before the save
+ * (`./AdministratorCapabilityNotice.tsx`). It is read from
+ * `DataSource.listCapabilityCarriers`, once, and only once a name is held. It
+ * informs: no pick is refused, and with no such reader, or a failed read, the
+ * field is exactly what it was.
  *
  * ## The fillable arm — `notification-topic` / `notification-channel`
  *
@@ -300,6 +312,32 @@ function useCatalog<Origin>(reader: CatalogReader<Origin>, origin: unknown, list
   return settled && settled.origin === origin && settled.list === list ? settled.state : LOADING;
 }
 
+type CapabilityCarriers = Awaited<ReturnType<NonNullable<DataSource['listCapabilityCarriers']>>>;
+
+/**
+ * Who carries {@link ADMINISTRATOR_CAPABILITY}, read once per data source while
+ * `wanted`; `null` until it is known, and for good where the source cannot say
+ * or the read failed (the notice informs, so its absence blocks nothing).
+ */
+function useAdministratorCarriers(dataSource: unknown, wanted: boolean): CapabilityCarriers | null {
+  const [settled, setSettled] = React.useState<{ source: unknown; carriers: CapabilityCarriers } | null>(null);
+  React.useEffect(() => {
+    const source = dataSource as Partial<DataSource> | null;
+    if (!wanted || typeof source?.listCapabilityCarriers !== 'function') return;
+    let cancelled = false;
+    source.listCapabilityCarriers(ADMINISTRATOR_CAPABILITY).then(
+      (carriers) => {
+        if (!cancelled) setSettled({ source: dataSource, carriers });
+      },
+      () => undefined,
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [dataSource, wanted]);
+  return settled && settled.source === dataSource ? settled.carriers : null;
+}
+
 /** What one item reads as: its label beside its name, or the name alone. */
 function itemText(item: RegistryItemHeader): string {
   return item.label && item.label !== item.name ? `${item.label} (${item.name})` : item.name;
@@ -442,6 +480,18 @@ export function RegistryRefField({
   const currentText = (item: RegistryItemHeader) =>
     reachedHolder ? holderText(item, reachedHolder.holder) : itemText(item);
 
+  // The held name gives its holder administrator-level access (file header). A
+  // set name two holders serve is judged by the holder this record reaches.
+  const carriers = useAdministratorCarriers(dataSource, !readonly && current !== '');
+  const administrator =
+    carriers !== null &&
+    (registryType === 'position'
+      ? carriers.positions.includes(current)
+      : carriers.permissionSets.some(
+          (set) => set.name === current && (!reachedHolder || holderPackageOf(set.packageId) === reachedHolder.holder),
+        ));
+  const notice = administrator ? <AdministratorCapabilityNotice className="mt-1.5" /> : null;
+
   if (readonly) {
     if (!current) return <EmptyValue />;
     return (
@@ -510,7 +560,14 @@ export function RegistryRefField({
 
   // What the picker offers: the listed items a grant can name.
   const offered = (listed ?? []).filter((item) => !excluded.has(item.name));
-  if (offered.length === 0) return typedName;
+  if (offered.length === 0) {
+    return (
+      <>
+        {typedName}
+        {notice}
+      </>
+    );
+  }
 
   // A name one holder serves is one option per item, its value the name, as
   // before. A name more than one serves is one option per holder (file
@@ -590,13 +647,21 @@ export function RegistryRefField({
       aria-invalid={!!error}
     />
   );
-  if (!unaddressable) return picker;
+  if (!unaddressable) {
+    return (
+      <>
+        {picker}
+        {notice}
+      </>
+    );
+  }
   return (
     <div className="space-y-1.5">
       {picker}
       <p data-testid={`${testId}-holder-needs-package`} className="text-xs text-muted-foreground">
         {t('fields.registryRef.holderNeedsPackage')}
       </p>
+      {notice}
     </div>
   );
 }

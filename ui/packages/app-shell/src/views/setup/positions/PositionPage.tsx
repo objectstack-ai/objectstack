@@ -54,6 +54,8 @@ import {
   usePositionsContext,
 } from './positionsUi.js';
 import { tabsFor } from './positionTabs.js';
+import { AdministratorCapabilityNotice } from '@object-ui/fields';
+import { setCarriesAdministratorCapability } from '../permission-sets/permissionSetAdjustment.js';
 import { PositionFormDialog } from './PositionFormDialog.js';
 import { ConfirmWriteDialog, usePositionImpactLabels } from './ConfirmWriteDialog.js';
 import { deletePosition, draftUnreadableSentence, refusalSentence, restoreAppDefault } from './positionWrites.js';
@@ -354,6 +356,9 @@ export function PositionPage(): React.ReactElement {
             return null;
           }}
         >
+          {adjustment.removedSets.some((name) => data.sets.some((s) => s.name === name && setCarriesAdministratorCapability(s))) && (
+            <AdministratorCapabilityNotice />
+          )}
           {offerSupplementalDelete && (
             <label className="flex items-start gap-2 text-sm" data-testid="position-restore-delete-supplemental">
               <input

@@ -202,7 +202,10 @@ const servedHolders = () =>
   ).size;
 const pageReads = { n: 0 };
 /** Positions the page serves beside the fixed ones below (objectstack#42249). */
-let extraPositions: Array<{ name: string; label?: string; _packageId?: string; _holderCount?: number | null }> = [];
+let extraPositions: Array<{ name: string; label?: string; _packageId?: string; _holderCount?: number | null; permissionSets?: string[] }> = [];
+/** The sets the page serves, and the ones `sales_mgr` grants. */
+let servedSets: Array<{ name: string; systemPermissions?: string[] }> = [];
+let managerSets: string[] = [];
 
 /**
  * The positions page above the tab: its data's `refresh` re-reads the served
@@ -223,12 +226,12 @@ function PageDouble({ children }: { children: React.ReactNode }): React.ReactEle
         positions: [
           { name: 'everyone', label: 'Everyone' },
           { name: 'platform_admin', label: 'Platform administrator', _holderCount: null },
-          { name: 'sales_mgr', label: 'Sales manager', _holderCount: count },
+          { name: 'sales_mgr', label: 'Sales manager', _holderCount: count, permissionSets: managerSets },
           { name: 'sales_rep', label: 'Sales rep' },
           { name: 'sales_vp', label: 'Sales VP' },
           ...extraPositions,
         ],
-        sets: [],
+        sets: servedSets,
         setsByName: new Map(),
         packages: null,
         suggestions: { state: 'idle' },
@@ -275,6 +278,8 @@ beforeEach(() => {
   toasts.length = 0;
   pageReads.n = 0;
   extraPositions = [];
+  servedSets = [];
+  managerSets = [];
 });
 
 afterEach(() => {
@@ -994,4 +999,43 @@ describe('[#42249] Move never offers an organization identity', () => {
       expect(offered).toEqual(['sales_rep', 'sales_vp', 'org_desk']);
     });
   }
+});
+
+describe('giving a person a position whose holder counts as an administrator', () => {
+  beforeEach(() => {
+    servedSets = [{ name: 'app_builder', systemPermissions: ['manage_metadata'] }, { name: 'sales_user', systemPermissions: ['manage_users'] }];
+  });
+  const openAdd = async () => {
+    await mount();
+    fireEvent.click(screen.getByTestId('position-members-add'));
+    await screen.findAllByTestId('position-members-add-option');
+  };
+
+  it('the add dialog says so and still adds; CONTROL: a position without that capability says nothing', async () => {
+    managerSets = ['sales_user', 'app_builder'];
+    await openAdd();
+    expect(screen.getByTestId('administrator-capability-notice')).toBeInTheDocument();
+    const option = screen.getAllByTestId('position-members-add-option')[0]!;
+    fireEvent.click(within(option).queryByRole('checkbox') ?? option);
+    fireEvent.click(screen.getByTestId('position-members-add-confirm'));
+    await waitFor(() => expect(screen.queryByTestId('position-members-add-dialog')).toBeNull());
+    cleanup();
+    managerSets = ['sales_user'];
+    await openAdd();
+    expect(screen.queryByTestId('administrator-capability-notice')).toBeNull();
+  });
+
+  it('the move dialog says so for the picked target alone', async () => {
+    extraPositions = [{ name: 'platform_ops', label: 'Platform ops', permissionSets: ['app_builder'] }];
+    await mount();
+    fireEvent.click(within(rowOf('u_1')).getByTestId('position-members-move'));
+    const options = await screen.findAllByTestId('position-members-move-option');
+    const choose = (position: string) =>
+      fireEvent.click(within(options.find((o) => o.getAttribute('data-position') === position)!).getByRole('radio'));
+    choose('sales_rep');
+    expect(screen.queryByTestId('administrator-capability-notice')).toBeNull();
+    choose('platform_ops');
+    expect(screen.getByTestId('administrator-capability-notice')).toBeInTheDocument();
+    expect(screen.getByTestId('position-members-move-confirm')).toBeEnabled();
+  });
 });

@@ -16,6 +16,7 @@ const ko = {
   },
   // objectui#2600 B5 — capability picker scope group headers (labels come from the capability registry).
   capability: {
+    administratorNotice: "“{{capability}}” 권한이 포함됩니다. 보유자는 모든 권한 세트와 직위가 부여하는 권한을 바꿀 수 있습니다. 관리자로 지정할 만한 사람에게만 부여하세요.",
     label: {
       manage_users: "사용자 관리",
       manage_org_users: "조직 사용자 관리",
@@ -33,7 +34,7 @@ const ko = {
     description: {
       manage_users: "플랫폼 전체에서 사용자를 생성, 편집, 비활성화합니다.",
       manage_org_users: "호출자 조직 내의 구성원을 관리합니다.",
-      manage_metadata: "개체, 보기, 흐름 및 기타 메타데이터를 작성하고 게시합니다.",
+      manage_metadata: "개체, 보기, 흐름 및 기타 메타데이터를 작성하고 게시합니다. 보유자는 모든 권한 세트와 직위가 부여하는 권한을 바꿀 수 있으므로 관리자로 지정할 만한 사람에게만 부여하세요.",
       manage_platform_settings: "전역 플랫폼 설정(메일, 스토리지, AI, 라이선스 등)과 플랫폼 전용 설정 페이지를 구성합니다.",
       setup_access: "설정 앱에 들어갑니다.",
       setup_write: "테넌트 및 설정 페이지의 변경 사항을 저장합니다.",

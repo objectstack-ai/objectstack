@@ -177,6 +177,24 @@ the anchor decides *which* unit `unit*` means.
 - The authoring lint `validateCapabilityReferences` warns when
   `requiredPermissions` names a capability registered nowhere.
 
+### Who may build apps is an administrator
+
+**A holder of `manage_metadata` counts as an administrator.** Permission sets
+and positions are metadata, so a holder can change what every permission set and
+position grants. Give the capability, and any set or position that carries it,
+only to people you would make administrators. There is no app-builder standing below
+an administrator: a person who should only use an app, work with its records or
+approve requests needs none of it.
+
+Under a `group` or `isolated` tenancy posture only the platform operator writes
+the environment's metadata, whoever holds the capability; see
+[Under a wall, the environment's metadata is the platform operator's](/docs/deployment/tenancy-modes#under-a-wall-the-environments-metadata-is-the-platform-operators).
+The rule for granting it is the same there.
+
+Setup says this before you save: when you turn the capability on in a permission
+set, or give a person or a position a set that carries it. The notice informs
+and does not block the save.
+
 ## Built-in permission sets
 
 Declared by `plugin-security` on its own manifest

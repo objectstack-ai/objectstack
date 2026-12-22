@@ -14,7 +14,7 @@ An approval is a **flow** with an **approval node**. Two access decisions matter
 
 ### 1. Who can configure it
 
-Authoring flows/automations is a builder capability — it needs `manage_metadata` (typically Studio users). End users **submit** records and **act on** approval requests, but they do not edit the automation. Keep the automation surfaces out of consumer apps (see [audience-based interfaces](/docs/ui/audience-based-interfaces)).
+Authoring flows/automations is an administrator's task — it needs `manage_metadata`, whose holder [counts as an administrator](/docs/permissions/permission-sets#who-may-build-apps-is-an-administrator). End users **submit** records and **act on** approval requests, but they do not edit the automation. Keep the automation surfaces out of consumer apps (see [audience-based interfaces](/docs/ui/audience-based-interfaces)).
 
 ### 2. As whom does it run — the safety decision
 
@@ -2010,7 +2010,7 @@ Separating *who configures* from *who approves* from *as whom it runs* is the sa
 ## Anti-patterns
 
 - **`runAs: 'system'` everywhere** "to make it work". Default to `user`; elevate a single step only when it genuinely needs to bypass RLS.
-- **Exposing automation config to approvers/submitters.** Configuring the flow is a `manage_metadata` (builder) concern; acting on a request is not.
+- **Exposing automation config to approvers/submitters.** Configuring the flow is a `manage_metadata` (administrator) concern; acting on a request is not.
 - **Gating "Approve" only in the UI.** Make `approve_*` a capability and gate the action so the server enforces it too.
 
 ## See also

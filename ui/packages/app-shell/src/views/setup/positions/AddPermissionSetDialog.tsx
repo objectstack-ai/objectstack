@@ -36,11 +36,12 @@ import {
   RadioGroup,
   RadioGroupItem,
 } from '@object-ui/components';
+import { AdministratorCapabilityNotice } from '@object-ui/fields';
 import { toast } from 'sonner';
 import { useMetadataType } from '../../../providers/MetadataProvider.js';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
 import { usePackageCreateAsk } from '../../metadata-admin/PackageCreateAsk.js';
-import { scopeChoicesOf } from '../permission-sets/permissionSetAdjustment.js';
+import { scopeChoicesOf, setCarriesAdministratorCapability } from '../permission-sets/permissionSetAdjustment.js';
 import { refusedForHierarchyScope } from '../permission-sets/permissionSetsCopy.js';
 import { useHierarchyScopesEnforced } from '../permission-sets/useHierarchyScopesEnforced.js';
 import { usePositionsCopy, type PositionsCopyKey } from './positionsCopy.js';
@@ -102,6 +103,7 @@ export function AddPermissionSetDialog({ positionLabel, candidates, holders, onA
   const shown = candidates.filter(
     (s) => !q || s.name.toLowerCase().includes(q) || String(s.label ?? '').toLowerCase().includes(q),
   );
+  const administrator = candidates.some((s) => s.name === picked && setCarriesAdministratorCapability(s));
 
   return (
     <Dialog open onOpenChange={(open) => !open && !busy && onClose()}>
@@ -150,6 +152,7 @@ export function AddPermissionSetDialog({ positionLabel, candidates, holders, onA
             {c('single.pickLink')}
           </button>
         )}
+        {administrator && <AdministratorCapabilityNotice />}
         {holders !== null && holders > 0 && <p className="text-xs text-muted-foreground">{c('pick.effect', { n: holders })}</p>}
         {error && (
           <p className="text-sm text-destructive" role="alert" data-testid="position-add-set-error">

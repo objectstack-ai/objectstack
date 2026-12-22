@@ -47,6 +47,7 @@
 import * as React from 'react';
 import { BUILTIN_IDENTITY_ORG_ADMIN, BUILTIN_IDENTITY_ORG_OWNER } from '@objectstack/spec/identity';
 import { Button, Card } from '@object-ui/components';
+import { AdministratorCapabilityNotice } from '@object-ui/fields';
 import { ChevronDown, ChevronRight, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
@@ -97,6 +98,7 @@ import {
   refusalSentence,
   writePositionLive,
 } from './positionWrites.js';
+import { setCarriesAdministratorCapability } from '../permission-sets/permissionSetAdjustment.js';
 import { AddPermissionSetDialog, SinglePermissionFlow } from './AddPermissionSetDialog.js';
 import { ConfirmWriteDialog, usePositionImpactLabels } from './ConfirmWriteDialog.js';
 import type { PositionTabProps } from './positionTabs.js';
@@ -395,7 +397,11 @@ export function PositionSetsTab({ position, source, editable }: PositionTabProps
           await data.refresh();
           return null;
         }}
-      />
+      >
+        {added.some((name) => data.sets.some((s) => s.name === name && setCarriesAdministratorCapability(s))) && (
+          <AdministratorCapabilityNotice />
+        )}
+      </ConfirmWriteDialog>
     );
   };
 

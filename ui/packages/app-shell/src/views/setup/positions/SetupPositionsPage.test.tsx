@@ -1590,3 +1590,68 @@ describe('[#42649] 「添加权限」 offers only the record scopes this deploym
     expect(await screen.findByTestId('position-single-error')).toHaveTextContent('failed author-time validation');
   });
 });
+
+describe('giving a position a set whose holder counts as an administrator', () => {
+  const BUILDER: ServedPermissionSet = { name: 'app_builder', label: '应用搭建', _packageId: CUSTOM, systemPermissions: ['manage_metadata'] };
+  /** An app's set that carries the capability only as the organization adjusted it. */
+  const ADJUSTED: ServedPermissionSet = {
+    name: 'crm_ops',
+    label: 'CRM 运维',
+    _packageId: CRM,
+    _adjustment: { status: 'adjusted', composed: { objects: {}, systemPermissions: ['manage_metadata'] }, cells: [] },
+  };
+  const pick = async (set: string) => {
+    const options = await screen.findAllByTestId('position-add-set-option');
+    fireEvent.click(within(options.find((o) => o.getAttribute('data-set') === set)!).getByRole('radio'));
+  };
+  beforeEach(() => {
+    catalog.sets = [...SETS, BUILDER, ADJUSTED];
+  });
+
+  it('reads the sets as they are in force', async () => {
+    await mount();
+    expect(listReads).toHaveBeenCalledWith('permission', { include: 'usage' });
+  });
+
+  it('the picker says so for the picked set, adjusted sets included, and the add stays offered', async () => {
+    await mount('/region_mgr/sets');
+    fireEvent.click(screen.getByTestId('position-set-add'));
+    await pick('crm_export');
+    expect(screen.queryByTestId('administrator-capability-notice')).toBeNull();
+    for (const set of ['app_builder', 'crm_ops']) {
+      await pick(set);
+      expect(screen.getByTestId('administrator-capability-notice')).toBeInTheDocument();
+      expect(screen.getByTestId('position-add-set-confirm')).toBeEnabled();
+    }
+  });
+
+  it('the save dialog of an app position says so for an added set, not for a removed one', async () => {
+    const adjustment = { status: 'adjusted', adjusted: true, addedSets: [], removedSets: ['app_builder'], appPermissionSets: ['app_builder', 'crm_sales_user'] };
+    const rep = { ...POSITIONS.find((p) => p.name === 'sales_rep')!, permissionSets: ['app_builder', 'crm_sales_user'], _adjustment: adjustment };
+    catalog.positions = POSITIONS.map((p) => (p.name === 'sales_rep' ? rep : p));
+    await mount('/sales_rep/sets');
+    fireEvent.click(screen.getByTestId('position-removed-set-restore'));
+    expect(within(await screen.findByTestId('position-save-confirm')).getByTestId('administrator-capability-notice')).toBeInTheDocument();
+    cleanup();
+    await mount('/sales_rep/sets');
+    fireEvent.keyDown(screen.getByTestId('position-more'), { key: 'Enter' });
+    fireEvent.click(await screen.findByTestId('position-restore'));
+    expect(within(await screen.findByTestId('position-restore-confirm')).getByTestId('administrator-capability-notice')).toBeInTheDocument();
+    cleanup();
+    await mount('/sales_rep/sets');
+    fireEvent.click(screen.getByTestId('position-set-remove'));
+    expect(within(await screen.findByTestId('position-save-confirm')).queryByTestId('administrator-capability-notice')).toBeNull();
+  });
+
+  it('the new-position form says so once such a set is ticked, and still creates', async () => {
+    await mount();
+    fireEvent.click(screen.getByTestId('setup-positions-new'));
+    const form = await screen.findByTestId('position-form-dialog');
+    const box = (label: string) => within(within(form).getByText(label).closest('label')!).getByRole('checkbox');
+    fireEvent.click(box('数据导出'));
+    expect(within(form).queryByTestId('administrator-capability-notice')).toBeNull();
+    fireEvent.click(box('应用搭建'));
+    expect(within(form).getByTestId('administrator-capability-notice')).toBeInTheDocument();
+    expect(within(form).getByTestId('position-form-submit')).toBeEnabled();
+  });
+});
