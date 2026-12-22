@@ -169,9 +169,11 @@ interface RuledObject {
   readonly permissionSets: readonly string[];
 }
 
+const isEvery = (r: RuledObject): boolean => r.object === '*';
+
 /** Whether `every` is an entry for every object that also answers for `rule`: its sets carry the rules of it. */
 const answersFor = (every: RuledObject, rule: RuledObject): boolean =>
-  every.object === '*' && rule.permissionSets.every((set) => every.permissionSets.includes(set));
+  isEvery(every) && rule.permissionSets.every((set) => every.permissionSets.includes(set));
 
 /**
  * The system objects said as a count: two or more, beside an entry for every
@@ -183,31 +185,45 @@ function countedSystemObjects<T extends RuledObject>(rules: readonly T[], beside
   return counted.length > 1 ? counted : [];
 }
 
+/** The objects a person may see fewer, more or other records of, each in one of the three. */
+function recordRuleDirections(person: AccessImpactPersonParsed) {
+  const [fewer, more] = [person.lost.recordRules ?? [], person.gained.recordRules ?? []];
+  const both = fewer.filter((r) => more.some((m) => m.object === r.object));
+  const only = (rules: typeof fewer) => rules.filter((r) => !both.some((x) => x.object === r.object));
+  return { fewer: only(fewer), more: only(more), both, all: [...fewer, ...more] };
+}
+
 /**
  * What a change of row-level rules does to the records a person sees, one
  * clause per direction. The clause about every object comes last, as "every
  * other object" where the line already said something else of one.
  */
 function recordRuleClauses(person: AccessImpactPersonParsed, c: Copy, l: ImpactLabels): string[] {
-  const [fewer, more] = [person.lost.recordRules ?? [], person.gained.recordRules ?? []];
-  const both = fewer.filter((r) => more.some((m) => m.object === r.object));
-  const only = (rules: typeof fewer) => rules.filter((r) => !both.some((x) => x.object === r.object));
-  const isEvery = (r: RuledObject) => r.object === '*';
-  const others = [...fewer, ...more].some((r) => !isEvery(r));
-  // Only objects of `lost` are counted: each has a notice, and the notice holds the names.
-  const counted = countedSystemObjects(fewer, [...fewer, ...more]);
-  const words = (rules: typeof fewer) => {
-    const system = rules.filter((r) => counted.includes(r));
+  const { fewer, more, both, all } = recordRuleDirections(person);
+  const words = (rules: typeof all) => {
+    const system = countedSystemObjects(rules, all);
     return [
       ...rules.filter((r) => !isEvery(r) && !system.includes(r)).map((r) => l.object(r.object)),
       ...(system.length > 0 ? [c('impact.systemObjects', { n: system.length })] : []),
-      ...(rules.some(isEvery) ? [c(others ? 'impact.everyOtherObject' : 'impact.everyObject')] : []),
+      ...(rules.some(isEvery) ? [c(all.every(isEvery) ? 'impact.everyObject' : 'impact.everyOtherObject')] : []),
     ].join(c('impact.sep'));
   };
-  return ([['impact.seeFewer', only(fewer)], ['impact.seeMore', only(more)], ['impact.seeOther', both]] as const)
+  return ([['impact.seeFewer', fewer], ['impact.seeMore', more], ['impact.seeOther', both]] as const)
     .filter(([, rules]) => rules.length > 0)
     .sort(([, a], [, b]) => Number(a.some(isEvery)) - Number(b.some(isEvery)))
     .map(([key, rules]) => c(key, { objects: words(rules) }));
+}
+
+/**
+ * The system objects the listed people may only see more of, where a line
+ * counts them. No notice names these: a notice is about people who may see less.
+ */
+function countedAsMore(people: readonly AccessImpactPersonParsed[]): string[] {
+  const names = people.flatMap((person) => {
+    const { more, all } = recordRuleDirections(person);
+    return countedSystemObjects(more, all).map((r) => r.object);
+  });
+  return [...new Set(names)].sort();
 }
 
 const quoted = (names: readonly string[], c: Copy) => names.map((name) => c('impact.quoted', { name })).join(c('impact.sep'));
@@ -375,7 +391,7 @@ function drawnNotices(notices: readonly Notice[]): Array<{ notice: Notice; syste
   const read = (notice: Notice) => ({
     notice, object: str(notice.params.object), permissionSets: strings(notice.params.permissionSets), people: num(notice.params.people),
   });
-  const every = notices.filter((n) => n.code.startsWith('record_rule')).map(read).filter((r) => r.object === '*');
+  const every = notices.filter((n) => n.code.startsWith('record_rule')).map(read).filter(isEvery);
   const counted = countedSystemObjects(notices.filter((n) => n.code === 'record_rules_changed').map(read), every);
   const joins = (r: RuledObject) => every.find((e) => answersFor(e, r))?.notice;
   return notices
@@ -463,6 +479,7 @@ export function AccessImpactPanel({ change, labels, omitNotices, read = readAcce
   const omitted = new Set(omitNotices ?? []);
   const notices = drawnNotices(answer.notices.filter((n) => !omitted.has(n.code)));
   const l = labelsWithDefaults(labels);
+  const seenMore = countedAsMore(people);
   return (
     <section className="space-y-1.5 text-sm" data-testid="access-impact" data-state="ready">
       <h3 className="text-xs font-medium text-muted-foreground">{c('impact.title')}</h3>
@@ -486,6 +503,12 @@ export function AccessImpactPanel({ change, labels, omitNotices, read = readAcce
             </li>
           ))}
         </ul>
+      )}
+      {seenMore.length > 0 && (
+        <details className="text-xs text-muted-foreground" data-testid="access-impact-system-more">
+          <summary className="cursor-pointer py-1">{c('impact.systemObjectsMore')}</summary>
+          {seenMore.map(l.object).join(c('impact.sep'))}
+        </details>
       )}
       {answer.counts.changedStillAllowed > 0 && (
         <p className="text-muted-foreground" data-testid="access-impact-changed-kept">

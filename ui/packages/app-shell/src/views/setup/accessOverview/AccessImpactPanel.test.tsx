@@ -144,6 +144,7 @@ async function draw(a: AccessImpactAnswer, extra: Partial<React.ComponentProps<t
   return read;
 }
 
+const notice = (code: AccessImpactAnswer['notices'][number]['code'], params: Record<string, unknown>) => ({ code, params });
 const lines = () => screen.queryAllByTestId('access-impact-person').map((li) => li.textContent);
 
 describe('[#41802] S23: who really loses what', () => {
@@ -237,8 +238,6 @@ describe('[#41802] a large list: the first page and the total, never the whole l
 });
 
 describe('[#41802] the linkage notices, one sentence per code', () => {
-  const notice = (code: AccessImpactAnswer['notices'][number]['code'], params: Record<string, unknown>) => ({ code, params });
-
   it('S26, S28, S37, S39 and a set to add that resolves nothing', async () => {
     await draw(
       answer({
@@ -370,20 +369,22 @@ describe('[#43018] a rule written for every object is one notice', () => {
     notices,
   });
   const OWN = [APP_OBJECT, ...SYSTEM];
+  // System objects a held rule already limits: the new one beside it can only show more, and no notice says so.
+  const RULED = ['sys_session', 'sys_user'];
   const ADDED = ruled(
     [every('record_rule_limits_records'), changed(APP_OBJECT), changed('sys_account', 1), changed('sys_jwks', 1), changed('sys_team_member', 3)],
-    ['*', ...OWN], OWN,
+    ['*', ...OWN], [...OWN, ...RULED],
   );
 
   it.each([
     ['en',
       'On 3 system objects, the rules that limit which records people can see change with permission set "Showcase Contributor". People who may no longer see some of the records they see today: at most 3 on any one of them.',
       'sys_account (1), sys_jwks (1), sys_team_member (3)',
-      '李娜 — may see different records of 任务, 3 system objects than today; may see fewer records of every other object.'],
+      '李娜 — may see more records of 2 system objects; may see different records of 任务, 3 system objects than today; may see fewer records of every other object.'],
     ['zh-CN',
       '在 3 个系统对象上，限定能看到哪些记录的规则会随权限集「Showcase Contributor」改变。其中每个对象最多有 3 人保存后可能看不到现在能看到的一部分记录。',
       'sys_account（1 人）、sys_jwks（1 人）、sys_team_member（3 人）',
-      '李娜 —— 能看到的任务、3 个系统对象的记录可能和现在不同；能看到的其他各对象记录可能变少。'],
+      '李娜 —— 能看到的系统对象（2 个）记录可能变多；能看到的任务、系统对象（3 个）记录可能和现在不同；能看到的其他各对象记录可能变少。'],
   ])('added: system objects are counted in it with their names kept, and the app object is named (%s)', async (locale, sentence, names, line) => {
     held.locale = locale;
     await draw(ADDED);
@@ -396,6 +397,7 @@ describe('[#43018] a rule written for every object is one notice', () => {
     expect(own).toHaveTextContent('任务');
     expect(own.className).toContain('warning');
     expect(lines()).toEqual([line]);
+    expect(screen.getByTestId('access-impact-system-more')).toHaveTextContent(new RegExp(`${RULED.join('[,、] ?')}$`));
   });
 
   it('taken off: the notice that some see more is drawn as a warning, for the system objects where they may see fewer', async () => {
@@ -407,6 +409,7 @@ describe('[#43018] a rule written for every object is one notice', () => {
     expect(one.className).toContain('warning');
     expect(own).toHaveTextContent('任务');
     expect(lines()).toEqual(['李娜 — may see different records of 任务, 3 system objects than today; may see more records of every other object.']);
+    expect(screen.queryByTestId('access-impact-system-more')).toBeNull();
   });
 
   it.each([
