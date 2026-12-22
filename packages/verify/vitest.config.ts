@@ -51,9 +51,17 @@ import { fileURLToPath } from 'node:url';
 
 import { defineConfig } from 'vitest/config';
 
+import { workspaceDistWithoutSourceMaps } from '../../scripts/vitest-workspace-dist-maps.mjs';
+
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
+  // [#39940] Memory. Whole suite, `VITEST_MAX_WORKERS=3` (what CI exports on a
+  // 4-core runner), RSS summed over the vitest process tree: 7.80 GB with the
+  // workspace `dist/` maps, 4.30 GB without, 312 s against 234 s of wall. At the
+  // old peak a Test Core runner holding this suite beside other heavy ones was
+  // killed (exit 143) with no failing test. The plugin's header says why.
+  plugins: [workspaceDistWithoutSourceMaps()],
   resolve: {
     alias: [
       { find: /^@objectstack\/core$/, replacement: path.resolve(HERE, '../core/src/index.ts') },
