@@ -5386,6 +5386,7 @@ export * from './widgets/TextAreaField.js';
 export * from './widgets/RichTextField.js';
 export * from './widgets/LookupField.js';
 export * from './widgets/CapabilityMultiSelectField.js';
+export * from './widgets/AdministratorCapabilityNotice.js';
 export * from './widgets/ObjectRefField.js';
 export { condToMongo, kvToCondition, isMatchAllCriteria, FilterConditionField } from './widgets/FilterConditionField.js';
 export * from './widgets/RecipientPickerField.js';

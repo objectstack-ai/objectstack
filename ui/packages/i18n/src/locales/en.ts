@@ -20,6 +20,8 @@ const en = {
   // objectui#2600 B5 — capability picker scope group headers (labels come from
   // the capability registry; only these group titles are UI strings).
   capability: {
+    // Shown before a grant that carries the metadata-authoring capability is saved.
+    administratorNotice: 'Includes “{{capability}}”: a holder can change what every permission set and position grants. Give it only to people you would make administrators.',
     group: {
       platform: 'Platform',
       org: 'Organization',
@@ -47,7 +49,7 @@ const en = {
     description: {
       manage_users: 'Create, edit, and deactivate users across the platform.',
       manage_org_users: 'Manage members within the caller’s organization.',
-      manage_metadata: 'Author and publish object/view/flow and other metadata.',
+      manage_metadata: 'Author and publish object/view/flow and other metadata. A holder can change what every permission set and position grants, so give it only to people you would make administrators.',
       manage_platform_settings: 'Configure global platform settings (mail, storage, AI, licensing, …) and platform-only Setup pages.',
       setup_access: 'Enter the Setup app shell.',
       setup_write: 'Save changes to tenant/Setup settings pages.',
