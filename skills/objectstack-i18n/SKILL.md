@@ -119,7 +119,7 @@ messages: flat dotted ids ('common.save'); dashboards, metadataForms, settingsCo
   `preflight`: no `title`.
 - `_relatedLists.{list}` is on the parent, for a `relatedLists` entry that authors a `label`;
   one without has no key and shows the child's plural label.
-- A `books` group is keyed by its `key`, never its position; pages localize through
+- A `books` group is keyed by `key`, never by position; its pages localize through
   `doc.translations`.
 - A flow step is keyed under `approvals`, `screens` or `nodes` (any other kind).
   `os i18n check` asks for a technical step (`script`, `http`, `connector_action`,
