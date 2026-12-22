@@ -22,6 +22,8 @@
  *    A pending, unexpired invitation that places its invitee into the position
  *    is counted apart: accepting it stores such a row. It is read as
  *    `business-unit-pending-invitation-delete-refusal.ts` reads one.
+ *    For a delete, a standing position that declares this name in `renamedFrom`
+ *    is told too, and whether its carry takes every one of these along.
  *  - **A permission set**: the `sys_user_permission_set` rows that would read
  *    the new set, by the resolution rule the authorization resolver grants
  *    through (ADR-0150 D3/D8):
@@ -59,6 +61,7 @@ import {
 import { GRANT_OBJECT, GRANT_SET_NAME_FIELD } from './grant-permission-set-name.js';
 import { readPlacementIntent } from './invitation-placement.js';
 import { POSITION_ASSIGNMENT_OBJECT, POSITION_FIELD } from './position-catalog-refusal.js';
+import { renameTakingHolders, type PositionRenameCarryReads } from './position-renamed-holder-carry.js';
 
 const GRANT_PACKAGE_FIELD = 'permission_set_package';
 const SYSTEM_CTX = { isSystem: true } as const;
@@ -70,7 +73,7 @@ interface HeldNameEngine {
   find(object: string, query: Record<string, unknown>): Promise<unknown>;
   aggregate(object: string, query: Record<string, unknown>, options: Record<string, unknown>): Promise<unknown>;
   getSchema?(name: string): unknown;
-  registry?: {
+  registry?: PositionRenameCarryReads['registry'] & {
     packageScopedHoldersOf?(type: string, name: string, caller: null, options: { includeDisabledPackages: true }): readonly string[];
     getEnvironmentScopedItem?(type: string, name: string): unknown;
     getPackage?(id: string): unknown;
@@ -179,14 +182,18 @@ async function pendingInvitationsNaming(engine: HeldNameEngine, name: string, co
 
 /** The assignments that carry a new position's name, and the invitations that would add one. */
 export function positionNameHolders(engine: HeldNameEngine, logger?: HeldNameLogger): CatalogNameHolderReader {
-  return async ({ name, actor }): Promise<CatalogNameHolders> => {
+  return async ({ name, packageId, removing, actor }): Promise<CatalogNameHolders> => {
     const where = { [POSITION_FIELD]: name };
     const count = total(await countRows(engine, POSITION_ASSIGNMENT_OBJECT, where));
     const pendingInvitations = await pendingInvitationsNaming(engine, name);
+    // A rename moves holders and never an invitation (`position-renamed-holder-carry.ts`).
+    const catalog = removing && count + pendingInvitations > 0 ? securityCatalogReaderOf(engine) : undefined;
+    const renamed = catalog && await renameTakingHolders(engine, { catalog }, { name, packageId });
     return {
       object: POSITION_ASSIGNMENT_OBJECT,
       count,
       ...(await disclosure(engine, logger, POSITION_ASSIGNMENT_OBJECT, where, count, actor)),
+      ...(renamed ? { renamedTo: { name: renamed.to, takesAll: renamed.takesEveryHolder && pendingInvitations === 0 } } : {}),
       pendingInvitations,
       pendingInvitationsDisclosable: pendingInvitations > 0 && await toldTo(logger, INVITATION_OBJECT, false, async () => {
         const context = await writerContext(engine, actor);

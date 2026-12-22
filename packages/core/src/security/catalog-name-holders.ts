@@ -34,6 +34,12 @@ export interface CatalogNameHolders {
   readonly pendingInvitations?: number;
   /** The positions that hand the permission set out, when it is being removed. */
   readonly positions?: readonly string[];
+  /**
+   * The standing position that declares this name in `renamedFrom`, when the
+   * position is being removed, and whether announcing it moves every row and
+   * invitation counted here to it.
+   */
+  readonly renamedTo?: { readonly name: string; readonly takesAll: boolean };
   /** As {@link countDisclosable}, for {@link pendingInvitations}. */
   readonly pendingInvitationsDisclosable?: boolean;
 }

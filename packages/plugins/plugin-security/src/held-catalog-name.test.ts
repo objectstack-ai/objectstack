@@ -331,6 +331,39 @@ describe('a position or permission set that people hold is not deleted', () => {
     await expect(remove('position')).rejects.toMatchObject(refused('Cancel those invitations first'));
   });
 
+  describe('its rename stands', () => {
+    const NEW = 'field_rep';
+    const invite = () => engine.insert('sys_invitation', {
+      id: 'inv_rename', email: 'r@example.com', organization_id: 'org_a', inviter_id: 'u_admin', status: 'pending',
+      expires_at: new Date(Date.now() + 86_400_000).toISOString(), business_unit_id: 'bu_1', positions: [NAME],
+    }, SYSTEM as never);
+    const rename = (packageId = PKG) =>
+      save('position', NEW, { packageId, item: { name: NEW, label: 'New', renamedFrom: [NAME] } });
+
+    it('the delete passes and announces the renamed position, which takes the holders', async () => {
+      await save('position');
+      await assign('org_a');
+      await expect(remove('position')).rejects.toMatchObject(refused('To rename it, first publish the new position'));
+      await rename();
+      const announced: string[] = [];
+      protocol.onMetaItemPublished((event) => { announced.push(event.name); });
+      await remove('position');
+      expect(announced).toEqual([NEW]);
+    });
+
+    it.each<[string, () => Promise<unknown>, string]>([
+      ['a person who holds both', () => engine.insert('sys_user_position', { id: 'usp_both', user_id: `u_${seq}`, position: NEW, organization_id: 'org_a' }, SYSTEM as never), PKG],
+      ['a pending invitation', invite, PKG],
+      ['a rename another package declares', async () => undefined, SIBLING],
+    ])('%s would be left behind: still refused, naming the rename', async (_title, leave, packageId) => {
+      await save('position');
+      await assign('org_a');
+      await rename(packageId);
+      await leave();
+      await expect(remove('position')).rejects.toMatchObject(refused(`Its rename to "${NEW}" would not take all of them along.`));
+    });
+  });
+
   it('a permission set a position hands out is refused, naming the position', async () => {
     await save('permission');
     await save('position', 'sales_clerk', { item: { name: 'sales_clerk', label: 'Clerk', permissionSets: [NAME] } });

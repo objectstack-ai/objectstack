@@ -213,10 +213,23 @@ function scenario(kind: Kind) {
     ((await state.ql.find('sys_audience_binding_suggestion', { where: { permission_set_name: PKG_SET } }, SYS)) as any[])
       .filter((row) => row.status === 'pending');
 
-  /** Delete the no-package set, then uninstall the runtime package: neither may still be served. */
+  /**
+   * Delete the no-package set, then uninstall the runtime package: neither may
+   * still be served, and the grant left on each grants nothing. A set still
+   * granted is not deleted, so its grant row is taken off for the delete and
+   * put back in the store afterwards, as a row an older version left. The
+   * uninstall leaves its set's grant by itself.
+   */
   const retire = async () => {
-    const { protocol } = state as Required<typeof state>;
+    const { protocol, ql } = state as Required<typeof state>;
+    await expect(protocol.deleteMetaItem({ type: 'permission', name: LOOSE_SET }))
+      .rejects.toMatchObject({ code: 'RESOURCE_CONFLICT', status: 409 });
+    const grants = (ql.getDriverForObject('sys_user_permission_set') as any).knex('sys_user_permission_set');
+    const leftover = await grants.clone().where({ id: 'ups_loose' }).first();
+    expect(leftover).toMatchObject({ permission_set: LOOSE_SET, user_id: USERS.loose });
+    await ql.delete('sys_user_permission_set', { where: { id: 'ups_loose' }, ...SYS });
     await protocol.deleteMetaItem({ type: 'permission', name: LOOSE_SET });
+    await grants.clone().insert(leftover);
     const uninstall = await protocol.deletePackage({ packageId: RUNTIME_PKG });
     expect(uninstall, JSON.stringify(uninstall)).toBeTruthy();
   };

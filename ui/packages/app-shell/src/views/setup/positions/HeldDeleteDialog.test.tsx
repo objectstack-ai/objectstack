@@ -10,7 +10,11 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const env = vi.hoisted(() => ({ adapter: null as unknown }));
+const env = vi.hoisted(() => ({ adapter: null as unknown, mayDelete: true }));
+vi.mock('@object-ui/permissions', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@object-ui/permissions')>();
+  return { ...real, usePermissions: () => ({ ...real.usePermissions(), can: (_object: string, action: string) => action !== 'delete' || env.mayDelete }) };
+});
 vi.mock('@object-ui/react', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@object-ui/react')>()),
   useAdapter: () => env.adapter,
@@ -44,6 +48,7 @@ beforeEach(() => {
   locked = new Set();
   deletes = [];
   env.adapter = source;
+  env.mayDelete = true;
 });
 afterEach(cleanup);
 
@@ -93,6 +98,15 @@ describe('HeldDeleteDialog', () => {
     expect(screen.getByTestId('position-confirm-ok')).toHaveTextContent('Delete position');
     press();
     await waitFor(() => expect(screen.getByTestId('position-confirm-ok')).toBeEnabled());
+    expect(deletes).toEqual([]);
+  });
+
+  it('a caller who may delete no assignment is offered no removal', async () => {
+    env.mayDelete = false;
+    mount(whileHeld);
+    press();
+    expect(await screen.findByTestId('position-confirm-error')).toHaveTextContent('assignments still name it.');
+    expect(screen.getByTestId('position-confirm-ok')).toHaveTextContent('Delete position');
     expect(deletes).toEqual([]);
   });
 

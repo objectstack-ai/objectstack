@@ -41,6 +41,13 @@
  * positions that hand it out count beside its grants. The refusal points to
  * deactivation, which stops the grant and keeps the holders.
  *
+ * A rename is not judged where nothing is left behind: a position that stands
+ * already and declares this name in `renamedFrom` takes its holders. The delete
+ * door passes when it takes every one, and announces it once the old position
+ * is gone, which moves them at once. A row that would stay (its person holds
+ * both, or an invitation, which is never moved) keeps the refusal, and so does
+ * a commit revert, which announces nothing.
+ *
  * ## Who counts the rows
  *
  * This package does not know the assignment tables. The plugin that owns them
@@ -169,12 +176,35 @@ export interface HeldNameRemoval {
     readonly actor?: string;
 }
 
+/** What the delete door does with a removal that passed: the position to announce once it is done. */
+export interface HeldNameDeleteVerdict {
+    readonly refusal?: HeldNameRefusal;
+    readonly renamedTo?: string;
+}
+
+/**
+ * The delete door's verdict: the refusal, or the renamed position that takes
+ * every holder along (module header, "What a delete is").
+ */
+export async function heldNameDeleteVerdict(host: HeldNameHost, removal: HeldNameRemoval): Promise<HeldNameDeleteVerdict> {
+    const held = await heldByRemoval(host, removal);
+    if (held?.renamedTo?.takesAll) return { renamedTo: held.renamedTo.name };
+    const refused = held && deleteRefusal(removal, held);
+    return refused ? { refusal: refused } : {};
+}
+
 /**
  * The refusal of a removal that would leave stored assignments naming a
  * definition that no longer exists (module header, "What a delete is"), or
  * `undefined`.
  */
 export async function heldNameDeleteRefusal(host: HeldNameHost, removal: HeldNameRemoval): Promise<HeldNameRefusal | undefined> {
+    const held = await heldByRemoval(host, removal);
+    return held && deleteRefusal(removal, held);
+}
+
+/** What holds the name a removal leaves undefined, or `undefined` where the removal is not judged. */
+async function heldByRemoval(host: HeldNameHost, removal: HeldNameRemoval): Promise<CatalogNameHolders | undefined> {
     const { singularType, name, packageId, actor } = removal;
     const reader = catalogNameHolderReaderOf(host.engine, singularType);
     if (!reader || host.authoringChannel === 'package-author' || removal.stillShipped) return undefined;
@@ -183,12 +213,23 @@ export async function heldNameDeleteRefusal(host: HeldNameHost, removal: HeldNam
         const rows = await host.readItemActiveRows(singularType, name);
         if (rows.some((row) => ((row as { package_id?: string | null }).package_id || null) !== packageId)) return undefined;
     }
-    const held = await reader({ name, packageId, removing: true, ...(actor !== undefined ? { actor } : {}) });
+    return reader({ name, packageId, removing: true, ...(actor !== undefined ? { actor } : {}) });
+}
+
+function deleteRefusal({ singularType, name }: HeldNameRemoval, held: CatalogNameHolders): HeldNameRefusal | undefined {
     const told = heldNameSentence(held);
     if (!told) return undefined;
     const word = TYPE_WORDS[singularType] ?? singularType;
     return refusal(`Cannot delete the ${word} "${name}": ${told.why}. ${told.first} first, or deactivate the ${word} instead: `
-        + `it then grants nothing.${heldBy(held)}`);
+        + `it then grants nothing.${renameHint(singularType, held)}${heldBy(held)}`);
+}
+
+/** How to rename a held position, or why the rename that stands does not free the name. */
+function renameHint(singularType: string, held: CatalogNameHolders): string {
+    if (singularType !== 'position') return '';
+    return held.renamedTo && !held.renamedTo.takesAll
+        ? ` Its rename to "${held.renamedTo.name}" would not take all of them along.`
+        : ' To rename it, first publish the new position with this name in renamedFrom.';
 }
 
 const refusal = (message: string): HeldNameRefusal =>

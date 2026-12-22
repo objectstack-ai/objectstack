@@ -84,6 +84,15 @@
  * A table this composition does not register is skipped; a read that fails
  * is reported as not read, never as "none".
  *
+ * ## Renaming in a running kernel
+ *
+ * The new position is saved first, declaring the old name; while the old one
+ * stands the claim is `still-declared` and nothing moves. Deleting the old one
+ * then completes the rename: the delete door asks {@link renameTakingHolders},
+ * the same judgement and the same row walk without a write, and passes only
+ * when the carry takes every holder and nobody is left on the old name. It
+ * announces the new position once the old one is gone, and that run moves them.
+ *
  * ## What it is not
  *
  * Not a downgrade path: a version that drops the rename does not carry the
@@ -251,10 +260,9 @@ export interface PositionRenameCarryReport {
   readonly notRead: ReadonlyArray<{ readonly object: string; readonly error: string }>;
 }
 
-/** The engine slice the pass reads and writes through — ObjectQL satisfies it as it stands. */
-export interface PositionRenameCarryEngine {
+/** The engine slice the pass reads through — ObjectQL satisfies it as it stands. */
+export interface PositionRenameCarryReads {
   find(object: string, options?: unknown): Promise<unknown>;
-  update(object: string, data: unknown, options?: unknown): Promise<unknown>;
   /**
    * The registry, asked which objects this composition registers, and which
    * positions a disabled package holds (`listItems` with
@@ -267,6 +275,11 @@ export interface PositionRenameCarryEngine {
     /** The installed package record for `id`, if the registry holds that package now (a reload's scope). */
     getPackage?(id: string): unknown;
   };
+}
+
+/** {@link PositionRenameCarryReads}, and the write that moves a holder. */
+export interface PositionRenameCarryEngine extends PositionRenameCarryReads {
+  update(object: string, data: unknown, options?: unknown): Promise<unknown>;
 }
 
 export interface PositionRenameCarryDeps {
@@ -290,7 +303,7 @@ type Row = Record<string, unknown>;
 const text = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : typeof v === 'number' ? String(v) : null);
 
 /** Does this composition register `object`? A registry that cannot answer is read as "no". */
-function registers(engine: PositionRenameCarryEngine, object: string): boolean {
+function registers(engine: PositionRenameCarryReads, object: string): boolean {
   try {
     return Boolean(engine.registry?.getObject?.(object));
   } catch {
@@ -299,7 +312,7 @@ function registers(engine: PositionRenameCarryEngine, object: string): boolean {
 }
 
 /** Does registered `object` declare `field`? */
-function declares(engine: PositionRenameCarryEngine, object: string, field: string): boolean {
+function declares(engine: PositionRenameCarryReads, object: string, field: string): boolean {
   try {
     const def = engine.registry?.getObject?.(object) as { fields?: Record<string, unknown> } | undefined;
     return Boolean(def?.fields && Object.prototype.hasOwnProperty.call(def.fields, field));
@@ -309,7 +322,7 @@ function declares(engine: PositionRenameCarryEngine, object: string, field: stri
 }
 
 /** The rows of `object` matching `where`, one keyset page at a time, as the system. */
-function pagesOf(engine: PositionRenameCarryEngine, object: string, where: Row, fields: string[]): AsyncIterable<Row[]> {
+function pagesOf(engine: PositionRenameCarryReads, object: string, where: Row, fields: string[]): AsyncIterable<Row[]> {
   return keysetWalk<Row>(
     async (query) => {
       const page = await engine.find(object, { ...query, fields, context: SYSTEM_CTX });
@@ -320,7 +333,7 @@ function pagesOf(engine: PositionRenameCarryEngine, object: string, where: Row, 
 }
 
 /** Every row of `object` matching `where`, as the system. */
-async function readAll(engine: PositionRenameCarryEngine, object: string, where: Row, fields: string[]): Promise<Row[]> {
+async function readAll(engine: PositionRenameCarryReads, object: string, where: Row, fields: string[]): Promise<Row[]> {
   const out: Row[] = [];
   for await (const page of pagesOf(engine, object, where, fields)) out.push(...page);
   return out;
@@ -334,7 +347,7 @@ const holderOf = (e: { name: string; packageId?: string }): string | null => cat
  * package serves nothing), but the package is still installed and still holds
  * its names, so a rename may neither take those names nor count without them.
  */
-function disabledPackagePositions(engine: PositionRenameCarryEngine): SecurityCatalogEntry[] {
+function disabledPackagePositions(engine: PositionRenameCarryReads): SecurityCatalogEntry[] {
   const registry = engine.registry;
   if (typeof registry?.listItems !== 'function' || typeof registry.isPackageDisabled !== 'function') return [];
   const out: SecurityCatalogEntry[] = [];
@@ -373,10 +386,12 @@ interface CarryProgress {
 }
 
 /** Move every holder row of `claim.from` to `claim.to` (module doc), recording each move in `progress`. */
-async function carryHolders(engine: PositionRenameCarryEngine, claim: PositionRenameClaim, progress: CarryProgress): Promise<void> {
+async function carryHolders(engine: PositionRenameCarryReads, claim: PositionRenameClaim, progress: CarryProgress, write: PositionRenameCarryEngine | undefined): Promise<void> {
   const fields = ['id', POSITION_COLUMN, HOLDER_COLUMN, ORGANIZATION_COLUMN];
   // Read the whole set first: each write takes its row out of the filter.
   const holders = await readAll(engine, POSITION_ASSIGNMENT_OBJECT, { [POSITION_COLUMN]: claim.from }, fields);
+  // Who would hold the new name by now, for a judgement that writes nothing.
+  const wouldHold = new Set<string>();
   for (const row of holders) {
     const id = text(row.id);
     // The driver filters; this re-check keeps a loose driver from moving another row.
@@ -399,9 +414,19 @@ async function carryHolders(engine: PositionRenameCarryEngine, claim: PositionRe
         continue;
       }
     }
+    if (!write) {
+      const holder = JSON.stringify([user, organization]);
+      if (user !== null && wouldHold.has(holder)) {
+        progress.alreadyHolds.push({ id, organization });
+        continue;
+      }
+      wouldHold.add(holder);
+      progress.rows += 1;
+      continue;
+    }
     try {
       // Spelled as a literal (`POSITION_ASSIGNMENT_OBJECT`), so the tenant-audit census reads the object this writes.
-      await engine.update('sys_user_position', { id, [POSITION_COLUMN]: claim.to }, { context: SYSTEM_CTX });
+      await write.update('sys_user_position', { id, [POSITION_COLUMN]: claim.to }, { context: SYSTEM_CTX });
     } catch (e: unknown) {
       // The unique key (user, position, organization) answered for a twin the
       // read above did not see: the same case, reported the same way.
@@ -480,7 +505,7 @@ const REFERENCE_SOURCES: readonly ReferenceSource[] = [
 ];
 
 /** The fields to read from `source`: the ones it filters and names on, plus the organization where there is one. */
-function fieldsOf(engine: PositionRenameCarryEngine, source: ReferenceSource): string[] {
+function fieldsOf(engine: PositionRenameCarryReads, source: ReferenceSource): string[] {
   const named: Record<string, string[]> = {
     sys_approval_approver: ['approver'],
     sys_approval_request: ['pending_approvers'],
@@ -492,7 +517,7 @@ function fieldsOf(engine: PositionRenameCarryEngine, source: ReferenceSource): s
 
 /** The stored references to `olds` beside the holders, by table (module doc). Never writes. */
 async function readLeftBehind(
-  engine: PositionRenameCarryEngine,
+  engine: PositionRenameCarryReads,
   olds: ReadonlySet<string>,
   notRead: Array<{ object: string; error: string }>,
 ): Promise<LeftBehindReferences[]> {
@@ -529,6 +554,11 @@ export interface PositionRenameScope {
 }
 
 export interface PositionRenameCarryOptions {
+  /**
+   * Judge this one old name as it will stand once its position is deleted, and
+   * write nothing: the report says what a carry would do.
+   */
+  readonly afterRemovalOf?: { readonly name: string; readonly packageId: string | null };
   /** Judge only the old names a position in this scope claims; absent, every claim (the boot run). */
   readonly only?: PositionRenameScope;
   /** Read the references left behind only for old names this run moved rows of (a reload run). */
@@ -577,6 +607,38 @@ export async function carryRenamedPositionHolders(
   deps: PositionRenameCarryDeps,
   options: PositionRenameCarryOptions = {},
 ): Promise<PositionRenameCarryReport> {
+  return judgeRenames(engine, deps, options, engine);
+}
+
+/** A rename's new name, and whether its carry leaves nobody on the old one. */
+export interface RenameTakingHolders {
+  readonly to: string;
+  readonly takesEveryHolder: boolean;
+}
+
+/**
+ * The rename a standing position declares away from `removed`, judged as if
+ * `removed` were deleted already (module doc, "Renaming in a running kernel"),
+ * or `undefined` when none declares it. Writes nothing.
+ */
+export async function renameTakingHolders(
+  engine: PositionRenameCarryReads,
+  deps: PositionRenameCarryDeps,
+  removed: { readonly name: string; readonly packageId: string | null },
+): Promise<RenameTakingHolders | undefined> {
+  const { carried, refused, failed } = await judgeRenames(engine, deps, { afterRemovalOf: removed }, undefined);
+  const claim = carried[0] ?? refused[0] ?? failed[0];
+  if (!claim) return undefined;
+  return { to: claim.to, takesEveryHolder: carried.length === 1 && carried[0].alreadyHolds.length === 0 };
+}
+
+/** The judgement both share; with no `write`, holders are counted and none is moved. */
+async function judgeRenames(
+  engine: PositionRenameCarryReads,
+  deps: PositionRenameCarryDeps,
+  options: PositionRenameCarryOptions,
+  write: PositionRenameCarryEngine | undefined,
+): Promise<PositionRenameCarryReport> {
   const served = await deps.catalog.list('position');
   // [condition 2] A disabled package still holds its names: judge them too.
   const servedNames = new Set(served.map((e) => e.name));
@@ -584,6 +646,8 @@ export async function carryRenamedPositionHolders(
   const current = new Map<string, { entry: SecurityCatalogEntry; disabled: boolean }>();
   for (const e of served) current.set(e.name, { entry: e, disabled: false });
   for (const e of disabled) current.set(e.name, { entry: e, disabled: true });
+  const { only, afterRemovalOf } = options;
+  if (afterRemovalOf) current.delete(afterRemovalOf.name);
   const claimsByOld = new Map<string, PositionRenameClaim[]>();
   for (const { entry: e, disabled: off } of current.values()) {
     for (const from of claimedNamesOf(e)) {
@@ -594,12 +658,12 @@ export async function carryRenamedPositionHolders(
   }
   // [#33238, condition 2] A reload judges only the old names its scope's
   // positions claim; every other standing claim waits for a run that names it.
-  const { only } = options;
   if (only) {
     const inScope = (c: PositionRenameClaim): boolean =>
       (c.packageId !== null && only.packages.has(c.packageId)) || only.positions.has(c.to);
     for (const [from, claims] of [...claimsByOld]) if (!claims.some(inScope)) claimsByOld.delete(from);
   }
+  if (afterRemovalOf) for (const from of [...claimsByOld.keys()]) if (from !== afterRemovalOf.name) claimsByOld.delete(from);
   const carried: CarriedPositionRename[] = [];
   const refused: RefusedPositionRename[] = [];
   const failed: FailedPositionRename[] = [];
@@ -653,6 +717,11 @@ export async function carryRenamedPositionHolders(
       });
       continue;
     }
+    // A package never takes another holder's people: the name is being given up now, not left over.
+    if (afterRemovalOf && afterRemovalOf.packageId !== claim.packageId) {
+      refused.push({ ...claim, reason: 'held-by-other', detail: `'${from}' is a position ${holderLabel(afterRemovalOf.packageId)} declares` });
+      continue;
+    }
     if (claim.disabled) {
       refused.push({ ...claim, reason: 'claimant-disabled', detail: `${holderLabel(claim.packageId)} is disabled` });
       continue;
@@ -670,7 +739,7 @@ export async function carryRenamedPositionHolders(
     carriedOlds.add(from);
     const progress: CarryProgress = { byOrganization: {}, alreadyHolds: [], failedRows: [], rows: 0 };
     try {
-      await carryHolders(engine, claim, progress);
+      await carryHolders(engine, claim, progress, write);
     } catch (e: unknown) {
       // A read that fails ends this claim only: the other claims still run.
       failed.push({ ...claim, error: e instanceof Error ? e.message : String(e), rows: progress.rows, byOrganization: progress.byOrganization, failedRows: progress.failedRows });
@@ -687,7 +756,7 @@ export async function carryRenamedPositionHolders(
     const moved = new Set([...carried, ...failed].filter((c) => c.rows > 0).map((c) => c.from));
     for (const from of [...carriedOlds]) if (!moved.has(from)) carriedOlds.delete(from);
   }
-  const leftBehind = carriedOlds.size > 0 ? await readLeftBehind(engine, carriedOlds, notRead) : [];
+  const leftBehind = write && carriedOlds.size > 0 ? await readLeftBehind(engine, carriedOlds, notRead) : [];
   return { carried, refused, failed, leftBehind, notRead };
 }
 

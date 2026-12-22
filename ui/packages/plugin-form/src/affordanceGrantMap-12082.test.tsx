@@ -683,6 +683,7 @@ const RELATED_LIST_BLOCK = 'packages/plugin-detail/src/renderers/record-related-
 const ASSIGNED_USERS = 'packages/app-shell/src/views/metadata-admin/AssignedUsersSection.tsx';
 const POSITION_HOLDERS = 'packages/app-shell/src/views/metadata-admin/PositionHoldersSection.tsx';
 const POSITION_MEMBERS_TAB = 'packages/app-shell/src/views/setup/positions/members/MembersTab.tsx';
+const HELD_DELETE = 'packages/app-shell/src/views/setup/positions/HeldDeleteDialog.tsx';
 const SET_EXCEPTIONS = 'packages/app-shell/src/views/setup/permission-sets/exceptions/PersonalExceptionsSection.tsx';
 // Setup's declared sharing rules: the list offers Clone only where the caller
 // holds the authored object's create grant.
@@ -799,6 +800,10 @@ const WRITE_SITES: Record<string, WriteSite> = {
     mapped(['relatedNew', 'relatedRowDelete'], POSITION_MEMBERS_TAB),
   'packages/app-shell/src/views/setup/positions/members/MembersTab.tsx :: MembersTab > move :: batch':
     mapped(['relatedNew', 'relatedRowDelete'], POSITION_MEMBERS_TAB),
+  // Setup's "Remove N and delete" of a position or permission set people hold removes the same assignment rows,
+  // each a delete the dialog offers only where the caller's grant on them admits it.
+  'packages/app-shell/src/views/setup/positions/HeldDeleteDialog.tsx :: removeHeldRows :: delete':
+    mapped(['relatedRowDelete'], HELD_DELETE),
   // A permission set's personal exceptions (objectstack#41281) are rows of the same grant junction: Add creates one
   // (`relatedNew`); Set an end date and End early update its `valid_until` (`relatedRowEdit`) and never delete it.
   // Since objectstack#42597 Add's re-add of a person whose row has ended removes that row and writes the fresh one

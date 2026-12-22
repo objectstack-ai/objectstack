@@ -15,7 +15,8 @@ export const entry: SemanticMigration = {
   replacement:
     'Remove the assignments first (Setup\'s delete dialog offers to do both), cancel the pending invitations, and take a '
     + 'permission set out of the positions that hand it out; then delete. Or deactivate the item instead: it then grants '
-    + 'nothing and keeps its holders. The refusal is 409 RESOURCE_CONFLICT with nothing deleted. A commit revert answers '
+    + 'nothing and keeps its holders. To rename a held position, publish the new one with the old name in renamedFrom '
+    + 'first, then delete the old one: the delete moves its holders. The refusal is 409 RESOURCE_CONFLICT with nothing deleted. A commit revert answers '
     + 'its result instead: the refused item is in failed[] and the commit\'s other items are reverted.',
   reason:
     'An assignment names its position, and a grant its permission set, by name, so a definition is removed only once no '
@@ -23,6 +24,7 @@ export const entry: SemanticMigration = {
     + 'uninstalling or upgrading an app and moving an item into a package are unchanged. Not convertible: which rows to '
     + 'remove is an administrator\'s call. ADR-0087.',
   acceptanceCriteria:
-    'Any script or automation that deletes a position or permission set removes its assignments first; no such delete '
+    'Any script or automation that deletes a position or permission set removes its assignments first, and one that '
+    + 'renames a position publishes the new one before it deletes the old one; no such delete '
     + 'answers 409 RESOURCE_CONFLICT, and no commit revert lists one in failed[].',
 };

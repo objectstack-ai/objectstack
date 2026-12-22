@@ -110,6 +110,12 @@ that would remove the position lists it in its result's `failed`. For a
 permission set, the direct grants count, and so does every position that hands
 the set out: take the set out of those positions first.
 
+To rename a position people hold, publish the new position first, with the old
+name in its `renamedFrom`, then delete the old one. The delete is accepted, and
+the holders have moved to the new position when it answers. It is still refused
+when somebody would be left on the old name: a person who already holds both, a
+pending invitation, or a new position in another package.
+
 In Setup, when assignments are what holds the item, the delete dialog then offers
 to remove the ones you can see and delete in one step. It does not offer that for
 a permission set a position hands out, or for a position you can see a pending

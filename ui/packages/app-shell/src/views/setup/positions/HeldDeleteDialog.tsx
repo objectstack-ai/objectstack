@@ -11,7 +11,9 @@
  * assignments this caller can read and delete again. It offers that only where
  * the assignments are what holds the item: while something else does too
  * (`heldOtherwise`), the second delete would be refused after people had lost
- * it, so the server's reason stands alone.
+ * it, so the server's reason stands alone. So it does for a caller whose grant
+ * on the assignment object admits no delete (`relatedRowDelete`, the row the
+ * Members tab's own Remove asks).
  *
  * Every removal is the caller's own data write, one row at a time, so the
  * server decides each. What the caller may not remove, or cannot read (another
@@ -20,7 +22,9 @@
  */
 
 import * as React from 'react';
-import { useAdapter } from '@object-ui/react';
+import { resolveAffordance, type SchemaLike } from '@object-ui/core';
+import { usePermissions } from '@object-ui/permissions';
+import { useAdapter, useMetadata } from '@object-ui/react';
 import { errorCodeIs } from '@object-ui/types';
 import { ConfirmWriteDialog } from './ConfirmWriteDialog.js';
 import { refusalSentence } from './positionWrites.js';
@@ -100,11 +104,18 @@ export interface HeldDeleteDialogProps {
 export function HeldDeleteDialog({ testId, title, body, confirm, object, readRows, heldOtherwise, runDelete, onDone, onClose }: HeldDeleteDialogProps) {
   const { c } = usePositionsCopy();
   const source = useAdapter() as unknown as HeldRowSource | null;
+  const { objects } = useMetadata();
+  const perms = usePermissions();
+  const canRemove = !!source && resolveAffordance('relatedRowDelete', {
+    objectSchema: ((objects ?? []).find((o) => (o as { name?: unknown } | null)?.name === object) ?? null) as SchemaLike | null,
+    objectName: object,
+    perms,
+  }).allowed;
   const [held, setHeld] = React.useState<HeldRows | null>(null);
 
   /** The rows left to offer, or none when removing them would not free the item or they cannot be read: the server's reason stands alone then. */
   const readHeld = async (): Promise<HeldRows | null> => {
-    if (!source) return null;
+    if (!source || !canRemove) return null;
     try {
       if (await heldOtherwise(source)) return null;
       const rows = await readRows(source);
