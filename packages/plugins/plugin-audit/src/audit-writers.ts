@@ -368,7 +368,8 @@ const SKIP_OBJECTS = new Set<string>([
   // declared column of the deleted rows, `internal: true` ones included, which
   // the ledger leaves out of the business row's own delete. The snapshot is
   // read only through the bin's own doors, under the live object's field-level
-  // security; a purge by a person is an event-specific writer's to record.
+  // security; a purge by a person is an event-specific writer's to record
+  // (`recycle-bin-removal-audit.ts`).
   'sys_recycle_bin',             // deleted-record snapshots (reaped by TTL)
   'ai_traces',                   // LLM trace telemetry
   // [ADR-0057 §3.3] The lifecycle sweeper's own clock state (one row per

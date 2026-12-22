@@ -553,6 +553,7 @@ const en = {
       pdfOutside: 'On this device, a PDF opens in a new tab or in the device viewer.',
       truncatedRows: 'Showing the first {{limit}} rows.',
       truncatedLines: 'Showing the first {{limit}} lines.',
+      truncatedSheets: 'Showing the first {{limit}} rows of each sheet. Download the file for the full content.',
       empty: 'This file is empty.',
       generating: 'Generating the preview…',
       passwordProtected: 'This file is password-protected and cannot be previewed. Please download it.',
@@ -1287,6 +1288,9 @@ const en = {
       // published, unread, until a separate change retires it.
       invalidType: 'Invalid {{type}}',
       legacyReferenceBlocked: 'Import blocked: {{fields}} are relation fields that need the server import route to resolve names into record IDs, and this connection doesn’t support it. Importing them as plain text would corrupt the data. Upgrade the backend/client, or unmap these columns and import them separately.',
+      fixedValueNote: '{{field}} is set to “{{value}}” on every row. Your file does not need this column.',
+      fixedValueMismatch: '“{{value}}” is not “{{expected}}”, the record this import adds to, so this row is not imported.',
+      savedMappingNotCarried: 'no {{fields}} column',
       missingRequiredHint: 'Can’t continue — required field(s) not mapped: {{fields}}. Add a matching column to your file, or go back and upload one that includes it.',
       legacyFallbackNotice: 'Imported via a compatibility fallback: this connection doesn’t support the server import route, so values were saved as text without server-side type coercion. Upgrade the backend/client for full import support (type coercion and relation lookups).',
       notAllowed: 'This object is not open for import.',

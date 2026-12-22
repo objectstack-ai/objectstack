@@ -186,6 +186,22 @@ describe('Pipeline dashboard', () => {
     );
   });
 
+  it('binds Total Pipeline to a declared measure that carries the open-deals filter, found by that name', () => {
+    const tile: any = byId.get('total_pipeline');
+    expect(tile.values).toEqual(['open_pipeline']);
+    // The definition lives on the measure alone: a filter on the tile would be a second one.
+    expect(tile.filter).toBeUndefined();
+    const measures = (stack.datasets ?? []).find((d) => d.name === tile.dataset)?.measures ?? [];
+    expect(measures.find((m) => m.name === 'open_pipeline')).toMatchObject({
+      aggregate: 'sum',
+      field: 'amount',
+      filter: { stage: { $nin: ['closed_won', 'closed_lost'] } },
+    });
+    const answersTo = (term: string) =>
+      measures.filter((m) => [m.label, ...(m.synonyms ?? [])].some((w) => String(w).toLowerCase() === term.toLowerCase())).map((m) => m.name);
+    expect(answersTo(tile.title)).toEqual(['open_pipeline']);
+  });
+
   it('uses `compareTo: { kind: previousPeriod }` for the current-quarter KPI', () => {
     const w: any = byId.get('won_this_quarter');
     // #5011: `compareTo` is the executor's own `{ kind, dimension? }` shape.
@@ -282,7 +298,7 @@ describe('crm_opportunity_metrics business vocabulary (ADR-0149 D1)', () => {
 
   it('gives every dimension and measure a description and at least one synonym', () => {
     expect(members.map(({ member }) => member.name)).toEqual([
-      'stage', 'account', 'close_date', 'opp_count', 'total_amount', 'avg_amount',
+      'stage', 'account', 'close_date', 'opp_count', 'total_amount', 'open_pipeline', 'avg_amount',
     ]);
     for (const { member } of members) {
       expect(typeof member.description === 'string' && member.description.trim().length > 0, member.name).toBe(true);

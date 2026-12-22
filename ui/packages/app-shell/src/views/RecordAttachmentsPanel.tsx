@@ -48,7 +48,7 @@ import { createAuthenticatedFetch, useAuth } from '@object-ui/auth';
 import { useDisplayLocale } from '@object-ui/i18n';
 import { useObjectTranslation, isPermissionError, classifyLoadError, notifyDataChanged } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
-import { FilePreviewDialog, type FilePreviewItem } from '@object-ui/fields';
+import { FilePreviewDialog, type FilePreviewCopy, type FilePreviewItem } from '@object-ui/fields';
 import { resolveAffordance, type ConfirmationHandler } from '@object-ui/core';
 import {
   NATIVE_FILE_MAX_BYTES,
@@ -669,8 +669,8 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
    * The signed link for a row: the one door both the download and the preview
    * read through. Throws the server's code on a refusal.
    */
-  const signedUrlFor = React.useCallback(
-    async (row: AttachmentRow, door: '/url' | '/preview/url' = '/url'): Promise<string> => {
+  const signedAnswerFor = React.useCallback(
+    async (row: AttachmentRow, door: '/url' | '/preview/url'): Promise<FilePreviewCopy> => {
       // The stable `/files/:fileId` endpoint now requires an authenticated
       // session for attachments-scope files (objectstack-ai/objectstack#2970) — an <a href> can't
       // carry the Bearer token. Fetch a short-lived signed URL with auth,
@@ -704,9 +704,19 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
       // `{ success: true, data: { url } }` envelope.
       const url: string | undefined = body?.url ?? body?.data?.url;
       if (!url) throw new Error('Download URL missing from response');
-      return /^https?:/i.test(url) ? url : `${baseUrl}${url}`;
+      // The preview door's answer for a workbook it cut to its first rows
+      // (objectstack#42573): the dialog says so above the copy.
+      const truncation = body?.data?.truncation;
+      return {
+        url: /^https?:/i.test(url) ? url : `${baseUrl}${url}`,
+        ...(truncation && typeof truncation.maxSheetRows === 'number' ? { truncation } : {}),
+      };
     },
     [authFetch, baseUrl],
+  );
+  const signedUrlFor = React.useCallback(
+    async (row: AttachmentRow): Promise<string> => (await signedAnswerFor(row, '/url')).url,
+    [signedAnswerFor],
   );
 
   const handleDownload = React.useCallback(
@@ -752,11 +762,11 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
    * the download's own copy, as for every other file.
    */
   const previewCopyUrl = React.useCallback(
-    async (file: FilePreviewItem): Promise<string> => {
+    async (file: FilePreviewItem): Promise<FilePreviewCopy> => {
       const row = rows.find((r) => r.file_id === file.id);
       if (!row) throw new Error(t('fields.filePreview.loadFailed', { defaultValue: 'The preview could not be loaded.' }));
       try {
-        return await signedUrlFor(row, '/preview/url');
+        return await signedAnswerFor(row, '/preview/url');
       } catch (err: any) {
         if (typeof err?.code === 'string' && err.code.startsWith('PREVIEW_')) throw err;
         // A server older than the preview door has no such route: its 404 is
@@ -767,7 +777,7 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
         throw Object.assign(new Error(friendlyError(err)), { cause: err });
       }
     },
-    [rows, signedUrlFor, friendlyError, t],
+    [rows, signedAnswerFor, friendlyError, t],
   );
 
   // Upload is offered (the header's 「+ 上传」, the empty line's 「选择文件」 and

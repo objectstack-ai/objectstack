@@ -11,7 +11,7 @@ import { callWithBorrowedCredential, BORROWED_CREDENTIAL_SKEW_MS } from '@object
 import { ConnectorUpstreamUnavailableError } from '@objectstack/spec/integration';
 import type { ILock } from '@objectstack/spec/contracts';
 import type { ConnectorConnectionRecord, ConnectorConnectionStore, ConnectorGrantWrite } from '../connector-connections.js';
-import { createOAuth2GrantHandle, reconnectRequiredReason, type OAuth2GrantConfig } from './grant-handle.js';
+import { createOAuth2GrantHandle, reconnectRequiredReason, rememberingAnswered, type OAuth2GrantConfig, type OAuth2GrantHandle } from './grant-handle.js';
 import { serializeInstallerClient } from './installer-client.js';
 
 const TOKEN_URL = 'https://idp.example.com/oauth/token';
@@ -670,5 +670,66 @@ describe('[#28963] a connection already marked reconnect required answers the ca
             expect(onGrantRefused).toHaveBeenCalledTimes(1);
             expect(onGrantRefused).toHaveBeenCalledWith('org_a', stored);
         }
+    });
+});
+
+describe('rememberingAnswered — the credentials a failure is withheld from', () => {
+    /** A handle answering `token-<org>-<n>`, a new one on every refresh. */
+    function numbered() {
+        const n = new Map<string, number>();
+        const forgotten: Array<string | undefined> = [];
+        const answer = (org = 'none') => ({ auth: { type: 'bearer', token: `token-${org}-${n.get(org) ?? 0}` } as const });
+        const handle: OAuth2GrantHandle = {
+            connector: 'crm',
+            get: async (request) => answer(request?.organizationId),
+            refresh: async (request) => {
+                const org = request?.organizationId ?? 'none';
+                n.set(org, (n.get(org) ?? 0) + 1);
+                return answer(request?.organizationId);
+            },
+            seed: () => {},
+            forget: (org) => { forgotten.push(org); },
+        };
+        return { handle, forgotten };
+    }
+
+    it('answers their spellings and those of the resolved credential, longest first, built once', async () => {
+        const { handle, forms } = rememberingAnswered(numbered().handle, ['client-secret']);
+        expect(forms()).toEqual(['client-secret']);
+        await handle.get({ organizationId: 'org_a' });
+        const first = forms();
+        expect(first).toEqual(expect.arrayContaining(['client-secret', 'token-org_a-0', Buffer.from('token-org_a-0').toString('base64').replace(/=+$/, '')]));
+        expect(first.map((form) => form.length)).toEqual(first.map((form) => form.length).sort((a, b) => b - a));
+        await handle.get({ organizationId: 'org_a' });
+        expect(forms()).toBe(first);
+    });
+
+    it('keeps the last four of one organization', async () => {
+        const { handle, forms } = rememberingAnswered(numbered().handle);
+        await handle.get({ organizationId: 'org_a' });
+        for (let i = 0; i < 4; i++) await handle.refresh({ organizationId: 'org_a' });
+        expect(forms().filter((form) => form.startsWith('token-')).sort()).toEqual(['token-org_a-1', 'token-org_a-2', 'token-org_a-3', 'token-org_a-4']);
+    });
+
+    it('keeps 256 in all, letting go of the organization answered longest ago', async () => {
+        const { handle, forms } = rememberingAnswered(numbered().handle);
+        for (let i = 0; i < 256; i++) await handle.get({ organizationId: `org_${i}` });
+        await handle.get({ organizationId: 'org_0' });
+        await handle.get({ organizationId: 'org_new' });
+        const plain = forms().filter((form) => form.startsWith('token-'));
+        expect(plain).toHaveLength(256);
+        expect(plain).toEqual(expect.arrayContaining(['token-org_0-0', 'token-org_new-0']));
+        expect(plain).not.toContain('token-org_1-0');
+    });
+
+    it('lets go of what the handle forgets', async () => {
+        const base = numbered();
+        const { handle, forms } = rememberingAnswered(base.handle, ['client-secret']);
+        for (const organizationId of ['org_a', 'org_b', undefined]) await handle.get({ organizationId });
+        handle.forget('org_a');
+        expect(forms().filter((form) => form.startsWith('token-'))).toEqual(['token-org_b-0']);
+        handle.forget();
+        expect(forms()).toEqual(['client-secret']);
+        expect(base.forgotten).toEqual(['org_a', undefined]);
     });
 });

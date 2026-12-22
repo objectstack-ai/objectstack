@@ -157,6 +157,7 @@ import {
   ssoDomainTooLong,
   stageSsoProviderDeleteImpact,
 } from './sso-provider-lifecycle.js';
+import { unlinkedSignInWays } from './unlinked-sign-in.js';
 import { ssoDomainEntryNotBare } from './sso-account-at-proven-domain.js';
 import {
   applyUserBan,
@@ -6975,7 +6976,7 @@ export class AuthManager {
         });
       }
     }
-    const unreadable = await stageSsoProviderDeleteImpact(ctx, this.getDataEngine(), providerId);
+    const unreadable = await stageSsoProviderDeleteImpact(ctx, this.getDataEngine(), providerId, unlinkedSignInWays(this));
     if (unreadable) throw new APIError(unreadable.status, { code: unreadable.code, message: unreadable.message });
   }
 
@@ -6988,7 +6989,7 @@ export class AuthManager {
    */
   private async settleSsoProviderDelete(ctx: any): Promise<void> {
     if (ctx?.path !== SSO_PROVIDER_DELETE_PATH) return;
-    await settleDeletedSsoProvider(ctx, this.getDataEngine(), (message) => {
+    await settleDeletedSsoProvider(ctx, this.getDataEngine(), unlinkedSignInWays(this), (message) => {
       const sink = this.config.logger as { error?: (msg: string) => void } | undefined;
       if (typeof sink?.error === 'function') sink.error(message);
       else console.error(message);
@@ -7328,6 +7329,11 @@ export class AuthManager {
    */
   public isPhoneNumberEnabled(): boolean {
     return ((this.config.plugins ?? {}) as any).phoneNumber === true;
+  }
+
+  /** Is the emailed sign-in link mounted? The answer `buildPluginList()` mounts it by. */
+  public isMagicLinkEnabled(): boolean {
+    return this.config.plugins?.magicLink === true;
   }
 
   /**

@@ -64,6 +64,7 @@ import {
   CompleteChunkedUploadResponseSchema,
   UploadProgressSchema,
   FileDownloadUrlResponseSchema,
+  FilePreviewUrlResponseSchema,
   RawUploadResponseSchema,
 } from '@objectstack/spec/api';
 import type { IHttpRequest, IHttpResponse, RouteHandler } from '@objectstack/spec/contracts';
@@ -71,6 +72,7 @@ import { LocalStorageAdapter } from './local-storage-adapter.js';
 import { StorageMetadataStore } from './metadata-store.js';
 import { registerStorageRoutes } from './storage-routes.js';
 import { startFakeConverter } from './preview-converter.testkit.js';
+import { sheetXml, workbook } from './preview-xlsx-cut.testkit.js';
 
 const BASE = '/api/v1/storage';
 
@@ -260,7 +262,7 @@ describe('storage success envelope (#3689)', () => {
       // The Office preview's JSON door answers the download's own shape,
       // `{ url }`, for the derived PDF (a fake converter on a loopback port).
       name: 'GET /files/:fileId/preview/url',
-      schema: FileDownloadUrlResponseSchema,
+      schema: FilePreviewUrlResponseSchema,
       dataKeys: ['url'],
       run: async () => {
         const adapter = await tmpAdapter();
@@ -274,6 +276,30 @@ describe('storage success envelope (#3689)', () => {
             mime_type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
           });
           return await drive(routes, 'GET', `${BASE}/files/:fileId/preview/url`, { params: { fileId: 'pv1' } });
+        } finally {
+          await fake.close();
+        }
+      },
+    },
+    {
+      // objectstack#42573 — and for an .xlsx converted from its first rows,
+      // the limits beside the link.
+      name: 'GET /files/:fileId/preview/url (a cut .xlsx)',
+      schema: FilePreviewUrlResponseSchema,
+      dataKeys: ['url', 'truncation'],
+      run: async () => {
+        const adapter = await tmpAdapter();
+        const store = new StorageMetadataStore(null);
+        const fake = await startFakeConverter();
+        try {
+          const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
+          const bytes = workbook([sheetXml(30_000)]);
+          await adapter.upload('user/pv2.xlsx', bytes);
+          await store.createFile({
+            id: 'pv2', key: 'user/pv2.xlsx', name: 'big.xlsx', size: bytes.length, status: 'committed',
+            mime_type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          });
+          return await drive(routes, 'GET', `${BASE}/files/:fileId/preview/url`, { params: { fileId: 'pv2' } });
         } finally {
           await fake.close();
         }

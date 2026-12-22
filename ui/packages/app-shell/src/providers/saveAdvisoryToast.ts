@@ -185,6 +185,7 @@ export function emitSaveAdvisories(
   if (!event.advisories || event.advisories.length === 0) return;
   const ev = withoutExpected(event);
   if (ev.advisories.length === 0) return;
+  if (heldBack(ev, t, sink)) return;
 
   if (listedBeforePublish(ev)) {
     sink.warning(advisoryTitle(ev, t), { duration: ADVISORY_TOAST_MS });
@@ -270,4 +271,84 @@ function withoutExpected(ev: MetadataSaveAdvisoryEvent): MetadataSaveAdvisoryEve
     return { ...ev, advisories: ev.advisories.filter((_, i) => i !== at) };
   }
   return ev;
+}
+
+/**
+ * A save-door finding raised while a Setup editor saves at once
+ * (objectstack#42683). The editor writes a draft and then publishes it
+ * (`views/metadata-admin/detailSaveAtOnce.ts`). The draft's 200 carries the
+ * gate's advisories, and toasting them as "Saved" at that moment would speak
+ * before the publish answered. When the publish is then refused, the toast
+ * says "Saved" over the dialog's own "Not saved".
+ */
+interface HeldAdvisories {
+  readonly type: string;
+  readonly name: string;
+  /** The save-door events held back, each with the sink and wording it was raised with. */
+  readonly events: Array<{ ev: MetadataSaveAdvisoryEvent; t: TranslateFn; sink: SaveAdvisorySink }>;
+  /** The findings the publish door itself announced for the item while held, by rule and message. */
+  readonly announced: Set<string>;
+}
+
+/** The holds of the saves in flight. */
+const holds = new Set<HeldAdvisories>();
+
+function findingKey(f: MetadataSaveAdvisoryEvent['advisories'][number]): string {
+  return JSON.stringify([f.rule, f.message]);
+}
+
+/**
+ * Whether `ev` is held back by a save in flight ({@link withHeldSaveAdvisories}).
+ * A save-door event for the held item is kept, not toasted. A publish-door
+ * event for it is toasted as usual, and its findings are noted so that a
+ * release does not repeat them.
+ */
+function heldBack(ev: MetadataSaveAdvisoryEvent, t: TranslateFn, sink: SaveAdvisorySink): boolean {
+  if (ev.member !== undefined) return false;
+  for (const hold of holds) {
+    if (hold.type !== ev.type || hold.name !== ev.name) continue;
+    if (ev.door === 'save') {
+      hold.events.push({ ev, t, sink });
+      return true;
+    }
+    for (const f of ev.advisories) hold.announced.add(findingKey(f));
+    return false;
+  }
+  return false;
+}
+
+/**
+ * Run a save that writes an item's draft and then publishes it, holding the
+ * save door's advisory toast until the publish answers (objectstack#42683).
+ *
+ * - `landed(result)` true: the item is live, so the held findings are
+ *   announced under the publish wording ("Published — …"), less any the
+ *   publish door already announced for the item.
+ * - `landed(result)` false, or `run` throws: the held findings are dropped.
+ *   The editor shows why the save did not go through, and a "Saved" toast
+ *   beside that would contradict it.
+ *
+ * Only the toast changes: the draft door's response and the advisory event
+ * still carry the findings.
+ */
+export async function withHeldSaveAdvisories<T>(
+  item: { readonly type: string; readonly name: string },
+  run: () => Promise<T>,
+  landed: (result: T) => boolean,
+): Promise<T> {
+  const hold: HeldAdvisories = { type: item.type, name: item.name, events: [], announced: new Set() };
+  holds.add(hold);
+  let result: T;
+  try {
+    result = await run();
+  } finally {
+    holds.delete(hold);
+  }
+  if (landed(result)) {
+    for (const { ev, t, sink } of hold.events) {
+      const advisories = ev.advisories.filter((f) => !hold.announced.has(findingKey(f)));
+      if (advisories.length > 0) emitSaveAdvisories({ ...ev, door: 'publish', advisories }, t, sink);
+    }
+  }
+  return result;
 }

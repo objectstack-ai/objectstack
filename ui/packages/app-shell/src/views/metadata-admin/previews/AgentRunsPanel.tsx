@@ -25,6 +25,7 @@
 import * as React from 'react';
 import { Link2, Loader2, RefreshCw, X } from 'lucide-react';
 import { Button, EmptyDescription, cn } from '@object-ui/components';
+import { formatDateTimeStamp } from '@object-ui/core';
 import { useDisplayLocale } from '@object-ui/i18n';
 import type { AiAgentRun, AiAgentRunFailureReason, AiAgentRunSkipReason } from '@objectstack/spec/api';
 import { AGENT_CHAIN_MAX_RUNS } from '@objectstack/spec/contracts';
@@ -111,12 +112,9 @@ function subjectText(run: AiAgentRun): string {
   return run.startedBy ? run.startedBy.name || run.startedBy.id : '—';
 }
 
-/** A run's start, month-day hour:minute in the display locale. */
+/** A run's start in the display locale and the display zone, the face the flow Runs panel draws. */
 export function formatRunStart(iso: string, displayLocale: string): string {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime())
-    ? iso
-    : d.toLocaleString(displayLocale, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+  return Number.isNaN(Date.parse(iso)) ? iso : formatDateTimeStamp(iso, { locale: displayLocale });
 }
 
 /**
