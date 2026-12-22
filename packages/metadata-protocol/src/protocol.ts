@@ -235,7 +235,6 @@ import {
     storedHeadAt,
     storedParentForToken,
     strictDraftReadAddress,
-    type StrictDraftReadAddress,
 } from './protocol-lock-version-gates.js';
 // [#25467 cut 6] The save door's refusals (the item-name grammar, the default record
 // page and external-binding refusals, the anonymous elevated-flow pair, the authored
@@ -7918,12 +7917,8 @@ export class ObjectStackProtocolImplementation implements
      * package-unbound draft `headAt` answers there. With none stored, [#42621,
      * #42667] the holders decide (`judgeAmbiguousDraftHolders`): two or more
      * ENABLED are refused (409), one is served under its `version`, none is no
-     * pending draft. No first match is left (ADR-0048 §3.3).
-     *
-     * [#43283, ADR-0150 D3] Of a name an enabled package ships, a disabled
-     * package's draft is not the address where a package-unbound draft is
-     * stored beside it: the read serves the package-unbound one, with no
-     * `version` (`saveWritesAnotherDraft`).
+     * pending draft. No first match is left (ADR-0048 §3.3). Beside a disabled
+     * package's draft: `StrictDraftReadAddress` there.
      *
      * Before, the read took its content from the item's ACTIVE rows
      * ({@link packagelessReadAddress}). Over an item never published into a
@@ -7931,11 +7926,7 @@ export class ObjectStackProtocolImplementation implements
      * a package-agnostic lookup returned (#8907) while the `version` was the
      * package-unbound draft's.
      */
-    private strictDraftReadAddress(
-        type: string,
-        name: string,
-        member?: string,
-    ): Promise<StrictDraftReadAddress> {
+    private strictDraftReadAddress(type: string, name: string, member?: string): ReturnType<typeof strictDraftReadAddress> {
         // [#25467 cut 5] The body moved to `protocol-lock-version-gates.ts` (see `LockVersionGateHost`).
         const readEngine = () => this.engine;
         const host: ThisParameterType<typeof strictDraftReadAddress> = {

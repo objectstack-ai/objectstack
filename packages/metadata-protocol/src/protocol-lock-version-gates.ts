@@ -460,7 +460,15 @@ export async function packagelessReadAddress(
     return packagelessContentPackage(await this.packagelessAddress(singular, name, member), this.shippedArtifactsOf(singular, name));
 }
 
-/** What {@link strictDraftReadAddress} answers; the class method's docblock has the first two members. */
+/**
+ * What {@link strictDraftReadAddress} answers; the class method's docblock has
+ * the first two members.
+ *
+ * [#43283, ADR-0150 D3] Of a name an enabled package ships, a disabled
+ * package's draft is not the address where a package-unbound draft is stored
+ * beside it: the read serves the package-unbound one, with no `version`
+ * (`saveWritesAnotherDraft`).
+ */
 export interface StrictDraftReadAddress {
     readonly packageId: string | null;
     readonly bestEffort: boolean;
