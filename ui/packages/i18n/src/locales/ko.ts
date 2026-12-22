@@ -335,6 +335,7 @@ const ko = {
       pdfOutside: "이 기기에서는 PDF가 새 탭 또는 기기 뷰어에서 열립니다.",
       truncatedRows: "처음 {{limit}}개 행만 표시합니다.",
       truncatedLines: "처음 {{limit}}줄만 표시합니다.",
+      truncatedSheets: "각 시트의 처음 {{limit}}행만 표시합니다. 전체 내용은 파일을 다운로드하여 확인하세요.",
       empty: "빈 파일입니다.",
       generating: "미리보기를 생성하는 중…",
       passwordProtected: "암호로 보호된 파일이라 미리 볼 수 없습니다. 다운로드하세요.",

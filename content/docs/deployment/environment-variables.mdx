@@ -85,6 +85,8 @@ Read by the storage service for Office file preview (docx, xlsx, pptx, doc, xls,
 | `OS_STORAGE_PREVIEW_CONVERTER_PASSWORD` | secret | — | Basic Auth password (option `converterPassword`). |
 | `OS_STORAGE_PREVIEW_MAX_SOURCE_MB` | number | `30` | Largest source file sent for conversion, in MiB (option `maxSourceMb`). Raise the converter's `--api-body-limit` with it. |
 | `OS_STORAGE_PREVIEW_MAX_PAGES` | number | `50` | Pages converted per file, from the first (option `maxPages`). Conversion time follows the page count, not the file size. |
+| `OS_STORAGE_PREVIEW_MAX_SHEET_ROWS` | number | `1000` | Rows of each sheet an `.xlsx` preview converts (option `maxSheetRows`). The preview says it shows only the first rows; the download is the whole file. |
+| `OS_STORAGE_PREVIEW_MAX_WORKBOOK_ROWS` | number | `10000` | Rows of a whole `.xlsx` workbook a preview converts, across its sheets in the order of their part numbers (`sheet1.xml`, `sheet2.xml`, …), not tab order (option `maxWorkbookRows`). |
 | `OS_STORAGE_PREVIEW_TIMEOUT_SECONDS` | number | `25` | How long one conversion may take (option `timeoutSeconds`). Keep it below the converter's `--api-timeout` (30 s in the documented example): the converter answers its own timeout and a full queue with the same `503`, so this deadline must fire first. |
 
 ---
