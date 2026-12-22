@@ -137,6 +137,8 @@ describe('which calls are reported', () => {
     ['another such name', 'const taskId = ctx.recordId; const recordId = taskId;'],
     ['read elsewhere', "const recordId = ctx.recordId; if (!recordId) { throw new Error('none'); } log(recordId, { recordId }, [recordId]); if (recordId === ctx.user.id) {}"],
     ['a member of the same name', 'const row = {}; row.recordId = {};'],
+    ['a member of the same name, two levels under `this`', 'this.row.recordId = {}; row.this.recordId = {};'],
+    ['read in parentheses and as a global', 'const recordId = ctx.recordId; log((recordId)); if (globalThis.recordId === (recordId)) {}'],
   ])('reports a bare name: %s', (_label, before) => {
     expect(given(before)).toEqual([['note']]);
   });
@@ -160,6 +162,14 @@ describe('which calls are reported', () => {
     ['names bound to each other', 'const recordId = rowId; const rowId = recordId;'],
     ['a later assignment', 'let recordId = ctx.recordId; recordId = { id: recordId };'],
     ['a logical assignment', 'let recordId = ctx.recordId; recordId ??= { id: 1 };'],
+    ['an assignment in parentheses', "let recordId = ctx.recordId; (recordId) = { id: ctx.recordId, decision: 'x' };"],
+    ['an assignment in nested parentheses', 'let recordId = ctx.recordId; ( (recordId) ) = { id: 1 };'],
+    ['a logical assignment in parentheses', 'let recordId = null; (recordId) ??= { id: 1 };'],
+    ['a step in parentheses', 'let recordId = 1; ++(recordId);'],
+    ['a write to `globalThis`', "globalThis.recordId = { id: ctx.recordId, decision: 'x' };"],
+    ['a write to `this`', "this.recordId = { id: ctx.recordId, decision: 'x' };"],
+    ['a write to the global in parentheses', 'globalThis.recordId = 1; (globalThis /* the global object */ . recordId) = { id: 1 };'],
+    ['a write to the global in a pattern', '[globalThis.recordId] = ctx.input.rows;'],
     ['a declaration with no value', 'let recordId; recordId = ctx.recordId;'],
     ['a step', 'let recordId = 1; recordId++;'],
     ['an object pattern', 'const { recordId } = ctx.input;'],

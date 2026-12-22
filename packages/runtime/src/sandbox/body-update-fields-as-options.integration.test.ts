@@ -57,7 +57,13 @@ describe('update(id, { fields }) in a sandboxed body', () => {
     return { engine, id: row.id };
   }
 
-  const sourceOf = (args: string) => `const id = ctx.recordId; const none = null; const withId = { id: ctx.recordId, decision: 'approved' }; await ctx.api.object('bufo_leave').update(${args});`;
+  const sourceOf = (args: string) =>
+    [
+      `const id = ctx.recordId; const none = null; const withId = { id: ctx.recordId, decision: 'approved' };`,
+      `let rowId = ctx.recordId; (rowId) = { id: ctx.recordId, decision: 'approved' };`,
+      `globalThis.leaveId = { id: ctx.recordId, decision: 'approved' }; this.taskId = { id: ctx.recordId, decision: 'approved' };`,
+      `await ctx.api.object('bufo_leave').update(${args});`,
+    ].join('\n');
   const actionItem = (source: string) => ({
     name: 'bufo_decide', label: 'Decide', objectName: 'bufo_leave', type: 'script', body: { language: 'js', source, capabilities: ['api.write'] },
   });
@@ -98,6 +104,9 @@ describe('update(id, { fields }) in a sandboxed body', () => {
     ['the `filter` alias of `where`', `{ decision: 'approved' }, { filter: { id } }`],
     ['a data object, and a stray key that is null at run time', `{ id, decision: 'approved' }, { note: none }`],
     ['the same data object, held in a name spelled like an id', `withId, { note: ctx.input.note }`],
+    ['the same, assigned to the name in parentheses', `rowId, { note: ctx.input.note }`],
+    ['the same, held in a global written as `globalThis.NAME`', `leaveId, { note: ctx.input.note }`],
+    ['the same, held in a global written as `this.NAME`', `taskId, { note: ctx.input.note }`],
   ])('left alone, and it writes: %s', async (_shape, args) => {
     const { engine, id } = await boot();
     expect(reported('action', actionItem(sourceOf(args)))).toBe(false);

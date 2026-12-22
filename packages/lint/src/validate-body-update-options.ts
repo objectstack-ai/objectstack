@@ -40,6 +40,13 @@
  * second proof rests on, and a path whose last name says id while it holds a
  * whole record is outside it.
  *
+ * Two places a bare name can be bound are not read, and are accepted
+ * remainders: an assignment inside a template literal's `${…}`, which the
+ * masking blanks with the text around it, and a `with (…)` block, whose object
+ * may hold the name. A global is seen when it is written as `globalThis.NAME`
+ * or `this.NAME`, not when it is written through another object or a computed
+ * name.
+ *
  * Every reported shape and every shape left alone is
  * run through the real sandbox and engine in `packages/runtime/src/sandbox/
  * body-update-fields-as-options.integration.test.ts`, and judged by this rule
@@ -222,6 +229,18 @@ function isRecordId(body: BodyReading, expression: string): boolean {
 /** The end of the code before `at`, long enough to hold the keyword that may stand there. */
 const lastWord = (masked: string, at: number): string => masked.slice(0, at).trimEnd().slice(-16);
 
+/** The global object where a body names it; the first group is the word. */
+const GLOBAL_OBJECT = /(?:^|[^\w$.])(globalThis|this)$/;
+
+/** `[start, end)` with the parentheses that hold nothing else around it: `(NAME) = …` assigns NAME. */
+function withParentheses(body: BodyReading, [start, end]: Span): Span {
+  const { masked, around, closers } = body;
+  const open = around[start];
+  const close = masked[open] === '(' ? closers[open] : 0;
+  if (close === 0 || masked.slice(open + 1, start).trim() || masked.slice(end, close).trim()) return [start, end];
+  return withParentheses(body, [open, close + 1]);
+}
+
 /**
  * Whether the name at `at` may stand in a pattern or a parameter list: some
  * bracket around it is followed by `=`, `of` or `in`, or is a `(…)` followed by
@@ -246,8 +265,9 @@ function mayBeBoundByBracket({ masked, around, closers }: BodyReading, at: numbe
  * and so does one bound exactly once, by `const NAME = …` (`let`, `var`), to an
  * expression {@link isRecordId} accepts. Any other binding answers no, whatever
  * the name is spelled like: an object, an array or a call as the value, a
- * second declaration, a reassignment or a step, destructuring, a loop head, a
- * parameter. The count is blind to scope, so a shadowed name answers no.
+ * second declaration, a reassignment or a step (in parentheses too), a write to
+ * the global of that name, destructuring, a loop head, a parameter. The count is
+ * blind to scope, so a shadowed name answers no.
  */
 function holdsRecordId(body: BodyReading, name: string): boolean {
   const known = body.names.get(name);
@@ -264,14 +284,21 @@ function readsAsRecordId(body: BodyReading, name: string): boolean {
   let value: number | undefined;
   for (const { index } of masked.matchAll(new RegExp(String.raw`(?<![\w$])${name.replace(/\$/g, '\\$')}(?![\w$])`, 'g'))) {
     const before = lastWord(masked, index);
-    const after = masked.slice(index + name.length).trimStart();
-    if (before.endsWith('.') && !before.endsWith('...')) continue; // a member of something else
+    let from = index;
+    if (before.endsWith('.') && !before.endsWith('...')) {
+      const dot = masked.lastIndexOf('.', index);
+      const [, holder] = GLOBAL_OBJECT.exec(lastWord(masked, dot)) ?? [];
+      if (!holder) continue; // a member of something else
+      from = masked.lastIndexOf(holder, dot);
+    }
+    const [start, end] = withParentheses(body, [from, index + name.length]);
+    const after = masked.slice(end).trimStart();
     const declared = /(?:^|[^\w$.])(?:const|let|var|using|class|function\s*\*?)$/.test(before);
     if (declared && value === undefined && /^=(?![=>])/.test(after)) {
       value = masked.indexOf('=', index + name.length) + 1;
       continue;
     }
-    if (declared || /(?:\+\+|--)$/.test(before)) return false;
+    if (declared || /(?:\+\+|--)$/.test(lastWord(masked, start))) return false;
     if (/^(?:\+\+|--|=>|(?:of|in)(?![\w$])|(?:[-+*/%&|^]|\*\*|<<|>>>?|&&|\|\||\?\?)?=(?![=>]))/.test(after)) return false;
     if (mayBeBoundByBracket(body, index)) return false;
   }
