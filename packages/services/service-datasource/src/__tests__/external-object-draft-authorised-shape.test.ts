@@ -44,6 +44,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
+import ts from 'typescript';
 import type { IntrospectedSchema } from '@objectstack/spec/contracts';
 import { ObjectSchema } from '@objectstack/spec/data';
 import {
@@ -203,3 +204,193 @@ describe('round-trip — the factory call inside the emitted file accepts the dr
     expect(() => evaluateEmittedModule(poisoned)).toThrow(/workflows/);
   });
 });
+
+/**
+ * Every value a draft takes from the remote database, or from its caller, is an
+ * escaped literal in the emitted file, and none ends a comment.
+ *
+ * Judged on the file as a whole, by the TypeScript parser, never by looking for
+ * one escape: whatever the names hold, the file is the import and one export
+ * bound to `ObjectSchema.create({ … })`, the call's only argument is made of
+ * literals alone, and those literals' values are the draft's own definition.
+ * Parsed and never evaluated, because the factory refuses some of these names
+ * and the rule is about the text it is handed.
+ */
+describe('names from the remote database are data in the emitted file', () => {
+  /** The value of a node made of object literals and string literals; anything else is refused. */
+  function literalValue(node: ts.Expression): unknown {
+    if (ts.isStringLiteral(node)) return node.text;
+    if (!ts.isObjectLiteralExpression(node)) throw new Error(`not a literal: ${ts.SyntaxKind[node.kind]}`);
+    return Object.fromEntries(
+      node.properties.map((p) => {
+        if (!ts.isPropertyAssignment(p) || !(ts.isIdentifier(p.name) || ts.isStringLiteral(p.name))) {
+          throw new Error(`not a plain property: ${ts.SyntaxKind[p.kind]}`);
+        }
+        return [p.name.text, literalValue(p.initializer)];
+      }),
+    );
+  }
+
+  /** The object literal the emitted file hands the factory, once the file is that call and nothing else. */
+  function parseEmittedModule(source: string): unknown {
+    const { diagnostics } = ts.transpileModule(source, { reportDiagnostics: true });
+    expect(diagnostics?.map((d) => d.messageText)).toEqual([]);
+
+    const file = ts.createSourceFile('draft.object.ts', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+    const [imported, exported, ...rest] = file.statements;
+    if (!imported || !ts.isImportDeclaration(imported) || !exported || !ts.isVariableStatement(exported) || rest.length > 0) {
+      throw new Error('the emitted file is not one import and one export');
+    }
+    const { declarations } = exported.declarationList;
+    expect(declarations).toHaveLength(1);
+    const call = declarations[0]!.initializer as ts.CallExpression;
+    expect(ts.isCallExpression(call) && call.expression.getText(file)).toBe('ObjectSchema.create');
+    expect(call.arguments).toHaveLength(1);
+    return literalValue(call.arguments[0]!);
+  }
+
+  /** A draft in which every name the renderer writes carries `mark`. */
+  function markedDraft(mark: string, namespace?: string) {
+    const table = `sales${mark}orders`;
+    const foreignKey = `buyer${mark}id`;
+    const schema = {
+      dialect: 'postgres',
+      introspectedAt: '2026-12-22T00:00:00.000Z',
+      tables: {
+        [table]: {
+          name: `mart${mark}east.${table}`,
+          indexes: [],
+          columns: [
+            { name: `order${mark}key`, type: 'text', nullable: false, primaryKey: true },
+            { name: foreignKey, type: `custom${mark}type`, nullable: true, primaryKey: false },
+            { name: `Order${mark}Key`, type: 'text', nullable: true, primaryKey: false },
+            { name: 'renamed', type: 'text', nullable: false, primaryKey: true },
+          ],
+          navigationProperties: [
+            { name: `unbound${mark}nav`, referentialConstraints: [] },
+            { name: `buyer${mark}nav`, targetEntitySet: `buyers${mark}set`, referentialConstraints: [] },
+          ],
+        },
+      },
+    } as unknown as IntrospectedSchema;
+    return new ExternalDatasourceService({
+      introspect: async () => schema,
+      getDatasource: async (name): Promise<DatasourceLike> => ({ name, schemaMode: 'external' }),
+      getObject: async () => undefined,
+      listObjects: async () => [],
+      getNamespace: () => namespace,
+    }).generateObjectDraft(`ware${mark}house`, table, { rename: { renamed: `local${mark}name` } });
+  }
+
+  const EVERY_MARK = "'\"`\\${x}\n\r\u2028\u2029*//*//}})\u0000\u202e\ud800";
+  const MARKS: Array<[label: string, mark: string]> = [
+    ['a single quote', "'"],
+    ['a double quote', '"'],
+    ['a backtick', '`'],
+    ['a backslash', '\\'],
+    ['a backslash before a quote', "\\'"],
+    ['a template placeholder', '${x}'],
+    ['a line feed', '\n'],
+    ['a carriage return', '\r'],
+    ['a line separator', '\u2028'],
+    ['a paragraph separator', '\u2029'],
+    ['a block comment end', '*/'],
+    ['a block comment start', '/*'],
+    ['a line comment start', '//'],
+    ['closing brackets', '}})'],
+    ['a null character', '\u0000'],
+    ['a bidirectional control', '\u202e'],
+    ['a lone surrogate', '\ud800'],
+    ['all of them', EVERY_MARK],
+  ];
+
+  it.each(MARKS)('one object literal equal to the definition, for names holding %s', async (_label, mark) => {
+    for (const namespace of [undefined, 'wh', `w${mark}h`]) {
+      const draft = await markedDraft(mark, namespace);
+      expect(parseEmittedModule(draft.source)).toEqual(draft.definition);
+      // The names really reached the draft, so the equality above is about them.
+      expect(draft.definition.external).toMatchObject({
+        remoteSchema: `mart${mark}east`,
+        remoteName: `sales${mark}orders`,
+      });
+    }
+  });
+
+  it('writes no control character, separator or lone surrogate into the file', async () => {
+    const { source } = await markedDraft(EVERY_MARK);
+    expect(source.split('\n').join('')).not.toMatch(/[\p{Cc}\p{Zl}\p{Zp}\p{Cs}\p{Bidi_Control}]/u);
+  });
+
+  it('keeps each name readable in the review comments', async () => {
+    const { source } = await markedDraft("'");
+    expect(source).toContain("// REVIEW: buyer'nav (navigation → buyers'set): navigation left out of the draft:");
+    expect(source).toContain("// Remote primary key: order_key, local'name");
+  });
+
+  it('CONTROL: the parser refuses a file that carries a second statement', async () => {
+    const draft = await draftFor('wh');
+    expect(() => parseEmittedModule(`${draft.source}\nObjectSchema;\n`)).toThrow();
+  });
+
+  it('writes an ordinary draft byte for byte as before', async () => {
+    const service = new ExternalDatasourceService({
+      introspect: async () =>
+        ({
+          dialect: 'postgres',
+          introspectedAt: '2026-12-22T00:00:00.000Z',
+          tables: {
+            orders: {
+              name: 'mart.fact_orders',
+              indexes: [],
+              columns: [
+                { name: 'id', type: 'text', nullable: false, primaryKey: true },
+                { name: 'OrderTotal', type: 'numeric', nullable: true, primaryKey: false },
+                { name: '客户', type: 'geometry', nullable: true, primaryKey: false },
+              ],
+            },
+          },
+        }) as unknown as IntrospectedSchema,
+      getDatasource: async (name): Promise<DatasourceLike> => ({ name, schemaMode: 'external' }),
+      getObject: async () => undefined,
+      listObjects: async () => [],
+    });
+    const { source } = await service.generateObjectDraft('warehouse', 'fact_orders', { rename: { 客户: 'customerName' } });
+    expect(source).toBe(ORDINARY);
+  });
+});
+
+/** The whole file the ordinary draft above renders to. */
+const ORDINARY = `// Generated by \`os datasource introspect\` (ADR-0015). Review before committing.
+// TODO(namespace): no package namespace could be resolved for this
+// datasource, so this object name is UNPREFIXED. If the stack you commit
+// this into declares 'manifest.namespace', rename it to
+// '<namespace>_fact_orders' — 'defineStack()' refuses an
+// unprefixed object name (ADR-0028).
+import { ObjectSchema } from '@objectstack/spec/data';
+
+export const fact_orders = ObjectSchema.create({
+  name: 'fact_orders',
+  label: 'Fact Orders',
+  datasource: 'warehouse',
+  external: { remoteSchema: 'mart', remoteName: 'fact_orders', columnMap: { 'OrderTotal': 'order_total', '客户': 'customerName' } },
+  // Remote primary key: id
+  // Preserved as a COMMENT because 'ServiceObject' has no authorable key for a
+  // federated object's remote primary key: 'fields.<f>.primaryKey' is
+  // not part of the field schema, so emitting it produced a draft that neither
+  // 'tsc' nor 'ObjectSchema' accepted. Nothing below reads this line.
+  // It names the column(s) THIS DRAFT WAS GIVEN as the key. For a COMPOSITE key
+  // a driver's introspection can report only the first column, so treat the list as a
+  // lower bound and check it against the remote table before relying on it.
+  fields: {
+    id: { type: 'text', label: 'Id' },
+    order_total: { type: 'number', label: 'Order Total' },
+    customerName: { type: 'text', label: 'CustomerName' }, // REVIEW: unrecognised remote type — defaulted to 'text', verify
+  },
+  // Org-wide default (OWD): who can see records they do NOT own. ADR-0090 D1
+  // requires this to be an authored decision rather than an accident — the
+  // \`security-owd-unset\` author-time rule refuses an object without it, so a
+  // draft that omitted it could not compile. 'private' is the rule's own
+  // recommended default: owner + explicit shares. Widen it deliberately.
+  sharingModel: 'private',
+});
+`;

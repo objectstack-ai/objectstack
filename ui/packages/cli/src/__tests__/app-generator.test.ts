@@ -1012,6 +1012,41 @@ describe('generated app file maps', () => {
     }
   });
 
+  it('writes a route path and the app title as data, whatever characters they hold', async () => {
+    const ts = (await import('typescript')).default;
+    for (const mark of ['"', "'", '`', '\\', '{', '}', '<', '>', '&amp;', '${x}', '\n', '"}/>']) {
+      const path = `/a${mark}b`;
+      const title = `a${mark}b`;
+      const files = buildRoutedAppFiles([{ ...ROUTES[0], path }], { ...APP_CONFIG, title }, STANDALONE);
+
+      const { diagnostics } = ts.transpileModule(files['src/App.tsx'], {
+        fileName: 'App.tsx',
+        reportDiagnostics: true,
+        compilerOptions: { jsx: ts.JsxEmit.Preserve }
+      });
+      expect(diagnostics, JSON.stringify(mark)).toEqual([]);
+      const file = ts.createSourceFile('App.tsx', files['src/App.tsx'], ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+      const paths: string[] = [];
+      const walk = (node: import('typescript').Node): void => {
+        if (ts.isJsxAttribute(node) && node.name.getText(file) === 'path') {
+          const value = node.initializer;
+          const literal = value && ts.isJsxExpression(value) ? value.expression : value;
+          if (literal && ts.isStringLiteral(literal)) paths.push(literal.text);
+        }
+        ts.forEachChild(node, walk);
+      };
+      walk(file);
+      expect(paths).toEqual([path]);
+
+      const text = /<title>([^<>]*)<\/title>/.exec(files['index.html'])?.[1];
+      expect(text?.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&')).toBe(title);
+    }
+  });
+
+  it('writes an ordinary route path as a quoted attribute', () => {
+    expect(routedFiles()['src/App.tsx']).toContain('<Route path="/users/:id" element=');
+  });
+
   it('keeps every generated path inside the temp app directory', () => {
     // The generator joins these onto a tmpdir, so a `..` segment would escape.
     for (const files of [plainFiles(), routedFiles()]) {

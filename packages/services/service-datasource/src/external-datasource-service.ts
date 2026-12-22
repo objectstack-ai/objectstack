@@ -31,6 +31,7 @@ import { DEFAULT_DATASOURCE_NAME, type DatasourceConnectionState } from './datas
 // admin service so every by-name door answers an unknown name alike.
 import { datasourceNotFoundError } from './datasource-admin-service.js';
 import { withRefusalDetails } from './datasource-refusal.js';
+import { commentTextTs, propertyKeyTs, quoteTs } from './ts-source-text.js';
 import {
   suggestFieldTypeForSqlType,
   isCompatible,
@@ -1537,11 +1538,6 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
   }
 }
 
-/** A single-quoted TypeScript string literal for `value`. */
-function quoteTs(value: string): string {
-  return `'${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
-}
-
 /**
  * Render a reviewable `*.object.ts` source string for an object draft.
  *
@@ -1575,6 +1571,10 @@ function quoteTs(value: string): string {
  * {@link REMOTE_PRIMARY_KEY_COMMENT}. It is passed separately from `fields` on purpose:
  * a field record that could carry the key at all is a field record something
  * could accidentally serialise into the definition again.
+ *
+ * Every value interpolated below goes through `ts-source-text.ts`: `quoteTs`
+ * for a string, `propertyKeyTs` for a key, `commentTextTs` for a comment. None
+ * is interpolated bare, whatever upstream check it has already passed.
  */
 function renderObjectSource(
   definition: Record<string, unknown>,
@@ -1585,9 +1585,10 @@ function renderObjectSource(
 ): string {
   const external = definition.external as {
     remoteSchema?: string;
-    remoteName?: string;
+    remoteName: string;
     columnMap?: Record<string, string>;
   };
+  const name = definition.name as string;
   // A review entry names its REMOTE column; the field it lands on is that
   // column's mapped name. An entry naming no field (a navigation left out of
   // the draft) is rendered after the fields instead.
@@ -1605,11 +1606,13 @@ function renderObjectSource(
 
   const fieldLines = Object.entries(fields).map(([fieldName, f]) => {
     const note = reviewByField.get(fieldName);
-    const comment = note ? ` // REVIEW: ${note}` : '';
+    const comment = note ? ` // REVIEW: ${commentTextTs(note)}` : '';
     const reference = f.reference ? `, reference: ${quoteTs(f.reference)}` : '';
-    return `    ${fieldName}: { type: '${f.type}', label: ${quoteTs(f.label)}${reference} },${comment}`;
+    return `    ${propertyKeyTs(fieldName)}: { type: ${quoteTs(f.type)}, label: ${quoteTs(f.label)}${reference} },${comment}`;
   });
-  const unplacedLines = unplaced.map((r) => `    // REVIEW: ${r.column} (${r.remoteType}): ${r.note}`);
+  const unplacedLines = unplaced.map(
+    (r) => `    // REVIEW: ${commentTextTs(`${r.column} (${r.remoteType}): ${r.note}`)}`,
+  );
 
   // The whole of ruling D's second half: information for the reader, zero
   // contract face. Rendered only when a key was actually reported — with no
@@ -1618,7 +1621,7 @@ function renderObjectSource(
   const primaryKeyComment =
     primaryKeyFields.length > 0
       ? [
-          `  ${REMOTE_PRIMARY_KEY_COMMENT}${primaryKeyFields.join(', ')}`,
+          `  ${REMOTE_PRIMARY_KEY_COMMENT}${commentTextTs(primaryKeyFields.join(', '))}`,
           `  // Preserved as a COMMENT because 'ServiceObject' has no authorable key for a`,
           `  // federated object's remote primary key: 'fields.<f>.primaryKey' is`,
           `  // not part of the field schema, so emitting it produced a draft that neither`,
@@ -1634,9 +1637,10 @@ function renderObjectSource(
     columnMapEntries.length > 0
       ? `, columnMap: { ${columnMapEntries.map(([remote, field]) => `${quoteTs(remote)}: ${quoteTs(field)}`).join(', ')} }`
       : '';
+  const remoteName = quoteTs(external.remoteName);
   const externalLine = external.remoteSchema
-    ? `  external: { remoteSchema: '${external.remoteSchema}', remoteName: '${external.remoteName}'${columnMapPart} },`
-    : `  external: { remoteName: '${external.remoteName}'${columnMapPart} },`;
+    ? `  external: { remoteSchema: ${quoteTs(external.remoteSchema)}, remoteName: ${remoteName}${columnMapPart} },`
+    : `  external: { remoteName: ${remoteName}${columnMapPart} },`;
 
   // No namespace resolved → the name is bare. That is legal in a stack whose
   // manifest declares no `namespace` (`defineStack` skips the check), so the
@@ -1650,7 +1654,7 @@ function renderObjectSource(
         `// TODO(namespace): no package namespace could be resolved for this`,
         `// datasource, so this object name is UNPREFIXED. If the stack you commit`,
         `// this into declares 'manifest.namespace', rename it to`,
-        `// '<namespace>_${definition.name as string}' — 'defineStack()' refuses an`,
+        `// '<namespace>_${commentTextTs(name)}' — 'defineStack()' refuses an`,
         `// unprefixed object name (ADR-0028).`,
       ];
 
@@ -1662,10 +1666,13 @@ function renderObjectSource(
     // the emitted module would throw on its own first line.
     `import { ObjectSchema } from '@objectstack/spec/data';`,
     ``,
-    `export const ${definition.name as string} = ObjectSchema.create({`,
-    `  name: '${definition.name as string}',`,
-    `  label: '${definition.label as string}',`,
-    `  datasource: '${definition.datasource as string}',`,
+    // The name is an object name already, so the binding is that name; one that
+    // is not (a malformed namespace) still binds an identifier, and the factory
+    // call refuses the name itself.
+    `export const ${toFieldName(name)} = ObjectSchema.create({`,
+    `  name: ${quoteTs(name)},`,
+    `  label: ${quoteTs(definition.label as string)},`,
+    `  datasource: ${quoteTs(definition.datasource as string)},`,
     externalLine,
     ...primaryKeyComment,
     `  fields: {`,
@@ -1677,7 +1684,7 @@ function renderObjectSource(
     `  // \`security-owd-unset\` author-time rule refuses an object without it, so a`,
     `  // draft that omitted it could not compile. '${GENERATED_SHARING_MODEL}' is the rule's own`,
     `  // recommended default: owner + explicit shares. Widen it deliberately.`,
-    `  sharingModel: '${definition.sharingModel as string}',`,
+    `  sharingModel: ${quoteTs(definition.sharingModel as string)},`,
     `});`,
     ``,
   ].join('\n');
