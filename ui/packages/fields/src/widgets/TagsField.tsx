@@ -9,12 +9,33 @@ import { isImeKey } from './imeKey.js';
 import { InCellOptionList } from './InCellOptionList.js';
 
 /**
- * The draft input's face. Below `sm` it is a 44 px touch target
- * (objectstack#42817) that covers the box's 6 px padding, so a box with one
- * line of tags stays about as tall as the other phone inputs.
+ * The box. Below `sm` every line of it is 44 px high (the tags and the draft
+ * input each fill one), so the lines need no padding above, below or between
+ * them, and a box with one line is as tall as the other phone inputs.
  */
+const BOX_CLASS =
+  'flex flex-wrap items-center gap-1.5 rounded-md border border-input bg-background p-1.5 max-sm:gap-y-0 max-sm:py-0';
+
+/**
+ * One tag. Below `sm` (objectstack#42965) it is drawn 32 px high with a 6 px
+ * margin above and below, which makes its line 44 px. A tag longer than the
+ * line wraps, so its remove button stays on the screen. The padding it drops is
+ * the one at the button's end, which is on the left in a right-to-left page.
+ */
+const TAG_CLASS =
+  'gap-1 max-sm:my-1.5 max-sm:min-h-8 max-sm:max-w-full max-sm:gap-0 max-sm:rounded-2xl max-sm:py-1 max-sm:pe-0 max-sm:whitespace-normal max-sm:[overflow-wrap:anywhere]';
+
+/**
+ * A tag's remove button. Below `sm` it is a 44 px wide part of the tag, and an
+ * invisible `::after` takes the tap 44 px high. The tag's own margins hold what
+ * the `::after` adds, so it never reaches another tag or the draft input.
+ */
+const REMOVE_CLASS =
+  "ml-0.5 rounded-full text-muted-foreground hover:text-foreground max-sm:relative max-sm:ml-0 max-sm:w-11 max-sm:shrink-0 max-sm:self-stretch max-sm:text-base max-sm:leading-none max-sm:after:absolute max-sm:after:left-0 max-sm:after:top-1/2 max-sm:after:size-11 max-sm:after:-translate-y-1/2 max-sm:after:content-['']";
+
+/** The draft input's face. Below `sm` it is a 44 px touch target (objectstack#42817). */
 const DRAFT_INPUT_CLASS =
-  'h-7 flex-1 border-0 bg-transparent p-0 px-1 shadow-none focus-visible:ring-0 min-w-[8ch] max-sm:-my-1.5';
+  'h-7 flex-1 border-0 bg-transparent p-0 px-1 shadow-none focus-visible:ring-0 min-w-[8ch]';
 
 /**
  * TagsField - free-form list of string tags. Type a value and press Enter (or
@@ -117,14 +138,14 @@ export function TagsField({ value, onChange, field, readonly, className, error, 
   };
 
   return (
-    <div className={cn('flex flex-wrap items-center gap-1.5 rounded-md border border-input bg-background p-1.5', className)}>
+    <div className={cn(BOX_CLASS, className)}>
       {tags.map((t) => (
-        <Badge key={t} variant="secondary" className="gap-1">
+        <Badge key={t} variant="secondary" className={TAG_CLASS}>
           {t}
           <button
             type="button"
             onClick={() => removeTag(t)}
-            className="ml-0.5 rounded-full text-muted-foreground hover:text-foreground"
+            className={REMOVE_CLASS}
             aria-label={`Remove ${t}`}
           >
             ×

@@ -11,6 +11,7 @@ import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/re
 import { ComponentRegistry } from '@object-ui/core';
 // Module-scope import (not `beforeAll`) — objectui#3010/#3021.
 import '../../../renderers';
+import '@object-ui/react-runtime'; // the barrel's one lazy import, loaded here rather than inside a case
 
 type Rec = Record<string, unknown>;
 
@@ -65,5 +66,17 @@ describe('form renderer — showReset (objectstack#27247)', () => {
     fireEvent.change(titleInput(), { target: { value: 'Edited' } });
     fireEvent.click(screen.getByRole('button', { name: 'Outside' }));
     await waitFor(() => expect(titleInput().value).toBe('Opening'));
+  });
+});
+
+/** `ui/e2e/form-controls-phone-touch.spec.ts` measures the sizes; jsdom has no layout engine. */
+describe('form renderer — the action bar on a phone (objectstack#42965)', () => {
+  afterEach(cleanup);
+
+  it('Cancel, Reset and Submit each carry the 44 px phone height', () => {
+    renderForm({ showCancel: true, showReset: true, cancelLabel: 'Cancel', resetLabel: 'Reset', submitLabel: 'Update' });
+    for (const name of ['Cancel', 'Reset', 'Update']) {
+      expect(screen.getByRole('button', { name }).className.split(' ')).toEqual(expect.arrayContaining(['min-h-[44px]', 'sm:min-h-0']));
+    }
   });
 });

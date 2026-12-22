@@ -9,13 +9,14 @@
 /**
  * The form controls that were still below 44 px on a phone (objectstack#42817):
  * the checkbox and the switch, the location field, the image field's upload
- * button and the tag input.
+ * button and the tag input, then the button that removes a tag
+ * (objectstack#42965).
  *
  * jsdom has no layout engine, so this file pins which element carries which
  * classes; `ui/e2e/form-controls-phone-touch.spec.ts` measures the sizes.
  */
 
-import { render, screen, cleanup } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { PHONE_TOUCH_HEIGHT, PHONE_TOUCH_SQUARE } from './touchTarget';
@@ -58,6 +59,17 @@ describe('the remaining form controls are phone touch targets (objectstack#42817
 
   it('tags: the input', () => {
     render(<TagsField {...base} field={{ name: 'labels', type: 'tags' } as any} value={['a']} />);
-    expect(screen.getByRole('textbox')).toHaveClass('h-7', 'max-sm:-my-1.5', ...PHONE_TOUCH_HEIGHT.split(' '));
+    expect(screen.getByRole('textbox')).toHaveClass('h-7', ...PHONE_TOUCH_HEIGHT.split(' '));
+  });
+
+  it('tags: each remove button takes a 44 px tap inside its own tag, and stays a named button (objectstack#42965)', () => {
+    const onChange = vi.fn();
+    render(<TagsField {...base} onChange={onChange} field={{ name: 'labels', type: 'tags' } as any} value={['a', 'b']} />);
+    const remove = screen.getByRole('button', { name: 'Remove a' });
+    expect(remove).toHaveClass('max-sm:w-11', 'max-sm:relative', 'max-sm:after:absolute', 'max-sm:after:size-11');
+    // The margins that hold what the tap area adds above and below the tag.
+    expect(remove.parentElement).toHaveClass('max-sm:my-1.5', 'max-sm:min-h-8', 'max-sm:max-w-full', 'max-sm:whitespace-normal');
+    fireEvent.click(remove);
+    expect(onChange).toHaveBeenCalledWith(['b']);
   });
 });
