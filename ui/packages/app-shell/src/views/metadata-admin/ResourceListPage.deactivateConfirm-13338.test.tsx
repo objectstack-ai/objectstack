@@ -44,19 +44,18 @@ const POSITIONS: Record<string, unknown>[] = [
 /** Stable singleton — the page's load effect keys on the client identity. */
 const CLIENT = {
   list: async (type: string) =>
-    type === 'package'
-      ? [{ manifest: { id: PROJECT_PKG, scope: 'project', name: 'Showcase' } }]
-      : type === 'permission'
-        ? PERMISSION_SETS
-        : type === 'position'
-          ? POSITIONS
-          : [],
+    type === 'permission' ? PERMISSION_SETS : type === 'position' ? POSITIONS : [],
 };
 
 const ENTRIES = [
   { type: 'permission', label: 'Permission Set', allowEnvironmentOverlay: false, allowRuntimeCreate: true },
   { type: 'position', label: 'Position', allowEnvironmentOverlay: false, allowRuntimeCreate: true },
 ];
+
+/** The package summary the page takes its scope from (objectstack#43259). */
+vi.mock('../studio-design/packageSummaryRead', () => ({
+  fetchPackageSummaries: async () => [{ id: PROJECT_PKG, name: 'Showcase', writable: true, namespace: null }],
+}));
 
 vi.mock('./useMetadata', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),

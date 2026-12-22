@@ -69,11 +69,12 @@ const API: RichMetadataTypeEntry = {
 
 let served: RichMetadataTypeEntry[] = [];
 
-/** Stable singleton: the page's package load effect keys on the client identity. */
-const CLIENT = {
-  list: async (type: string) =>
-    type === 'package' ? [{ manifest: { id: PKG, scope: 'project', name: 'Showcase' } }] : [],
-};
+const CLIENT = {};
+
+/** The package summary the page takes its scope from (objectstack#43259). */
+vi.mock('../studio-design/packageSummaryRead', () => ({
+  fetchPackageSummaries: async () => [{ id: PKG, name: 'Showcase', writable: true, namespace: null }],
+}));
 
 vi.mock('./useMetadata', async (importOriginal) => {
   const mod = await importOriginal<typeof import('./useMetadata')>();

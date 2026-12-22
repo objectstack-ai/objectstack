@@ -60,21 +60,24 @@ const ITEMS: Record<string, unknown>[] = [
 /** Stable singleton — the page's load effect keys on the client identity. */
 const CLIENT = {
   list: async (type: string) =>
-    type === 'package'
-      ? [{ manifest: { id: PROJECT_PKG, scope: 'project', name: 'Showcase' } }]
-      : type === TYPE
-        ? ITEMS
-        : type === 'position'
-          ? POSITIONS
-          : type === 'capability'
-            ? CAPABILITIES
-            : [],
+    type === TYPE
+      ? ITEMS
+      : type === 'position'
+        ? POSITIONS
+        : type === 'capability'
+          ? CAPABILITIES
+          : [],
 };
 
 const ENTRY = { type: TYPE, label: 'Permission Set', allowEnvironmentOverlay: false, allowRuntimeCreate: true };
 const POSITION_ENTRY = { type: 'position', label: 'Position', allowEnvironmentOverlay: false, allowRuntimeCreate: true };
 // The served `capability` entry: no runtime write channel at all (code-only, ADR-0126 §3).
 const CAPABILITY_ENTRY = { type: 'capability', label: 'Capability', allowEnvironmentOverlay: false, allowRuntimeCreate: false };
+
+/** The package summary the page takes its scope from (objectstack#43259). */
+vi.mock('../studio-design/packageSummaryRead', () => ({
+  fetchPackageSummaries: async () => [{ id: PROJECT_PKG, name: 'Showcase', writable: true, namespace: null }],
+}));
 
 vi.mock('./useMetadata', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),

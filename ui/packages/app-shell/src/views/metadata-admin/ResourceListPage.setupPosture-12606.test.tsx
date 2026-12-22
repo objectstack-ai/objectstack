@@ -26,12 +26,7 @@ const ITEMS: Record<string, unknown>[] = [
 
 /** Stable singleton — the page's load effect keys on the client identity. */
 const CLIENT = {
-  list: async (type: string) =>
-    type === 'package'
-      ? [{ manifest: { id: 'com.example.showcase', scope: 'project', name: 'Showcase' } }]
-      : type === TYPE
-        ? ITEMS
-        : [],
+  list: async (type: string) => (type === TYPE ? ITEMS : []),
 };
 
 const ENTRY = { type: TYPE, label: 'Position', domain: 'security', allowEnvironmentOverlay: false, allowRuntimeCreate: true };

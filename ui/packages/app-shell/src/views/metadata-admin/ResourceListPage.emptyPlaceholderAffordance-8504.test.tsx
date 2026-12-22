@@ -81,13 +81,13 @@ const mockItems: Record<string, unknown>[] = [
  * exists, while the stats strip already reads "Filtered 2".
  */
 const CLIENT = {
-  list: async (type: string) =>
-    type === 'package'
-      ? [{ manifest: { id: PKG, scope: 'project', name: 'Project' } }]
-      : type === TYPE
-        ? mockItems
-        : [],
+  list: async (type: string) => (type === TYPE ? mockItems : []),
 };
+
+/** The package summary the page takes its scope from (objectstack#43259). */
+vi.mock('../studio-design/packageSummaryRead', () => ({
+  fetchPackageSummaries: async () => [{ id: PKG, name: 'Project', writable: true, namespace: null }],
+}));
 
 vi.mock('./useMetadata', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),

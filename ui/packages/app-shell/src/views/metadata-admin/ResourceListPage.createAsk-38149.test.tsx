@@ -39,14 +39,16 @@ const ITEMS: Record<string, unknown>[] = [
   { name: 'bravo_set', label: 'Bravo set', _packageId: PKG_B, _provenance: 'package' },
 ];
 
-let packageList: () => Promise<unknown[]> = async () => [
-  { manifest: { id: PKG_A, scope: 'project', name: 'Alpha' } },
-  { manifest: { id: PKG_B, scope: 'project', name: 'Bravo' } },
+/** The server's packages, as the list's scope and the ask both read them. */
+const PACKAGES = [
+  { id: PKG_A, name: 'Alpha', writable: true, namespace: 'alpha' },
+  { id: PKG_B, name: 'Bravo', writable: true, namespace: 'bravo' },
 ];
+let packageSummaries: () => Promise<typeof PACKAGES> = async () => PACKAGES;
 
 /** Stable singleton — the page's load effect keys on the client identity. */
 const CLIENT = {
-  list: async (type: string) => (type === 'package' ? packageList() : type === TYPE ? ITEMS : []),
+  list: async (type: string) => (type === TYPE ? ITEMS : []),
 };
 
 const ENTRY = { type: TYPE, label: 'Permission Set', allowEnvironmentOverlay: false, allowRuntimeCreate: true };
@@ -67,11 +69,10 @@ vi.mock('../../hooks/useCanAuthorMetadata', () => ({ useCanAuthorMetadata: () =>
 /** The server's package list the ask reads, with its `writable` verdict. */
 vi.mock('../studio-design/packages-io', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  fetchPackages: async () => [
-    { id: PKG_A, name: 'Alpha', writable: true, namespace: 'alpha' },
-    { id: PKG_B, name: 'Bravo', writable: true, namespace: 'bravo' },
-  ],
+  fetchPackages: async () => PACKAGES,
 }));
+/** The package summary the list takes its scope from (objectstack#43259). */
+vi.mock('../studio-design/packageSummaryRead', () => ({ fetchPackageSummaries: () => packageSummaries() }));
 
 // Imported AFTER the mocks so the page picks them up.
 import { MetadataResourceListPage } from './ResourceListPage';
@@ -79,10 +80,7 @@ import { MetadataAreaHostContext, type MetadataAreaHost } from './metadataAreaHo
 import { t } from './i18n';
 
 beforeEach(() => {
-  packageList = async () => [
-    { manifest: { id: PKG_A, scope: 'project', name: 'Alpha' } },
-    { manifest: { id: PKG_B, scope: 'project', name: 'Bravo' } },
-  ];
+  packageSummaries = async () => PACKAGES;
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string) =>
@@ -180,7 +178,7 @@ describe('Setup list: a named package does not ask (objectstack#38149)', () => {
 
 describe('Setup list: New waits for the packages (objectstack#38149)', () => {
   it('is disabled while the package list loads', async () => {
-    packageList = () => new Promise(() => {});
+    packageSummaries = () => new Promise(() => {});
     mount('');
     expect(await newButton()).toBeDisabled();
   });
@@ -201,17 +199,9 @@ describe('Setup catalog: a new permission set opens in the environment scope (ob
 describe("Studio's cross-package leg: New asks for its package (objectstack#38149)", () => {
   const ALL: MetadataAreaHost = { packageId: null, readOnly: false, basePath: '/studio/~all/metadata' };
 
-  it('the ask opens with nothing pre-selected, though the heuristic would pick a package, and Continue is disabled', async () => {
-    // The fixture's heuristic picks Bravo (it owns the rows); Setup's list
-    // pre-selects it (above). The case waits until the list holds the packages, so
-    // the pick exists when New is pressed.
-    let packagesRead = false;
-    const served = packageList;
-    packageList = async () => {
-      const list = await served();
-      packagesRead = true;
-      return list;
-    };
+  it('the ask opens with nothing pre-selected, where Setup would pre-select its pick, and Continue is disabled', async () => {
+    // The fixture's heuristic picks Bravo in Setup's list (above). The leg
+    // reads no packages (objectstack#43259), so it has no pick at all.
     render(
       <MetadataAreaHostContext.Provider value={ALL}>
         <MemoryRouter initialEntries={[`/studio/~all/metadata/${TYPE}`]}>
@@ -222,9 +212,7 @@ describe("Studio's cross-package leg: New asks for its package (objectstack#3814
         </MemoryRouter>
       </MetadataAreaHostContext.Provider>,
     );
-    await waitFor(() => expect(packagesRead).toBe(true));
     await waitFor(() => expect(screen.getByText('bravo_set')).toBeInTheDocument());
-    await new Promise((r) => setTimeout(r, 50));
     fireEvent.click(await newButton());
     const dialog = await ask();
     const bravo = await within(dialog).findByTestId(`package-create-ask-option-${PKG_B}`);
