@@ -15,6 +15,7 @@ import { MessagingService } from '@objectstack/service-messaging';
 import { FileI18nAdapter } from '@objectstack/service-i18n';
 import { SecurityTranslations } from './translations/index.js';
 import { enUpgradeReportTopicMessages } from './translations/upgrade-report-topics.js';
+import { enAccessVocabularyMessages } from './translations/access-vocabulary.js';
 import { UPGRADE_REPORT_NOTIFICATION_TOPICS } from './upgrade-report-notification-topics.js';
 import { ACCESS_UPGRADE_TOPIC } from './access-upgrade-report.js';
 import { UPGRADE_IMPACT_TOPIC } from './upgrade-impact-report.js';
@@ -47,7 +48,8 @@ describe('the upgrade reports\' notification topics', () => {
 
   it('the bundle carries the catalog in all eleven languages, each with exactly the English ids', () => {
     expect(Object.keys(SecurityTranslations).sort()).toEqual([...LOCALES].sort());
-    const ids = Object.keys(enUpgradeReportTopicMessages).sort();
+    // [#42617] The upgrade reports' texts and the access vocabulary share the `messages` group.
+    const ids = [...Object.keys(enUpgradeReportTopicMessages), ...Object.keys(enAccessVocabularyMessages)].sort();
     for (const locale of LOCALES) {
       expect(Object.keys(messagesOf(locale)).sort(), locale).toEqual(ids);
     }

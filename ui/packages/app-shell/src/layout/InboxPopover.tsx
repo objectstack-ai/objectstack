@@ -20,9 +20,9 @@
  * approvals — so a recurring notification (e.g. a scheduled digest that fires
  * once a minute) can't inflate the badge to "9+" on its own (#2765).
  *
- * Notifications are grouped/coalesced by `(topic, title)`: repeats collapse
- * into a single expandable row (`Scheduled project digest ×10`) with a
- * per-group "mark all read", instead of one row each drowning the actionable
+ * Notifications are grouped/coalesced by topic, title and linked record
+ * (`inboxGrouping.ts`): repeats collapse into a single expandable row
+ * (`Scheduled project digest ×10`) with a per-group "mark all read", instead of one row each drowning the actionable
  * items (assignments, @mentions, approvals).
  *
  * @module
