@@ -82,6 +82,7 @@ import { customizationBasePackageId, customizationPackageId, isCustomizationPack
 import { PermissionExtensionSchema, type PermissionExtensionParsed } from '@objectstack/spec/security';
 import { resolveStackCollection } from '../stack-collections.js';
 import { composePermissionSetDefinition, PERMISSION_EXTENSION_TYPE } from './permission-set-adjustment.js';
+import { fieldValuesIn } from './permission-set-adjustment-diff.js';
 import { declaredPositionSetNames, POSITION_EXTENSION_TYPE } from './position-granted-sets.js';
 
 /** The metadata type of an object extension (the row that carries `sharingModel`). */
@@ -134,7 +135,11 @@ export interface AccessAdjustmentFinding {
   readonly cell?: string;
   /** The customer's value of the cell. */
   readonly value?: unknown;
-  /** The app's value of the cell in the version compared. */
+  /**
+   * The app's value of the cell in the version compared. For a cell on an
+   * object or a field the app's set does not name: what the set gives there
+   * without the cell.
+   */
   readonly appValue?: unknown;
   /** The plan only: the app's value in the installed version, when it differs. */
   readonly appValueBefore?: unknown;
@@ -304,12 +309,23 @@ function renamedPosition(side: AppAccessSide, name: string): string | undefined 
   return undefined;
 }
 
-/** The app's value of one permission-set cell (unset bits grant nothing; an unlisted field is readable, and editable where the object is). */
-function appPermissionCell(set: Bag | undefined, section: 'objects' | 'fields' | 'tabPermissions', target: string, cell: string): unknown {
+/**
+ * The app's value of one permission-set cell (unset bits grant nothing; an
+ * unlisted field is readable, and editable where the object is). An object
+ * the set does not name is answered by the set's `'*'` entry, so a `value`
+ * that closes (a `false` bit, the `own` scope) is compared with what that
+ * entry gives as the customer set it: in `inForce`, the set composed with the
+ * row (the app's own where it does not compose). A `value` that grants is not: the evaluator withholds a plain `'*'`
+ * entry from a private object, where the customer's entry is the only grant.
+ */
+function appPermissionCell(set: Bag | undefined, section: 'objects' | 'fields' | 'tabPermissions', target: string, cell: string, value: unknown, inForce: Bag | undefined): unknown {
   if (!set) return undefined;
   if (section === 'tabPermissions') return (isBag(set.tabPermissions) ? set.tabPermissions[target] : undefined) ?? 'visible';
   if (section === 'objects') {
-    const entry = isBag(set.objects) && isBag(set.objects[target]) ? set.objects[target] as Bag : undefined;
+    const objects = isBag(set.objects) ? set.objects : {};
+    const wildcard = (isBag(inForce?.objects) ? inForce.objects : objects)['*'];
+    const answers = isBag(objects[target]) || !(value === false || value === 'own') ? objects[target] : wildcard;
+    const entry = isBag(answers) ? answers : undefined;
     if (SCOPE_CELLS.has(cell)) return entry?.[cell] ?? 'own';
     return entry?.[cell] === true;
   }
@@ -449,9 +465,18 @@ function classifyPermissionRow(row: AccessAdjustmentRow, side: AppAccessSide, pr
     return;
   }
   const before = previous?.permissionSets.get(row.name);
+  const composedBefore = before ? composePermissionSetDefinition(before, ext) : undefined;
+  const setCell = (app: Bag | undefined, inForce: Bag | undefined, section: 'objects' | 'fields' | 'tabPermissions', target: string, cell: string, value: unknown): unknown => {
+    const own = appPermissionCell(app, section, target, cell, value, inForce);
+    if (section !== 'fields' || own !== value || !inForce || (isBag(app?.fields) && isBag(app.fields[target]))) return own;
+    // Equal to the app's reading of a field its set does not name: the field
+    // follows its object, so the cell changes nothing only where the object as
+    // the customer set it gives the same.
+    return fieldValuesIn({ fields: {}, objects: isBag(inForce.objects) ? inForce.objects : {} }, target)[cell as 'readable' | 'editable'];
+  };
   const scalar = (section: 'objects' | 'fields' | 'tabPermissions', target: string, cell: string, value: unknown, rank?: Readonly<Record<string, number>>) => {
-    const appValue = appPermissionCell(set, section, target, cell);
-    const appValueBefore = appPermissionCell(before, section, target, cell);
+    const appValue = setCell(set, composed.definition, section, target, cell, value);
+    const appValueBefore = setCell(before, composedBefore?.ok ? composedBefore.definition : undefined, section, target, cell, value);
     out.push(finding({
       ...base, class: scalarClass(compareGrant(value, appValue, rank)), cell: `${section}.${target}${cell ? `.${cell}` : ''}`, value, appValue,
       ...(before && appValueBefore !== appValue ? { appValueBefore } : {}),

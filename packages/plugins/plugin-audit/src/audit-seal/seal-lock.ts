@@ -37,15 +37,25 @@ import {
 
 /**
  * The one name the sealer and every migration lock on. ⛔ Never derived from
- * the database name, the project or the release: every version that can seal
- * or rewrite a sealed object must take the SAME lock, or a rolling upgrade runs
- * an old migration beside a new sealer. The unit pin holds its key to its value
- * for that reason.
+ * the project or the release: every version that can seal or rewrite a sealed
+ * object must take the SAME lock, or a rolling upgrade runs an old migration
+ * beside a new sealer. The unit pin holds its key to its value for that reason.
+ *
+ * The lock is one per database. On Postgres an advisory lock is that already;
+ * on MySQL, where a `GET_LOCK` name is server-wide, the lock's module adds the
+ * database to this name (`databaseSessionLockMysqlName` in
+ * `@objectstack/objectql`), so two databases on one server never hold each
+ * other up. ⛔ Every door that takes the lock takes it through
+ * {@link SEAL_LOCK_SCOPE}: one that did not would lock another name and exclude
+ * nothing.
  */
 export const AUDIT_SEAL_LOCK_NAME = 'objectstack:audit-seal';
 
 /** Its Postgres advisory-lock key (`databaseSessionLockPgKey`). */
 export const AUDIT_SEAL_PG_LOCK_KEY = databaseSessionLockPgKey(AUDIT_SEAL_LOCK_NAME);
+
+/** How every taker of the lock takes it: one lock per database. */
+const SEAL_LOCK_SCOPE = { perDatabase: true } as const;
 
 /**
  * How long an `--apply` run waits for a sealer pass (or another run) to let
@@ -116,10 +126,9 @@ const named = (objects: readonly string[]): string => objects.map((o) => `'${o}'
 
 /**
  * `objects` grouped by the driver that holds each one's hot rows. A group is a
- * datasource, not yet a database: two datasources can reach one lock
- * namespace — one Postgres database, or two schemas of one MySQL server, whose
- * `GET_LOCK` names are server-wide — and there they share ONE lock, the one
- * this run or pass took first ({@link LockCover}).
+ * datasource, not yet a database: two datasources can reach one database, and
+ * there they share ONE lock, the one this run or pass took first
+ * ({@link LockCover}).
  */
 function byDriver(engine: AuditSealLockEngine, objects: readonly string[]): Map<unknown, string[]> {
   const groups = new Map<unknown, string[]>();
@@ -193,7 +202,7 @@ export async function holdAuditSealLock(engine: AuditSealLockEngine, options: Au
     // First one try on every database, never waiting: a database that offers no lock is refused (B) before
     // any wait on another, and a database another datasource of this run already locked is found covered.
     for (const [driver, objects] of byDriver(engine, sealedObjects(engine, options.objects))) {
-      const lock = await tryDatabaseSessionLock(driver, AUDIT_SEAL_LOCK_NAME, { ownLocks: cover.own });
+      const lock = await tryDatabaseSessionLock(driver, AUDIT_SEAL_LOCK_NAME, { ...SEAL_LOCK_SCOPE, ownLocks: cover.own });
       if (lock === null) unlocked.push(...objects);
       else if (lock === 'held') contended.push([driver, objects]);
       else cover.add(lock, objects);
@@ -203,6 +212,7 @@ export async function holdAuditSealLock(engine: AuditSealLockEngine, options: Au
     for (const [driver, objects] of contended) {
       const where = `the database of ${named(objects)}`;
       const lock = await acquireDatabaseSessionLock(driver, {
+        ...SEAL_LOCK_SCOPE,
         name: AUDIT_SEAL_LOCK_NAME,
         waitMs,
         ownLocks: cover.own,
@@ -210,9 +220,9 @@ export async function holdAuditSealLock(engine: AuditSealLockEngine, options: Au
           `A sealer pass or another run of ${AUDIT_SEAL_LOCK_REWRITE_COMMANDS} holds the audit seal lock on ${where}; ` +
             `waiting up to ${Math.ceil(waitMs / 1000)} s for it to finish…`,
         ),
-        refuse: () => new Error(
+        refuse: (lockName) => new Error(
           `Refusing to rewrite ${named(objects)}: a sealer pass or another run of ${AUDIT_SEAL_LOCK_REWRITE_COMMANDS} ` +
-            `still held the audit seal lock ('${AUDIT_SEAL_LOCK_NAME}') on ${where} after ${waitMs} ms, so this run ` +
+            `still held the audit seal lock ('${lockName}') on ${where} after ${waitMs} ms, so this run ` +
             'changed nothing. Run it again once that has finished.',
         ),
       });
@@ -268,7 +278,7 @@ export async function trySealPassLocks(engine: Pick<AuditSealLockEngine, 'getDri
   const cover = new LockCover();
   try {
     for (const [driver, group] of byDriver(engine as AuditSealLockEngine, objects)) {
-      const lock = driver === undefined ? null : await tryDatabaseSessionLock(driver, AUDIT_SEAL_LOCK_NAME, { ownLocks: cover.own });
+      const lock = driver === undefined ? null : await tryDatabaseSessionLock(driver, AUDIT_SEAL_LOCK_NAME, { ...SEAL_LOCK_SCOPE, ownLocks: cover.own });
       if (lock === 'held') {
         await cover.releaseAll();
         return { held: true, objects: group };
