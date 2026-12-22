@@ -414,6 +414,8 @@ export type StackChange =
   | { op: 'set'; path: Segment[]; before: unknown; after: unknown }
   | { op: 'delete'; path: Segment[]; before: unknown }
   | { op: 'add'; path: Segment[]; after: unknown }
+  /** Elements written after the ones an array had; `path` is the array. */
+  | { op: 'append'; path: Segment[]; elements: unknown[] }
   /** Elements dropped from an array; `path` is the array, `indices` are into `before`. */
   | { op: 'remove'; path: Segment[]; indices: number[]; before: unknown[] };
 
@@ -426,6 +428,17 @@ function droppedIndices(big: readonly unknown[], small: readonly unknown[]): num
     else dropped.push(i);
   }
   return j === small.length ? dropped : null;
+}
+
+/** Whether a change only writes something new, so its line is the literal it goes into. */
+function isAddition(change: StackChange): boolean {
+  return change.op === 'add' || change.op === 'append';
+}
+
+/** Whether `after` is `before` where it stood: equal, or an element of the same key or name with members changed. */
+function sameElement(before: unknown, after: unknown): boolean {
+  const id = (el: unknown) => (isPlainObject(el) ? (typeof el.key === 'string' ? el.key : itemName(el)) : undefined);
+  return deepEqual(before, after) || (id(before) !== undefined && id(before) === id(after));
 }
 
 /**
@@ -454,6 +467,10 @@ export function diffStacks(before: unknown, after: unknown, path: Segment[] = []
     }
     const dropped = after.length < before.length ? droppedIndices(before, after) : null;
     if (dropped) out.push({ op: 'remove', path, indices: dropped, before });
+    else if (after.length > before.length && before.every((el, i) => sameElement(el, after[i]))) {
+      for (let i = 0; i < before.length; i++) diffStacks(before[i], after[i], [...path, i], out);
+      out.push({ op: 'append', path, elements: after.slice(before.length) });
+    }
     else out.push({ op: 'set', path, before, after });
     return out;
   }
@@ -484,22 +501,26 @@ const ATTRIBUTION_RULES: ReadonlyArray<(applied: readonly Segment[], change: rea
 
 /**
  * The applied entries (by index) that explain a change at `change`: those of
- * the first of {@link ATTRIBUTION_RULES} that finds any, joined by every entry
- * whose {@link moveDestination} the change is at, inside or around. The join
- * is unconditional: a move's destination written apart from its source is the
- * one way a write loses content, so it never yields to a looser rule.
+ * the first of {@link ATTRIBUTION_RULES} that finds any, where the first rule
+ * also takes every entry one of whose `moveEnds` ({@link moveDestination},
+ * {@link moveSource}) the change is at, inside or around. An end of a move
+ * written apart from the other loses the content or leaves it in both places,
+ * so it never yields to a looser rule; and an entry that names the change
+ * outright leaves nothing for one to guess: rule 3 read every
+ * `objects[i].relatedLists` as a move out of any object's field.
  */
 function explainingEntries(
   appliedPaths: readonly (readonly Segment[])[],
   change: readonly Segment[],
-  destinations: readonly (readonly Segment[] | null)[] = [],
+  moveEnds: readonly (readonly (readonly Segment[])[])[] = [],
 ): number[] {
-  const moved = destinations.flatMap((d, i) => (d && (isPrefix(d, change) || isPrefix(change, d)) ? [i] : []));
-  for (const rule of ATTRIBUTION_RULES) {
+  const moved = moveEnds.flatMap((ends, i) => (ends.some((d) => isPrefix(d, change) || isPrefix(change, d)) ? [i] : []));
+  for (const [at, rule] of ATTRIBUTION_RULES.entries()) {
     const hits = appliedPaths.flatMap((p, i) => (rule(p, change) ? [i] : []));
-    if (hits.length > 0) return [...new Set([...hits, ...moved])].sort((a, b) => a - b);
+    if (at === 0) hits.push(...moved);
+    if (hits.length > 0) return [...new Set(hits)].sort((a, b) => a - b);
   }
-  return moved;
+  return [];
 }
 
 /**
@@ -530,23 +551,71 @@ export function moveDestination(
   normalized: unknown,
   migrated: unknown,
 ): Segment[] | null {
-  const steps: Array<string | number | { name: string }> = [];
+  const read = readPathText(application.to);
+  if (!read || read.end !== application.to.length) return null;
+  const path = resolvePathSteps(application, read.steps, migrated);
+  return path === null || deepEqual(valueAtPath(normalized, path), valueAtPath(migrated, path)) ? null : path;
+}
+
+/**
+ * Where an entry that MOVES content to another place of the stack took it from,
+ * read from its `from` (the concrete path in the stack the chain started from),
+ * or `null`. The mirror of {@link moveDestination}, for the entries reported at
+ * their destination: `objects[0].relatedLists` with a `from` of
+ * `objects[11].fields.account.relatedListTitle: "Invoices"`.
+ *
+ * No path rule ties the source's removal to such an entry, and a change no
+ * entry explains is never written. So the destination used to be written while
+ * the source stayed: the content stood in both places, the re-run converted
+ * the source again under a path no written entry carries, and the command
+ * restored every file (#42736).
+ *
+ * `from` names a source only when it is spelled `PATH: VALUE`, PATH an ABSOLUTE
+ * path of at least two steps (the spelling {@link moveDestination} reads) that
+ * leads to a value in the stack the chain started from which the chain changed.
+ * Anything else names none; as there, a wrong reading can only join two edits
+ * into one unit.
+ */
+export function moveSource(
+  application: Pick<MigrationApplication, 'path' | 'from'>,
+  normalized: unknown,
+  migrated: unknown,
+): Segment[] | null {
+  const read = readPathText(application.from);
+  if (!read || !application.from.startsWith(': ', read.end)) return null;
+  const path = resolvePathSteps(application, read.steps, normalized);
+  return path === null || deepEqual(valueAtPath(normalized, path), valueAtPath(migrated, path)) ? null : path;
+}
+
+type PathStep = string | number | { name: string };
+
+/** The longest path `text` starts with, and the offset it ends at; `null` when it is not an absolute path of two steps. */
+function readPathText(text: string): { steps: PathStep[]; end: number } | null {
+  const steps: PathStep[] = [];
   const token = /\[(\d+)\]|\['([^']*)'\]|\["([^"]*)"\]|\[name=([^\]]+)\]|(^|\.)([A-Za-z_$][\w$-]*)/y;
   let at = 0;
-  while (at < application.to.length) {
+  while (at < text.length) {
     token.lastIndex = at;
-    const m = token.exec(application.to);
-    if (!m) return null;
+    const m = token.exec(text);
+    if (!m) break;
     if (m[1] !== undefined) steps.push(Number(m[1]));
     else if (m[2] !== undefined || m[3] !== undefined) steps.push((m[2] ?? m[3])!);
     else if (m[4] !== undefined) steps.push({ name: m[4] });
     else steps.push(m[6]!);
     at = token.lastIndex;
   }
-  if (steps.length < 2 || typeof steps[0] !== 'string') return null;
+  return steps.length < 2 || typeof steps[0] !== 'string' ? null : { steps, end: at };
+}
+
+/** The concrete path `steps` lead to in `stack`, from the body the entry belongs to; `null` where they lead nowhere. */
+function resolvePathSteps(
+  application: Pick<MigrationApplication, 'path'>,
+  steps: readonly PathStep[],
+  stack: unknown,
+): Segment[] | null {
   const body = /^packages\[(\d+)\]\.manifest(?:\.|$)/.exec(application.path);
   const path: Segment[] = body ? ['packages', Number(body[1]), 'manifest'] : [];
-  let node = valueAtPath(migrated, path);
+  let node = valueAtPath(stack, path);
   for (const step of steps) {
     if (typeof step === 'object') {
       const index = Array.isArray(node) ? node.findIndex((el) => isPlainObject(el) && el.name === step.name) : -1;
@@ -558,7 +627,7 @@ export function moveDestination(
     node = valueAtPath(node, [path[path.length - 1]!]);
     if (node === undefined) return null;
   }
-  return deepEqual(valueAtPath(normalized, path), node) ? null : path;
+  return path;
 }
 
 function valueAtPath(root: unknown, path: readonly Segment[]): unknown {
@@ -634,6 +703,49 @@ class Trail {
  */
 const SPEC_SPECIFIER_RE = /^@objectstack\/spec(?:\/[\w./-]+)?$/;
 const DEFINE_HELPER_RE = /^define[A-Z]/;
+/**
+ * The `Field.*` helpers of `@objectstack/spec` that return
+ * `{ type, …, ...config }`, by the index of their `config` argument. The config
+ * is spread last, so each of its keys is that key of the built field and the
+ * walk may follow it, held to the loaded value like any literal. The helpers
+ * that write a key over the config (`autonumber`, `user`) or rebuild its
+ * options (`select`) are not here and stay a `helper`.
+ * `authored-source-codemod-42736.test.ts` holds the table to the installed
+ * `Field` in both directions.
+ */
+export const FIELD_CONFIG_ARGUMENT: ReadonlyMap<string, number> = new Map([
+  ...['text', 'textarea', 'number', 'boolean', 'date', 'datetime', 'time', 'currency', 'percent', 'url', 'email',
+    'phone', 'image', 'file', 'avatar', 'formula', 'summary', 'markdown', 'html', 'password', 'secret', 'location',
+    'address', 'richtext', 'color', 'signature', 'slider', 'qrcode', 'json'].map((name) => [name, 0] as const),
+  ...['lookup', 'masterDetail', 'code', 'rating', 'vector'].map((name) => [name, 1] as const),
+]);
+/** The seed helper: it reads the object it is handed and keeps none of it ({@link SEED_HELPER_READS}). */
+const SEED_HELPER = 'defineSeed';
+
+/**
+ * Everything `defineSeed(object, …)` reads off the object, at run time and in
+ * its parameter type (`*` is any key). Its result carries the object's name and
+ * nothing else of it, so an edit at any other path changes nothing there: an
+ * object handed to it is not a second use of such an edit. An edit AT one of
+ * these is, and stays refused. `authored-source-codemod-42736.test.ts` records
+ * the reads of the installed `defineSeed` and holds them to this list.
+ */
+export const SEED_HELPER_READS: readonly (readonly string[])[] = [
+  ['name'],
+  ['fields', '*', 'type'],
+  ['fields', '*', 'multiple'],
+  ['systemFields', '*'],
+  ['managedBy'],
+  ['ownership'],
+  ['tenancy', 'enabled'],
+];
+
+/** Whether `defineSeed` reads what an edit at `path` (relative to the object) changes. */
+function seedHelperReads(path: readonly Segment[]): boolean {
+  return SEED_HELPER_READS.some((read) =>
+    path.every((seg, i) => i >= read.length || read[i] === '*' || read[i] === seg));
+}
+
 /** The stack composer, followed into the package bodies it assembles and nowhere else. */
 const STACK_COMPOSER = 'composeStacks';
 
@@ -918,6 +1030,10 @@ class SourceGraph {
     const transparent = target !== undefined
       && ((target.k === 'spec' && DEFINE_HELPER_RE.test(target.name))
         || (target.k === 'specMember' && target.member === 'create'));
+    if (target?.k === 'specMember' && target.owner === 'Field') {
+      const config = args[FIELD_CONFIG_ARGUMENT.get(target.member) ?? args.length];
+      if (config && !args.some((a) => ts.isSpreadElement(a))) return this.resolveExpr(file, config, trail);
+    }
     if (!transparent) {
       const builder = `${this.snippet(file, callee)}(…)`;
       refuse('helper', `the value is built by \`${builder}\`, not written as a literal`, builder);
@@ -1252,12 +1368,12 @@ class SourceGraph {
     return true;
   }
 
-  private referenceIds(file: SourceFileRec, names: ReadonlySet<string>, keep?: (id: TS.Identifier) => boolean): string[] {
+  private referenceIds(file: SourceFileRec, names: ReadonlySet<string>, keep?: (id: TS.Identifier) => boolean): Reference[] {
     const ts = this.ts;
-    const out: string[] = [];
+    const out: Reference[] = [];
     const visit = (node: TS.Node): void => {
       if (ts.isIdentifier(node) && names.has(node.text) && this.isReference(node) && (!keep || keep(node))) {
-        out.push(this.identifierId(file, node));
+        out.push({ id: this.identifierId(file, node), file, node });
       }
       node.forEachChild(visit);
     };
@@ -1271,7 +1387,7 @@ class SourceGraph {
    * import (under any alias), or through a namespace import of any module that
    * exports it — `ns.Name` or the namespace used whole.
    */
-  references(binding: BindingRef): string[] {
+  references(binding: BindingRef): Reference[] {
     const ts = this.ts;
     const key = `${binding.file.path}#${binding.name}`;
     const out = binding.name === 'default' ? [] : this.referenceIds(binding.file, new Set([binding.name]));
@@ -1305,6 +1421,60 @@ class SourceGraph {
     }
     return out;
   }
+
+  /**
+   * Whether a reference hands the binding to the seed helper of
+   * `@objectstack/spec`: it is the whole first argument of a call of that
+   * export, followed by its import (never by its name). Under any alias the
+   * walk resolves, and as `ns.Name` through a namespace import. A call inside a
+   * function, a block or a class is not read: a name there may be a local one.
+   */
+  seedsWith(ref: Reference): boolean {
+    const ts = this.ts;
+    let arg: TS.Expression = ref.node;
+    if (ts.isPropertyAccessExpression(arg.parent) && arg.parent.expression === arg) {
+      if (this.moduleValue(ref.file, ref.node.text)?.k !== 'namespace') return false;
+      arg = arg.parent;
+    }
+    while (ts.isParenthesizedExpression(arg.parent) || ts.isAsExpression(arg.parent) || ts.isSatisfiesExpression(arg.parent)
+      || ts.isTypeAssertionExpression(arg.parent) || ts.isNonNullExpression(arg.parent)) {
+      arg = arg.parent;
+    }
+    const call = arg.parent;
+    if (!ts.isCallExpression(call) || call.arguments[0] !== arg) return false;
+    for (let n: TS.Node = call.parent; !ts.isSourceFile(n); n = n.parent) {
+      if (ts.isFunctionLike(n) || ts.isBlock(n) || ts.isClassLike(n)) return false;
+    }
+    let callee: SNode;
+    try {
+      callee = this.resolveExpr(ref.file, call.expression, new Trail());
+    } catch (error) {
+      if (error instanceof Refusal) return false;
+      throw error;
+    }
+    return (callee.k === 'spec' && callee.name === SEED_HELPER)
+      || (callee.k === 'specMember' && callee.owner === '*' && callee.member === SEED_HELPER);
+  }
+
+  /** What a module-level name of `file` (or its default export) resolves to; undefined where the walk refuses it. */
+  moduleValue(file: SourceFileRec, name: string): SNode | undefined {
+    try {
+      return name === 'default'
+        ? this.resolveExport(file, name, new Trail(), new Set())
+        : this.resolveIdentifier(file, name, new Trail());
+    } catch (error) {
+      if (error instanceof Refusal) return undefined;
+      throw error;
+    }
+  }
+}
+
+/** One identifier that reads a binding. */
+interface Reference {
+  /** The identifier's own id, as a {@link Trail} records its uses. */
+  readonly id: string;
+  readonly file: SourceFileRec;
+  readonly node: TS.Identifier;
 }
 
 /** Why a specifier leads nowhere the walk reads. */
@@ -1332,6 +1502,12 @@ interface Located {
   readonly node: Extract<SNode, { k: 'object' } | { k: 'array' }>;
   /** The loaded value at the container's path. */
   readonly rt: unknown;
+  /**
+   * The objects on the path that are also handed to `defineSeed`, and how many
+   * steps of the path lead to each: an edit inside one is written only where
+   * that helper does not read it.
+   */
+  readonly seeded: ReadonlyArray<{ readonly binding: BindingRef; readonly depth: number }>;
 }
 
 function subsetOf(partial: unknown, rt: unknown): boolean {
@@ -1518,6 +1694,8 @@ class Locator {
     const trail = new Trail();
     let node = this.root(trail);
     let rt: unknown = this.config;
+    // The path step at which the walk crossed each binding, and what it led to.
+    const crossed = new Map<string, { depth: number; node: SNode }>();
     path.forEach((raw, depth) => {
       let seg = raw;
       // A map-form collection (`objects: { account: {…} }`) is normalised to an
@@ -1529,6 +1707,7 @@ class Locator {
       }
       node = this.step(node, seg, trail, rt, depth === 0);
       rt = rt !== null && typeof rt === 'object' ? (rt as Record<string, unknown>)[seg as string] : undefined;
+      for (const id of trail.bindings.keys()) if (!crossed.has(id)) crossed.set(id, { depth: depth + 1, node });
     });
 
     if (node.k === 'list') refuse('spread', `the container is assembled by ${node.describe}, not written as one literal`);
@@ -1549,13 +1728,25 @@ class Locator {
       refuse('mismatch', `the loaded value does not match the literal at ${g.at(node.file, node.node)} — a helper parsed or rebuilt it, or code changed it after it was written`);
     }
 
-    for (const binding of trail.bindings.values()) {
-      const others = g.references(binding).filter((id) => !trail.uses.has(id));
+    const seeded: Array<{ binding: BindingRef; depth: number }> = [];
+    for (const [id, binding] of trail.bindings) {
+      let others = g.references(binding).filter((ref) => !trail.uses.has(ref.id));
+      const seeds = others.filter((ref) => g.seedsWith(ref));
+      if (seeds.length > 0) {
+        // Only where the binding IS the object at that step of the path: the
+        // helper's reads are paths into the object it is handed.
+        const at = crossed.get(id);
+        const own = g.moduleValue(binding.file, binding.name);
+        if (at?.node.k === 'object' && own?.k === 'object' && own.node === at.node.node) {
+          seeded.push({ binding, depth: at.depth });
+          others = others.filter((ref) => !seeds.includes(ref));
+        }
+      }
       if (others.length > 0) {
         refuse('shared', `\`${binding.name}\` (${g.rel(binding.file)}) is referenced ${others.length} more time(s) than this site, so editing its literal would change those uses too`);
       }
     }
-    return { key, node, rt };
+    return { key, node, rt, seeded };
   }
 }
 
@@ -1699,16 +1890,35 @@ class Planner {
   resolve(change: StackChange, component: number): Resolved {
     const ts = this.ts;
     const g = this.graph;
-    const containerPath = change.op === 'remove' ? change.path : change.path.slice(0, -1);
+    const containerPath = change.op === 'remove' || change.op === 'append' ? change.path : change.path.slice(0, -1);
     const container = this.locator.container(containerPath);
     const { node, rt } = container;
     const file = node.file;
+    for (const { binding, depth } of container.seeded) {
+      if (!seedHelperReads(change.path.slice(depth))) continue;
+      const inside = formatPath(change.path.slice(depth));
+      refuse('shared', `\`${binding.name}\` (${g.rel(binding.file)}) is also passed to \`${SEED_HELPER}\`, which reads `
+        + `${inside === '' ? 'it' : `\`${inside}\` of it`}, so this edit would change that use too`);
+    }
 
     if (change.op === 'remove') {
       if (node.k !== 'array') refuse('mismatch', `the literal at ${g.at(file, node.node)} is not an array`);
       const first = node.node.elements[change.indices[0]!];
       if (!first) refuse('mismatch', `the array at ${g.at(file, node.node)} has no element ${change.indices[0]}`);
       return { change, component, container, line: this.lineOf(file, first.getStart(file.sf)) };
+    }
+
+    if (change.op === 'append') {
+      // The elements that stand are not rewritten, so the literal need only be
+      // the array that was loaded: as many elements, each agreeing with the
+      // loaded one where it says (the container's own check).
+      if (node.k !== 'array') refuse('mismatch', `the literal at ${g.at(file, node.node)} is not an array`);
+      const count = node.node.elements.length;
+      if (!Array.isArray(rt) || rt.length !== count) {
+        refuse('mismatch', `the array at ${g.at(file, node.node)} has ${count} element(s) where the loaded value has ${Array.isArray(rt) ? rt.length : 'none'}`);
+      }
+      spellValue(change.elements, '');
+      return { change, component, container, line: this.lineOf(file, node.node.getStart(file.sf)) };
     }
 
     const member = change.path[change.path.length - 1]!;
@@ -1778,7 +1988,7 @@ class Planner {
     const out: TextEdit[] = [];
     const members: readonly TS.Node[] = node.k === 'object' ? node.node.properties : node.node.elements;
     const deleted = new Map<number, number>(); // member index → component
-    const adds: Array<{ key: string; value: unknown; component: number }> = [];
+    const adds: Array<{ key?: string; value: unknown; component: number }> = [];
 
     const indexOfKey = (key: Segment): number => {
       if (node.k !== 'object') return -1;
@@ -1800,6 +2010,8 @@ class Planner {
         const c = r.change;
         if (c.op === 'remove') {
           for (const i of c.indices) deleted.set(i, component);
+        } else if (c.op === 'append') {
+          for (const value of c.elements) adds.push({ value, component });
         } else if (c.op === 'set') {
           const target = node.k === 'array'
             ? node.node.elements[r.member as number]!
@@ -1905,16 +2117,19 @@ class Planner {
     close: number,
     members: readonly TS.Node[],
     deleted: ReadonlyMap<number, number>,
-    adds: ReadonlyArray<{ key: string; value: unknown; component: number }>,
+    adds: ReadonlyArray<{ key?: string; value: unknown; component: number }>,
   ): TextEdit[] {
     if (adds.length === 0) return [];
     const text = file.text;
     const component = adds[0]!.component;
     const quote = "'";
+    // An object's new member, or an array's new element (no key).
+    const spell = (a: { key?: string; value: unknown }, indent: string) =>
+      `${a.key === undefined ? '' : `${keyText(a.key, quote)}: `}${spellValue(a.value, indent, quote)}`;
     if (members.length === 0) {
       if (!/^\s*$/.test(text.slice(open + 1, close))) refuse('layout', `a comment sits inside the empty literal at ${this.graph.at(file, members[0] ?? file.sf)}`);
       const indent = indentAt(text, open);
-      return [{ start: open + 1, end: close, text: ` ${adds.map((a) => `${keyText(a.key, quote)}: ${spellValue(a.value, indent, quote)}`).join(', ')} `, component }];
+      return [{ start: open + 1, end: close, text: ` ${adds.map((a) => spell(a, indent)).join(', ')} `, component }];
     }
     const kept = members.map((_, i) => i).filter((i) => !deleted.has(i));
     if (kept.length === 0) refuse('layout', 'every key of this literal is replaced; rewrite it by hand');
@@ -1924,7 +2139,7 @@ class Planner {
     while (text[p] === ' ' || text[p] === '\t') p++;
     const hasComma = text[p] === ',';
     if (!text.slice(open, close).includes('\n')) {
-      const entries = adds.map((a) => `${keyText(a.key, quote)}: ${spellValue(a.value, indentAt(text, s), quote)}`);
+      const entries = adds.map((a) => spell(a, indentAt(text, s)));
       // A trailing comma is kept trailing; a separator before deleted members
       // is theirs, and goes with them.
       const trailing = anchor === members[members.length - 1] && hasComma;
@@ -1935,7 +2150,7 @@ class Planner {
     const range = ownLines(text, s, anchor.end);
     if (!range) refuse('layout', `the member at ${this.graph.at(file, anchor)} shares its line with other code`);
     const indent = indentAt(text, s);
-    const entries = adds.map((a) => `${keyText(a.key, quote)}: ${spellValue(a.value, indent, quote)}`);
+    const entries = adds.map((a) => spell(a, indent));
     const out: TextEdit[] = [];
     if (!hasComma) out.push({ start: anchor.end, end: anchor.end, text: ',', component });
     const at = lineBreakAfter(range, text);
@@ -2045,7 +2260,9 @@ export async function planAuthoredSourceWrite(input: AuthoredSourceWriteInput): 
   const changes = diffStacks(input.normalized, migrated);
   const appliedPaths = applied.map((a) => parsePath(a.path));
   const destinations = applied.map((a) => moveDestination(a, input.normalized, migrated));
-  const entriesOf = changes.map((c) => explainingEntries(appliedPaths, c.path, destinations));
+  const sources = applied.map((a) => moveSource(a, input.normalized, migrated));
+  const moveEnds = applied.map((_, i) => [destinations[i], sources[i]].filter((end): end is Segment[] => !!end));
+  const entriesOf = changes.map((c) => explainingEntries(appliedPaths, c.path, moveEnds));
 
   // Components: entries that share a change are written together or not at all.
   const parent = applied.map((_, i) => i);
@@ -2222,7 +2439,7 @@ export async function planAuthoredSourceWrite(input: AuthoredSourceWriteInput): 
     }
     // The line of a member that was there (a rename's old key, a removed or
     // rewritten value) over the line of the literal a new key went into.
-    const at = mine.find((ci) => changes[ci]!.op !== 'add') ?? mine[0]!;
+    const at = mine.find((ci) => !isAddition(changes[ci]!)) ?? mine[0]!;
     const r = resolved.get(at)!;
     return { file: graph.rel(r.container.node.file), line: r.line };
   };
@@ -2230,7 +2447,7 @@ export async function planAuthoredSourceWrite(input: AuthoredSourceWriteInput): 
   /** Where entry `i` would be written, whether or not it is: absent when its site was never resolved. */
   const siteAt = (i: number): { file: string; line: number } | undefined => {
     const mine = (changesOf.get(componentOf(i)) ?? []).filter((ci) => entriesOf[ci]!.includes(i));
-    const at = mine.find((ci) => changes[ci]!.op !== 'add') ?? mine[0];
+    const at = mine.find((ci) => !isAddition(changes[ci]!)) ?? mine[0];
     const r = at === undefined ? undefined : resolved.get(at);
     return r ? { file: graph.rel(r.container.node.file), line: r.line } : undefined;
   };
@@ -2263,7 +2480,8 @@ export async function planAuthoredSourceWrite(input: AuthoredSourceWriteInput): 
       const found = finder.find(input.config, parsePath(application.path));
       manual.push({ application, refusal: site.refusal, ...(items.length > 0 ? { items } : {}), ...(found ? { found } : {}) });
     } else {
-      const dest = destinations[i];
+      // An entry reported at its destination names its source in `from`.
+      const dest = destinations[i] ?? (sources[i] ? appliedPaths[i]! : null);
       const at = dest
         ? (changesOf.get(componentOf(i)) ?? []).find((ci) => isPrefix(dest, changes[ci]!.path) || isPrefix(changes[ci]!.path, dest))
         : undefined;
