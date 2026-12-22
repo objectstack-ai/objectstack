@@ -93,6 +93,13 @@ interface MountOptions {
      */
     failUserRead?: boolean;
     /**
+     * [#42403] Give the engine double the seam a real engine has
+     * (`registerMiddleware`, run around every `find`), so the endpoint can see
+     * the row the identity round read. Absent = an engine whose reads cannot be
+     * observed, where the endpoint reads the row itself.
+     */
+    observable?: boolean;
+    /**
      * An `i18n` service (#34392): the app's declared `i18n.defaultLocale` and
      * the locales it lists (`getLocales()`, what discovery serves as
      * `locale.supported`). Absent = no `i18n` service registered.
@@ -134,7 +141,7 @@ function matchesWhere(row: Row, where: Row | undefined): boolean {
     return true;
 }
 
-function mount({ storedLocale, rules = [LOCALE_SHAPE_RULE], settingLocale, settingTimezone, settingCurrency, authenticated = true, failUserRead = false, i18n, settings }: MountOptions = {}) {
+function mount({ storedLocale, rules = [LOCALE_SHAPE_RULE], settingLocale, settingTimezone, settingCurrency, authenticated = true, failUserRead = false, observable = false, i18n, settings }: MountOptions = {}) {
     const reads: Array<{ object: string; opts: any }> = [];
     /** Every single-key `settings.get` the endpoint issued, with the scope it named. */
     const settingsGets: Array<{ namespace: string; key: string; ctx: any }> = [];
@@ -162,8 +169,19 @@ function mount({ storedLocale, rules = [LOCALE_SHAPE_RULE], settingLocale, setti
             .filter(([, value]) => value !== undefined)
             .map(([key, value]) => ({ namespace: 'localization', key, value, scope: 'tenant', organization_id: ORG })),
     };
+    const middlewares: Array<(op: any, next: () => Promise<void>) => Promise<void>> = [];
     const ql = {
+        ...(observable ? { registerMiddleware: (fn: (typeof middlewares)[number]) => { middlewares.push(fn); } } : {}),
         find: async (object: string, opts: any) => {
+            const op: any = { operation: 'find', object, context: opts?.context };
+            const run = middlewares.reduceRight<() => Promise<void>>(
+                (next, fn) => () => fn(op, next),
+                async () => { op.result = await ql.read(object, opts); },
+            );
+            await run();
+            return op.result;
+        },
+        read: async (object: string, opts: any): Promise<Row[]> => {
             reads.push({ object, opts });
             if (object === 'sys_user' && failUserRead && ++sysUserReads > 1) throw new Error('sys_user unavailable');
             // The caller's bound is applied BY PRESENCE and AFTER the filter.
@@ -230,7 +248,7 @@ function mount({ storedLocale, rules = [LOCALE_SHAPE_RULE], settingLocale, setti
         });
         return { status: res.status, body: await res.json() as any };
     };
-    return { get, reads, settingsGets, app };
+    return { get, reads, settingsGets, app, tables };
 }
 
 describe('/auth/me/localization — the signed-in user\'s language, three rungs (#14788)', () => {
@@ -499,5 +517,54 @@ describe('/auth/me/localization — a per-caller validator (#27627)', () => {
         const { app } = mount({ authenticated: false });
         const res = await request(app);
         expect(res.headers.get('etag')).toBeNull();
+    });
+});
+
+// #42403 — the identity round reads the caller's whole `sys_user` row, and the
+// endpoint used to read it again by id for `locale`. On an engine whose reads
+// can be observed it answers rung 1 from the round's own reading. Every case
+// runs the same fixture on both engines and compares the two answers, so what
+// is pinned is "one read fewer, the same answer", never a value in isolation.
+describe('/auth/me/localization — the identity round\'s user row answers rung 1 (#42403)', () => {
+    const userReads = (reads: Array<{ object: string }>) => reads.filter((r) => r.object === 'sys_user').length;
+
+    it.each<[string, MountOptions, string | undefined, string]>([
+        ['rung 1, the stored language', { storedLocale: 'zh-CN', settingLocale: 'fr-FR' }, 'ja-JP', 'zh-CN'],
+        ['rung 2, no stored language', { storedLocale: null, settingLocale: 'fr-FR' }, 'ja-JP', 'ja-JP'],
+        ['rung 2, a blank stored language', { storedLocale: '  ', settingLocale: 'fr-FR' }, 'ja-JP', 'ja-JP'],
+        ['a malformed stored language', { storedLocale: 'zh_CN!', settingLocale: 'fr-FR' }, 'ja-JP', 'ja-JP'],
+        ['a stored language no rule vouches for', { storedLocale: 'zh-CN', rules: [], settingLocale: 'fr-FR' }, 'ja-JP', 'ja-JP'],
+        [
+            'rung 3, the organization\'s setting',
+            { storedLocale: null, i18n: { defaultLocale: 'en', locales: ['en', 'zh-CN'] }, settings: { locale: { value: 'zh-CN', source: 'tenant' } } },
+            'ja-JP',
+            'zh-CN',
+        ],
+        ['rung 3, the app\'s default', { storedLocale: null, i18n: { defaultLocale: 'de', locales: ['de'] }, settings: {} }, 'ja-JP', 'de'],
+        [
+            'the time zone and the currency beside it',
+            { storedLocale: 'zh-CN', settingTimezone: 'Asia/Shanghai', settingCurrency: 'CNY' },
+            undefined,
+            'zh-CN',
+        ],
+    ])('%s: one sys_user read, the same answer', async (_name, options, acceptLanguage, locale) => {
+        const before = mount(options);
+        const reading = await before.get(acceptLanguage);
+        expect(reading.body.locale).toBe(locale);
+
+        const after = mount({ ...options, observable: true });
+        expect(await after.get(acceptLanguage)).toEqual(reading);
+        expect(userReads(after.reads)).toBe(1);
+        // Every other read is issued as before.
+        const others = (reads: Array<{ object: string }>) => reads.map((r) => r.object).filter((o) => o !== 'sys_user').sort();
+        expect(others(after.reads)).toEqual(others(before.reads));
+    });
+
+    it('keeps nothing between requests: each request reads the row once, and a change is answered at once', async () => {
+        const { get, reads, tables } = mount({ storedLocale: 'zh-CN', observable: true });
+        expect((await get('ja-JP')).body.locale).toBe('zh-CN');
+        tables.sys_user[0].locale = 'fr-FR';
+        expect((await get('ja-JP')).body.locale).toBe('fr-FR');
+        expect(userReads(reads)).toBe(2);
     });
 });
