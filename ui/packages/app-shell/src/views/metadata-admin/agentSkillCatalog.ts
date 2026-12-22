@@ -29,7 +29,6 @@
 import type { AgentSkillUnresolvedReason, PackageClosureRegistry } from '@objectstack/metadata-core';
 import type { RegistryItemOption } from './widgets.js';
 import type { ListedPackageManifest } from '../studio-design/packages-io.js';
-import { createConsoleMetadataClient } from './metadataClientFactory.js';
 
 /**
  * The `?package=` value `GET /meta/skill` lists the platform's own skills at
@@ -38,10 +37,17 @@ import { createConsoleMetadataClient } from './metadataClientFactory.js';
  */
 const PLATFORM_SKILLS_PACKAGE = '_platform';
 
+/**
+ * The skill list as the page's own client reads it: with no argument the
+ * served list, with a package id the list scoped to it.
+ */
+type ListSkills = (packageId?: string) => Promise<unknown[]>;
+
 /** The platform's own skills, by the read the module doc names; none when the server cannot answer it. */
-async function fetchPlatformSkills(): Promise<unknown[]> {
+async function readPlatformSkills(listSkills: ListSkills): Promise<unknown[]> {
   try {
-    return await createConsoleMetadataClient().list('skill', { packageId: PLATFORM_SKILLS_PACKAGE });
+    const rows = await listSkills(PLATFORM_SKILLS_PACKAGE);
+    return Array.isArray(rows) ? rows : [];
   } catch (error) {
     console.warn('[agent skill picker] could not read the built-in skills; skills are judged by the served list alone:', error);
     return [];
@@ -117,23 +123,22 @@ export function agentSkillCatalogOf(
 }
 
 /**
- * Read the skill list, the platform's own skills, the package list and the
- * rule, then {@link agentSkillCatalogOf}. A failed read of the skill list or
- * the package list rejects: the picker shows it.
+ * Read the skill list and the platform's own skills (both through
+ * `listSkills`), the package list and the rule, then
+ * {@link agentSkillCatalogOf}. A failed read of the skill list or the package
+ * list rejects: the picker shows it.
  */
 export async function loadAgentSkillCatalog(
-  listSkills: () => Promise<unknown[]>,
+  listSkills: ListSkills,
   packageId: string | undefined,
   deps: {
     fetchManifests?: () => Promise<ReadonlyMap<string, ListedPackageManifest>>;
     loadRule?: () => Promise<RuleModule>;
-    fetchPlatformRows?: () => Promise<readonly unknown[]>;
   } = {},
 ): Promise<AgentSkillCatalog> {
   const fetchManifests =
     deps.fetchManifests ?? (async () => (await import('../studio-design/packages-io.js')).fetchListedPackageManifests());
   const loadRule = deps.loadRule ?? (() => import('@objectstack/metadata-core'));
-  const fetchPlatformRows = deps.fetchPlatformRows ?? fetchPlatformSkills;
-  const [rows, platformRows, manifests, rule] = await Promise.all([listSkills(), fetchPlatformRows(), fetchManifests(), loadRule()]);
+  const [rows, platformRows, manifests, rule] = await Promise.all([listSkills(), readPlatformSkills(listSkills), fetchManifests(), loadRule()]);
   return agentSkillCatalogOf(rule, [...(Array.isArray(rows) ? rows : []), ...platformRows], manifests, packageId);
 }

@@ -205,9 +205,6 @@ import { MetadataResourceEditPage } from './ResourceEditPage';
 import { registerDefaultMetadataSchemas } from './default-schemas';
 
 client.current = new MetadataClient({ baseUrl: '', fetch: vi.fn(serve) as unknown as typeof fetch });
-// The skill picker reads the platform's own skills with a console client of its
-// own, over the page's `fetch`. Up for the whole file: a read may outlive a test.
-vi.stubGlobal('fetch', vi.fn(serve));
 registerDefaultMetadataSchemas();
 
 beforeEach(() => {

@@ -37,6 +37,7 @@ import { t, tFormat } from './i18n';
 import { agentSkillCatalogOf, loadAgentSkillCatalog } from './agentSkillCatalog';
 import type { ListedPackageManifest } from '../studio-design/packages-io';
 import { agentForm } from '@objectstack/spec/ai';
+import { MetadataClient } from '@object-ui/data-objectstack';
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 
 // The zh catalogue loads lazily: the first zh lookup would answer English.
@@ -136,10 +137,9 @@ describe('the skill catalog is the shared rule\'s answer (cloud#5879)', () => {
   });
 
   it('the loader reads the two lists and hands them to the rule', async () => {
-    const c = await loadAgentSkillCatalog(async () => ROWS, APP, {
+    const c = await loadAgentSkillCatalog(async (packageId) => (packageId ? [] : ROWS), APP, {
       fetchManifests: async () => MANIFESTS,
       loadRule: async () => rule,
-      fetchPlatformRows: async () => [],
     });
     expect(c.options).toEqual(CATALOG.options);
   });
@@ -253,8 +253,9 @@ describe('the two-holders hint is true for an agent in no app as well (objectsta
 /**
  * objectstack#41812: a package's own stored skill row hides the built-in skill
  * of its name from the served list, and the publish door counts both. The
- * loader reads the built-in skills beside the list, over the real client, so
- * the picker's state and hint are the door's verdict in both directions.
+ * loader reads the built-in skills beside the list, both through the page's
+ * client, so the picker's state and hint are the door's verdict in both
+ * directions. The real client is used, so the address is the one it sends.
  */
 describe('a built-in skill hidden behind a package\'s own skill of its name (objectstack#41812)', () => {
   const NAME = 'case_digest';
@@ -264,18 +265,21 @@ describe('a built-in skill hidden behind a package\'s own skill of its name (obj
   const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
   afterEach(() => {
-    vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
 
   /** Load the catalog the page loads, over a server that answers the built-in list with `answer`. */
   async function loadWith(holder: string, answer: () => Response) {
     const asked: string[] = [];
-    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
-      asked.push(String(input instanceof Request ? input.url : input));
-      return answer();
-    }));
-    const catalog = await loadAgentSkillCatalog(async () => servedWith(holder), APP, {
+    const client = new MetadataClient({
+      baseUrl: '',
+      fetch: async (input: RequestInfo | URL) => {
+        const url = String(input instanceof Request ? input.url : input);
+        asked.push(url);
+        return url.includes('?') ? answer() : json(200, { type: 'skill', items: servedWith(holder) });
+      },
+    });
+    const catalog = await loadAgentSkillCatalog((packageId) => client.list('skill', packageId ? { packageId } : {}), APP, {
       fetchManifests: async () => MANIFESTS,
       loadRule: async () => rule,
     });
@@ -285,8 +289,7 @@ describe('a built-in skill hidden behind a package\'s own skill of its name (obj
 
   it('a dependency holds it too: refused as two holders, not offered as the dependency\'s, with the two-holders hint', async () => {
     const { catalog, asked } = await loadWith(DEP, builtIn);
-    expect(asked).toHaveLength(1);
-    expect(asked[0]).toMatch(/\/api\/v1\/meta\/skill\?package=_platform$/);
+    expect(asked).toEqual(['/api/v1/meta/skill', '/api/v1/meta/skill?package=_platform']);
     expect(catalog.refused.get(NAME)).toBe('ambiguous-in-closure');
     expect(catalog.options.map((o) => o.name)).toEqual(['own_triage']);
 
