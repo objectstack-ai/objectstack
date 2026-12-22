@@ -3454,6 +3454,7 @@ const es = {
         serviceUnavailable: "No se puede iniciar sesión en este momento por un problema en el servidor. Espera un momento e inténtalo de nuevo. Si el problema continúa, contacta con tu administrador.",
         passwordTooShort: "Esta contraseña es más corta que la longitud mínima de este sistema. Elige una contraseña más larga o pregunta a tu administrador cuál es el mínimo.",
         passwordTooLong: "Esta contraseña es más larga de lo que permite este sistema. Elige una contraseña más corta.",
+        passwordTooSimple: "Esta contraseña es demasiado sencilla. Elige una que combine letras mayúsculas, letras minúsculas, números y símbolos.",
         defaultPasswordChoice: "Esta es una contraseña predeterminada solo para desarrollo, por lo que este sistema no la acepta. Elige otra contraseña.",
         defaultPasswordSignIn: "Esta es una contraseña predeterminada solo para desarrollo, por lo que no sirve para iniciar sesión aquí. La persona que administra este servidor puede establecer una nueva con el comando «os user set-password».",
         invalidCredentials: "Correo o contraseña inválidos. Tras varios intentos fallidos, el inicio de sesión se pausa durante un tiempo. ¿Olvidaste tu contraseña? Restablécela para iniciar sesión de inmediato.",

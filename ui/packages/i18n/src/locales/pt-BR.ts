@@ -3449,6 +3449,7 @@ const pt = {
         serviceUnavailable: "Não é possível entrar no momento por causa de um problema no servidor. Aguarde um instante e tente novamente. Se o problema continuar, fale com o administrador.",
         passwordTooShort: "Esta senha é mais curta que o tamanho mínimo deste sistema. Escolha uma senha mais longa ou pergunte ao administrador qual é o mínimo.",
         passwordTooLong: "Esta senha é mais longa do que este sistema permite. Escolha uma senha mais curta.",
+        passwordTooSimple: "Esta senha é simples demais. Escolha uma que combine letras maiúsculas, letras minúsculas, números e símbolos.",
         defaultPasswordChoice: "Esta é uma senha padrão apenas para desenvolvimento, por isso este sistema não a aceita. Escolha outra senha.",
         defaultPasswordSignIn: "Esta é uma senha padrão apenas para desenvolvimento, por isso não pode ser usada para entrar aqui. A pessoa que administra este servidor pode definir uma nova senha com o comando \"os user set-password\".",
         invalidCredentials: "E-mail ou senha inválidos. Após várias tentativas sem sucesso, o login fica pausado por um tempo. Esqueceu a senha? Redefina-a para entrar imediatamente.",

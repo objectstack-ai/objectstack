@@ -4157,6 +4157,8 @@ const en = {
         serviceUnavailable: "Sign-in is temporarily unavailable because of a problem on the server. Wait a moment and try again. If it keeps happening, contact your administrator.",
         passwordTooShort: "This password is shorter than this system's minimum length. Choose a longer password, or ask your administrator what the minimum is.",
         passwordTooLong: "This password is longer than this system allows. Choose a shorter password.",
+        // objectstack#42983 — too few kinds of character for the server's complexity rule.
+        passwordTooSimple: "This password is too simple. Choose one that mixes uppercase letters, lowercase letters, digits and symbols.",
         // objectstack#43177 — a default (development seed) password, chosen for an account or used to sign in.
         defaultPasswordChoice: "This is a default password meant for development only, so this system does not accept it. Choose a different password.",
         defaultPasswordSignIn: "This is a default password meant for development only, so it cannot be used to sign in here. The person who runs this server can set a new password with the command \"os user set-password\".",

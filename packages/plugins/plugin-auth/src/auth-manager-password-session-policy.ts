@@ -89,6 +89,14 @@ export function resolveMfaGracePeriodDays(config: { mfaGracePeriodDays?: number 
   return Math.max(0, Math.floor(Number(config.mfaGracePeriodDays ?? 7)));
 }
 
+/**
+ * `details.cause` of the class-mix refusal. `PASSWORD_POLICY_VIOLATION` is
+ * shared with the development seed password's refusal
+ * (`DEV_SEED_PASSWORD_CAUSE`), so a client tells the two apart by the cause,
+ * never by the English message.
+ */
+export const PASSWORD_COMPLEXITY_CAUSE = 'password_complexity';
+
 /** The body of `AuthManager#assertPasswordComplexity`; the method's docblock there is its contract. */
 export async function assertPasswordComplexity(this: Pick<PasswordSessionPolicyHost, 'config'>, password: string): Promise<void> {
   if (!this.config.passwordRequireComplexity) return;
@@ -105,6 +113,7 @@ export async function assertPasswordComplexity(this: Pick<PasswordSessionPolicyH
         `Password must include at least ${min} of: uppercase, lowercase, ` +
         'digit, symbol.',
       code: 'PASSWORD_POLICY_VIOLATION',
+      details: { cause: PASSWORD_COMPLEXITY_CAUSE },
     });
   }
 }

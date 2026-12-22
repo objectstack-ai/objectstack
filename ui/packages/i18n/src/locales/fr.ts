@@ -3450,6 +3450,7 @@ const fr = {
         serviceUnavailable: "La connexion est temporairement indisponible en raison d'un problème sur le serveur. Patientez un instant, puis réessayez. Si le problème persiste, contactez votre administrateur.",
         passwordTooShort: "Ce mot de passe est plus court que la longueur minimale de ce système. Choisissez un mot de passe plus long ou demandez la longueur minimale à votre administrateur.",
         passwordTooLong: "Ce mot de passe dépasse la longueur autorisée par ce système. Choisissez un mot de passe plus court.",
+        passwordTooSimple: "Ce mot de passe est trop simple. Choisissez-en un qui combine majuscules, minuscules, chiffres et symboles.",
         defaultPasswordChoice: "Il s'agit d'un mot de passe par défaut réservé au développement : ce système ne l'accepte pas. Choisissez un autre mot de passe.",
         defaultPasswordSignIn: "Il s'agit d'un mot de passe par défaut réservé au développement : il ne permet pas de se connecter ici. La personne qui gère ce serveur peut définir un nouveau mot de passe avec la commande « os user set-password ».",
         invalidCredentials: "E-mail ou mot de passe invalide. Après plusieurs échecs, la connexion est suspendue pendant un moment. Mot de passe oublié ? Réinitialisez-le pour vous connecter immédiatement.",
