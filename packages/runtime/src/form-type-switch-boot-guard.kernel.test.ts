@@ -31,14 +31,16 @@
  * 12. a database the previous major left (the ownership act done, the switch
  *     not) is refused before the schema sync: every table and index is as it
  *     was. A composition whose ledger a mapping could still move is judged in
- *     `start()` instead, after the sync.
+ *     `start()` instead, after the sync;
+ * 13. the early read reports nothing on a database whose ledger table is not
+ *     there yet, and a read that fails on one that is there is still reported.
  */
 
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ObjectKernel } from '@objectstack/core';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { ObjectQLPlugin } from '@objectstack/objectql';
@@ -361,6 +363,39 @@ describe('a database the previous major left is refused before the boot writes a
     const { error } = await boot(file, { ownership: true, late: [declares] });
     expect(refusalIn(error)?.reason, String(error)).toBe('absent');
     expect(sql(file, `SELECT name FROM sqlite_master WHERE type = 'table' AND name = '${ADDED_TABLE}'`)).toHaveLength(1);
+  });
+});
+
+describe('the early ledger read is quiet on a new database and loud on a failing one', () => {
+  /** What the SQL driver reported of refused reads of the ledger while this file booted. */
+  async function reportedReads(file: string): Promise<{ lines: string[]; error: unknown }> {
+    const lines: string[] = [];
+    const warn = vi.spyOn(console, 'warn').mockImplementation((...args: unknown[]) => { lines.push(args.map(String).join(' ')); });
+    try {
+      const { error } = await boot(file, { ownership: true });
+      return { lines: lines.filter((line) => line.includes('DATABASE_ERROR') && line.includes(`'sys_migration'`)), error };
+    } finally {
+      warn.mockRestore();
+    }
+  }
+
+  it('the first boot of an empty database boots and reports no refused read; nor does the second', async () => {
+    const file = databaseFile();
+    expect(await reportedReads(file)).toEqual({ lines: [], error: null });
+    expect(await reportedReads(file)).toEqual({ lines: [], error: null });
+  });
+
+  it('a ledger table that is there and cannot be read is still reported', async () => {
+    const file = databaseFile();
+    const db = new DatabaseSync(file);
+    // The catalog lists its columns; every read of a row fails (the view's function does not exist).
+    db.exec('CREATE TABLE seed (id TEXT)');
+    db.exec('CREATE VIEW sys_migration AS SELECT id, json_extract(id, 1, 2) AS verified_at FROM seed');
+    db.exec("INSERT INTO seed (id) VALUES ('{')");
+    db.close();
+    const { lines, error } = await reportedReads(file);
+    expect(lines.length).toBeGreaterThan(0);
+    expect(error).not.toBeNull();
   });
 });
 
