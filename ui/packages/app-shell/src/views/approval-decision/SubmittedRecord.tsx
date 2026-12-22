@@ -191,7 +191,6 @@ import { deriveFieldGroupDetailSections, isWideFieldType } from '@object-ui/plug
 import {
   useAdapter,
   useDataInvalidation,
-  useMetadata,
   useMetadataItem,
   useObjectTranslation,
   useRelatedRecordActions,
@@ -199,6 +198,7 @@ import {
 import { ExternalLink, Paperclip } from 'lucide-react';
 import { deriveRecordDetailSections } from '../recordDetailSections.js';
 import { deriveRelatedLists } from '../../utils/deriveRelatedLists.js';
+import { useObjectsReferencing } from '../../console/appObjectScope.js';
 import { servedObjectLabel, servedObjectPluralLabel } from '../../hooks/servedObjectLabel.js';
 import { useReportRecordRead } from './recordReadReport.js';
 import { LazyRelatedList } from '../lazyDetailSurfaces.js';
@@ -774,10 +774,11 @@ export function SubmittedChildTables({ model, className }: { model: SubmittedRec
   const { objectPluralLabel } = useSafeFieldLabel() as unknown as {
     objectPluralLabel: (def: { name: string; label: string; pluralLabel?: string }) => string;
   };
-  const { objects } = useMetadata();
   const perms = usePermissions();
   const dataSource = useAdapter();
   const readable = model.current.status === 'readable' && model.recordId !== null;
+  // objectstack#42692 — the objects that point at the record's, by name.
+  const objects = useObjectsReferencing(readable ? model.objectName : null);
   // The child row open in the read-only sheet (see "A child row opens to read" above).
   const [openRow, setOpenRow] = React.useState<OpenChildRow | null>(null);
 

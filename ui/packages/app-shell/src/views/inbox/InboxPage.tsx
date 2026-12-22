@@ -70,7 +70,6 @@ import {
 
 export interface InboxPageProps {
   dataSource: unknown;
-  objects: unknown[];
 }
 
 /** One page of older notifications per «Load earlier». */
@@ -78,7 +77,7 @@ const EARLIER_PAGE = 50;
 
 const NO_IDS: ReadonlySet<string> = new Set<string>();
 
-export function InboxPage({ dataSource, objects }: InboxPageProps) {
+export function InboxPage({ dataSource }: InboxPageProps) {
   const { t } = useObjectTranslation();
   const navigate = useNavigate();
   const isMobile = useIsMobile();
@@ -455,7 +454,7 @@ export function InboxPage({ dataSource, objects }: InboxPageProps) {
             body={t('inboxPage.nextHint', { defaultValue: 'Moves to the next once decided · J / K to move' }) as string}
             onBack={back}
           />
-          <InboxEmbeddedRecord objectName={APPROVAL_REQUEST_OBJECT} recordId={r.id} dataSource={dataSource} objects={objects} />
+          <InboxEmbeddedRecord objectName={APPROVAL_REQUEST_OBJECT} recordId={r.id} dataSource={dataSource} />
         </>
       );
     }
@@ -472,7 +471,7 @@ export function InboxPage({ dataSource, objects }: InboxPageProps) {
             onBack={back}
           />
           {a.recordId && (
-            <InboxEmbeddedRecord objectName={a.objectName} recordId={a.recordId} dataSource={dataSource} objects={objects} />
+            <InboxEmbeddedRecord objectName={a.objectName} recordId={a.recordId} dataSource={dataSource} />
           )}
         </>
       );
@@ -525,10 +524,10 @@ export function InboxPage({ dataSource, objects }: InboxPageProps) {
         </InboxDetailHeader>
         {g.items.length > 1 && <InboxGroupOccurrences items={g.items} />}
         {subject?.kind === 'record' && (
-          <InboxEmbeddedRecord objectName={subject.objectName} recordId={subject.recordId} dataSource={dataSource} objects={objects} />
+          <InboxEmbeddedRecord objectName={subject.objectName} recordId={subject.recordId} dataSource={dataSource} />
         )}
         {subject?.kind === 'approval' && (
-          <InboxEmbeddedRecord objectName={APPROVAL_REQUEST_OBJECT} recordId={subject.requestId} dataSource={dataSource} objects={objects} />
+          <InboxEmbeddedRecord objectName={APPROVAL_REQUEST_OBJECT} recordId={subject.requestId} dataSource={dataSource} />
         )}
       </>
     );

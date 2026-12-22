@@ -107,14 +107,14 @@
  */
 
 import { useEffect, useRef } from 'react';
-import { matchRoutes, useLocation } from 'react-router-dom';
+import { matchRoutes, useLocation, useParams } from 'react-router-dom';
 import { isRecordPageOf, useAdapter, useMetadata, type AnsweredLoadFailure, type MetadataContextValue } from '@object-ui/react';
 import { defaultRecordPageObject } from '@objectstack/spec/browser-safe';
 import { APP_ROUTE_METADATA_READS } from './appRouteMetadataReads.js';
 import { matchAppBySegment } from '../utils/appRoute.js';
 import { COMMAND_PALETTE_PARAM, RECORD_FORM_OBJECT_PARAM, RECORD_FORM_PARAM } from '../urlParams.js';
 import type { ReadNamesWithoutViews } from '../hooks/useObjectPresence.js';
-import { BUNDLE_MISS, useBundledReads, type BundledRead } from '../providers/bundledReads.js';
+import { BUNDLE_MISS, declaredPointerChildren, useBundledReads, type BundledRead } from '../providers/bundledReads.js';
 import { authoredRecordPageApplies } from '../views/recordPageSurface.js';
 import { usePhoneViewport } from '../hooks/usePhoneViewport.js';
 
@@ -905,6 +905,12 @@ function readObjectRouteNames(
   const read = (names: readonly string[]): AppObjectScope =>
     names.length > 0 ? readObjectScope({ names }) : NO_OBJECT_SCOPE;
   const routeRead = read(objectName ? [objectName] : []);
+  // objectstack#42692 — a synthesized page also draws the record pointers its
+  // object's own `relatedLists` names: the app bundle's answer carries them,
+  // the server's reference read cannot see them.
+  if (synthesizedRecordPage && objectName) {
+    relatedNames = withDeclaredPointers(relatedNames, routeRead.objects.find((o: any) => o?.name === objectName), objectName);
+  }
   const ready =
     routeReadDone(routeRead) &&
     (relatedNames.length === 0 || routeReadDone(read([...(objectName ? [objectName] : []), ...relatedNames])));
@@ -975,6 +981,21 @@ function readObjectRouteNames(
     failedNamesOf(streamRead).length > 0 ||
     (streamRead.settled && streamNames.every((name) => first.objects.some((o: any) => o?.name === name)));
   return { scope: first, ready: ready && childrenDone && decided && streamDone, ...routeOutcome };
+}
+
+/** `relatedNames` with the pointer children `def` declares after them; the same array while the answer is the same. */
+const WITH_POINTERS = new WeakMap<readonly string[], WeakMap<object, readonly string[]>>();
+function withDeclaredPointers(relatedNames: readonly string[], def: unknown, objectName: string): readonly string[] {
+  if (!def || typeof def !== 'object') return relatedNames;
+  let byDef = WITH_POINTERS.get(relatedNames);
+  if (!byDef) WITH_POINTERS.set(relatedNames, (byDef = new WeakMap()));
+  let names = byDef.get(def);
+  if (!names) {
+    const pointers = declaredPointerChildren(def, objectName).filter((name) => !relatedNames.includes(name));
+    names = pointers.length > 0 ? [...relatedNames, ...pointers] : relatedNames;
+    byDef.set(def, names);
+  }
+  return names;
 }
 
 /** The child objects `def`'s field groups place (`fieldGroups[].relatedList`: a child name, or `object.field`). */
@@ -1199,4 +1220,99 @@ export function useAppObjectScopePrefetch(): void {
     (objectName) => (bundledReads && bundleAppName ? bundledReads.objectsReferencing(bundleAppName, objectName) : BUNDLE_MISS),
     phone,
   );
+}
+
+/** The app the URL names, off the app list; `undefined` outside an app. */
+function useAddressedApp(): Record<string, any> | undefined {
+  const { apps } = useMetadata();
+  const { appName } = useParams<{ appName?: string }>();
+  return matchAppBySegment(apps as Array<Record<string, any>> | undefined, appName) as Record<string, any> | undefined;
+}
+
+/** What {@link useEmbeddedRecordObjects} answers. */
+export interface EmbeddedRecordObjects {
+  /** The objects to hand the embedded `RecordDetailView`. */
+  objects: any[];
+  /** They have answered: the record can be drawn. */
+  ready: boolean;
+  /** The record's object, when its read obtained no answer. */
+  failedNames: readonly string[];
+  /** What a server said for it, when one answered (`AppObjectScopeRead.failedAnswer`). */
+  failedAnswer: AnsweredLoadFailure | null;
+}
+
+const NO_PAGES: PagesRead = { pages: [], settled: true };
+
+/**
+ * objectstack#42692 — the objects a record embedded in a page that is not its
+ * own route (the inbox's right pane) draws with: what its record route would
+ * read, by name, whichever app hosts the record. The record's object, the
+ * objects that point at it (its related lists), its lookup targets and its
+ * streams' objects; or, for an object that keeps its authored page when
+ * embedded (`authoredRecordPageApplies`), the objects that page binds.
+ *
+ * Where the objects that point at it cannot be known by name (a draft preview,
+ * a server without the reference read, a read that failed), the whole registry,
+ * as the record route reads it then.
+ */
+export function useEmbeddedRecordObjects(objectName: string): EmbeddedRecordObjects {
+  const metadata = useMetadata();
+  const { readObjectScope, readRecordPages, getTypeStatus, loading } = metadata;
+  const bundledReads = useBundledReads();
+  const appName = useAddressedApp()?.name as string | undefined;
+  const keepsAuthoredPage = authoredRecordPageApplies({ embedded: true, phone: false, objectName, requestedPageName: null });
+  const typeSettled = (type: string) => {
+    const status = getTypeStatus?.(type);
+    return status === undefined || status === 'ready' || status === 'error';
+  };
+  const { scope, ready, failedNames, failedAnswer } = readAppObjectScope(
+    readObjectScope,
+    // Only its name: the page's assignment to an app is judged by it. The app's
+    // own entries are the shell's to read.
+    { name: appName },
+    `${objectName}/record/embedded`,
+    '',
+    [],
+    undefined,
+    (name) => {
+      if (!keepsAuthoredPage) return NO_PAGES;
+      if (readRecordPages) return readRecordPages(name);
+      const pages = metadata.pages;
+      return { pages: Array.isArray(pages) ? pages : [], settled: typeSettled('page') };
+    },
+    undefined,
+    (name) => (bundledReads ? bundledReads.objectsReferencing(appName, name) : BUNDLE_MISS),
+  );
+  if (scope) return { objects: scope.objects as any[], ready, failedNames, failedAnswer };
+  const objects = metadata.objects;
+  return {
+    objects: Array.isArray(objects) ? objects : [],
+    ready: !loading && typeSettled('object'),
+    failedNames: [],
+    failedAnswer: null,
+  };
+}
+
+const NO_REFERENCING: any[] = [];
+
+/**
+ * objectstack#42692 — the objects that point at `objectName`, with their views,
+ * in the object list's order: what `deriveRelatedLists` reads for one record's
+ * child tables. Read by name; the whole registry where the names cannot be
+ * known ({@link useEmbeddedRecordObjects}). Empty while they are on the wire,
+ * and with no `objectName`, which reads nothing.
+ */
+export function useObjectsReferencing(objectName: string | null): any[] {
+  const metadata = useMetadata();
+  const bundledReads = useBundledReads();
+  const appName = useAddressedApp()?.name as string | undefined;
+  if (!objectName) return NO_REFERENCING;
+  const { readObjectScope } = metadata;
+  const referencing = readObjectScope && bundledReads ? bundledReads.objectsReferencing(appName, objectName) : BUNDLE_MISS;
+  if (referencing.state === 'pending') return NO_REFERENCING;
+  if (referencing.state === 'miss' || !readObjectScope) return metadata.objects ?? NO_REFERENCING;
+  // The object itself may point at its own records (a parent account).
+  const names = [objectName, ...referencing.value];
+  const read = readObjectScope({ names });
+  return routeReadDone(read) ? (inRelatedOrder(read, referencing.value).objects as any[]) : NO_REFERENCING;
 }

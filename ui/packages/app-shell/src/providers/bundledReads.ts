@@ -14,6 +14,7 @@
  */
 
 import { createContext, use, useCallback, useContext, useRef, useSyncExternalStore } from 'react';
+import { isPointerRelatedListChild, relatedListEntryName } from '@objectstack/spec/browser-safe';
 import { MetadataStoreCtx } from '@object-ui/react';
 
 /**
@@ -54,11 +55,55 @@ export interface BundledReads {
    * points at an object its navigation reaches (`inboundRelationObjects`,
    * judged over the same object list the registry is read from), so for such
    * an object these are every object that points at it: what a record page
-   * synthesized for it derives its related lists from. A miss when the bundle
-   * cannot say (no bundle, draft preview, an app with no bundle, or an object
-   * outside the app's navigation); pending while `appName`'s bundle is not in.
+   * synthesized for it derives its related lists from. Pending while
+   * `appName`'s bundle is not in.
+   *
+   * objectstack#42692 — when that bundle cannot say (an object of another app,
+   * one no app's navigation reaches, no `appName`), the server's reference
+   * read answers (`GET /meta/object/OBJECT/references`, over every registered
+   * object), and one `GET /meta/object?names=` reads the objects it names, in
+   * the object list's order; pending while those are on the wire. A miss when
+   * neither can say: a draft preview, a server or an adapter without that read,
+   * a read that failed, or the whole object list already in hand. The reader
+   * then reads the whole list.
    */
-  objectsReferencing(appName: string, objectName: string): BundledRead<readonly string[]>;
+  objectsReferencing(appName: string | undefined, objectName: string): BundledRead<readonly string[]>;
+}
+
+/**
+ * objectstack#40888 — the children an object's own `relatedLists` names (a
+ * bare child, or the child of a `child.field` entry; never a built-in tab). A
+ * record pointer (a text field declaring `referenceVia`) points at every
+ * object, so no read of what points at this one finds it: the declaration is
+ * what names it. `deriveRelatedLists` decides whether each draws a list.
+ */
+export function declaredPointerChildren(definition: unknown, objectName: string): string[] {
+  const declared = (definition as { relatedLists?: unknown } | null | undefined)?.relatedLists;
+  const out: string[] = [];
+  for (const entry of Array.isArray(declared) ? declared : []) {
+    const child = relatedListEntryName(entry)?.split('.')[0];
+    if (child && child !== objectName && isPointerRelatedListChild(child) && !out.includes(child)) out.push(child);
+  }
+  return out;
+}
+
+/**
+ * objectstack#42692 — the objects a `GET /meta/object/OBJECT/references`
+ * answer names as pointing at `objectName` through a field of theirs, or
+ * `null` for an answer that is not one. The answer also lists what names the
+ * object outside a field (an action, a flow, a view), which draws no related
+ * list. It names every such object, those this caller may not read included:
+ * the `?names=` read that follows leaves those out.
+ */
+export function objectsNamedByReferences(answer: unknown, objectName: string): string[] | null {
+  const references = (answer as { references?: unknown } | null | undefined)?.references;
+  if (!Array.isArray(references)) return null;
+  const names = new Set<string>();
+  for (const ref of references as Array<{ type?: unknown; name?: unknown; path?: unknown } | null>) {
+    if (ref?.type !== 'object' || typeof ref.name !== 'string' || !ref.name || ref.name === objectName) continue;
+    if (typeof ref.path === 'string' && ref.path.startsWith('fields')) names.add(ref.name);
+  }
+  return [...names];
 }
 
 export const BundledReadsCtx = createContext<BundledReads | null>(null);

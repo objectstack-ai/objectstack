@@ -6757,7 +6757,30 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
 
   /** The one round trip behind {@link readObjectViewRows}. */
   private async requestObjectViewRows(objectName: string): Promise<any[]> {
-    const url = `${this.baseUrl}/api/v1/meta/view?object=${encodeURIComponent(objectName)}`;
+    return ObjectStackAdapter.objectBoundViewRows(await this.requestItemsOfObject('view', objectName), objectName);
+  }
+
+  /**
+   * The published pages or views bound to one object, asked of the server by
+   * that object (`GET /api/v1/meta/{type}?object=OBJECT`, objectstack#42692):
+   * what a reader of one object's record page needs, without the whole list of
+   * every object's. Each item is as the list serves it to this caller.
+   *
+   * It keeps the contract of the client's list read: it asks the server, and is
+   * never answered from a settled entry. A server that does not read `?object=`
+   * answers its whole list, so the rows of other objects are left out here.
+   * Rejects as that read does, with the server's `status` and ADR-0112 `code`.
+   */
+  async readItemsOfObject(type: 'page' | 'view', objectName: string): Promise<any[]> {
+    const answer: any = await this.requestItemsOfObject(type, objectName);
+    if (type === 'view') return ObjectStackAdapter.objectBoundViewRows(answer, objectName);
+    const items: any[] = Array.isArray(answer?.items) ? answer.items : Array.isArray(answer) ? answer : [];
+    return items.filter((item) => item && typeof item === 'object' && item.object === objectName);
+  }
+
+  /** `GET /meta/{type}?object=OBJECT`, unwrapped: the list envelope, or the bare array. */
+  private async requestItemsOfObject(type: 'page' | 'view', objectName: string): Promise<unknown> {
+    const url = `${this.baseUrl}/api/v1/meta/${type}?object=${encodeURIComponent(objectName)}`;
     const locale = this.client.getLocale();
     const headers: Record<string, string> = {
       ...this.getAuthHeaders(),
@@ -6778,11 +6801,9 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
       throw err;
     }
     const body = await res.json();
-    const answer =
-      body && typeof body === 'object' && typeof body.success === 'boolean' && 'data' in body
-        ? body.data
-        : body;
-    return ObjectStackAdapter.objectBoundViewRows(answer, objectName);
+    return body && typeof body === 'object' && typeof body.success === 'boolean' && 'data' in body
+      ? body.data
+      : body;
   }
 
   /**

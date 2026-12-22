@@ -25,11 +25,15 @@
  *   2. A bundle in hand that holds the object answers, and nothing is read.
  *   3. A bundle still to answer (its first load, or an app entered in this
  *      commit) is waited for, unsettled, and nothing is read.
- *   4. Otherwise (no bundle, or one that does not hold the object) the page
- *      list answers, and reading it starts it.
+ *   4. Otherwise (no bundle, or one that does not hold the object: another
+ *      app's object, `sys_approval_request`) the server is asked for that
+ *      object's pages alone (`GET /meta/page?object=`, objectstack#42692).
+ *   5. Where that read cannot be made, or failed, the page list answers, and
+ *      reading it starts it.
  */
 
 import type { AppBundleEntry, AppBundleItems } from '@object-ui/data-objectstack';
+import type { KeyedRead } from './keyedReads.js';
 
 /** What `readRecordPages` answers. */
 export interface RecordPagesRead {
@@ -45,6 +49,8 @@ export interface RecordPagesSources {
   bundlePending: boolean;
   /** The page list as held, when it has answered and still holds that answer; `null` otherwise. */
   listInHand: readonly unknown[] | null;
+  /** Asks for the object's pages alone, once; `null` when that read cannot be made. */
+  readByObject?: () => KeyedRead<any[]> | null;
   /** Reads the page list, starting it when it was never asked; `settled` once it has answered. */
   readList: () => { pages: readonly unknown[]; settled: boolean };
   /** The document a bundled entry answers, one copy per entry (the provider's bundled item read). */
@@ -98,6 +104,9 @@ export function recordPagesOf(objectName: string, sources: RecordPagesSources): 
     return { pages: bundledPagesOf(sources.bundle, objectName, sources.bundledDocument), settled: true };
   }
   if (sources.bundlePending) return { pages: NO_PAGES, settled: false };
+  const byObject = sources.readByObject?.();
+  if (byObject?.state === 'ready') return { pages: byObject.value, settled: true };
+  if (byObject?.state === 'pending') return { pages: NO_PAGES, settled: false };
   const { pages, settled } = sources.readList();
   return { pages: listedPagesOf(pages, objectName), settled };
 }

@@ -12,8 +12,6 @@ import {
   expandServedViewContainer,
   fieldGroupsPlaceRelationship,
   isGroupPlaceableRelationship,
-  isPointerRelatedListChild,
-  relatedListEntryName,
 } from '@objectstack/spec/browser-safe';
 import { ActiveOrganizationStorage, TokenStorage, useAuth } from '@object-ui/auth';
 import {
@@ -51,9 +49,12 @@ import {
   BUNDLE_STORE_KEY,
   BundledReadsCtx,
   BundledReadsStoreCtx,
+  declaredPointerChildren,
+  objectsNamedByReferences,
   type BundledRead,
   type BundledReads,
 } from './bundledReads.js';
+import { KeyedReads } from './keyedReads.js';
 import { recordPagesOf } from './recordPagesRead.js';
 
 // `MetadataTypeStatus` is `@object-ui/react`'s, the one authority: the status
@@ -964,11 +965,9 @@ function navigationReachesObject(app: unknown, objectName: string): boolean {
  * reader's memo on it holds.
  *
  * objectstack#40888 — plus each child the object's own `relatedLists` names
- * (a bare child, or the child of a `child.field` entry; never a built-in
- * tab): a record pointer (a text field declaring `referenceVia`) points at
- * every object, so the bundle cannot see it pointing at this one, and a
- * platform child (`sys_task`, `sys_note`) is not in the bundle at all. Each
- * is read by name; `deriveRelatedLists` decides whether it draws a list.
+ * ({@link declaredPointerChildren}): the bundle cannot see a record pointer
+ * pointing at this object, and a platform child (`sys_task`, `sys_note`) is
+ * not in the bundle at all. Each is read by name.
  */
 const BUNDLED_REFERENCING = new WeakMap<AppBundleItems, Map<string, BundledRead<readonly string[]>>>();
 export function bundledReferencing(items: AppBundleItems, objectName: string): BundledRead<readonly string[]> {
@@ -989,10 +988,8 @@ export function bundledReferencing(items: AppBundleItems, objectName: string): B
         names.push(name);
       }
     }
-    const declared = (items.get('object')?.get(objectName)?.item as { relatedLists?: unknown } | null)?.relatedLists;
-    for (const entry of Array.isArray(declared) ? declared : []) {
-      const child = relatedListEntryName(entry)?.split('.')[0];
-      if (child && child !== objectName && isPointerRelatedListChild(child) && !names.includes(child)) names.push(child);
+    for (const child of declaredPointerChildren(items.get('object')?.get(objectName)?.item, objectName)) {
+      if (!names.includes(child)) names.push(child);
     }
     hit = Object.freeze({ state: 'hit' as const, value: Object.freeze(names) });
     byObject.set(objectName, hit);
@@ -1002,6 +999,34 @@ export function bundledReferencing(items: AppBundleItems, objectName: string): B
 
 /** What a reader that has no views to compose with yet holds. */
 const NO_VIEWS: unknown[] = [];
+
+/**
+ * objectstack#42692 — the most objects outside the app bundle whose views are
+ * asked object by object. Past it the `/meta/view` list is the cheaper read:
+ * one request in place of one per object.
+ */
+const VIEWS_BY_OBJECT_LIMIT = 16;
+
+/** One array per set of by-object view answers, so what is composed with it keeps its identity. */
+const JOINED_VIEWS = new WeakMap<readonly unknown[][], unknown[]>();
+function joinedViews(answers: readonly unknown[][]): unknown[] {
+  let joined = JOINED_VIEWS.get(answers);
+  if (!joined) JOINED_VIEWS.set(answers, (joined = answers.flat()));
+  return joined;
+}
+
+/** One `hit` per answered list of names, so a reader's memo on it holds. */
+const REFERENCING_HITS = new WeakMap<readonly string[], BundledRead<readonly string[]>>();
+function referencingHit(names: readonly string[]): BundledRead<readonly string[]> {
+  let hit = REFERENCING_HITS.get(names);
+  if (!hit) REFERENCING_HITS.set(names, (hit = Object.freeze({ state: 'hit' as const, value: names })));
+  return hit;
+}
+
+/** The same names in the same order. */
+function sameNames(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((name, i) => name === b[i]);
+}
 
 /** The names of a list's named items. */
 function itemNames(items: readonly unknown[]): string[] {
@@ -1324,6 +1349,9 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
   const dropAdapterWorld = useCallback((): void => {
     adapterObjectNamesRef.current.clear();
     answeredBundleRef.current = null;
+    pagesByObjectRef.current?.clear();
+    viewsByObjectRef.current?.clear();
+    referencingRef.current?.clear();
     try { adapterRef.current?.clearCache?.(); } catch { /* adapter mid-swap */ }
   }, []);
   /**
@@ -1359,6 +1387,37 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
       Promise.resolve().then(() => setVersion(v => v + 1));
     }
   }, [store]);
+
+  // ── objectstack#42692 — reads about one object ───────────────────────────
+  //
+  // An object outside the app bundle (another app's, a platform one such as
+  // `sys_approval_request`) has its pages, its views and the objects that point
+  // at it asked for by that object, in place of the whole list of each. Never
+  // under the draft preview, whose client answers the draft world by list. A
+  // read that cannot be made or fails leaves its reader on the whole list.
+  const pagesByObjectRef = useRef<KeyedReads<any[]> | null>(null);
+  const viewsByObjectRef = useRef<KeyedReads<unknown[]> | null>(null);
+  const referencingRef = useRef<KeyedReads<readonly string[]> | null>(null);
+  pagesByObjectRef.current ??= new KeyedReads<any[]>(() => bump(['page']));
+  viewsByObjectRef.current ??= new KeyedReads<unknown[]>(() => bump(['view', SCOPE_STORE_KEY]));
+  referencingRef.current ??= new KeyedReads<readonly string[]>(() => bump([BUNDLE_STORE_KEY, SCOPE_STORE_KEY]), sameNames);
+  const pagesByObject = pagesByObjectRef.current;
+  const viewsByObject = viewsByObjectRef.current;
+  const referencing = referencingRef.current;
+  /** Another world (an organization, a session, the draft preview): none of the answers above belong to it. */
+  const dropReadsByObject = useCallback((): void => {
+    pagesByObject.clear();
+    viewsByObject.clear();
+    referencing.clear();
+  }, [pagesByObject, viewsByObject, referencing]);
+  /** The adapter's read of one object's pages or views, or `null` when it cannot be made. */
+  const itemsOfObjectReader = useCallback((type: 'page' | 'view') => {
+    if (previewClientRef.current) return null;
+    const host = adapterRef.current as Partial<Pick<ObjectStackAdapter, 'readItemsOfObject'>> | undefined;
+    if (typeof host?.readItemsOfObject !== 'function') return null;
+    return (objectName: string) =>
+      (adapterRef.current as Pick<ObjectStackAdapter, 'readItemsOfObject'>).readItemsOfObject(type, objectName);
+  }, []);
 
   // ── objectstack#28645 — the app bundle, read in render ───────────────────
   //
@@ -1453,9 +1512,9 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
     bump(BUNDLE_KEYS);
   });
   const readBundledReferencing = useCallback(
-    (appName: string, objectName: string): BundledRead<readonly string[]> => {
-      const peek = peekBundle();
-      if (!peek) return BUNDLE_MISS;
+    (appName: string | undefined, objectName: string): BundledRead<readonly string[]> => {
+      const peek = appName ? peekBundle() : null;
+      if (!peek || !appName) return BUNDLE_MISS;
       if (peek.status !== 'ready') return BUNDLE_PENDING;
       const app = peek.items.get('app')?.get(appName);
       if (!app) {
@@ -1500,9 +1559,10 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
     cacheRef.current.clear();
     itemPromisesRef.current.clear();
     scopesRef.current.clear();
+    dropReadsByObject();
     dropAdapterObjectReads();
     bump();
-  }, [previewDrafts, bump, dropAdapterObjectReads]);
+  }, [previewDrafts, bump, dropAdapterObjectReads, dropReadsByObject]);
 
   const getEntry = useCallback((type: string): TypeCacheEntry => {
     let entry = cacheRef.current.get(type);
@@ -1908,6 +1968,61 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
     [fetchScopeNames],
   );
 
+  // objectstack#42692 — the names of the objects that point at `objectName`,
+  // asked of the server's reference read, then of ONE `?names=` read that
+  // carries their definitions. The second read does two things the first
+  // cannot: it leaves out an object this caller may not read, and it answers in
+  // the object list's order, which is the order a record page draws its related
+  // lists in. Its definitions join the presence scope, so the route that asks
+  // these names next sends nothing for them.
+  const fetchReferencing = useCallback(async (objectName: string): Promise<readonly string[]> => {
+    const { meta } = adapterRef.current.getClient();
+    const names = objectsNamedByReferences(await meta.getReferences('object', objectName), objectName);
+    if (!names) throw new Error(`The references of object '${objectName}' answered no list.`);
+    if (names.length === 0) return Object.freeze([]);
+    let presence = scopesRef.current.get(NAMES_BATCH_SCOPE);
+    if (!presence) {
+      presence = { status: 'ready', items: [], answered: true, names: new Map(), missing: [], refused: NO_REFUSALS, answers: NO_ANSWERS };
+      scopesRef.current.set(NAMES_BATCH_SCOPE, presence);
+    }
+    const res: unknown = await meta.getItems('object', { names });
+    const asked = new Set(names);
+    const items = extractItems(res).filter((it: any) => asked.has(it?.name));
+    ingestObjectList(items, res);
+    // Dropped meanwhile (an invalidation, another organization): the answer is
+    // no longer this world's, and `KeyedReads` drops the names the same way.
+    if (scopesRef.current.get(NAMES_BATCH_SCOPE) === presence) {
+      const held = presence;
+      const fresh = items.filter((it: any) => held.names.get(it.name) !== 'answered');
+      for (const it of fresh) held.names.set(it.name, 'answered');
+      if (fresh.length > 0) {
+        const landed = new Set(fresh.map((it: any) => it.name));
+        held.items = [...held.items.filter((it: any) => !landed.has(it?.name)), ...fresh];
+        held.missing = held.missing.filter((name) => !landed.has(name));
+      }
+    }
+    return Object.freeze(items.map((it: any) => it.name as string));
+  }, []);
+
+  /** See `BundledReads.objectsReferencing`: the app bundle's answer, else the server's. */
+  const readObjectsReferencing = useCallback(
+    (appName: string | undefined, objectName: string): BundledRead<readonly string[]> => {
+      const bundled = readBundledReferencing(appName, objectName);
+      if (bundled.state !== 'miss' || previewClientRef.current) return bundled;
+      if (!referencing.peek(objectName)) {
+        // The whole list in hand, or on the wire for another reader, says it too.
+        const whole = getEntry('object').status;
+        if (whole === 'ready' || whole === 'loading') return BUNDLE_MISS;
+        const client = (adapterRef.current as Partial<ObjectStackAdapter> | undefined)?.getClient?.();
+        if (typeof client?.meta?.getReferences !== 'function') return BUNDLE_MISS;
+      }
+      const read = referencing.read(objectName, () => fetchReferencing(objectName));
+      if (read.state === 'failed') return BUNDLE_MISS;
+      return read.state === 'pending' ? BUNDLE_PENDING : referencingHit(read.value);
+    },
+    [fetchReferencing, getEntry, readBundledReferencing, referencing],
+  );
+
   /** Refetch every scope in place: the items stay until the answers replace them. */
   const refreshScopes = useCallback((): Promise<void>[] => {
     // `getItem` answers from the `object` entry's by-name cache; a refresh
@@ -1937,7 +2052,12 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
         entry.fetchedAt = 0;
         entry.byName.clear();
         const scoped = type === 'object' ? refreshScopes() : [];
-        await Promise.all([ensureType(type), ...scoped]);
+        // objectstack#42692 — the reads by object are asked again in place too.
+        const byObject =
+          type === 'object' ? referencing.refetch()
+            : type === 'page' ? pagesByObject.refetch()
+              : type === 'view' ? viewsByObject.refetch() : [];
+        await Promise.all([ensureType(type), ...scoped, ...byObject]);
         return;
       }
       const types = Array.from(cacheRef.current.keys()).filter(
@@ -1952,13 +2072,28 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
           return ensureType(t);
         }),
         ...scoped,
+        ...referencing.refetch(),
+        ...pagesByObject.refetch(),
+        ...viewsByObject.refetch(),
       ]);
     },
-    [ensureType, getEntry, refreshScopes],
+    [ensureType, getEntry, pagesByObject, referencing, refreshScopes, viewsByObject],
   );
 
   const invalidate = useCallback(
     (type: string, name?: string): void => {
+      // objectstack#42692 — a page or a view names its object in its document,
+      // not in this call, so every read by object of that type is dropped. What
+      // points at an object may move with any object's fields: a named object
+      // asks those again in place, a whole invalidation drops them.
+      const byObject = type === 'page' ? pagesByObject : type === 'view' ? viewsByObject : null;
+      if (byObject) {
+        byObject.clear();
+        if (!cacheRef.current.get(type)) bump([type, SCOPE_STORE_KEY]);
+      } else if (type === 'object') {
+        if (name) void Promise.all(referencing.refetch());
+        else referencing.clear();
+      }
       const entry = type === 'object' ? getEntry(type) : cacheRef.current.get(type);
       if (!entry) return;
       if (name) {
@@ -1996,7 +2131,7 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
       }
       bump(type === 'object' ? [type, SCOPE_STORE_KEY] : [type]);
     },
-    [bump, dropAdapterObjectReads, getEntry, peekBundle],
+    [bump, dropAdapterObjectReads, getEntry, pagesByObject, peekBundle, referencing, viewsByObject],
   );
 
   // ADR-0037 P2.5 — same-document live refresh: while this tree renders the
@@ -2207,10 +2342,13 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
    *
    *   - The app bundle in hand: an object it holds composes with its views (it
    *     carries every view of every object it holds). When an asked name is
-   *     outside it, the scope also reads the `/meta/view` list for the objects
-   *     the bundle does not hold, and settles once that is in hand. A package
-   *     object outside the bundle that no reader asked by name composes from a
-   *     list already in hand, and asks for none: a reader of its views names it.
+   *     outside it, the scope also reads that object's views, and settles once
+   *     they are in hand: by the object (objectstack#42692), or from the
+   *     `/meta/view` list when it is in hand or on the wire, when the by-object
+   *     read cannot be made or failed, or for more than
+   *     {@link VIEWS_BY_OBJECT_LIMIT} such objects. A package object outside
+   *     the bundle that no reader asked by name composes from what is already
+   *     in hand, and asks for none: a reader of its views names it.
    *   - The bundle still loading, or the app about to be entered in this
    *     commit: a list already in hand answers, so a scope never unsettles
    *     because an app was entered after it; so does the bundle that last
@@ -2234,12 +2372,24 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
       if (items) {
         const bundledObjects = items.get('object');
         const fromBundle = (bundledViews(items) as { value: unknown[] }).value;
-        const outside = asked.some((name) => !bundledObjects?.has(name));
-        if (!outside) {
-          const views = listed.status === 'ready' || (listed.status === 'loading' && listed.answered)
-            ? bundledWithListed(fromBundle, bundledObjects, listed.items)
-            : fromBundle;
-          return { views, settled: true };
+        const outside = asked.filter((name) => !bundledObjects?.has(name));
+        const listInHand = listed.status === 'ready' || (listed.status === 'loading' && listed.answered);
+        // objectstack#42692 — every scope composes with every by-object answer
+        // in hand, its own objects' or not, as with the list: one array for all
+        // of them, so two readers of one scope never swap its composed objects.
+        const composedByObject = () => bundledWithListed(fromBundle, bundledObjects, joinedViews(viewsByObject.answers()));
+        if (outside.length === 0) {
+          return { views: listInHand ? bundledWithListed(fromBundle, bundledObjects, listed.items) : composedByObject(), settled: true };
+        }
+        if (!listInHand) {
+          // One already asked keeps answering while the list is on the wire for
+          // another reader; a new one is asked only when no list is.
+          const readViewsOf = listed.status === 'idle' && outside.length <= VIEWS_BY_OBJECT_LIMIT ? itemsOfObjectReader('view') : null;
+          const reads = outside.map((name) =>
+            viewsByObject.peek(name) ?? (readViewsOf ? viewsByObject.read(name, () => readViewsOf(name)) : undefined));
+          if (reads.every((read) => read !== undefined && read.state !== 'failed')) {
+            return { views: composedByObject(), settled: reads.every((read) => read?.state === 'ready') };
+          }
         }
         const list = readType('view');
         return { views: bundledWithListed(fromBundle, bundledObjects, list), settled: typeAnswered(getEntry('view')) };
@@ -2254,7 +2404,7 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
       const views = readType('view');
       return { views, settled: typeAnswered(getEntry('view')) };
     },
-    [getEntry, peekBundle, readType],
+    [getEntry, itemsOfObjectReader, peekBundle, readType, viewsByObject],
   );
 
   // objectstack#42128 — see `MetadataContextValue.readRecordPages`; the order
@@ -2270,11 +2420,16 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
         bundle: peek?.status === 'ready' ? peek.items : answered?.get('object')?.has(objectName) ? answered : null,
         bundlePending: !!peek && peek.status !== 'ready',
         listInHand: listed.status === 'ready' || (listed.status === 'loading' && listed.answered) ? listed.items : null,
+        readByObject: () => {
+          const asked = pagesByObject.peek(objectName);
+          const readPagesOf = !asked && listed.status === 'idle' ? itemsOfObjectReader('page') : null;
+          return asked ?? (readPagesOf ? pagesByObject.read(objectName, () => readPagesOf(objectName)) : null);
+        },
         readList: () => ({ pages: readType('page'), settled: typeAnswered(getEntry('page')) }),
         bundledDocument: (entry) => (bundledHit(entry) as { value: unknown }).value,
       });
     },
-    [getEntry, peekBundle, readType],
+    [getEntry, itemsOfObjectReader, pagesByObject, peekBundle, readType],
   );
 
   // objectui#12811 — see `MetadataContextValue.readObjectScope`. Reading it
@@ -2591,8 +2746,8 @@ export function MetadataProvider({ children, adapter, ttlMs = DEFAULT_TTL_MS }: 
   // A new identity per version, so a reader re-renders when the bundle lands.
   const bundledReads = useMemo<BundledReads>(() => {
     void version;
-    return { item: readBundledItem, viewsFor: readBundledViews, objectsReferencing: readBundledReferencing };
-  }, [version, readBundledItem, readBundledViews, readBundledReferencing]);
+    return { item: readBundledItem, viewsFor: readBundledViews, objectsReferencing: readObjectsReferencing };
+  }, [version, readBundledItem, readBundledViews, readObjectsReferencing]);
   // objectstack#37903 — the same reads behind ONE object for the provider's
   // lifetime, for `useBundledItem`, which is woken by the store instead.
   const bundledReadsRef = useRef(bundledReads);
