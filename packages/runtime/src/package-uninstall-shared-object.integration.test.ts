@@ -327,3 +327,147 @@ describe('[#23473] DELETE /packages/:id of a package whose object another stored
     expect(await h.hasTable(SHARED)).toBe(false);
   }, 60_000);
 });
+
+/**
+ * #43339 — an uninstall removes every member of a bundled type, and its receipt
+ * counts what it removed.
+ *
+ * `email_template` is identified by `(name, locale)`: a second locale is a row
+ * of its own, told apart by `sys_metadata.bundle_member`. The uninstall walked
+ * the package's rows and deleted each by type, name, state and package, so a
+ * `fr-FR` row's delete addressed the canonical row, found nothing there, and the
+ * receipt listed the item as deleted over a row still stored.
+ */
+describe('[#43339] DELETE /packages/:id removes each row at its own bundle member', () => {
+  const PAIR = `${P}.custom`;
+  const MAIL = 'probe.welcome';
+  const template = (locale: string) => ({
+    name: MAIL, label: `Welcome ${locale}`, locale, subject: `Hello ${locale}`, bodyHtml: `<p>${locale}</p>`,
+  });
+  type Seed = { type: string; name: string; packageId: string; state?: 'active' | 'draft'; member?: string | null; body: Record<string, unknown> };
+
+  /** A row as it exists at rest, for the states a save door does not produce. */
+  async function seed(h: Process, { type, name, packageId, state = 'active', member = null, body }: Seed) {
+    const now = new Date().toISOString();
+    await h.engine.insert('sys_metadata', {
+      id: `seed_${state}_${packageId}_${type}_${name}_${member ?? 'canonical'}`, type, name, bundle_member: member,
+      package_id: packageId, state, metadata: JSON.stringify(body), checksum: hashSpec(body, type),
+      version: 1, created_at: now, updated_at: now,
+    }, { context: { isSystem: true } } as any);
+  }
+  const save = (h: Process, locale: string, mode: 'publish' | 'draft', packageId = P) =>
+    (h.protocol as any).saveMetaItem({ type: 'email_template', name: MAIL, item: template(locale), member: locale, mode, packageId });
+
+  /** Every row stored under `packageId`, as `state type/name@member`. */
+  async function stored(h: Process, packageId = P): Promise<string[]> {
+    const rows = (await h.engine.find('sys_metadata', { where: { package_id: packageId }, context: { isSystem: true } } as any)) as any[];
+    return rows.map((r) => `${r.state} ${r.type}/${r.name}@${r.bundle_member ?? '-'}`).sort();
+  }
+  const receipt = (answer: { body: any }) => answer.body?.data?.persisted;
+
+  it('every locale, active and draft: no row stays, and the receipt counts each', async () => {
+    const h = await boot();
+    await h.install(P);
+    await save(h, 'en-US', 'publish');
+    await save(h, 'fr-FR', 'publish');
+    await save(h, 'fr-FR', 'draft');
+    await save(h, 'de-DE', 'draft');
+    expect(await stored(h), 'precondition').toEqual([
+      `active email_template/${MAIL}@-`, `active email_template/${MAIL}@fr-FR`,
+      `draft email_template/${MAIL}@de-DE`, `draft email_template/${MAIL}@fr-FR`,
+    ]);
+
+    const answer = await h.call('DELETE', `/${P}`);
+
+    expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+    expect(await stored(h)).toEqual([]);
+    expect(receipt(answer)).toMatchObject({ success: true, deletedCount: 4, failedCount: 0, failed: [] });
+    expect(receipt(answer).deleted.map((d: any) => d.state)).toEqual(['draft', 'draft', 'active', 'active']);
+  }, 60_000);
+
+  it('the canonical member ships in code and only the second one is stored: the stored one goes', async () => {
+    const h = await boot();
+    await h.install(P);
+    h.engine.registry.registerItem('email_template', { ...template('en-US'), _packageId: P } as any, 'name' as any, P);
+    await seed(h, { type: 'email_template', name: MAIL, packageId: P, member: 'fr-FR', body: template('fr-FR') });
+
+    const answer = await h.call('DELETE', `/${P}`);
+
+    expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+    expect(await stored(h)).toEqual([]);
+    expect(receipt(answer)).toMatchObject({ success: true, deletedCount: 1, failedCount: 0 });
+  }, 60_000);
+
+  it('the customization pair: its second locale goes with it, and the base keeps its own row', async () => {
+    const h = await boot();
+    await h.install(P);
+    await h.install(PAIR);
+    await seed(h, { type: 'email_template', name: MAIL, packageId: P, member: 'fr-FR', body: template('fr-FR') });
+    await seed(h, { type: 'email_template', name: MAIL, packageId: PAIR, member: 'fr-FR', body: template('fr-FR') });
+
+    const answer = await h.call('DELETE', `/${PAIR}`);
+
+    expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+    expect(await stored(h, PAIR)).toEqual([]);
+    expect(await stored(h, P)).toEqual([`active email_template/${MAIL}@fr-FR`]);
+    expect(receipt(answer)).toMatchObject({ success: true, deletedCount: 1, failedCount: 0 });
+  }, 60_000);
+
+  it('a type with no members is addressed by name alone, whatever its row\'s member column holds', async () => {
+    // The code loader names an action row's object in the same column.
+    const h = await boot();
+    await h.install(P);
+    await seed(h, { type: 'translation', name: 'probe_fr', packageId: P, body: { name: 'probe_fr', locale: 'fr-FR', objects: {} } });
+    await seed(h, {
+      type: 'action', name: 'probe_go', packageId: P, member: SHARED,
+      body: { name: 'probe_go', label: 'Go', type: 'url', target: 'https://example.com', objectName: SHARED },
+    });
+
+    const answer = await h.call('DELETE', `/${P}`);
+
+    expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+    expect(await stored(h)).toEqual([]);
+    expect(receipt(answer)).toMatchObject({ success: true, deletedCount: 2, failedCount: 0 });
+  }, 60_000);
+
+  it('a row another row\'s delete took with it is gone, and counts as removed', async () => {
+    // Deleting a form also deletes the old-shape view row that carries it.
+    const h = await boot();
+    await h.install(P);
+    const form = { name: 'probe_ticket.quick', object: SHARED, type: 'simple', label: 'Quick', sections: [] };
+    await seed(h, { type: 'form', name: form.name, packageId: P, body: form });
+    await seed(h, {
+      type: 'view', name: form.name, packageId: P,
+      body: { name: form.name, object: SHARED, viewKind: 'form', label: 'Quick', config: { type: 'simple', sections: [] } },
+    });
+    const answers: any[] = [];
+    const remove = h.protocol.deleteMetaItem.bind(h.protocol);
+    vi.spyOn(h.protocol, 'deleteMetaItem').mockImplementation(async (r: any) => { const a = await remove(r); answers.push(a.reset); return a; });
+
+    const answer = await h.call('DELETE', `/${P}`);
+
+    expect(answers, 'precondition: the second delete found its row already gone').toEqual([true, false]);
+    expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+    expect(await stored(h)).toEqual([]);
+    expect(receipt(answer)).toMatchObject({ success: true, deletedCount: 2, failedCount: 0 });
+  }, 60_000);
+
+  it('a row no delete reaches stays, is not counted, is reported, and does not fail the uninstall', async () => {
+    const h = await boot();
+    await h.install(P);
+    await save(h, 'en-US', 'publish');
+    await seed(h, { type: 'email_templates', name: 'probe.legacy', packageId: P, body: { ...template('en-US'), name: 'probe.legacy' } });
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    cleanup.push(() => errors.mockRestore());
+
+    const answer = await h.call('DELETE', `/${P}`);
+
+    expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+    expect(await stored(h)).toEqual(['active email_templates/probe.legacy@-']);
+    expect(receipt(answer)).toMatchObject({
+      success: true, deletedCount: 1, failedCount: 0, failed: [],
+      deleted: [{ type: 'email_template', name: MAIL, state: 'active' }],
+    });
+    expect(errors.mock.calls.filter(([line]) => String(line).includes('email_templates/probe.legacy'))).toHaveLength(1);
+  }, 60_000);
+});
