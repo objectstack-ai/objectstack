@@ -1312,8 +1312,14 @@ an earlier version migrated and that needs nothing else. The first two are built
 beside other work, or by a serving boot that runs schema sync and may create
 indexes. With `--json`, `apply` reports the listed indexes as `schemaSyncIndexes`
 and the names of those it built as `builtIndexes`. When nothing is left to apply
-but one of them is refused or could not be read, its `message` is
-`in_sync_partial`.
+but one of them is refused, could not be read or cannot be built by this server,
+its `message` is `in_sync_partial`.
+
+MariaDB, and MySQL before 8.0.13, cannot build the indexes on `sys_setting` and
+`sys_notification_preference`, which need a functional key part. There the plan
+says so on their lines, with the server's version, and they are no work for
+`apply`. The declared index stays, and it lets rows with an empty `user_id`
+repeat; `os migrate duplicates` lists such rows.
 
 Once the grant's or the connection's guard stands, the next safe sync (or `os migrate apply`) retires the key
 it stands beside — the grant's `(user_id, permission_set, organization_id)`, the
@@ -1325,8 +1331,8 @@ so an upgraded MySQL database retires both old keys the same way. A database
 created fresh on MySQL never has the old keys.
 
 Under `--json` the section is the `schemaSyncIndexes` array, whose entries carry
-`table`, `index`, `keyParts`, `rowScope` and a `status` of `build`, `blocked` or
-`unreadable`.
+`table`, `index`, `keyParts`, `rowScope` and a `status` of `build`, `blocked`,
+`unreadable` or `unsupported`; the last two carry the reason as `detail`.
 
 The other runtime-owned indexes are built by the serving boot, not by `apply`,
 so the plan does not list them; `os migrate duplicates` reports the rows that
