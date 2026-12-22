@@ -99,7 +99,7 @@ async function boot(): Promise<Rig> {
 
   const set = PermissionSetSchema.parse({
     name: 'qa_cas_set',
-    objects: { [NOTE]: { allowRead: true, allowCreate: true, allowEdit: true } },
+    objects: { [NOTE]: { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: true } },
     fields: { [`${NOTE}.salary`]: { readable: false, editable: false } },
   });
   const services: Record<string, unknown> = {
@@ -255,4 +255,56 @@ describe('[ADR-0142 D4] by-id update `expect` — misuse is refused before anyth
       expect((await r.stored('n1')).summary ?? null).toBeNull();
     });
   }
+});
+
+describe('[#42745] by-id delete `expect`: the same precondition on the verb that removes the row', () => {
+  const del = (r: Rig, id: string, expect: unknown, context: object = { ...CALLER }) =>
+    r.engine.delete(NOTE, { where: { id }, context, expect } as never);
+
+  it('a row unchanged since the read is deleted', async () => {
+    const r = await boot();
+    const asRead = await r.read('n1');
+    await expect(del(r, 'n1', { updated_at: asRead.updated_at })).resolves.toBe(true);
+    expect(await r.stored('n1')).toBeNull();
+  });
+
+  it('a row edited since the read stays, no after hook runs, and the answer is 409 CONCURRENT_UPDATE', async () => {
+    const r = await boot();
+    const after = vi.fn();
+    r.engine.registerHook('afterDelete', async () => { after(); }, { object: NOTE, packageId: 'com.objectstack.qa.update-expect-precondition' });
+    const asRead = await r.read('n1');
+    await tick();
+    await r.engine.update(NOTE, { id: 'n1', subject: 'edited' }, { context: SYSTEM } as never);
+    await expect(del(r, 'n1', { updated_at: asRead.updated_at })).rejects.toMatchObject({
+      code: 'CONCURRENT_UPDATE', status: 409, message: expect.stringMatching(/^The record changed since it was read/),
+    });
+    expect((await r.stored('n1')).subject).toBe('edited');
+    expect(after).not.toHaveBeenCalled();
+  });
+
+  it('an id that names no row is not found, never a conflict', async () => {
+    const r = await boot();
+    await expect(del(r, 'nope', { subject: 'Printer' }, SYSTEM)).rejects.toMatchObject({ code: 'RECORD_NOT_FOUND' });
+  });
+
+  it('a field the caller cannot read is refused 403, right or wrong, so the answer tells nothing', async () => {
+    const r = await boot();
+    for (const salary of [5000, 1]) {
+      await expect(del(r, 'n1', { salary })).rejects.toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
+    }
+    // The recycle-bin manager's verb runs under its own operation name.
+    await expect(r.engine.delete(NOTE, { where: { id: 'n1' }, permanent: true, context: { ...CALLER }, expect: { salary: 1 } } as never))
+      .rejects.toMatchObject({ code: 'PERMISSION_DENIED' });
+    expect(await r.stored('n1')).toBeTruthy();
+  });
+
+  it('misuse is refused before anything runs, naming delete', async () => {
+    const r = await boot();
+    await expect(r.engine.delete(NOTE, { where: { rating: 3 }, multi: true, context: SYSTEM, expect: { rating: 3 } } as never))
+      .rejects.toThrow(/^delete\('qa_cas_note'\) option 'expect' is a by-id precondition, and this delete addresses rows by a predicate/);
+    await expect(del(r, 'n1', {}, SYSTEM)).rejects.toThrow(/is empty/);
+    await expect(del(r, 'n1', { nope: 1 }, SYSTEM)).rejects.toThrow(/does not declare/);
+    await expect(del(r, 'n1', { rating: { $gt: 1 } }, SYSTEM)).rejects.toThrow(/compares by equality only/);
+    expect(await r.stored('n1')).toBeTruthy();
+  });
 });

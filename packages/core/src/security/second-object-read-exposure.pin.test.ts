@@ -237,6 +237,17 @@ const CALLERS: Record<string, Classification> = {
     wiring: { file: 'packages/services/service-analytics/src/analytics-service.ts', call: 'assertObjectsExposed(objects, provider' },
     pin: 'packages/services/service-analytics/src/__tests__/cross-object-relation-group-join.test.ts',
   },
+  // The analytics doors' own nested-relation filter condition, lowered by the engine as the data door's is.
+  'packages/services/service-analytics/src/analytics-service.ts': {
+    kind: 'decided',
+    read:
+      "the analytics doors' nested-relation filter condition (a query's or a dataset's `where`; the engine reads the " +
+      'related object to lower it), refused rather than withheld',
+    operation: 'aggregate',
+    decision: { file: 'packages/services/service-analytics/src/api-exposure-door.ts', fn: 'assertObjectsExposed' },
+    wiring: { file: 'packages/services/service-analytics/src/analytics-service.ts', call: 'this.assertQueryObjectsExposed(targets)' },
+    pin: 'packages/services/service-analytics/src/__tests__/api-exposure-door.test.ts',
+  },
   // [#35145] The MCP stdio bridge's `expand` (`query_records`), built as the data door builds it.
   'packages/mcp/src/stdio-data-bridge.ts': {
     kind: 'decided',
@@ -666,6 +677,7 @@ describe('[#22661] every read that reaches a second object asks that object its 
         (c): c is Extract<Classification, { kind: 'decided' }> => c.kind === 'decided',
       );
       expect(decided.map((d) => d.decision.fn).sort()).toEqual([
+        'assertObjectsExposed',
         'assertObjectsExposed',
         'refuseUnservedRelationTarget',
         'relatedReadOf',

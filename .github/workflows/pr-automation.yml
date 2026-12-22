@@ -703,12 +703,26 @@ jobs:
           && steps.labels_settled.outputs.skip != 'true'
         env:
           ADDED: ${{ steps.changeset_count.outputs.added }}
+          MERGE_BASE: ${{ steps.diffbase.outputs.merge_base }}
         run: |
           if [ "$ADDED" = 'n/a' ]; then
             echo "There is no .changeset directory to count; the counting step above said so and this gate stands aside."
             exit 0
           fi
           if [ "$ADDED" -eq 0 ]; then
+            # Route 0, SETTLED (ruling A on #42615, ruling record 7930334339): a
+            # PR whose only changeset rows are foreign `M`/`D` rows, every one
+            # named by a `Changeset-correction:` line in the PR body, corrects
+            # pending notes and releases nothing of its own, so it passes here
+            # and the full run below prints the notice naming each note. Any
+            # unnamed row keeps the red, so COLLISION keeps its protection. The
+            # script reads the body from the event payload on disk
+            # ($GITHUB_EVENT_PATH), the way the major guard reads the clause-②
+            # line: the body never passes through this shell. Any non-zero exit,
+            # a crash included, falls through to the refusal below.
+            if node scripts/check-empty-changeset.mjs --base "$MERGE_BASE" --correction-only; then
+              exit 0
+            fi
             # The full comparison goes to the job log — that is what an author
             # reading `gh run view --log-failed`, or expanding this step in the
             # UI, actually sees. The ::error:: annotation after it is the
@@ -730,32 +744,42 @@ jobs:
                because it is CORRECTING somebody else's PENDING release note. That is
                the DELIBERATE CORRECTION class check-empty-changeset.mjs names, and it
                is a decision about a release rather than a missing declaration.
-               -> do NOT apply 'skip-changeset'. Write the confirmation on the PR --
-                  name the note and what changed under it, and get it confirmed there
-                  in writing -- and LEAVE THIS CHECK RED.
+               -> do NOT apply 'skip-changeset'. Name each corrected note on a line
+                  of its own in the PR body, and say there what changed under it:
 
-               The red is the point, and it costs nothing: 'Check Changeset' is not one
-               of the required contexts, so its red blocks no merge and the approver
-               merges over it. Staying red is what puts the decision in front of a
-               person instead of routing around it. The label is refused here for two
-               reasons rather than one: it would be a FALSE DECLARATION -- it says this
-               PR releases nothing, while the note you rewrote is a release that is
-               still pending -- and it exempts the whole job, taking the refusal that
-               names this class with it. Ruled on #18375 (ruling D, maintainer
-               2026-09-18): the 'skip-changeset' label is never applied to a PR that
-               edits an existing changeset.
+                    Changeset-correction: .changeset/FILE.md — REASON
 
-               This is said HERE rather than in that refusal on purpose. The step below
-               prints the two-class remedy (COLLISION vs DELIBERATE CORRECTION), but on
-               this class it never speaks: a PR that only corrects somebody else's note
-               adds none of its own, so THIS step fails first and that step is skipped.
-               The ADR-0087 disposition and major-bump steps after it still run and
-               judge the note you changed -- read their verdicts on this run too.
+                  This step and the empty-changeset step below then settle exactly
+                  the notes named and go green, with a notice naming each (ruling A
+                  on #42615, ruling record 7930334339). The body is re-read when the
+                  PR is edited, so writing the line needs no push. The lines printed
+                  just above this text say which rows are still unnamed, and which
+                  lines were ignored or name a file this PR does not change.
+
+               Only the named files are settled. The diff cannot tell this class from
+               a COLLISION -- you and another PR drew the same filename and yours
+               overwrote theirs (ruling D on #17712, #18160) -- and a collision author
+               never names the note they overwrote, so an unnamed row stays red. A line
+               naming a file this PR does not change clears nothing. The line is read
+               by the dispatching seat, which confirms it by its own record. The label
+               is refused here for two reasons rather than one: it would be a FALSE
+               DECLARATION -- it says this PR releases nothing, while the note you
+               rewrote is a release that is still pending -- and it exempts the whole
+               job, taking the refusal that names this class with it. Ruled on #18375
+               (ruling D, maintainer 2026-09-18): the 'skip-changeset' label is never
+               applied to a PR that edits an existing changeset.
+
+               This is said HERE as well as in that refusal on purpose. The step below
+               prints the two-class remedy (COLLISION vs DELIBERATE CORRECTION), but
+               while this step is red it never speaks: a PR that only corrects somebody
+               else's note adds none of its own, so THIS step fails first and that step
+               is skipped. The ADR-0087 disposition and major-bump steps after it still
+               run and judge the note you changed -- read their verdicts on this run too.
 
                A PR that corrects a pending note AND releases something of its own does
                both: route 1 for its own release, under a name that cannot collide
-               (.changeset/<issue>-<slug>.md), and the written confirmation above for
-               the correction. The check still stays red.
+               (.changeset/<issue>-<slug>.md), and the Changeset-correction line above
+               for the correction.
 
             1. It releases something
                -> run 'pnpm changeset' and name the packages it releases.
@@ -867,7 +891,7 @@ jobs:
           by nobody. Route 0 is not part of that trade -- it is answered by the diff,
           not by judgement, and the label is wrong there however unsure you are.
           MSG
-            echo "::error::This PR adds no changeset. FIRST: if its only .changeset rows are CHANGED, not added, this PR corrects somebody else's pending release note -- do NOT apply 'skip-changeset'; write the confirmation on the PR, naming the note and what changed under it, and leave this check red (#18375). Otherwise, if it releases nothing, apply the 'skip-changeset' label; otherwise run 'pnpm changeset' and name the packages (a 'skills/**' change releases '@objectstack/skills' and never takes the label). An empty-frontmatter changeset is NOT a third option any more: the step below rejects newly added ones (#5471), because it is a real input to changesets/action and an all-empty set stalls the release silently and greenly (#4898). Full comparison in this step's log."
+            echo "::error::This PR adds no changeset. FIRST: if its only .changeset rows are CHANGED, not added, this PR corrects somebody else's pending release note -- do NOT apply 'skip-changeset' (#18375); name each note on a PR-body line 'Changeset-correction: .changeset/FILE.md — REASON' and this check settles exactly the notes named (re-read on edit, no push). Otherwise, if it releases nothing, apply the 'skip-changeset' label; otherwise run 'pnpm changeset' and name the packages (a 'skills/**' change releases '@objectstack/skills' and never takes the label). An empty-frontmatter changeset is NOT a third option any more: the step below rejects newly added ones (#5471), because it is a real input to changesets/action and an all-empty set stalls the release silently and greenly (#4898). Full comparison in this step's log."
             exit 1
           fi
           echo "This PR adds $ADDED changeset(s), so it declares a release of its own."
@@ -963,16 +987,17 @@ jobs:
       #
       # This step and the two after it (the allow-major read and the major guard)
       # name `!cancelled()`, so they run whatever the steps above concluded. Two
-      # steps above are RED BY DESIGN on the DELIBERATE CORRECTION class, and the
-      # red is left standing on purpose: `Require a changeset` on a PR that only
-      # corrects somebody else's pending note (route 0), and the empty-changeset
-      # step on one that corrects a note AND adds its own (the foreign-changeset
-      # refusal). Under GitHub's implicit `success()` either red skipped all three
+      # steps above are RED on the DELIBERATE CORRECTION class until each corrected
+      # note is named on a `Changeset-correction:` PR-body line (ruling A on
+      # #42615), and an unnamed one stays red on purpose: `Require a changeset` on
+      # a PR that only corrects somebody else's pending note (route 0), and the
+      # empty-changeset step on one that corrects a note AND adds its own (the
+      # foreign-changeset refusal). Under GitHub's implicit `success()` either red skipped all three
       # verdicts below, on exactly the PRs most likely to carry a breaking
       # changeset, so neither the ADR-0087 disposition nor the level axis was ever
       # read on them in CI. Both gates judge `M` rows as well as `A`, so a
       # correction-only PR has something for them to judge. The job stays red on
-      # that class; it now reports every verdict on the same run.
+      # an undeclared correction; it reports every verdict on the same run.
       #
       # ⛔ Not `always()`: a cancelled run must still stop.
       #
@@ -1113,7 +1138,7 @@ jobs:
         #
         # `!cancelled()` and the `merge_base` clause are the pair the note on the
         # ADR-0087 step argues (#20784): this verdict is read even when a step
-        # above is red by design, and never against a base this job could not
+        # above is red, and never against a base this job could not
         # resolve. ⛔ Not `always()`.
         #
         # The two skip-changeset clauses keep this step exempt exactly when the

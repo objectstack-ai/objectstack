@@ -2,7 +2,8 @@
 
 /**
  * [#42844] `find`'s ORDER BY on a `Field.datetime` column, at the grain a read
- * PRESENTS: the millisecond. PostgreSQL only.
+ * PRESENTS: the millisecond. PostgreSQL here; SQL Server and Oracle, with
+ * their own statement, in `sql-driver-instant-order-federated.ts` [#42900].
  *
  * ## Why
  *
@@ -54,8 +55,9 @@
  * With no index to use, the filter is evaluated up to three times instead of
  * once. The plain expression order is used where the cut cannot help or cannot
  * be written: no `limit`, a first key that is not an instant (an index on it
- * still presorts), a latest-per read, and a row lock (`FOR UPDATE` is refused
- * over a UNION).
+ * still presorts), a latest-per read, a row lock (`FOR UPDATE` is refused
+ * over a UNION), and a filter with so many values that the cut would pass the
+ * parameters one statement may carry ({@link MAX_PARAMETERS}).
  *
  * ## Which columns
  *
@@ -79,6 +81,11 @@
 import type { Knex } from 'knex';
 import type { DriverOptions } from '@objectstack/spec/data';
 import { markColumnBaseTypesStale, primeColumnBaseTypes, primedColumnBaseType } from './fixed-read-leaf-key-type.js';
+import {
+  federatedInstantPage, federatedInstants, federatedWindow, forgetFederatedInstants, isFederatedInstantDialect, overColumn,
+  saysNotAnInstant,
+} from './sql-driver-instant-order-federated.js';
+import { MSSQL_MAX_REQUEST_PARAMETERS } from './sql-driver-in-list-ceiling.js';
 import type { SqlDriver } from './sql-driver.js';
 
 /** One ORDER BY key: the declared field, its physical column, its direction. */
@@ -87,6 +94,14 @@ export interface InstantOrderKey {
   readonly column: string;
   readonly direction: 'asc' | 'desc';
 }
+
+/** A column stored finer than a read presents it: the SQL of its presented millisecond, each `??` the column. */
+export interface PresentedInstant {
+  readonly sql: string;
+}
+
+/** The columns to order at the presented millisecond, by physical name. */
+export type PresentedInstants = ReadonlyMap<string, PresentedInstant>;
 
 /** What {@link presentedInstantColumns} reads off the driver. */
 export interface InstantOrderHost {
@@ -97,21 +112,27 @@ export interface InstantOrderHost {
 /** The base types that store an instant finer than the millisecond a read presents. */
 const FINER_THAN_PRESENTED = new Set(['pg_catalog.timestamptz', 'pg_catalog.timestamp']);
 
-const NONE: ReadonlySet<string> = new Set();
+const NONE: PresentedInstants = new Map();
+
+const PRESENTED: PresentedInstant = { sql: `date_trunc('milliseconds', ??)` };
 
 /**
- * The columns among `keys` to order at the presented millisecond: none on any
- * dialect but PostgreSQL, and no statement is sent for a read that orders by
- * no declared `datetime`.
+ * The columns among `keys` to order at the presented millisecond: none on
+ * SQLite and MySQL, and no statement is sent for a read that orders by no
+ * declared `datetime`.
  */
 export async function presentedInstantColumns(
   host: InstantOrderHost,
   object: string,
   keys: readonly InstantOrderKey[],
   options?: DriverOptions,
-): Promise<ReadonlySet<string>> {
+): Promise<PresentedInstants> {
   const declared = keys.filter((key) => host.temporalFieldKind(object, key.field) === 'datetime');
-  if (declared.length === 0 || host.getBuilder(object).client.dialect !== 'postgresql') return NONE;
+  if (declared.length === 0) return NONE;
+  const table = host.getBuilder(object);
+  const { dialect } = table.client;
+  if (isFederatedInstantDialect(dialect)) return among(declared, await federatedInstants(table, dialect, options));
+  if (dialect !== 'postgresql') return NONE;
   const isInstant = (column: string): boolean => {
     const type = primedColumnBaseType(host, object, column, options?.transaction);
     return type !== undefined && FINER_THAN_PRESENTED.has(`${type.schema}.${type.type}`);
@@ -121,7 +142,11 @@ export async function presentedInstantColumns(
     markColumnBaseTypesStale(host, object);
     await primeColumnBaseTypes(host, object, options);
   }
-  return new Set(declared.map(({ column }) => column).filter(isInstant));
+  return new Map(declared.filter(({ column }) => isInstant(column)).map(({ column }) => [column, PRESENTED]));
+}
+
+function among(keys: readonly InstantOrderKey[], instants: PresentedInstants): PresentedInstants {
+  return new Map([...instants].filter(([column]) => keys.some((key) => key.column === column)));
 }
 
 /** PostgreSQL's `undefined_function`: `date_trunc(unknown, text)` among others. */
@@ -136,18 +161,49 @@ export async function instantColumnsRetyped(
   host: InstantOrderHost,
   object: string,
   keys: readonly InstantOrderKey[],
-  ordered: ReadonlySet<string>,
+  ordered: PresentedInstants,
   error: unknown,
   options?: DriverOptions,
 ): Promise<boolean> {
-  if (ordered.size === 0 || (error as { code?: unknown } | null)?.code !== UNDEFINED_FUNCTION) return false;
+  if (ordered.size === 0) return false;
+  const table = host.getBuilder(object);
+  if (isFederatedInstantDialect(table.client.dialect)) {
+    if (!saysNotAnInstant(error)) return false;
+    forgetFederatedInstants(table);
+    // SQL Server rolls the caller's transaction back on this error: a second
+    // read would run outside it.
+    if (options?.transaction) return false;
+    const read = await federatedInstants(table, table.client.dialect, options);
+    return [...ordered.keys()].some((column) => !read.has(column));
+  }
+  if ((error as { code?: unknown } | null)?.code !== UNDEFINED_FUNCTION) return false;
   markColumnBaseTypesStale(host, object);
   if (options?.transaction) return false;
   const now = await presentedInstantColumns(host, object, keys, options);
-  return [...ordered].some((column) => !now.has(column));
+  return [...ordered.keys()].some((column) => !now.has(column));
 }
 
-const PRESENTED = `date_trunc('milliseconds', ??)`;
+/**
+ * The most parameters one statement may carry, by dialect; each measured on a
+ * live server, one more being refused. SQL Server's protocol call spends two of
+ * its {@link MSSQL_MAX_REQUEST_PARAMETERS} on the statement itself.
+ */
+const MAX_PARAMETERS: Readonly<Record<string, number>> = {
+  mssql: MSSQL_MAX_REQUEST_PARAMETERS - 2,
+  oracle: 65_535,
+  postgresql: 65_535,
+};
+
+/** The parameters the cut adds to the filter's own, at most: row counts and the window. */
+const CUT_PARAMETERS = 6;
+
+/** Whether the cut fits one statement: PostgreSQL's repeats the filter of `read` three times, the federated one does not. */
+function cutFits(read: Knex.QueryBuilder): boolean {
+  const { dialect } = read.client;
+  const copies = isFederatedInstantDialect(dialect) ? 1 : 3;
+  return copies * read.clone().toSQL().bindings.length + CUT_PARAMETERS <= MAX_PARAMETERS[dialect];
+}
+
 const BOUND = '__os_instant_bound';
 const BOUND_VALUE = '__os_instant';
 const PAGE = '__os_instant_page';
@@ -162,19 +218,22 @@ export function orderAtPresentedInstant(
   knex: Knex,
   read: Knex.QueryBuilder,
   keys: readonly InstantOrderKey[],
-  instants: ReadonlySet<string>,
+  instants: PresentedInstants,
   window: { readonly limit?: number; readonly offset?: number },
   wholeRead: boolean,
   options?: DriverOptions,
 ): Knex.QueryBuilder {
   const order = (builder: Knex.QueryBuilder, by: readonly InstantOrderKey[]): Knex.QueryBuilder => {
     for (const { column, direction } of by) {
-      if (instants.has(column)) builder.orderByRaw(`${PRESENTED} ${direction}`, [column]);
+      const instant = instants.get(column);
+      if (instant !== undefined) builder.orderByRaw(overColumn(knex, instant.sql, column, ` ${direction}`));
       else builder.orderBy(column, direction);
     }
     return builder;
   };
+  const { dialect } = read.client;
   const paged = (builder: Knex.QueryBuilder): Knex.QueryBuilder => {
+    if (isFederatedInstantDialect(dialect)) return federatedWindow(builder, dialect, window.limit, window.offset);
     if (window.offset !== undefined) builder.offset(window.offset);
     if (window.limit !== undefined) builder.limit(window.limit);
     return builder;
@@ -182,8 +241,15 @@ export function orderAtPresentedInstant(
 
   const [first, ...rest] = keys;
   const reach = Number(window.offset ?? 0) + Number(window.limit);
-  if (wholeRead || !instants.has(first.column) || !Number.isSafeInteger(reach) || !(Number(window.limit) >= 1)) {
+  const instant = instants.get(first.column);
+  if (wholeRead || instant === undefined || !Number.isSafeInteger(reach) || !(Number(window.limit) >= 1) || !cutFits(read)) {
     return paged(order(read, keys));
+  }
+
+  if (isFederatedInstantDialect(dialect)) {
+    const page = federatedInstantPage(knex, read, dialect, keys, instant, reach, order);
+    if (options?.transaction) page.transacting(options.transaction as Knex.Transaction);
+    return paged(order(page, keys));
   }
 
   const { column, direction } = first;
@@ -191,7 +257,7 @@ export function orderAtPresentedInstant(
   // No N-th row: every row is within reach. An N-th row with no value: descending,
   // only rows with no value are (they come first); ascending, every value is.
   const bound = read.clone()
-    .select(knex.raw(ascending ? `${PRESENTED} as ??` : `coalesce(${PRESENTED}, 'infinity') as ??`, [column, BOUND_VALUE]))
+    .select(knex.raw(ascending ? `${PRESENTED.sql} as ??` : `coalesce(${PRESENTED.sql}, 'infinity') as ??`, [column, BOUND_VALUE]))
     .orderBy(column, direction).limit(1).offset(reach - 1);
   const v = knex.raw('(select ?? from ??)', [BOUND_VALUE, BOUND]);
   const valued = read.clone().select('*').whereRaw(

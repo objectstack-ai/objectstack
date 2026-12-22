@@ -19,7 +19,13 @@
  *  4. Control: the same project with the helper-built action written as a
  *     literal writes every change, holds no pair and exits 0.
  *  5. The re-check over the written sources puts back only the units it
- *     disagrees with: the rest is written again and stays.
+ *     disagrees with: the rest is written again and stays. A change it reports
+ *     at a path no written entry carries puts back that conversion's units.
+ *  6. The 19.0 → 19.1 layout moves over a scaffolded app (objects built with
+ *     `Field.*`, each handed to `defineSeed`; a bundle with a string for a moved
+ *     title): every edit is written and a second run finds none left. Where the
+ *     objects are honestly shared, they are refused and the bundle's strings are
+ *     still moved.
  *
  * In-process over the real command (`MigrateMeta.run`), against temp projects
  * that link the real `@objectstack/spec`: no process is spawned and no kernel
@@ -33,7 +39,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
-import MigrateMeta from './meta.js';
+import MigrateMeta, { disagreeingUnits } from './meta.js';
 import type { AuthoredSourceWritePlan } from '../../utils/authored-source-codemod.js';
 // The packages the command reaches through dynamic imports, loaded at module top so the
 // first load is paid during collection, never inside a clocked case (`check:test-source-alias`).
@@ -109,7 +115,7 @@ interface Run {
 }
 
 /** Run the real command in-process, capturing both streams and any exit. */
-async function runMeta(dir: string, flags: string[]): Promise<Run> {
+async function runMeta(dir: string, flags: string[], from = '18'): Promise<Run> {
   const out: string[] = [];
   const err: string[] = [];
   const priorExitCode = process.exitCode;
@@ -124,7 +130,7 @@ async function runMeta(dir: string, flags: string[]): Promise<Run> {
   const error = vi.spyOn(console, 'error').mockImplementation((...a: unknown[]) => { err.push(a.join(' ')); });
   let exitCode: number | undefined;
   try {
-    await MigrateMeta.run([join(dir, 'objectstack.config.ts'), '--from', '18', ...flags], { root: CLI_ROOT });
+    await MigrateMeta.run([join(dir, 'objectstack.config.ts'), '--from', from, ...flags], { root: CLI_ROOT });
   } catch (e: any) {
     if (typeof e?.oclif?.exit !== 'number') throw e;
     exitCode = e.oclif.exit;
@@ -416,5 +422,201 @@ describe('the re-check over the written sources puts back only what it disagrees
       "target: 'https://example.com/ship_order', locations: ['selection'] }",
     );
     expect(snapshot(dir)).toEqual(expected);
+  }, RUN_TIMEOUT);
+});
+
+describe('the re-check ties a change no written entry names to the conversion that reports it', () => {
+  const entry = (path: string, conversionId: string) => ({ application: { path, conversionId } });
+  const plan = {
+    written: [entry('objects[0].lists', 'title-move'), entry('actions[0].locations', RENAME)], manual: [],
+  } as unknown as AuthoredSourceWritePlan;
+  const held = (...stillApplied: string[]) =>
+    [...disagreeingUnits(plan, { ok: false, stillApplied, vanished: [] })].map(([key, refusal]) => [key, refusal.kind]);
+
+  it('puts back that conversion\u2019s units, and no other', () => {
+    expect(held('objects[1].fields.a.title (title-move)')).toEqual([['objects[0].lists (title-move)', 'unverified']]);
+    expect(held('objects[1].fields.a.title (never-written)')).toEqual([]);
+  });
+});
+
+/** An app from the scaffold: `Field.*` objects behind barrels, each seeded with `defineSeed`, and a bundle. */
+const SCAFFOLD: Record<string, string> = {
+  'objectstack.config.ts': `import { defineStack } from '@objectstack/spec';
+import * as objects from './src/objects';
+import * as data from './src/data';
+import * as translations from './src/translations';
+
+const exportsOf = <M extends object>(barrel: M): M[keyof M][] => Object.values(barrel);
+
+export default defineStack({
+  manifest: { id: 'com.example.seeded', namespace: 'seeded', version: '0.1.0', type: 'app', name: 'Seeded', engines: { protocol: '^19' } },
+  objects: exportsOf(objects),
+  data: [...exportsOf(data)],
+  translations: exportsOf(translations),
+});
+`,
+  'src/objects/index.ts': `export { Company } from './company.object';
+export { Deal } from './deal.object';
+export { DealLine } from './deal-line.object';
+`,
+  'src/objects/company.object.ts': `import { ObjectSchema, Field } from '@objectstack/spec/data';
+
+export const Company = ObjectSchema.create({
+  name: 'seeded_company',
+  label: 'Company',
+  sharingModel: 'private',
+  fields: {
+    name: Field.text({ label: 'Name', required: true }),
+  },
+  fieldGroups: [
+    // The company itself.
+    { key: 'company', label: 'Company', fields: ['name'] },
+  ],
+});
+`,
+  'src/objects/deal.object.ts': `import { ObjectSchema, Field } from '@objectstack/spec/data';
+
+export const Deal = ObjectSchema.create({
+  name: 'seeded_deal',
+  label: 'Deal',
+  sharingModel: 'private',
+  fields: {
+    name: Field.text({ label: 'Name', required: true }),
+    company: Field.lookup('seeded_company', {
+      label: 'Company',
+      relatedList: 'primary',
+      relatedListTitle: 'Open Deals',
+      relatedListColumns: ['name', 'amount'],
+    }),
+    amount: Field.currency({ label: 'Amount' }),
+  },
+  fieldGroups: [
+    { key: 'deal', label: 'Deal', fields: ['name', 'company', 'amount'] },
+    { key: 'lines', label: 'Lines', relatedList: 'seeded_deal_line' },
+  ],
+});
+`,
+  'src/objects/deal-line.object.ts': `import { ObjectSchema, Field } from '@objectstack/spec/data';
+
+export const DealLine = ObjectSchema.create({
+  name: 'seeded_deal_line',
+  label: 'Deal Line',
+  sharingModel: 'controlled_by_parent',
+  fields: {
+    name: Field.text({ label: 'Name', required: true }),
+    deal: Field.masterDetail('seeded_deal', {
+      label: 'Deal',
+      required: true,
+      inlineEdit: 'grid',
+      inlineTitle: 'Line Items',
+    }),
+  },
+});
+`,
+  'src/data/index.ts': `import { defineSeed } from '@objectstack/spec/data';
+import { Company, Deal, DealLine } from '../objects';
+
+export const companies = defineSeed(Company, { externalId: 'name', records: [{ name: 'Acme' }] });
+export const deals = defineSeed(Deal, { externalId: 'name', records: [{ name: 'Renewal', company: 'Acme' }] });
+export const lines = defineSeed(DealLine, { externalId: 'name', records: [{ name: 'Seats', deal: 'Renewal' }] });
+`,
+  'src/translations/index.ts': `export const bundle = {
+  de: {
+    objects: {
+      seeded_deal: { label: 'Geschäft', fields: { company: { label: 'Firma', relatedListTitle: 'Offene Geschäfte' } } },
+      seeded_deal_line: { fields: { deal: { inlineTitle: 'Positionen' } } },
+      seeded_company: { label: 'Firma' },
+    },
+  },
+};
+`,
+};
+
+/** The bundle with its two strings at the address the title moved to. */
+const MOVED_BUNDLE = [
+  [", relatedListTitle: 'Offene Geschäfte'", ''],
+  ["label: 'Geschäft', fields: { company: { label: 'Firma' } } }",
+    "label: 'Geschäft', fields: { company: { label: 'Firma' } }, _sections: { lines: { label: 'Positionen' } } }"],
+  ["      seeded_deal_line: { fields: { deal: { inlineTitle: 'Positionen' } } },\n", ''],
+  ["seeded_company: { label: 'Firma' }", "seeded_company: { label: 'Firma', _relatedLists: { seeded_deal: { label: 'Offene Geschäfte' } } }"],
+].reduce((text, [from, to]) => edit(text, from!, to!), SCAFFOLD['src/translations/index.ts']!);
+
+const TITLE = 'field-title-keys-to-parent';
+const BUNDLE_SITES = [
+  `translations[0].de.objects.seeded_company._relatedLists.seeded_deal.label (${TITLE})`,
+  `translations[0].de.objects.seeded_deal._sections.lines.label (${TITLE})`,
+];
+
+describe('the 19.0 → 19.1 layout moves over a scaffolded app', () => {
+  it('writes every edit into the objects it seeds and the bundle, and a second run finds none left', async () => {
+    const dir = writeProject(SCAFFOLD);
+    const run = await runMeta(dir, ['--write', '--json'], '19.0');
+    const out = json(run);
+    expect(out.write.manual).toEqual([]);
+    expect(out.write.status).toBe('written');
+    expect(run.exitCode, run.stderr).toBeUndefined();
+    expect(sites(out.write.written)).toEqual(sites(out.applied));
+    expect(sites(out.applied)).toEqual(expect.arrayContaining(BUNDLE_SITES));
+
+    const company = SCAFFOLD['src/objects/company.object.ts']!;
+    const deal = SCAFFOLD['src/objects/deal.object.ts']!;
+    expect(snapshot(dir)).toEqual({
+      ...SCAFFOLD,
+      'src/objects/company.object.ts': edit(company, `fields: ['name'] },
+  ],
+`, `fields: ['name'] },
+    { key: 'seeded_deal', label: 'Open Deals', relatedList: 'seeded_deal.company' },
+  ],
+  relatedLists: [{ list: 'seeded_deal', columns: ['name', 'amount'], label: 'Open Deals' }, '*'],
+`),
+      'src/objects/deal.object.ts': edit(edit(deal, `      relatedList: 'primary',
+      relatedListTitle: 'Open Deals',
+      relatedListColumns: ['name', 'amount'],
+`, ''), "label: 'Lines', relatedList: 'seeded_deal_line'", "label: 'Line Items', relatedList: 'seeded_deal_line', inlineEdit: 'grid'"),
+      'src/objects/deal-line.object.ts': edit(SCAFFOLD['src/objects/deal-line.object.ts']!, `      inlineEdit: 'grid',
+      inlineTitle: 'Line Items',
+`, ''),
+      'src/translations/index.ts': MOVED_BUNDLE,
+    });
+
+    // A move is reported at the key it took, with where that key went.
+    const title = out.write.written.find((w: any) => w.path === 'objects[0].relatedLists' && w.conversionId === TITLE);
+    expect(title).toMatchObject({
+      movedFrom: 'objects[1].fields.company.relatedListTitle',
+      file: 'src/objects/deal.object.ts',
+      line: lineOf(deal, 'relatedListTitle'),
+      movedTo: { file: 'src/objects/company.object.ts' },
+    });
+
+    expect(json(await runMeta(dir, ['--json'], '19.0')).applied).toEqual([]);
+  }, RUN_TIMEOUT);
+
+  it('leaves the objects where `defineSeed` is a function of the project, and still moves the bundle’s strings', async () => {
+    const dir = writeProject({
+      ...SCAFFOLD,
+      'src/data/index.ts': edit(SCAFFOLD['src/data/index.ts']!, "'@objectstack/spec/data'", "'../seed'"),
+      'src/seed.ts': `import { defineSeed as seedOf } from '@objectstack/spec/data';
+
+export const defineSeed = (object: any, seed: any) => seedOf(object, seed);
+`,
+    });
+    const before = snapshot(dir);
+    const run = await runMeta(dir, ['--write', '--json'], '19.0');
+    expect(run.exitCode, run.stderr).toBe(1);
+    const out = json(run);
+    expect(out.write.status).toBe('written');
+    expect(sites(out.write.written)).toEqual(BUNDLE_SITES);
+    expect(new Set(out.write.manual.map((m: any) => m.kind))).toEqual(new Set(['shared']));
+    expect(out.write.verification).toEqual({ ok: true, stillApplied: [], vanished: [] });
+    expect(snapshot(dir)).toEqual({ ...before, 'src/translations/index.ts': MOVED_BUNDLE });
+  }, RUN_TIMEOUT);
+
+  it('prints a move under the file it left and the file it went to', async () => {
+    const run = await runMeta(writeProject(SCAFFOLD), ['--write'], '19.0');
+    const group = writeGroup(run.stdout);
+    const deal = SCAFFOLD['src/objects/deal.object.ts']!;
+    expect(group).toContain(`:${lineOf(deal, 'relatedListTitle')} objects[1].fields.company.relatedListTitle (${TITLE})`);
+    expect(group.some((l) => /^:\d+ objects\[0\]\.relatedLists ← objects\[1\]\.fields\.company\.relatedListTitle /.test(l)), group.join('\n'))
+      .toBe(true);
   }, RUN_TIMEOUT);
 });

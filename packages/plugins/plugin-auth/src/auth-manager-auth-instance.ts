@@ -57,7 +57,7 @@ import { audiencePermitsSelfRegistration } from '@objectstack/spec/system';
 import { readEnvWithDeprecation } from '@objectstack/types';
 import { readAccountInvitation, settleImportResetDelivery } from './account-invitation-marker.js';
 import { withLockoutRefusal } from './sign-in-lockout-refusal.js';
-import { refuseDevSeedPasswordSignIn, withDevSeedPasswordRefusal } from './dev-seed-credential.js';
+import { refuseDevSeedPasswordChoice, refuseDevSeedPasswordSignIn, withDevSeedPasswordRefusal } from './dev-seed-credential.js';
 import { resolveEmailVerificationRequirement } from './audience-posture.js';
 import { globalAfterHook, type AfterHookHost } from './auth-manager-after-hook.js';
 import { globalBeforeHook, type BeforeHookHost } from './auth-manager-before-hook.js';
@@ -899,6 +899,9 @@ export async function createAuthInstance(this: AuthInstanceHost): Promise<Auth<a
         // refused outside development mode, before any account is read
         // (`dev-seed-credential.ts`).
         await refuseDevSeedPasswordSignIn(ctx);
+        // And no door sets it, so no account is created or moved onto a
+        // password its next sign-in would refuse.
+        await refuseDevSeedPasswordChoice(ctx);
         const readConfig = () => this.config;
         const host: BeforeHookHost = {
           admitSignInAttempt: (...a) => this.admitSignInAttempt(...a),

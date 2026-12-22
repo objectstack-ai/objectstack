@@ -628,8 +628,9 @@ export interface WriteOutcome {
  * `path (conversionId)`, each with the refusal it is left with (#38922): an
  * entry the re-run still converts, and every written entry of a conversion
  * one of whose left entries the re-run no longer converts (the write of that
- * conversion's other sites took away what produced it). Empty when the
- * disagreement names no written entry.
+ * conversion's other sites took away what produced it), or which the re-run
+ * reports at a path no written entry carries. Empty when the disagreement
+ * names no conversion this write wrote for.
  */
 export function disagreeingUnits(plan: AuthoredSourceWritePlan, verification: WriteVerification): Map<string, CodemodRefusal> {
   const key = (a: { path: string; conversionId: string }) => `${a.path} (${a.conversionId})`;
@@ -642,6 +643,20 @@ export function disagreeingUnits(plan: AuthoredSourceWritePlan, verification: Wr
       kind: 'unverified',
       reason: 'it was written, and re-running the chain over the written sources still converted it, so its edits were put back',
     });
+  }
+  // A change the re-run reports under a path no written entry carries is what
+  // its conversion made of the sources this write left: that conversion's.
+  const named = new Set(written.map(key));
+  for (const k of still) {
+    if (named.has(k)) continue;
+    for (const a of written) {
+      if (!k.endsWith(` (${a.conversionId})`) || out.has(key(a))) continue;
+      out.set(key(a), {
+        kind: 'unverified',
+        reason: 'it was written, and re-running the chain over the written sources then converted '
+          + `\`${k.slice(0, -` (${a.conversionId})`.length)}\`, which this write does not name, so its edits were put back`,
+      });
+    }
   }
   const gone = verification.vanished.flatMap((k) => {
     const left = [...plan.manual.map((m) => m.application), ...(plan.range?.status === 'manual' ? [rangeEntry(plan.range)] : [])];
@@ -679,8 +694,10 @@ export function writeOutcomeJson(outcome: WriteOutcome) {
       path: w.application.path,
       file: w.file,
       line: w.line,
-      // A move to another place of the stack: where its destination was written.
+      // A move to another place of the stack: where its destination was written,
+      // and, for one reported at its destination, the path `file` and `line` point at.
       ...(w.movedTo ? { movedTo: w.movedTo } : {}),
+      ...(w.movedFrom ? { movedFrom: w.movedFrom } : {}),
     })),
     manual: plan.manual.map((m) => ({
       conversionId: m.application.conversionId,
@@ -866,11 +883,12 @@ function printWriteOutcome(outcome: WriteOutcome, appliedCount: number): void {
     for (const r of chainFiles) {
       console.log(`    ${chalk.white(r.file)}`);
       for (const w of plan.written.filter((x) => x.file === r.file)) {
-        console.log(`      ${chalk.dim(`:${w.line}`)} ${w.application.path} ${chalk.dim(`(${w.application.conversionId})`)}`);
+        console.log(`      ${chalk.dim(`:${w.line}`)} ${w.movedFrom ?? w.application.path} ${chalk.dim(`(${w.application.conversionId})`)}`);
       }
       for (const w of plan.written.filter((x) => x.movedTo?.file === r.file)) {
         console.log(
-          `      ${chalk.dim(`:${w.movedTo!.line}`)} ${w.application.to} ← ${w.application.path} `
+          `      ${chalk.dim(`:${w.movedTo!.line}`)} `
+          + `${w.movedFrom ? w.application.path : w.application.to} ← ${w.movedFrom ?? w.application.path} `
           + chalk.dim(`(${w.application.conversionId})`),
         );
       }

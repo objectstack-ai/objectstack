@@ -19,8 +19,8 @@
  * method's docblock on the engine is its contract. A private member's docblock
  * moved here with its body. The module reads what it does not own through a
  * getter thunk or a forwarding arrow the engine hands its constructor, read at
- * call time: its flow map and the slot readers (`resolveFlowKey`,
- * `flowCallerPackage`, `flowSlotPackage`, `flowKeyNow`); its enablement
+ * call time: its flow map and the slot readers (`resolveFlowCallOfRun`,
+ * `flowSlotPackage`, `flowKeyNow`); its enablement
  * gate and the disabled flow's message; the body checksum and the node input
  * check of a flow; the evaluation module's run context, variables and
  * terminal messages (#38905 item 6); the engine's condition evaluation; the suspension module's run
@@ -91,6 +91,8 @@ import type { FlowCatalogModule } from './engine-flow-catalog.js';
 import type { EngineCollaborators } from './engine-collaborators.js';
 import type { FlowEvaluation } from './engine-evaluation.js';
 import type { SuspensionModule } from './engine-suspension.js';
+import type { SuspendedRunsModule } from './engine-suspended-runs.js';
+import type { ConsumedSuspensionModule } from './engine-consumed-suspension.js';
 import type { DispatchModule } from './engine-dispatch.js';
 import type { ExtensionsModule } from './engine-extensions.js';
 import type { EnablementModule } from './engine-enablement.js';
@@ -149,12 +151,11 @@ export class RunModule {
         options: Pick<AutomationEngineOptions, 'maxLogSize' | 'runSummaryLog'> | undefined,
         private readonly collaborators: EngineCollaborators,
         private readonly readFlows: () => AutomationEngine['flows'],
-        private readonly readStore: () => SuspensionModule['store'],
-        private readonly readConsumedSuspensions: () => SuspensionModule['consumedSuspensions'],
+        private readonly readStore: () => SuspendedRunsModule['store'],
+        private readonly readConsumedSuspensions: () => ConsumedSuspensionModule['consumedSuspensions'],
         private readonly engineCancelRun: AutomationEngine['cancelRun'],
         private readonly engineListRunsPage: AutomationEngine['listRunsPage'],
-        private readonly resolveFlowKey: FlowSlotsModule['resolveFlowKey'],
-        private readonly flowCallerPackage: FlowSlotsModule['flowCallerPackage'],
+        private readonly resolveFlowCallOfRun: FlowSlotsModule['resolveFlowCallOfRun'],
         private readonly flowSlotPackage: FlowSlotsModule['flowSlotPackage'],
         private readonly flowKeyNow: FlowSlotsModule['flowKeyNow'],
         private readonly isFlowEnabled: EnablementModule['isFlowEnabled'],
@@ -183,8 +184,8 @@ export class RunModule {
     // the moment the body reads it, as the bodies read them on the engine.
     private get logger(): Logger { return this.collaborators.logger; }
     private get flows(): AutomationEngine['flows'] { return this.readFlows(); }
-    private get store(): SuspensionModule['store'] { return this.readStore(); }
-    private get consumedSuspensions(): SuspensionModule['consumedSuspensions'] { return this.readConsumedSuspensions(); }
+    private get store(): SuspendedRunsModule['store'] { return this.readStore(); }
+    private get consumedSuspensions(): ConsumedSuspensionModule['consumedSuspensions'] { return this.readConsumedSuspensions(); }
 
     /** The bound of the in-memory run log: what the dispatch module reads as the missed-run bound when the store declares none. */
     readMaxLogSize(): number {
@@ -196,8 +197,7 @@ export class RunModule {
         const readFlows = this.readFlows;
         const collaborators = this.collaborators;
         const host: ChildFlowStartAdmissionHost = {
-            resolveFlowKey: this.resolveFlowKey,
-            flowCallerPackage: this.flowCallerPackage,
+            resolveFlowCallOfRun: this.resolveFlowCallOfRun,
             get flows() { return readFlows(); },
             get userGrantsResolver() { return collaborators.userGrantsResolver; },
         };
@@ -222,7 +222,7 @@ export class RunModule {
         // [#31696] A slot key is no flow's name: not found, as for any name
         // this engine holds no flow of.
         if (isSlotKeySpelling(flowName)) return { success: false, error: `Flow '${flowName}' not found` };
-        const resolved = this.resolveFlowKey(flowName, this.flowCallerPackage(context));
+        const resolved = this.resolveFlowCallOfRun(flowName, context);
         if ('refusal' in resolved) return { success: false, error: resolved.refusal.message };
         // [#33386] No served holder reaches the name: as for a flow this engine does not hold.
         // [#33905] Nor does a disabled package's flow of a name it holds alone.

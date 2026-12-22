@@ -341,7 +341,10 @@ details: **[Explain Engine](/docs/permissions/explain)**.
 
 Every user-grant row (`sys_user_position`, `sys_user_permission_set`) carries
 optional **effective-dating columns** — `valid_from` / `valid_until` (half-open
-`[from, until)`, UTC; null = unbounded).
+`[from, until)`, UTC; null = unbounded). On `sys_user_permission_set` a set
+given to a person directly must state its `valid_until` and its `reason`: see
+[Assigning permission sets](/docs/permissions/permission-sets#assigning-permission-sets)
+for the rule and for the writes it does not judge.
 
 ADR-0091 D1 declared four further nullable columns on both grant tables:
 `reason`, `delegated_from`, `last_certified_at`, `certified_by`. Three of the
@@ -360,7 +363,7 @@ here" are very different statements:
 
 | Column | On `sys_user_position` | On `sys_user_permission_set` |
 |---|---|---|
-| `reason` | **Enforced at runtime.** The D3 delegation gate rejects a delegation insert whose row carries no non-empty `reason` — the dual-audit half described below. | **Written by the platform, read by nothing.** The org-admin grant auto-derived from a membership grade stamps its own provenance here; no gate, resolver or lint reads the value back. |
+| `reason` | **Enforced at runtime.** The D3 delegation gate rejects a delegation insert whose row carries no non-empty `reason` — the dual-audit half described below. | **Required when a set is given to a person directly.** The engine refuses the write with `400` when it is empty, or when an update clears it. No resolver or lint reads the text back. The org-admin grant auto-derived from a membership grade stamps its own provenance here. |
 | `delegated_from` | **Enforced at runtime, and load-bearing.** Stamping it is what *makes* a write a delegation: the gate requires it to name the writer and refuses to re-delegate a row that itself arrived by delegation, and the explain engine attributes the position "via delegation from X, until Y". | **Not declared — retired.** Removed under ADR-0049 enforce-or-remove (maintainer ruling 2026-08-18): both runtime readers opposite are guarded on `sys_user_position`, so here the column was provenance an author could record and nothing checked or acted on. A row written with the key today is refused as an undeclared field (`400 INVALID_FIELD`). If permission-set-granularity delegation is ever wanted, the column returns together with a runtime reader in the same change. |
 | `last_certified_at` / `certified_by` | **Inert** — the ADR-0091 D5 recertification *substrate*, storage and nothing more. | **Inert** — identically. |
 
@@ -393,8 +396,9 @@ population it reads now (platform administrators for a grant or
 activation-ledger write; every administrator who can sign in for a ban, a user
 removal, a membership change or an organization change) with and without the
 write, and refuses the write when, from that instant, nobody in it would be
-left who would still stand without the write. Grant the set to another user
-with no end date first, leave the end date empty, or declare an
+left who would still stand without the write. Create another
+user with the set first (a set given in Create User has no end date, a set
+given to an existing user must have one), or declare an
 `OS_PLATFORM_OWNER_EMAIL` administrator. A write that does not cause the lapse
 is not refused for it: extending or clearing an end date the row already
 carries ends no standing the stored row did not already end.

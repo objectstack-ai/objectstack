@@ -1,10 +1,10 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * The two per-table questions the catalog reads in
- * `sql-driver-introspection.ts` share: which PostgreSQL relation a name handed
- * to one of them means, and what the whole-schema read says when one table of
- * the list cannot be read. `index.ts` re-exports nothing from this module.
+ * The per-table questions the catalog reads in `sql-driver-introspection.ts`
+ * share: how a name handed to one of them is spelled for SQLite, which
+ * PostgreSQL relation it means, and what the whole-schema read says when one
+ * table of the list cannot be read. `index.ts` re-exports nothing from this module.
  */
 
 import { StandardErrorCode } from '@objectstack/spec/api';
@@ -12,6 +12,16 @@ import { redactStatementFromMessage } from '@objectstack/types';
 import { OWN_STATEMENT_FAULT } from './sql-driver.js';
 
 const quotePostgresIdentifier = (name: string): string => `"${name.replace(/"/g, '""')}"`;
+
+/**
+ * A catalog name as the argument of a SQLite `PRAGMA`, which takes no bind.
+ *
+ * Quoted, never stripped to its plain characters: `order items` stripped is
+ * `orderitems`, so the read answered an empty key for the table, or the key of
+ * a table that really has that name. Index names need it too. SQLite builds the
+ * name of an automatic index from the table's (`sqlite_autoindex_order items_1`).
+ */
+export const quoteSqliteIdentifier = (name: string): string => `"${name.replace(/"/g, '""')}"`;
 
 /**
  * The two spellings a PostgreSQL read resolves `tableName` through, as binds

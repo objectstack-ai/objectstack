@@ -110,7 +110,7 @@ these are the only values that are ever written:
 | `update` | `installAuditWriters` (this package) | `afterUpdate`, only when the diff is non-empty |
 | `delete` | `installAuditWriters` (this package) | `afterDelete` |
 | `restore` | `installRestoreAudit` (this package) | a recycle-bin restore, one row per record brought back |
-| `purge` | `installRecycleBinRemovalAudit` (this package) | a recycle-bin entry purged, or an object's bin emptied: who removed it for good, never what it held |
+| `purge` | `installRecycleBinRemovalAudit` (this package) | a recycle-bin entry purged, or an object's bin emptied (one row per organization whose entries went, each with its own count): who removed it for good, never what it held |
 | `login` | `createAuthEventAuditSink` (this package), called by `@objectstack/plugin-auth` | session start |
 | `logout` | `createAuthEventAuditSink` (this package), called by `@objectstack/plugin-auth` | session end |
 | `login_failed` | `createAuthEventAuditSink` (this package), called by `@objectstack/plugin-auth` | a refused password sign-in (`/sign-in/email`) that names an existing account |

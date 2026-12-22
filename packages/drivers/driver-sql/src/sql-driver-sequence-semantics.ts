@@ -45,6 +45,7 @@ import { isUnbackedConflictTargetError } from '@objectstack/types';
 import { GLOBAL_TENANT } from './schema-drift.js';
 import type { PhysicalIndex } from './schema-drift.js';
 import { withUpsertConflictClause } from './upsert-conflict-clause.js';
+import { orValueRefusal, writeValueRefusal } from './sql-driver-value-refusal.js';
 import { applyExactTextCollation, resolveExactTextCollation } from './mysql-text-collation.js';
 import type { Knex } from 'knex';
 import { assignInsertKey, insertKeySource, insertLearningKeys } from './sql-driver-federated-key.js';
@@ -114,6 +115,7 @@ export interface SequenceSemanticsHost {
   updatedAtStamp: SqlDriver['updatedAtStamp'];
   updatedAtStampIsPresumed: SqlDriver['updatedAtStampIsPresumed'];
   upsertTenantGuard: SqlDriver['upsertTenantGuard'];
+  readonly valueShapeFields: SqlDriver['valueShapeFields'];
 }
 
 /** The bodies of the "The sequence semantics a second face shares, stated once" section of `SqlDriver`: a stateless facet, called by the class's stubs. */
@@ -285,7 +287,7 @@ export class SequenceSemanticsFacet {
   }
 
   /** The body of `SqlDriver#update`; the method's docblock there is its contract. */
-  static async update(this: Pick<SequenceSemanticsHost, 'applyTenantScope' | 'applyWriteColumnMap' | 'auditMissingTenant' | 'formatInput' | 'formatOutput' | 'getBuilder' | 'isOracle' | 'keepSuppliedUpdatedAt' | 'oracleUuidBinding' | 'primeOracleRawUuidColumns' | 'remoteColumn' | 'rotatedUpdateById' | 'rotationShardsOf' | 'stampsUpdatedAt' | 'updateWithPresumedTimestamp' | 'updatedAtStamp' | 'updatedAtStampIsPresumed'>, object: string, id: string | number, data: Record<string, any>, options?: DriverOptions): Promise<Record<string, unknown> | null> {
+  static async update(this: Pick<SequenceSemanticsHost, 'applyTenantScope' | 'applyWriteColumnMap' | 'auditMissingTenant' | 'formatInput' | 'formatOutput' | 'getBuilder' | 'isOracle' | 'keepSuppliedUpdatedAt' | 'oracleUuidBinding' | 'primeOracleRawUuidColumns' | 'remoteColumn' | 'rotatedUpdateById' | 'rotationShardsOf' | 'stampsUpdatedAt' | 'updateWithPresumedTimestamp' | 'updatedAtStamp' | 'updatedAtStampIsPresumed' | 'valueShapeFields'>, object: string, id: string | number, data: Record<string, any>, options?: DriverOptions): Promise<Record<string, unknown> | null> {
     // [#31390] On Oracle a federated object's RAW(16) uuid columns are read from
     // the remote catalog before a comparand or a written value is bound.
     if (this.isOracle) await this.primeOracleRawUuidColumns(object);
@@ -305,7 +307,7 @@ export class SequenceSemanticsFacet {
     const issue = (payload: Record<string, any>, issueOptions?: DriverOptions): Promise<number> => {
       const builder = this.getBuilder(object, issueOptions).where(idColumn, idComparand as any);
       this.applyTenantScope(builder, object, issueOptions);
-      return builder.update(payload) as unknown as Promise<number>;
+      return orValueRefusal(this, object, [payload], builder.update(payload) as unknown as Promise<number>);
     };
 
     if (this.stampsUpdatedAt(object) && !this.keepSuppliedUpdatedAt(formatted, options)) {
@@ -560,7 +562,7 @@ export class SequenceSemanticsFacet {
   }
 
   /** The body of `SqlDriver#upsert`; the method's docblock there is its contract. */
-  static async upsert(this: Pick<SequenceSemanticsHost, 'applyTenantScope' | 'applyWriteColumnMap' | 'assertConflictTargetBackedWithoutClause' | 'assertConflictTargetHonoured' | 'assertMergeLandedInWrittenOrganization' | 'assertMergeLandedOnSuppliedIdentity' | 'auditMissingTenant' | 'collidingAutoNumberReservations' | 'fillAutoNumberFields' | 'formatInput' | 'formatOutput' | 'getBuilder' | 'injectTenantOnInsert' | 'insertOnlyUpsertColumns' | 'isMysql' | 'isOracle' | 'knex' | 'mergeLandsInWrittenOrganization' | 'physicalTableByObject' | 'resolveTenantField' | 'resyncSequenceToDataMax' | 'remoteColumn' | 'rotationWriteTarget' | 'stampInsertTimestamps' | 'stampUpsertUpdatedAt' | 'upsertTenantGuard'>, object: string, data: Record<string, any>, conflictKeys?: string[], options?: DriverOptions): Promise<Record<string, unknown>> {
+  static async upsert(this: Pick<SequenceSemanticsHost, 'applyTenantScope' | 'applyWriteColumnMap' | 'assertConflictTargetBackedWithoutClause' | 'assertConflictTargetHonoured' | 'assertMergeLandedInWrittenOrganization' | 'assertMergeLandedOnSuppliedIdentity' | 'auditMissingTenant' | 'collidingAutoNumberReservations' | 'fillAutoNumberFields' | 'formatInput' | 'formatOutput' | 'getBuilder' | 'injectTenantOnInsert' | 'insertOnlyUpsertColumns' | 'isMysql' | 'isOracle' | 'knex' | 'mergeLandsInWrittenOrganization' | 'physicalTableByObject' | 'remoteColumn' | 'resolveTenantField' | 'resyncSequenceToDataMax' | 'rotationWriteTarget' | 'stampInsertTimestamps' | 'stampUpsertUpdatedAt' | 'upsertTenantGuard' | 'valueShapeFields'>, object: string, data: Record<string, any>, conflictKeys?: string[], options?: DriverOptions): Promise<Record<string, unknown>> {
     if (this.isOracle) throw oracleUpsertUnsupportedError(object);
     const { _id, ...rest } = data;
     const toUpsert = { ...rest };
@@ -903,6 +905,9 @@ export class SequenceSemanticsFacet {
         // it is the only placement that envelopes BOTH exits below: a refusal
         // recognised after the branch would still escape raw whenever
         // `mayRetry` is false.
+        // [#42834] A value the database would not store is the caller's to fix.
+        const refused = writeValueRefusal(this, object, [sent], error);
+        if (refused) throw refused;
         if (isUnbackedConflictTargetError(error)) throw refuseUnbackedConflictTarget(object, mergeKeys, error);
         if (!mayRetry || attempt >= AUTONUMBER_COLLISION_RETRIES) throw error;
         const colliding = await this.collidingAutoNumberReservations(error, reservations, options);
@@ -930,8 +935,10 @@ export class SequenceSemanticsFacet {
     // legs: the inserted row carries them, and the merged row is the one that
     // matched them. A conflict key the row leaves empty cannot have matched
     // (NULL never conflicts), so the statement inserted and the row carries
-    // `toUpsert.id`, which the INSERT answered where the database made it. On the default `['id']` target the two readings are the
-    // same query. The tenant scope is applied to either, as before.
+    // `toUpsert.id`, which the INSERT answered where the database made it. On
+    // the default `['id']` target the two readings are the same query, unless
+    // the row came without an id. The tenant scope is applied to either, as
+    // before.
     const matchedOn = conflictColumns.every((c) => sent[c] !== undefined && sent[c] !== null);
     const readback = this.getBuilder(object, options);
     if (matchedOn) for (const c of conflictColumns) readback.where(c, sent[c]);
@@ -960,7 +967,7 @@ export class SequenceSemanticsFacet {
   }
 
   /** The body of `SqlDriver#delete`; the method's docblock there is its contract. */
-  static async delete(this: Pick<SequenceSemanticsHost, 'applyTenantScope' | 'auditMissingTenant' | 'getBuilder' | 'isOracle' | 'oracleUuidBinding' | 'primeOracleRawUuidColumns' | 'remoteColumn' | 'rotationShardsOf'>, object: string, id: string | number, options?: DriverOptions): Promise<boolean> {
+  static async delete(this: Pick<SequenceSemanticsHost, 'applyTenantScope' | 'auditMissingTenant' | 'getBuilder' | 'isOracle' | 'oracleUuidBinding' | 'primeOracleRawUuidColumns' | 'remoteColumn' | 'rotationShardsOf' | 'valueShapeFields'>, object: string, id: string | number, options?: DriverOptions): Promise<boolean> {
     // [#31390] On Oracle a federated object's RAW(16) uuid columns are read from
     // the remote catalog before a comparand or a written value is bound.
     if (this.isOracle) await this.primeOracleRawUuidColumns(object);
@@ -971,7 +978,7 @@ export class SequenceSemanticsFacet {
       for (const shard of rotationShards) {
         const builder = this.getBuilder(shard, options).where('id', id);
         this.applyTenantScope(builder, object, options);
-        const count = await builder.delete();
+        const count = await orValueRefusal(this, object, [], builder.delete());
         if (count > 0) return true;
       }
       return false;
@@ -984,7 +991,7 @@ export class SequenceSemanticsFacet {
       this.oracleUuidBinding(object, 'id', id, 'comparand') as any,
     );
     this.applyTenantScope(builder, object, options);
-    const count = await builder.delete();
+    const count = await orValueRefusal(this, object, [], builder.delete());
     return count > 0;
   }
 }

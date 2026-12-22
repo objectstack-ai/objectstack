@@ -135,6 +135,7 @@ whether or not the stack lists it. Declare what the app uses
 | `webhooks` | outbound webhooks | open | on `requires` |
 | `record-context` | get_record_context over MCP | open | on `requires` |
 | `knowledge` | knowledge search and its vector store | open | on `requires`, or a shipped `knowledgeSources` item |
+| `print` | record print to PDF | open | every boot |
 | `hierarchy-security` | hierarchy-relative permission scopes | enterprise | on `requires` |
 | `ai-seat` | the AI-seat tier | cloud | on `requires` |
 | `governance` | the governance tier | cloud | on `requires` |
