@@ -74,15 +74,8 @@ const post = (body: unknown): Request =>
  */
 function fakeEngine(rows: Record<string, Record<string, unknown>> = {}, opts: { readFails?: boolean } = {}) {
   const inserts: Array<{ object: string; data: Record<string, unknown> }> = [];
-  // #42235: the ban cause lands through the engine (the vendor's adapter drops it).
-  const updates: Array<{ object: string; data: Record<string, unknown> }> = [];
   return {
     inserts,
-    updates,
-    update: async (object: string, data: Record<string, unknown>) => {
-      updates.push({ object, data });
-      return data;
-    },
     find: async (object: string, query?: { where?: { id?: string } }) => {
       if (opts.readFails) throw new Error('store down');
       const row = object === 'sys_user' ? rows[query?.where?.id ?? ''] : undefined;
@@ -116,25 +109,6 @@ describe('#9652 runAdminBanUser', () => {
     expect(rec.sessionsDeletedFor).toEqual(['usr_target']);
   });
 
-  it('#42235 an administrator\'s ban carries no cause: it clears one a ban before it recorded, through the engine, after the vendor\'s columns', async () => {
-    const { ctx, rec } = fakeContext({ credentialHolders: ['usr_target', 'usr_admin'] });
-    const engine = fakeEngine();
-    const order: string[] = [];
-    const vendorUpdate = ctx.internalAdapter.updateUser;
-    ctx.internalAdapter.updateUser = async (id, data) => {
-      order.push('vendor');
-      return vendorUpdate(id, data);
-    };
-    const engineUpdate = engine.update;
-    engine.update = async (object, data) => {
-      order.push('engine');
-      return engineUpdate(object, data);
-    };
-    await runAdminBanUser(depsFor(ctx, engine), ADMIN, post({ userId: 'usr_target', banReason: 'abuse' }));
-    expect(rec.updates[0].data).not.toHaveProperty('banCause');
-    expect(engine.updates).toEqual([{ object: 'sys_user', data: { id: 'usr_target', ban_cause: null } }]);
-    expect(order).toEqual(['vendor', 'engine']);
-  });
 
   it("#42235 stores no reason when none is given, never the vendor's English 'No reason'", async () => {
     const { ctx, rec } = fakeContext({ credentialHolders: ['usr_target', 'usr_admin'] });
@@ -205,12 +179,7 @@ describe('#9652 runAdminUnbanUser', () => {
     expect(rec.updates[0].data).toMatchObject({ banned: false, banReason: null, banExpires: null });
   });
 
-  it('#42235 clears the ban cause too, through the engine', async () => {
-    const { ctx } = fakeContext({});
-    const engine = fakeEngine();
-    await runAdminUnbanUser(depsFor(ctx, engine), ADMIN, post({ userId: 'usr_target' }));
-    expect(engine.updates).toEqual([{ object: 'sys_user', data: { id: 'usr_target', ban_cause: null } }]);
-  });
+
 
   it('refuses an unknown user with RESOURCE_NOT_FOUND 404', async () => {
     const { ctx } = fakeContext({ users: ['usr_target'] });
@@ -352,7 +321,7 @@ describe('ADR-0151 D6 an AI service account\'s own row at the ban doors', () => 
     expect(engine.inserts.map((i) => i.object)).toEqual(['sys_audit_log']);
   });
 
-  it('#42235 a ban of a stop its family wrote since the cause existed (its cause, its own words or none) takes the administrator\'s reason and clears the cause', async () => {
+  it('#42235 a ban of a stop its family wrote since the cause existed (its cause, its own words or none) takes the administrator\'s reason (the cause write is pinned on a real engine in scim-deactivation-reconcile-user.test.ts)', async () => {
     for (const stop of [
       { banned: true, ban_reason: null, ban_cause: 'owner_banned', ban_expires: null },
       { banned: true, ban_reason: 'Rotating keys', ban_cause: 'service_account_suspended', ban_expires: null },
@@ -363,7 +332,6 @@ describe('ADR-0151 D6 an AI service account\'s own row at the ban doors', () => 
       expect(res.status).toBe(200);
       expect(res.body.data).not.toHaveProperty('alreadySuspended');
       expect(rec.updates[0].data).toMatchObject({ banned: true, banReason: 'Rewritten', banExpires: null });
-      expect(engine.updates).toEqual([{ object: 'sys_user', data: { id: AGENT, ban_cause: null } }]);
     }
   });
 
@@ -373,7 +341,6 @@ describe('ADR-0151 D6 an AI service account\'s own row at the ban doors', () => 
     const res = await runAdminBanUser(depsFor(ctx, engine), ADMIN, post({ userId: AGENT, banReason: 'Rewritten' }));
     expect(res.body.data).toMatchObject({ banReason: 'Rotating keys', alreadySuspended: true });
     expect(rec.updates).toEqual([]);
-    expect(engine.updates).toEqual([]);
   });
 
   it('a ban of a stop that is already a platform administrator\'s keeps its reason, writes nothing and audits nothing', async () => {

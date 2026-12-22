@@ -843,6 +843,19 @@ describe('a sign-in refused for a SCIM deactivation names that cause; an adminis
     expect(isBanned(await userRow(h, dana.email)), 'an administrator\'s ban is not the IdP\'s to lift').toBe(true);
   }, 60_000);
 
+  it('#42235 an administrator\'s ban over the directory\'s carries no cause: it clears the directory\'s, so the IdP does not lift it', async () => {
+    const h = await boot();
+    const dana = await provision(h, 'dana');
+    await attachPassword(h, dana);
+    const frank = await provision(h, 'frank');
+    await attachPassword(h, frank);
+    expect((await setActive(h, dana.scimId, false)).status).toBe(200);
+    await adminBan(h, dana.userId);
+    expect(await userRow(h, dana.email)).toMatchObject({ ban_reason: null, ban_cause: null });
+    expect((await setActive(h, dana.scimId, true)).status).toBe(200);
+    expect(isBanned(await userRow(h, dana.email)), 'an administrator\'s ban is not the IdP\'s to lift').toBe(true);
+  }, 60_000);
+
   it('#42235 an administrator\'s unban clears the directory\'s cause with the ban', async () => {
     const h = await boot();
     const dana = await provision(h, 'dana');
