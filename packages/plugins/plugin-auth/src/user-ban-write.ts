@@ -163,8 +163,8 @@ async function writeBanCause(engine: UserBanEngine | undefined, userId: string, 
         + 'The ban columns landed; ban the user again once the data engine is composed.',
     );
   }
-  const context = { positions: [], permissions: [], ...(await authSystemWriteContext()) };
-  await engine.update('sys_user', { id: userId, ban_cause: cause }, { context });
+  // The engine writer's own write, so the cause lands as its columns do.
+  await engineUserBanWriter(engine).updateUser(userId, { banCause: cause });
 }
 
 /**
