@@ -635,11 +635,11 @@ function writtenConditions(where: unknown): WrittenCondition[] {
   return out;
 }
 
-/** The columns the `{ $field }` references anywhere in `comparand` name. */
+/** The columns the `{ $field }` references anywhere in `comparand` name, one inside another's own keys (`addDays`) included. */
 function comparandReferents(comparand: unknown): string[] {
   if (comparand === null || typeof comparand !== 'object') return [];
-  if (isFieldReference(comparand)) return [comparand.$field];
-  return Object.values(comparand).flatMap(comparandReferents);
+  const inner = Object.values(comparand).flatMap(comparandReferents);
+  return isFieldReference(comparand) ? [comparand.$field, ...inner] : inner;
 }
 
 /**
@@ -873,11 +873,17 @@ function namedQueryFields(
   for (const member of query.measures ?? []) if (!durationColumns(member, 'aggregate')) name(member, 'measure', 'aggregate');
   const nameFilter = (where: unknown) => {
     for (const { member, operator } of whereLeaves(where)) {
-      name(member, 'any', 'predicate', PRESENCE_LEAF_OPERATORS.has(operator));
+      // A nested relation's key is a field of the queried object, never a cube
+      // member: the engine is handed it as written (`relationCondition`).
+      const relationField = operator === 'relation'
+        ? fieldsOfColumnSql(cube, baseObject, member, 'predicate', referenceOf)
+        : null;
+      if (relationField) out.push(...relationField);
+      else name(member, 'any', 'predicate', PRESENCE_LEAF_OPERATORS.has(operator));
     }
     // A `{ $field }` comparand reads a COLUMN of the queried object, never a
-    // cube member, so it is resolved as one. One that is no column path is
-    // refused by every evaluator of the comparison.
+    // cube member, so it is resolved as one; every evaluator reads it so. One
+    // that is no column path is refused by every evaluator of the comparison.
     for (const { relation, condition } of writtenConditions(where)) {
       if (relation.length > 0 || isNestedRelationCondition(condition)) continue;
       for (const referent of comparandReferents(condition)) {
@@ -930,7 +936,9 @@ function writtenFilterFields(
   const out: NamedField[] = [];
   for (const { relation, key, condition } of filters.flatMap(writtenConditions)) {
     const [head, ...rest] = [...relation, key];
-    const path = [columnOf(head), ...rest];
+    // The key of a nested relation reaches the engine as written, so its head
+    // is a field of the queried object; any other key is a filter member.
+    const path = [rest.length > 0 || isNestedRelationCondition(condition) ? head : columnOf(head), ...rest];
     const fields = fieldsOfColumnSql(cube, baseObject, path.join('.'), 'predicate', referenceOf) ?? [];
     out.push(...(isPresenceCondition(condition) ? markPresence(fields) : fields));
     if (relation.length === 0 || isNestedRelationCondition(condition)) continue;
@@ -2394,6 +2402,14 @@ export class AnalyticsService implements IAnalyticsService {
       query.cube ? scope.getCube(query.cube) : undefined,
       query.cube ? reads.getDatasetScope(query.cube) : undefined,
     );
+    // …and an object only a nested-relation condition reaches is asked the same
+    // two questions before a field of it is judged by name below.
+    await this.assertRelationTargetsAdmitted(
+      query,
+      query.cube ? scope.getCube(query.cube) : undefined,
+      query.cube ? reads.getDatasetScope(query.cube) : undefined,
+      context,
+    );
     // …and the generic-exit gate's field half, beside it for the same reason:
     // a field declared `internal: true`, or of a credential type, is refused in
     // every member position, for every caller, whether or not a security
@@ -2723,6 +2739,43 @@ export class AnalyticsService implements IAnalyticsService {
       provider,
       this.logger,
     );
+  }
+
+  /**
+   * The object half for the objects a filter reaches only inside a
+   * nested-relation condition: exposure, then the object read grant, as the
+   * data door asks them of a relation's target before it judges the target's
+   * fields. {@link queryObjects} leaves them out because no strategy here reads
+   * them (the engine does, as the caller); a refusal about one of their fields
+   * still must not come before these answers. A name the host declares no
+   * object for (a condition under a field that is no relation) is the engine's
+   * to refuse.
+   */
+  private async assertRelationTargetsAdmitted(
+    query: AnalyticsQuery,
+    cube: Cube | undefined,
+    datasetScope: DatasetScope | undefined,
+    context: ExecutionContext | undefined,
+  ): Promise<void> {
+    const provider = this.objectDeclarationProvider;
+    if (!provider || !cube) return;
+    const own = typeof cube.sql === 'string' ? cube.sql.trim() : '';
+    // A lookup that throws reached no answer: the object is asked about below,
+    // where the same throw refuses the query fail-closed.
+    const declares = (object: string): boolean => {
+      try {
+        return !!provider(object) || !!this.isObjectPackageDisabled?.(object);
+      } catch {
+        return true;
+      }
+    };
+    const targets = new Set<string>();
+    for (const { object } of writtenFilterFields(query, cube, datasetScope, this.hopReference)) {
+      if (object !== own && !targets.has(object) && declares(object)) targets.add(object);
+    }
+    if (targets.size === 0) return;
+    this.assertQueryObjectsExposed(targets);
+    await this.assertReadAdmitted(targets, context);
   }
 
   /**
@@ -3486,6 +3539,13 @@ export class AnalyticsService implements IAnalyticsService {
     let unresolved = false;
     const judge = async (member: string, query: AnalyticsQuery): Promise<boolean> => {
       try {
+        await this.assertRelationTargetsAdmitted(query, cube, datasetScope, context);
+      } catch (e) {
+        if (isAdmissionVerdict(e)) withheld = true;
+        else unresolved = true;
+        return false;
+      }
+      try {
         this.assertStoredMetadataBodyNotQueried(query, cube, datasetScope);
         this.assertNoWithheldFieldsQueried(query, cube, datasetScope);
       } catch (e) {
@@ -3755,6 +3815,7 @@ export class AnalyticsService implements IAnalyticsService {
             this.assertStoredMetadataBodyNotQueried(q, cube, previewScope);
             // …and the generic-exit gate's field half: a drafted seed row
             // carries the same withheld fields the published ones do.
+            await this.assertRelationTargetsAdmitted(q, cube, previewScope, context);
             this.assertNoWithheldFieldsQueried(q, cube, previewScope);
             await this.assertFieldsReadable(q, cube, previewScope, context);
             // [#28258] …and, after the admission verdicts as `callCtx` asks it,

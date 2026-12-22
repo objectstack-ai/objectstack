@@ -474,6 +474,7 @@ describe.each(STRATEGIES)('the analytics door honours the generic-exit declarati
         ['$eq referent', { title: { $eq: referent } }],
         ['$ne referent under $or / $not', { $or: [{ region: 'x' }, { $not: { title: { $ne: referent } } }] }],
         ['referent in the array spelling', ['title', '<', referent]],
+        ["referent inside another referent's own keys", { title: { $lt: { $field: 'region', addDays: referent } } }],
         ['empty $nin', { [field]: { $nin: [] } }],
         ['empty $in', { [field]: { $in: [] } }],
         ['empty $in under $not', { $not: { [field]: { $in: [] } } }],
@@ -522,6 +523,52 @@ describe.each(STRATEGIES)('the analytics door honours the generic-exit declarati
       }
       expect(failures).toEqual([]);
       for (const name of [object, link]) expect(readSince(before, name), `no read of ${name}`).toBe(0);
+    });
+
+    it('a nested relation is judged as the field the filter wrote, not as a dimension that shares its name', async () => {
+      const shadowed = { dimensions: [{ name: 'safe_ref', label: 'Shadow', field: 'title', type: 'string' }] };
+      const run = (where: unknown) => () =>
+        service.queryDataset(dataset('link_shadow', SAFE_LINK, shadowed), { measures: ['row_count'], runtimeFilter: where } as never, context);
+      expect(pick(await rejection(run({ safe_ref: { code: 'X' } })))).toEqual({ code: 'INVALID_FIELD', status: 400, object: SAFE, field: 'code' });
+      // In a measure's own filter too, a position the engine answers about the form and not the field.
+      const measures = [{ name: 'row_count', label: 'Rows', aggregate: 'count', filter: { safe_ref: { code: 'X' } } }];
+      expect(pick(await rejection(() => service.queryDataset(dataset('link_shadow_m', SAFE_LINK, { ...shadowed, measures }), { measures: ['row_count'] }, context))))
+        .toEqual({ code: 'INVALID_FIELD', status: 400, object: SAFE, field: 'code' });
+      const served = await run({ safe_ref: { region: 'west' } })();
+      expect(Number((served.rows as Array<Record<string, unknown>>)[0].row_count)).toBe(1);
+    });
+
+    it('a draft preview reads a `{ $field }` referent from the column it names, not from a dimension that shares its name', async () => {
+      const shadowed = { dimensions: [{ name: 'region', label: 'Shadow', field: 'code', type: 'string' }] };
+      const host = service as unknown as { draftRowsResolver?: unknown };
+      const resolver = host.draftRowsResolver;
+      host.draftRowsResolver = async () => [{ id: 'd1', title: 'm', region: 'a', code: 'z' }];
+      try {
+        const count = async (op: string) => {
+          const where = { region: { $null: false }, title: { [op]: { $field: 'region' } } };
+          const result = await service.queryDataset(
+            dataset('safe_shadow', SAFE, shadowed), { measures: ['row_count'], runtimeFilter: where } as never, context, { previewDrafts: true });
+          return Number((result.rows as Array<Record<string, unknown>>)[0]?.row_count ?? 0);
+        };
+        expect([await count('$gt'), await count('$lt')]).toEqual([1, 0]);
+      } finally {
+        host.draftRowsResolver = resolver;
+      }
+    });
+
+    it('an object reached only inside a nested relation answers its exposure and read admission before a field of it is named', async () => {
+      const hidden = await rejection(() => service.query({ cube: LEDGER, measures: ['count'], where: { hidden_ref: { region: 'west' } } } as never, context));
+      expect(pick(hidden)).toEqual({ code: 'OBJECT_API_DISABLED', status: 404, object: HIDDEN });
+      const host = service as unknown as { readAdmissionProvider?: unknown };
+      const admission = host.readAdmissionProvider;
+      host.readAdmissionProvider = async (object: string) => object !== SAFE;
+      try {
+        const err = await rejection(() => service.query({ cube: SAFE_LINK, measures: ['count'], where: { safe_ref: { code: 'X' } } } as never, context));
+        expect(pick(err)).toEqual({ code: 'PERMISSION_DENIED', status: 403, object: SAFE });
+        expect(err.message).not.toContain('code');
+      } finally {
+        host.readAdmissionProvider = admission;
+      }
     });
 
     it('a has-a-value check is accepted on the column it asks about, not on a relationship path through a credential-typed field', async () => {
