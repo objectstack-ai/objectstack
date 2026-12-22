@@ -239,6 +239,7 @@ A cross-object batch strip event: dropped fields plus the operation index
 | **action** | `Enum<'create' \| 'update' \| 'delete'>` | optional (default: `"create"`) | Operation to perform (default: create) |
 | **id** | `string` | optional | Target record id — required for update and delete |
 | **data** | `Record<string, any>` | optional | Record payload for create/update; a value may be `{ $ref: <opIndex> }` to reference an earlier op's created id |
+| **expectedVersion** | `string` | optional | Update and delete only: the optimistic concurrency token of the record this operation addresses (typically the `updated_at` value the client read), the same token `expectedVersion` / `If-Match` carries on the single-record door. The operation is then run as that door runs it: when the token does not match the record's current version the request answers 409 CONCURRENT_UPDATE with `currentVersion` and `currentRecord` (the record as the caller reads it) and `failedOperation` naming this operation, and nothing in the batch is written. An empty or blank token is refused 400 VALIDATION_FAILED, not treated as omitted, and a delete of a record that is gone answers 404 RECORD_NOT_FOUND as that door does. Refused on a create. Optional: omit to write without the check. |
 
 
 ---
@@ -249,7 +250,7 @@ A cross-object batch strip event: dropped fields plus the operation index
 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
-| **operations** | `{ object: string; action?: Enum<'create' \| 'update' \| 'delete'>; id?: string; data?: Record<string, any> }[]` | ✅ | Ordered operations executed in one transaction |
+| **operations** | `{ object: string; action?: Enum<'create' \| 'update' \| 'delete'>; id?: string; data?: Record<string, any>; … }[]` | ✅ | Ordered operations executed in one transaction |
 | **atomic** | `boolean` | optional (default: `true`) | Always true — the cross-object batch is all-or-nothing |
 
 ### Nested Shape: `CrossObjectBatchRequest.operations[number]`
@@ -260,6 +261,7 @@ A cross-object batch strip event: dropped fields plus the operation index
 | **action** | `Enum<'create' \| 'update' \| 'delete'>` | optional (default: `"create"`) | Operation to perform (default: create) |
 | **id** | `string` | optional | Target record id — required for update and delete |
 | **data** | `Record<string, any>` | optional | Record payload for create/update; a value may be `{ $ref: <opIndex> }` to reference an earlier op's created id |
+| **expectedVersion** | `string` | optional | Update and delete only: the optimistic concurrency token of the record this operation addresses (typically the `updated_at` value the client read), the same token `expectedVersion` / `If-Match` carries on the single-record door. The operation is then run as that door runs it: when the token does not match the record's current version the request answers 409 CONCURRENT_UPDATE with `currentVersion` and `currentRecord` (the record as the caller reads it) and `failedOperation` naming this operation, and nothing in the batch is written. An empty or blank token is refused 400 VALIDATION_FAILED, not treated as omitted, and a delete of a record that is gone answers 404 RECORD_NOT_FOUND as that door does. Refused on a create. Optional: omit to write without the check. |
 
 
 ---
