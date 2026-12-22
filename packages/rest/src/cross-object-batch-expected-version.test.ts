@@ -145,10 +145,13 @@ describe('[#42729] a stale version on a cross-object batch op refuses the whole 
     const ctx = await boot();
     await ctx.engine.update('ev_line', { id: 'line-1', quantity: 5 });
     const afterA = await ctx.read('ev_line', 'line-1');
+    // A's line write moved the invoice too (its roll-up): B holds that newer
+    // invoice read, so only the line is stale.
+    const invoiceNow = await ctx.read('ev_invoice', 'inv-1');
     await tick();
 
     const answer = await ctx.batch([
-      { object: 'ev_invoice', action: 'update', id: 'inv-1', data: { memo: 'from B' }, expectedVersion: ctx.asRead.invoice.updated_at },
+      { object: 'ev_invoice', action: 'update', id: 'inv-1', data: { memo: 'from B' }, expectedVersion: invoiceNow.updated_at },
       { object: 'ev_line', action: 'update', id: 'line-1', data: { quantity: 9 }, expectedVersion: ctx.asRead.line.updated_at },
     ]);
     expect(answer.status).toBe(409);
@@ -162,9 +165,10 @@ describe('[#42729] a stale version on a cross-object batch op refuses the whole 
   it('a stale delete of a child row is refused the same way, and the row stays', async () => {
     const ctx = await boot();
     await ctx.engine.update('ev_line', { id: 'line-1', quantity: 5 });
+    const invoiceNow = await ctx.read('ev_invoice', 'inv-1');
     await tick();
     const answer = await ctx.batch([
-      { object: 'ev_invoice', action: 'update', id: 'inv-1', data: { memo: 'from B' }, expectedVersion: ctx.asRead.invoice.updated_at },
+      { object: 'ev_invoice', action: 'update', id: 'inv-1', data: { memo: 'from B' }, expectedVersion: invoiceNow.updated_at },
       { object: 'ev_line', action: 'delete', id: 'line-1', expectedVersion: ctx.asRead.line.updated_at },
     ]);
     expect(answer.status).toBe(409);
