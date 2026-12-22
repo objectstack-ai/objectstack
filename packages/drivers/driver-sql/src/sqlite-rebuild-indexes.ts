@@ -68,35 +68,48 @@ export async function readSqliteTableIndexes(knex: Knex, table: string): Promise
   return out.reverse();
 }
 
-/**
- * SQLite's tokens, as far as finding a name needs them: a comment, a string
- * literal, a quoted identifier (three spellings), an opening parenthesis, or a
- * bare word.
- */
-const TOKEN = /--[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^']|'')*'|"(?:[^"]|"")*"|`(?:[^`]|``)*`|\[[^\]]*\]|\(|[\p{L}\p{N}_$]+/gu;
+const WORD = /[\p{L}\p{N}_$]+/uy;
 
 /**
  * Every identifier the key list and the WHERE clause of a stored `CREATE INDEX`
- * use, lower-cased (SQLite's names are case-insensitive). The index's and the
- * table's own names stand before the first parenthesis and are not among them.
- * A function or collation name is: it errs towards naming an index that could
- * have been put back, never towards building a broken one.
+ * use, lower-cased (SQLite's names are case-insensitive). String literals and
+ * comments are passed over. The index's and the table's own names stand before
+ * the first parenthesis and are not among them. A function or collation name
+ * is: it errs towards naming an index that could have been put back, never
+ * towards building a broken one.
  */
 function identifiersInKey(sql: string): Set<string> {
   const names = new Set<string>();
   let inKey = false;
-  for (const [token] of sql.matchAll(TOKEN)) {
-    if (token === '(') {
-      inKey = true;
-      continue;
+  let i = 0;
+  while (i < sql.length) {
+    const ch = sql[i]!;
+    if (ch === '-' && sql[i + 1] === '-') {
+      i = endAfter(sql, '\n', i + 2);
+    } else if (ch === '/' && sql[i + 1] === '*') {
+      i = endAfter(sql, '*/', i + 2);
+    } else if (ch === "'" || ch === '"' || ch === '`' || ch === '[') {
+      const close = ch === '[' ? ']' : ch;
+      let end = endAfter(sql, close, i + 1);
+      // A doubled quote is that quote, inside the name or the literal.
+      while (ch !== '[' && sql[end] === close) end = endAfter(sql, close, end + 1);
+      if (inKey && ch !== "'") names.add(sql.slice(i + 1, end - 1).split(close + close).join(close).toLowerCase());
+      i = end;
+    } else {
+      WORD.lastIndex = i;
+      const word = WORD.exec(sql)?.[0];
+      if (word && inKey) names.add(word.toLowerCase());
+      if (ch === '(') inKey = true;
+      i += word?.length ?? 1;
     }
-    if (!inKey || token.startsWith("'") || token.startsWith('--') || token.startsWith('/*')) continue;
-    const quote = token[0]!;
-    if (quote === '"' || quote === '`') names.add(token.slice(1, -1).split(quote + quote).join(quote).toLowerCase());
-    else if (quote === '[') names.add(token.slice(1, -1).toLowerCase());
-    else names.add(token.toLowerCase());
   }
   return names;
+}
+
+/** The position after the next `mark` from `from`, or the end of the text. */
+function endAfter(sql: string, mark: string, from: number): number {
+  const at = sql.indexOf(mark, from);
+  return at < 0 ? sql.length : at + mark.length;
 }
 
 /** The dropped columns `index` cannot do without. */

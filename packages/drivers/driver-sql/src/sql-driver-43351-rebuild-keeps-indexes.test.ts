@@ -95,8 +95,9 @@ describe('a SQLite table rebuild keeps undeclared indexes (#43351)', () => {
       'CREATE UNIQUE INDEX by_key ON item (code, extra)',
       'CREATE INDEX by_expression ON item (lower("Extra"))',
       'CREATE INDEX by_where ON item (code) WHERE [extra] IS NOT NULL',
+      'CREATE INDEX by_bare_where ON item (code) WHERE colour = EXTRA',
       // The name only as text, as a comment and as the index's own name: all stay.
-      `CREATE INDEX by_literal ON item (code) WHERE colour <> 'extra' /* extra */`,
+      `CREATE INDEX by_literal ON item (code) WHERE colour <> 'it''s extra' /* extra's */`,
       'CREATE INDEX extra ON item (colour)',
     ]);
 
@@ -104,11 +105,11 @@ describe('a SQLite table rebuild keeps undeclared indexes (#43351)', () => {
 
     const after = Object.keys(await indexes());
     expect(after).toEqual(expect.arrayContaining(['by_literal', 'extra']));
-    for (const name of ['by_key', 'by_expression', 'by_where']) {
+    for (const name of ['by_key', 'by_expression', 'by_where', 'by_bare_where']) {
       expect(after).not.toContain(name);
       expect(logged(warn, name), name).toHaveLength(1);
     }
-    expect(warn).toHaveBeenCalledTimes(3);
+    expect(warn).toHaveBeenCalledTimes(4);
     expect(error).not.toHaveBeenCalled();
   });
 
