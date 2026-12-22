@@ -35,7 +35,7 @@ export interface FilterOption {
   label: string;
 }
 
-const useCutNote = createSafeTranslation(
+const useCutNoteT = createSafeTranslation(
   { 'list.dataLimitReached': 'Showing first {{limit}} records. More data may be available.' },
   'list.dataLimitReached',
 );
@@ -74,7 +74,7 @@ export function FilterOptionSearch({
   open, onOpenChange, label, text, testId, value, options, search, searchKey, cutAt, localize, onPick, targetClassName,
 }: FilterOptionSearchProps) {
   const tt = useSafeTranslate();
-  const { t } = useCutNote();
+  const { t } = useCutNoteT();
   const [term, setTerm] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [answer, setAnswer] = useState<{ key: string; options: FilterOption[] | null } | null>(null);
