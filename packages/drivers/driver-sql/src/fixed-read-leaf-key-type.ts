@@ -239,24 +239,25 @@ export async function primeFixedReadLeafKeyTypes(
  * The one catalog read behind {@link primeFixedReadLeafKeyTypes}: `object`'s
  * table, once per table, where the statement runs (module docblock, "Read
  * where the statement runs"). A no-op on every dialect but PostgreSQL. A read
- * that fails or finds no relation records nothing.
+ * that fails or finds no relation records nothing. Answers whether the
+ * catalog was read by this call.
  */
 export async function primeColumnBaseTypes(
   source: FixedReadLeafKeySource,
   object: string,
   options?: { readonly transaction?: unknown },
-): Promise<void> {
+): Promise<boolean> {
   const trx = savepointHost(options?.transaction);
   // No options: the root client is the cache's key, as the compile site reads it.
   const builder = source.getBuilder(object) as Knex.QueryBuilder & { _single?: { table?: unknown; schema?: unknown } };
   const client = builder.client;
-  if (client.dialect !== 'postgresql') return;
+  if (client.dialect !== 'postgresql') return false;
   const table = builder._single?.table;
-  if (typeof table !== 'string') return;
+  if (typeof table !== 'string') return false;
   const schema = typeof builder._single?.schema === 'string' ? builder._single.schema : undefined;
   const key = tableKey(schema, table);
-  if (cacheOf(client).has(key) && staleByClient.get(client)?.has(key) !== true) return;
-  if (trx !== undefined && transactionReading(trx, key) !== undefined) return;
+  if (cacheOf(client).has(key) && staleByClient.get(client)?.has(key) !== true) return false;
+  if (trx !== undefined && transactionReading(trx, key) !== undefined) return false;
   let rows: { column_name: string; type_schema: string; type_name: string }[];
   try {
     const relation = schema === undefined ? `format('%I', ?::text)` : `format('%I.%I', ?::text, ?::text)`;
@@ -270,10 +271,10 @@ export async function primeColumnBaseTypes(
     // A catalog that cannot be read records nothing: the leaf is refused
     // at compile (no reading), and the next door asks again. In a
     // transaction the savepoint, not the caller's transaction, rolled back.
-    return;
+    return false;
   }
   // No row: the relation is not visible to this session. Nothing is recorded.
-  if (!Array.isArray(rows) || rows.length === 0) return;
+  if (!Array.isArray(rows) || rows.length === 0) return false;
   const columns = new Map<string, ColumnReading>();
   for (const row of rows) {
     let reading: ColumnReading;
@@ -284,6 +285,7 @@ export async function primeColumnBaseTypes(
   }
   (trx === undefined ? cacheOf(client) : cacheOf(trx, castsByTransaction)).set(key, columns);
   if (trx === undefined) staleByClient.get(client)?.delete(key);
+  return true;
 }
 
 /**

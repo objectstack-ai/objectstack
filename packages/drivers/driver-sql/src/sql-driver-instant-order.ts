@@ -116,7 +116,8 @@ export async function presentedInstantColumns(
     const type = primedColumnBaseType(host, object, column, options?.transaction);
     return type !== undefined && FINER_THAN_PRESENTED.has(`${type.schema}.${type.type}`);
   };
-  if (!declared.every(({ column }) => isInstant(column))) {
+  const fresh = await primeColumnBaseTypes(host, object, options);
+  if (!fresh && !declared.every(({ column }) => isInstant(column))) {
     markColumnBaseTypesStale(host, object);
     await primeColumnBaseTypes(host, object, options);
   }
