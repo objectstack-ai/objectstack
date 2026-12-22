@@ -437,6 +437,17 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         confirmText: "Retomar esta conta de serviço de IA? As chaves de API dela voltam a funcionar imediatamente, com as permissões da própria conta. O responsável deve continuar sendo um membro ativo da organização.",
         successMessage: "Conta de serviço de IA retomada"
       },
+      set_service_account_owner: {
+        label: "Definir responsável",
+        description: "Defina outra pessoa como responsável por esta conta de serviço de IA. A conta mantém as próprias permissões e chaves de API. Uma conta suspensa continua suspensa até ser retomada.",
+        successMessage: "Responsável atualizado",
+        params: {
+          ownerId: {
+            label: "Responsável",
+            helpText: "Uma pessoa que seja membro ativo da organização da conta. Qualquer outra é recusada."
+          }
+        }
+      },
       update_my_profile: {
         label: "Atualizar perfil",
         successMessage: "Perfil atualizado"

@@ -1470,10 +1470,27 @@ export class NativeSQLStrategy implements AnalyticsStrategy {
         : undefined;
       return sourceType !== undefined && NUMERIC_VALUE_TYPES.has(sourceType);
     });
-    if (numberMeasures.length > 0 && Array.isArray(rows)) {
+    // A group key is a raw column VALUE and takes its column's presentation, as
+    // `driver-sql`'s `aggregate()` gives its own group keys: over an
+    // exact-decimal column mysql2 and node-postgres hand it back as
+    // `"90000.000000000000000000000000000000"`. Keyed on the column's
+    // declaration ({@link aggregandColumnClass}), so a text column under a
+    // dimension declared `number` keeps `'007'` on every dialect. Where the
+    // host cannot name the column (no declaration, an expression `sql`), the
+    // dimension's own declared `number`, which `fields[]` publishes, decides.
+    const numberDimensions = (query.dimensions ?? []).filter((member) => {
+      const dim = this.lookupMember(cube, member, 'dimension');
+      const target = measureColumnOf(cube, objectName, dim?.sql ?? member, referenceOf);
+      const shape = target && declaredValueShapeResolver(ctx, target.object)?.(target.field);
+      if (!shape) return dim?.type === 'number';
+      const columnClass = aggregandColumnClass(shape);
+      return columnClass === 'fractional' || columnClass === 'integral';
+    });
+    const numberColumns = [...numberMeasures, ...numberDimensions];
+    if (numberColumns.length > 0 && Array.isArray(rows)) {
       for (const row of rows) {
         if (!row || typeof row !== 'object') continue;
-        for (const member of numberMeasures) {
+        for (const member of numberColumns) {
           if (row[member] !== undefined) row[member] = presentAsNumber(row[member]);
         }
       }

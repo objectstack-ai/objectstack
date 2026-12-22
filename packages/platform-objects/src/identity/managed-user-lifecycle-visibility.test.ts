@@ -13,7 +13,7 @@
  *   deactivated Reactivate (Resend Invitation) (`reactivate_managed_user`).
  *   The plain Ban / Unban pair is hidden there; Ban stays on an AI service
  *   account's row, which is offered Resume AI Service Account in place of
- *   Unban (below).
+ *   Unban, and Set Accountable Owner whether suspended or not (both below).
  * - CONTROL: off a managed environment nothing changes: the plain pair, and
  *   none of the three.
  *
@@ -251,6 +251,81 @@ describe('[ADR-0151] a suspended AI service account is offered Resume AI Service
     for (const features of [SELF_HOSTED, NO_FLAG, MANAGED]) {
       expect(offered('unban_user', SUSPENDED, features), JSON.stringify(features)).toBe(false);
       expect(resumeOffered(SUSPENDED, features, ADMIN), JSON.stringify(features)).toBe(true);
+    }
+  });
+});
+
+/**
+ * ADR-0151 D6: an AI service account's owner is changed through
+ * `POST /api/v1/auth/service-account/set-owner` (plugin-auth
+ * `service-account-lifecycle.ts`), whose caller rule is the resume door's: an
+ * administrator of the account's organization or a platform administrator,
+ * never the accountable owner. Unlike Resume it does not ask that the account
+ * be suspended. Every verdict is EVALUATED, as above.
+ */
+describe('[ADR-0151] an AI service account is offered Set Accountable Owner, suspended or not', () => {
+  const RUNNING = { ...AGENT, accountable_user_id: 'u_owner_of_agent' };
+  const SUSPENDED = { ...RUNNING, banned: true };
+  const setOwnerOffered = (record: Record<string, unknown>, features: Record<string, unknown>, subject: Record<string, unknown>) => {
+    const v = offered('set_service_account_owner', record, features, subject as typeof ADMIN);
+    if (typeof v === 'string') throw new Error(`set_service_account_owner on ${JSON.stringify(record)}: ${v}`);
+    return v;
+  };
+
+  it('posts the row id as userId and the picked person as ownerId to the set-owner door, asks once and carries no ai block', () => {
+    const setOwner = action('set_service_account_owner');
+    expect(setOwner).toMatchObject({
+      type: 'api',
+      target: '/api/v1/auth/service-account/set-owner',
+      recordIdParam: 'userId',
+      locations: ['record'],
+      refreshAfter: true,
+    });
+    // Field-backed and seeded: the dialog opens on the owner the account has now.
+    expect(setOwner.params).toMatchObject([
+      { name: 'ownerId', field: 'accountable_user_id', defaultFromRow: true, required: true },
+    ]);
+    expect(setOwner.params as unknown[]).toHaveLength(1);
+    // The question rides `description`: a `confirmText` beside params shows two dialogs.
+    expect(setOwner.confirmText).toBeUndefined();
+    expect(setOwner.ai).toBeUndefined();
+  });
+
+  it('the picker leaves out AI service accounts and banned people', () => {
+    const [ownerId] = action('set_service_account_owner').params as Array<{ lookupFilters?: unknown }>;
+    expect(ownerId!.lookupFilters).toEqual([
+      { field: 'principal_kind', operator: 'ne', value: 'agent', orEmpty: true },
+      { field: 'banned', operator: 'ne', value: true, orEmpty: true },
+    ]);
+  });
+
+  it.each([
+    ['a platform administrator who is also an owner', ADMIN],
+    ['a platform administrator with no organization grade', PLATFORM_ONLY],
+    ['an owner of the current organization', ORG_OWNER],
+    ['an admin of the current organization', ORG_ADMIN],
+  ])('is offered to %s, on a running and on a suspended account, managed or not', (_who, subject) => {
+    for (const record of [RUNNING, SUSPENDED]) {
+      for (const features of [SELF_HOSTED, NO_FLAG, MANAGED]) {
+        expect(setOwnerOffered(record, features, subject), JSON.stringify([record, features])).toBe(true);
+      }
+    }
+  });
+
+  it('CONTROL: a member is not offered it, nor is the accountable owner by ownership alone', () => {
+    const owner = { ...MEMBER, id: 'u_owner_of_agent' };
+    for (const subject of [MEMBER, owner]) {
+      for (const record of [RUNNING, SUSPENDED]) {
+        expect(setOwnerOffered(record, SELF_HOSTED, subject), subject.id).toBe(false);
+      }
+    }
+  });
+
+  it("CONTROL: never on a person's row, nor on a row that does not carry `principal_kind`", () => {
+    for (const record of [PERSON, REMOVED, PENDING, { ...PERSON, principal_kind: 'human' }, { id: 'usr_x' }]) {
+      for (const features of [SELF_HOSTED, MANAGED]) {
+        expect(setOwnerOffered(record, features, ADMIN), JSON.stringify([record, features])).toBe(false);
+      }
     }
   });
 });
