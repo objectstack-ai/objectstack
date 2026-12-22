@@ -5334,12 +5334,11 @@ export class ObjectStackProtocolImplementation implements
     }
 
     async updateData(request: { object: string, id: string, data: any, expectedVersion?: string, context?: any }) {
-        // [#25467 E1] The body moved to `protocol-data-writes.ts`; it reaches this class through `protocol-host.ts`.
+        // [#25467 E1] This body, and those of `deleteData` and `assertRecordVersion` below, moved to `protocol-data-writes.ts`; they reach this class through `protocol-host.ts`.
         return updateData(protocolHost(this), request);
     }
 
     async deleteData(request: { object: string, id: string, expectedVersion?: string, context?: any }) {
-        // [#25467 E1] The body moved to `protocol-data-writes.ts`; it reaches this class through `protocol-host.ts`.
         return deleteData(protocolHost(this), request);
     }
     async assertRecordVersion(request: { object: string, id: string, expectedVersion?: string, context?: any }): Promise<void> { return assertRecordVersion(protocolHost(this), request); }

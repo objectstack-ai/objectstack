@@ -253,8 +253,10 @@ export interface BatchTransactionOperation {
   /**
    * `update` / `delete` only: the version token of the record as the caller
    * read it (its `updated_at`), the batch's form of `update(..., { ifMatch })`.
-   * A stale token refuses the WHOLE batch with `409 CONCURRENT_UPDATE` and
-   * nothing is written; the refusal names the operation
+   * On a server batch, a stale token refuses the WHOLE batch with
+   * `409 CONCURRENT_UPDATE` and nothing is written; under the client-side
+   * per-record emulation, updates and deletes before the refused one have
+   * already been written. The refusal names the operation
    * (`details.failedOperation.index`) and the record's `currentVersion`. Omit
    * for an unguarded write. The server refuses it on a `create`.
    */

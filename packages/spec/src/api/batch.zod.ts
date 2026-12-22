@@ -457,21 +457,27 @@ export const CrossObjectBatchOperationSchema = lazySchema(() => z.object({
   // The single-record door's optimistic lock, per operation: the same key and
   // the same token as `UpdateDataRequestSchema.expectedVersion` /
   // `DeleteDataRequestSchema.expectedVersion` (the `If-Match` header on
-  // `PATCH` / `DELETE /data/:object/:id`), judged by the same protocol check.
-  // Without it this door wrote every update unconditionally, so a stale save
+  // `PATCH` / `DELETE /data/:object/:id`), compared the same way. Unlike that
+  // door, whose comparison is part of the write itself, the batch judges every
+  // token in a read before its first write, so simultaneous batches holding one
+  // version are not serialised against each other. Without it this door wrote every update unconditionally, so a stale save
   // of a form with child rows (the console's master-detail form saves here)
   // replaced a newer one and answered 200.
   expectedVersion: z.string().optional().describe(
     'Update and delete only: the optimistic concurrency token of the record this operation addresses '
     + '(typically the `updated_at` value the client read), the same token `expectedVersion` / `If-Match` '
-    + 'carries on the single-record door, judged by the same check. Every token of the batch is judged '
+    + 'carries on the single-record door, compared the same way. Every token of the batch is judged '
     + 'before the first operation runs, against the record as it stood when the batch began, so a write of '
-    + 'this batch that moves a later operation\'s record is never a conflict. A token that does not match '
+    + 'this batch that moves a later operation\'s record is never a conflict. Unlike the single-record door, '
+    + 'whose comparison is part of the write itself, this check is a read made before the first write: '
+    + 'concurrent batches holding the same version are not serialised against each other, and both may pass. '
+    + 'A token that does not match '
     + 'answers 409 CONCURRENT_UPDATE with `currentVersion` and `currentRecord` (the record as the caller '
     + 'reads it) and `failedOperation` naming this operation, and nothing in the batch is written. An empty '
     + 'or blank token is refused 400 VALIDATION_FAILED, not treated as omitted, and so is a token on an '
-    + 'operation that addresses a record the same batch creates. Refused on a create. Optional: omit to '
-    + 'write without the check.'),
+    + 'operation that addresses a record the same batch creates. A JSON null is refused 400 as well (the '
+    + 'single-record door reads a body null as no token): omit the key instead. Refused on a create. '
+    + 'Optional: omit to write without the check.'),
 }).superRefine((op, ctx) => {
   // Declared ≠ enforced: a create has no stored version to compare, so a
   // token on one is refused rather than silently ignored.

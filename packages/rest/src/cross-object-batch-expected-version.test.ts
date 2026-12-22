@@ -68,7 +68,7 @@ function makeRes() {
 /** The driver stamps `updated_at` to the millisecond: let the clock move. */
 const tick = () => new Promise((r) => setTimeout(r, 5));
 
-async function boot() {
+async function boot(opts: { withoutVersionCheck?: boolean } = {}) {
   const engine = new ObjectQL();
   liveEngines.push(engine);
   engine.registerDriver(new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true }), true);
@@ -79,6 +79,8 @@ async function boot() {
   await installDefaultOrganization(engine as any);
 
   const protocol = new ObjectStackProtocolImplementation(engine as any);
+  // A protocol that predates the member (RestProtocol declares it optional).
+  if (opts.withoutVersionCheck) (protocol as any).assertRecordVersion = undefined;
   const rest = new RestServer(
     createMockServer() as any, protocol as any, { api: { requireAuth: false } } as any,
     undefined, undefined, undefined, undefined,
@@ -258,6 +260,33 @@ describe('[#42729] a version token the batch cannot judge is refused before anyt
     expect(answer.body.code).toBe('VALIDATION_FAILED');
     expect(answer.body.fields?.[0]?.field).toBe('operations.0.expectedVersion');
     expect(await ctx.read('ev_line', 'line-2')).toBeNull();
+  });
+
+  it('a JSON null token: 400 VALIDATION_FAILED at expectedVersion (the single door reads a body null as no token), nothing written', async () => {
+    const ctx = await boot();
+    const answer = await ctx.batch([
+      { object: 'ev_line', action: 'update', id: 'line-1', data: { quantity: 9 }, expectedVersion: null },
+    ]);
+    expect(answer.status).toBe(400);
+    expect(answer.body.code).toBe('VALIDATION_FAILED');
+    expect(answer.body.fields?.[0]?.field).toBe('operations.0.expectedVersion');
+    expect((await ctx.read('ev_line', 'line-1')).quantity).toBe(1);
+  });
+
+  it('a protocol without assertRecordVersion: 501 NOT_IMPLEMENTED for a versioned batch, nothing written; an unversioned batch still runs', async () => {
+    const ctx = await boot({ withoutVersionCheck: true });
+    const answer = await ctx.batch([
+      { object: 'ev_line', action: 'update', id: 'line-1', data: { quantity: 9 } },
+      { object: 'ev_invoice', action: 'update', id: 'inv-1', data: { memo: 'x' }, expectedVersion: ctx.asRead.invoice.updated_at },
+    ]);
+    expect(answer.status).toBe(501);
+    expect(answer.body.error.code).toBe('NOT_IMPLEMENTED');
+    expect((await ctx.read('ev_line', 'line-1')).quantity).toBe(1);
+    expect((await ctx.read('ev_invoice', 'inv-1')).memo).toBe('first');
+
+    const control = await ctx.batch([{ object: 'ev_line', action: 'update', id: 'line-1', data: { quantity: 9 } }]);
+    expect(control.status).toBe(200);
+    expect((await ctx.read('ev_line', 'line-1')).quantity).toBe(9);
   });
 });
 

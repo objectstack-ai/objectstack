@@ -534,10 +534,10 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                 const runOps = async (trxCtx: any): Promise<any[]> => {
                     entered = true;
                     // [#42729] The version phase: every operation that carries
-                    // `expectedVersion` is judged by the protocol's own check
-                    // (`assertRecordVersion`, the one `PATCH` / `DELETE` ask
-                    // with `If-Match`) BEFORE the first operation writes, inside
-                    // this transaction. So a token is judged against the record
+                    // `expectedVersion` is judged by the protocol's comparison
+                    // (`assertRecordVersion`, the `assertVersionMatch` that
+                    // `PATCH` / `DELETE` also ask with `If-Match`) BEFORE the
+                    // first operation writes, inside this transaction. So a token is judged against the record
                     // as it stood when the batch began: an earlier op of this
                     // batch that moves a later op's record (a line write that
                     // recomputes its header's roll-up, a header written last
@@ -546,6 +546,14 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                     // `ConcurrentUpdateError` out of the transaction, which the
                     // catch answers 409 CONCURRENT_UPDATE (`currentVersion`,
                     // `currentRecord`) naming the op, and nothing is written.
+                    // The limit: this phase is a read. `PATCH` / `DELETE` also
+                    // pass the compared version to their write as `expect`, so
+                    // one of N writers holding a version wins; two batches
+                    // holding one version can both pass here and the later one
+                    // overwrites. Do not add a per-op `expect` to the writes
+                    // below: the roll-up above would make it refuse the batch's
+                    // own header write. Closing the gap needs the rows held from
+                    // this phase to the writes (row locks), not a per-op check.
                     for (const [index, op] of ops.entries()) {
                         if (op.expectedVersion === undefined) continue;
                         failedOperation = { index, object: op.object };

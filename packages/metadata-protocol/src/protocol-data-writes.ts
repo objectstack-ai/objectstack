@@ -345,10 +345,10 @@ export async function deleteData(host: Pick<ProtocolHost, 'assertObjectRegistere
 }
 
 /**
- * [#42729] The optimistic-lock check of `updateData` / `deleteData`, on its
- * own and writing nothing: `expectedVersion` judged against the record's
- * current version exactly as those two doors judge it (the same
- * `assertVersionMatch`), throwing `ConcurrentUpdateError` (409
+ * [#42729] The read half of the optimistic lock of `updateData` /
+ * `deleteData`, on its own and writing nothing: `expectedVersion` compared
+ * with the record's current version by the `assertVersionMatch` those two
+ * doors also ask, throwing `ConcurrentUpdateError` (409
  * `CONCURRENT_UPDATE`, `currentVersion` / `currentRecord` as the caller
  * reads them) on a mismatch and `MalformedVersionTokenError` (400) on the
  * quoted-empty token. A record that is not there, or that the caller's read
@@ -359,6 +359,14 @@ export async function deleteData(host: Pick<ProtocolHost, 'assertObjectRegistere
  * the record as it stood when the batch began: an earlier operation of the
  * same batch that moves a later one's record (a line write recomputing its
  * header's roll-up) is the batch's own write, never a conflict.
+ *
+ * What it does NOT give is the atomicity of those two doors: they also pass
+ * the compared version to the write as the engine's `expect`, so of N writers
+ * holding one version exactly one wins. This is only the read, so two batches
+ * holding one version can both pass it and the later one overwrites; the
+ * batch is not serialised against a concurrent batch. Carrying each token as
+ * `expect` on the batch's own write is no fix: a line write moves its
+ * header's version through the roll-up before the header's operation runs.
  */
 export async function assertRecordVersion(host: Pick<ProtocolHost, 'assertObjectRegistered' | 'assertVersionMatch'>, request: { object: string, id: string, expectedVersion?: string, context?: any }): Promise<void> {
     host.assertObjectRegistered(request.object);
