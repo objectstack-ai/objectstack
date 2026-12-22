@@ -117,7 +117,7 @@ What one person loses or gains
 | **apps** | `{ app: string; from: string \| null; to: string \| null }[]` | ✅ |  |
 | **systemPermissions** | `string[]` | ✅ |  |
 | **records** | `{ object: string; from: Enum<'private' \| 'read' \| 'public'>; to: Enum<'private' \| 'read' \| 'public'> }[]` | ✅ | The record baseline the person meets on the object, for a default visibility change |
-| **recordRules** | `{ object: string; permissionSets: string[] }[]` | optional | Objects the person reads before and after the change. Under `lost`: a row-level rule applies only after it, so they may see fewer records. Under `gained`: the only rules no longer apply, so they may see more. The rules are not evaluated, so no record count is given. Absent: none |
+| **recordRules** | `{ object: string; permissionSets: string[] }[]` | optional | Objects the person reads before and after the change, and whose row-level rules it changes. Rules are alternatives: a record matching any of them shows. Under `lost`: the first rule starts to apply, or one that applied is gone while others stay, so they may see fewer records. Under `gained`: the last rule stops applying, or one more arrives beside others, so they may see more. One rule in place of another stands under both. The rules are not evaluated, so no record count is given. Absent: none |
 
 ### Nested Shape: `AccessImpactDelta.objects[number]`
 
@@ -147,7 +147,7 @@ What one person loses or gains
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | **object** | `string` | ✅ | The object, or `*` where the rule is written for every object |
-| **permissionSets** | `string[]` | ✅ | The held sets whose row-level rules apply |
+| **permissionSets** | `string[]` | ✅ | The sets whose row-level rules start or stop applying |
 
 
 ---
@@ -175,7 +175,7 @@ What one person loses or gains
 | **apps** | `{ app: string; from: string \| null; to: string \| null }[]` | ✅ |  |
 | **systemPermissions** | `string[]` | ✅ |  |
 | **records** | `{ object: string; from: Enum<'private' \| 'read' \| 'public'>; to: Enum<'private' \| 'read' \| 'public'> }[]` | ✅ | The record baseline the person meets on the object, for a default visibility change |
-| **recordRules** | `{ object: string; permissionSets: string[] }[]` | optional | Objects the person reads before and after the change. Under `lost`: a row-level rule applies only after it, so they may see fewer records. Under `gained`: the only rules no longer apply, so they may see more. The rules are not evaluated, so no record count is given. Absent: none |
+| **recordRules** | `{ object: string; permissionSets: string[] }[]` | optional | Objects the person reads before and after the change, and whose row-level rules it changes. Rules are alternatives: a record matching any of them shows. Under `lost`: the first rule starts to apply, or one that applied is gone while others stay, so they may see fewer records. Under `gained`: the last rule stops applying, or one more arrives beside others, so they may see more. One rule in place of another stands under both. The rules are not evaluated, so no record count is given. Absent: none |
 
 ### Nested Shape: `AccessImpactPerson.gained`
 
@@ -186,7 +186,7 @@ What one person loses or gains
 | **apps** | `{ app: string; from: string \| null; to: string \| null }[]` | ✅ |  |
 | **systemPermissions** | `string[]` | ✅ |  |
 | **records** | `{ object: string; from: Enum<'private' \| 'read' \| 'public'>; to: Enum<'private' \| 'read' \| 'public'> }[]` | ✅ | The record baseline the person meets on the object, for a default visibility change |
-| **recordRules** | `{ object: string; permissionSets: string[] }[]` | optional | Objects the person reads before and after the change. Under `lost`: a row-level rule applies only after it, so they may see fewer records. Under `gained`: the only rules no longer apply, so they may see more. The rules are not evaluated, so no record count is given. Absent: none |
+| **recordRules** | `{ object: string; permissionSets: string[] }[]` | optional | Objects the person reads before and after the change, and whose row-level rules it changes. Rules are alternatives: a record matching any of them shows. Under `lost`: the first rule starts to apply, or one that applied is gone while others stay, so they may see fewer records. Under `gained`: the last rule stops applying, or one more arrives beside others, so they may see more. One rule in place of another stands under both. The rules are not evaluated, so no record count is given. Absent: none |
 
 
 ---

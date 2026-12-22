@@ -15,8 +15,8 @@
  *    the next page, and a page that is not the whole list says so;
  *  - the linkage notices, one sentence per code (S26 sharing rule, S28 app
  *    still shown, S37 delegated list, S39 external members, a set to add that
- *    resolves nothing, a row-level rule that starts or stops limiting what
- *    people see of an object), and the changed sets whose row-level rules the
+ *    resolves nothing, a change to the row-level rules that limit what people
+ *    see of an object), and the changed sets whose row-level rules the
  *    answer does not evaluate.
  *
  * Every sentence is read from the door's fields; the panel decides nothing
@@ -232,10 +232,14 @@ export function personImpactDetail(
       }),
     );
   }
-  // A row-level rule starts (lost) or stops (gained) limiting an object they read: which records is not known.
-  const ruled = (rules: AccessImpactDeltaParsed['recordRules']) => (rules ?? []).map((r) => ruledObject(r.object, c, l)).join(c('impact.sep'));
-  if (person.lost.recordRules?.length) clauses.push(c('impact.seeFewer', { objects: ruled(person.lost.recordRules) }));
-  if (person.gained.recordRules?.length) clauses.push(c('impact.seeMore', { objects: ruled(person.gained.recordRules) }));
+  // The row-level rules on an object they read change: which records that shows or hides is not known.
+  const [fewer, more] = [person.lost.recordRules ?? [], person.gained.recordRules ?? []];
+  const both = fewer.filter((r) => more.some((m) => m.object === r.object));
+  const ruled = (rules: typeof fewer) => rules.map((r) => ruledObject(r.object, c, l)).join(c('impact.sep'));
+  const only = (rules: typeof fewer) => rules.filter((r) => !both.some((x) => x.object === r.object));
+  if (only(fewer).length > 0) clauses.push(c('impact.seeFewer', { objects: ruled(only(fewer)) }));
+  if (only(more).length > 0) clauses.push(c('impact.seeMore', { objects: ruled(only(more)) }));
+  if (both.length > 0) clauses.push(c('impact.seeOther', { objects: ruled(both) }));
   const removed = new Set(change.permissionSetsRemoved ?? []);
   for (const r of person.remaining) {
     // Unchanged because another position carries the very set taken off (S23 张伟).
@@ -295,6 +299,7 @@ export function noticeSentence(
       return c('impact.notice.added_set_not_found', { set: l.set(str(p.permissionSet)) });
     case 'record_rule_limits_records':
     case 'record_rule_lifted':
+    case 'record_rules_changed':
       return c(`impact.notice.${notice.code}`, {
         sets: quoted(strings(p.permissionSets).map(l.set), c),
         object: ruledObject(str(p.object), c, l),
@@ -304,7 +309,9 @@ export function noticeSentence(
 }
 
 /** The notices drawn as a warning: they say whom the change shows less than the administrator may expect. */
-const WARNING_NOTICES: ReadonlySet<AccessImpactNoticeCode> = new Set(['external_member_holders', 'record_rule_limits_records']);
+const WARNING_NOTICES: ReadonlySet<AccessImpactNoticeCode> = new Set([
+  'external_member_holders', 'record_rule_limits_records', 'record_rules_changed',
+]);
 
 type PanelState =
   | { state: 'loading' }

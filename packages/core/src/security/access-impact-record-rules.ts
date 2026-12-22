@@ -2,8 +2,8 @@
 
 /**
  * [ADR-0168, epic phase 2] The row-level half of the access impact: whether a
- * proposed change brings a person's reads of an object under a row-level rule
- * they are not under today, or takes the last such rule away.
+ * proposed change alters the row-level rules a person's reads of an object are
+ * under: brings the first one, takes the last one away, or trades some for others.
  *
  * ## Why a set that only adds can show a person fewer records
  *
@@ -11,10 +11,15 @@
  * Row-level rules do not: they narrow what the grants opened (ADR-0090,
  * Consequences: "sharing only widens, RLS only narrows"). An object no
  * applicable rule names is not narrowed at all, so the FIRST read rule to
- * reach a person limits an object they read whole until then. Once one
- * applies, further rules are alternatives (a record matching any of them
- * shows), so a second rule takes nothing. The reverse holds too: taking off
+ * reach a person limits an object they read whole until then, and taking off
  * the set that carried the only rule lifts it.
+ *
+ * Once one applies, the rules are alternatives: a record matching any of them
+ * shows. So a rule that ARRIVES beside others can only show more, and one that
+ * GOES AWAY while others stay can hide the records only it matched. An
+ * object's own default row scope counts as a rule here: it applies while the
+ * held sets are silent, so the first set that carries a rule replaces it.
+ * Two sets that carry the same predicate give one rule, not two.
  *
  * ## What it says, and what it does not
  *
@@ -36,27 +41,28 @@ type AnyRecord = Record<string, unknown>;
 const isRecord = (value: unknown): value is AnyRecord =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** One object a change newly limits (or stops limiting) by row-level rule, and the sets whose rules do it. */
+/** One object whose row-level rules a change alters for a person, and the sets that carry the rules involved. */
 export interface RecordRuleChange {
-  /** The object, or `*` where the rule is written for every object. */
+  /** The object, or `*` where the rules are written for every object. */
   readonly object: string;
   readonly permissionSets: string[];
 }
 
 /**
- * Whether a row-level rule limits which records of `object` its holder READS:
- * switched on, written for the object (or for every object), for reads, for a
- * position the person holds, and with a `using` predicate (a rule that only
- * checks what is written narrows no read).
+ * Whether a row-level rule is one the reads of `object` meet: switched on,
+ * written for the object (or for every object), for reads, and for a position
+ * the person holds.
  */
-export function recordRuleLimitsReads(rule: unknown, object: string, heldPositions: readonly string[]): boolean {
+function recordRuleMeetsReads(rule: unknown, object: string, heldPositions: readonly string[]): rule is AnyRecord {
   if (!isRecord(rule) || rule.enabled === false) return false;
   if (rule.object !== object && rule.object !== '*') return false;
   if (rule.operation !== 'select' && rule.operation !== 'all') return false;
-  if (typeof rule.using !== 'string' || rule.using.trim() === '') return false;
   const domain = rule.positions;
   return !Array.isArray(domain) || domain.length === 0 || domain.some((p) => heldPositions.includes(p as string));
 }
+
+/** Whether a rule carries a `using` predicate: one that only checks what is written narrows no read. */
+const hidesRecords = (rule: AnyRecord): boolean => typeof rule.using === 'string' && rule.using.trim() !== '';
 
 /**
  * Whether a View All or Modify All holder reads past the row-level rules of
@@ -73,36 +79,79 @@ export function bypassLiftsRecordRules(schema: unknown): boolean {
 
 const rulesOf = (set: AnyRecord): unknown[] => (Array.isArray(set.rowLevelSecurity) ? set.rowLevelSecurity : []);
 
-/** The rules that limit the reads of `object` for a holder of `sets`; `undefined`: none does. */
-function limitsOn(
-  sets: readonly AnyRecord[],
-  object: string,
-  schema: unknown,
-  heldPositions: readonly string[],
-): { permissionSets: string[]; everyObject: boolean } | undefined {
-  if (bypassLiftsRecordRules(schema) && sets.some((s) => holdsSuperuserBypass(s, object, 'view'))) return undefined;
-  const permissionSets: string[] = [];
-  let everyObject = true;
-  for (const set of sets) {
-    const rules = rulesOf(set).filter((r) => recordRuleLimitsReads(r, object, heldPositions));
-    if (rules.length === 0) continue;
-    if (rules.some((r) => (r as AnyRecord).object === object)) everyObject = false;
-    const name = String(set.name);
-    if (!permissionSets.includes(name)) permissionSets.push(name);
-  }
-  if (permissionSets.length > 0) return { permissionSets: permissionSets.sort(), everyObject };
-  // The object's own default row scope applies where the held sets are silent.
-  const scope = isRecord(schema) ? schema.defaultRowScope : undefined;
-  return isRecord(scope) && recordRuleLimitsReads({ ...scope, object }, object, heldPositions)
-    ? { permissionSets: [], everyObject: false }
-    : undefined;
+/** Rules by predicate: the sets that carry each, and whether it is written for every object. */
+type Rules = ReadonlyMap<string, { readonly sets: ReadonlySet<string>; readonly everyObject: boolean }>;
+
+/** The row-level rules a person's reads of one object meet. */
+interface Met {
+  /** The rules that limit the reads, the object's own default scope (which no set carries) included. Empty: none does. */
+  readonly limits: Rules;
+  /** Every rule of a held set the reads meet, one that only checks writes included: any of them silences the default scope. */
+  readonly held: Rules;
 }
 
+function rulesMet(sets: readonly AnyRecord[], object: string, schema: unknown, heldPositions: readonly string[]): Met {
+  const none: Rules = new Map();
+  if (bypassLiftsRecordRules(schema) && sets.some((s) => holdsSuperuserBypass(s, object, 'view'))) return { limits: none, held: none };
+  const held = new Map<string, { sets: Set<string>; everyObject: boolean }>();
+  for (const set of sets) {
+    for (const rule of rulesOf(set)) {
+      if (!recordRuleMeetsReads(rule, object, heldPositions)) continue;
+      const using = hidesRecords(rule) ? String(rule.using).trim() : '';
+      const known = held.get(using) ?? { sets: new Set<string>(), everyObject: true };
+      known.sets.add(String(set.name));
+      held.set(using, { sets: known.sets, everyObject: known.everyObject && rule.object === '*' });
+    }
+  }
+  if (held.size > 0) return { limits: new Map([...held].filter(([using]) => using !== '')), held };
+  // The object's own default row scope applies where the held sets are silent.
+  const scope = isRecord(schema) && isRecord(schema.defaultRowScope) ? { ...schema.defaultRowScope, object } as AnyRecord : undefined;
+  return scope && recordRuleMeetsReads(scope, object, heldPositions) && hidesRecords(scope)
+    ? { limits: new Map([[String(scope.using).trim(), { sets: new Set<string>(), everyObject: false }]]), held }
+    : { limits: none, held };
+}
+
+/** What a change does to the row-level rules of the objects a person reads before and after it. */
+export interface RecordRuleComparison {
+  /** No rule before, some after: they may see fewer records. */
+  readonly limited: RecordRuleChange[];
+  /** Some before, none after: they may see more. */
+  readonly lifted: RecordRuleChange[];
+  /** A rule goes away while others stay, or the object's own scope takes over: they may see fewer. */
+  readonly reduced: RecordRuleChange[];
+  /** A rule arrives beside others, or in place of the object's own scope: they may see more. */
+  readonly widened: RecordRuleChange[];
+}
+
+const carriedBySets = (rules: Rules): boolean => [...rules.values()].some((r) => r.sets.size > 0);
+
+/** Changes gathered per object, the sets of each merged. */
+class Changes {
+  private readonly byObject = new Map<string, Set<string>>();
+
+  /** `rules` changed on `object`: names the sets that carry them, or, for the object's own scope, those of `cause`. */
+  add(object: string, rules: Rules, cause: Rules): void {
+    const carried = carriedBySets(rules);
+    const named = [...(carried ? rules : cause).values()];
+    if (named.length === 0) return;
+    const key = carried && named.every((r) => r.everyObject) ? '*' : object;
+    const names = this.byObject.get(key) ?? new Set<string>();
+    for (const rule of named) for (const name of rule.sets) names.add(name);
+    this.byObject.set(key, names);
+  }
+
+  list(): RecordRuleChange[] {
+    return [...this.byObject].map(([object, names]) => ({ object, permissionSets: [...names].sort() }))
+      .sort((a, b) => (a.object < b.object ? -1 : 1));
+  }
+}
+
+const without = (rules: Rules, others: Rules): Rules => new Map([...rules].filter(([using]) => !others.has(using)));
+
 /**
- * The objects a person reads both before and after the change whose records a
- * row-level rule limits only after it (`limited`) or only before it
- * (`lifted`). An object whose read itself opens or closes is the object
- * line's, not this one's.
+ * What a change does to the row-level rules of every object a person reads
+ * both before and after it. An object whose read itself opens or closes is the
+ * object line's, not this one's.
  */
 export function compareRecordRules(input: {
   readonly before: readonly AnyRecord[];
@@ -113,34 +162,48 @@ export function compareRecordRules(input: {
   readonly schemaOf: (object: string) => unknown;
   readonly readsBefore: (object: string) => boolean;
   readonly readsAfter: (object: string) => boolean;
-}): { limited: RecordRuleChange[]; lifted: RecordRuleChange[] } {
-  const named = new Set<string>();
+}): RecordRuleComparison {
+  const objects = new Set<string>();
   for (const set of [...input.before, ...input.after]) {
     for (const rule of rulesOf(set)) {
       if (!isRecord(rule) || typeof rule.object !== 'string') continue;
-      if (rule.object !== '*') named.add(rule.object);
-      else for (const object of input.objects) if (object !== '*') named.add(object);
+      if (rule.object !== '*') objects.add(rule.object);
+      else for (const object of input.objects) if (object !== '*') objects.add(object);
     }
   }
-  const limited = new Map<string, Set<string>>();
-  const lifted = new Map<string, Set<string>>();
-  for (const object of named) {
+  const limited = new Changes();
+  const lifted = new Changes();
+  const reduced = new Changes();
+  const widened = new Changes();
+  for (const object of objects) {
     if (!input.readsBefore(object) || !input.readsAfter(object)) continue;
     const schema = input.schemaOf(object);
-    const was = limitsOn(input.before, object, schema, input.positions);
-    const is = limitsOn(input.after, object, schema, input.positions);
-    if ((was === undefined) === (is === undefined)) continue;
-    const [into, rules] = is ? [limited, is] : [lifted, was!];
-    // The object's own default scope took over or gave way: no held set's rule is the cause.
-    if (rules.permissionSets.length === 0) continue;
-    const key = rules.everyObject ? '*' : object;
-    const names = into.get(key) ?? new Set<string>();
-    for (const name of rules.permissionSets) names.add(name);
-    into.set(key, names);
+    const was = rulesMet(input.before, object, schema, input.positions);
+    const is = rulesMet(input.after, object, schema, input.positions);
+    const gone = without(was.limits, is.limits);
+    const come = without(is.limits, was.limits);
+    if (is.limits.size > 0 && (was.limits.size === 0 || gone.size > 0)) {
+      const into = was.limits.size === 0 && carriedBySets(come) ? limited : reduced;
+      if (gone.size > 0) into.add(object, gone, is.held);
+      else into.add(object, come, was.held);
+    }
+    if (was.limits.size > 0 && (is.limits.size === 0 || come.size > 0)) {
+      const into = is.limits.size === 0 && carriedBySets(gone) ? lifted : widened;
+      if (come.size > 0) into.add(object, come, was.held);
+      else into.add(object, gone, is.held);
+    }
   }
-  const listed = (from: Map<string, Set<string>>): RecordRuleChange[] =>
-    [...from].map(([object, names]) => ({ object, permissionSets: [...names].sort() })).sort((a, b) => (a.object < b.object ? -1 : 1));
-  return { limited: listed(limited), lifted: listed(lifted) };
+  return { limited: limited.list(), lifted: lifted.list(), reduced: reduced.list(), widened: widened.list() };
+}
+
+/** Two lists of changes as one, an object named in both once. */
+export function mergeRecordRuleChanges(a: readonly RecordRuleChange[], b: readonly RecordRuleChange[]): RecordRuleChange[] {
+  const byObject = new Map<string, Set<string>>();
+  for (const change of [...a, ...b]) {
+    byObject.set(change.object, new Set([...(byObject.get(change.object) ?? []), ...change.permissionSets]));
+  }
+  return [...byObject].map(([object, names]) => ({ object, permissionSets: [...names].sort() }))
+    .sort((x, y) => (x.object < y.object ? -1 : 1));
 }
 
 /** What one notice per object says: how many people it reaches, and the sets whose rules do it. */

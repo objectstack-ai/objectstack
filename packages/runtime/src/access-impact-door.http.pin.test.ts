@@ -43,11 +43,12 @@ const MEMBER = { email: 'pin-impact-member@example.com', password: 'pin-impact-m
 const SALES = { allowRead: true, allowCreate: true, allowEdit: true, allowDelete: false, allowExport: true };
 
 /**
- * Row-level rules, one position per case. `base` is what a holder has today;
- * `add` is the set the proposal adds; `limits` is whether the add brings a
- * read rule onto `pin_task` where the holder had none.
+ * Row-level rules, one position per case. `base` is what a holder has today and
+ * `add` is the set the proposal adds. `notices` is what the answer says to the
+ * whole change: on adding the set, and on taking it off again.
  */
-const OWN_ROWS = { name: 'pin_own_rows', object: 'pin_task', operation: 'select', using: 'assignee == current_user.email' };
+const OWN_ROWS = { name: 'pin_own_rows', object: 'pin_task', operation: 'select', using: "assignee == 'ada'" };
+const SCOPED = { object: 'pin_scoped_task' };
 const RULE_SETS: Record<string, any> = {
   pin_rule_reader: { objects: { pin_task: { allowRead: true } } },
   pin_rule_view_all: { objects: { pin_task: { allowRead: true, viewAllRecords: true } } },
@@ -58,17 +59,26 @@ const RULE_SETS: Record<string, any> = {
   pin_rule_writes: { rowLevelSecurity: [{ ...OWN_ROWS, operation: 'update' }] },
   pin_rule_checks: { rowLevelSecurity: [{ name: 'pin_own_check', object: 'pin_task', operation: 'all', check: 'assignee == current_user.email' }] },
   pin_rule_elsewhere: { rowLevelSecurity: [{ ...OWN_ROWS, positions: ['pin_manager'] }] },
+  pin_scoped_reader: { objects: { pin_scoped_task: { allowRead: true } } },
+  pin_scoped_own: { rowLevelSecurity: [{ ...OWN_ROWS, ...SCOPED }] },
+  pin_scoped_checks: { rowLevelSecurity: [{ ...SCOPED, name: 'pin_scoped_check', operation: 'all', check: "assignee == 'ada'" }] },
 };
-const RULE_CASES = [
-  { id: 'first', what: 'the first read rule to reach a reader', base: 'pin_rule_reader', add: 'pin_rule_own', limits: true },
-  { id: 'all_ops', what: 'a rule for every operation', base: 'pin_rule_reader', add: 'pin_rule_all_ops', limits: true },
-  { id: 'view_all', what: 'a View All holder on an object that is not private', base: 'pin_rule_view_all', add: 'pin_rule_own', limits: true },
-  { id: 'second', what: 'a second rule beside one already held', base: 'pin_rule_held', add: 'pin_rule_own', limits: false },
-  { id: 'off', what: 'a rule switched off', base: 'pin_rule_reader', add: 'pin_rule_off', limits: false },
-  { id: 'writes', what: 'a rule for writes', base: 'pin_rule_reader', add: 'pin_rule_writes', limits: false },
-  { id: 'checks', what: 'a rule that only checks what is written', base: 'pin_rule_reader', add: 'pin_rule_checks', limits: false },
-  { id: 'elsewhere', what: 'a rule for a position the holder does not have', base: 'pin_rule_reader', add: 'pin_rule_elsewhere', limits: false },
-] as const;
+const FIRST = ['record_rule_limits_records', 'record_rule_lifted'];
+const RULE_CASES: ReadonlyArray<{ id: string; what: string; object?: string; base: string; add: string; notices: ReadonlyArray<string | null> }> = [
+  { id: 'first', what: 'the first read rule to reach a reader', base: 'pin_rule_reader', add: 'pin_rule_own', notices: FIRST },
+  { id: 'all_ops', what: 'a rule for every operation', base: 'pin_rule_reader', add: 'pin_rule_all_ops', notices: FIRST },
+  { id: 'view_all', what: 'a View All holder on an object that is not private', base: 'pin_rule_view_all', add: 'pin_rule_own', notices: FIRST },
+  { id: 'second', what: 'a second rule beside one already held', base: 'pin_rule_held', add: 'pin_rule_own', notices: [null, 'record_rules_changed'] },
+  { id: 'same', what: 'the same predicate from another set', base: 'pin_rule_own', add: 'pin_rule_all_ops', notices: [null, null] },
+  { id: 'off', what: 'a rule switched off', base: 'pin_rule_reader', add: 'pin_rule_off', notices: [null, null] },
+  { id: 'writes', what: 'a rule for writes', base: 'pin_rule_reader', add: 'pin_rule_writes', notices: [null, null] },
+  { id: 'checks', what: 'a rule that only checks what is written', base: 'pin_rule_reader', add: 'pin_rule_checks', notices: [null, null] },
+  { id: 'elsewhere', what: 'a rule for a position the holder does not have', base: 'pin_rule_reader', add: 'pin_rule_elsewhere', notices: [null, null] },
+  { id: 'scoped', what: 'a rule in place of the object\'s default row scope', ...SCOPED, base: 'pin_scoped_reader', add: 'pin_scoped_own', notices: ['record_rules_changed', 'record_rules_changed'] },
+  { id: 'scoped_checks', what: 'a rule for writes only, which silences the default row scope', ...SCOPED, base: 'pin_scoped_reader', add: 'pin_scoped_checks', notices: [null, 'record_rules_changed'] },
+];
+/** One row each rule matches, and one no rule does: what a person sees of these is what the rules leave them. */
+const RULE_ROWS = [{ assignee: 'ada', team: 'b' }, { assignee: 'bo', team: 'a' }, { assignee: 'bo', team: 'b' }];
 
 const PIN_APP: any = {
   // A namespace, so an adjustment can be saved to the app's `.custom` pair (ADR-0146 D3).
@@ -85,6 +95,11 @@ const PIN_APP: any = {
     {
       name: 'pin_task', label: 'Task', sharingModel: 'public_read',
       fields: { assignee: { type: 'text', label: 'Assignee' }, team: { type: 'text', label: 'Team' } },
+    },
+    {
+      name: 'pin_scoped_task', label: 'Scoped task', sharingModel: 'public_read',
+      fields: { assignee: { type: 'text', label: 'Assignee' }, team: { type: 'text', label: 'Team' } },
+      defaultRowScope: { name: 'pin_team_scope', operation: 'select', using: "team == 'a'" },
     },
   ],
   permissions: [
@@ -229,6 +244,9 @@ beforeAll(async () => {
   for (const { id } of RULE_CASES) {
     await seedPerson(`usr_rule_${id}_now`, `Rule ${id} now`, 'member', [`pin_rule_${id}_now`]);
     await seedPerson(`usr_rule_${id}_after`, `Rule ${id} after`, 'member', [`pin_rule_${id}_after`]);
+  }
+  for (const object of ['pin_task', SCOPED.object]) {
+    for (const [i, row] of RULE_ROWS.entries()) await engine.insert(object, { id: `${object}_${i}`, organization_id: org, ...row }, sys);
   }
 }, BOOT_TIMEOUT);
 
@@ -430,40 +448,47 @@ describe('[ADR-0168] the access-impact door over HTTP', () => {
 });
 
 /**
- * A row-level rule the change brings onto an object its holders read with none:
- * the answer says they may see fewer records, before the save. The door reads
- * which rules apply on its own, so every case is held against the enforcement:
- * the explain door's `rls` layer for a person whose position carries what the
- * proposal would leave.
+ * What the answer says about the row-level rules on an object, before the save.
+ * The door reads which rules apply on its own and evaluates none, so every case
+ * is held against the enforcement: the rows its read filter (as the explain door
+ * reports it) leaves a person whose position is as it is today, and one whose
+ * position is as proposed.
  */
-describe('[ADR-0168] the access-impact door names a row-level rule that starts or stops limiting records', () => {
-  const ruleNotices = (answer: any) => answer.notices
-    .filter((n: any) => n.code.startsWith('record_rule')).map((n: any) => [n.code, n.params]);
-
-  /** Whether the enforcement narrows this person's reads of tasks by a row-level rule. */
-  async function narrowed(userId: string): Promise<boolean> {
-    const res = await as(adminToken, 'POST', '/security/explain', { object: 'pin_task', operation: 'read', userId });
+describe('[ADR-0168] the access-impact door says where row-level rules change what people see', () => {
+  /** The seeded rows of `object` the enforcement leaves this person: its own composed read filter, run over them. */
+  async function seen(object: string, userId: string): Promise<string[]> {
+    const res = await as(adminToken, 'POST', '/security/explain', { object, operation: 'read', userId });
     expect(res.status, JSON.stringify(res.body)).toBe(200);
-    return (res.body.data ?? res.body).layers.find((l: any) => l.layer === 'rls').verdict === 'narrows';
+    const { allowed, readFilter } = res.body.data ?? res.body;
+    expect(allowed).toBe(true);
+    const rows = await engine.find(object, { ...(readFilter ? { where: readFilter } : {}), ...sys });
+    return rows.map((r: any) => r.id);
   }
 
-  it.each(RULE_CASES)('$what: limits = $limits, both ways, as the enforcement reads it', async ({ id, add, limits }) => {
-    const [now, after] = [await narrowed(`usr_rule_${id}_now`), await narrowed(`usr_rule_${id}_after`)];
-    expect(!now && after).toBe(limits);
+  it.each(RULE_CASES)('$what: the answer agrees with the records seen, both ways', async ({ id, object = 'pin_task', add, notices }) => {
+    const now = await seen(object, `usr_rule_${id}_now`);
+    const after = await seen(object, `usr_rule_${id}_after`);
+    expect(now.length).toBeGreaterThan(0);
+    const hidden = now.some((r) => !after.includes(r));
+    const shown = after.some((r) => !now.includes(r));
 
-    const adding = await impact({ positionExtension: { extend: `pin_rule_${id}_now`, addSets: [{ name: add }] } });
-    expect(adding.status, JSON.stringify(adding.body)).toBe(200);
-    expect(AccessImpactAnswerSchema.safeParse(adding.body.data).success).toBe(true);
-    const params = { object: 'pin_task', permissionSets: [add], people: 1 };
-    expect(ruleNotices(adding.body.data)).toEqual(limits ? [['record_rule_limits_records', params]] : []);
-    expect(personOf(adding.body.data, `usr_rule_${id}_now`).lost.recordRules)
-      .toEqual(limits ? [{ object: 'pin_task', permissionSets: [add] }] : undefined);
-    expect(personOf(adding.body.data, `usr_rule_${id}_now`).changed).toBe(limits);
-
-    // The reverse: taking the same set off the position that carries it.
-    const removing = await impact({ positionExtension: { extend: `pin_rule_${id}_after`, removeSets: [add] } });
-    expect(removing.status, JSON.stringify(removing.body)).toBe(200);
-    expect(ruleNotices(removing.body.data)).toEqual(limits ? [['record_rule_lifted', params]] : []);
+    const proposals = [
+      { holder: `usr_rule_${id}_now`, extension: { extend: `pin_rule_${id}_now`, addSets: [{ name: add }] }, fewer: hidden, more: shown },
+      // The reverse: taking the same set off the position that carries it.
+      { holder: `usr_rule_${id}_after`, extension: { extend: `pin_rule_${id}_after`, removeSets: [add] }, fewer: shown, more: hidden },
+    ];
+    for (const [i, { holder, extension, fewer, more }] of proposals.entries()) {
+      const res = await impact({ positionExtension: extension });
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      expect(AccessImpactAnswerSchema.safeParse(res.body.data).success).toBe(true);
+      const person = personOf(res.body.data, holder);
+      const entry = [{ object, permissionSets: [add] }];
+      expect(person.lost.recordRules).toEqual(fewer ? entry : undefined);
+      expect(person.gained.recordRules).toEqual(more ? entry : undefined);
+      expect(person.changed).toBe(fewer || more);
+      const said = res.body.data.notices.filter((n: any) => n.code.startsWith('record_rule')).map((n: any) => [n.code, n.params]);
+      expect(said).toEqual(notices[i] ? [[notices[i], { object, permissionSets: [add], people: 1 }]] : []);
+    }
   });
 });
 

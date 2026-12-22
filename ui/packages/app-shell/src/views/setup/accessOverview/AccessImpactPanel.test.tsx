@@ -291,6 +291,28 @@ describe('[#41802] the linkage notices, one sentence per code', () => {
     expect(screen.getByTestId('access-impact-notice').className.includes('warning')).toBe(side === 'lost');
   });
 
+  it.each([
+    ['zh-CN', '限定能看到哪些任务记录的规则会随权限集「Showcase Contributor」改变。有 2 人保存后可能看不到现在能看到的一部分记录。', '李娜 —— 能看到的任务记录可能和现在不同。', '王芳 —— 能看到的线索记录可能变多；能看到的任务记录可能和现在不同。'],
+    ['en', 'The rules that limit which records of 任务 people can see change with permission set "Showcase Contributor". People who may no longer see some of the records they see today: 2.', '李娜 — may see different records of 任务 than today.', '王芳 — may see more records of 线索; may see different records of 任务 than today.'],
+  ])('one rule in place of another reads as different records, not as fewer and more at once (%s)', async (locale, sentence, swapped, mixed) => {
+    held.locale = locale;
+    const rules = (...objects: string[]) => ({ ...empty, recordRules: objects.map((object) => ({ object, permissionSets: ['showcase_contributor'] })) });
+    await draw(answer({
+      total: 2,
+      counts: { holders: 2, unchanged: 0, unchangedStillAllowed: 0, changedStillAllowed: 0 },
+      people: [
+        person({ userId: 'u_li', name: '李娜', lost: rules('showcase_task'), gained: rules('showcase_task') }),
+        person({ userId: 'u_wang', name: '王芳', lost: rules('showcase_task'), gained: rules('crm_lead', 'showcase_task') }),
+      ],
+      notices: [notice('record_rules_changed', { object: 'showcase_task', permissionSets: ['showcase_contributor'], people: 2 })],
+    }));
+    expect(screen.getByTestId('access-impact-notice')).toHaveTextContent(sentence);
+    expect(screen.getByTestId('access-impact-notice').className).toContain('warning');
+    const lines = screen.getAllByTestId('access-impact-person');
+    expect(lines[0]).toHaveTextContent(swapped);
+    expect(lines[1]).toHaveTextContent(mixed);
+  });
+
   it('a rule written for every object names no object', async () => {
     await draw(ruled('lost', '*'));
     expect(screen.getByTestId('access-impact-person')).toHaveTextContent('李娜 —— 能看到的各对象记录可能变少。');

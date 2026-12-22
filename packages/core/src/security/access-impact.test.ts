@@ -538,11 +538,12 @@ describe('computeAccessImpact: a field cell counts only under its object\'s verb
  * Row-level rules narrow what the grants opened, and an object no rule reaches
  * is not narrowed at all. So the first read rule to reach a person limits an
  * object they read whole until then, although the set that carries it only adds
- * grants; a second rule is an alternative to the first and takes nothing. The
- * answer says so per person and as one notice per object, and never counts
- * records: it evaluates no rule.
+ * grants. Once one applies, rules are alternatives: one more can only show more,
+ * and one that goes away can hide what only it matched. The answer says so per
+ * person and as one notice per object, and never counts records: it evaluates
+ * no rule.
  */
-describe('computeAccessImpact: a row-level rule that starts or stops limiting an object', () => {
+describe('computeAccessImpact: a change to the row-level rules on an object', () => {
   const ORG = 'org_rules';
   const TASK = { allowRead: true };
   const rule = (over: Record<string, unknown> = {}) => ({
@@ -558,6 +559,7 @@ describe('computeAccessImpact: a row-level rule that starts or stops limiting an
     rr_every_object: { rowLevelSecurity: [rule({ object: '*' })] },
     rr_private_rule: { objects: { rr_private: TASK }, rowLevelSecurity: [rule({ object: 'rr_private' })] },
     rr_scoped_rule: { objects: { rr_scoped: TASK }, rowLevelSecurity: [rule({ object: 'rr_scoped' })] },
+    rr_scoped_check: { rowLevelSecurity: [rule({ object: 'rr_scoped', operation: 'all', using: undefined, check: 'owner == current_user.id' })] },
     rr_scoped_reader: { objects: { rr_scoped: TASK } },
     // None of these limits what is read.
     rr_disabled: { rowLevelSecurity: [rule({ enabled: false })] },
@@ -618,26 +620,51 @@ describe('computeAccessImpact: a row-level rule that starts or stops limiting an
       lost: { objects: [], recordRules: [{ object: 'rr_task', permissionSets: ['rr_contributor'] }] },
       gained: { objects: [] },
     });
-    // A second rule is an alternative to the one already held: nothing is taken.
-    expect(person(answer, 'u_ruled')).toMatchObject({ changed: false });
+    // A second rule is an alternative to the one already held: it takes nothing, and may show more.
+    expect(person(answer, 'u_ruled')).toMatchObject({
+      changed: true, gained: { objects: [], recordRules: [{ object: 'rr_task', permissionSets: ['rr_contributor'] }] },
+    });
     expect(person(answer, 'u_ruled').lost).not.toHaveProperty('recordRules');
     // The read itself is new here: the object line says it, and nothing was seen before to lose.
     expect(person(answer, 'u_nothing').gained.objects).toEqual([{ object: 'rr_task', cells: ['allowRead'] }]);
     expect(person(answer, 'u_nothing').lost).not.toHaveProperty('recordRules');
-    expect(answer).toMatchObject({ total: 2, counts: { holders: 3, unchanged: 1 } });
+    expect(answer).toMatchObject({ total: 3, counts: { holders: 3, unchanged: 0 } });
   });
 
-  it('the reverse: taking off the set that carried the only rule lifts it, and only where no other rule stands', async () => {
+  it('the reverse: the only rule lifted shows more; one of two taken away may hide what only it matched', async () => {
     const answer = await judge({
       sets: ['rr_rule_only'], remove: ['rr_rule_only'], people: { u_whole: ['rr_reader'], u_ruled: ['rr_ruled_reader'] },
     });
     expect(ruleNotices(answer)).toEqual([
       { code: 'record_rule_lifted', params: { object: 'rr_task', permissionSets: ['rr_rule_only'], people: 1 } },
+      { code: 'record_rules_changed', params: { object: 'rr_task', permissionSets: ['rr_rule_only'], people: 1 } },
     ]);
     expect(person(answer, 'u_whole')).toMatchObject({
       changed: true, gained: { recordRules: [{ object: 'rr_task', permissionSets: ['rr_rule_only'] }] },
     });
-    expect(person(answer, 'u_ruled').changed).toBe(false);
+    expect(person(answer, 'u_ruled')).toMatchObject({
+      changed: true, lost: { recordRules: [{ object: 'rr_task', permissionSets: ['rr_rule_only'] }] },
+    });
+    expect(person(answer, 'u_ruled').gained).not.toHaveProperty('recordRules');
+  });
+
+  it('one rule in place of another may hide some records and show others', async () => {
+    const answer = await judge({ sets: ['rr_ruled_reader'], remove: ['rr_ruled_reader'], add: ['rr_contributor'], people: { u_swapped: [] } });
+    expect(ruleNotices(answer)).toEqual([
+      { code: 'record_rules_changed', params: { object: 'rr_task', permissionSets: ['rr_ruled_reader'], people: 1 } },
+    ]);
+    expect(person(answer, 'u_swapped')).toMatchObject({
+      lost: { recordRules: [{ object: 'rr_task', permissionSets: ['rr_ruled_reader'] }] },
+      gained: { recordRules: [{ object: 'rr_task', permissionSets: ['rr_contributor'] }] },
+    });
+  });
+
+  it('the same predicate carried by another set is no change', async () => {
+    for (const change of [{ add: ['rr_contributor'] }, { sets: ['rr_contributor'], remove: ['rr_contributor'] }]) {
+      const answer = await judge({ ...change, people: { u_same: ['rr_reader', 'rr_rule_only'] } });
+      expect(ruleNotices(answer)).toEqual([]);
+      expect(person(answer, 'u_same').changed).toBe(false);
+    }
   });
 
   it('taking the read away with the rule is the object line\'s loss, not a lifted rule', async () => {
@@ -665,8 +692,23 @@ describe('computeAccessImpact: a row-level rule that starts or stops limiting an
     expect(ruleNotices(answer).map((n) => n.params.object)).toEqual(['rr_task']);
   });
 
-  it('an object with a default row scope was limited already: a held rule replacing it is not announced', async () => {
-    const answer = await judge({ add: ['rr_scoped_rule'], people: { u_scoped: ['rr_scoped_reader'] } });
-    expect(ruleNotices(answer)).toEqual([]);
+  /** What a change says about an object that declares a default row scope, which applies while the held sets are silent. */
+  const scoped = async (input: { sets?: string[]; add?: string[]; remove?: string[] }) => {
+    const answer = await judge({ ...input, people: { u_scoped: ['rr_scoped_reader'] } });
+    const { lost, gained } = person(answer, 'u_scoped');
+    return { notices: ruleNotices(answer).map((n) => [n.code, n.params.permissionSets]), lost: lost.recordRules, gained: gained.recordRules };
+  };
+  const by = (set: string) => [{ object: 'rr_scoped', permissionSets: [set] }];
+
+  it('a rule replaces the object\'s default row scope, and gives way to it', async () => {
+    const swapped = { notices: [['record_rules_changed', ['rr_scoped_rule']]], lost: by('rr_scoped_rule'), gained: by('rr_scoped_rule') };
+    expect(await scoped({ add: ['rr_scoped_rule'] })).toEqual(swapped);
+    expect(await scoped({ sets: ['rr_scoped_rule'], remove: ['rr_scoped_rule'] })).toEqual(swapped);
+  });
+
+  it('a rule that only checks writes silences the default row scope, and taking it off brings the scope back', async () => {
+    expect(await scoped({ add: ['rr_scoped_check'] })).toEqual({ notices: [], lost: undefined, gained: by('rr_scoped_check') });
+    expect(await scoped({ sets: ['rr_scoped_check'], remove: ['rr_scoped_check'] }))
+      .toEqual({ notices: [['record_rules_changed', ['rr_scoped_check']]], lost: by('rr_scoped_check'), gained: undefined });
   });
 });

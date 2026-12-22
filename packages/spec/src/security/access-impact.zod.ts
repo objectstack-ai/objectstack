@@ -59,7 +59,11 @@ export const ACCESS_IMPACT_CHANGE_KINDS = Object.freeze(['position_extension', '
  *    the sets whose rules apply; `people`);
  *  - `record_rule_lifted` — the reverse: the only row-level rules on an object
  *    these people read no longer apply, so they may see more of its records
- *    (the same parameters).
+ *    (the same parameters);
+ *  - `record_rules_changed` — row-level rules on an object these people read
+ *    give way to others or to fewer of them. Rules are alternatives, so they may
+ *    no longer see records only the old rules matched (`object`;
+ *    `permissionSets`, the sets whose rules come or go; `people`).
  */
 export const ACCESS_IMPACT_NOTICE_CODES = Object.freeze([
   'sharing_rule_without_read',
@@ -69,6 +73,7 @@ export const ACCESS_IMPACT_NOTICE_CODES = Object.freeze([
   'added_set_not_found',
   'record_rule_limits_records',
   'record_rule_lifted',
+  'record_rules_changed',
 ] as const);
 
 /** The page a request asks for: `limit` people after `offset`. */
@@ -114,8 +119,8 @@ const RECORD_VISIBILITY = z.enum(['private', 'read', 'public']);
 
 /**
  * What a person loses or gains: object cells, field cells, apps, feature
- * permissions, record visibility, and the row-level rules that start (lost) or
- * stop (gained) limiting the records of an object they read.
+ * permissions, record visibility, and the objects whose row-level rules change
+ * so that they may see fewer (lost) or more (gained) records.
  */
 export const AccessImpactDeltaSchema = lazySchema(() => z.object({
   objects: z.array(z.object({
@@ -142,10 +147,12 @@ export const AccessImpactDeltaSchema = lazySchema(() => z.object({
   }).strict()).describe('The record baseline the person meets on the object, for a default visibility change'),
   recordRules: z.array(z.object({
     object: z.string().describe('The object, or `*` where the rule is written for every object'),
-    permissionSets: z.array(z.string()).describe('The held sets whose row-level rules apply'),
+    permissionSets: z.array(z.string()).describe('The sets whose row-level rules start or stop applying'),
   }).strict()).optional().describe(
-    'Objects the person reads before and after the change. Under `lost`: a row-level rule applies only after it, so they '
-    + 'may see fewer records. Under `gained`: the only rules no longer apply, so they may see more. The rules are not '
+    'Objects the person reads before and after the change, and whose row-level rules it changes. Rules are alternatives: '
+    + 'a record matching any of them shows. Under `lost`: the first rule starts to apply, or one that applied is gone '
+    + 'while others stay, so they may see fewer records. Under `gained`: the last rule stops applying, or one more '
+    + 'arrives beside others, so they may see more. One rule in place of another stands under both. The rules are not '
     + 'evaluated, so no record count is given. Absent: none',
   ),
 }).strict().describe('What one person loses or gains'));
