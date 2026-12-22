@@ -90,9 +90,24 @@ export function aiServicePresenceOfProbeStatus(status: number): AiServicePresenc
 
 const cache = new Map<string, Promise<AiServicePresence>>();
 
+/**
+ * The answers of {@link cache} that are in, readable during a render
+ * (objectstack#43258): a caller that starts asking after another one was
+ * answered (the AI type gate, under a Studio menu that asked at mount) is
+ * settled on its first render, so the page it gates is never taken down for
+ * the tick a promise takes to say what is already known.
+ */
+const answers = new Map<string, AiServicePresence>();
+
 /** Forget every cached answer (tests). */
 export function resetAiServicePresenceCache(): void {
   cache.clear();
+  answers.clear();
+}
+
+/** The routes' base an answer is kept under. */
+function aiBase(base?: string): string {
+  return `${base ?? apiBase()}/ai`;
 }
 
 interface DiscoveryReader {
@@ -111,7 +126,7 @@ export function readAiServicePresence(
   // No adapter: a host outside the console shell, which knows nothing of a
   // deployment. Not cached, so the shell's adapter, once there, is asked.
   if (!adapter) return Promise.resolve('present');
-  const base = `${options.base ?? apiBase()}/ai`;
+  const base = aiBase(options.base);
   const cached = cache.get(base);
   if (cached) return cached;
   const read = (async (): Promise<AiServicePresence> => {
@@ -135,6 +150,10 @@ export function readAiServicePresence(
     }
   })();
   cache.set(base, read);
+  // Not after a reset: only the read the cache still holds is the answer.
+  void read.then((presence) => {
+    if (cache.get(base) === read) answers.set(base, presence);
+  });
   return read;
 }
 
@@ -177,8 +196,11 @@ export function useAiServiceState(options: { enabled?: boolean } = {}): AiServic
     };
   }, [enabled, hasAdapter]);
   // An answer read before the shell's adapter arrived is not the deployment's.
-  const current = enabled && answer && answer.hasAdapter === hasAdapter ? answer : null;
-  return { absent: current?.presence === 'absent', settled: current !== null };
+  const own = answer && answer.hasAdapter === hasAdapter ? answer.presence : undefined;
+  // An answer another caller already has is this one's too. None is kept for a
+  // host with no adapter, which is not asked about a deployment.
+  const presence = enabled ? (own ?? (hasAdapter ? answers.get(aiBase()) : undefined)) : undefined;
+  return { absent: presence === 'absent', settled: presence !== undefined };
 }
 
 /** `entries` without the AI service types when `absent`; the same array otherwise. */
