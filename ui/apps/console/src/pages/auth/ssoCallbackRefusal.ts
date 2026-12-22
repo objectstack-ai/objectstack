@@ -107,6 +107,12 @@ const EMAIL_NOT_AN_ADDRESS: RefusalCopy = {
     "No account was created: your organization's sign-in service did not send a usable email address for you. Ask your administrator to check the single sign-on setup.",
 };
 
+/** The password door's sentence for the same refusal (`signInRefusalMessages`, `BANNED_USER`). */
+const ACCOUNT_DISABLED: RefusalCopy = {
+  key: 'auth.login.errors.accountDisabled',
+  defaultValue: 'Your account has been disabled, so you cannot sign in. Ask your administrator to enable it again.',
+};
+
 const GENERIC: RefusalCopy = {
   key: 'auth.login.errors.oauthCallbackFailed',
   defaultValue:
@@ -163,7 +169,13 @@ const GENERIC: RefusalCopy = {
  *    to no account here, because signing up through that method is off
  *    (framework ADR-0166 D3). Nothing was created. The general sentence is
  *    here; the login page names the refused provider when the address carries
- *    one (`./signupDisabledArrival`).
+ *    one (`./signupDisabledArrival`);
+ *  - `BANNED_USER`: the sign-in reached an account that is disabled
+ *    (better-auth's admin plugin refuses its new session, and the callback
+ *    redirects with that code). Every retry is refused the same way, so the
+ *    sentence names the administrator. The redirect does not say whether an
+ *    administrator or the organization's directory disabled the account, and
+ *    the sentence is true of both.
  *
  * A code missing here keeps the generic sentence.
  */
@@ -181,6 +193,7 @@ const SSO_CALLBACK_REFUSALS: Readonly<Record<string, RefusalCopy>> = {
   EMAIL_DOMAIN_NOT_ALLOWED: EMAIL_DOMAIN_NOT_ALLOWED,
   INVALID_EMAIL: EMAIL_NOT_AN_ADDRESS,
   [SIGNUP_DISABLED]: SIGNUP_DISABLED_COPY,
+  BANNED_USER: ACCOUNT_DISABLED,
 };
 
 /**

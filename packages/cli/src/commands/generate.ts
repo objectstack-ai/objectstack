@@ -66,6 +66,14 @@ import { reportObjectPermissionNote } from '../utils/scaffold-permission-note.js
 import { reportObjectTranslationNote } from '../utils/scaffold-translation-note.js';
 import { findEmissionParseFailures } from '../utils/emitted-source-parses.js';
 import {
+  notifyFlagRefusal,
+  planFormNotifyFlow,
+  reportFormNextStep,
+  writeFormNotifyFlow,
+  type FormNotifyPlan,
+  type FormNotifyWrite,
+} from '../utils/scaffold-form-notify.js';
+import {
   barrelExportsBinding,
   barrelSpecifier,
   measureStackReach,
@@ -1058,7 +1066,9 @@ export const ${scaffoldBinding('dataset', name)} = defineDataset({
      * are true. Who receives a submission is not this file's to say: a public
      * submission arrives with no owner, and the emitted comment names Setup >
      * Assignment Rules (where an owner is chosen, ruling D on #40329) and the
-     * record-after-create flow that tells them.
+     * record-after-create flow that tells them. `--notify` writes that flow
+     * beside the form (`utils/scaffold-form-notify.ts`): it tells the record's
+     * owner, else the organization's owners, and names no user.
      */
     namesObject: true,
     binds: { object: 'flag' },
@@ -1077,8 +1087,9 @@ export const ${scaffoldBinding('dataset', name)} = defineDataset({
  *
  * A submission from the public link arrives with no owner. Choose who
  * receives it in Setup > Assignment Rules, with a rule on ${tsString(object.name)};
- * to tell that person, add a flow that starts on 'record-after-create'. The
- * rule tells nobody by itself:
+ * to tell that person, add a flow that starts on 'record-after-create'
+ * (\`objectstack generate form NAME --notify\` writes one). The rule tells
+ * nobody by itself:
  * https://objectstack.ai/docs/automation/queues-and-assignment-rules#tell-the-person-who-received-it
  */
 export const ${scaffoldBinding('form', name)} = defineForm({
@@ -1428,6 +1439,14 @@ function itemNameFor(shortName: string, namespace?: string): string {
  */
 function tsString(value: string): string {
   return `'${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r/g, '\\r').replace(/\n/g, '\\n')}'`;
+}
+
+/**
+ * `value` as the text of a block comment. A label is free text, so the one
+ * sequence that would end the comment is written with an escaping backslash.
+ */
+function blockCommentText(value: unknown): string {
+  return String(value).replace(/\*\//g, '*\\/');
 }
 
 /** The title field's `label`, when the stack declares one as a plain string. */
@@ -1933,7 +1952,7 @@ export function generateTypesFromConfig(config: Record<string, unknown>): string
       .join('');
     const fields = (obj.fields ?? {}) as Record<string, Record<string, unknown>>;
 
-    lines.push(`/** ${String(obj.label || typeName)} record type */`);
+    lines.push(`/** ${blockCommentText(obj.label || typeName)} record type */`);
     lines.push(`export interface ${typeName}Record {`);
     lines.push('  id: string;');
 
@@ -1944,7 +1963,7 @@ export function generateTypesFromConfig(config: Record<string, unknown>): string
       const tsType = fieldTypeToTs(fType, declaredMultiValued(fType, fieldDef));
       const required = fieldDef.required ? '' : '?';
       if (fieldDef.label) {
-        lines.push(`  /** ${fieldDef.label} */`);
+        lines.push(`  /** ${blockCommentText(fieldDef.label)} */`);
       }
       lines.push(`  ${fieldName}${required}: ${tsType};`);
     }
@@ -1961,7 +1980,7 @@ export function generateTypesFromConfig(config: Record<string, unknown>): string
 async function runMetadataGeneration(
   type: string,
   name: string,
-  flags: { dir?: string; dryRun?: boolean; object?: string; flow?: string },
+  flags: { dir?: string; dryRun?: boolean; object?: string; flow?: string; notify?: boolean },
 ): Promise<void> {
     printHeader('Generate');
 
@@ -2181,6 +2200,21 @@ async function runMetadataGeneration(
     // instead of one patch per site.
     const content = generator.generate(name, namespace, bindings);
     const { binding, line: exportLine } = barrelExportLine(type, name, moduleSpecifier);
+    // `os g form NAME --notify` (ruling D on #40329): the flow that tells
+    // someone about each new submission, planned here with the form so every
+    // check below covers both files. See `scaffold-form-notify.ts`.
+    const notify: FormNotifyPlan | undefined = flags.notify && type === 'form'
+      ? planFormNotifyFlow({
+        cwd: process.cwd(),
+        dir: GENERATORS.flow.defaultDir,
+        fileName: metadataFileName('flow', `${toSnakeCase(name)}_notify`) ?? `${toSnakeCase(name)}_notify.flow.ts`,
+        flowName: itemNameFor(`${toSnakeCase(name)}_notify`, namespace),
+        binding: scaffoldBinding('flow', `${name}_notify`),
+        formName: generator.itemName(name, namespace, bindings),
+        object: requireBinding('form', bindings, 'object'),
+        requires: FLOW_SCAFFOLD_REQUIRES,
+      })
+      : undefined;
 
     // ⛔ REFUSE rather than rewrite (#16541).
     //
@@ -2211,6 +2245,12 @@ async function runMetadataGeneration(
     const parseFailures = await findEmissionParseFailures([
       { label: path.join(dir, fileName), source: content },
       { label: path.join(dir, 'index.ts'), source: exportLine },
+      ...(notify
+        ? [
+          { label: notify.label, source: notify.content },
+          { label: path.join(notify.dir, 'index.ts'), source: notify.exportLine },
+        ]
+        : []),
     ]);
     if (parseFailures.length > 0) {
       printError('Refusing to generate — the TypeScript this would write does not parse');
@@ -2264,13 +2304,21 @@ async function runMetadataGeneration(
         console.log(chalk.dim(`  ${line}`));
       }
       console.log('');
+      if (notify) {
+        console.log(chalk.dim(`  ${notify.label}:`));
+        console.log(chalk.dim('  ' + '-'.repeat(38)));
+        for (const line of notify.content.split('\n')) console.log(chalk.dim(`  ${line}`));
+        console.log('');
+      }
       return;
     }
 
     // Check if file exists
-    if (fs.existsSync(filePath)) {
-      printError(`File already exists: ${filePath}`);
-      process.exit(1);
+    for (const target of [filePath, ...(notify ? [notify.filePath] : [])]) {
+      if (fs.existsSync(target)) {
+        printError(`File already exists: ${target}`);
+        process.exit(1);
+      }
     }
 
     // Everything this run writes is recorded, so that a write the reach check
@@ -2285,6 +2333,7 @@ async function runMetadataGeneration(
     // The success lines are held until the reach verdict, so a refused write
     // never prints a `Created` line for a file that is no longer there.
     const written: string[] = [];
+    let notifyWrite: FormNotifyWrite | undefined;
     try {
       // `makeDirectorySync` answers the first directory it created, or
       // `undefined` when the whole path already existed — what the recursive
@@ -2311,6 +2360,10 @@ async function runMetadataGeneration(
         fs.writeFileSync(indexPath, exportLine + '\n');
         barrelWritten = true;
         written.push(`Created ${dir}/index.ts`);
+      }
+      if (notify) {
+        notifyWrite = await writeFormNotifyFlow(notify);
+        written.push(...notifyWrite.written);
       }
     } catch (error: any) {
       for (const line of written) printSuccess(line);
@@ -2344,6 +2397,7 @@ async function runMetadataGeneration(
         else fs.writeFileSync(indexPath, barrelBefore);
       }
       if (createdDir) fs.rmSync(createdDir, { recursive: true, force: true });
+      notifyWrite?.undo();
 
       const configName = path.basename(reach.configPath);
       printError(`Refusing to generate — with ${scaffoldLabel} in place, ${configName} no longer loads`);
@@ -2363,6 +2417,11 @@ async function runMetadataGeneration(
           `  A ${type} needs requires: [${requires.map((t) => `'${t}'`).join(', ')}] in ${configName} to load and to run.`,
         ));
       }
+      if (notify) {
+        console.log(chalk.dim(
+          `  The --notify flow ${notify.label} needs requires: [${notify.requires.map((t) => `'${t}'`).join(', ')}] in ${configName} to load and to run.`,
+        ));
+      }
       console.log(chalk.dim(
         '  The scaffold and its barrel line were removed again, so nothing was written.',
       ));
@@ -2372,6 +2431,19 @@ async function runMetadataGeneration(
 
     for (const line of written) printSuccess(line);
     reportStackReach(reach, { type, dir, scaffoldLabel, stackKey, itemName, requires, barrelDir: fullDir });
+    if (notify) {
+      const flowReach = await measureStackReach({ stackKey: 'flows', itemName: notify.flowName, requires: notify.requires });
+      reportStackReach(flowReach, {
+        type: 'flow',
+        dir: notify.dir,
+        scaffoldLabel: notify.label,
+        stackKey: 'flows',
+        itemName: notify.flowName,
+        requires: notify.requires,
+        barrelDir: path.dirname(notify.filePath),
+      });
+    }
+    if (type === 'form') reportFormNextStep(requireBinding('form', bindings, 'object').name, notify?.flowName);
     if (generator.navEntry) {
       reportNavEntry(generator.navEntry(name, namespace), type, project.kind === 'loaded' ? project.config : undefined);
     }
@@ -4669,6 +4741,11 @@ export default class Generate extends Command {
     flow: Flags.string({
       description: `Flow the scaffold runs (${typesTakingFlag('flow')}). Default: the stack's only flow; an action in a stack with no flow is a declarative update`,
     }),
+    // #40329 ruling D — a switch, spelled as `--dry-run` is: what it adds is
+    // named by the verb, and only `form` reads it (refused on any other type).
+    notify: Flags.boolean({
+      description: 'form only: also write a flow that tells the record\'s owner about each new submission, else the organization\'s owners. Who owns a submission is chosen in Setup > Assignment Rules',
+    }),
   };
 
   async run(): Promise<void> {
@@ -4692,6 +4769,11 @@ export default class Generate extends Command {
       printHeader('Generate');
       refuseGeneration(unusedFlag.headline, unusedFlag.lines);
     }
+    const unusedNotify = notifyFlagRefusal(args.type, flags.notify);
+    if (unusedNotify) {
+      printHeader('Generate');
+      refuseGeneration(unusedNotify.headline, unusedNotify.lines);
+    }
 
     // Route to sub-commands by type name
     const subCommand = Object.prototype.hasOwnProperty.call(SUB_COMMANDS, args.type)
@@ -4711,6 +4793,7 @@ export default class Generate extends Command {
       dryRun: flags['dry-run'],
       object: flags.object,
       flow: flags.flow,
+      notify: flags.notify,
     });
   }
 }

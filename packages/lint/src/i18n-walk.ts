@@ -71,6 +71,8 @@
  *   objects.<name>.fields.<field>.help
  *   objects.<name>.fields.<field>.placeholder
  *   objects.<name>.fields.<field>.options.<value>
+ *     ^ a field an `objectExtensions` entry adds too, keyed under the TARGET
+ *       object, whether or not this stack defines it (#42420)
  *   objects.<name>._sections.<section>.label
  *   objects.<name>._sections.<section>.fields.<field>.{label,placeholder,helpText}
  *   objects.<name>._views.<view>.label
@@ -1038,6 +1040,104 @@ function pushRelatedListLabels(
   }
 }
 
+/**
+ * Emit `objects.<object>.fields.<field>.{label,help,placeholder}` and
+ * `.options.<value>` for ONE field. The one emitter for a field's keys: an
+ * object's own field and a field an `objectExtensions` entry adds to it (#42420)
+ * are read by the same resolver at the same address, so they are extracted by
+ * the same code.
+ */
+function pushFieldEntries(out: ExpectedEntry[], objectName: string, fieldName: string, raw: any): void {
+  const field = raw ?? {};
+  pushDerived(
+    out,
+    ['objects', objectName, 'fields', fieldName, 'label'],
+    inlineText(field.label) ?? fieldName,
+    field.label,
+    'field',
+    { objectName },
+  );
+
+  // `inlineHelpText` is the key `FieldSchema` spells help text with, so it
+  // is the authored default-locale text of `help` — after `help`, before
+  // `description` — exactly as the authored label is for `label` (#15711).
+  //
+  // The FIRST AUTHORED link wins, not the first defined one: the console
+  // draws `inlineHelpText || description` (`fieldHelpText` in
+  // `@object-ui/fields`), so an empty `inlineHelpText` reads as absent
+  // there and the description is the line people see. A `??` chain
+  // stopped at that `''` and scaffolded no seed, leaving the drawn
+  // description out of the bundle (#29221). `asAuthoredLabel` is the one
+  // "authored" test this file uses (a non-empty string or a non-empty
+  // inline locale map); whitespace-only text stays authored, as it does
+  // for the console's `||` and the resolver's non-empty check.
+  pushOptional(
+    out,
+    ['objects', objectName, 'fields', fieldName, 'help'],
+    asAuthoredLabel(field.help) ?? asAuthoredLabel(field.inlineHelpText) ?? asAuthoredLabel(field.description),
+    'field',
+    { objectName },
+  );
+  pushOptional(out, ['objects', objectName, 'fields', fieldName, 'placeholder'], field.placeholder, 'field', { objectName });
+  // [#41414] A child FK's `inlineTitle` / `relatedListTitle` retired in
+  // 19.1: the titles are the parent's (`_sections.<group>.label`,
+  // `_relatedLists.<list>.label`), so no field key is emitted for them.
+
+  // Options — accept either `{value, label}[]` arrays or a record map.
+  //
+  // An option whose label is absent — or byte-equal to its own machine
+  // value, which is what `Field.select(['pending'])` normalizes a bare
+  // string into — is seeded from the value but recorded as DERIVED
+  // (#8543): the seed keeps the skeleton usable, while `inline` stays
+  // unset so the coverage gate never demands a translation of a machine
+  // identifier, and nothing downstream mistakes the copied value for
+  // deliberately-authored display text. Authored English for a select
+  // belongs on the option (or in the contract beside the vocabulary —
+  // see `APPROVAL_STATUS_LABELS` in @objectstack/spec/contracts), where
+  // this walk sees it as a real label.
+  const pushOption = (value: string, label: unknown): void => {
+    const path = ['objects', objectName, 'fields', fieldName, 'options', value];
+    const authored = inlineText(label);
+    if (authored !== undefined && authored !== value) {
+      pushEntry(out, path, authored, 'option', { objectName });
+    } else {
+      // A locale-map option label is authored text in every locale it
+      // carries — it cannot be "byte-equal to the machine value", so the
+      // #8543 derived rule above has nothing to say about it.
+      pushDerived(out, path, value, inlineLocaleMap(label) ? label : undefined, 'option', { objectName });
+    }
+  };
+  const options = field.options;
+  if (Array.isArray(options)) {
+    for (const opt of options) {
+      if (opt && typeof opt === 'object' && 'value' in opt) {
+        pushOption(String(opt.value), opt.label);
+      } else if (typeof opt === 'string') {
+        pushOption(opt, undefined);
+      }
+    }
+  } else if (options && typeof options === 'object') {
+    for (const [value, label] of Object.entries<any>(options)) {
+      pushOption(value, label);
+    }
+  }
+}
+
+/**
+ * [#42420] The fields `objectExtensions` entries add to one object, by name, as
+ * the registry folds them ({@link objectExtensionsByTarget}): each entry in
+ * fold order, a later writer replacing the whole field.
+ */
+function extensionFieldsOf(exts: readonly VisibleObjectExtension[]): Map<string, Record<string, unknown>> {
+  const fields = new Map<string, Record<string, unknown>>();
+  for (const ext of exts) {
+    for (const field of ext.fields) {
+      if (typeof field.name === 'string' && field.name.length > 0) fields.set(field.name, field);
+    }
+  }
+  return fields;
+}
+
 // ─── Object sections (`objects.<o>._sections.<section>.label`) ─────────
 //
 // A section heading is authored in TWO independent places and rendered from
@@ -1645,7 +1745,8 @@ export function collectExpectedEntries(
 
   // ── Objects ───────────────────────────────────────────────────────
   const objects: any[] = Array.isArray(config?.objects) ? config.objects : [];
-  // [#37622] The extensions each object's served tab list folds in, read once.
+  // [#37622] The extensions each object's served tab list and served fields
+  // (#42420) fold in, read once.
   const extensionsByTarget = objectExtensionsByTarget(config);
   for (const obj of objects) {
     if (!obj?.name) continue;
@@ -1655,84 +1756,18 @@ export function collectExpectedEntries(
     pushOptional(out, ['objects', objectName, 'pluralLabel'], obj.pluralLabel, 'object', { objectName });
     pushOptional(out, ['objects', objectName, 'description'], obj.description, 'object', { objectName });
 
-    // Fields (always a record on normalized schemas)
+    // Fields (always a record on normalized schemas), as the registry serves
+    // them: the object's own, then the ones an extension adds. An extension
+    // field of the same name replaces the object's own whole, so its text is
+    // the text a reader sees and the one seeded, under one key (#42420).
+    const extensionFields = extensionFieldsOf(extensionsByTarget.get(objectName) ?? []);
     if (obj.fields && typeof obj.fields === 'object') {
       for (const [fieldName, raw] of Object.entries<any>(obj.fields)) {
-        const field = raw ?? {};
-        pushDerived(
-          out,
-          ['objects', objectName, 'fields', fieldName, 'label'],
-          inlineText(field.label) ?? fieldName,
-          field.label,
-          'field',
-          { objectName },
-        );
-
-        // `inlineHelpText` is the key `FieldSchema` spells help text with, so it
-        // is the authored default-locale text of `help` — after `help`, before
-        // `description` — exactly as the authored label is for `label` (#15711).
-        //
-        // The FIRST AUTHORED link wins, not the first defined one: the console
-        // draws `inlineHelpText || description` (`fieldHelpText` in
-        // `@object-ui/fields`), so an empty `inlineHelpText` reads as absent
-        // there and the description is the line people see. A `??` chain
-        // stopped at that `''` and scaffolded no seed, leaving the drawn
-        // description out of the bundle (#29221). `asAuthoredLabel` is the one
-        // "authored" test this file uses (a non-empty string or a non-empty
-        // inline locale map); whitespace-only text stays authored, as it does
-        // for the console's `||` and the resolver's non-empty check.
-        pushOptional(
-          out,
-          ['objects', objectName, 'fields', fieldName, 'help'],
-          asAuthoredLabel(field.help) ?? asAuthoredLabel(field.inlineHelpText) ?? asAuthoredLabel(field.description),
-          'field',
-          { objectName },
-        );
-        pushOptional(out, ['objects', objectName, 'fields', fieldName, 'placeholder'], field.placeholder, 'field', { objectName });
-        // [#41414] A child FK's `inlineTitle` / `relatedListTitle` retired in
-        // 19.1: the titles are the parent's (`_sections.<group>.label`,
-        // `_relatedLists.<list>.label`), so no field key is emitted for them.
-
-        // Options — accept either `{value, label}[]` arrays or a record map.
-        //
-        // An option whose label is absent — or byte-equal to its own machine
-        // value, which is what `Field.select(['pending'])` normalizes a bare
-        // string into — is seeded from the value but recorded as DERIVED
-        // (#8543): the seed keeps the skeleton usable, while `inline` stays
-        // unset so the coverage gate never demands a translation of a machine
-        // identifier, and nothing downstream mistakes the copied value for
-        // deliberately-authored display text. Authored English for a select
-        // belongs on the option (or in the contract beside the vocabulary —
-        // see `APPROVAL_STATUS_LABELS` in @objectstack/spec/contracts), where
-        // this walk sees it as a real label.
-        const pushOption = (value: string, label: unknown): void => {
-          const path = ['objects', objectName, 'fields', fieldName, 'options', value];
-          const authored = inlineText(label);
-          if (authored !== undefined && authored !== value) {
-            pushEntry(out, path, authored, 'option', { objectName });
-          } else {
-            // A locale-map option label is authored text in every locale it
-            // carries — it cannot be "byte-equal to the machine value", so the
-            // #8543 derived rule above has nothing to say about it.
-            pushDerived(out, path, value, inlineLocaleMap(label) ? label : undefined, 'option', { objectName });
-          }
-        };
-        const opts = field.options;
-        if (Array.isArray(opts)) {
-          for (const opt of opts) {
-            if (opt && typeof opt === 'object' && 'value' in opt) {
-              pushOption(String(opt.value), opt.label);
-            } else if (typeof opt === 'string') {
-              pushOption(opt, undefined);
-            }
-          }
-        } else if (opts && typeof opts === 'object') {
-          for (const [value, label] of Object.entries<any>(opts)) {
-            pushOption(value, label);
-          }
-        }
+        pushFieldEntries(out, objectName, fieldName, extensionFields.get(fieldName) ?? raw);
+        extensionFields.delete(fieldName);
       }
     }
+    for (const [fieldName, field] of extensionFields) pushFieldEntries(out, objectName, fieldName, field);
 
     // Object-nested listViews (object-protocol view bundle).
     if (obj.listViews && typeof obj.listViews === 'object') {
@@ -1781,6 +1816,17 @@ export function collectExpectedEntries(
     // one — and a bare-string entry or built-in tab — gets no key: its title
     // is the child object's plural label.
     pushRelatedListLabels(out, objectName, obj.relatedLists, extensionsByTarget.get(objectName) ?? []);
+  }
+
+  // [#42420] An extension of an object this stack does not define (a plugin
+  // adding a field to another package's object): the stack ships the field, so
+  // it owns the field's text (ADR-0029 D8). Only the added fields are emitted:
+  // the object's own label, and everything else it declares, belongs to the
+  // package that defines it.
+  const definedObjects = new Set(objects.map((obj) => obj?.name));
+  for (const [objectName, exts] of extensionsByTarget) {
+    if (definedObjects.has(objectName)) continue;
+    for (const [fieldName, field] of extensionFieldsOf(exts)) pushFieldEntries(out, objectName, fieldName, field);
   }
 
   // ── Top-level views ──────────────────────────────────────────────

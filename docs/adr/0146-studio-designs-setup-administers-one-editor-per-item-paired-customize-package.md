@@ -39,6 +39,7 @@ It lands by the maintainer's hand-merge of the PR cut from #30881.
 · **Amended by note** (2026-12-19, card [#41899](https://github.com/objectstack-ai/objectstack/issues/41899), on the maintainer's words of 2026-12-18 on the agent page's screenshots of PR [#41779](https://github.com/objectstack-ai/objectstack/pull/41779), verbatim as that card records them: 「截图同意，但是我的问题是这个预览本身有价值吗」 and 「试运行等也应该拆到顶部tab吧，这里的设计预览很奇怪」, and on the maintainer's ruling of 2026-12-20 on the mockup, verbatim as card comment 7878152045 records it: 「认可,开关放「详情」顶部」): a type may contribute tabs of its own to the item page, and the agent is the first — a customer agent's test run, runs and background runs become top tabs of its page, and the agent loses its Preview tab and its canvas. The note of this date under [D1](#d1) says what changes and what stays. It is an add-only note: no sentence of this record is rewritten. It lands by the hand-merge or authorized approval of the PR that carries it, Part of #41899, ahead of the code PR.
 · **Amended by note** (2026-12-20, card [#41414](https://github.com/objectstack-ai/objectstack/issues/41414), PR [#42340](https://github.com/objectstack-ai/objectstack/pull/42340), on the seat's ruling in claim amendment 1, record [`7882584918`](https://github.com/objectstack-ai/objectstack/issues/41414#issuecomment-7882584918) on that card): the pair's `relatedLists` has one exception to "Nothing is merged entry by entry" in [D10](#d10)'s note of 2026-11-24. An entry that shows a list and authors no `label` keeps the `label` of the replaced entry of that exact list, and nothing else of it, so the title that protocol 19.1 moves from a relationship field onto the owner's entry is not lost under a paired arrangement. The note of this date under [D10](#d10) states the exception and its bounds; a pointer to it is added in the 2026-11-24 note, and no sentence of this record is otherwise rewritten. It lands by the hand-merge or authorized approval of PR #42340, Part of #41414.
 · **Amended by note** (2026-12-21, card [#40333](https://github.com/objectstack-ai/objectstack/issues/40333), on two rulings the maintainer gave, each by a tap: on 2026-12-17 at 03:50Z, as ruling record [`7794435020`](https://github.com/objectstack-ai/objectstack/issues/40333#issuecomment-7794435020) carries it, verbatim 「A 一律存进「组织定制」」 on 「在设置里复制权限集，副本存进哪个包？」; and on 2026-12-20 at 07:52:21Z, as ruling record [`7882924148`](https://github.com/objectstack-ai/objectstack/issues/40333#issuecomment-7882924148) carries it, verbatim 「改服务端，副本都进组织定制」 on 「决定在设置里复制权限集时，副本存进哪里」, which upholds the first after a measurement found the server refusing that landing): a permission set copied on Setup's permission-set page always lands in the organization customization package, without the ask, and the form says so before the save. This overrides the second sentence of [merge question 19](#decided-here-where-the-rulings-were-silent-for-the-maintainers-merge), which kept the landing-package choice for that copy. The permission-set copy door asks no dependency-closure question when the package it is given is the installed organization customization package, so the copy is judged as the plain create into that package is. The notes of this date under merge question 19 and in [D4](#d4) say what changes and what stays. It is an add-only note: no sentence of this record is rewritten. The note describes what PR [#42363](https://github.com/objectstack-ai/objectstack/pull/42363) (the server door, merged 2026-12-20 as `61864b9971`) and PR [#42489](https://github.com/objectstack-ai/objectstack/pull/42489) (the console, merged 2026-12-21 as `c1e522c0eb`) ship, and lands after them. It lands by the hand-merge or authorized approval of the PR that carries it, Part of #40333.
+· **Amended by note** (2026-12-22, card [#42786](https://github.com/objectstack-ai/objectstack/issues/42786), on ruling record [`7942120532`](https://github.com/objectstack-ai/objectstack/issues/42783#issuecomment-7942120532) on #42783, maintainer verbatim 「开发人员定制就不应该限制软件包」): the bullet "No kernel object is customizable in this version" of [D3](#d3) speaks of the customer's layer, and does not read on a package shipped as code that extends Users or Organizations. 19.0.0 shipped without the kernel whitelist, which was scheduled for v20 and now comes after the developer stage. The note of this date under that bullet says what it records and what it does not move. It is an add-only note: no sentence of this record is rewritten. It lands by the hand-merge or authorized approval of the PR that carries it.
 **Decided by**: the maintainer, 2026-10-30, in the desktop session that re-planned the epic, verbatim and
 untranslated as epic #28236 records them — the direction 「方向定为包级覆盖：代码和 Studio 用同一机制，定制都进 .custom。」; the suffix 「同意 后缀改成 .custom」; the eight questions 「等我拍板的 8 个问题，全部同意」; the extension
 fields 「扩展字段用 __c 后缀，只有 .custom 包能用。」; the item toolbar 「同意新增 2h「Studio 项工具栏」并放在 2a 之前」;
@@ -665,6 +666,47 @@ Studio's package list leaves out — form one suite, and the suite has one pair,
   heuristic over `sys_`, `cloud_` and `ai_`, which answers true for `sys_custom_<short>` and is one of the
   heuristics to retire; and `customizable` is judged at every write into the platform pair, by the package of the
   overridden object, not only at the ensure door.
+
+> **Note (2026-12-22, card [#42786](https://github.com/objectstack-ai/objectstack/issues/42786), ruling record
+> [`7942120532`](https://github.com/objectstack-ai/objectstack/issues/42783#issuecomment-7942120532) on #42783).** Add-only: no
+> sentence of the bullet above is rewritten, and this note builds nothing.
+>
+> **19.0.0 shipped without the kernel whitelist.** The ensure door still refuses every kernel package
+> (`packages/metadata-protocol/src/protocol-customization-package.ts#customizationPairEnsureRefusal`). Ruling record
+> [`7879699303`](https://github.com/objectstack-ai/objectstack/issues/38172#issuecomment-7879699303) on #38172 (2026-12-20) scheduled the
+> whitelist and the platform pair for v20, Users and Organizations first. Ruling record `7942120532` (2026-12-22)
+> puts them after the developer stage: the fields a developer adds in code come first. The maintainer's sentence, as
+> that record carries it, opens: 「首先要解决开发人员定制，下一步再考虑界面定制」. Where the bullet above and the note of
+> 2026-12-12 say "the next version", read: v20 as scheduled, and not before the developer stage.
+>
+> **The bullet speaks of the customer's layer, not of the code door.** "Customizable" here is what Studio's Customize,
+> a `.custom` pair and its `__c` fields do. A package shipped as code that extends a kernel object through
+> `objectExtensions` is another door: ADR-0029 D3 and D4 open it, and ruling record
+> [`7652307414`](https://github.com/objectstack-ai/objectstack/issues/40894#issuecomment-7652307414) (Q2) left it as it is. Ruling
+> record `7942120532` adds that any package shipped as code may extend Users and Organizations, with no list of
+> admitted packages (maintainer, verbatim: 「开发人员定制就不应该限制软件包」). Who writes the field such a package adds
+> is decided in the D2 Amendment of [ADR-0092](./0092-sys-user-profile-field-delegation.md) and the D7 Amendment of
+> [ADR-0105](./0105-group-tenancy-posture-and-first-class-org-scope.md). The field keeps a plain name; `__c` stays the
+> customer's ([D10](#d10)).
+>
+> **Three facts recorded here.** The first two are read at `origin/main` `7f47c106`.
+>
+> - An object-level `isSystem` key exists (`packages/spec/src/data/object.zod.ts#isSystem`), so "which no spec key
+>   carries today" does not hold. The declared reading is still owed:
+>   `packages/spec/src/data/field-customization.ts#isPlatformObjectSchema` answers true for that key or for a `sys_`
+>   name, so it answers true for a customer's `sys_custom_<short>` object too.
+> - The narrowing that the note of 2026-12-12 names as a separate card landed as PR [#41132](https://github.com/objectstack-ai/objectstack/pull/41132),
+>   merged 2026-12-13. An `object_extension` item on an object that a kernel package owns is refused at save, publish
+>   and restore, unless the owner's own package writes it
+>   (`packages/metadata-protocol/src/protocol-object-extension-item.ts#objectExtensionItemRefusal`). A row stored
+>   before it is still served, and boot names it. A package shipped as code does not come to these doors.
+> - Census of production, read 2026-12-20
+>   ([comment 7882491322](https://github.com/objectstack-ai/objectstack/issues/42338#issuecomment-7882491322) on #42338): 64 of 64
+>   environments read. None holds a per-package kernel pair, a package-less row over a kernel item, or an
+>   `object_extension` row on a kernel object.
+>
+> **What this note does not move.** No platform pair is created by this note, and no kernel object becomes
+> customizable in Studio. The whitelist stays Users and Organizations only.
 
 > **Note (2026-12-12, [#40894](https://github.com/objectstack-ai/objectstack/issues/40894), ruling record
 > [`7652307414`](https://github.com/objectstack-ai/objectstack/issues/40894#issuecomment-7652307414)).** Two objects the
@@ -1799,6 +1841,17 @@ of Q1's refusal and `action` — were ruled by the maintainer on 2026-10-31 (dec
   for the door and PR [#42489](https://github.com/objectstack-ai/objectstack/pull/42489) for the console; and
   [comment 7883926415](https://github.com/objectstack-ai/objectstack/issues/40333#issuecomment-7883926415) for the export
   finding left undecided.
+- Card [#42786](https://github.com/objectstack-ai/objectstack/issues/42786) (2026-12-22, the note under the [D3](#d3) bullet "No kernel
+  object is customizable in this version"): ruling record
+  [`7942120532`](https://github.com/objectstack-ai/objectstack/issues/42783#issuecomment-7942120532) on
+  [#42783](https://github.com/objectstack-ai/objectstack/issues/42783) for the developer stage; ruling record
+  [`7879699303`](https://github.com/objectstack-ai/objectstack/issues/38172#issuecomment-7879699303) on
+  [#38172](https://github.com/objectstack-ai/objectstack/issues/38172) for v20; ruling record
+  [`7652307414`](https://github.com/objectstack-ai/objectstack/issues/40894#issuecomment-7652307414) (Q2) for the code door; PR
+  [#41132](https://github.com/objectstack-ai/objectstack/pull/41132) for the refusal at the save, publish and restore doors; and
+  [comment 7882491322](https://github.com/objectstack-ai/objectstack/issues/42338#issuecomment-7882491322) on
+  [#42338](https://github.com/objectstack-ai/objectstack/issues/42338) for the census. The note takes over card
+  [#42760](https://github.com/objectstack-ai/objectstack/issues/42760), closed for it.
 - [#27356](https://github.com/objectstack-ai/objectstack/issues/27356) rows 12, 13, 14, 19, 20, 21 and their landed
   PRs #27376, #27927, #28076.
 - ADR-0005, ADR-0009, ADR-0010, ADR-0029, ADR-0048 (and its 2026-10-08 addendum), ADR-0070, ADR-0126, ADR-0131,

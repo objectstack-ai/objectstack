@@ -6,6 +6,7 @@ import { FieldWidgetComponentProps } from './types.js';
 import { loadSpecDataValueSchemas, loadedSpecDataValueSchemas, type SpecDataValueSchemas } from '../loadSpecDataValueSchemas.js';
 import { toDomProps } from './toDomProps.js';
 import { useFieldTranslation } from './useFieldTranslation.js';
+import { PHONE_TOUCH_HEIGHT, PHONE_TOUCH_SQUARE } from './touchTarget.js';
 // The package's declared shape for a `t` forwarded out of a component into a
 // message producer — `file-size-guard.ts` exports it and `FileField` /
 // `ImageField` already pass `t as TranslateFn` through it. Imported rather than
@@ -664,7 +665,7 @@ export function LocationField({
   const { className: _className, id, disabled: domDisabled, ...rest } = domProps;
   const disabled = !!(readonly || props.disabled || domDisabled);
   const invalid = !!error || !!refusalError;
-  const box = cn('w-32', refusalError ? 'border-red-500 focus-visible:ring-red-500' : '');
+  const box = cn('w-32', PHONE_TOUCH_HEIGHT, refusalError ? 'border-red-500 focus-visible:ring-red-500' : '');
 
   /** "Use my location": the device's position goes through the same check as typing. */
   const locate = () => {
@@ -724,7 +725,7 @@ export function LocationField({
             type="button"
             variant="ghost"
             size="icon"
-            className="h-8 w-8 shrink-0"
+            className={cn('h-8 w-8 shrink-0', PHONE_TOUCH_SQUARE)}
             aria-label={t('fields.location.useMyLocation')}
             title={t('fields.location.useMyLocation')}
             data-testid="location-use-my-location"

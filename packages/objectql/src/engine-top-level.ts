@@ -348,6 +348,9 @@ const ENGINE_DELETE_OPTION_KEYS: ReadonlySet<string> = new Set([
   // `RecycleBinDeleteObservability`, never on the schema (a function has no
   // JSON Schema), as `onFieldsDropped` is on `WriteObservabilityOptions`.
   'onRecycleBinEntry',
+  // [#42745] The by-id delete's precondition (`DeletePreconditionOptions`),
+  // contract-only as `update`'s is.
+  'expect',
   ...ENGINE_DRIVER_PASSTHROUGH_KEYS,
 ]);
 // `search` / `searchFields` are READ by `count` and `aggregate` through the

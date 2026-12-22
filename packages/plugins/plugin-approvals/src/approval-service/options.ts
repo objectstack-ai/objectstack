@@ -170,6 +170,8 @@ export interface ApprovalResumeSurface {
    * flow is read by its bare name.
    */
   getFlowSlots?(name: string): ReadonlyArray<{ packageId: string | null }>;
+  /** Every flow the engine holds, by name, a shared name once per slot: what the look at the registered flows walks (`noticeRegisteredFlows`). */
+  listFlows?(): Promise<string[]>;
   flowSlotKey?(packageId: string | null, name: string): string | undefined;
   getFlowSlot?(packageId: string | null, name: string): any | null;
   getRunFlow?(run: { flowName: string }): any | null;
@@ -197,9 +199,11 @@ export interface ApprovalResumeSurface {
    * The flow body a waiting run resumes on: the body it started on, whatever
    * is armed under the name now; `undefined` when no run is suspended under
    * `runId`. Read by {@link ApprovalService.attachFlowSteps} for the steps
-   * ahead (`stepLineBody`, `./waiting-run-body.ts`). A method
-   * `AutomationEngine` implements publicly; rejects when the store cannot be
-   * read. Optional: absent, the steps are drawn from the body armed now.
+   * ahead (`stepLineBody`, `./waiting-run-body.ts`), and by `ApprovalRuns` to
+   * judge send-back and a restored resubmit (`resumedFlow`,
+   * `./approval-runs.ts`). A method `AutomationEngine` implements publicly;
+   * rejects when the store cannot be read. Optional: absent, each reads the
+   * body armed now.
    */
   suspendedRunFlow?(runId: string): Promise<any | undefined>;
   /**

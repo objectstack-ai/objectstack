@@ -19,8 +19,8 @@
  * owns it, is the one that calls that body.
  *
  * [#38905 item 5] The suspension and resume bodies read the suspension state,
- * so `SuspensionModule` (./engine-suspension.ts), which owns it, is the one
- * that calls them. The run-context bodies (`resolveRunContext`,
+ * so `SuspensionModule` (./engine-suspension.ts) or the module it hosts that
+ * owns it (#40550) is the one that calls them. The run-context bodies (`resolveRunContext`,
  * `seedRunGrants`, `resolveDecisionSegmentContext`, `expandDeclaredLookups`)
  * are still called by the engine.
  */
@@ -29,6 +29,7 @@ import { decisionEndsAgentChain } from '@objectstack/core';
 import { withFlowRunSlot } from './flow-slots.js';
 import { resumeRunFlowChecksum } from './run-flow-checksum.js';
 import { deriveRunLinks, isRunLinkStamped, RECORD_RUN_CONTEXT_KEY, ROOT_RUN_CONTEXT_KEY, type RunLinkDerivation } from './root-run.js';
+import { adoptRecordChangeChain } from './record-change-chain.js';
 import type { FlowParsed, FlowRunSummary } from '@objectstack/spec/automation';
 import type { DroppedFieldsEvent } from '@objectstack/spec/data';
 import type { AutomationContext, AutomationResult, ResumeSignal } from '@objectstack/spec/contracts';
@@ -75,6 +76,10 @@ import type { FlowCatalogModule } from './engine-flow-catalog.js';
 import type { ExtensionsModule } from './engine-extensions.js';
 import type { RunModule } from './engine-run.js';
 import type { SuspensionModule } from './engine-suspension.js';
+import type { SuspendedRunsModule } from './engine-suspended-runs.js';
+import type { ResumeAdmissionModule } from './engine-resume-admission.js';
+import type { ConsumedSuspensionModule } from './engine-consumed-suspension.js';
+import type { SubflowBubbleModule } from './engine-subflow-bubble.js';
 import type { FlowEvaluation } from './engine-evaluation.js';
 import type { EngineCollaborators } from './engine-collaborators.js';
 
@@ -87,7 +92,8 @@ import type { EngineCollaborators } from './engine-collaborators.js';
  * `RunModule` (#38905 item 4), which also calls {@link cancelRun} with its own
  * members, and a suspension member (the parked runs, the store, the guards,
  * the journal, the stranded parents and the suspension bodies) off
- * `SuspensionModule` (#38905 item 5), and an evaluation member (the run
+ * `SuspensionModule` (#38905 item 5) or the module it hosts that owns the
+ * member (#40550), and an evaluation member (the run
  * context, grants, lookups, decision segment and terminal message) off
  * `FlowEvaluation`, with the resolvers off the engine's collaborators holder
  * (#38905 item 6); `FlowEvaluation` calls {@link resolveRunContext},
@@ -99,7 +105,7 @@ import type { EngineCollaborators } from './engine-collaborators.js';
  * constructor goes by value, so the value passed is the field, including where
  * an async body reads it after an `await`. Three fields go through a getter,
  * because a method reassigns each: `store`
- * (`SuspensionModule#setSuspendedRunStore`), `userGrantsResolver`
+ * (`SuspendedRunsModule#setSuspendedRunStore`), `userGrantsResolver`
  * (`FlowEvaluation#setUserGrantsResolver`) and `recordExpander`
  * (`FlowEvaluation#setRecordExpander`). Each
  * read in the body reads its owner's current value, as it did through `this`.
@@ -113,45 +119,45 @@ export interface RunResumeHost {
     readonly userGrantsResolver: EngineCollaborators['userGrantsResolver'];
     readonly tenantCurrencyResolver: EngineCollaborators['tenantCurrencyResolver'];
     readonly recordExpander: EngineCollaborators['recordExpander'];
-    readonly refuseGatedResume: SuspensionModule['refuseGatedResume'];
+    readonly refuseGatedResume: ResumeAdmissionModule['refuseGatedResume'];
     readonly resumeInternal: SuspensionModule['resumeInternal'];
-    readonly resolveSuspensionChain: SuspensionModule['resolveSuspensionChain'];
-    readonly resolveSuspendedNodeType: SuspensionModule['resolveSuspendedNodeType'];
-    readonly resolveResumeAuthority: SuspensionModule['resolveResumeAuthority'];
-    readonly resolveDeclaredResumeAuthority: SuspensionModule['resolveDeclaredResumeAuthority'];
+    readonly resolveSuspensionChain: ResumeAdmissionModule['resolveSuspensionChain'];
+    readonly resolveSuspendedNodeType: ResumeAdmissionModule['resolveSuspendedNodeType'];
+    readonly resolveResumeAuthority: ResumeAdmissionModule['resolveResumeAuthority'];
+    readonly resolveDeclaredResumeAuthority: ResumeAdmissionModule['resolveDeclaredResumeAuthority'];
     readonly getRun: AutomationEngine['getRun'];
     readonly resolveCanonicalDescriptor: ExtensionsModule['resolveCanonicalDescriptor'];
-    readonly loadSuspendedRunStrict: SuspensionModule['loadSuspendedRunStrict'];
-    readonly store: SuspensionModule['store'];
-    readonly suspendedRuns: SuspensionModule['suspendedRuns'];
-    readonly cacheOnlySuspensions: SuspensionModule['cacheOnlySuspensions'];
-    readonly evictConsumedSuspension: SuspensionModule['evictConsumedSuspension'];
-    readonly journalConsumedSuspension: SuspensionModule['journalConsumedSuspension'];
-    readonly forgetSuspendedRun: SuspensionModule['forgetSuspendedRun'];
+    readonly loadSuspendedRunStrict: SuspendedRunsModule['loadSuspendedRunStrict'];
+    readonly store: SuspendedRunsModule['store'];
+    readonly suspendedRuns: SuspendedRunsModule['suspendedRuns'];
+    readonly cacheOnlySuspensions: SuspendedRunsModule['cacheOnlySuspensions'];
+    readonly evictConsumedSuspension: SuspendedRunsModule['evictConsumedSuspension'];
+    readonly journalConsumedSuspension: ConsumedSuspensionModule['journalConsumedSuspension'];
+    readonly forgetSuspendedRun: SuspendedRunsModule['forgetSuspendedRun'];
     readonly recordLog: RunModule['recordLog'];
     readonly nodeTypeVocabularySealed: ExtensionsModule['nodeTypeVocabularySealed'];
-    readonly claimAdvance: SuspensionModule['claimAdvance'];
-    readonly loadSuspendedRun: SuspensionModule['loadSuspendedRun'];
-    readonly failSuspendedRun: SuspensionModule['failSuspendedRun'];
-    readonly consumedSuspensions: SuspensionModule['consumedSuspensions'];
+    readonly claimAdvance: ResumeAdmissionModule['claimAdvance'];
+    readonly loadSuspendedRun: SuspendedRunsModule['loadSuspendedRun'];
+    readonly failSuspendedRun: SubflowBubbleModule['failSuspendedRun'];
+    readonly consumedSuspensions: ConsumedSuspensionModule['consumedSuspensions'];
     readonly releaseSuspension: ExtensionsModule['releaseSuspension'];
-    readonly subflowParentStrands: SuspensionModule['subflowParentStrands'];
+    readonly subflowParentStrands: SubflowBubbleModule['subflowParentStrands'];
     readonly resuming: SuspensionModule['resuming'];
     readonly advancingRuns: EngineCollaborators['advancingRuns'];
     readonly flows: AutomationEngine['flows'];
     readonly settleUnresumableSuspension: ExtensionsModule['settleUnresumableSuspension'];
     readonly creditChildRun: RunModule['creditChildRun'];
-    readonly persistSuspendedRun: SuspensionModule['persistSuspendedRun'];
+    readonly persistSuspendedRun: SuspendedRunsModule['persistSuspendedRun'];
     readonly watchLateBranches: SuspensionModule['watchLateBranches'];
-    readonly buildSubflowResumeSignal: SuspensionModule['buildSubflowResumeSignal'];
-    readonly refuseInvalidScreenInput: SuspensionModule['refuseInvalidScreenInput'];
-    readonly cloneVariablesAtPause: SuspensionModule['cloneVariablesAtPause'];
+    readonly buildSubflowResumeSignal: SubflowBubbleModule['buildSubflowResumeSignal'];
+    readonly refuseInvalidScreenInput: ResumeAdmissionModule['refuseInvalidScreenInput'];
+    readonly cloneVariablesAtPause: ConsumedSuspensionModule['cloneVariablesAtPause'];
     readonly resolveDecisionSegmentContext: FlowEvaluation['resolveDecisionSegmentContext'];
     readonly executeNode: ExtensionsModule['executeNode'];
     readonly traverseNext: RunModule['traverseNext'];
-    readonly bubbleToParent: SuspensionModule['bubbleToParent'];
+    readonly bubbleToParent: SubflowBubbleModule['bubbleToParent'];
     readonly finishRefusedRun: RunModule['finishRefusedRun'];
-    readonly failAncestors: SuspensionModule['failAncestors'];
+    readonly failAncestors: SubflowBubbleModule['failAncestors'];
     readonly flowChecksumOf: FlowCatalogModule['flowChecksumOf'];
     readonly recoverStoredFlow: SuspensionModule['recoverStoredFlow'];
     readonly heldFlowVersion: SuspensionModule['heldFlowVersion'];
@@ -697,7 +703,7 @@ export interface GatedResumeContinuation {
     readonly continueWith: ResumeSignal;
 }
 
-/** The body of `SuspensionModule#refuseGatedResume`; that method's docblock is its contract. */
+/** The body of `ResumeAdmissionModule#refuseGatedResume`; that method's docblock is its contract. */
 export async function refuseGatedResume(this: Pick<RunResumeHost, 'resolveSuspensionChain' | 'resolveSuspendedNodeType' | 'resolveResumeAuthority' | 'resolveDeclaredResumeAuthority' | 'getRun' | 'logger'>, runId: string, signal?: ResumeSignal): Promise<AutomationResult | GatedResumeContinuation | null> {
     const chain = await this.resolveSuspensionChain(runId);
     const run = chain[chain.length - 1];
@@ -867,7 +873,7 @@ function waitingRunsClause(chain: readonly SuspendedRun[]): string {
     return ` and runs ${waiting.slice(0, -1).join(', ')} and ${waiting[waiting.length - 1]}, which wait on it in turn`;
 }
 
-/** The body of `SuspensionModule#refuseUndeclaredSuspension`, moved unedited; that method's docblock is its contract. */
+/** The body of `ResumeAdmissionModule#refuseUndeclaredSuspension`, moved unedited; that method's docblock is its contract. */
 export function refuseUndeclaredSuspension(this: Pick<RunResumeHost, 'resolveCanonicalDescriptor'>, nodeType: string): NodeExecutionResult | null {
     const descriptor = this.resolveCanonicalDescriptor(nodeType);
     // No descriptor ⇒ no declaration ⇒ nothing to enforce (see above).
@@ -887,7 +893,7 @@ export function refuseUndeclaredSuspension(this: Pick<RunResumeHost, 'resolveCan
     );
 }
 
-/** The body of `SuspensionModule#loadSuspendedRun`, moved unedited; that method's docblock is its contract. */
+/** The body of `SuspendedRunsModule#loadSuspendedRun`, moved unedited; that method's docblock is its contract. */
 export async function loadSuspendedRun(this: Pick<RunResumeHost, 'loadSuspendedRunStrict' | 'logger'>, runId: string): Promise<SuspendedRun | null> {
     try {
         return await this.loadSuspendedRunStrict(runId);
@@ -981,7 +987,7 @@ function heldStepLog(steps: SuspendedRun['steps']): SuspendedRun['steps'] {
     return Array.isArray(steps) ? [...steps] : steps;
 }
 
-/** The body of `SuspensionModule#loadSuspendedRunStrict`, moved unedited; that method's docblock is its contract. */
+/** The body of `SuspendedRunsModule#loadSuspendedRunStrict`, moved unedited; that method's docblock is its contract. */
 export async function loadSuspendedRunStrict(this: Pick<RunResumeHost, 'store' | 'suspendedRuns' | 'cacheOnlySuspensions' | 'evictConsumedSuspension' | 'logger'>, runId: string): Promise<SuspendedRun | null> {
     // With no durable answer the in-memory entry IS the run, and it is handed
     // out as a store hands a row: with variables of its own
@@ -1055,7 +1061,7 @@ export function creditChildRun(
     }
 }
 
-/** The body of `SuspensionModule#failSuspendedRun`, moved unedited; that method's docblock is its contract. */
+/** The body of `SubflowBubbleModule#failSuspendedRun`, moved unedited; that method's docblock is its contract. */
 export async function failSuspendedRun(
     this: Pick<RunResumeHost, 'journalConsumedSuspension' | 'forgetSuspendedRun' | 'recordLog'>,
     run: SuspendedRun,
@@ -1270,7 +1276,7 @@ export async function cancelRun(this: Pick<RunResumeHost, 'loadSuspendedRunStric
     return true;
 }
 
-/** The body of `SuspensionModule#cloneVariablesAtPause`, moved unedited; that method's docblock is its contract. */
+/** The body of `ConsumedSuspensionModule#cloneVariablesAtPause`, moved unedited; that method's docblock is its contract. */
 export function cloneVariablesAtPause(this: Pick<RunResumeHost, 'logger'>, run: SuspendedRun, runId: string): SuspendedRun['variables'] {
     try {
         return JSON.parse(JSON.stringify(run.variables)) as SuspendedRun['variables'];
@@ -1287,7 +1293,7 @@ export function cloneVariablesAtPause(this: Pick<RunResumeHost, 'logger'>, run: 
     }
 }
 
-/** The body of `SuspensionModule#failAncestors`, moved unedited; that method's docblock is its contract. */
+/** The body of `SubflowBubbleModule#failAncestors`, moved unedited; that method's docblock is its contract. */
 export async function failAncestors(
     this: Pick<RunResumeHost, 'loadSuspendedRun' | 'failSuspendedRun' | 'consumedSuspensions'>,
     context: AutomationContext | undefined,
@@ -1325,7 +1331,7 @@ export async function failAncestors(
     }
 }
 
-/** The body of `SuspensionModule#persistSuspendedRun`, moved unedited; that method's docblock is its contract. */
+/** The body of `SuspendedRunsModule#persistSuspendedRun`, moved unedited; that method's docblock is its contract. */
 export async function persistSuspendedRun(this: Pick<RunResumeHost, 'suspendedRuns' | 'store' | 'cacheOnlySuspensions' | 'logger'>, run: SuspendedRun): Promise<void> {
     // [#16129] THE MAP WRITE IS FIRST, and `cacheOnlySuspensions` is written
     // only after the save below settles => for the whole duration of that
@@ -1421,7 +1427,7 @@ export async function persistSuspendedRun(this: Pick<RunResumeHost, 'suspendedRu
     }
 }
 
-/** The body of `SuspensionModule#forgetSuspendedRun`, moved unedited; that method's docblock is its contract. */
+/** The body of `SuspendedRunsModule#forgetSuspendedRun`, moved unedited; that method's docblock is its contract. */
 export async function forgetSuspendedRun(
     this: Pick<RunResumeHost, 'suspendedRuns' | 'cacheOnlySuspensions' | 'store' | 'logger' | 'releaseSuspension'>,
     run: SuspendedRun,
@@ -1498,7 +1504,7 @@ export async function forgetSuspendedRun(
     await this.releaseSuspension(run, reason);
 }
 
-/** The body of `SuspensionModule#evictConsumedSuspension`, moved unedited; that method's docblock is its contract. */
+/** The body of `SuspendedRunsModule#evictConsumedSuspension`, moved unedited; that method's docblock is its contract. */
 export function evictConsumedSuspension(this: Pick<RunResumeHost, 'store' | 'cacheOnlySuspensions' | 'suspendedRuns'>, runId: string): void {
     if (!this.store) return;
     if (this.cacheOnlySuspensions.has(runId)) return;
@@ -1593,6 +1599,9 @@ export async function resumeInternal(
         if (!run) {
             return { success: false, code: 'RUN_NOT_FOUND', error: `No suspended run '${runId}'` };
         }
+        // The rest of the run, and every write it makes, goes on in the
+        // record-change chain the run was started in.
+        adoptRecordChangeChain(run.context);
         // [#8684] The two NEVER-DISPATCHED exits, classified HERE rather than
         // guessed at the transport. Both mean the suspension is real but can
         // never continue — the flow it belongs to is no longer registered, or

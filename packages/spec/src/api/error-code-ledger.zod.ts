@@ -652,10 +652,11 @@ export const ERROR_CODE_LEDGER = {
     // The Office preview door (`GET /files/:fileId/preview` and `…/preview/url`,
     // `preview-door.ts`), answered only to a caller the download gate admitted,
     // each with a `userMessage` (`preview-copy.ts`).
-    'PREVIEW_CONVERSION_FAILED',     // 422: the converter answered 400 (not a password) or 500 about the document, or bytes that are not a PDF; recorded, not retried until the converter version changes
-    'PREVIEW_CONVERTER_BUSY',        // 503: the converter answered 503 or 429 (a full queue, or its own timeout, which it also answers 503); not recorded
+    'PREVIEW_CONVERSION_FAILED',     // 422: the converter answered 400 (not a password) or 500 about the document, or bytes that are not a PDF; recorded, not retried until the converter version or a limit in force changes
+    'PREVIEW_CONVERTER_BUSY',        // 503: the converter answered 503 or 429 (a full queue, or its own timeout, which it also answers 503), or too many conversions are already waiting in this process; not recorded
     'PREVIEW_CONVERTER_TIMEOUT',     // 504: no answer within OS_STORAGE_PREVIEW_TIMEOUT_SECONDS (default 25 s, below the converter's own 30 s so this deadline fires first), counted from sending, queue wait included; recorded only on the file's second timeout in a row (same converter version, counted in process memory) where no other conversion from this process overlapped it; beside another conversion, or the first time, answered and not recorded. Limit: other processes sharing the converter are invisible, so two alone timeouts that both waited behind their work are still recorded
     'PREVIEW_CONVERTER_UNREACHABLE', // 502: no answer about the document: the request never arrived, or the converter or a proxy answered a status that is not the document's (401, 403, 404, 502, 504, …); not recorded
+    'PREVIEW_GENERATING',            // 409: the redirecting route only (objectstack#42570): the copy is being made, so there is no link yet; carries Retry-After. `…/preview/url` answers the same state as a 202 success
     'PREVIEW_NOT_CONFIGURED',        // 404: no converter configured (or one that cannot be read) — Office files are download-only; no byte is read
     'PREVIEW_PASSWORD_PROTECTED',    // 422: the converter needs a password to open the document; recorded
     'PREVIEW_SOURCE_TOO_LARGE',      // 413: sys_file.size over OS_STORAGE_PREVIEW_MAX_SOURCE_MB, or unrecorded, judged before a byte is read; judged again on the bytes read
@@ -1411,8 +1412,9 @@ export const ERROR_CODE_LEDGER = {
     // reports each row's `code` in its results, and the connector sync
     // executor in `@objectstack/service-automation` returns the same report.
     //
-    // Four of the match-key row codes below (`AMBIGUOUS_MATCH`,
-    // `BLANK_MATCH_KEY`, `DUPLICATE_MATCH_KEY`, `NON_SCALAR_MATCH_KEY`; not
+    // Five of the match-key row codes below (`AMBIGUOUS_MATCH`,
+    // `BLANK_MATCH_KEY`, `DUPLICATE_MATCH_KEY`, `INEXACT_MATCH_KEY`,
+    // `NON_SCALAR_MATCH_KEY`; not
     // `NO_MATCH`, since the batch creates an unmatched row) are also the
     // batch upsert's (`POST /data/:object/batch`, `operation: 'upsert'` with
     // `matchFields`, ruling 7777750322 on #41614): both doors match through
@@ -1430,6 +1432,12 @@ export const ERROR_CODE_LEDGER = {
     // (`ok: true`) under this same code.
     'BLANK_MATCH_KEY',
     'DUPLICATE_MATCH_KEY',        // [#26133] a row shares its match key with another row of the same import or batch request; none of them is written; 400 on a batch row
+    // [#42994] A row matched by a number field whose value the field cannot
+    // hold exactly (an integer past 2^53, or a decimal with more digits than a
+    // double carries), or by any field sent a JSON number past 2^53: rounded,
+    // it names another record, so it is refused at both doors (400 on a batch
+    // row), never matched and never created.
+    'INEXACT_MATCH_KEY',
     'NO_MATCH',                   // import upsert found no record for the match key
     // [#39764 R-c, ruling 7792937708] A row whose value for a match key field
     // is an object or an array: it would reach the lookup as a filter

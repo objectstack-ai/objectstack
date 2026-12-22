@@ -19,7 +19,7 @@
  */
 
 import * as React from 'react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, cleanup } from '@testing-library/react';
 import { RecordContextProvider } from '@object-ui/react';
 import { I18nProvider } from '@object-ui/i18n';
@@ -92,5 +92,76 @@ describe('record:history — an AI employee\'s write names the agent and the run
     mountIn('en', [agentRow('h-1', RUN, { origin: 'app:crm' })]);
     expect(await screen.findByText('Dev Admin')).toBeTruthy();
     expect(screen.queryByText(/AI employee/)).toBeNull();
+  });
+});
+
+/**
+ * The avatar beside that line (objectstack#42884). The timeline took initials
+ * from `user_name`, which for an agent's write is the composed line, so the
+ * avatar read "AR" in English and other stray letters elsewhere: nobody's
+ * initials. An agent's entry draws the AI mark, and not the photo of the user
+ * it ran as.
+ */
+describe('record:history — an AI employee\'s entry has its own avatar (objectstack#42884)', () => {
+  const AGENT_GLYPH = 'history-agent-actor-glyph';
+  const PHOTO = 'https://img.example/dev-admin.png';
+
+  /** The avatar text of the entry whose summary is `summary of <id>`, and its parts. */
+  const face = async (id: string) => {
+    const item = (await screen.findByText(`summary of ${id}`)).closest('li') as HTMLElement;
+    const avatar = item.firstElementChild as HTMLElement;
+    return {
+      text: avatar.textContent,
+      agentMark: avatar.querySelector(`[data-testid="${AGENT_GLYPH}"]`) !== null,
+      systemMark: avatar.querySelector('[data-testid="history-system-actor-glyph"]') !== null,
+      photo: avatar.querySelector('img')?.getAttribute('src') ?? null,
+    };
+  };
+
+  /** Radix draws the photo only once a probe `Image` has loaded; jsdom loads none. */
+  class LoadedImage extends EventTarget {
+    complete = true;
+    naturalWidth = 1;
+    src = '';
+    referrerPolicy = '';
+    crossOrigin: string | null = null;
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each(['en', 'zh'])('draws the AI mark and no initials (%s)', async (language) => {
+    mountIn(language, [agentRow('h-1')]);
+    expect(await face('h-1')).toEqual({ text: '', agentMark: true, systemMark: false, photo: null });
+  });
+
+  it('draws the AI mark, not the cog, when the agent ran as no user', async () => {
+    mountIn('en', [agentRow('h-1', RUN, { actor_id: null, actor_name: null })]);
+    expect(await face('h-1')).toEqual({ text: '', agentMark: true, systemMark: false, photo: null });
+  });
+
+  it('draws the AI mark in place of the photo of the user it ran as, who keeps the photo on their own write', async () => {
+    vi.stubGlobal('Image', LoadedImage);
+    mountIn('en', [
+      agentRow('h-1', RUN, { actor_avatar_url: PHOTO }),
+      agentRow('h-2', {}, { actor_avatar_url: PHOTO }),
+    ]);
+    expect(await face('h-1')).toEqual({ text: '', agentMark: true, systemMark: false, photo: null });
+    expect((await face('h-2')).photo).toBe(PHOTO);
+  });
+
+  it('CONTROL: a person\'s, an MCP client\'s and an app\'s entry keep the person\'s initials, a system write the cog', async () => {
+    mountIn('en', [
+      agentRow('h-1', {}),
+      agentRow('h-2', { performed_by: 'oauth_client_1' }),
+      agentRow('h-3', RUN, { origin: 'app:crm' }),
+      row('h-4', { actor_id: null, actor_name: null }),
+    ]);
+    const person = { text: 'DA', agentMark: false, systemMark: false, photo: null };
+    expect(await face('h-1')).toEqual(person);
+    expect(await face('h-2')).toEqual(person);
+    expect(await face('h-3')).toEqual(person);
+    expect(await face('h-4')).toEqual({ text: '', agentMark: false, systemMark: true, photo: null });
   });
 });

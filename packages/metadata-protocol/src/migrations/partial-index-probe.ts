@@ -49,9 +49,9 @@
  * ## Per dialect
  *
  * The order above is dialect-blind and runs as written on SQLite. A caller that
- * names its table and its seam's dialect gets PostgreSQL's arm (a catalog
- * read that ends it when the index already stands, #42845, a constraint-aware
- * drop and a read-back, #26630) or MySQL's (#41873): MySQL has neither
+ * names its table and its seam's dialect gets a catalog read first on SQLite and
+ * PostgreSQL, which ends it when the index already stands (#42845, #42938), and
+ * PostgreSQL's arm (a constraint-aware drop and a read-back, #26630) or MySQL's (#41873): MySQL has neither
  * `DROP INDEX IF EXISTS` nor `CREATE INDEX IF NOT EXISTS`, so there every drop
  * is guarded by a catalog read, the verdict is a read-back, and the builder is
  * handed the dialect so it can emit MySQL's own statement.
@@ -60,7 +60,7 @@
 import { isUniqueViolationError, operatorFacingErrorText } from '@objectstack/types';
 
 import { driverCanRunSql, resolveDriverClientName, resolveDriverExec } from './driver-exec.js';
-import { catalogFamilyOf, isResultSet, normalizeRows } from './read-probe.js';
+import { SEAM_NO_ANSWER_DETAIL, catalogFamilyOf, isResultSet, normalizeRows } from './read-probe.js';
 
 /**
  * Raw-SQL seam. The surface is resolved by `./driver-exec.ts`: `execute()`
@@ -449,9 +449,9 @@ export interface ProbeThenReplaceOptions {
      * [#26630] The table the index is on, and the knex client name of the seam
      * (`resolveIndexSeamForTable`'s `client`). Together they select the
      * PostgreSQL or the MySQL arm of the replace step — see
-     * {@link probeThenReplaceIndex}. Either one missing keeps the dialect-blind
-     * order exactly as it was, which is what SQLite and every caller that does
-     * not pass them still get.
+     * {@link probeThenReplaceIndex} — and, on SQLite and PostgreSQL, the read
+     * that leaves a standing index alone. Either one missing keeps the
+     * dialect-blind order exactly as it was.
      */
     table?: string;
     client?: string;
@@ -586,41 +586,89 @@ export function comparablePostgresIndexKey(sql: string): string | undefined {
     return `${parsed[1] ? 'unique ' : ''}${key}`;
 }
 
+/** What {@link readIndexStanding} found under an index name. */
+export interface IndexStanding {
+    /**
+     * - `stands`: the name holds the wanted definition, so building it would
+     *   change nothing;
+     * - `missing`: the catalog answered, and the name holds another definition
+     *   (the declared, NULL-distinct one these migrations replace) or nothing;
+     * - `unreadable`: the catalog could not be asked, and `detail` says why.
+     *   ⛔ Never read as either of the others.
+     */
+    verdict: 'stands' | 'missing' | 'unreadable';
+    detail?: string;
+}
+
 /**
- * [#42845] Does `indexName` on `table` already hold the definition `wantedSql`
- * would build? One catalog read, no DDL.
+ * [#42845, #42938] Does `indexName` on `table` already hold the definition
+ * `wantedSql` would build? One catalog read, no DDL.
  *
- * Why it is asked before the probe: the probe is a `CREATE INDEX`, which
- * PostgreSQL allows only to the table's owner. A server running as a role
- * without DDL rights got one refused statement and one `could not rebuild` line
- * per index on every boot, for an index that was in place. It also spares the
- * owner's boot two builds and a moment without the key.
+ * The NAME alone cannot say so: these migrations claim the declared index's own
+ * name, so it is held on a table that never had the tighter key too. What is
+ * compared, per dialect:
  *
- * Only an index PostgreSQL enforces counts (`indisvalid`). Anything short of a
- * plain match (another definition, no such index, a refused read, a seam that
- * returned no result set) answers `false`, and the order below runs as before.
+ * - PostgreSQL: `pg_get_indexdef` against the statement
+ *   ({@link comparablePostgresIndexKey}), and only for an index PostgreSQL
+ *   enforces (`indisvalid`).
+ * - SQLite: the statement itself, which `sqlite_master` keeps verbatim from the
+ *   index name on.
+ * - MySQL: that the name holds one UNIQUE functional key part, which has no
+ *   column name in the catalog. The declared form never has one (plain columns,
+ *   or the driver's shadow column). It does not compare the expression, which
+ *   the server stores in its own spelling, so it answers a plan and ⛔ never
+ *   spares {@link probeThenReplaceIndexMysql} its read-back.
+ *
+ * Why it is asked before the probe on PostgreSQL and SQLite: the probe is a
+ * `CREATE INDEX`, which PostgreSQL allows only to the table's owner. A server
+ * running as a role without DDL rights got one refused statement and one `could
+ * not rebuild` line per index on every boot, for an index that was in place. And
+ * these builds run after every schema-sync pass, where a rebuild would leave a
+ * serving table without its key for a moment.
  */
-async function postgresIndexStands(
+export async function readIndexStanding(
     exec: IndexExec,
-    table: string,
-    indexName: string,
-    wantedSql: string,
-): Promise<boolean> {
-    const wanted = comparablePostgresIndexKey(wantedSql);
-    if (wanted === undefined) return false;
+    { table, indexName, wantedSql, client }: { table: string; indexName: string; wantedSql: string; client?: string },
+): Promise<IndexStanding> {
+    const family = catalogFamilyOf(client);
+    let sql: string;
+    let holds: (rows: Record<string, unknown>[]) => boolean;
+    if (family === 'postgres') {
+        const wanted = comparablePostgresIndexKey(wantedSql);
+        if (wanted === undefined) return { verdict: 'unreadable', detail: `the definition of '${indexName}' cannot be compared` };
+        sql =
+            `SELECT pg_get_indexdef(i.indexrelid) AS standing_indexdef FROM pg_index i ` +
+            `JOIN pg_class c ON c.oid = i.indexrelid ` +
+            `WHERE i.indrelid = to_regclass('"${table}"') AND c.relname = '${indexName}' AND i.indisvalid`;
+        holds = (rows) => {
+            const definition = rows[0]?.standing_indexdef;
+            return typeof definition === 'string' && comparablePostgresIndexKey(definition) === wanted;
+        };
+    } else if (family === 'sqlite') {
+        const stored = wantedSql.replace(/^(CREATE (?:UNIQUE )?INDEX) IF NOT EXISTS /, '$1 ');
+        sql =
+            `SELECT sql AS standing_indexdef FROM sqlite_master ` +
+            `WHERE type = 'index' AND name = '${indexName}' AND tbl_name = '${table}'`;
+        holds = (rows) => rows[0]?.standing_indexdef === stored;
+    } else if (family === 'mysql') {
+        sql =
+            `SELECT column_name AS column_name, non_unique AS non_unique FROM information_schema.statistics ` +
+            `WHERE table_schema = DATABASE() AND table_name = '${table}' AND index_name = '${indexName}'`;
+        holds = (rows) => rows.length === 1 && rows[0]!.column_name === null && String(rows[0]!.non_unique) === '0';
+    } else {
+        return {
+            verdict: 'unreadable',
+            detail: `there is no catalog statement for the ${client ? `'${client}'` : 'unnamed'} dialect`,
+        };
+    }
     let result: unknown;
     try {
-        result = await exec(
-            `SELECT pg_get_indexdef(i.indexrelid) AS standing_indexdef FROM pg_index i ` +
-                `JOIN pg_class c ON c.oid = i.indexrelid ` +
-                `WHERE i.indrelid = to_regclass('"${table}"') AND c.relname = '${indexName}' AND i.indisvalid`,
-        );
-    } catch {
-        return false;
+        result = await exec(sql);
+    } catch (err: unknown) {
+        return { verdict: 'unreadable', detail: operatorFacingErrorText(err) };
     }
-    if (!isResultSet(result)) return false;
-    const definition = normalizeRows(result)[0]?.standing_indexdef;
-    return typeof definition === 'string' && comparablePostgresIndexKey(definition) === wanted;
+    if (!isResultSet(result)) return { verdict: 'unreadable', detail: SEAM_NO_ANSWER_DETAIL };
+    return { verdict: holds(normalizeRows(result)) ? 'stands' : 'missing' };
 }
 
 /**
@@ -668,10 +716,18 @@ export async function probeThenReplaceIndex(
     exec: IndexExec,
     { indexName, probeIndexName, buildSql, table, client }: ProbeThenReplaceOptions,
 ): Promise<ProbeThenReplaceOutcome> {
-    if (table !== undefined && catalogFamilyOf(client) === 'postgres') {
+    const family = catalogFamilyOf(client);
+    // An index that already holds the wanted definition is left alone, with no
+    // DDL. MySQL's arm asks the same with its own, stricter comparison.
+    if (table !== undefined && (family === 'postgres' || family === 'sqlite')) {
+        const wantedSql = buildSql(indexName, client);
+        const { verdict } = await readIndexStanding(exec, { table, indexName, wantedSql, client });
+        if (verdict === 'stands') return { status: 'created' };
+    }
+    if (table !== undefined && family === 'postgres') {
         return probeThenReplaceIndexPostgres(exec, { indexName, probeIndexName, buildSql, table, client });
     }
-    if (table !== undefined && catalogFamilyOf(client) === 'mysql') {
+    if (table !== undefined && family === 'mysql') {
         return probeThenReplaceIndexMysql(exec, { indexName, probeIndexName, buildSql, table, client });
     }
     // ── Step 1: prove the form is possible WITHOUT touching the index that is
@@ -725,15 +781,13 @@ export async function probeThenReplaceIndex(
  * dropping it; a probe whose definition cannot be read fails at `'probe'`,
  * before anything that is enforcing was touched.
  *
- * [#42845] An index that already holds the wanted definition ends it before the
- * probe, with no DDL ({@link postgresIndexStands}).
+ * [#42845] An index that already holds the wanted definition never gets here
+ * ({@link probeThenReplaceIndex}).
  */
 async function probeThenReplaceIndexPostgres(
     exec: IndexExec,
     { indexName, probeIndexName, buildSql, table, client }: ProbeThenReplaceOptions & { table: string },
 ): Promise<ProbeThenReplaceOutcome> {
-    if (await postgresIndexStands(exec, table, indexName, buildSql(indexName, client))) return { status: 'created' };
-
     await dropIndexQuietly(exec, probeIndexName);
     try {
         await exec(buildSql(probeIndexName, client));
@@ -924,6 +978,49 @@ export function reportRetiredShadowColumn(
 }
 
 /**
+ * [#43078] Why this MySQL-family server cannot build an index over a functional
+ * key part, or `undefined` when nothing says it cannot. Read from the version:
+ * MariaDB has no functional key parts at any version, MySQL has them since
+ * 8.0.13. A version that cannot be read or parsed is no obstacle: the build is
+ * tried, and the server's own refusal answers.
+ */
+export async function readFunctionalKeyObstacle(exec: IndexExec): Promise<string | undefined> {
+    let version: string;
+    try {
+        const row = normalizeRows(await exec('SELECT VERSION() AS version'))[0];
+        version = String(row?.version ?? row?.VERSION ?? '');
+    } catch {
+        return undefined;
+    }
+    if (/mariadb/i.test(version)) return `the server is MariaDB (${version}), which has no functional key parts`;
+    const parsed = /^(\d+)\.(\d+)\.(\d+)/.exec(version);
+    if (!parsed) return undefined;
+    const [major, minor, patch] = parsed.slice(1).map(Number) as [number, number, number];
+    if (major * 10_000 + minor * 100 + patch >= 80_013) return undefined;
+    return `the server is MySQL ${version}, and functional key parts came with MySQL 8.0.13`;
+}
+
+/**
+ * [#43078] One spelling for a UNIQUE functional key, from the statement that
+ * builds it or from {@link MysqlIndexShape.definition}: MySQL stores the
+ * expression lower-cased, without spaces after commas, and its string literals
+ * as `_utf8mb4\'…\'`. `undefined` for a statement that keys anything else.
+ *
+ * ⛔ Equal must mean the same key. What is dropped is letter case, spaces, the
+ * charset introducer and the backslash before a quote; the only literal these
+ * statements carry is `''`. A server that spells it another way compares
+ * unequal, and then only pays for the probe.
+ */
+function comparableMysqlIndexKey(text: string): string | undefined {
+    const key = /^(?:CREATE UNIQUE INDEX `[^`]+` ON `[^`]+`|UNIQUE) (\(\(.*\)\))$/s.exec(text)?.[1];
+    return key
+        ?.replace(/\\'/g, "'")
+        .replace(/_\w+(?=')/g, '')
+        .replace(/\s+/g, '')
+        .toLowerCase();
+}
+
+/**
  * The same order on MySQL 8.0.13+, where the dialect-blind order cannot run at
  * all: MySQL has no `DROP INDEX IF EXISTS` and no `CREATE INDEX IF NOT EXISTS`,
  * so every statement of that order is `ER_PARSE_ERROR` there, each one logged
@@ -936,18 +1033,23 @@ export function reportRetiredShadowColumn(
  * 2. **The verdict is a read-back**, as on PostgreSQL: the probe's catalog
  *    definition is the target, and `'created'` is answered only when the real
  *    name reads back equal to it.
- * 3. **A real name that already holds the target is left alone.** The probe
- *    still runs (it is what proves the data still fits), but the real index is
- *    not dropped and rebuilt on every boot: a rebuild leaves the table without
- *    its key for the length of a DDL statement, and on this dialect each one
- *    is an online ALTER of the table.
+ * 3. **A real name that already holds the target is left alone**, and
+ *    [#43078] with no probe when the catalog already says so
+ *    ({@link comparableMysqlIndexKey}): the probe is DDL, which a server running
+ *    as a user without that right was refused on every boot, over an index that
+ *    was in place. A spelling the comparison does not know takes the probe, and
+ *    the real index is still not dropped and rebuilt: a rebuild leaves the table
+ *    without its key for the length of a DDL statement, and on this dialect each
+ *    one is an online ALTER of the table.
  *
  * After a replace, the hash-shadow column the previous index was keyed on is
  * retired ({@link retireMysqlShadowColumn}).
  *
- * A server with no functional key parts (MySQL before 8.0.13, MariaDB) refuses
- * the probe's CREATE with a syntax error — `'unsupported'` at `'probe'`,
- * nothing touched, exactly the verdict the dialect-blind order reached there.
+ * A server with no functional key parts (MySQL before 8.0.13, MariaDB) is
+ * `'unsupported'` at `'probe'` with nothing touched. [#43078] Its version says
+ * so ({@link readFunctionalKeyObstacle}) before the catalog is read, because
+ * those servers' `information_schema.statistics` has no `expression` column and
+ * the refused read was reported as the cause.
  */
 async function probeThenReplaceIndexMysql(
     exec: IndexExec,
@@ -955,10 +1057,20 @@ async function probeThenReplaceIndexMysql(
 ): Promise<ProbeThenReplaceOutcome> {
     const unreadable = (detail: string): ProbeThenReplaceOutcome => ({ status: 'failed', detail, failedAt: 'probe' });
 
+    const wanted = comparableMysqlIndexKey(buildSql(indexName, client));
+    const obstacle = wanted === undefined ? undefined : await readFunctionalKeyObstacle(exec);
+    if (obstacle !== undefined) return { status: 'unsupported', detail: obstacle, failedAt: 'probe' };
+
     // Residue of a process that died mid-probe on an earlier boot.
     const residue = await readMysqlIndex(exec, table, probeIndexName);
     if ('error' in residue) return unreadable(residue.error);
     if (residue.shape !== undefined) await dropMysqlIndex(exec, table, probeIndexName);
+
+    const current = await readMysqlIndex(exec, table, indexName);
+    if ('error' in current) return unreadable(current.error);
+    if (current.shape !== undefined && wanted !== undefined && comparableMysqlIndexKey(current.shape.definition) === wanted) {
+        return { status: 'created' };
+    }
 
     try {
         await exec(buildSql(probeIndexName, client));
@@ -974,8 +1086,6 @@ async function probeThenReplaceIndexMysql(
         return unreadable(`the probe index '${probeIndexName}' was created but its definition could not be read back`);
     }
 
-    const current = await readMysqlIndex(exec, table, indexName);
-    if ('error' in current) return unreadable(current.error);
     if (current.shape?.definition === target.shape.definition) return { status: 'created' };
 
     if (current.shape !== undefined) {

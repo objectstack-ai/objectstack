@@ -25,7 +25,7 @@
  *      on failure: `cacheOnlySuspensions.add(runId)`
  *
  * Between 1 and the resolution of 2 the entry is in the map and is NOT yet in
- * `SuspensionModule#cacheOnlySuspensions`. A concurrent
+ * `SuspendedRunsModule#cacheOnlySuspensions`. A concurrent
  * `loadSuspendedRunStrict` for that same id therefore reads a store that
  * truthfully answers "no row" (the save has not landed), finds no cache-only
  * qualifier, and takes the eviction path #16031 added — deleting an entry for a

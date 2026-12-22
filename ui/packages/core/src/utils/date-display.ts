@@ -60,6 +60,8 @@
  * functions produce (objectui#10183).
  */
 
+import { wallClockToUtcMs, zonedWallClockToUtcMs } from '@objectstack/spec/browser-safe';
+
 // ── The display zone (objectui#11693) ──────────────────────────────────────
 
 /**
@@ -204,6 +206,140 @@ function dayNumber({ year, month, day }: { year: number; month: number; day: num
   const probe = new Date(0);
   probe.setUTCFullYear(year, month, day);
   return Math.round(probe.getTime() / 86_400_000);
+}
+
+const wallClockFormats = new Map<string, Intl.DateTimeFormat>();
+
+/**
+ * Whether `date` is one of the `Date`s this module built to NAME A CALENDAR
+ * DAY ({@link toDisplayDate}'s for a date-only value), rather than an instant.
+ * Such a `Date` is read with local getters and never takes the display zone.
+ */
+export function isCalendarDay(date: Date): boolean {
+  return calendarDays.has(date);
+}
+
+/**
+ * What the clock on the page reads for `date`: its wall clock in the display
+ * zone, the one every face above formats it in. A calendar day
+ * ({@link isCalendarDay}) reads as midnight of the day it names, in every zone.
+ *
+ * The reading is a number, the wall clock counted as if it were UTC, because a
+ * surface that PLACES a value (a calendar's cells and rows) or puts it in an
+ * editor needs the parts, and arithmetic on them that no daylight-saving
+ * change bends: a day is 86,400,000 of them, and the UTC getters of
+ * `new Date(reading)` are the year, month, day, hour and minute shown.
+ * ⛔ It is not an instant. {@link fromDisplayWallClock} turns it back into one.
+ *
+ * `timeZone` is for a caller that already holds the zone it draws in, such as
+ * a component subscribed to it; left out, it is the declared display zone.
+ */
+export function toDisplayWallClock(date: Date, timeZone: string | undefined = displayTimeZone): number {
+  const instant = date.getTime();
+  if (Number.isNaN(instant)) return NaN;
+  if (!timeZone || calendarDays.has(date)) {
+    return wallClockToUtcMs({
+      year: date.getFullYear(),
+      month: date.getMonth() + 1,
+      day: date.getDate(),
+      hour: date.getHours(),
+      minute: date.getMinutes(),
+      second: date.getSeconds(),
+      millisecond: date.getMilliseconds(),
+    });
+  }
+  let format = wallClockFormats.get(timeZone);
+  if (!format) {
+    format = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      hourCycle: 'h23',
+      era: 'short',
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: 'numeric',
+      second: 'numeric',
+    });
+    wallClockFormats.set(timeZone, format);
+  }
+  const parts = format.formatToParts(date);
+  const text = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value;
+  const part = (type: Intl.DateTimeFormatPartTypes) => Number(text(type));
+  return wallClockToUtcMs({
+    // `Intl`'s year is an ERA year: 1 BC reads `1`.
+    year: text('era') === 'BC' ? 1 - part('year') : part('year'),
+    month: part('month'),
+    day: part('day'),
+    hour: part('hour'),
+    minute: part('minute'),
+    second: part('second'),
+    // Read off the instant: the formatter resolves no finer than a second.
+    millisecond: ((instant % 1000) + 1000) % 1000,
+  });
+}
+
+/**
+ * The instant at which the clock on the page reads `wallClock`, a
+ * {@link toDisplayWallClock} reading: its inverse, and the one way a time a
+ * person typed, picked or dropped something on becomes the instant stored.
+ *
+ * ## A reading that is not exactly one instant
+ *
+ * On a daylight-saving transition day the clocks skip an hour or repeat one. A
+ * declared zone resolves both by the platform's ONE rule, `zonedWallClockToUtcMs`
+ * in `@objectstack/spec` (ADR-0157 D11): the primitive bulk import and the
+ * server's day ranges read a zone-less clock with, so a time typed here and the
+ * same time imported are one instant. ⛔ No second rule here. A repeated reading
+ * is one of its two occurrences and reads back as typed; a skipped one is
+ * stored within the gap's length of it and reads back as the time it became.
+ * With no declared zone the runtime's own local reading
+ * applies, as it does for every other value then.
+ */
+export function fromDisplayWallClock(wallClock: number, timeZone: string | undefined = displayTimeZone): Date {
+  const w = new Date(wallClock);
+  if (timeZone) {
+    return new Date(
+      zonedWallClockToUtcMs(
+        {
+          year: w.getUTCFullYear(),
+          month: w.getUTCMonth() + 1,
+          day: w.getUTCDate(),
+          hour: w.getUTCHours(),
+          minute: w.getUTCMinutes(),
+          second: w.getUTCSeconds(),
+          millisecond: w.getUTCMilliseconds(),
+        },
+        timeZone,
+      ),
+    );
+  }
+  const local = new Date(
+    w.getUTCFullYear(),
+    w.getUTCMonth(),
+    w.getUTCDate(),
+    w.getUTCHours(),
+    w.getUTCMinutes(),
+    w.getUTCSeconds(),
+    w.getUTCMilliseconds(),
+  );
+  // The multi-argument constructor maps years 0-99 onto 1900+y; undo it there only.
+  if (w.getUTCFullYear() >= 0 && w.getUTCFullYear() < 100) local.setFullYear(w.getUTCFullYear());
+  return local;
+}
+
+/**
+ * The calendar day `date` is shown on in the display zone, as a `Date` at
+ * LOCAL midnight of that day: the shape a calendar control or grid takes for
+ * the day it opens on, selects or marks. `date` defaults to now, so
+ * `toDisplayDay()` is the page's "today", which is not the browser's own where
+ * the two zones are on different days.
+ */
+export function toDisplayDay(date: Date = new Date(), timeZone: string | undefined = displayTimeZone): Date {
+  const wall = new Date(toDisplayWallClock(date, timeZone));
+  const day = new Date(wall.getUTCFullYear(), wall.getUTCMonth(), wall.getUTCDate());
+  if (wall.getUTCFullYear() >= 0 && wall.getUTCFullYear() < 100) day.setFullYear(wall.getUTCFullYear());
+  return day;
 }
 
 /**

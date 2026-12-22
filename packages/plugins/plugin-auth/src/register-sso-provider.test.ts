@@ -1,5 +1,8 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 import { describe, it, expect, vi, beforeAll } from 'vitest';
+// The SSO discovery egress guard the source loads with a dynamic import, paid
+// here, during collection (check-test-source-alias, "The source reach").
+import '@objectstack/core/egress';
 import { Hono } from 'hono';
 import { betterAuth } from 'better-auth';
 import { memoryAdapter } from 'better-auth/adapters/memory';
@@ -12,6 +15,7 @@ import {
   runRegisterSamlProviderFromForm,
   runRegisterSsoProviderFromForm,
   runSetSsoAttributeMapping,
+  runReadSsoGroupsClaim,
   runSetSsoGroupsClaim,
   runShowSsoAttributeMapping,
   runShowSsoGroupsClaim,
@@ -531,13 +535,105 @@ describe('the groups-claim bridges: show it, set it, clear it, and answer nothin
     expect(sent[1].body).toEqual({ providerId: 'saml', samlConfig: { mapping: { ...SAML_STORED.mapping, extraFields: { groups: 'memberOf' } } } });
   });
 
-  it('a blank claim removes it and keeps every other member as stored', async () => {
+  const WITHOUT_GROUPS = { email: 'upn', name: 'display_name', image: 'picture', extraFields: { department: 'dept' } };
+  /** Post `body` for a provider that stores the claim `groups`; answers the result, what was written, and the claim then stored. */
+  const setOnStored = async (body: Record<string, unknown>) => {
     const { read, handle, sent } = storeOf({ okta: { oidcConfig: JSON.stringify(OIDC_STORED), samlConfig: null } });
-    for (const groupsClaim of ['', '  ', undefined, null]) {
-      const res = await runSetSsoGroupsClaim(handle, call('set-groups-claim', { providerId: 'okta', ...(groupsClaim === undefined ? {} : { groupsClaim }) }), read);
-      expect(res.body).toEqual({ success: true, data: { providerId: 'okta', groupsClaim: null } });
+    const res = await runSetSsoGroupsClaim(handle, call('set-groups-claim', { providerId: 'okta', ...body }), read);
+    const after = await runShowSsoGroupsClaim(call('get-groups-claim', { providerId: 'okta' }), read);
+    return { res, sent, stored: after.body.data!.groupsClaim };
+  };
+
+  it('[#42821] a claim nobody gave is kept and nothing is written: the untouched dialog, a field emptied again, and an absent claim', async () => {
+    for (const body of [
+      { removeGroupsClaim: false }, // the dialog, confirmed untouched
+      { removeGroupsClaim: false, groupsClaim: '' }, // the dialog, typed in and emptied again
+      { removeGroupsClaim: false, groupsClaim: '  ' },
+      {}, // no member of either name
+    ]) {
+      const { res, sent, stored } = await setOnStored(body);
+      expect(res, JSON.stringify(body)).toEqual({ status: 200, body: { success: true, data: { providerId: 'okta', groupsClaim: 'groups' } } });
+      expect(sent, JSON.stringify(body)).toEqual([]);
+      expect(stored).toBe('groups');
     }
-    expect(sent.at(-1).body.oidcConfig.mapping).toEqual({ email: 'upn', name: 'display_name', image: 'picture', extraFields: { department: 'dept' } });
+  });
+
+  it('[#42821] removeGroupsClaim: true removes the claim and keeps every other member as stored', async () => {
+    for (const body of [{ removeGroupsClaim: true }, { removeGroupsClaim: true, groupsClaim: '' }]) {
+      const { res, sent, stored } = await setOnStored(body);
+      expect(res, JSON.stringify(body)).toEqual({ status: 200, body: { success: true, data: { providerId: 'okta', groupsClaim: null } } });
+      expect(sent.map((s) => s.body.oidcConfig.mapping)).toEqual([WITHOUT_GROUPS]);
+      expect(stored).toBeNull();
+    }
+  });
+
+  it('[#42821] a caller that sends no removeGroupsClaim still removes the claim with a blank one', async () => {
+    for (const groupsClaim of ['', '  ', null]) {
+      const { res, sent, stored } = await setOnStored({ groupsClaim });
+      expect(res, JSON.stringify(groupsClaim)).toEqual({ status: 200, body: { success: true, data: { providerId: 'okta', groupsClaim: null } } });
+      expect(sent.map((s) => s.body.oidcConfig.mapping)).toEqual([WITHOUT_GROUPS]);
+      expect(stored).toBeNull();
+    }
+  });
+
+  it('[#42821] a new claim beside removeGroupsClaim: false is set; beside true it is refused 400 and nothing is written', async () => {
+    const set = await setOnStored({ groupsClaim: 'memberOf', removeGroupsClaim: false });
+    expect(set.res.body).toEqual({ success: true, data: { providerId: 'okta', groupsClaim: 'memberOf' } });
+    expect(set.stored).toBe('memberOf');
+
+    const both = await setOnStored({ groupsClaim: 'memberOf', removeGroupsClaim: true });
+    expect(both.res.status).toBe(400);
+    expect(both.res.body.error?.code).toBe('INVALID_REQUEST');
+    // Both of the contradicting members are named.
+    expect(both.res.body.error?.message).toContain('groupsClaim');
+    expect(both.res.body.error?.message).toContain('removeGroupsClaim');
+    expect(both.sent).toEqual([]);
+    expect(both.stored).toBe('groups');
+  });
+
+  it('[#42821] a removeGroupsClaim that is not true or false is refused 400 and nothing is written', async () => {
+    for (const removeGroupsClaim of ['true', 'false', 1, {}]) {
+      const { res, sent, stored } = await setOnStored({ removeGroupsClaim });
+      expect(res.status, JSON.stringify(removeGroupsClaim)).toBe(400);
+      expect(res.body.error?.code).toBe('INVALID_REQUEST');
+      expect(sent).toEqual([]);
+      expect(stored).toBe('groups');
+    }
+  });
+
+  it('[#42821] the edit dialog, confirmed untouched, posts a body that keeps the claim; its preflight reads the claim it shows', async () => {
+    const edit = (SysSsoProvider as any).actions.find((a: any) => a.name === 'edit_sso_groups_claim');
+    // What the console posts for params nobody touched: the ones carrying a default, and no other.
+    const untouched = Object.fromEntries(edit.params.filter((p: any) => p.defaultValue !== undefined).map((p: any) => [p.name, p.defaultValue]));
+    expect(untouched).toEqual({ removeGroupsClaim: false });
+    expect((await setOnStored(untouched)).stored).toBe('groups');
+
+    expect(edit.preflight.read.url).toBe('/api/v1/auth/admin/sso/groups-claim?providerId=${ctx.record.provider_id}');
+    expect(edit.preflight.path).toBe('data');
+    expect(edit.preflight.fields.map((f: any) => f.path)).toEqual(['groupsClaim']);
+    expect(edit.ai).toBeUndefined();
+    expect(edit.visible).toMatchObject({ source: 'current_user.isPlatformAdmin == true' });
+  });
+
+  it('[#42821] the dialog read answers what show answers; an unknown or repeated parameter, or none, is refused before any read', async () => {
+    const { read } = storeOf({
+      okta: { oidcConfig: JSON.stringify(OIDC_STORED), samlConfig: null },
+      saml: { oidcConfig: null, samlConfig: JSON.stringify(SAML_STORED) },
+    });
+    for (const providerId of ['okta', 'saml', 'nobody']) {
+      expect(await runReadSsoGroupsClaim({ providerId: [providerId] }, read)).toEqual(await runShowSsoGroupsClaim(call('get-groups-claim', { providerId }), read));
+    }
+    expect((await runReadSsoGroupsClaim({ providerId: ['okta'] }, read)).body).toEqual({ success: true, data: { providerId: 'okta', groupsClaim: 'groups' } });
+    const unknown = await runReadSsoGroupsClaim({ providerId: ['nobody'] }, read);
+    expect([unknown.status, unknown.body.error?.code]).toEqual([404, 'RESOURCE_NOT_FOUND']);
+
+    read.mockClear();
+    const refusedQueries: Array<Record<string, string[]>> = [{}, { providerId: [' '] }, { providerId: ['okta', 'saml'] }, { providerId: ['okta'], mapping: ['1'] }];
+    for (const queries of refusedQueries) {
+      const res = await runReadSsoGroupsClaim(queries, read);
+      expect([res.status, res.body.error?.code], JSON.stringify(queries)).toEqual([400, 'VALIDATION_ERROR']);
+    }
+    expect(read).not.toHaveBeenCalled();
   });
 
   it('an unknown provider is 404 RESOURCE_NOT_FOUND and nothing is written; a non-text claim is 400', async () => {
@@ -562,6 +658,8 @@ describe('the groups-claim bridges: show it, set it, clear it, and answer nothin
     const answers: unknown[] = [];
     for (const providerId of ['okta', 'saml']) {
       answers.push((await runShowSsoGroupsClaim(call('get-groups-claim', { providerId }), read)).body);
+      answers.push((await runReadSsoGroupsClaim({ providerId: [providerId] }, read)).body);
+      answers.push((await runSetSsoGroupsClaim(handle, call('set-groups-claim', { providerId, removeGroupsClaim: false }), read)).body);
       answers.push((await runSetSsoGroupsClaim(handle, call('set-groups-claim', { providerId, groupsClaim: 'g' }), read)).body);
     }
     // A refusal whose own body describes the stored configuration.

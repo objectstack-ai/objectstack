@@ -42,6 +42,7 @@ import { oracleUuidReadForm } from './sql-driver-oracle-dialect.js';
 import { StandardErrorCode } from '@objectstack/spec/api';
 import { latestPerDirectiveOf, latestPerIdSubquery } from './sql-driver-latest-per.js';
 import { primeFixedReadLeafKeyTypes } from './fixed-read-leaf-key-type.js';
+import { writeValueRefusal } from './sql-driver-value-refusal.js';
 import { assignInsertKey, insertKeySource, insertLearningKeys } from './sql-driver-federated-key.js';
 import { instantColumnsRetyped, orderAtPresentedInstant, presentedInstantColumns } from './sql-driver-instant-order.js';
 
@@ -111,6 +112,7 @@ export interface CrudHost {
   mapSortField: SqlDriver['mapSortField'];
   oracleUuidBinding: SqlDriver['oracleUuidBinding'];
   orderKeysFor: SqlDriver['orderKeysFor'];
+  readonly physicalTableByObject: SqlDriver['physicalTableByObject'];
   primeMssqlGuidColumns: SqlDriver['primeMssqlGuidColumns'];
   primeMssqlPagingKey: SqlDriver['primeMssqlPagingKey'];
   primeOracleRawUuidColumns: SqlDriver['primeOracleRawUuidColumns'];
@@ -125,6 +127,7 @@ export interface CrudHost {
   stampInsertTimestamps: SqlDriver['stampInsertTimestamps'];
   temporalFieldKind: SqlDriver['temporalFieldKind'];
   unresolvableFilterColumnRefusal: SqlDriver['unresolvableFilterColumnRefusal'];
+  readonly valueShapeFields: SqlDriver['valueShapeFields'];
 }
 
 /** The bodies of the "CRUD — IDataDriver core" section of `SqlDriver`: a stateless facet, called by the class's stubs. */
@@ -178,8 +181,8 @@ export class CrudFacet {
     // whether the statement HAS a sort to drop, instead of asking whether the
     // caller supplied one — since #4363 those are different questions.
     const orderKeys = this.orderKeysFor(object, query, { singleRowLookup });
-    // [#42844] PostgreSQL: the instant keys to order at the millisecond a read
-    // presents, the grain a cursor's filter compares at. Empty elsewhere.
+    // [#42844, #42900] The instant keys to order at the millisecond a read
+    // presents, the grain a cursor's filter compares at.
     const orderColumns = orderKeys.map((key) => ({
       field: key.field, column: this.remoteColumn(object, key.field, this.mapSortField(key.field)), direction: key.direction,
     }));
@@ -345,7 +348,7 @@ export class CrudFacet {
   }
 
   /** The body of `SqlDriver#create`; the method's docblock there is its contract. */
-  static async create(this: Pick<CrudHost, 'applyWriteColumnMap' | 'auditMissingTenant' | 'collidingAutoNumberReservations' | 'decorateHashShadowDuplicate' | 'fillAutoNumberFields' | 'formatInput' | 'formatOutput' | 'getBuilder' | 'injectTenantOnInsert' | 'insertReturnsStoredRows' | 'isMssql' | 'isOracle' | 'primeOracleRawUuidColumns' | 'readBackInsertedRows' | 'remoteColumn' | 'resyncSequenceToDataMax' | 'rotationWriteTarget' | 'stampInsertTimestamps'>, object: string, data: Record<string, any>, options?: DriverOptions): Promise<Record<string, unknown>> {
+  static async create(this: Pick<CrudHost, 'applyWriteColumnMap' | 'auditMissingTenant' | 'collidingAutoNumberReservations' | 'decorateHashShadowDuplicate' | 'fillAutoNumberFields' | 'formatInput' | 'formatOutput' | 'getBuilder' | 'injectTenantOnInsert' | 'insertReturnsStoredRows' | 'isMssql' | 'isOracle' | 'physicalTableByObject' | 'primeOracleRawUuidColumns' | 'readBackInsertedRows' | 'remoteColumn' | 'resyncSequenceToDataMax' | 'rotationWriteTarget' | 'stampInsertTimestamps' | 'valueShapeFields'>, object: string, data: Record<string, any>, options?: DriverOptions): Promise<Record<string, unknown>> {
     // [#31390] On Oracle a federated object's RAW(16) uuid columns are read from
     // the remote catalog before a comparand or a written value is bound.
     if (this.isOracle) await this.primeOracleRawUuidColumns(object);
@@ -413,6 +416,9 @@ export class CrudFacet {
           formatted,
           error,
         );
+        // [#42834] A value the database would not store is the caller's to fix.
+        const refused = writeValueRefusal(this, object, [formatted], error);
+        if (refused) throw refused;
         if (!mayRetry || attempt >= AUTONUMBER_COLLISION_RETRIES) throw shadowed;
         const colliding = await this.collidingAutoNumberReservations(error, reservations, options);
         if (colliding.length === 0) throw shadowed;
@@ -455,10 +461,10 @@ export class CrudFacet {
    * Every row reaches the INSERT carrying the id this driver gave it: the
    * caller's `id`, else its `_id`, else one minted in `create` /
    * `bulkCreate` before the statement is built. The one exception is an
-   * imported Oracle table whose numeric key the database makes: its INSERT
-   * names no id and answers the one made, which is the written id here
-   * (`insertLearningKeys`, #42787). MySQL's insert id is never read: the
-   * managed `id` column is a `varchar(255)` PRIMARY KEY with no
+   * imported table whose numeric key the database makes: its INSERT names no id
+   * and answers the one made, which is the written id here
+   * (`insertLearningKeys`, #42787, #43023). MySQL's insert id is read for such a
+   * table alone: the managed `id` column is a `varchar(255)` PRIMARY KEY with no
    * AUTO_INCREMENT, and MySQL reports `0` for it. The column is resolved through
    * {@link remoteColumn}, so an external object whose `columnMap` renames
    * `id` is read by its physical column, as its INSERT was written.

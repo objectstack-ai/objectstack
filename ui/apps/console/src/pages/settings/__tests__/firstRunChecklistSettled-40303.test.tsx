@@ -25,6 +25,9 @@ const { AUTH } = vi.hoisted(() => ({
   AUTH: {
     user: { id: 'u_admin' },
     activeOrganization: { id: 'org_1', name: 'Default Organization' },
+    // An owner: the role the invite row's questions go out for (objectstack#41600).
+    activeMember: { id: 'm_1', organizationId: 'org_1', userId: 'u_admin', role: 'owner' },
+    isMembershipResolved: true,
     getMembers: vi.fn(),
     listInvitations: vi.fn(),
     getAuthConfig: vi.fn(),
