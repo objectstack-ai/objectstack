@@ -6,14 +6,16 @@
  * only while a draft is pending.
  */
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
-import { render, cleanup, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, cleanup, screen, fireEvent, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import { AiAgentBackgroundSchema, AiAgentRunErrorSchema } from '@objectstack/spec/api';
 // The activation read loads this lazily; paid here, during collection.
 import '@objectstack/spec/identity';
 import { useAgentItemTabs } from './AgentItemTabs';
 // The tab bodies are lazy; load them during collection.
 import './AgentTestPanel';
 import './AgentRunsPanel';
+import './AgentBackgroundPanel';
 
 const canAuthor = vi.hoisted(() => ({ value: true }));
 vi.mock('../../../hooks/useCanAuthorMetadata.js', () => ({ useCanAuthorMetadata: () => canAuthor.value }));
@@ -109,5 +111,89 @@ describe("#42611 the Test run tab and the runs read name the package holding the
     await runOnce();
     await waitFor(() => expect(calls.map((c) => c.tail)).toEqual(['runs', 'run', 'runs']));
     expect(calls.filter((c) => 'package' in c.query)).toEqual([]);
+  });
+});
+
+describe("#42606 a disabled agent: both tabs name the switch that is off, from the page's one ledger read", () => {
+  const json = (status: number, body: unknown) =>
+    new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+  /** A host that refuses the agent as disabled at every door; `ledger` answers the activation ledger's read. */
+  function disabledHost(ledger: () => Response | Promise<Response>) {
+    const ledgerReads: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const path = new URL(String(input), 'http://x').pathname;
+        if (path.endsWith('/data/sys_metadata_activation')) {
+          ledgerReads.push(path);
+          return ledger();
+        }
+        if (path.endsWith('/background')) {
+          return json(200, {
+            success: true,
+            data: AiAgentBackgroundSchema.parse({
+              agentName: 'ticket_summarizer',
+              account: null,
+              switch: { enabled: false },
+              canChange: true,
+              notRunningReason: 'agent_disabled',
+            }),
+          });
+        }
+        if (path.endsWith('/run')) {
+          return json(409, {
+            success: false,
+            error: AiAgentRunErrorSchema.parse({ code: 'RESOURCE_CONFLICT', message: 'Agent is disabled', details: { reason: 'agent_disabled' } }),
+          });
+        }
+        return json(200, { success: true, data: { runs: [] } });
+      }),
+    );
+    return ledgerReads;
+  }
+
+  const ledgerRow = (active: boolean) => () =>
+    json(200, { object: 'sys_metadata_activation', records: [{ metadata_type: 'agent', name: 'ticket_summarizer', active }], hasMore: false });
+
+  function Tab({ id }: { id: 'test' | 'background' }) {
+    const tabs = useAgentItemTabs({ enabled: true, name: 'ticket_summarizer', draft: CUSTOMER, baseline: CUSTOMER, activeTab: id, selectTab: () => undefined });
+    return <div>{tabs.tabs.find((tab) => tab.id === id)?.render()}</div>;
+  }
+
+  /** The words each tab shows for the refusal. */
+  async function wordsOf(id: 'test' | 'background') {
+    render(<Tab id={id} />);
+    if (id === 'background') return screen.findByTestId('agent-background-reason-agent_disabled', {}, { timeout: 8000 });
+    await screen.findByTestId('agent-test-run', {}, { timeout: 8000 });
+    fireEvent.change(screen.getByLabelText(/record of support_ticket/i), { target: { value: 'T-1' } });
+    fireEvent.click(screen.getByTestId('agent-test-run'));
+    return screen.findByTestId('agent-run-disabled-hint');
+  }
+
+  it.each(['test', 'background'] as const)("%s: the ledger off, this page's switch, and one ledger read", async (id) => {
+    const reads = disabledHost(ledgerRow(false));
+    const words = await wordsOf(id);
+    await waitFor(() => expect(words.textContent).toMatch(/switched off for the whole environment by “Agent switch”/));
+    expect(reads).toHaveLength(1);
+  });
+
+  it.each(['test', 'background'] as const)('%s: the ledger on, the AI employees page', async (id) => {
+    disabledHost(ledgerRow(true));
+    const words = await wordsOf(id);
+    await waitFor(() => expect(words.textContent).toMatch(/switched off for your organization on the AI employees page/));
+  });
+
+  it.each(['test', 'background'] as const)('%s: the ledger not answered yet, then refused, both switches', async (id) => {
+    let answer: (res: Response) => void = () => undefined;
+    const reads = disabledHost(() => new Promise<Response>((resolve) => (answer = resolve)));
+    const words = await wordsOf(id);
+    expect(words.textContent).toMatch(/switched off in two places/);
+    expect(reads).toHaveLength(1);
+    await act(async () => {
+      answer(json(403, { success: false, error: { code: 'PERMISSION_DENIED', message: 'Not allowed.' } }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(words.textContent).toMatch(/switched off in two places/);
   });
 });

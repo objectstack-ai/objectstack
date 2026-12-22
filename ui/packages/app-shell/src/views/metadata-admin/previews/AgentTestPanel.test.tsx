@@ -862,3 +862,45 @@ describe('#42089 AgentTestPanel — web search, said before the run (ruling A)',
     expect(screen.queryByTestId('agent-test-web-search-unavailable')).toBeNull();
   });
 });
+
+describe('#42606 AgentTestPanel — a disabled agent: the hint names the switch that is off', () => {
+  async function refusedHint(props: Partial<React.ComponentProps<typeof AgentTestPanel>>) {
+    fakeRunEndpoint(409, fail({ code: 'RESOURCE_CONFLICT', message: 'Agent is disabled', details: { reason: 'agent_disabled' } }));
+    renderPanel(props);
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'T-0990' } });
+    fireEvent.click(runButton());
+    return (await screen.findByTestId('agent-run-disabled-hint')).textContent ?? '';
+  }
+
+  it("this page's switch off: that switch first, and the AI employees page if it is not enough", async () => {
+    const hint = await refusedHint({ agentSwitch: 'off' });
+    expect(hint).toMatch(/“Agent switch”, at the top of the Details tab on this page/);
+    expect(hint).toMatch(/If it is still refused as switched off.*AI employees page/);
+  });
+
+  it("this page's switch on: the AI employees page, and never this page's switch as the fix", async () => {
+    const hint = await refusedHint({ agentSwitch: 'on' });
+    expect(hint).toMatch(/“Agent switch” on this page is on/);
+    expect(hint).toMatch(/on the AI employees page\. Switch it back on there/);
+    expect(hint).not.toMatch(/Details tab/);
+  });
+
+  it('the switch not read: both places, and neither said to be off', async () => {
+    const hint = await refusedHint({});
+    expect(hint).toMatch(/two places/);
+    expect(hint).toMatch(/Details tab on this page/);
+    expect(hint).toMatch(/AI employees page/);
+    expect(hint).not.toMatch(/It is switched off|it was switched off/);
+  });
+
+  it.each([
+    ['off', ['本页「详情」顶部的「启用开关」', '还要到「AI 员工」页重新启用']],
+    ['on', ['本页的「启用开关」是打开的', '到「AI 员工」页重新启用后再试']],
+    [undefined, ['有两处可以停用它', '本页「详情」顶部的「启用开关」', '「AI 员工」页']],
+  ] as const)('zh-CN, this page’s switch %s', async (agentSwitch, parts) => {
+    await loadStudioCatalogue('zh');
+    const hint = await refusedHint({ agentSwitch, locale: 'zh-CN' });
+    for (const part of parts) expect(hint).toContain(part);
+    expect(hint).not.toContain('清单');
+  });
+});
