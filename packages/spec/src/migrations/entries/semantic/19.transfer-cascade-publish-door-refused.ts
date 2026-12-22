@@ -17,7 +17,8 @@ export const entry: SemanticMigration = {
     + 'field whose transferBehavior is cascade, where the referenced parent does not offer Change Owner, where '
     + 'an extension adds the field to an object that cannot take a cascade, or where the object holding the field '
     + 'does not serve update; and an `object` or `object_extension` save that makes a cascade already stored on '
-    + 'another object unable to run, e.g. one setting userActions.transfer to false on the parent it points at.',
+    + 'another object of the same package, or of a package it depends on, unable to run, e.g. one setting '
+    + 'userActions.transfer to false on the parent it points at.',
   replacement:
     'Set the field\'s transferBehavior to none or remove it, or change the object the finding names (make the '
     + 'parent offer Change Owner, make the extended object offer it, or add update to the child\'s '
@@ -30,7 +31,8 @@ export const entry: SemanticMigration = {
     + 'saved it in Studio or over MCP was not told, while `os validate` refused the same metadata. The rule reads '
     + 'the spec predicates the endpoint reads, and they answer the same on the served object, which carries the '
     + 'injected owner_id, as on the authored one. A cascade that could not run before a save is not charged to a '
-    + 'save of another object. Nothing the runtime did changes and no stored row changes shape. There is no '
+    + 'save of another object, and a cascade in a package that depends on the saved one is not judged. Nothing the '
+    + 'runtime did changes and no stored row changes shape. There is no '
     + 'mechanical rewrite: dropping the cascade and changing the object are different intents.',
   acceptanceCriteria:
     'Publish each object and extension that declares a cascade again: the publish answers 200 with no '

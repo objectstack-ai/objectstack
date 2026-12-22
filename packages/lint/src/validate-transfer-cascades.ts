@@ -75,7 +75,11 @@
 // stored object's cascade invalid (the parent turns Change Owner off) is
 // refused, located at that object's field; a cascade already invalid before the
 // write is not charged to it, and the object that declares it is refused on its
-// own next save.
+// own next save. "Already invalid" holds when the write changes only WHY the
+// parent or the child is ineligible, so the gate compares these findings
+// without the reason clause ({@link transferCascadeStableMessage}). It sees the
+// objects of the written package and of its declared dependencies only: a
+// cascade declared in a package that depends on the written one is not judged.
 
 import {
   apiExposureDenialReason,
@@ -174,6 +178,28 @@ function parentOffReason(def: AnyRec): string | undefined {
   }
   return 'it is a controlled_by_parent detail, on which Change Owner is off unless it sets ' +
     'userActions.transfer to true';
+}
+
+/**
+ * The reason clause of a parent or child finding: from the fixed words that
+ * introduce it to the fixed sentence that follows it.
+ */
+const REASON_CLAUSE =
+  /((?:does not offer Change Owner|cannot take a Change Owner cascade): )[\s\S]*(\. A cascade (?:runs only inside|moves this object's records by) )/;
+
+/**
+ * [#37397] A transfer-cascade sentence with its reason clause taken out: the
+ * finding's identity across the runtime gate's passes.
+ *
+ * The sentence says why the parent or the child is ineligible, so a write that
+ * only swaps one reason for another (`userActions.transfer: false` replaced by
+ * `ownership: 'none'`) respells a stored conflict it did not cause. The gate
+ * compares whole sentences, so it read that conflict as this write's and
+ * refused the save. The field, its parent and the case are kept. Any other
+ * sentence is returned unchanged.
+ */
+export function transferCascadeStableMessage(message: string): string {
+  return message.replace(REASON_CLAUSE, '$1(reason)$2');
 }
 
 /** Every cascade declaration of the stack: the objects' own fields, then the extensions' fields. */

@@ -32,6 +32,11 @@ const served = (name: string, extra: Rec = {}, fields: Rec = {}): Rec => applyIn
 
 const NOTE = (extra: Rec = {}) => ['deal_note', extra, { deal: CASCADE_TO('deal') }] as const;
 const OFF = { userActions: { transfer: false } };
+/** A parent that offers no Change Owner before the write or after it, for two reasons. */
+const REASON_SWAPS: Array<[string, Rec, Rec]> = [
+  ['transfer off, then ownership none', OFF, { ownership: 'none' }],
+  ['ownership none, then transfer off', { ownership: 'none' }, OFF],
+];
 
 const gate = (
   type: 'object' | 'object_extension',
@@ -94,6 +99,26 @@ describe('an object write', () => {
     ]);
   });
 
+  // [#42895 review] The finding's sentence carries the reason, so a changed
+  // reason alone must not read as a new conflict.
+  it.each(REASON_SWAPS)('charges a stored conflict to no parent save that only changes why: %s', (_, before, after) => {
+    expect(gate('object', authored('deal', after), [served('deal', before), served(...NOTE())])).toEqual([]);
+  });
+
+  it('judges only a cascade the saved package can see, not one in a package that depends on it', () => {
+    const owned = (object: Rec, packageId: string): Rec => ({ ...object, _packageId: packageId });
+    const save = (childPackage: string) => runRuntimeAuthoringRules({
+      type: 'object',
+      item: owned(authored('deal', OFF), 'crm'),
+      context: { objects: [owned(served('deal'), 'crm'), owned(served(...NOTE()), childPackage)] },
+      packageScope: { packageId: 'crm', dependencies: [] },
+    }).errors.filter((e) => e.rule.startsWith('transfer-cascade-'));
+    expect(save('ext')).toEqual([]);
+    expect(at(save('crm'))).toEqual([
+      [TRANSFER_CASCADE_PARENT_WITHOUT_CHANGE_OWNER, 'objects.deal_note.fields.deal.transferBehavior'],
+    ]);
+  });
+
   it('refuses an object write that leaves its own extension\'s cascade with a child that cannot take one', () => {
     // The door hands the body with its package's extension fields folded on.
     const errors = gate('object', authored(...NOTE(OFF)), [served('deal'), served(...NOTE())]);
@@ -120,6 +145,10 @@ describe('an object draft published in a batch', () => {
 
   it('publishes a parent draft over a conflict already live (the control)', () => {
     expect(publish(authored('deal', { ...OFF, label: 'Deals' }), [served('deal', OFF), served(...NOTE())])).toEqual([]);
+  });
+
+  it.each(REASON_SWAPS)('publishes a parent draft that only changes why: %s', (_, before, after) => {
+    expect(publish(authored('deal', after), [served('deal', before), served(...NOTE())])).toEqual([]);
   });
 });
 
@@ -159,6 +188,14 @@ describe('an object_extension write', () => {
     ]);
     const outranking = [{ extend: 'deal', priority: 300, fields: { owner_id: { ...pinned, readonly: false } } }] as unknown as StoredObjectExtension[];
     expect(gate('object_extension', item, context, outranking)).toEqual([]);
+  });
+
+  it('charges a stored conflict to no extension that only changes why the parent or the child is ineligible', () => {
+    const pinned = { type: 'user', label: 'Owner', reference: 'sys_user', readonly: true };
+    expect(gate('object_extension', extension('deal', { owner_id: pinned }), [served('deal', OFF), served(...NOTE())]))
+      .toEqual([]);
+    expect(gate('object_extension', extension('deal_note', { owner_id: pinned }), [served('deal'), served(...NOTE(OFF))]))
+      .toEqual([]);
   });
 });
 
