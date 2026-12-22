@@ -283,9 +283,10 @@ requests it covers:
   (`?package=`). Where the same write is refused `403 NOT_OVERRIDABLE` with the
   package enabled too (the base is customized in its paired `.custom` package,
   or the type takes no edit of a packaged item), that answer comes first. The
-  refusal does not cover every type: for `object`, `view`, `action`, `doc`,
-  `translation` and `position`, such a write can still change an item a disabled
-  package holds. Check whether the package is enabled before you write one.
+  refusal does not cover every type. For other types that can be written at
+  runtime, `object`, `view`, `action` and `capability` among them, such a write
+  can still change an item a disabled package holds. Check whether the package
+  is enabled before you write one.
 - **Enable restores it unchanged.** Because a refused write stores, edits and
   removes nothing, enabling the package serves the hidden customization
   exactly as it was stored before the disable.
