@@ -49,8 +49,9 @@ describe('the assistant picker follows its own width', () => {
     expect(container).toContainElement(group);
     expect(container.className.split(/\s+/)).toContain('@container');
     const cls = group.className.split(/\s+/);
-    // Six columns only where a tile still holds WorkBuddy on one line; three, then two.
-    expect(cls).toEqual(expect.arrayContaining(['grid-cols-2', '@2xs:grid-cols-3', '@min-[34rem]:grid-cols-6']));
+    // Six columns only where a tile still holds Doubao Work on one line; three, then two
+    // (objectstack#42601: at 34rem the six-across tiles broke that name onto two lines).
+    expect(cls).toEqual(expect.arrayContaining(['grid-cols-2', '@min-[19rem]:grid-cols-3', '@min-[38rem]:grid-cols-6']));
     expect(group.className).not.toMatch(VIEWPORT_VARIANT);
   });
 });
