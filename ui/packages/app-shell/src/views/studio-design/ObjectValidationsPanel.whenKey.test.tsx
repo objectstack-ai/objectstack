@@ -28,6 +28,12 @@
  * other type, so the type-switch carry is pinned in both directions too.
  */
 
+// The panel reaches a dynamic `import()` of each module below: its first load
+// is paid here, at collection, never inside a case's clocked window
+// (`check:test-source-alias`).
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@object-ui/core';
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -133,6 +139,11 @@ async function addFromMenu(label: string): Promise<Record<string, unknown>> {
     fireEvent.change(screen.getByPlaceholderText('e.g. Completion date is required when status is Done'), {
       target: { value: 'Bad value' },
     });
+    // A State machine that runs on Create also waits for a starting state.
+    if (type === 'state_machine') {
+      expect(onPatch).not.toHaveBeenCalled();
+      fireEvent.change(screen.getByPlaceholderText('Starting states (comma-separated)'), { target: { value: 'open' } });
+    }
   }
   expect(onPatch).toHaveBeenCalledTimes(1);
   const patch = onPatch.mock.calls[0][0];

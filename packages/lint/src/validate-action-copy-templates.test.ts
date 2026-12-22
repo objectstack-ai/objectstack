@@ -173,6 +173,36 @@ describe('validateStackExpressions — a page action row\'s copy (#24814)', () =
     expect(issues.map((i) => i.severity)).toEqual(['error', 'error', 'error', 'error']);
   });
 
+  it.each(['action:group', 'action:menu'])('judges each value of an %s member\'s locale map, on all three keys (#41390)', (type) => {
+    const member = (patch: Record<string, unknown>) => ({ name: 'leave', type: 'script', target: 'leave', ...patch });
+    const issues = copyIssues({
+      objects,
+      pages: [pageWith([{ type, properties: { actions: [
+        member({ confirmText: { en: 'Leave {{ record.name }}?', 'zh-CN': '离开 ${record.name}？' } }),
+        member({ successMessage: { en: 'Left', 'zh-CN': ' ' } }),
+        member({ errorMessage: { en: 'Failed for {{ record.name }}', 'zh-CN': '离开失败' } }),
+      ] } }])],
+    });
+    const at = `page 'account_home'.regions[0].components[0] (${type}) · actions`;
+    expect(issues.map((i) => [i.where, i.severity])).toEqual([
+      [`${at}[0] confirmText.zh-CN`, 'error'],
+      [`${at}[1] successMessage.zh-CN`, 'error'],
+      [`${at}[2] errorMessage.en`, 'error'],
+    ]);
+  });
+
+  it('CONTROL: a member\'s locale map of well-formed sentences draws nothing', () => {
+    expect(copyIssues({
+      objects,
+      pages: [pageWith([{ type: 'action:menu', properties: { actions: [{
+        name: 'leave', type: 'script', target: 'leave',
+        confirmText: { en: 'Leave {{ record.name }}?', 'zh-CN': '离开 {{ record.name }}？' },
+        successMessage: { en: 'Left', 'zh-CN': '已离开' },
+        errorMessage: { en: 'Could not leave', 'zh-CN': '离开失败' },
+      }] } }])],
+    })).toEqual([]);
+  });
+
   it('on a page write runs that pass alone', () => {
     const stack = {
       objects,

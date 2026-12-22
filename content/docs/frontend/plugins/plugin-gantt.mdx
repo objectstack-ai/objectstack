@@ -30,6 +30,10 @@ The `@object-ui/plugin-gantt` plugin provides Gantt chart visualization for Obje
   the bar tooltip and the drag previews add the year to a date outside the
   current year (two digits on the compact faces), so a plan crossing a year
   boundary never shows two different days alike
+- **One time zone**: a datetime is drawn in the zone the console displays
+  datetimes in (the workspace's time zone), so a bar starts on the day the
+  record page shows, and a drag writes back that zone's moment. A view's
+  `timeZone` moves one chart onto another zone's calendar
 - **Interactive**: Click handling for tasks
 - **Drag-and-drop rescheduling**: Drag a bar to move it; drag either edge to
   resize start/end. Snaps to whole days, keeps each date's time of day across
