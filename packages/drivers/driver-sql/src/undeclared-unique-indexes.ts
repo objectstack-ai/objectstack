@@ -79,8 +79,9 @@ function declaredTables(host: UndeclaredIndexHost): Map<string, DeclaredTable> {
 
 /**
  * The names of `table`'s UNIQUE constraints. PostgreSQL refuses `DROP INDEX` on
- * the index behind one, and the sync builds both kinds: a constraint with a new
- * table, a plain index (`CREATE INDEX CONCURRENTLY`) on one that already stood.
+ * the index behind one. The sync builds a constraint, also where it builds the
+ * index concurrently first (`pg-concurrent-index.ts`); `CREATE UNIQUE INDEX`, an
+ * operator's usual spelling, makes a plain index.
  */
 async function postgresUniqueConstraints(host: UndeclaredIndexHost, table: string): Promise<Set<string>> {
   const res: any = await host.getKnex().raw(

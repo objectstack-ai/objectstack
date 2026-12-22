@@ -9,8 +9,8 @@
  * over in silence while it refused rows.
  *
  * On every dialect cell, because three facts are per-dialect: what the sync
- * builds (a constraint with a new PostgreSQL table, a plain index on one that
- * stood; a digest column on MySQL for a long text key), what introspection reads
+ * builds (a constraint on PostgreSQL, where an operator's is a plain index; a
+ * digest column on MySQL for a long text key), what introspection reads
  * back, and which statement the server accepts. So the statement is RUN here, and
  * the row it was refusing is then accepted.
  */
@@ -86,7 +86,6 @@ function declareSuite(cell: DialectCell): void {
       const [found, ...rest] = await readUndeclaredUniqueIndexes(driver);
       expect(rest).toEqual([]);
       expect(found).toMatchObject({ indexName: 'qa_ix_late', definition: 'UNIQUE (role, code)' });
-      if (cell.id === 'pg') expect(found!.dropStatement).toBe('DROP INDEX "qa_ix_late";');
       await driver.execute(found!.dropStatement!);
       await twice({ role: 'x', code: 'y' });
     });
@@ -106,7 +105,12 @@ function declareSuite(cell: DialectCell): void {
       expect(drops.map((d) => (d.op as { indexName: string }).indexName)).toEqual([`uniq_${T}_code`]);
 
       await driver.applyMigrationEntries(drops, { allowDestructive: true });
-      expect((await readUndeclaredUniqueIndexes(driver)).map((i) => i.indexName)).toEqual(['my_own_ux']);
+      const [own, ...rest] = await readUndeclaredUniqueIndexes(driver);
+      expect(rest).toEqual([]);
+      expect(own!.indexName).toBe('my_own_ux');
+      if (cell.id === 'pg') expect(own!.dropStatement).toBe('DROP INDEX "my_own_ux";');
+      await driver.execute(own!.dropStatement!);
+      await twice({ role: 'x' });
     });
 
     it('a key over unbounded text names the declared column, and its statement removes it', async () => {
