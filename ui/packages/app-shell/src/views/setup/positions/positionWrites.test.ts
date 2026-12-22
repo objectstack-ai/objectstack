@@ -677,7 +677,7 @@ describe('S11 — 添加权限: the supplemental set, then the reference, in tha
 });
 
 describe('[objectstack#42683] a live position write holds the draft\'s advisory toast until the publish answers', () => {
-  const FINDING = { severity: 'warning' as const, rule: 'hierarchy-scope-capability-required', message: 'no hierarchy resolver' };
+  const FINDING = { severity: 'warning' as const, rule: 'hierarchy-scope-capability-required', path: 'objects.a.readScope', where: 'permission set "south"', message: 'no hierarchy resolver', hint: 'set readScope to own or org' };
   const t = ((key: string, options?: Record<string, unknown>) => {
     let out = String(options?.defaultValue ?? key);
     for (const [k, v] of Object.entries(options ?? {})) out = out.split(`{{${k}}}`).join(String(v));
