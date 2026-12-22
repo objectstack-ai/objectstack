@@ -83,6 +83,7 @@ import { describeFixedReadLeaf, refuseFixedReadLeafOnce } from '@objectstack/cor
 import type { ReadableIdsRefusalLog } from '@objectstack/core';
 import { isComposedReadableIds, isFixedReadLeaf } from '@objectstack/spec/data';
 import { readableIdsLeafObject } from './readable-ids-leaf-object.js';
+import { primeCoarseInstants } from './sql-driver-mssql-coarse-instant.js';
 
 /** The PostgreSQL type a leaf's inner read casts `record_id` to: the outer key's base type. */
 export interface FixedReadLeafKeyCast {
@@ -223,6 +224,10 @@ function collectLeafKeyObjects(node: unknown, object: string, out: Set<string>, 
  * runs the caller's other concurrent statements on the same transaction
  * inside it, so a catalog read that fails rolls back a concurrent write the
  * caller made on that transaction during the read.
+ *
+ * [#43021] It is also the one prime every door hands its transaction to, so
+ * SQL Server's columns coarser than the millisecond are learned here too
+ * (`sql-driver-mssql-coarse-instant.ts`), for a `where` that names an instant.
  */
 export async function primeFixedReadLeafKeyTypes(
   source: FixedReadLeafKeySource,
@@ -230,6 +235,7 @@ export async function primeFixedReadLeafKeyTypes(
   where: unknown,
   options?: { readonly transaction?: unknown },
 ): Promise<void> {
+  await primeCoarseInstants(source, object, where, options);
   const objects = new Set<string>();
   collectLeafKeyObjects(where, object, objects, new Set());
   for (const target of objects) await primeColumnBaseTypes(source, target, options);

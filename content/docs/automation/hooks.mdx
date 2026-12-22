@@ -357,6 +357,12 @@ What this means when you write a blocking handler:
   to a worker that re-reads the record before acting rather than trusting the
   event on its own.
 
+A [flow](/docs/automation/flows#when-an-after-trigger-flow-runs) on a
+`record-after-*` trigger is not part of any unit in the table, the cascading
+delete included: it runs once the unit commits, never when it rolls back, and
+whoever opened the unit waits for it. What it looks up is the data as the whole
+unit left it, so a parent deleted in the same operation is not found.
+
 Before hooks carry no such caveat: they run before the write is issued, and
 throwing from one refuses the operation outright. A `before*` hook's own
 `ctx.api` writes are inside the unit its row of the table above opens, so they
@@ -428,6 +434,10 @@ open, join it and roll back with it. Its bounds:
 - **No transactions, no unit.** On a driver with no transactions (Turso's
   remote transport), the callback runs anyway, with no transaction and no
   warning: each write is stored as it is made, and a throw undoes none of them.
+  When the writes must not land without a rollback, pass `{ require: true }`:
+  `ctx.api.transaction(fn, { require: true })` is refused with
+  `ERR_TRANSACTION_UNSUPPORTED` before `fn` runs. Joining an open unit satisfies
+  it.
 
 ### `async: true` after hooks run after the commit
 

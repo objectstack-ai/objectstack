@@ -1026,6 +1026,7 @@ export type { SchemaMigrationLock } from './schema-migration-lock.js';
 // so a sealer pass and an `os migrate audit-* --apply` run exclude each other.
 export {
   acquireDatabaseSessionLock,
+  databaseSessionLockMysqlName,
   databaseSessionLockPgKey,
   tryDatabaseSessionLock,
 } from './database-session-lock.js';
