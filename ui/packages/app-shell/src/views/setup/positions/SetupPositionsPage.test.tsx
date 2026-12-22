@@ -1431,6 +1431,26 @@ describe('[#42319] the adjustment banner separates the set names it lists', () =
       expect(banner).toHaveTextContent(fill(copy['adjust.bannerAdded'], { sets: q('数据导出') }));
       expect(banner.textContent).not.toContain(q('数据导出') + copy['ops.sep']);
     });
+
+    it(`an added set the app default grants too is no difference: the line does not say added (${locale})`, async () => {
+      held.locale = locale;
+      catalog.sets = [...SETS, REPORTS, MANAGER];
+      // `crm_manager` was added locally, and the app's default now grants it as well (`equal_to_app`).
+      catalog.positions = adjusted(['crm_manager', 'crm_export'], ['crm_sales_user']);
+      await mount('/sales_rep/sets');
+      const banner = screen.getByTestId('position-adjust-banner');
+      expect(banner).toHaveTextContent(fill(copy['adjust.bannerAdded'], { sets: q('数据导出') }));
+      expect(banner).toHaveTextContent(fill(copy['adjust.bannerRemoved'], { sets: q('CRM 销售用户') }));
+      expect(banner.textContent).not.toContain(q('CRM 经理'));
+    });
+
+    it(`the only added set equal to the app default draws no line (${locale})`, async () => {
+      held.locale = locale;
+      catalog.sets = [...SETS, REPORTS, MANAGER];
+      catalog.positions = adjusted(['crm_manager'], []);
+      await mount('/sales_rep/sets');
+      expect(screen.queryByTestId('position-adjust-banner')).toBeNull();
+    });
   }
 });
 

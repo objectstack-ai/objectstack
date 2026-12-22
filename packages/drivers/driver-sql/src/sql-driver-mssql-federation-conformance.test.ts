@@ -280,6 +280,43 @@ function declareFederationSweep(): void {
       }
     });
 
+    // ── A projection that names its columns (#42785) ─────────────────────────
+    describe('a read that names its columns, over an external.columnMap', () => {
+      const T = 'fed_projection';
+      const O = 'fed_projection_mapped';
+      beforeAll(async () => {
+        await federate(T, { full_title: { type: 'text' }, note: { type: 'text' } });
+        driver.registerExternalObject({
+          name: O,
+          fields: { title: { type: 'text' }, note: { type: 'text' }, owner_id: { type: 'text' }, created_at: { type: 'datetime' } },
+          external: { remoteName: T, remoteSchema: schema, columnMap: { id: 'id', full_title: 'title' } },
+        } as any);
+        await writeRows(O, [{ id: '1', title: 'first', note: 'n1' }, { id: '2', title: 'second', note: 'n2' }]);
+      });
+      const byId = { orderBy: [{ field: 'id', order: 'asc' as const }] };
+
+      it('answers the mapped fields it names, and only those', async () => {
+        expect(await driver.find(O, { fields: ['id', 'title'], ...byId }, BYPASS))
+          .toEqual([{ id: '1', title: 'first' }, { id: '2', title: 'second' }]);
+      });
+
+      it.each([[['id', 'owner_id']], [['id', 'owner_id', 'created_at']]])(
+        '%j: a field the remote table has no column for does not cost the rows',
+        async (fields) => {
+          expect((await driver.find(O, { fields, ...byId }, BYPASS)).map((r) => r.title)).toEqual(['first', 'second']);
+        },
+      );
+
+      it('refuses an unknown filter, groupBy and distinct field 400, not 500', async () => {
+        const refusal = (run: () => Promise<unknown>) => run().then(() => null, (e: any) => ({ code: e.code, status: e.status }));
+        expect(await refusal(() => driver.find(O, { where: { owner_id: 'x' } }, BYPASS))).toEqual({ code: 'INVALID_FILTER', status: 400 });
+        expect(await refusal(() => driver.count(O, { where: { owner_id: 'x' } }, BYPASS))).toEqual({ code: 'INVALID_FILTER', status: 400 });
+        expect(await refusal(() => driver.aggregate(O, { groupBy: ['owner_id'], aggregations: [{ function: 'count', alias: 'n' }] }, BYPASS)))
+          .toEqual({ code: 'INVALID_FIELD', status: 400 });
+        expect(await refusal(() => driver.distinct(O, 'owner_id', undefined, BYPASS))).toEqual({ code: 'INVALID_FIELD', status: 400 });
+      });
+    });
+
     // ── TEMPORAL + TIME ──────────────────────────────────────────────────────
     describe('TEMPORAL_CASES', () => {
       const T = 'fed_temporal';

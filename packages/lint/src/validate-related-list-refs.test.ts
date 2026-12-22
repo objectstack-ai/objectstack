@@ -15,6 +15,7 @@ import {
   RELATED_LIST_GROUP_NOT_BODY,
   RELATED_LIST_REF_UNKNOWN,
   RELATED_LIST_STREAM_PART,
+  relatedListRefStableMessage,
   validateRelatedListRefs,
 } from './validate-related-list-refs.js';
 
@@ -544,5 +545,40 @@ describe('an artifact reports each object extension group once', () => {
     expect(validateRelatedListRefs({ objects: [lead(), taskWithFields, note], objectExtensions: [ext] })
       .map((f) => [f.rule, f.path.replace('packages[0].manifest.', '')]))
       .toEqual(expected.map(([rule, path]) => [rule, path.replace('packages[0].manifest.', '')]));
+  });
+});
+
+/**
+ * [#42467] The runtime gate keys a `related-list-ref-unknown` finding by its
+ * sentence without the spelled inbound list, so a write that adds an inbound
+ * relationship does not respell a stored dangling name into a new finding.
+ */
+describe('relatedListRefStableMessage', () => {
+  const project = (extra: Record<string, unknown>[] = []) => ({
+    objects: [
+      { name: 'pm_project', fields: { title: { type: 'text' } }, relatedLists: ['ghost_list'] },
+      ...extra,
+    ],
+  });
+  const messageOf = (stack: Record<string, unknown>) =>
+    validateRelatedListRefs(stack, { wholeCollection: true }).find((f) => f.rule === RELATED_LIST_REF_UNKNOWN)!.message;
+  const lookupFrom = (name: string) => ({ name, fields: { project_id: { type: 'lookup', reference: 'pm_project' } } });
+
+  it('gives one identity to the same dangling entry whatever inbound relationships its parent has', () => {
+    const none = messageOf(project());
+    const one = messageOf(project([lookupFrom('leave_task')]));
+    const two = messageOf(project([lookupFrom('other'), lookupFrom('leave_task')]));
+    expect(none).toContain('it has none');
+    expect(one).toContain("the inbound relationships are 'leave_task'");
+    expect(new Set([none, one, two]).size).toBe(3);
+    expect(new Set([none, one, two].map(relatedListRefStableMessage)).size).toBe(1);
+    expect(relatedListRefStableMessage(one)).toContain("'ghost_list' matches no inbound relationship of 'pm_project'");
+  });
+
+  it('keeps the entry and the parent in the identity, and leaves any other sentence as it is', () => {
+    const ghost = messageOf(project());
+    const other = messageOf({ objects: [{ name: 'pm_project', fields: {}, relatedLists: ['ghost_two'] }] });
+    expect(relatedListRefStableMessage(ghost)).not.toBe(relatedListRefStableMessage(other));
+    expect(relatedListRefStableMessage('A sentence of another rule; it has none.')).toBe('A sentence of another rule; it has none.');
   });
 });

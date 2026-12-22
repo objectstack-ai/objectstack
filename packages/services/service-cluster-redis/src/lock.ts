@@ -11,6 +11,44 @@ const DEFAULT_TTL_MS = 15_000;
 const POLL_INTERVAL_MS = 50;
 
 /**
+ * How long a key's fence counter outlives the TTL of the last acquire that
+ * asked for a token: one day. It bounds what an unused key costs Redis, not
+ * the token order, which {@link NEXT_FENCE_SCRIPT} keeps across a lapse.
+ */
+const FENCE_IDLE_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Lua script for the next fencing token of a key: count up, and (re)arm the
+ * counter's expiry (`ARGV[1]` ms) in the same round trip. An acquire never
+ * shortens the expiry a longer lease armed, and a counter stored with none
+ * (an earlier version of this driver never set one) gains one here.
+ *
+ * A counter that is absent (never used, or lapsed) starts from the server's
+ * clock in microseconds, not from 1. A script takes longer than 1 us, so a
+ * counter never runs ahead of the clock, and a restarted one is above every
+ * token issued before it. A resource that remembers the highest token it has
+ * seen therefore keeps accepting new holders and refusing old ones. What this
+ * rests on is the server's clock: set back, between a lapse and the next
+ * acquire, to before the key's last token was issued, it yields a lower token.
+ *
+ * The seed is joined as text and the token returned as text, so neither goes
+ * through a Lua number (exact only to 2^53, which the clock reaches in 2255).
+ * Writing after TIME needs script effects replication, the default since
+ * Redis 5.
+ */
+const NEXT_FENCE_SCRIPT = `
+if redis.call("EXISTS", KEYS[1]) == 0 then
+    local now = redis.call("TIME")
+    redis.call("SET", KEYS[1], now[1] .. string.format("%06d", tonumber(now[2])))
+end
+redis.call("INCR", KEYS[1])
+if redis.call("PTTL", KEYS[1]) < tonumber(ARGV[1]) then
+    redis.call("PEXPIRE", KEYS[1], ARGV[1])
+end
+return redis.call("GET", KEYS[1])
+`;
+
+/**
  * Lua script for safe release: only DEL when the value matches our
  * fencing token. Prevents a delayed release from kicking out the
  * legitimate next holder.
@@ -57,7 +95,9 @@ export interface RedisLockOptions {
  *
  * Fencing tokens come from a Redis counter (INCR on `{prefix}fence:{key}`)
  * so that two clients in a split-brain see strictly increasing tokens
- * downstream.
+ * downstream. The counter expires one day after the TTL of the key's last
+ * acquire, so a key nobody asks for leaves nothing behind; the next acquire
+ * starts it again above every token it has issued.
  *
  * For multi-master Redis (Sentinel failover, etc.) consider switching to
  * a Redlock variant — not implemented yet.
@@ -86,9 +126,7 @@ export class RedisLock implements ILock {
         const lockKey = this.lockKey(key);
 
         // Allocate a fresh fencing token up-front.
-        const fencingToken = BigInt(
-            await this.counterClient.incr(this.fenceKey(key)),
-        );
+        const fencingToken = await this.nextFencingToken(key, ttlMs);
         const value = `${this.nodeId}:${fencingToken}`;
 
         // First attempt — fast path.
@@ -124,6 +162,16 @@ export class RedisLock implements ILock {
 
     async close(): Promise<void> {
         this.closed = true;
+    }
+
+    private async nextFencingToken(key: string, ttlMs: number): Promise<bigint> {
+        const token = await this.counterClient.eval(
+            NEXT_FENCE_SCRIPT,
+            1,
+            this.fenceKey(key),
+            String(ttlMs + FENCE_IDLE_MS),
+        );
+        return BigInt(token as string);
     }
 
     private async trySet(lockKey: string, value: string, ttlMs: number): Promise<boolean> {
