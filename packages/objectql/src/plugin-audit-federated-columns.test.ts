@@ -53,7 +53,10 @@ describe('[#42787] audit stamps on a federated object', () => {
 
   beforeAll(async () => {
     const where = (row: Record<string, unknown>, w: Record<string, unknown> = {}) =>
-      Object.entries(w).every(([k, v]) => row[k] === v);
+      Object.entries(w).every(([k, v]) => {
+        if (k.startsWith('$')) throw new Error(`fake driver: unsupported operator ${k}`);
+        return row[k] === v;
+      });
     const of = (object: string, ast: any) =>
       [...rows.entries()].filter(([k, r]) => k.startsWith(`${object}/`) && where(r, ast?.where)).map(([, r]) => ({ ...r }));
     let seq = 0;
