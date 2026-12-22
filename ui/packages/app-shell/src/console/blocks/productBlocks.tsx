@@ -65,7 +65,9 @@
  *     tile's solid palette colour keyed by the name, so one name keeps one
  *     colour on every block. A person's letters are `getPersonInitials`
  *     (`@object-ui/types`), the rule every person avatar uses; an
- *     organisation's or an app's is the first letter of its name.
+ *     organisation's or an app's is the first letter of its name. `hero`'s
+ *     avatar takes `shape: 'square'` for a logo, drawn `rounded-md` as the
+ *     organization pages draw theirs; a stack's avatars are always round.
  *   - A `tile-grid` or `avatar-stack` whose list resolves to anything but a
  *     list draws the binding's error face, as `row-table` does, so a hole
  *     naming the wrong member is never drawn as an empty block.
@@ -177,9 +179,10 @@ function readAvatar(value: unknown): { name: string; src?: string } | undefined 
 }
 
 /**
- * One round avatar: the picture, else `letters` on the launcher tile's solid
- * colour keyed by the name. The `Avatar` primitive draws the letters while the
- * picture loads and when it fails.
+ * One avatar: the picture, else `letters` on the launcher tile's solid colour
+ * keyed by the name, in a circle, or in a rounded square when `square` is set.
+ * The `Avatar` primitive draws the letters while the picture loads and when it
+ * fails; its root and its letters each round their own corners.
  */
 function BlockAvatar({
   name,
@@ -187,6 +190,7 @@ function BlockAvatar({
   letters,
   className,
   textClassName,
+  square = false,
   testId,
 }: {
   name: string;
@@ -194,12 +198,16 @@ function BlockAvatar({
   letters: string;
   className: string;
   textClassName: string;
+  square?: boolean;
   testId: string;
 }) {
   return (
-    <Avatar className={className} title={name || undefined} data-testid={testId}>
+    <Avatar className={cn(className, square && 'rounded-md')} title={name || undefined} data-testid={testId}>
       {src && <AvatarImage src={src} alt={name} />}
-      <AvatarFallback className={cn(launcherTileColorClasses(name || letters), textClassName)} aria-hidden={!!src || undefined}>
+      <AvatarFallback
+        className={cn(launcherTileColorClasses(name || letters), textClassName, square && 'rounded-md')}
+        aria-hidden={!!src || undefined}
+      >
         {letters}
       </AvatarFallback>
     </Avatar>
@@ -267,8 +275,9 @@ export function HeroBlock({ schema, className }: BlockRendererProps) {
               name={avatar.name}
               src={avatar.src}
               letters={firstLetterOf(avatar.name)}
-              className="h-12 w-12 rounded-full"
+              className="h-12 w-12"
               textClassName="text-xl font-semibold"
+              square={isRecord(props.avatar) && props.avatar.shape === 'square'}
               testId="hero-avatar"
             />
           )}
@@ -1047,7 +1056,7 @@ ComponentRegistry.register('hero', HeroBlock, {
   category: 'content',
   inputs: [
     { name: 'title', type: ['string', 'object'], required: true, description: 'The heading: a string or an inline translation map ({ en, "zh-CN", … }).' },
-    { name: 'avatar', type: 'object', description: 'A round avatar before the heading: { name, src? }. The picture at src, else the first letter of name on a colour keyed by the name; either member may be a ${…} hole. None when omitted.' },
+    { name: 'avatar', type: 'object', description: 'An avatar before the heading: { name, src?, shape? }. The picture at src, else the first letter of name on a colour keyed by the name; name and src may be ${…} holes. shape is circle (when omitted) or square, a square with rounded corners for a logo. None when omitted.' },
     { name: 'subtitle', type: ['string', 'object'], description: 'One line under the heading. None when omitted.' },
     { name: 'meta', type: 'string', description: 'A value drawn in monospace with a copy-to-clipboard button, e.g. a hostname. None when omitted.' },
     { name: 'status', type: ['string', 'object'], description: 'A status chip beside the heading. None when omitted.' },

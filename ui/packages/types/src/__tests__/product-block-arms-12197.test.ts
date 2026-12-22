@@ -251,5 +251,14 @@ describe('product-page block arms (objectui#12197)', () => {
       expect(safeValidateSchema({ type: 'hero', properties: { title: 'Acme', avatar: {} } }).success).toBe(false);
       expect(safeValidateSchema({ type: 'hero', properties: { title: 'Acme', avatar: 'A' } }).success).toBe(false);
     });
+
+    it('takes a circle or square shape on a hero avatar, and on no stack avatar', () => {
+      const hero = (avatar: Record<string, unknown>) => ({ type: 'hero', properties: { title: 'Acme', avatar: { name: 'Acme', ...avatar } } });
+      expect(safeValidateSchema(hero({ shape: 'square', src: '/logo.png' })).success).toBe(true);
+      expect(safeValidateSchema(hero({ shape: 'circle' })).success).toBe(true);
+      expect(safeValidateSchema(hero({ shape: 'round' })).success).toBe(false);
+      expect(safeValidateSchema(hero({ image: '/logo.png' })).success).toBe(false);
+      expect(safeValidateSchema({ type: 'avatar-stack', properties: { items: [{ name: 'Ada', shape: 'square' }] } }).success).toBe(false);
+    });
   });
 });

@@ -65,8 +65,12 @@ export interface ProductBlockAvatar {
 /** `hero`'s props bag. */
 export interface HeroBlockProps {
   title: I18nLabel;
-  /** A round avatar before the heading: the picture, else the name's first letter. */
-  avatar?: ProductBlockAvatar;
+  /**
+   * An avatar before the heading: the picture, else the name's first letter.
+   * `shape` is the `avatar` component's own key: a `circle` when omitted, or a
+   * `square` with rounded corners, which leaves a logo's corners in the picture.
+   */
+  avatar?: ProductBlockAvatar & { shape?: 'circle' | 'square' };
   subtitle?: I18nLabel;
   meta?: string;
   status?: I18nLabel;
