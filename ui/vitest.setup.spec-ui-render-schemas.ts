@@ -4,9 +4,9 @@
  * binding, the AI inquiry page's copy, a list's URL state) are `import()`ed
  * now, behind `@object-ui/react`'s `useSpecUiRenderSchemas`, so a suite that
  * renders a list page and asserts on the same tick would read a suspended
- * render. This puts the DOM projects in the state the console reaches once
- * `apps/console/src/lib/start-spec-ui-render-schemas.ts` has started the load
- * and it has landed.
+ * render. This puts the DOM projects in the state `apps/console/src/main.tsx`
+ * reaches by starting `loadSpecUiRenderSchemas()` at boot, once that load has
+ * landed.
  *
  * ⛔ Not the test of the suspending path: that is
  * `packages/react/src/__tests__/useSpecUiRenderSchemas-40029.test.tsx`, which
