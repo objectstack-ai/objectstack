@@ -33,6 +33,7 @@ import { describe, it, expect } from 'vitest';
 import { z } from 'zod';
 import { ObjectFieldGroupSchema } from './object.zod';
 import {
+  extensionGroupNotBodyRefusal,
   fieldGroupBodyTableRefusal,
   isBodyTableRelationship,
   isGroupPlaceableRelationship,
@@ -102,6 +103,58 @@ describe('fieldGroupBodyTableRefusal — the sentence both surfaces write', () =
     ]);
     expect(msg).toContain("'event.what_id', 'event.about_id' declare relatedList: false");
     expect(msg).toContain("Remove relatedList: false from those FKs, name only a placeable list as object.field ('event.who_id', 'event.related_to'), or remove");
+  });
+});
+
+/**
+ * [#42462] A placing group an object extension adds is refused with the
+ * object's sentence, opened by the extension's position, and the object's own
+ * sentence does not move.
+ */
+describe('extensionGroupNotBodyRefusal — an extension placing group, the extended object as parent', () => {
+  const hidden: NamedInboundRelationship = { child: 'note', field: 'lead_id', def: { type: 'lookup', relatedList: false } };
+  const lookup: NamedInboundRelationship = { child: 'note', field: 'about_id', def: { type: 'lookup' } };
+  const pointer: NamedInboundRelationship = {
+    child: 'memo', field: 'record_id', def: { type: 'text', referenceVia: 'object_name' },
+  };
+
+  it('opens the body-table sentence with the extension and its position, at fieldGroups[i] and place[k].group', () => {
+    expect(extensionGroupNotBodyRefusal('lead', 'fieldGroups[2]', 'note', [hidden])).toEqual({
+      pointer: false,
+      message:
+        "Object extension of 'lead' fieldGroups[2].relatedList 'note' names a related list that does not exist: " +
+        "'note.lead_id' declares relatedList: false, which derives no related list, so the record page draws " +
+        "nothing at the group. Remove relatedList: false from that FK, or remove the group's relatedList.",
+    });
+    expect(extensionGroupNotBodyRefusal('lead', 'place[1].group', 'note', [lookup, hidden])?.message).toBe(
+      "Object extension of 'lead' place[1].group.relatedList 'note' names a related list that does not exist: " +
+        "'note.lead_id' declares relatedList: false, which derives no related list, so the record page draws " +
+        "nothing at the group. Remove relatedList: false from that FK, name only a placeable list as object.field " +
+        "('note.about_id'), or remove the group's relatedList.",
+    );
+  });
+
+  it('opens the record pointer sentence the same way, and says which refusal wrote it', () => {
+    expect(extensionGroupNotBodyRefusal('lead', 'place[0].group', 'memo', [pointer])).toEqual({
+      pointer: true,
+      message:
+        "Object extension of 'lead' place[0].group.relatedList 'memo' names a record pointer list ('memo.record_id'), " +
+        "which is never a body table: a field group's relatedList only places a body table, so the record page draws " +
+        "nothing at the group. Remove the group's relatedList, and name the list in relatedLists to show it as a tab.",
+    });
+  });
+
+  it('is undefined when the group may place everything it names, or names nothing (control)', () => {
+    expect(extensionGroupNotBodyRefusal('lead', 'fieldGroups[0]', 'note', [lookup])).toBeUndefined();
+    expect(extensionGroupNotBodyRefusal('lead', 'fieldGroups[0]', 'nope', [])).toBeUndefined();
+  });
+
+  it("is the object's sentence word for word after the opening; the object's own sentence is unchanged", () => {
+    const own = fieldGroupBodyTableRefusal('lead', 2, 'note', [hidden])!;
+    const ext = extensionGroupNotBodyRefusal('lead', 'fieldGroups[2]', 'note', [hidden])!.message;
+    expect(own.startsWith("Object 'lead' fieldGroups[2].relatedList 'note' ")).toBe(true);
+    expect(ext.slice("Object extension of 'lead' fieldGroups[2]".length))
+      .toBe(own.slice("Object 'lead' fieldGroups[2]".length));
   });
 });
 
