@@ -1610,13 +1610,15 @@ export const GroupingFieldSchema = lazySchema(() => strictObject({
     'Heading for this grouping level, shown beside each group\'s value (presentation only) — for when '
     + 'the field means something narrower in this view than its own label says. Default: the field\'s '
     + 'label in the grid, no heading in a kanban or gallery view. A string, or an inline locale map '
-    + 'resolved in the reader\'s language. A kanban draws it beside each swimlane\'s title',
+    + 'resolved in the reader\'s language. Drawn by the grid, the gallery and the kanban, where only '
+    + 'the entry that names the swimlane field is drawn, beside each swimlane\'s title',
   ),
   nullLabel: I18nLabelSchema.optional().describe(
     'Heading of this level\'s empty group — the rows with no value in the grouping field (presentation '
     + 'only: which rows fall in the group is unchanged). Default: the consumer\'s own empty word. A string, '
     + 'or an inline locale map resolved in the reader\'s language. Drawn by the grid, the gallery and '
-    + 'the kanban, where it titles the swimlane of cards with no value',
+    + 'the kanban, where the entry that names the swimlane field titles the swimlane of cards with no '
+    + 'value',
   ),
 }));
 
