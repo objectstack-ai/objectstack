@@ -2001,7 +2001,7 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
   // would refuse is on the page, in the words the status line shows.
   const heldClause =
     celErrorTotal > 0
-      ? t('perm.cel.saveBlocked')
+      ? t('engine.studio.held.celInvalidSet')
       : rlsUnnamedCount > 0
       ? t('perm.rls.nameNeeded')
       : rlsClauseRefusedCount > 0

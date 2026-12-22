@@ -557,8 +557,9 @@ describe('PermissionMatrixEditPage — a save the server refuses as a packaged s
     await renderRouted();
     fireEvent.click(saveButton()!);
 
-    await screen.findByText('[Security] Access denied');
-    expect(screen.queryByRole('alert')).toBeNull();
+    // objectstack#42818 — the generic strip is itself announced; it carries the
+    // server's sentence alone, none of the clone guidance.
+    expect((await screen.findByRole('alert')).textContent).toBe('[Security] Access denied');
     expect(cloneButtons()).toHaveLength(0);
   });
 
@@ -572,8 +573,8 @@ describe('PermissionMatrixEditPage — a save the server refuses as a packaged s
     // to the package draft after the shared autosave's pause.
     fireEvent.click(screen.getAllByRole('checkbox')[0]);
 
-    await screen.findByText(SERVER_TEXT, undefined, { timeout: 4000 });
-    expect(screen.queryByRole('alert')).toBeNull();
+    // The generic strip with the server's sentence alone (objectstack#42818).
+    expect((await screen.findByRole('alert', undefined, { timeout: 4000 })).textContent).toBe(SERVER_TEXT);
     expect(cloneButtons()).toHaveLength(0);
   });
 });

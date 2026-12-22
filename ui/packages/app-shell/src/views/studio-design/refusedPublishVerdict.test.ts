@@ -33,7 +33,7 @@ const object = (rule: Record<string, unknown> = {}, field: Record<string, unknow
 describe('refusedSaveOf: the findings, item-relative, with the text each judged', () => {
   it.each([
     ['permissions[0].rowLevelSecurity[0].using', 'the gate, by index'],
-    ['permissions.sales_perms.rowLevelSecurity.0.using', 'the gate, by name'],
+    ['permissions.sales_perms.rowLevelSecurity[0].using', 'the gate, by name'],
     ['rowLevelSecurity.0.using', 'already item-relative'],
   ])('%s (%s) is the clause\'s own path', (path) => {
     const refused = refusedSaveOf(failureAt('sales_perms', path), set())!;

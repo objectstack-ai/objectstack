@@ -54,9 +54,8 @@ function gateIssues(body: Record<string, unknown> | null | undefined) {
   return rows.flatMap((row, i) =>
     door.refuseUsing !== '' && row.using === door.refuseUsing && row.object === 'a_account'
       ? [{
-          path: `permissions[0].rowLevelSecurity[${i}].using`,
+          path: `permissions.sales_perms.rowLevelSecurity[${i}].using`,
           message: USING_REFUSAL,
-          code: 'rls-predicate-unenforceable',
           rule: 'rls-predicate-unenforceable',
           severity: 'error',
         }]
@@ -74,12 +73,7 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
   writes.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : null });
   const issues = method === 'POST' ? gateIssues(writes.filter((w) => w.method === 'PUT').at(-1)?.body) : [];
   if (issues.length > 0) {
-    return json(422, {
-      success: false,
-      error: { code: 'INVALID_METADATA', message: 'permission/sales_perms failed the authoring gate' },
-      code: 'INVALID_METADATA',
-      issues,
-    });
+    return json(422, { error: 'permission/sales_perms failed author-time validation', code: 'INVALID_METADATA', issues });
   }
   if (method === 'POST' && door.refusePublish) {
     return json(422, { success: false, error: { code: 'INVALID_METADATA', message: 'The set grants on an object that is not live.' } });
@@ -283,7 +277,7 @@ describe('a refused Save shows its reason at the record scope rule and holds the
     await pressStudioSave();
     expect(writes.map(describeWrite)).toEqual([]);
     expect(toast.error).toHaveBeenLastCalledWith(
-      tFormat('engine.studio.save.held', 'en', { clause: t('perm.cel.saveBlocked', 'en') }),
+      tFormat('engine.studio.save.held', 'en', { clause: t('engine.studio.held.celInvalidSet', 'en') }),
     );
 
     edit(CHECK, ACCEPTED);

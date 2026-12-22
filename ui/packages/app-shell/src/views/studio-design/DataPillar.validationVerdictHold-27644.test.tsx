@@ -367,11 +367,11 @@ describe('a refused Save with no draft left shows its reason at the rule and hol
       const rules = (body.validations ?? []) as Array<{ condition?: unknown }>;
       const issues = rules.flatMap((r, i) =>
         stillRefused(r, body)
-          ? [{ path: `objects[0].validations[${i}].condition`, message: REFUSAL, code: 'expression-invalid' }]
+          ? [{ path: `objects.showcase_task.validations[${i}].condition`, message: REFUSAL, rule: 'expression-invalid' }]
           : [],
       );
       if (issues.length > 0) {
-        throw Object.assign(new Error('object/showcase_task failed the authoring gate'), {
+        throw Object.assign(new Error('object/showcase_task failed author-time validation'), {
           status: 422, code: 'INVALID_METADATA', issues,
         });
       }
