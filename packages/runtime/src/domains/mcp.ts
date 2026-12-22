@@ -52,6 +52,8 @@ import { readDispatchedBody } from '../deferred-request-body.js';
 import { resolveOpenAuthoringInjection } from './mcp-authoring.js';
 // [#35442] The app-docs members (`search_package_docs` / `read_package_doc`), over the `/meta/doc` docs-audience gate.
 import { createPackageDocMembers, packageDocsReadGate, type PackageDocsProtocol } from './mcp-package-docs.js';
+// [#42678] `list_actions`' ask for the edit right a declarative update needs.
+import { createActionEditGate } from './mcp-action-edit-gate.js';
 // [#28715] The engine's own reading of "this field declares options" (its
 // `label()` map is built from it), never a second spelling here.
 import { declaresOptions } from '@objectstack/formula';
@@ -1657,6 +1659,7 @@ export function buildMcpBridge(
             // refused there with "No handler registered".
             const listingEngine: any = await deps.getObjectQL(context, envId).catch(() => undefined);
             const hasHandler = actionExec.registeredActionHandlerProbe(deps, listingEngine);
+            const editRefusal = createActionEditGate(deps, context, ec, envId);
             const out: any[] = [];
             const servedObjects = await readServedObjects();
             // [ADR-0106 D1] The objects an action's `objectOverride` params
@@ -1738,6 +1741,9 @@ export function buildMcpBridge(
                 // served it, and not listed where `/meta` withholds it.
                 const served = await servedActionObject(action, objectName, obj, objectsByName);
                 if (!served) continue;
+                // [#42678] …and, last, a declarative update on an object this
+                // caller may not edit: `run_action` meets it at the write.
+                const unavailable = refusal ?? await editRefusal(action, objectName);
                 // [ADR-0150 D2/D5/D6] The holder's namespace — what `run_action`
                 // takes as `namespace` to name this one action — and the action's
                 // AI face, derived by spec's one derivation from its address.
@@ -1754,7 +1760,7 @@ export function buildMcpBridge(
                     ),
                     ...(namespace !== undefined ? { namespace } : {}),
                     face,
-                    ...(refusal ? { unavailable: { code: refusal.code, reason: refusal.message } } : {}),
+                    ...(unavailable ? { unavailable: { code: unavailable.code, reason: unavailable.message } } : {}),
                 });
             }
             return out;

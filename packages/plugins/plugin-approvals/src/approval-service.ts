@@ -249,7 +249,7 @@ import {
   type RestoreAt,
 } from './approval-service/prior-values-restore.js';
 import { noticeRefusedRestore } from './approval-service/restore-refused-notice.js';
-import { isSupersededBy, newestRequestIdByRun, supersededReturnedIds } from './approval-service/superseded.js';
+import { supersededIds, supersededReturnedIds } from './approval-service/superseded.js';
 import { attachCanSendBack, sendBackNodeOf } from './approval-service/send-back-offer.js';
 import {
   type ApprovalJudgement,
@@ -302,6 +302,7 @@ import {
 import { RECORD_DELETE_CANCEL_LIMIT } from './approval-service/limits.js';
 import type { ApprovalNodeAutoOutcome, ApprovalRecordRun, ApprovalRootRun } from './approval-service/node-runs.js';
 import { type RunStepRecord, runStoredLabel } from './approval-service/run-step-record.js';
+import { stepLineBody } from './approval-service/waiting-run-body.js';
 export {
   HISTORY_STEPS_KEPT,
   MAX_RUNS_READ_PER_APPROVAL,
@@ -5522,14 +5523,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
   /**
    * ADR-0044 guard: a `returned` request is only actionable (resubmit /
-   * recall) while it is still the newest request on its run — a later round
-   * or a later node's request supersedes it.
+   * recall) until the approval goes on past it — a later round or a later
+   * node's request supersedes it, a parallel sibling on the run does not
+   * (`approval-service/superseded.ts` is the rule).
    */
   private async assertLatestForRun(raw: any): Promise<void> {
-    const runId = raw.flow_run_id;
-    if (!runId) return;
-    // [#41042] The same read `viewer.superseded` is served from.
-    if (isSupersededBy(raw, await newestRequestIdByRun(this.engine, [String(runId)]))) {
+    // [#41042] The same rule `viewer.superseded` is served from.
+    if ((await supersededIds(this.engine, [raw])).has(String(raw.id))) {
       throw new Error('INVALID_STATE: a newer approval request supersedes this one');
     }
   }
@@ -6945,8 +6945,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * reverse-control pin, because the raw marker is not a guard and an
    * unguarded repair verb advances flows nobody decided:
    *
-   *  1. {@link assertLatestForRun} — this request is still the newest on its
-   *     run, so a superseded row cannot drive a later round or a later node;
+   *  1. {@link assertLatestForRun} — no later request on its run supersedes
+   *     this one, so a superseded row cannot drive a later round or a later node;
    *  2. `hasSuspendedRun` — a pause exists at all (strict: an unreadable store
    *     throws rather than reading as "not suspended");
    *  3. node identity — that pause is parked where THIS request's recorded
@@ -7004,7 +7004,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       );
     }
 
-    // ── GUARD 1. This request must still be the newest on its run.
+    // ── GUARD 1. No later request on its run may supersede this one.
     // A run outlives any one request: later rounds and later approval nodes
     // each mint their own. Without this, a superseded row's continuation walks
     // whatever pause the run is sitting on NOW — measured advancing a later
@@ -9106,14 +9106,14 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * config snapshot) and the two flags computed here — no further read. The
    * Reassign picker filters on it.
    *
-   * [#41042] `superseded` is true on a `returned` request when the newest
-   * request on its run by `created_at` is another one — the requests the
-   * recall and resubmit doors refuse through {@link assertLatestForRun} — and
-   * false on every other row, of any status. The caller reads it beforehand
-   * with `supersededReturnedIds` (the door's limit-1 read, once per distinct
-   * run among the `returned` rows, none when there is no such row), the same
-   * module that guard reads through; Recall's submitter arm and Resubmit read
-   * it, so neither button is offered where the door refuses.
+   * [#41042] `superseded` is true on a `returned` request the approval went
+   * on past, to a later round or a later node — the requests the recall and
+   * resubmit doors refuse through {@link assertLatestForRun} — and false on
+   * every other row, of any status. The caller reads it beforehand with
+   * `supersededReturnedIds` (bounded limit-1 reads, none when there is no
+   * `returned` row), the same module that guard reads through; Recall's
+   * submitter arm and Resubmit read it, so neither button is offered where the
+   * door refuses.
    *
    * [#42272] `can_send_back` is served beside this block by both of its
    * callers, right after it (`attachCanSendBack`, `approval-service/send-back-offer.ts`):
@@ -9167,17 +9167,25 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * unless the run provably ran the armed body ({@link runStepRecord}), a step
    * one of the run's requests stored a label for is named by that stored
    * label, the label the request's own `step_label` serves; a run that did is
-   * named as before. A step no request of the run reached has no stored label
-   * and keeps the armed node's: the body the run ran is not readable here.
+   * named as before.
+   *
+   * [#40337] A step no request of the run reached has no stored label. While
+   * the run waits, the engine answers the body it resumes on
+   * ({@link stepLineBody}), and both the route and the steps are drawn from
+   * that body: its labels and its graph, so the steps ahead are the ones this
+   * run will take. A run that is not waiting, or whose body cannot be read, is
+   * drawn from the armed body, as before. The witness behind "ended" stays on
+   * the armed body.
    */
   private async attachFlowSteps(row: ApprovalRequestRow, labels: ReaderLabels | undefined, raw: any): Promise<void> {
     try {
       const flowName = row.process_name?.startsWith('flow:') ? row.process_name.slice(5) : undefined;
       if (!flowName || typeof this.automation?.getFlow !== 'function') return;
-      const flow: any = await this.runs.requestFlow(raw, flowName);
-      if (!flow?.nodes?.length) return;
+      const armed: any = await this.runs.requestFlow(raw, flowName);
+      if (!armed?.nodes?.length) return;
+      const flow: any = await stepLineBody(this.automation, row.flow_run_id, armed);
       const nodesById = new Map<string, any>(flow.nodes.map((n: any) => [n.id, n]));
-      const run = await this.runStepRecord(row, flow);
+      const run = await this.runStepRecord(row, armed);
       await this.attachFlowRoute(row, flowName, flow, nodesById, labels, raw, run);
       const steps: Array<{ id: string; label: string }> = [];
       const seen = new Set<string>();

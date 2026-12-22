@@ -6937,6 +6937,7 @@ export class RestServer {
         // `approvalsServiceProvider` is a getter).
         const readApprovalsServiceProvider = () => this.approvalsServiceProvider;
         const host: ApprovalsRouteHost = {
+            config: this.config,
             routeManager: this.routeManager,
             get approvalsServiceProvider() { return readApprovalsServiceProvider(); },
             resolveRequestEnvironmentId: (...a) => this.resolveRequestEnvironmentId(...a),

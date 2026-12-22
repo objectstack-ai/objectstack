@@ -33,6 +33,8 @@ The link is shown **only once**. If you lose it, reset it (see below); the platf
 
 Calendar apps refresh on their own schedule (the feed asks for hourly; Google Calendar can take up to a day). Nothing you do in the calendar app writes back: the link is read-only.
 
+One link answers at most **10 reads a minute**, however many devices share it. A calendar app that asks more often is told to try again later (`429`), and the link serves again within a minute.
+
 ## Managing your links
 
 Your links are listed under **Account → Security → Calendar Subscriptions**, one per view you subscribed to:

@@ -9820,7 +9820,7 @@ export class SqlDriver implements IDataDriver {
       get knex() { return driver.knex; },
       mapSortField: (...a) => driver.mapSortField(...a),
       primeMssqlGuidColumns: (...a) => driver.primeMssqlGuidColumns(...a),
-      primeOracleRawUuidColumns: (...a) => driver.primeOracleRawUuidColumns(...a),
+      primeOracleRawUuidColumns: (...a) => driver.primeOracleRawUuidColumns(...a), remoteColumn: (...a) => driver.remoteColumn(...a), // [#42785]
     }));
     rotationHost.install((driver) => ({
       assertSchemaMutable: (...a) => driver.assertSchemaMutable(...a),
