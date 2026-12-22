@@ -17,7 +17,7 @@
 
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 
 vi.mock('../../metadata-admin/i18n.js', async (importOriginal) => ({
@@ -36,6 +36,17 @@ vi.mock('../../item-tools/historyActors.js', () => ({
 }));
 
 import { AdjustmentLogTab } from './permissionSetAdjustmentUi';
+import { installServedBundle, loadServedVocabulary, type ServedVocabulary } from '../accessVocabularyServed.test-support.js';
+
+// The cell words are the served catalog's (objectstack#42617), installed before
+// each test: an instance installed once is not what later tests render with.
+let tables: ServedVocabulary;
+beforeAll(async () => {
+  tables = await loadServedVocabulary();
+});
+beforeEach(() => {
+  installServedBundle(tables, 'zh-CN');
+});
 
 const SET = 'crm_sales_user';
 const APP = {

@@ -11,19 +11,19 @@
 
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
 const CRM = 'com.example.crm';
 
-const state = vi.hoisted(() => ({ canWrite: true }));
+const state = vi.hoisted(() => ({ canWrite: true, locale: 'zh-CN', answer: null as unknown }));
 const run = vi.hoisted(() => vi.fn());
 const keep = vi.hoisted(() => vi.fn());
 
 vi.mock('../../metadata-admin/i18n.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  useMetadataLocale: () => 'zh-CN',
+  useMetadataLocale: () => state.locale,
 }));
 vi.mock('../../../hooks/useCanAuthorMetadata.js', () => ({ useCanAuthorMetadata: () => state.canWrite }));
 vi.mock('../../../layout/shellPageActionsSlot.js', () => ({ useShellSidebarExpandSlot: () => null, useShellPageActionsSlot: () => null }));
@@ -63,7 +63,7 @@ const ANSWER = {
 
 vi.mock('./useUpgradeFindings.js', () => ({
   useUpgradeFindings: (enabled = true) => ({
-    read: enabled ? { state: 'ready', answer: ANSWER } : { state: 'off' },
+    read: enabled ? { state: 'ready', answer: state.answer ?? ANSWER } : { state: 'off' },
     refresh: async () => undefined,
   }),
 }));
@@ -77,11 +77,24 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 import { UpgradeNoticesPage } from './UpgradeNoticesPage.js';
 import { UpgradeNoticeBanner, UpgradeNoticeLink } from './UpgradeNoticeBanner.js';
 import { readFindingsAnswer } from './upgradeNoticesModel.js';
+import { i18nWithServedMessages, installServedBundle, loadServedVocabulary, type ServedVocabulary } from '../accessVocabularyServed.test-support.js';
+
+// The cell and value words are the served catalog's (objectstack#42617), installed
+// before each test: an instance installed once is not what later tests render with.
+let tables: ServedVocabulary;
+beforeAll(async () => {
+  tables = await loadServedVocabulary();
+});
+beforeEach(() => {
+  installServedBundle(tables, 'zh-CN');
+});
 
 const draw = () => render(<MemoryRouter><UpgradeNoticesPage /></MemoryRouter>);
 
 beforeEach(() => {
   state.canWrite = true;
+  state.locale = 'zh-CN';
+  state.answer = null;
   run.mockResolvedValue({ kind: 'done' });
   keep.mockResolvedValue({ kind: 'done' });
 });
@@ -222,5 +235,55 @@ describe('[#41804] the position page banner', () => {
   it('a caller who cannot write draws nothing, even with notices on the position', () => {
     render(<MemoryRouter><UpgradeNoticeBanner type="position_extension" name="crm_sales_rep" enabled={false} /></MemoryRouter>);
     expect(screen.queryByTestId('upgrade-notice-banner')).toBeNull();
+  });
+});
+
+describe('[#42617] a notice says its cell and values in the served catalog\'s words', () => {
+  const cellNotice = (cell: string, extra: Record<string, unknown> = {}) => ({
+    class: 'equal_to_app', type: 'permission_extension', name: 'crm_sales_user', package: CRM, cell, value: false, appValue: false, requiresAcknowledgement: false, ...extra,
+  });
+  const CELLS = {
+    ...ANSWER,
+    findings: [
+      // The three operations the set page does not show: said by their raw names before.
+      cellNotice('objects.crm_lead.allowRestoreOwnDeleted'),
+      cellNotice('objects.crm_lead.manageRecycleBin'),
+      cellNotice('objects.crm_lead.viewAllFields'),
+      cellNotice('objects.crm_lead.allowRead', { class: 'in_force_narrower_than_app', appValue: true }),
+      cellNotice('objects.crm_lead.readScope', { class: 'in_force_narrower_than_app', value: 'own', appValue: 'unit_and_below' }),
+    ],
+  };
+  const text = () => screen.getByTestId('upgrade-notices-app').textContent ?? '';
+
+  it('zh: every cell, operation and value in the served zh words; no raw key', () => {
+    state.answer = CELLS;
+    draw();
+    expect(text()).toContain('「销售用户」·「线索 × 恢复自己删除的记录」');
+    expect(text()).toContain('「线索 × 管理回收站」');
+    expect(text()).toContain('「线索 × 查看全部字段」');
+    expect(text()).toContain('「线索 × 读取」：应用的默认是「允许」。你的设置是「不允许」，仍在生效。');
+    expect(text()).toContain('「线索 × 记录范围（看）」：应用的默认是「本部门及下级」。你的设置是「本人」');
+    expect(text()).not.toMatch(/allowRestoreOwnDeleted|manageRecycleBin|viewAllFields|securityAccess/);
+  });
+
+  it('en: the served en words', async () => {
+    installServedBundle(await loadServedVocabulary(), 'en');
+    state.locale = 'en';
+    state.answer = CELLS;
+    draw();
+    expect(text()).toContain('“销售用户” · “线索 × Restore own deleted”');
+    expect(text()).toContain('线索 × Manage recycle bin');
+    expect(text()).toContain('线索 × View all fields');
+    expect(text()).toContain('“线索 × Read”: the app’s default is “Allowed”. Your setting is “Not allowed”, still in force.');
+    expect(text()).toContain('the app’s default is “Department and below”. Your setting is “Own”');
+  });
+
+  it('no bundle loaded: a zh page says the English words, never a key', () => {
+    i18nWithServedMessages('zh-CN');
+    state.answer = CELLS;
+    draw();
+    expect(text()).toContain('「线索 × Restore own deleted」');
+    expect(text()).toContain('「线索 × Read」：应用的默认是「Allowed」。你的设置是「Not allowed」');
+    expect(text()).not.toMatch(/allowRestoreOwnDeleted|manageRecycleBin|viewAllFields|securityAccess/);
   });
 });
