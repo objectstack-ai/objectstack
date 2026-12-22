@@ -1251,8 +1251,11 @@ export interface ApprovalDecisionRefusal {
  *   unchanged, the run stays parked and the door notifies no one.
  * - **What the routes leave behind:** the holds above are the door's
  *   (ADR-0019, the 2026-12-20 addendum). Two routes write to the request's
- *   own trail or token around it. The action link spends its single-use token
- *   before it asks the door, so a refused link is used up. The SLA sweep
+ *   own trail or token around it. The action link consumes its single-use
+ *   token before it asks the door. When the decision fails (a refusal, or a
+ *   check that throws) and the request still waits on the link's slot, the
+ *   link gives the token back and can be used again; a recorded decision
+ *   keeps it spent (#42847). The SLA sweep
  *   writes its `escalate` row before it asks; when its auto-decision is
  *   refused, or the check throws, it writes a `comment` row that says the
  *   automatic decision was not applied and why, then takes the `notify`

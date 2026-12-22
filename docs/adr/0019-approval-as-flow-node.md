@@ -945,8 +945,10 @@ review, whose `marketplace.finalize` refused an administrator's override approva
   `undefined` / `null` admits; any other answer refuses. A check that throws fails closed: its
   throw reaches the caller as thrown and the door records nothing.
 - **What the routes leave behind.** The holds above are the door's. Two routes write to the
-  request's own trail or token before or after it. The action link spends its single-use token
-  before it asks the door, so a refused link is used up. The SLA sweep writes its `escalate` row
+  request's own trail or token before or after it. The action link consumes its single-use token
+  before it asks the door. When the decision fails (a refusal, or a check that throws) and the
+  request still waits on the link's slot, the link gives the token back and can be used again; a
+  recorded decision keeps it spent (#42847). The SLA sweep writes its `escalate` row
   before it asks; when the check refuses its auto-decision, the sweep writes a `comment` row that
   says the automatic decision was not applied and carries the refusal's sentence (when the check
   throws, the thrown error's own message instead), then takes the `notify` action: the pending

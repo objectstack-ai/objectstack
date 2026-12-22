@@ -45,8 +45,10 @@
  * "Records nothing" and "notifies no one" are the DOORS' holds (`decideNode`,
  * `sendBack`, `recall`), as ADR-0019's 2026-12-20 addendum scopes them. What
  * a route writes around the door is not pinned here, except the sweep's
- * (item 5): the action link spends its single-use token before it asks, and
- * the action door's invocation audit records the refused call.
+ * (item 5): the action link consumes its single-use token before it asks
+ * and gives it back when the decision fails and the request still waits on
+ * its slot (#42847), and the action door's invocation audit records the
+ * refused call.
  */
 
 import { describe, it, expect } from 'vitest';
