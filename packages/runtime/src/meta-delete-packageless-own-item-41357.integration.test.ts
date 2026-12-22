@@ -59,6 +59,7 @@ import {
   SysMetadataAuditObject,
 } from '@objectstack/metadata-core';
 import { PackageServicePlugin } from '@objectstack/service-package';
+import { RestServer } from '@objectstack/rest';
 import { HttpDispatcher } from './http-dispatcher.js';
 // Paid during collection, not inside a case's clock: the state store's
 // `standalone-stack.ts` loads it lazily.
@@ -515,7 +516,8 @@ describe('[#42012] the environment\'s overlay of a shipped overlay-type item bes
   // FROM (main 13a9a5f8): the read naming no package served the overlay, and
   // the delete naming no package answered 200 reset and removed hr's own row,
   // leaving the overlay. The delete naming crm answered success, `reset:
-  // false`, and removed nothing, before and after (not this change's door).
+  // false`, and removed nothing, before and after (not this change's door;
+  // the [#42323] tables below pin what it answers since).
   for (const type of OVERLAY_TYPES) {
     for (const [kernel, environmentId] of KERNELS) {
       for (const order of ORDERS) {
@@ -544,4 +546,313 @@ describe('[#42012] the environment\'s overlay of a shipped overlay-type item bes
       }
     }
   }
+});
+
+/**
+ * [#42323] The environment's own customization of crm's X (a package-unbound
+ * row) beside hr's own stored X: a delete removes the row the read at the
+ * same address serves, or removes nothing where that read serves another
+ * item or refuses.
+ *
+ * ## FROM (main dd233996, `dashboard` and `report`, both kernels)
+ *
+ *  - The delete naming crm answered `success`, `reset: false` in every cell,
+ *    also where the read naming crm served the environment's row.
+ *  - The delete naming no package, with hr disabled, removed hr's row while
+ *    the read naming no package served the environment's; enabling hr did not
+ *    bring hr's item back.
+ *
+ * `shipped last` with hr enabled: crm registers X after hr's row is
+ * registered, and the read naming crm refuses `409 RESOURCE_CONFLICT`. The
+ * delete naming crm keeps its no-op there.
+ */
+const ENV_LABEL = 'environment overlay';
+const SERVED_TYPES = ['dashboard', 'report'] as const;
+type HrRow = 'enabled' | 'disabled' | 'none';
+
+/** crm (`crmReadOnly`: a package the platform ships), the environment's row of X, and hr's own X per `hr`. */
+async function environmentRowCell(type: string, order: Order, environmentId: string | undefined, hr: HrRow, opts: { crmReadOnly?: boolean } = {}) {
+  // The package state store lives under OS_HOME: a disable must not outlive its case.
+  process.env.OS_HOME = newDir();
+  const p = await boot(newDir(), { protocolEnvironmentId: environmentId });
+  const pr = p.protocol as any;
+  const ship = () => p.engine.registry.registerItem(type as any, overlayBodyOf(type, 'Shipped by crm') as any, 'name' as any, CRM);
+  const install = (id: string, namespace: string) =>
+    pr.installPackage({ manifest: { id, name: namespace, version: '1.0.0', type: 'app', namespace } });
+  const store = async (label: string, packageId: string | null, state = 'active') => {
+    await (p.engine as any).insert('sys_metadata', {
+      type, name: X, package_id: packageId, metadata: JSON.stringify(overlayBodyOf(type, label)), state, version: 1,
+    }, { context: { isSystem: true } });
+  };
+  // The install door refuses a read-only scope, so the registry takes that package as a code boot does.
+  if (opts.crmReadOnly) p.engine.registry.installPackage({ id: CRM, name: 'crm', version: '1.0.0', type: 'app', namespace: 'crm', scope: 'cloud' } as any, 'code');
+  else await install(CRM, 'crm');
+  if (order === 'shipped first') ship();
+  // Laid by the store: a save naming no package is refused while nothing ships X (`shipped last`).
+  await store(ENV_LABEL, null);
+  await pr.loadMetaFromDb();
+  if (hr !== 'none') {
+    await install(HR, 'hr');
+    await pr.saveMetaItem({ type, name: X, item: overlayBodyOf(type, 'hr own'), packageId: HR });
+  }
+  if (order === 'shipped last') ship();
+  const toggle = async (id: string, verb: 'enable' | 'disable') => {
+    expect((await p.call('PATCH', `/${id}/${verb}`)).status, `${verb} ${id}`).toBe(200);
+  };
+  if (hr === 'disabled') await toggle(HR, 'disable');
+  const rows = () => p.metadataRows({ name: X });
+  expect(await rows(), 'precondition').toEqual(hr === 'none' ? [row(type, null)] : [row(type, HR), row(type, null)]);
+  return {
+    ...p, pr, rows, toggle, store,
+    read: (packageId?: string, extra: Row = {}) => settleRead(pr.getMetaItem({ type, name: X, ...(packageId ? { packageId } : {}), ...extra })),
+    del: (packageId?: string, extra: Row = {}) => settleReceipt(pr.deleteMetaItem({ type, name: X, ...(packageId ? { packageId } : {}), ...extra })),
+  };
+}
+const row = (type: string, packageId: string | null) => `${type}/${X}@${packageId}`;
+/** {@link settle}, with the receipt's `message`. */
+const settleReceipt = (run: Promise<unknown>): Promise<Answer> => run.then(
+  (ok: any) => ({ success: ok?.success, reset: ok?.reset, message: String(ok?.message) }),
+  (err: any) => ({ code: err?.code, status: err?.status, message: String(err?.message) }),
+);
+
+describe('[#42323] a delete naming the shipping package removes the environment\'s customization exactly where the read naming it serves it', () => {
+  for (const type of SERVED_TYPES) {
+    for (const [kernel, environmentId] of KERNELS) {
+      for (const order of ORDERS) {
+        for (const hr of ['enabled', 'disabled', 'none'] as const) {
+          const refused = order === 'shipped last' && hr === 'enabled';
+          it(`${type} · ${kernel} · ${order} · hr ${hr}: ${refused ? 'the read refuses 409 and nothing is deleted' : 'the read serves the environment\'s row and the delete removes it'}`, async () => {
+            const p = await environmentRowCell(type, order, environmentId, hr);
+            const before = await p.rows();
+            const read = await p.read(CRM);
+            const answer = await p.del(CRM);
+
+            if (refused) {
+              expect(read, 'the read naming crm').toMatchObject({ code: 'RESOURCE_CONFLICT', status: 409 });
+              expect(answer).toMatchObject({ success: true, reset: false });
+              expect(answer.message).toContain(`its row bound to package '${HR}'`);
+              expect(answer.message).toContain('its package-less row');
+              expect(await p.rows()).toEqual(before);
+              return;
+            }
+            expect(read, 'the read naming crm').toEqual({ label: ENV_LABEL, packageId: CRM });
+            expect(answer).toMatchObject({ success: true, reset: true });
+            expect(answer.message).toContain('The environment\'s customization');
+            expect(answer.message).toContain(CRM);
+            // A disabled package's row is served by no read, so the receipt does not say it remains.
+            expect(answer.message!.includes(HR)).toBe(hr === 'enabled');
+            expect(await p.rows()).toEqual(before.filter((r) => r !== row(type, null)));
+            expect(await p.read(CRM), 'the read after the delete').toEqual({ label: 'Shipped by crm', packageId: CRM });
+            // Nothing is left to remove at crm's address: the second delete says so.
+            expect(await p.del(CRM)).toMatchObject({ success: true, reset: false });
+            expect(await p.rows()).toEqual(before.filter((r) => r !== row(type, null)));
+          }, 60_000);
+        }
+      }
+    }
+  }
+});
+
+describe('[#42323] a delete naming no package never removes a disabled package\'s row where the read serves the environment\'s', () => {
+  for (const type of SERVED_TYPES) {
+    for (const [kernel, environmentId] of KERNELS) {
+      for (const order of ORDERS) {
+        it(`${type} · ${kernel} · ${order} · hr disabled: the environment's row goes, hr's stays and is served once hr is enabled`, async () => {
+          const p = await environmentRowCell(type, order, environmentId, 'disabled');
+          expect(await p.read(), 'the read naming no package').toMatchObject({ label: ENV_LABEL });
+
+          const answer = await p.del();
+
+          expect(answer).toMatchObject({ success: true, reset: true });
+          expect(answer.message).not.toContain(HR);
+          expect(await p.rows()).toEqual([row(type, HR)]);
+          await p.toggle(HR, 'enable');
+          expect(await p.read(HR), 'hr\'s item after the enable').toEqual({ label: 'hr own', packageId: HR });
+        }, 60_000);
+
+        it(`CONTROL ${type} · ${kernel} · ${order} · hr enabled: refused 409 naming crm and hr, both rows stay`, async () => {
+          const p = await environmentRowCell(type, order, environmentId, 'enabled');
+          expectRefusedNamingBoth(await p.del());
+          expect(await p.rows()).toEqual([row(type, HR), row(type, null)]);
+        }, 60_000);
+
+        it(`CONTROL ${type} · ${kernel} · ${order} · crm disabled, hr enabled: the read serves hr's row, the delete naming no package removes it, the delete naming crm removes nothing`, async () => {
+          const p = await environmentRowCell(type, order, environmentId, 'enabled');
+          await p.toggle(CRM, 'disable');
+          expect(await p.del(CRM)).toMatchObject({ success: true, reset: false });
+          expect(await p.rows()).toEqual([row(type, HR), row(type, null)]);
+          expect(await p.read(), 'the read naming no package').toEqual({ label: 'hr own', packageId: HR });
+          expect(await p.del()).toMatchObject({ success: true, reset: true });
+          expect(await p.rows()).toEqual([row(type, null)]);
+        }, 60_000);
+
+        it(`CONTROL ${type} · ${kernel} · ${order} · crm and hr disabled: refused with the enable as the remedy, the delete naming crm removes nothing`, async () => {
+          const p = await environmentRowCell(type, order, environmentId, 'disabled');
+          await p.toggle(CRM, 'disable');
+          const answer = await p.del();
+          expect(answer).toMatchObject({ code: 'RESOURCE_CONFLICT', status: 409 });
+          expect(answer.message).toMatch(/enable/i);
+          expect(await p.del(CRM)).toMatchObject({ success: true, reset: false });
+          expect(await p.rows()).toEqual([row(type, HR), row(type, null)]);
+        }, 60_000);
+      }
+    }
+  }
+});
+
+describe('[#42323] what follows the delete naming the shipping package acts on the environment\'s row, the one removed', () => {
+  for (const [kernel, environmentId] of KERNELS) {
+    it(`${kernel} · hr enabled: the tombstone and the mutation event name the package-unbound row, and hr's item is untouched`, async () => {
+      const p = await environmentRowCell('dashboard', 'shipped first', environmentId, 'enabled');
+      const events: Row[] = [];
+      p.pr.onMetadataMutation((evt: Row) => { events.push(evt); });
+
+      expect(await p.del(CRM, { actor: 'u_admin', message: 'reset' })).toMatchObject({ success: true, reset: true });
+
+      const history = (await p.engine.find('sys_metadata_history', { where: { name: X } } as any)) as any[];
+      const tombstones = history.filter((h) => h.operation_type === 'delete');
+      expect(tombstones.map((h) => ({ package_id: h.package_id ?? null, change_note: h.change_note }))).toEqual([{ package_id: null, change_note: 'reset' }]);
+      expect(events.map((e) => ({ state: e.state, packageId: e.packageId ?? null }))).toEqual([{ state: 'deleted', packageId: null }]);
+      expect(await p.read(HR)).toEqual({ label: 'hr own', packageId: HR });
+    }, 60_000);
+
+    it(`${kernel} · no hr row: a version pins the environment's row, the one removed; another version is refused 409 and nothing is removed`, async () => {
+      const p = await environmentRowCell('dashboard', 'shipped first', environmentId, 'none');
+      // Saved over through the door, so the row carries the version a store insert has none of.
+      await p.pr.saveMetaItem({ type: 'dashboard', name: X, item: overlayBodyOf('dashboard', ENV_LABEL) });
+      // The version of the environment's row. The read naming crm serves none:
+      // its `version` is of crm's own row, the one a save naming crm writes.
+      expect((await p.pr.getMetaItem({ type: 'dashboard', name: X, packageId: CRM })).version).toBeNull();
+      const served = await p.pr.getMetaItem({ type: 'dashboard', name: X });
+      expect(typeof served.version, 'the read serves a version').toBe('string');
+
+      expect(await p.del(CRM, { parentVersion: `${served.version}x` })).toMatchObject({ code: 'METADATA_CONFLICT', status: 409 });
+      expect(await p.rows()).toEqual([row('dashboard', null)]);
+      expect(await p.del(CRM, { parentVersion: served.version })).toMatchObject({ success: true, reset: true });
+      expect(await p.rows()).toEqual([]);
+      // The registry is healed: the read naming no package serves crm's own item.
+      expect(await p.read()).toEqual({ label: 'Shipped by crm', packageId: CRM });
+    }, 60_000);
+  }
+});
+
+describe('[#42323] the delete naming a package keeps its no-op where the read naming it does not serve the environment\'s row, or the row moves into the package\'s pair', () => {
+  for (const type of SERVED_TYPES) {
+    for (const [kernel, environmentId] of KERNELS) {
+      it(`${type} · ${kernel} · crm read-only (ADR-0146 D11): the delete naming no package is refused 403, the delete naming crm removes nothing`, async () => {
+        const p = await environmentRowCell(type, 'shipped first', environmentId, 'none', { crmReadOnly: true });
+        expect(await p.del()).toMatchObject({ code: 'NOT_OVERRIDABLE', status: 403 });
+        expect(await p.del(CRM)).toMatchObject({ success: true, reset: false });
+        expect(await p.rows()).toEqual([row(type, null)]);
+      }, 60_000);
+
+      it(`${type} · ${kernel} · a package that does not ship X (installed, or not) removes nothing`, async () => {
+        const p = await environmentRowCell(type, 'shipped first', environmentId, 'none');
+        await p.pr.installPackage({ manifest: { id: HR, name: 'hr', version: '1.0.0', type: 'app', namespace: 'hr' } });
+        for (const id of [HR, 'com.qa.nobody']) expect(await p.del(id), id).toMatchObject({ success: true, reset: false });
+        expect(await p.rows()).toEqual([row(type, null)]);
+      }, 60_000);
+    }
+  }
+
+  for (const [kernel, environmentId] of KERNELS) {
+    for (const order of ORDERS) {
+      it(`page (sealed) · ${kernel} · ${order} · hr disabled: the delete naming crm removes nothing; the one naming no package removes the package-unbound leftover, never hr's page`, async () => {
+        const p = await environmentRowCell('page', order, environmentId, 'disabled');
+        expect(await p.del(CRM)).toMatchObject({ success: true, reset: false });
+        expect(await p.rows()).toEqual([row('page', HR), row('page', null)]);
+        expect(await p.del()).toMatchObject({ success: true, reset: true });
+        expect(await p.rows()).toEqual([row('page', HR)]);
+      }, 60_000);
+    }
+  }
+});
+
+describe('[#42323] a draft discard naming no package removes the environment\'s draft, never a disabled package\'s', () => {
+  const drafts = async (p: Awaited<ReturnType<typeof boot>>) =>
+    ((await p.engine.find('sys_metadata', { where: { name: X, state: 'draft' } } as any)) as any[]).map((r) => r.package_id ?? null).sort();
+  for (const type of SERVED_TYPES) {
+    for (const [kernel, environmentId] of KERNELS) {
+      for (const order of ORDERS) {
+        it(`${type} · ${kernel} · ${order} · hr disabled, both hold a draft: the environment's goes, hr's stays`, async () => {
+          const p = await environmentRowCell(type, order, environmentId, 'disabled');
+          await p.store('environment draft', null, 'draft');
+          await p.store('hr draft', HR, 'draft');
+
+          expect(await p.del(undefined, { state: 'draft' })).toMatchObject({ success: true, reset: true });
+
+          expect(await drafts(p)).toEqual([HR]);
+          expect(await p.metadataRows({ name: X, state: 'active' })).toEqual([row(type, HR), row(type, null)]);
+        }, 60_000);
+
+        it(`CONTROL ${type} · ${kernel} · ${order} · no hr row: the discard naming crm leaves the environment's draft, as the publish naming crm finds none`, async () => {
+          const p = await environmentRowCell(type, order, environmentId, 'none');
+          await p.store('environment draft', null, 'draft');
+          expect(await p.del(CRM, { state: 'draft' })).toMatchObject({ success: true, reset: false });
+          expect(await settle(p.pr.publishMetaItem({ type, name: X, packageId: CRM }))).toMatchObject({ code: 'NO_DRAFT', status: 404 });
+          expect(await drafts(p)).toEqual([null]);
+        }, 60_000);
+      }
+    }
+  }
+});
+
+describe('[#42323] the REST door: DELETE /api/v1/meta/:type/:name?package=', () => {
+  /** The real `RestServer`'s routes over the cell's real protocol, called as the HTTP adapter calls them. */
+  function restDoor(p: Awaited<ReturnType<typeof boot>>) {
+    const server = { get() {}, post() {}, put() {}, delete() {}, patch() {}, use() {}, async listen() {}, async close() {} };
+    const rest = new RestServer(server as any, p.protocol as any, { api: { requireAuth: false } } as any);
+    (rest as any).resolveExecCtx = async () => CALLER.executionContext;
+    rest.registerRoutes();
+    return async (method: 'GET' | 'DELETE', type: string, query: Record<string, string>) => {
+      const route = rest.getRoutes().find((r: any) => r.method === method && r.path === '/api/v1/meta/:type/:name')!;
+      const res: any = { statusCode: 200, body: undefined };
+      Object.assign(res, {
+        status(c: number) { res.statusCode = c; return res; },
+        json(b: unknown) { res.body = JSON.parse(JSON.stringify(b)); return res; },
+        header() { return res; }, setHeader() {}, write() {}, end() {}, send() {},
+      });
+      await (route.handler as any)({ method, path: `/api/v1/meta/${type}/${X}`, params: { type, name: X }, query, body: {}, headers: {} }, res);
+      return { status: res.statusCode as number, body: res.body };
+    };
+  }
+
+  for (const type of SERVED_TYPES) {
+    it(`${type} · environment kernel · shipped first · hr enabled: GET ?package=crm serves the environment's row, DELETE ?package=crm removes it, and GET then serves crm's`, async () => {
+      const p = await environmentRowCell(type, 'shipped first', 'env_qa', 'enabled');
+      const call = restDoor(p);
+      const label = (b: any) => (b?.item ?? b?.data?.item ?? b)?.label;
+
+      const before = await call('GET', type, { package: CRM });
+      expect({ status: before.status, label: label(before.body) }).toEqual({ status: 200, label: ENV_LABEL });
+      const deleted = await call('DELETE', type, { package: CRM });
+      expect({ status: deleted.status, reset: deleted.body?.reset }, JSON.stringify(deleted.body)).toEqual({ status: 200, reset: true });
+      expect(await p.rows()).toEqual([row(type, HR)]);
+      const after = await call('GET', type, { package: CRM });
+      expect({ status: after.status, label: label(after.body) }).toEqual({ status: 200, label: 'Shipped by crm' });
+    }, 60_000);
+  }
+});
+
+describe('[#42323] uninstalling the shipping package removes its own rows, never the environment\'s row beside them', () => {
+  // An email template is one row per locale. The uninstall names no locale, so
+  // for crm's `fr-FR` row it addresses the canonical one, which crm stores no
+  // row of and the environment does.
+  it('the environment\'s en-US email template stays though crm ships it and stores a row of another locale', async () => {
+    process.env.OS_HOME = newDir();
+    const p = await boot(newDir(), { protocolEnvironmentId: 'env_qa' });
+    const pr = p.protocol as any;
+    const template = (locale: string, label: string) => ({ ...overlayBodyOf('email_template', label), locale });
+    await pr.installPackage({ manifest: { id: CRM, name: 'crm', version: '1.0.0', type: 'app', namespace: 'crm' } });
+    p.engine.registry.registerItem('email_template' as any, template('en-US', 'Shipped by crm') as any, 'name' as any, CRM);
+    const store = (member: string | null, packageId: string | null, body: Row) => (p.engine as any).insert('sys_metadata', {
+      type: 'email_template', name: X, package_id: packageId, bundle_member: member, metadata: JSON.stringify(body), state: 'active', version: 1,
+    }, { context: { isSystem: true } });
+    await store(null, null, template('en-US', ENV_LABEL));
+    await store('fr-FR', CRM, template('fr-FR', 'crm fr'));
+
+    await pr.deletePackage({ packageId: CRM });
+
+    expect(await p.metadataRows({ name: X })).toContain(`email_template/${X}@null`);
+  }, 60_000);
 });

@@ -89,7 +89,11 @@ function makeStubEngine(opts: {
     /** Match only on the keys the caller actually constrained (`whereFor` */
     /** omits `state` on the legacy path). */
     const matches = (row: Row, where: Record<string, unknown> = {}) =>
-        Object.entries(where).every(([k, v]) => (row as any)[k] === v);
+        Object.entries(where).every(([k, v]) => {
+            // The by-name read asks both spellings of the type at once (`{ $in: [...] }`).
+            const among = (v as { $in?: unknown[] } | null | undefined)?.$in;
+            return Array.isArray(among) ? among.includes((row as any)[k]) : (row as any)[k] === v;
+        });
 
     const engine: any = {
         async findOne(table: string, query: { where?: Record<string, unknown> } = {}) {
@@ -408,5 +412,47 @@ describe('#5927 — a delete receipt names what actually happened', () => {
         expect(typeof result.seq).toBe('number');
         // Well under #5423's 500-character client-facing bound, both shapes.
         expect(result.message.length).toBeLessThan(200);
+    });
+});
+
+describe('[#42323] the receipt of a delete naming the package that ships the item and stores no row of it', () => {
+    const shipped = { type: 'view', name: 'rc9_board' };
+
+    it('names the environment\'s customization it removed, the package named, and no reset to a default it did not check', async () => {
+        const { protocol, rows } = tenantProtocol({ rows: [overlayRow('view', 'rc9_board')], artifacts: [shipped] });
+
+        const result = await protocol.deleteMetaItem({ ...shipped, packageId: 'showcase' });
+
+        expect(result).toMatchObject({ success: true, reset: true });
+        expect(result.message).toBe(
+            "The environment's customization of view/rc9_board was removed: package 'showcase' ships the item, "
+            + `stores no row of its own, and served that customization. [seq=${result.seq}]`,
+        );
+        expect(rows).toEqual([]);
+    });
+
+    it('CONTROL: an engine whose registry cannot judge the address reads nothing there, and the delete removes nothing', async () => {
+        // A dashboard is read by (package, name), which this double's registry
+        // cannot resolve: the read naming the package answers 501.
+        const board = { type: 'dashboard', name: 'rc9_board' };
+        const { protocol, rows } = tenantProtocol({ rows: [overlayRow('dashboard', 'rc9_board')], artifacts: [board] });
+
+        const result = await protocol.deleteMetaItem({ ...board, packageId: 'showcase' });
+
+        expect(result).toMatchObject({ success: true, reset: false });
+        expect(rows).toHaveLength(1);
+    });
+
+    it('CONTROL: a package that does not ship the item removes nothing, and the receipt names what remains', async () => {
+        const { protocol, rows } = tenantProtocol({ rows: [overlayRow('view', 'rc9_board')], artifacts: [shipped] });
+
+        const result = await protocol.deleteMetaItem({ ...shipped, packageId: 'other' });
+
+        expect(result).toEqual({
+            success: true,
+            reset: false,
+            message: "No row of view/rc9_board is bound to package 'other', so nothing was deleted: its package-less row remains.",
+        });
+        expect(rows).toHaveLength(1);
     });
 });
