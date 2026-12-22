@@ -501,10 +501,19 @@ export async function installPackage(input: {
    * the one every install sent before it.
    */
   confirmSchemaUpgrade?: string;
+  /**
+   * The access findings' token (`installConfirmations.ts`), sent as
+   * `confirm_access_upgrade` on both doors as `confirmSchemaUpgrade` is
+   * (objectstack#42663), and only when set.
+   */
+  confirmAccessUpgrade?: string;
 }): Promise<InstallResponse> {
   const cloudBase = getCloudBase();
   const withMode = input.installMode ? { install_mode: input.installMode } : {};
-  const withConfirm = input.confirmSchemaUpgrade ? { confirm_schema_upgrade: input.confirmSchemaUpgrade } : {};
+  const withConfirm = {
+    ...(input.confirmSchemaUpgrade ? { confirm_schema_upgrade: input.confirmSchemaUpgrade } : {}),
+    ...(input.confirmAccessUpgrade ? { confirm_access_upgrade: input.confirmAccessUpgrade } : {}),
+  };
   const namespace = input.installMode === 'unmanaged' ? input.targetNamespace?.trim() : undefined;
   const withNamespace = namespace ? { target_namespace: namespace } : {};
 
@@ -1292,6 +1301,12 @@ export interface OrgPackageSummary {
   category?: string | null;
   icon_url?: string | null;
   visibility?: string;
+  /**
+   * The listing's per-locale copy, as on {@link MarketplacePackageSummary}
+   * (objectstack#40900). Absent on a control plane that does not serve it yet,
+   * `null` for a package that ships none: both read the base fields.
+   */
+  translations?: MarketplacePackageTranslations | null;
   latest_version?: string | null;
 }
 export interface OrgPackagesResult {

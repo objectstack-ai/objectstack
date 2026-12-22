@@ -78,10 +78,12 @@ import { UpdateAvailableBadge } from './UpdateAvailableBadge.js';
 import { InstallConfirmFindings } from './InstallConfirmFindings.js';
 import {
   confirmationsWith,
+  hostedDoorConfirms,
   installConfirmActionKey,
   installConfirmRefusalOf,
   installConfirmUnreadableKey,
   type InstallConfirmations,
+  type InstallConfirmDoor,
   type InstallConfirmRefusal,
 } from './installConfirmations.js';
 import {
@@ -467,7 +469,7 @@ function MarketplacePageBody() {
     pkg: OrgPackageSummary;
     pending: InstallConfirmRefusal;
     sent: InstallConfirmations;
-    door: 'runtime' | 'controlPlane';
+    door: InstallConfirmDoor;
   } | null>(null);
   // What this environment holds, from BOTH install listings: the one state the
   // catalog card and the org card draw (`installState.ts`). A package the
@@ -643,17 +645,18 @@ function MarketplacePageBody() {
   //
   // objectstack#39183 — `confirmations` answers the door's earlier refusals
   // (`installConfirmations.ts`): every family on install-local; on the hosted
-  // route only the schema upgrade token, the one key the tenant-runtime door
-  // forwards (objectstack#39149).
+  // route the schema and access upgrade tokens, the keys the tenant-runtime
+  // door forwards (objectstack#39149, objectstack#42663).
   const doOrgInstall = async (pkg: OrgPackageSummary, confirmations: InstallConfirmations = {}) => {
     setOrgInstalling(pkg.id);
     setOrgMsg(null);
     const local = getRuntimeConfig().features.installLocal;
+    const name = localizePackage(pkg, language).displayName;
     try {
       if (local) {
         const result = await installLocal({ packageId: pkg.manifest_id || pkg.id, versionId: 'latest', ...confirmations });
         // objectstack#30326 — installed, its platform protocol range unchecked.
-        const protocolNote = protocolCheckSkippedText(result, pkg.display_name);
+        const protocolNote = protocolCheckSkippedText(result, name);
         // objectui#12098 — `hotLoaded: false` is the runtime's lenient path
         // (objectstack#22695): installed, loaded at its next restart. Nothing
         // of it is served until then, so the strip says so and nothing is
@@ -661,8 +664,8 @@ function MarketplacePageBody() {
         setOrgMsg({
           ok: true,
           text: result.hotLoaded
-            ? t('marketplace.org.installed', { defaultValue: `Installed ${pkg.display_name}`, name: pkg.display_name })
-            : t('marketplace.install.localLoadsAtRestart', { version: result.version, name: pkg.display_name }),
+            ? t('marketplace.org.installed', { defaultValue: `Installed ${name}`, name })
+            : t('marketplace.install.localLoadsAtRestart', { version: result.version, name }),
           ...(result.hotLoaded ? { credentials: { packageId: result.manifestId, note: result.credentialNote } } : {}),
           ...(protocolNote ? { protocolNote } : {}),
         });
@@ -677,7 +680,8 @@ function MarketplacePageBody() {
           packageId: pkg.id,
           environmentId: '',
           seedSampleData: true,
-          ...(confirmations.confirmSchemaUpgrade ? { confirmSchemaUpgrade: confirmations.confirmSchemaUpgrade } : {}),
+          confirmSchemaUpgrade: confirmations.confirmSchemaUpgrade,
+          confirmAccessUpgrade: confirmations.confirmAccessUpgrade,
         });
         // objectui#12097 — this answer lands while the runtime still serves the
         // PRE-install kernel, so nothing is refreshed here: the wait refreshes
@@ -685,24 +689,22 @@ function MarketplacePageBody() {
         // unmount, as on the package page: an operator who leaves this page
         // while the app deploys still gets the refreshed cache when it lands.
         // It waits for the version the answer names (objectui#12098).
-        void awaitServedOrgInstall(pkg.manifest_id, installResp?.installation?.version, pkg.display_name);
+        void awaitServedOrgInstall(pkg.manifest_id, installResp?.installation?.version, name);
         await load();
       }
     } catch (e: any) {
       // objectstack#39183 — the door stopped the install for a confirmation
       // this card can send: its findings are drawn in the confirm, whose
       // button installs again with them confirmed. A refusal listing none is
-      // said in the console's words. The hosted route forwards the schema
-      // upgrade token alone, so the other families keep the door's message.
+      // said in the console's words. A family the hosted route forwards no
+      // token for keeps the door's message.
       const stopped = installConfirmRefusalOf(e);
-      if (stopped && (local || stopped.family === 'schemaUpgrade')) {
+      if (stopped && (local || hostedDoorConfirms(stopped.family))) {
+        const door = local ? 'runtime' : 'controlPlane';
         if (stopped.refusal) {
-          setOrgConfirm({ pkg, pending: stopped.refusal, sent: confirmations, door: local ? 'runtime' : 'controlPlane' });
+          setOrgConfirm({ pkg, pending: stopped.refusal, sent: confirmations, door });
         } else {
-          setOrgMsg({
-            ok: false,
-            text: t(local ? installConfirmUnreadableKey(stopped.family) : 'marketplace.install.schemaUpgrade.refusedUnreadable'),
-          });
+          setOrgMsg({ ok: false, text: t(installConfirmUnreadableKey(stopped.family, door)) });
         }
         return;
       }
@@ -899,6 +901,9 @@ function MarketplacePageBody() {
           )}
           <div className={CARD_GRID}>
             {orgItems.map((pkg) => {
+              // objectstack#40900 — named in the reader's language, as the
+              // public cards below are.
+              const loc = localizePackage(pkg, language);
               const installEntry = installIndex.installed.get(pkg.manifest_id);
               const isInstalled = !!installEntry;
               // Uninstalled on the control plane, which keeps the row: the
@@ -912,7 +917,7 @@ function MarketplacePageBody() {
                 <Card key={pkg.id} className="flex flex-col" data-testid={`org-card-${pkg.manifest_id}`}>
                   <PackageCardHeader
                     iconUrl={pkg.icon_url}
-                    displayName={pkg.display_name}
+                    displayName={loc.displayName}
                     manifestId={pkg.manifest_id}
                     badge={pkg.visibility && (
                       <Badge variant="outline" className="self-start text-xs">{pkg.visibility}</Badge>
@@ -920,7 +925,7 @@ function MarketplacePageBody() {
                   />
                   <CardContent className="flex-1 flex flex-col gap-2">
                     <p className="text-sm text-muted-foreground line-clamp-2">
-                      {pkg.description || t('marketplace.noDescription')}
+                      {loc.description || t('marketplace.noDescription')}
                     </p>
                     <div className="flex items-center gap-2 mt-auto pt-2 flex-wrap">
                       {pkg.latest_version && (
@@ -1164,7 +1169,7 @@ function MarketplacePageBody() {
         <AlertDialogContent data-testid="org-install-confirm-dialog" aria-describedby={undefined}>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {t('marketplace.org.confirmTitle', { name: orgConfirm?.pkg.display_name ?? '' })}
+              {t('marketplace.org.confirmTitle', { name: orgConfirm ? localizePackage(orgConfirm.pkg, language).displayName : '' })}
             </AlertDialogTitle>
           </AlertDialogHeader>
           {orgConfirm && <InstallConfirmFindings refusal={orgConfirm.pending} door={orgConfirm.door} />}

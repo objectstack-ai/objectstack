@@ -193,6 +193,17 @@ describe('os package install --dry-run (#30884)', () => {
       "    Position 'crm_sales_rep': the app adds the permission set crm_quote_user to this position; it is in force beside your adjustment.",
       '',
     ]);
+    // [ruling 7882563871] What this upgrade does not change is listed on its own, asks nothing, and is not said to change.
+    const unchanged = [
+      f({ class: 'in_force_wider_than_app', type: 'position_extension', name: 'crm_sales_rep', cell: 'addSets.showcase_contributor', value: true, appValue: false, requiresAcknowledgement: true, unchanged: true }),
+      f({ class: 'in_force_narrower_than_app', type: 'object_extension', name: 'crm_opportunity', cell: 'sharingModel', value: 'private', appValue: 'public_read', unchanged: true }),
+    ];
+    expect(renderUpgradePlan({ plan: {}, environment: { accessAdjustments: unchanged } })).toEqual([
+      '  No change to objects, fields or seed datasets.',
+      '  Access adjustments this upgrade does not change (no acknowledgement needed)',
+      "    Position 'crm_sales_rep', addSets.showcase_contributor: the app's value is false; your true stays in force and is wider. Adopt the app's value or keep yours in Setup.",
+      "    Object 'crm_opportunity', sharingModel: the app's value is public_read; your private stays in force and is narrower.",
+    ]);
     // A reading the runtime could not make is said so; a runtime that predates the key prints nothing.
     expect(renderUpgradePlan({ plan: {}, environment: { accessAdjustments: null } })).toContain(
       '  Access adjustments: the customer access adjustments of this app could not be read.',

@@ -44,6 +44,12 @@ export { multiReplicaInstallLocalRefusalMessage } from './marketplace-install-lo
 // read, so `os package export` never presents such a package as installable.
 export { pairCarriedAccessAdjustments } from './marketplace-install-local-customization-pair.js';
 export type { PairCarriedAccessAdjustment } from './marketplace-install-local-customization-pair.js';
+
+// [#42663] The sentences of an access upgrade refusal's findings, as the
+// install-local door words them, so a host's own install door asks for the
+// same acknowledgement in the same words.
+export { describeAccessFindings } from './access-upgrade-findings.js';
+export type { AccessFinding, AccessUpgradeCheckAnswer, AccessUpgradeFindings } from './access-upgrade-findings.js';
 // [#31801, cloud#3862] The install door's declared-rename planner, read-only,
 // on the kernel service INSTALL_RENAME_PLANNER_SERVICE: what an install of a
 // version would carry and refuse on this environment's tables, answered by the
