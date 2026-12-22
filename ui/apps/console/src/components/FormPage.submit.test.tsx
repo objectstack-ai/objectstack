@@ -33,6 +33,11 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { createI18n } from '@object-ui/i18n';
 import { FormPage } from './FormPage';
+// Before a public form shows its thank-you panel, it reads the submit answer
+// with a schema module it loads with `import()` (`readThankYouAnswerFields`).
+// Importing it here pays that first load, the `@objectstack/spec/api` graph, at
+// collection, so no case's wait for that panel measures it.
+import '../specApiSchemas';
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
