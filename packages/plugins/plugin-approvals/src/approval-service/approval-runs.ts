@@ -20,8 +20,8 @@
 // and the runs around a request that ends with no decision: the batch above a
 // revise-window item (`batchAboveItem`) and its wake once the item is
 // cancelled (`resumeBatchOfRecalledItem`), and the cancel of the run a
-// record delete voided with the chain above it (`cancelRunsOfVoidedRequest`,
-// `voidedRunChain`).
+// record delete or a recall left with no decision to wait for, with the chain
+// above it (`cancelRunsOfVoidedRequest`, `voidedRunChain`).
 // `ApprovalService` builds exactly one `ApprovalRuns` and asks it at every one
 // of those reads. A module of the service: it imports nothing from
 // `../approval-service.ts`, declares no execution context, and reads and
@@ -81,6 +81,13 @@ export interface ApprovalRunsDeps {
    */
   readonly journalStrandedContinuation: (requestId: string, signal: StrandedContinuationSignal) => Promise<void>;
 }
+
+/**
+ * How a recall left its runs with nothing to wait for: the step has no `reject`
+ * branch ({@link ApprovalRuns.missingBranch}'s answer), or the request was
+ * recalled from its revise window, which has no such branch to go down.
+ */
+export type RecallEndingRuns = BranchMissingError | 'revise-window';
 
 export class ApprovalRuns {
   private readonly automationSlot: () => ApprovalResumeSurface | undefined;
@@ -1218,19 +1225,19 @@ export class ApprovalRuns {
    *
    * ## A recall with no branch to go on
    *
-   * A recall of a pending request whose step has no `reject` branch
-   * (`noBranch`, {@link missingBranch}'s answer) leaves the same runs with
-   * nothing to wait for, so it ends them here too and goes on along no other
-   * branch. Every run it cancels carries that as the reason in its run log. It
-   * also reads how the batch it woke went on (`resumeError`, `resumeFailure`),
-   * which a record delete has nobody to tell.
+   * A recall (`recalled`, {@link RecallEndingRuns}) of a pending request whose
+   * step has no `reject` branch, or of a request in its revise window, leaves
+   * the same runs with nothing to wait for, so it ends them here too and goes
+   * on along no other branch. Every run it cancels carries that recall as the
+   * reason in its run log. It also reads how the batch it woke went on
+   * (`resumeError`, `resumeFailure`), which a record delete has nobody to tell.
    */
   async cancelRunsOfVoidedRequest(
     requestId: string,
     runId: string,
     recordRunId: string | undefined,
     wake: DeletionWake = {},
-    noBranch?: BranchMissingError,
+    recalled?: RecallEndingRuns,
   ): Promise<{ cancelled: string[]; left: string[]; resumeError?: string; resumeFailure?: ResumeFailureReport }> {
     if (typeof this.automation?.cancelRun !== 'function') {
       // Not `missingRunCapability`: its words (a recorded outcome to advance,
@@ -1242,15 +1249,17 @@ export class ApprovalRuns {
       );
       return { cancelled: [], left: [runId] };
     }
-    const chain = await this.voidedRunChain(requestId, runId, recordRunId, noBranch && 'whose approval was recalled');
+    const chain = await this.voidedRunChain(requestId, runId, recordRunId, recalled && 'whose approval was recalled');
     // Read the batch above the top while its suspension still carries the
     // linkage: `cancelRun` removes it (#28230).
     const batch = await this.batchAboveItem(chain[0]);
     // Rule: an agent never moves another person's run — read with the batch, before the cancel.
     const wakeAs = await deletionWakeForRunOwner(wake, this.automation, chain[0]);
-    const reason = noBranch
-      ? `approval request ${requestId} was recalled, and its step '${noBranch.nodeId}' has no '${noBranch.branch}' out-edge for the recall to go on`
-      : `approval request ${requestId} was cancelled because the record it is about was deleted`;
+    const reason = !recalled
+      ? `approval request ${requestId} was cancelled because the record it is about was deleted`
+      : recalled === 'revise-window'
+        ? `approval request ${requestId} recalled during revision`
+        : `approval request ${requestId} was recalled, and its step '${recalled.nodeId}' has no '${recalled.branch}' out-edge for the recall to go on`;
     const cancelled: string[] = [];
     const deepestFirst = [...chain].reverse();
     let topCancelled = false;
@@ -1265,7 +1274,7 @@ export class ApprovalRuns {
         if (i === deepestFirst.length - 1) topCancelled = result === true;
       } catch (err: any) {
         const left = deepestFirst.slice(i);
-        this.logger?.error?.(noBranch
+        this.logger?.error?.(recalled
           ? '[approvals] cancelRun after a recall failed — the run may stay parked'
           : '[approvals] cancelRun after a record delete voided its approval failed — the run may stay parked', {
           request: requestId, run: id, notCancelled: left, error: err?.message ?? String(err),
@@ -1276,7 +1285,7 @@ export class ApprovalRuns {
     // A record delete does not read the wake's answer: a failed wake is logged
     // there, and a strand above the batch by the engine. Nothing THIS door
     // cancels stays parked.
-    const woken = topCancelled ? await this.resumeBatchOfRecalledItem(chain[0], requestId, batch, noBranch ? 'recall' : 'record-delete', wakeAs) : {};
+    const woken = topCancelled ? await this.resumeBatchOfRecalledItem(chain[0], requestId, batch, recalled ? 'recall' : 'record-delete', wakeAs) : {};
     return { cancelled, left: [], ...woken };
   }
 
