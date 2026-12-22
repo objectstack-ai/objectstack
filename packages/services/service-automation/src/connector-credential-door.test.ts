@@ -688,6 +688,8 @@ describe('[#27237] contract review: an encoded spelling of the value is withheld
         const scrubbed = withoutCredential(echoed, forms);
         for (const form of forms) expect(scrubbed.includes(form), form.length.toString()).toBe(false);
         expect(scrubbed).toContain('[credential withheld]');
+        expect(withoutCredentialThrown(echoed, forms)).toBe(scrubbed);
+        expect(withoutCredentialThrown({ message: echoed, status: 502 }, forms)).toMatchObject({ message: scrubbed, status: 502 });
         const thrown = withoutCredentialThrown(Object.assign(new Error('outer'), { cause: new Error(echoed) }), forms) as Error;
         expect(String(thrown.message)).toBe('outer');
         expect((thrown as { cause?: unknown }).cause).toBeUndefined();

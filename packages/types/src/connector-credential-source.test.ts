@@ -10,6 +10,7 @@
  * the shape those kinds answer through this handle when they land.
  */
 
+import { inspect } from 'node:util';
 import { describe, it, expect } from 'vitest';
 import {
     assertSendableHeaders,
@@ -17,7 +18,7 @@ import {
     callWithBorrowedCredential,
     fetchWithinCredentialOrigin,
     readConnectorAnswer,
-    textsOfThrown,
+    rewrittenThrown,
     withoutBorrowedCredential,
     withoutBorrowedCredentialThrown,
     type BorrowedConnectorAuth,
@@ -258,7 +259,7 @@ describe('withoutBorrowedCredentialThrown — an error carries no spelling of th
         for (const err of [several, received]) {
             const out = withoutBorrowedCredentialThrown(Object.assign(new Error('fetch failed'), { cause: err }), auth) as Error;
             expect(out.message).toBe('fetch failed');
-            expect(textsOfThrown(out).join(' ')).not.toContain('tok-secret-1');
+            expect(inspect(out, { depth: 20, showHidden: true })).not.toContain('tok-secret-1');
         }
     });
 
@@ -266,6 +267,44 @@ describe('withoutBorrowedCredentialThrown — an error carries no spelling of th
         const err = new Error('refused') as Error & { cause?: unknown };
         err.cause = err;
         expect(withoutBorrowedCredentialThrown(err, auth)).toBe(err);
+    });
+
+    const nested = (levels: number, leaf: unknown): unknown => (levels === 0 ? leaf : { under: nested(levels - 1, leaf) });
+    it.each<[string, () => unknown]>([
+        ['a plain object with a message', () => ({ message: 'refused tok-secret-1', code: 'X_CODE', status: 502 })],
+        ['a plain object without one', () => ({ status: 502, body: ['tok-secret-1'] })],
+        ['a nested object on an error', () => Object.assign(new Error('refused'), { data: { reply: [{ text: 'tok-secret-1' }] } })],
+        ['an object key', () => Object.assign(new Error('refused'), { data: { 'tok-secret-1': 1 } })],
+        ['a name', () => Object.assign(new Error('refused'), { name: 'Refused tok-secret-1' })],
+        ['a code', () => Object.assign(new Error('refused'), { code: 'tok-secret-1' })],
+        ['a property that is not enumerable', () => Object.defineProperty(new Error('refused'), 'input', { value: 'tok-secret-1' })],
+        ['a map, a set, a URL and bytes', () => Object.assign(new Error('refused'), {
+            data: new Map<string, unknown>([['a', new Set([new URL('https://api.example.com/?k=tok-secret-1')])], ['b', Buffer.from('tok-secret-1')]]),
+        })],
+        ['a record another record inherits from', () => Object.assign(new Error('refused'), { data: Object.create({ text: 'tok-secret-1' }) as unknown })],
+        ['a cause that is an object', () => Object.assign(new Error('refused'), { cause: { message: 'tok-secret-1' } })],
+        ['a value past the depth it reads', () => Object.assign(new Error('refused'), { data: nested(12, 'tok-secret-1') })],
+        ['a value past the count it reads', () => Object.assign(new Error('refused'), { data: [...Array.from({ length: 2_000 }, () => 'x'), 'tok-secret-1'] })],
+        ['a text past the size it reads', () => Object.assign(new Error('refused'), { data: `${'x'.repeat(200_000)}tok-secret-1` })],
+        ['an instance whose state no property shows', () => Object.assign(new Error('refused'), {
+            request: new Request('https://api.example.com/', { headers: { 'X-Key': 'tok-secret-1' } }),
+        })],
+        ['a getter that throws', () => Object.defineProperty(new Error('refused'), 'data', { get() { throw new Error('tok-secret-1'); } })],
+    ])('withholds it from %s', (_what, thrown) => {
+        const out = withoutBorrowedCredentialThrown(thrown(), auth);
+        expect(out).toBeInstanceOf(Error);
+        expect(inspect(out, { depth: 20, showHidden: true })).not.toContain('tok-secret-1');
+    });
+
+    it('withholds it from a thrown string, and keeps the marks of a thrown object', () => {
+        expect(withoutBorrowedCredentialThrown('refused tok-secret-1', auth)).toBe('refused [credential withheld]');
+        expect(withoutBorrowedCredentialThrown({ message: 'refused tok-secret-1', code: 'X_CODE', status: 502 }, auth))
+            .toMatchObject({ message: 'refused [credential withheld]', code: 'X_CODE', status: 502 });
+    });
+
+    it('answers what was thrown, whatever it is, when all of it was read and nothing carries one', () => {
+        const values = [undefined, null, 7, 'refused', { status: 502, body: { a: [1, 'b'] } }, Object.assign(new Error('refused'), { data: { at: new Date(0), under: Object.create({ a: 1 }) as unknown } })];
+        for (const value of values) expect(rewrittenThrown(value, (text) => text)).toBe(value);
     });
 
     it('lists the spellings of a value no URL encoder takes as it is', () => {
@@ -285,8 +324,8 @@ describe('readConnectorAnswer — reading a response carries no credential into 
         'says that a body is not valid JSON, with the status and none of the body: %s', async (body) => {
             const response = new Response(body, { status: 502 });
             const err = await readConnectorAnswer('crm_api', response, auth, () => response.json()).catch((e: unknown) => e);
-            expect(textsOfThrown(err)[0]).toBe("connector 'crm_api': the upstream answered HTTP 502 with a body that is not valid JSON");
-            expect(textsOfThrown(err).join(' ')).not.toMatch(/tok-|secret/);
+            expect((err as Error).message).toBe("connector 'crm_api': the upstream answered HTTP 502 with a body that is not valid JSON");
+            expect(inspect(err, { depth: 20, showHidden: true })).not.toMatch(/tok-|secret/);
         });
 
     it('passes any other failure on without the credential', async () => {

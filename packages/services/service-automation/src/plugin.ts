@@ -73,7 +73,6 @@ import {
     missingCredentialReason,
     probeConnectorCredential,
     resolveConnectorCredential,
-    rewrittenThrown,
     upstreamRefusalMessage,
     withoutCredentialThrown,
     type ClusterConnectorCredentialMutationPayload,
@@ -82,7 +81,7 @@ import {
     type ConnectorCredentialResolution,
 } from './connector-credentials.js';
 import { connectorReadWithheldText, type ConnectorFailureTextRewrite } from './connector-read-withheld-text.js';
-import { CONNECTOR_CREDENTIAL_SOURCE_SERVICE } from '@objectstack/types';
+import { CONNECTOR_CREDENTIAL_SOURCE_SERVICE, rewrittenThrown } from '@objectstack/types';
 import { createConnectorCredentialSource } from './connector-credential-source.js';
 import { connectorNameResolver, mappingNameResolver, packageScopedRegistryOf } from './connector-package-scope.js';
 import { functionResolverOf, packageScopedFunctionEngineOf } from './function-package-scope.js';
@@ -3904,7 +3903,10 @@ export class AutomationServicePlugin implements Plugin {
             let auth: ResolvedConnectorAuth | undefined;
             let requestSigner: ConnectorRequestSigner | undefined;
             let credentialHandle: OAuth2GrantHandle | undefined;
-            let answeredForms: (() => string[]) | undefined;
+            // What no failure of this instance may carry: every spelling of its
+            // resolved credential, and of those its handle answers per dispatch.
+            const resolvedForms = credentialForms(credential?.value, basicUsernameOf(entry.auth));
+            let withheldFromFailures = (): readonly string[] => resolvedForms;
             // The handle the provider is given while it materializes an `mcp`
             // `authorization_code` instance: see `askingDuringMaterializationAs`.
             let materializingHandle: ReturnType<typeof askingDuringMaterializationAs> | undefined;
@@ -3958,8 +3960,9 @@ export class AutomationServicePlugin implements Plugin {
                         continue;
                     }
                 }
-                ({ handle: credentialHandle, forms: answeredForms } = rememberingAnswered(
+                ({ handle: credentialHandle, forms: withheldFromFailures } = rememberingAnswered(
                     this.createGrantHandle(ctx, name, packageId, entry, entry.auth, credential?.value),
+                    resolvedForms,
                 ));
                 const state = entry.auth.grant === 'authorization_code' && provider === 'mcp' ? connectionStates.get(key) : undefined;
                 if (state?.kind === 'read' && state.discovery !== undefined) {
@@ -3973,13 +3976,13 @@ export class AutomationServicePlugin implements Plugin {
                 // ADR-0143 D2.2 — the vendor exchange the closed `vendor` names,
                 // run from the app secret its `credentialRef` resolved to; the
                 // token lives in the handle's memory only (D3).
-                ({ handle: credentialHandle, forms: answeredForms } = rememberingAnswered(createAppCredentialHandle({
+                ({ handle: credentialHandle, forms: withheldFromFailures } = rememberingAnswered(createAppCredentialHandle({
                     connector: name,
                     vendor: entry.auth.vendor,
                     appId: entry.auth.appId,
                     appSecret: credential?.value ?? '',
                     ...(typeof entry.requestTimeoutMs === 'number' ? { timeoutMs: entry.requestTimeoutMs } : {}),
-                })));
+                }), resolvedForms));
             } else {
                 auth = resolveInstanceAuth(entry.auth, credential?.value);
             }
@@ -4041,12 +4044,6 @@ export class AutomationServicePlugin implements Plugin {
                     ? createPackagePathResolver(this.options.packageRoot)
                     : createInstalledPackageRefRefusal(name, notHost, 'paths'),
             };
-
-            // What no failure of this instance may carry: its resolved credential, and those its handle answers per dispatch.
-            const withheldFromFailures = () => [
-                ...credentialForms(credential?.value, basicUsernameOf(entry.auth)),
-                ...(answeredForms?.() ?? []),
-            ];
 
             let materialization;
             try {

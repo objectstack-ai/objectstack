@@ -207,16 +207,16 @@ const MCP_REQUEST_TIMEOUT_MS = 30_000;
 export const MCP_TOOLS_LIST_MAX_PAGES = 100;
 
 /**
- * Run one exchange with the server. A JSON parser quotes the body it could not
- * parse, and a server may echo a request's credential in it, so an answer that
- * is not JSON fails without the parser's text.
+ * Run one exchange of `connector` with its server. A JSON parser quotes the
+ * body it could not parse, and a server may echo a request's credential in it,
+ * so an answer that is not JSON fails without the parser's text.
  */
-async function readingJson<T>(exchange: () => Promise<T>): Promise<T> {
+async function readingJson<T>(connector: string, exchange: () => Promise<T>): Promise<T> {
     try {
         return await exchange();
     } catch (err) {
         if (err instanceof Error && err.name === 'SyntaxError') {
-            throw new Error('the MCP server answered with a body that is not valid JSON');
+            throw new Error(`connector '${connector}': the MCP server answered with a body that is not valid JSON`);
         }
         throw err;
     }
@@ -248,11 +248,12 @@ export async function defaultMcpClientFactory(
         const { StreamableHTTPClientTransport } = await import(
             '@modelcontextprotocol/sdk/client/streamableHttp.js'
         );
-        const http = new StreamableHTTPClientTransport(new URL(transport.url), {
-            requestInit: transport.headers ? { headers: transport.headers } : undefined,
-            ...(transport.fetch ? { fetch: transport.fetch } : {}),
-        });
-        await readingJson(() => client.connect(http));
+        await client.connect(
+            new StreamableHTTPClientTransport(new URL(transport.url), {
+                requestInit: transport.headers ? { headers: transport.headers } : undefined,
+                ...(transport.fetch ? { fetch: transport.fetch } : {}),
+            }),
+        );
     }
 
     return {
@@ -260,9 +261,9 @@ export async function defaultMcpClientFactory(
             const tools: McpToolDescriptor[] = [];
             let cursor: string | undefined;
             for (let page = 0; page < MCP_TOOLS_LIST_MAX_PAGES; page++) {
-                const res = await readingJson(() => client.listTools(cursor === undefined ? undefined : { cursor }, {
+                const res = await client.listTools(cursor === undefined ? undefined : { cursor }, {
                     timeout: MCP_REQUEST_TIMEOUT_MS,
-                }));
+                });
                 tools.push(...((res.tools ?? []) as McpToolDescriptor[]));
                 // MCP pagination: an absent (or empty) `nextCursor` is the last page.
                 if (typeof res.nextCursor !== 'string' || res.nextCursor.length === 0) return tools;
@@ -274,7 +275,7 @@ export async function defaultMcpClientFactory(
             );
         },
         async callTool(name, args) {
-            return readingJson(() => client.callTool({ name, arguments: args }, undefined, { timeout: MCP_REQUEST_TIMEOUT_MS }));
+            return client.callTool({ name, arguments: args }, undefined, { timeout: MCP_REQUEST_TIMEOUT_MS });
         },
         async close() {
             await client.close();
@@ -292,11 +293,12 @@ export async function createMcpConnector(opts: McpConnectorOptions): Promise<Mcp
     const clientInfo = opts.clientInfo ?? DEFAULT_MCP_CLIENT_INFO;
     const factory = opts.clientFactory ?? defaultMcpClientFactory;
 
-    const client = await factory(opts.transport, clientInfo);
+    const name = opts.name ?? slugify(opts.label ?? 'mcp');
+    const client = await readingJson(name, () => factory(opts.transport, clientInfo));
 
     let tools: McpToolDescriptor[];
     try {
-        tools = await client.listTools();
+        tools = await readingJson(name, () => client.listTools());
     } catch (err) {
         // Discovery failed after connecting — release the connection rather than
         // leaking it, then surface the error to the caller (the plugin fail-soft).
@@ -307,7 +309,6 @@ export async function createMcpConnector(opts: McpConnectorOptions): Promise<Mcp
     const include = opts.include ?? (() => true);
     const selected = tools.filter((t) => include(t.name, t));
 
-    const name = opts.name ?? slugify(opts.label ?? 'mcp');
     const label = opts.label ?? titleize(name);
 
     const handlers: McpConnectorBundle['handlers'] = {};
@@ -346,8 +347,10 @@ export async function createMcpConnector(opts: McpConnectorOptions): Promise<Mcp
 
     for (const tool of selected) {
         handlers[tool.name] = async (input, ctx) => {
-            const target = (opts.clientFor ? await opts.clientFor(ctx) : undefined) ?? client;
-            return normalizeResult(await target.callTool(tool.name, input));
+            return normalizeResult(await readingJson(name, async () => {
+                const target = (opts.clientFor ? await opts.clientFor(ctx) : undefined) ?? client;
+                return target.callTool(tool.name, input);
+            }));
         };
     }
 

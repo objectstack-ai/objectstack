@@ -27,7 +27,7 @@
  * a status and a revision, never the value.
  */
 
-import { borrowedCredentialForms, textsOfThrown } from '@objectstack/types';
+import { borrowedCredentialForms, rewrittenThrown } from '@objectstack/types';
 import { defaultEnvCredentialResolver, type CredentialResolver } from './credential-resolver.js';
 
 /** The object a connector credential lives in (`sys-connector-credential.object.ts`). */
@@ -481,35 +481,13 @@ export function withoutCredential(message: string, secret: WithheldCredential): 
 }
 
 /**
- * `err` with `secret` withheld from its message, keeping the structural marks
- * a caller branches on (`code`, `status`, `name`). Returned unchanged when no
- * spelling of the secret appears in its message chain; otherwise rebuilt
- * without its stack and cause, which carry the same text.
+ * What a call threw, whatever it is, with every spelling of `secret` withheld,
+ * keeping the structural marks a caller branches on (`rewrittenThrown`,
+ * `@objectstack/types`). Returned unchanged when no spelling appears in it.
  */
 export function withoutCredentialThrown(err: unknown, secret: WithheldCredential): unknown {
     const forms = withheldForms(secret);
-    if (forms.length === 0 || !(err instanceof Error)) return err;
-    return rewrittenThrown(err, (text) => withoutCredential(text, forms));
-}
-
-/**
- * `err` with every text it carries passed through `rewrite`, keeping the
- * structural marks a caller branches on (`code`, `status`, `name`). Returned
- * unchanged when `rewrite` changes no text it carries (`textsOfThrown`: its
- * own and those of the errors under it); otherwise rebuilt from its rewritten
- * message, without its stack and cause, which carry the same text. A thrown string is rewritten as it is.
- */
-export function rewrittenThrown(err: unknown, rewrite: (text: string) => string): unknown {
-    if (typeof err === 'string') return rewrite(err);
-    if (!(err instanceof Error)) return err;
-    if (!textsOfThrown(err).some((text) => rewrite(text) !== text)) return err;
-    const rewritten = new Error(rewrite(err.message));
-    rewritten.name = err.name;
-    rewritten.stack = undefined;
-    const marks = err as { code?: unknown; status?: unknown };
-    if (marks.code !== undefined) (rewritten as { code?: unknown }).code = marks.code;
-    if (marks.status !== undefined) (rewritten as { status?: unknown }).status = marks.status;
-    return rewritten;
+    return forms.length === 0 ? err : rewrittenThrown(err, (text) => withoutCredential(text, forms));
 }
 
 /** The three arms of the chain, as the plugin composes them. */

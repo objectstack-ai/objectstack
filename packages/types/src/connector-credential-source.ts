@@ -169,55 +169,146 @@ export function borrowedCredentialForms(auth: PresentedCredential): string[] {
  * query-parameter API key with it.
  */
 export function withoutBorrowedCredential(text: string, auth: PresentedCredential): string {
+    return withoutForms(text, borrowedCredentialForms(auth));
+}
+
+function withoutForms(text: string, forms: readonly string[]): string {
     let out = text;
-    for (const form of borrowedCredentialForms(auth)) out = out.split(form).join('[credential withheld]');
+    for (const form of forms) out = out.split(form).join('[credential withheld]');
     return out;
 }
 
-/**
- * Every text a thrown value carries, its own and those of the errors under it
- * (`cause`, and an `AggregateError`'s `errors`, at any depth): each error's
- * message, stack and own string properties. What a withholding has to read
- * before it may pass an error on as it is.
- */
-export function textsOfThrown(err: unknown): string[] {
-    const texts: string[] = [];
-    const seen = new Set<unknown>();
-    const pending: unknown[] = [err];
-    while (pending.length > 0) {
-        const current = pending.pop();
-        if (typeof current === 'string') texts.push(current);
-        if (!(current instanceof Error) || seen.has(current)) continue;
-        seen.add(current);
-        texts.push(current.message, current.stack ?? '');
-        for (const value of Object.values(current)) if (typeof value === 'string') texts.push(value);
-        const { cause, errors } = current as { cause?: unknown; errors?: unknown };
-        pending.push(cause, ...(Array.isArray(errors) ? errors as unknown[] : []));
-    }
-    return texts;
+/** How far a thrown value is read before it counts as not read: levels below it, values, and characters of text. */
+const THROWN_READ_LIMITS = { depth: 8, values: 1_000, characters: 100_000 };
+
+/** What an error's own properties may leave out: a class can declare these on its prototype. */
+const ERROR_MEMBERS = ['name', 'message', 'stack', 'cause', 'errors', 'code', 'status', 'statusCode'];
+
+function isErrorValue(value: object): boolean {
+    return value instanceof Error || Object.prototype.toString.call(value) === '[object Error]';
 }
 
 /**
- * `err` with every spelling of the presented credential withheld from its
- * message, keeping the marks a caller branches on (`name`, `code`, `status`,
- * `statusCode`). Returned as it is when no text it carries
- * ({@link textsOfThrown}) holds one; otherwise rebuilt without its stack,
- * cause and other properties, which carry the same text. A connector runs every error of a call through this, whichever way its
- * credential was configured.
+ * What a plain record inherits from: another record, to be read with it, or
+ * `null` when that is nothing but the language's own. `undefined` when `value`
+ * is an instance of a class instead.
+ */
+function recordPrototype(value: object): object | null | undefined {
+    const prototype = Object.getPrototypeOf(value) as object | null;
+    if (prototype === null) return null;
+    const { constructor } = prototype;
+    if (constructor !== undefined && constructor.name !== 'Object') return undefined;
+    const isLanguageOwn = constructor !== undefined && Object.getPrototypeOf(prototype) === null;
+    return isLanguageOwn ? null : prototype;
+}
+
+/**
+ * Every text a thrown value carries: a string or a number, an object's keys
+ * and values, and those nested under it. `complete` is `false` when a limit
+ * ({@link THROWN_READ_LIMITS}) was hit or a value could not be read: an
+ * instance of a class other than those named here may hold what no property
+ * shows (a `Request`, a socket).
+ */
+function readThrown(thrown: unknown): { readonly texts: string[]; readonly complete: boolean } {
+    const texts: string[] = [];
+    const seen = new Set<object>();
+    const pending: Array<{ readonly value: unknown; readonly depth: number }> = [{ value: thrown, depth: 0 }];
+    let characters = 0;
+    let values = 0;
+    const take = (text: string): boolean => {
+        characters += text.length;
+        texts.push(text);
+        return characters <= THROWN_READ_LIMITS.characters;
+    };
+    try {
+        for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+            const { value, depth } = next;
+            if (typeof value === 'string' || typeof value === 'number' || typeof value === 'bigint') {
+                if (++values > THROWN_READ_LIMITS.values || !take(String(value))) return { texts, complete: false };
+                continue;
+            }
+            if (typeof value !== 'object' || value === null || seen.has(value)) continue;
+            if (++values > THROWN_READ_LIMITS.values || depth > THROWN_READ_LIMITS.depth) return { texts, complete: false };
+            seen.add(value);
+            const under = (child: unknown) => { pending.push({ value: child, depth: depth + 1 }); };
+            if (value instanceof Date) continue;
+            if (value instanceof URL) {
+                under(value.href);
+            } else if (value instanceof Map || value instanceof Set) {
+                if (value.size > THROWN_READ_LIMITS.values) return { texts, complete: false };
+                for (const [key, child] of value.entries()) { under(key); under(child); }
+            } else if (value instanceof ArrayBuffer || ArrayBuffer.isView(value)) {
+                if (value.byteLength > THROWN_READ_LIMITS.characters) return { texts, complete: false };
+                under(new TextDecoder().decode(ArrayBuffer.isView(value) ? new Uint8Array(value.buffer, value.byteOffset, value.byteLength) : new Uint8Array(value)));
+            } else {
+                const isError = isErrorValue(value);
+                if (!isError && !Array.isArray(value)) {
+                    const inherited = recordPrototype(value);
+                    if (inherited === undefined) return { texts, complete: false };
+                    under(inherited);
+                }
+                const keys = Reflect.ownKeys(value);
+                if (keys.length > THROWN_READ_LIMITS.values) return { texts, complete: false };
+                for (const key of new Set([...keys, ...(isError ? ERROR_MEMBERS : [])])) {
+                    if (typeof key === 'string' && !Array.isArray(value)) under(key);
+                    under((value as Record<PropertyKey, unknown>)[key]);
+                }
+            }
+        }
+    } catch {
+        // A getter, or a proxy, that throws.
+        return { texts, complete: false };
+    }
+    return { texts, complete: true };
+}
+
+/**
+ * A thrown value with every text it carries passed through `rewrite`, for a
+ * caller that has to keep something out of it.
+ *
+ * It is returned as it is only when all of it was read and `rewrite` changes
+ * nothing, whatever was thrown: an error, a string or an object. Otherwise a
+ * string is answered rewritten, and anything else as a new `Error` with the
+ * rewritten message and marks a caller branches on (`name`, `code`, `status`,
+ * `statusCode`) and nothing more: the stack, the cause and every other
+ * property carry the same text. A value too large or too deep to read whole
+ * is answered that way too.
+ */
+export function rewrittenThrown(thrown: unknown, rewrite: (text: string) => string): unknown {
+    if (typeof thrown === 'string') return rewrite(thrown);
+    const { texts, complete } = readThrown(thrown);
+    if (complete && !texts.some((text) => rewrite(text) !== text)) return thrown;
+
+    const read = (key: string): unknown => {
+        try {
+            const value = (thrown as Record<string, unknown>)[key];
+            if (typeof value === 'string') return rewrite(value);
+            return typeof value === 'number' && rewrite(String(value)) === String(value) ? value : undefined;
+        } catch {
+            return undefined;
+        }
+    };
+    const message = read('message');
+    const rebuilt = new Error(typeof message === 'string' ? message : 'the call failed, and what it threw is withheld');
+    rebuilt.stack = undefined;
+    const name = read('name');
+    if (typeof name === 'string') rebuilt.name = name;
+    for (const mark of ['code', 'status', 'statusCode']) {
+        const value = read(mark);
+        if (value !== undefined) Object.assign(rebuilt, { [mark]: value });
+    }
+    return rebuilt;
+}
+
+/**
+ * What a call threw, with every spelling of the presented credential withheld
+ * ({@link rewrittenThrown}). A connector runs every error of a call through
+ * this, whichever way its credential was configured.
  */
 export function withoutBorrowedCredentialThrown(err: unknown, auth: PresentedConnectorAuth): unknown {
     if (auth.type === 'none') return err;
-    if (typeof err === 'string') return withoutBorrowedCredential(err, auth);
-    if (!(err instanceof Error)) return err;
-    if (!textsOfThrown(err).some((text) => withoutBorrowedCredential(text, auth) !== text)) return err;
-    const rebuilt = new Error(withoutBorrowedCredential(err.message, auth));
-    rebuilt.name = err.name;
-    rebuilt.stack = undefined;
-    const marks = err as { code?: unknown; status?: unknown; statusCode?: unknown };
-    for (const mark of ['code', 'status', 'statusCode'] as const) {
-        if (marks[mark] !== undefined) Object.assign(rebuilt, { [mark]: marks[mark] });
-    }
-    return rebuilt;
+    const forms = borrowedCredentialForms(auth);
+    return forms.length === 0 ? err : rewrittenThrown(err, (text) => withoutForms(text, forms));
 }
 
 /**

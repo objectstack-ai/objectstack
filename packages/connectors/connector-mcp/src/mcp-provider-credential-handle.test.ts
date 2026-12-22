@@ -278,7 +278,7 @@ describe('mcp provider — an answer that is not JSON', () => {
         const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`;
         const err = await Promise.resolve(createMcpProviderFactory()(ctx(url, { auth: { type: 'bearer', token: 'tok-secret-1' } })))
             .then(() => undefined, (e: unknown) => e as Error);
-        expect(err?.message).toContain('a body that is not valid JSON');
+        expect(err?.message).toContain("connector 'notion': the MCP server answered with a body that is not valid JSON");
         for (let cur: unknown = err; cur instanceof Error; cur = cur.cause) {
             expect(`${cur.message} ${cur.stack ?? ''}`).not.toMatch(/tok-secret/);
         }

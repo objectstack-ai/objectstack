@@ -119,36 +119,77 @@ export interface OAuth2GrantHandle extends ConnectorCredentialHandle {
     forget(organizationId?: string): void;
 }
 
-/** How many of the credentials last answered for one organization {@link rememberingAnswered} keeps. */
-const ANSWERED_PER_ORGANIZATION = 4;
+/** How many answered credentials {@link rememberingAnswered} keeps for one organization, and in all. */
+const ANSWERED_KEPT = { perOrganization: 4, inAll: 256 };
+
+interface AnsweredCredential {
+    readonly auth: BorrowedConnectorCredential['auth'];
+    /** Its spellings, built on the first failure that needs them. */
+    forms?: readonly string[];
+}
 
 /**
  * `handle`, with the credentials it answered lately kept beside it, in memory
- * only: a provider presents one per dispatch, and a call's failure text has to
- * be withheld from the one it presented, whichever provider threw it. `forms`
- * answers every spelling of them (`borrowedCredentialForms`).
+ * only: a provider presents one per dispatch, and a call's failure has to be
+ * withheld from the one it presented, whichever provider threw it. `forms`
+ * answers every spelling (`borrowedCredentialForms`) of them and of
+ * `resolved`, longest first. The organization answered longest ago is let go
+ * first, and `forget` lets go what the handle forgets.
  */
-export function rememberingAnswered(handle: OAuth2GrantHandle): { readonly handle: OAuth2GrantHandle; forms(): string[] } {
-    const answered = new Map<string | undefined, BorrowedConnectorCredential['auth'][]>();
-    const remembered = async (
+export function rememberingAnswered(
+    handle: OAuth2GrantHandle,
+    resolved: readonly string[] = [],
+): { readonly handle: OAuth2GrantHandle; forms(): readonly string[] } {
+    // Per organization asked for, newest first; the organization asked for last is the map's last.
+    const answered = new Map<string | undefined, readonly AnsweredCredential[]>();
+    let kept = 0;
+    let forms: readonly string[] | undefined;
+    const letGo = (organizationId: string | undefined): readonly AnsweredCredential[] => {
+        const credentials = answered.get(organizationId) ?? [];
+        if (answered.delete(organizationId)) kept -= credentials.length;
+        return credentials;
+    };
+    const remember = (organizationId: string | undefined, auth: AnsweredCredential['auth']): void => {
+        const spelled = JSON.stringify(auth);
+        const before = letGo(organizationId);
+        const same = before.find((credential) => JSON.stringify(credential.auth) === spelled);
+        const now = [same ?? { auth }, ...before.filter((credential) => credential !== same)].slice(0, ANSWERED_KEPT.perOrganization);
+        answered.set(organizationId, now);
+        kept += now.length;
+        if (same === undefined) forms = undefined;
+        while (kept > ANSWERED_KEPT.inAll) {
+            letGo(answered.keys().next().value);
+            forms = undefined;
+        }
+    };
+    const remembering = async (
         request: ConnectorCredentialRequest | undefined,
         answer: Promise<BorrowedConnectorCredential>,
     ): Promise<BorrowedConnectorCredential> => {
         const credential = await answer;
-        const spelled = JSON.stringify(credential.auth);
-        const others = (answered.get(request?.organizationId) ?? []).filter((auth) => JSON.stringify(auth) !== spelled);
-        answered.set(request?.organizationId, [credential.auth, ...others].slice(0, ANSWERED_PER_ORGANIZATION));
+        remember(request?.organizationId, credential.auth);
         return credential;
     };
     return {
         handle: {
             connector: handle.connector,
-            get: (request) => remembered(request, handle.get(request)),
-            refresh: (request) => remembered(request, handle.refresh(request)),
+            get: (request) => remembering(request, handle.get(request)),
+            refresh: (request) => remembering(request, handle.refresh(request)),
             seed: (organizationId, revision, token, rowId) => handle.seed(organizationId, revision, token, rowId),
-            forget: (organizationId) => handle.forget(organizationId),
+            forget: (organizationId) => {
+                handle.forget(organizationId);
+                // A request that named no organization was answered from one's connection, maybe this one's.
+                for (const key of organizationId === undefined ? [...answered.keys()] : [organizationId, undefined]) letGo(key);
+                forms = undefined;
+            },
         },
-        forms: () => [...answered.values()].flat().flatMap((auth) => borrowedCredentialForms(auth)).sort((a, b) => b.length - a.length),
+        forms: () => {
+            forms ??= [
+                ...resolved,
+                ...[...answered.values()].flat().flatMap((credential) => (credential.forms ??= borrowedCredentialForms(credential.auth))),
+            ].sort((a, b) => b.length - a.length);
+            return forms;
+        },
     };
 }
 
