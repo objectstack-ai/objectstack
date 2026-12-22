@@ -43,6 +43,12 @@ export interface KanbanBoardCoreProps {
    * with, supplies it.
    */
   swimlaneTargetDef?: KanbanBoardProps['swimlaneTargetDef'];
+  /**
+   * The swimlane level's own heading and empty-group word — see
+   * `KanbanBoardProps.swimlaneLevelText`. A PROP for the same reason: only
+   * `ObjectKanban` reads the view's `grouping`.
+   */
+  swimlaneLevelText?: KanbanBoardProps['swimlaneLevelText'];
   /** Forwarded unchanged — see `KanbanRendererProps.onCardMove`. */
   onCardMove?: KanbanRendererProps['onCardMove'];
   /**
@@ -143,6 +149,7 @@ export const KanbanBoardCore: React.FC<KanbanBoardCoreProps> = ({
   schema,
   objectFields,
   swimlaneTargetDef,
+  swimlaneLevelText,
   onCardMove,
   cardsMovable,
   rowOpensRecord,
@@ -188,6 +195,7 @@ export const KanbanBoardCore: React.FC<KanbanBoardCoreProps> = ({
         conditionalFormatting={schema.conditionalFormatting}
         objectFields={objectFields}
         swimlaneTargetDef={swimlaneTargetDef}
+        swimlaneLevelText={swimlaneLevelText}
         swimlaneField={schema.swimlaneField}
         countsAreWindowed={schema.countsAreWindowed}
         laneCounts={laneCounts}

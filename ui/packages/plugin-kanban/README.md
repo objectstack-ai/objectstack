@@ -195,6 +195,26 @@ interface KanbanCard {
 }
 ```
 
+### Swimlanes
+
+A board splits into horizontal swimlanes on `swimlaneField`, or, when that key
+is absent, on the first entry of the view's `grouping.fields`. The entry that
+names the swimlane field also gives the swimlanes their text: `label` is drawn
+beside each swimlane's title, and `nullLabel` titles the swimlane of cards with
+no value (default "Uncategorized"). Each is a string or an inline locale map.
+Neither changes the swimlanes, their order or their counts.
+
+```json
+{
+  "type": "object-kanban",
+  "objectName": "oauth_token",
+  "groupBy": "status",
+  "grouping": {
+    "fields": [{ "field": "client_id", "label": "OAuth client", "nullLabel": "No client" }]
+  }
+}
+```
+
 ### Card-click navigation
 
 `navigation` is what a card click opens — the spec's `NavigationConfig` by

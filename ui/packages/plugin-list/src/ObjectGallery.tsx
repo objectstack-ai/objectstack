@@ -8,7 +8,7 @@
 
 import React, { useState, useEffect, useCallback, useMemo, useContext } from 'react';
 import { useDataScope, SchemaRendererContext, useNavigationOverlay, useSafeFieldLabel, useSettledSchema, useDataInvalidation, useFilterScope, useResolvedFilter, usePredicateScope } from '@object-ui/react';
-import { ComponentRegistry, buildExpandFields, getRecordDisplayName, referencedRecordTitle, isEmptyValue, isExpandableFieldType, isDeadlineSettled, resolveAffordance, readWithheldFieldNames, withoutWithheldFilterFields, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT, viewBindingFieldRefs, type SchemaLike } from '@object-ui/core';
+import { ComponentRegistry, buildExpandFields, getRecordDisplayName, groupingLevelEmptyLabel, groupingLevelLabel, referencedRecordTitle, isEmptyValue, isExpandableFieldType, isDeadlineSettled, resolveAffordance, readWithheldFieldNames, withoutWithheldFilterFields, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT, viewBindingFieldRefs, type SchemaLike } from '@object-ui/core';
 import { cn, Card, CardContent, NavigationOverlay, WithheldFieldsNotice } from '@object-ui/components';
 import { usePermissions } from '@object-ui/permissions';
 import type { DataSource, GalleryConfig, ObjectGallerySchema, QueryParams } from '@object-ui/types';
@@ -732,10 +732,13 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
         };
         // Any other structured cell is a value: grouped by its content and
         // drawn in the header by the field's own cell renderer.
-        const segment = (field: string, val: unknown): { key: string; label: string; node?: React.ReactNode } => {
+        // The empty section is DRAWN as the level's `nullLabel` where it declares
+        // one; it sorts by `(empty)` either way, so naming it moves no section.
+        const segment = (level: (typeof groupingFields)[number], val: unknown): { key: string; label: string; node?: React.ReactNode } => {
+            const field = level.field;
             const r = ref(field, val);
             if (r) return { key: r.id, label: r.title ?? r.id };
-            if (isEmptyValue(val)) return { key: '', label: '(empty)' };
+            if (isEmptyValue(val)) return { key: '', label: '(empty)', node: groupingLevelEmptyLabel(level, displayLocale, '(empty)') };
             if (typeof val === 'object') {
                 const json = JSON.stringify(val);
                 const enriched = buildEnrichedField(field);
@@ -745,7 +748,7 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
             return { key: String(val), label: String(val) };
         };
         for (const item of items) {
-            const parts = groupingFields.map((f) => segment(f.field, item[f.field]));
+            const parts = groupingFields.map((f) => segment(f, item[f.field]));
             const key = parts.map((p) => p.key).join(' / ');
             if (!map.has(key)) {
                 map.set(key, {
@@ -767,7 +770,10 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
             const collapsed = key in collapsedGroups ? collapsedGroups[key] : defaultCollapsed;
             return { key, label: entry.label, segments: entry.segments, items: entry.items, collapsed };
         });
-    }, [items, groupingFields, isGrouped, collapsedGroups, defaultCollapsed, objectDef, heldTargetDefs, buildEnrichedField]);
+    }, [items, groupingFields, isGrouped, collapsedGroups, defaultCollapsed, objectDef, heldTargetDefs, buildEnrichedField, displayLocale]);
+    // Each level's own heading, drawn before its value in every section header;
+    // `segments` holds one value per level, in this order.
+    const groupCaptions = (groupingFields ?? []).map((level) => groupingLevelLabel(level, displayLocale));
 
     if (loading && !items.length) return <div className="p-4 text-sm text-muted-foreground">Loading Gallery...</div>;
     // objectui#12217 — the empty state `ListView` draws for a grid, through the
@@ -1004,7 +1010,13 @@ export const ObjectGallery: React.FC<ObjectGalleryProps> = (props) => {
                                     : <ChevronDown className="h-4 w-4 shrink-0" />}
                                 <span className="inline-flex flex-wrap items-center gap-1">
                                     {group.segments.map((part, i) => (
-                                        <React.Fragment key={i}>{i > 0 && ' / '}{part}</React.Fragment>
+                                        <React.Fragment key={i}>
+                                            {i > 0 && ' / '}
+                                            {groupCaptions[i] && (
+                                                <span className="mr-1 text-xs text-muted-foreground group-label-caption">{groupCaptions[i]}</span>
+                                            )}
+                                            {part}
+                                        </React.Fragment>
                                     ))}
                                 </span>
                                 <span className="ml-auto text-xs text-muted-foreground">{group.items.length}</span>

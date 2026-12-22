@@ -4855,7 +4855,9 @@ export interface ObjectKanbanSchema extends BaseSchema {
   /**
    * The FALLBACK source of {@link ObjectKanbanSchema.swimlaneField}:
    * `ObjectKanban` reads `grouping.fields[0].field` when no `swimlaneField` is
-   * authored, and reads nothing else inside the block.
+   * authored. The entry that names the swimlane field also gives the swimlanes
+   * their heading (`label`) and the empty swimlane its title (`nullLabel`);
+   * nothing else inside the block is read.
    *
    * `@objectstack/spec` types this key on the `object-kanban` row as the list
    * view's own `GroupingConfigSchema`, by reference, so the type is the spec's

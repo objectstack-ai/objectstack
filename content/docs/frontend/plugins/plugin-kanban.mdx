@@ -68,6 +68,7 @@ const onCardMove = (cardId: string, fromCol: string, toCol: string, index: numbe
   not movable. With no permission provider mounted it reads open.
 - **Column limits** (WIP limits)
 - **Column totals**: a kanban view's `summarizeField` sums that field over each column's loaded cards in the column header, beside the count (with the count's `+` when the fetch window is full)
+- **Swimlanes**: `swimlaneField`, or else the first `grouping.fields` entry, splits the board into rows. That entry's `label` is drawn beside each swimlane's title, and its `nullLabel` titles the swimlane of cards with no value (default "Uncategorized")
 - **Card badges** for status/priority
 - **Keyboard navigation**
 - **Lazy-loaded** (~100-150 KB loads only when rendered)
