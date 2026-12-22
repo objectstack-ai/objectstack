@@ -228,6 +228,34 @@ describe('objectui#12521 — a desktop task flow on a field-heavy object opens b
     },
   );
 
+  // objectstack#42904 — the console holds the object's definition when it opens
+  // the dialog, and hands it over, so the dialog does not open narrow and widen
+  // when the form's own schema read answers. That read is held open here.
+  it.each(['create', 'edit', 'child-create', 'child-edit'] as const)(
+    '%s: the dialog is at its final width while its schema read is still out',
+    async (flow) => {
+      probe.realModal = true;
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => { release = resolve; });
+      dataSourceStub.getObjectSchema.mockImplementation(async (name: string) => {
+        await held;
+        return OBJECTS.find((o) => o.name === name);
+      });
+      try {
+        await openFlow(flow);
+        const opening = await screen.findByRole('dialog');
+        expect(opening.querySelector('[name="f0"]')).toBeNull();
+        expect(opening.className).toContain('sm:max-w-5xl');
+        release();
+        const drawn = await dialogOnScreen();
+        expect(drawn).toBe(opening);
+        expect(drawn.className).toContain('sm:max-w-5xl');
+      } finally {
+        dataSourceStub.getObjectSchema.mockImplementation(async (name: string) => OBJECTS.find((o) => o.name === name));
+      }
+    },
+  );
+
   it('the phone sheet is unchanged: below sm the dialog carries the same classes as the 95vw dialog did', async () => {
     probe.realModal = true;
     const schema = await openFlow('create');
