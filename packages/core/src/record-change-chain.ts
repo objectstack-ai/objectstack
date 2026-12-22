@@ -27,6 +27,10 @@
  * waits a day before it writes the record that starts the next run is a
  * schedule, not a chain.
  *
+ * Something long-lived that is first created inside a run (a timer, a listener,
+ * a connection) keeps that run's async scope, so what it does later counts
+ * towards that run's chain until the hour is over.
+ *
  * It lives here because its readers (`@objectstack/service-automation` and
  * `@objectstack/service-messaging`) cannot import each other.
  */
