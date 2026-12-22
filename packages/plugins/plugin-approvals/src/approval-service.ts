@@ -250,7 +250,12 @@ import {
 } from './approval-service/prior-values-restore.js';
 import { noticeRefusedRestore } from './approval-service/restore-refused-notice.js';
 import { supersededIds, supersededReturnedIds } from './approval-service/superseded.js';
+import {
+  CLAIM_ATTEMPTS, LostTransitionClaim, REQUEST_ID_PREFIX, claimTransition, recordClaimedAction, retriedDoor,
+  type TransitionClaim, type TransitionHost,
+} from './approval-service/request-transition.js';
 import { attachCanSendBack, sendBackNodeOf } from './approval-service/send-back-offer.js';
+import { BranchMissingError, WAITING_REQUEST_FLOW } from './approval-service/decision-branch.js';
 import {
   type ApprovalJudgement,
   type ApprovalRunRead,
@@ -480,6 +485,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   private readonly engine: ApprovalEngine;
   private readonly clock: ApprovalClock;
   private readonly logger?: ApprovalServiceOptions['logger'];
+  /** [#42744] What every door claims a request's transition through. */
+  private readonly transitions: TransitionHost;
   private automation?: ApprovalResumeSurface;
   private messaging?: ApprovalMessagingSurface;
   private publicBaseUrl: string;
@@ -575,6 +582,15 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
   constructor(opts: ApprovalServiceOptions) {
     this.engine = opts.engine;
+    // [#42744] Each door that moves a request takes effect by a claim on it, and
+    // a door whose claim did not land is run again or refused 409 here, so no
+    // door handles that in its own body.
+    this.transitions = { engine: opts.engine, logger: opts.logger, systemContext: SYSTEM_CTX };
+    this.decideNode = retriedDoor(this.transitions, this.decideNode.bind(this));
+    this.recall = retriedDoor(this.transitions, this.recall.bind(this));
+    this.sendBack = retriedDoor(this.transitions, this.sendBack.bind(this));
+    this.resubmit = retriedDoor(this.transitions, this.resubmit.bind(this));
+    this.reassign = retriedDoor(this.transitions, this.reassign.bind(this));
     // The late-bound slots are read through getters on every call, so a
     // provider attached after construction (`attachTenancyPosture`) is the one
     // the module asks.
@@ -786,6 +802,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   /** Attach (or replace) the automation surface used to resume flow runs. */
   attachAutomation(automation: ApprovalResumeSurface): void {
     this.automation = automation;
+  }
+
+  /** Tell the log of registered flows whose approval step gives a rejection no path of its own (`ApprovalRuns.noticeRegisteredFlows`). */
+  async noticeRegisteredFlows(): Promise<void> {
+    await this.runs.noticeRegisteredFlows();
   }
 
   /**
@@ -3264,6 +3285,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         + `the deployment registers in code.`,
       );
     }
+    await this.runs.noticeOpeningStep(flowSlot, input.flowName, input.nodeId);
     const submitterId = input.submitterId !== undefined ? input.submitterId : (context.userId ?? null);
     // [#25573] `excludeSubmitter: true` (ruling 6377888641, letter B): the
     // submitter is taken off every slate this request can open on. It runs on
@@ -3509,7 +3531,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     }
 
     const now = nowDate.toISOString();
-    const id = uid('areq');
+    const id = uid(REQUEST_ID_PREFIX);
     const processName = `flow:${input.flowName ?? input.nodeId}`;
     // Display labels also ride the config snapshot, where rows opened before
     // the `process_label` / `current_step_label` columns (#23889) carry them;
@@ -3897,6 +3919,106 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   }
 
   /**
+   * What the recorded approvals of `row` amount to, `slot`'s own vote counted
+   * whether or not it is recorded yet.
+   */
+  private async tallyApprovals(
+    row: any, config: ApprovalNodeConfig, behavior: string, slot?: string,
+  ): Promise<{ satisfied: boolean; original: string[]; approved: Set<string> }> {
+    const acts = await this.engine.find('sys_approval_action', {
+      where: { request_id: row.id, step_index: 0, action: 'approve' }, limit: 1000, context: SYSTEM_CTX,
+    });
+    // The SLOTS approved so far — `acted_as`, never `actor_id`: a slot is
+    // compared only with the slot column (#21411).
+    const approved = new Set<string>((acts ?? []).map((a: any) => String(a.acted_as ?? '')).filter(Boolean));
+    if (slot !== undefined) approved.add(slot);
+
+    // Tally against the OPEN-time snapshot (already OOO-substituted) for
+    // every behavior that carries one. Re-resolution survives ONLY as the
+    // back-compat path for requests opened before the snapshot existed —
+    // it cannot ever run for an `expression` approver (#3447 P2: decide has
+    // no flow variables to evaluate against; open time is the only
+    // resolution point), and those always have a snapshot.
+    const snapshotGroups = (config as any).__approverGroups as Record<string, string[]> | undefined;
+    // A directory outage must not fail the vote: the legacy re-resolution keeps
+    // the literal slot it always kept (ADR-0142 D6's refusal is the node's, at
+    // open time).
+    const original = snapshotGroups
+      ? Object.keys(snapshotGroups)
+      : await this.resolver.expandApprovers(
+        { approvers: config.approvers }, parseJson(row.payload_json, undefined), row.organization_id ?? null,
+        {
+          onDirectoryFailure: 'literal',
+          // [ADR-0150 D3] The step's flow is the row's `flow:<name>` process,
+          // [#31696] read from the request's own slot.
+          callerPackageId: this.runs.flowPackageOf(await this.runs.requestFlowKey(row)),
+        },
+      );
+    return {
+      satisfied: this.isApprovalSatisfied(behavior, config, original, snapshotGroups ?? {}, approved),
+      original, approved,
+    };
+  }
+
+  /**
+   * [#42744] The request as it reads now, when it is still `pending` and its
+   * recorded approvals satisfy the step; `undefined` otherwise. Where they do
+   * not, a slot whose vote is recorded and that the slate still names is taken
+   * off it: a co-signer who claimed before that vote was recorded wrote it back.
+   */
+  private async rowOfCompletedTally(requestId: string, behavior: string): Promise<any | undefined> {
+    for (let attempt = 1; attempt <= CLAIM_ATTEMPTS; attempt++) {
+      const rows = await this.engine.find('sys_approval_request', {
+        where: { id: requestId }, limit: 1, context: SYSTEM_CTX,
+      });
+      const row: any = Array.isArray(rows) ? rows[0] : undefined;
+      if (row?.status !== 'pending') return undefined;
+      const tally = await this.tallyApprovals(row, parseJson(row.node_config_json, { approvers: [] } as any), behavior);
+      if (tally.satisfied) return row;
+      const slate = pendingSlateOf(row);
+      const waiting = slate.filter((a) => !tally.approved.has(a));
+      if (waiting.length === slate.length) return undefined;
+      try {
+        await claimTransition(this.transitions, row, {
+          pending_approvers: waiting.join(','), pending_approver_labels: await this.display.slateLabels(waiting),
+        });
+        return undefined;
+      } catch (err) {
+        if (!(err instanceof LostTransitionClaim)) throw err;
+      }
+    }
+    return undefined;
+  }
+
+  /**
+   * [#42744] Claim the outcome of a tally whose last vote is already recorded.
+   * Answers the row it landed on; `undefined` when another call moved the
+   * request out of `pending`, or its votes no longer satisfy the step.
+   */
+  private async claimCompletedTally(
+    requestId: string, behavior: string, from: any, claim: (row: any) => Promise<TransitionClaim>,
+  ): Promise<any | undefined> {
+    let row: any = from;
+    for (let attempt = 1; row && attempt <= CLAIM_ATTEMPTS; attempt++) {
+      try {
+        await claim(row);
+        return row;
+      } catch (err) {
+        if (!(err instanceof LostTransitionClaim)) throw err;
+        row = await this.rowOfCompletedTally(requestId, behavior);
+      }
+    }
+    if (row) {
+      this.logger?.error?.(
+        '[approvals] every vote this request needs is recorded, but its outcome could not be written because its '
+        + 'slate kept changing. It stays pending; an administrator can approve it.',
+        undefined, { request: requestId },
+      );
+    }
+    return undefined;
+  }
+
+  /**
    * [#28658, ruling 6566731522 letter A] Judge each admitted decision output
    * against its declaration, and throw ONE `VALIDATION_FAILED` naming every
    * `outputs.KEY` that does not match. Called before any write.
@@ -4229,6 +4351,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // Non-finalizing votes are checked too — a co-sign that can never reach a
     // resume is just as stuck, and catching it here keeps the tally honest.
     await this.runs.assertRunResumable(runId, requestId);
+    await this.runs.assertRunWaitsOn(runId, requestId);
+    // Rule: a decision is taken only when the step has a branch for it. A vote
+    // that does not finish the step is judged too, as above.
+    const noBranch = await this.runs.missingBranch(raw, APPROVAL_BRANCH_LABELS[input.decision], this.display.readerLabels(context)?.sentence);
+    if (noBranch) throw noBranch;
 
     // Rule: an agent never moves another person's run — refused before any write.
     await refuseDelegatedMoveOfAnotherPersonsRun(context, raw, this.automation, decisionWhat);
@@ -4242,74 +4369,46 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       decision: input.decision, actorId: recordedActor(context), viaOverride, comment: input.comment,
     }, context);
 
-    // Audit the decision first so the quorum/per_group tally below sees it.
-    await this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
-      id: uid('aact'), request_id: requestId, organization_id: org,
-      step_name: nodeId, step_index: 0, action: input.decision,
-      // Two facts (#21411): the PERSON who decided, and the slot the decision
-      // took (see `takenSlot`) — the tally below counts it against the slate
-      // by this very value. An override holds no slot and records none.
-      actor_id: recordedActor(context), acted_as: slot ?? null,
-      comment: input.comment ?? null,
-      // #4466: the override is recorded on the DECISION, not inferred later.
-      // Written as an explicit `false` for an ordinary decision so a reader can
-      // tell "checked, and it was not an override" from a legacy row's `null`.
-      via_override: viaOverride,
-      attachments: input.attachments?.length ? input.attachments : null,
-      created_at: now,
-      // The row's writes act in the request's organization, so a file copy its
-      // attachments field makes is stamped with it, as the row is.
-    }), { context: { ...SYSTEM_CTX, ...(org ? { tenantId: org } : {}) } });
+    // [#42744] Written once this decision's claim on the request has landed.
+    const recordDecision = (claim: TransitionClaim) => recordClaimedAction(
+      this.transitions, claim, { kind: input.decision, actorId: recordedActor(context) },
+      async () => this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
+        id: uid('aact'), request_id: requestId, organization_id: org,
+        step_name: nodeId, step_index: 0, action: input.decision,
+        // Two facts (#21411): the PERSON who decided, and the slot the decision
+        // took (see `takenSlot`) — the tally below counts it against the slate
+        // by this very value. An override holds no slot and records none.
+        actor_id: recordedActor(context), acted_as: slot ?? null,
+        comment: input.comment ?? null,
+        // #4466: the override is recorded on the DECISION, not inferred later.
+        // Written as an explicit `false` for an ordinary decision so a reader can
+        // tell "checked, and it was not an override" from a legacy row's `null`.
+        via_override: viaOverride,
+        attachments: input.attachments?.length ? input.attachments : null,
+        created_at: now,
+        // The row's writes act in the request's organization, so a file copy its
+        // attachments field makes is stamped with it, as the row is.
+      }), { context: { ...SYSTEM_CTX, ...(org ? { tenantId: org } : {}) } }),
+    );
 
     // Multi-approver aggregation on approve (#3266). A rejection always
     // finalizes the node (one veto), so only the approve path can hold it open.
     // `first_response` finalizes on the first approval (falls straight through).
     const behavior = config.behavior ?? 'first_response';
+    // The row the outcome is written on: this door's read, or, for a vote that
+    // turned out to complete the tally once recorded, the row read after it.
+    let row = raw;
     // A privileged override (an admin rescuing a stuck request, #3424) is an
     // authoritative decision, not one vote among the resolved slate — it
     // finalizes the node immediately, regardless of `unanimous`/`quorum`/
     // `per_group`. Only a real slot holder's approval feeds the multi-approver
     // tally below.
     if (input.decision === 'approve' && behavior !== 'first_response' && isSlotHolder) {
-      const acts = await this.engine.find('sys_approval_action', {
-        where: { request_id: requestId, step_index: 0, action: 'approve' }, limit: 1000, context: SYSTEM_CTX,
-      });
-      // The SLOTS approved so far — `acted_as`, never `actor_id`: a slot is
-      // compared only with the slot column (#21411).
-      const approved = new Set<string>((acts ?? []).map((a: any) => String(a.acted_as ?? '')).filter(Boolean));
-
-      // Tally against the OPEN-time snapshot (already OOO-substituted) for
-      // every behavior that carries one. Re-resolution survives ONLY as the
-      // back-compat path for requests opened before the snapshot existed —
-      // it cannot ever run for an `expression` approver (#3447 P2: decide has
-      // no flow variables to evaluate against; open time is the only
-      // resolution point), and those always have a snapshot.
-      const snapshotGroups = (config as any).__approverGroups as Record<string, string[]> | undefined;
-      let original: string[];
-      let groupMap: Record<string, string[]>;
-      if (snapshotGroups) {
-        groupMap = snapshotGroups;
-        original = Object.keys(snapshotGroups);
-      } else {
-        // The decision is already recorded above, so a directory outage here
-        // must not fail it: the legacy re-resolution keeps the literal slot it
-        // always kept (ADR-0142 D6's refusal is the node's, at open time).
-        original = await this.resolver.expandApprovers(
-          { approvers: config.approvers }, parseJson(raw.payload_json, undefined), org,
-          {
-            onDirectoryFailure: 'literal',
-            // [ADR-0150 D3] The step's flow is the row's `flow:<name>` process,
-            // [#31696] read from the request's own slot.
-            callerPackageId: this.runs.flowPackageOf(await this.runs.requestFlowKey(raw)),
-          },
-        );
-        groupMap = {};
-      }
-
-      if (!this.isApprovalSatisfied(behavior, config, original, groupMap, approved)) {
-        const stillPending = original.filter(a => !approved.has(a));
-        await this.engine.update('sys_approval_request', {
-          id: requestId, pending_approvers: stillPending.join(','), updated_at: now,
+      const tally = await this.tallyApprovals(raw, config, behavior, slot);
+      if (!tally.satisfied) {
+        const stillPending = tally.original.filter(a => !tally.approved.has(a));
+        const claim = await claimTransition(this.transitions, raw, {
+          pending_approvers: stillPending.join(','), updated_at: now,
           pending_approver_labels: await this.display.slateLabels(stillPending),
           // #3447 P2: a mid-tally approval may carry outputs too (unanimous /
           // per_group co-sign, each approver contributing their declared keys)
@@ -4321,12 +4420,20 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
               __decisionOutputs: { ...((config as any).__decisionOutputs ?? {}), ...acceptedOutputs },
             }),
           } : {}),
-        }, { context: SYSTEM_CTX });
-        await this.syncApproverIndex(requestId, stillPending, org, now, platformAdminSlotOpened(config));
-        // [#40977] Whoever this decision took off the slate leaves the bell; the decider's own notices stay with the caller.
-        await this.notifier.clearActNoticesOfLeavers(requestId, pendingApprovers, stillPending, [actorId, slot]);
-        const fresh = await this.readBackRequest(requestId, context);
-        return { request: fresh, runId, nodeId, finalized: false, decision: input.decision };
+        });
+        await recordDecision(claim);
+        // [#42744] A co-signer who claimed between this claim and its action
+        // row could not count this vote, so the vote that is recorded last
+        // completes the tally.
+        const completed = await this.rowOfCompletedTally(requestId, behavior);
+        if (!completed) {
+          await this.syncMovedSlate(requestId, org, now);
+          // [#40977] Whoever this decision took off the slate leaves the bell; the decider's own notices stay with the caller.
+          await this.notifier.clearActNoticesOfLeavers(requestId, pendingApprovers, stillPending, [actorId, slot]);
+          const fresh = await this.readBackRequest(requestId, context);
+          return { request: fresh, runId, nodeId, finalized: false, decision: input.decision };
+        }
+        row = completed;
       }
     }
 
@@ -4334,9 +4441,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // #3447 P2: the full accumulated output set — earlier co-sign votes' plus
     // this finalizing decision's — resumes the run and stays snapshotted for
     // the audit trail ("what did the approvers hand the flow").
-    const mergedOutputs: Record<string, unknown> | undefined =
-      acceptedOutputs || (config as any).__decisionOutputs
-        ? { ...((config as any).__decisionOutputs ?? {}), ...(acceptedOutputs ?? {}) }
+    const outputsOf = (from: any): Record<string, unknown> | undefined =>
+      acceptedOutputs || from.__decisionOutputs
+        ? { ...(from.__decisionOutputs ?? {}), ...(acceptedOutputs ?? {}) }
         : undefined;
     // [ADR-0165 D6] A person's decision ends the run's agent chain, by the
     // test the engine asks of the segment it resumes: this decision's writes
@@ -4347,17 +4454,34 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const agentChain = endsChain ? undefined : requestAgentChain(raw);
     // [ADR-0162 Execution item 8] The decision leaves the mark on a request of
     // an approval the check stamped, in the update that records it.
-    await this.engine.update('sys_approval_request', {
-      id: requestId, status: finalStatus, pending_approvers: null, pending_approver_labels: null, completed_at: now, updated_at: now,
-      ...(stampOf(raw) !== undefined ? { unjudged_since: now } : {}),
-      ...(mergedOutputs || endsChain ? {
-        node_config_json: JSON.stringify({
-          ...config,
-          ...(mergedOutputs ? { __decisionOutputs: mergedOutputs } : {}),
-          ...(endsChain ? { [AGENT_CHAIN_ENDED_KEY]: true } : {}),
-        }),
-      } : {}),
-    }, { context: SYSTEM_CTX });
+    const claimOutcome = (from: any): Promise<TransitionClaim> => {
+      const snapshot: any = from === raw ? config : parseJson(from.node_config_json, config);
+      const outputs = outputsOf(snapshot);
+      return claimTransition(this.transitions, from, {
+        status: finalStatus, pending_approvers: null, pending_approver_labels: null, completed_at: now, updated_at: now,
+        ...(stampOf(raw) !== undefined ? { unjudged_since: now } : {}),
+        ...(outputs || endsChain ? {
+          node_config_json: JSON.stringify({
+            ...snapshot,
+            ...(outputs ? { __decisionOutputs: outputs } : {}),
+            ...(endsChain ? { [AGENT_CHAIN_ENDED_KEY]: true } : {}),
+          }),
+        } : {}),
+      });
+    };
+    if (row === raw) {
+      await recordDecision(await claimOutcome(raw));
+    } else {
+      // The vote is recorded and completes the tally. Where another call moves
+      // the request first, that call's outcome stands and it resumes the run.
+      const landed = await this.claimCompletedTally(requestId, behavior, row, claimOutcome);
+      if (!landed) {
+        const fresh = await this.readBackRequest(requestId, context);
+        return { request: fresh, runId, nodeId, finalized: false, decision: input.decision };
+      }
+      row = landed;
+    }
+    const mergedOutputs = outputsOf(row === raw ? config : parseJson(row.node_config_json, config));
     await this.syncApproverIndex(requestId, [], org, now);
     // [#40977] The decision ended the step: no other approver can act on it now.
     await this.notifier.clearActNoticesOfLeavers(requestId, pendingApprovers, [], [actorId, slot]);
@@ -4708,7 +4832,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * submitter abandons the revision window instead of resubmitting. The run
    * is then paused at the revise-window node (no reject edge), so it is
    * terminally cancelled via {@link ApprovalResumeSurface.cancelRun} rather
-   * than resumed.
+   * than resumed. A pending request whose step has no `reject` branch ends its
+   * run the same way, with the runs that wait on it.
    *
    * ## A tolerated resume failure is told in FIELDS too (#15970)
    *
@@ -4801,6 +4926,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const delegated = continuationDelegationOf(context, 'recall an approval request');
     // Rule: an agent never moves another person's run — refused before any write.
     await refuseDelegatedMoveOfAnotherPersonsRun(context, raw, this.automation, 'recall an approval request');
+    // A recall goes on down the step's `reject` branch, the out-edge that
+    // carries the label. Where the step has out-edges and none does, the recall
+    // is still the submitter's way out, so it is recorded and its run is ended,
+    // as from the revise window: it goes on along no other branch. Read before
+    // the first write; a flow that cannot be read refuses the recall, 409.
+    const noBranch = inReviseWindow ? undefined : await this.runs.missingBranch(raw, APPROVAL_BRANCH_LABELS.reject, undefined, true);
 
     // [Ruling record 7447207335, letter A] A recall ends the step as surely as
     // a rejection does, so the service that owns its flow judges it as it
@@ -4823,21 +4954,21 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const runId: string | null = raw.flow_run_id ?? null;
     const now = this.clock.now().toISOString();
 
-    await this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
-      id: uid('aact'), request_id: requestId, organization_id: org,
-      step_name: nodeId, step_index: 0, action: 'recall',
-      actor_id: recordedActor(context), comment: input.comment ?? null, created_at: now,
-    }), { context: SYSTEM_CTX });
-
     // [ADR-0019 R8 ▲9, #40399] A recall from the revise window grows the held
     // set by the fields first changed inside the window.
     const windowHeld = inReviseWindow
       ? await heldReadingsAtWindowClose(this.engine, raw, config.approvalStatusField ?? null, this.logger)
       : undefined;
-    await this.engine.update('sys_approval_request', {
-      id: requestId, status: 'recalled', pending_approvers: null, pending_approver_labels: null, completed_at: now, updated_at: now,
+    const claim = await claimTransition(this.transitions, raw, {
+      status: 'recalled', pending_approvers: null, pending_approver_labels: null, completed_at: now, updated_at: now,
       ...(windowHeld !== undefined ? { prior_values_json: windowHeld } : {}),
-    }, { context: SYSTEM_CTX });
+    });
+    await recordClaimedAction(this.transitions, claim, { kind: 'recall', actorId: recordedActor(context) }, async () =>
+      this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
+        id: uid('aact'), request_id: requestId, organization_id: org,
+        step_name: nodeId, step_index: 0, action: 'recall',
+        actor_id: recordedActor(context), comment: input.comment ?? null, created_at: now,
+      }), { context: SYSTEM_CTX }));
     await this.syncApproverIndex(requestId, [], org, now);
     if (config.approvalStatusField) {
       // [#24577] A recall abandons the request: a field whose options do not
@@ -4899,8 +5030,22 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           if (cancelled === true) ({ resumeError, resumeFailure } = await this.runs.resumeBatchOfRecalledItem(runId, requestId, batch, 'recall', delegated));
         }
       }
+    } else if (runId && noBranch) {
+      resumeError = this.runs.missingRunCapability(runId, requestId, 'the recall', 'cancelRun')
+        ?? await this.runs.waitsElsewhere(runId, requestId, 'the recall');
+      if (!resumeError) {
+        const ended = await this.runs.cancelRunsOfVoidedRequest(
+          requestId, runId, raw.record_run_id ? String(raw.record_run_id) : undefined, delegated, noBranch,
+        );
+        ({ resumeError, resumeFailure } = ended);
+        if (ended.left.length > 0 || !ended.cancelled.includes(runId)) {
+          resumeError = `the recall was recorded on request ${requestId}, but the flow run(s) `
+            + `${(ended.left.length > 0 ? ended.left : [runId]).map((id) => `'${id}'`).join(', ')} behind it could not be cancelled and may stay parked`;
+        }
+      }
     } else if (runId) {
-      resumeError = this.runs.missingRunCapability(runId, requestId, 'the recall', 'resume');
+      resumeError = this.runs.missingRunCapability(runId, requestId, 'the recall', 'resume')
+        ?? await this.runs.waitsElsewhere(runId, requestId, 'the recall');
       if (!resumeError) {
         try {
           const bubbleStrand = await this.runs.serviceResume(runId, {
@@ -5098,6 +5243,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const now = this.clock.now().toISOString();
     const cancelled: string[] = [];
     const voided: Array<{ requestId: string; runId: string; recordRunId?: string }> = [];
+    /** [#42744] The claims lost per request; a request tried again joins the end of `pending`. */
+    const lostClaims = new Map<string, number>();
 
     for (const raw of pending) {
       const requestId = String(raw?.id ?? '');
@@ -5105,32 +5252,26 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       const org = raw?.organization_id ?? null;
       const nodeId: string | null = raw?.flow_node_id ?? raw?.current_step ?? null;
       try {
-        // Audit first, same ordering as every other write path here: if the
-        // status write fails, the trail still records that the platform tried
-        // to void the request, rather than the reverse (a cancelled row whose
-        // history says nothing happened).
-        //
-        // `actor_id` is null on purpose and is the point of the `cancel` kind:
-        // no person did this. Attributing it to a submitter (`recall`) or an
-        // approver (`reject`) would file a decision nobody made.
-        await this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
-          id: uid('aact'), request_id: requestId, organization_id: org,
-          step_name: nodeId, step_index: 0, action: 'cancel',
-          actor_id: null,
-          // [#37531] The catalog's English; a reader with a locale is served it
-          // re-composed from the request's columns (`localizeActionRows`).
-          comment: recordDeletedCancelNoteText({ object, record }),
-          created_at: now,
-        }), { context: SYSTEM_CTX });
-
-        await this.engine.update('sys_approval_request', {
-          id: requestId,
+        const claim = await claimTransition(this.transitions, raw, {
           status: 'cancelled',
           cancel_reason: RECORD_DELETED_CANCEL_REASON,
           pending_approvers: null, pending_approver_labels: null,
           completed_at: now,
           updated_at: now,
-        }, { context: SYSTEM_CTX });
+        });
+        // `actor_id` is null on purpose and is the point of the `cancel` kind:
+        // no person did this. Attributing it to a submitter (`recall`) or an
+        // approver (`reject`) would file a decision nobody made.
+        await recordClaimedAction(this.transitions, claim, { kind: 'cancel', actorId: null }, async () =>
+          this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
+            id: uid('aact'), request_id: requestId, organization_id: org,
+            step_name: nodeId, step_index: 0, action: 'cancel',
+            actor_id: null,
+            // [#37531] The catalog's English; a reader with a locale is served it
+            // re-composed from the request's columns (`localizeActionRows`).
+            comment: recordDeletedCancelNoteText({ object, record }),
+            created_at: now,
+          }), { context: SYSTEM_CTX }));
 
         // See the docstring: the status write alone does not empty the inbox.
         await this.syncApproverIndex(requestId, [], org, now);
@@ -5144,6 +5285,31 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
           });
         }
       } catch (err: any) {
+        if (err instanceof LostTransitionClaim) {
+          // [#42744] Only the slate moved (a co-signer's vote, a reassignment):
+          // the request is still pending on a deleted record, so it is tried
+          // again from the row as it reads now.
+          const moved = await this.pendingRowOf(requestId);
+          const tries = (lostClaims.get(requestId) ?? 0) + 1;
+          lostClaims.set(requestId, tries);
+          if (moved && tries < CLAIM_ATTEMPTS) {
+            pending.push(moved);
+            continue;
+          }
+          if (moved) {
+            this.logger?.warn?.(
+              '[approvals] could not auto-cancel a pending request whose record was deleted: its slate kept changing — '
+              + 'it stays in the inbox pointing at a record that no longer exists',
+              { object, record, request: requestId },
+            );
+            continue;
+          }
+          // A decision or a recall ended the request first, and owns its run.
+          this.logger?.info?.('[approvals] a pending request of a deleted record was moved by another action first; it was not cancelled', {
+            object, record, request: requestId,
+          });
+          continue;
+        }
         // Per request, so one unwritable row cannot skip the rest.
         this.logger?.warn?.(
           '[approvals] could not auto-cancel a pending request whose record was deleted — it stays in '
@@ -5224,6 +5390,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // is gone there is nothing to send back TO, so refuse before writing —
     // same reasoning as decideNode's pre-flight (#4420).
     await this.runs.assertRunResumable(runId, requestId);
+    await this.runs.assertRunWaitsOn(runId, requestId);
 
     const now = this.clock.now().toISOString();
     const maxRevisions = typeof (config as any).maxRevisions === 'number' ? (config as any).maxRevisions : 3;
@@ -5236,6 +5403,12 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       });
       priorSendBacks = Array.isArray(siblings) ? siblings.length : 0;
     }
+    // Rule: a decision is taken only when the step has a branch for it, the
+    // reject a send-back past the revision budget records included.
+    const noBranch = priorSendBacks >= maxRevisions
+      ? await this.runs.missingBranch(raw, APPROVAL_BRANCH_LABELS.reject, this.display.readerLabels(context)?.sentence)
+      : undefined;
+    if (noBranch) throw noBranch;
     // [Ruling record 7344644972, option A] As in decideNode: the owning
     // service judges the send-back before anything is written. Asked as what
     // this call will record: a `revise`, or — past the revision budget, where
@@ -5260,30 +5433,34 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       ? { node_config_json: JSON.stringify({ ...config, [AGENT_CHAIN_ENDED_KEY]: true }) }
       : {};
 
-    // Audit the revise intent first (audit-first, like decideNode) — on the
-    // auto-reject path the trail then reads `revise → reject`, preserving
-    // what the approver actually asked for.
-    await this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
-      id: uid('aact'), request_id: requestId, organization_id: org,
-      step_name: nodeId, step_index: 0, action: 'revise',
-      actor_id: recordedActor(context), acted_as: slot ?? null,
-      comment: input.comment ?? null, created_at: now,
-    }), { context: SYSTEM_CTX });
+    // The revise intent is recorded on both paths: on the auto-reject one the
+    // trail reads `revise → reject`, preserving what the approver asked for.
+    const recordSendBack = (claim: TransitionClaim) => recordClaimedAction(
+      this.transitions, claim, { kind: 'revise', actorId: recordedActor(context) },
+      async () => this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
+        id: uid('aact'), request_id: requestId, organization_id: org,
+        step_name: nodeId, step_index: 0, action: 'revise',
+        actor_id: recordedActor(context), acted_as: slot ?? null,
+        comment: input.comment ?? null, created_at: now,
+      }), { context: SYSTEM_CTX }),
+    );
 
     if (priorSendBacks >= maxRevisions) {
       // Revision budget exhausted — auto-reject (ADR-0044 loop guard).
-      await this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
-        id: uid('aact'), request_id: requestId, organization_id: org,
-        step_name: nodeId, step_index: 0, action: 'reject',
-        actor_id: recordedActor(context), acted_as: slot ?? null,
-        comment: `Auto-rejected: revision limit (${maxRevisions}) exceeded`, created_at: now,
-      }), { context: SYSTEM_CTX });
-      await this.engine.update('sys_approval_request', {
-        id: requestId, status: 'rejected', pending_approvers: null, pending_approver_labels: null, completed_at: now, updated_at: now,
+      const claim = await claimTransition(this.transitions, raw, {
+        status: 'rejected', pending_approvers: null, pending_approver_labels: null, completed_at: now, updated_at: now,
         // [ADR-0162 Execution item 8] A decision, so it leaves the mark.
         ...(stampOf(raw) !== undefined ? { unjudged_since: now } : {}),
         ...chainEndedMark,
-      }, { context: SYSTEM_CTX });
+      });
+      await recordSendBack(claim);
+      await recordClaimedAction(this.transitions, claim, { kind: 'reject', actorId: recordedActor(context) }, async () =>
+        this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
+          id: uid('aact'), request_id: requestId, organization_id: org,
+          step_name: nodeId, step_index: 0, action: 'reject',
+          actor_id: recordedActor(context), acted_as: slot ?? null,
+          comment: `Auto-rejected: revision limit (${maxRevisions}) exceeded`, created_at: now,
+        }), { context: SYSTEM_CTX }));
       await this.syncApproverIndex(requestId, [], org, now);
       if (config.approvalStatusField && !this.holdsBackDecision(raw, config.approvalStatusField)) {
         await this.mirrorStatusField(
@@ -5347,11 +5524,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
     // [ADR-0019 R8, #40399] The reading of the record as the revise window opens.
     const sendBackHeld = await heldReadingsAtSendBack(this.engine, raw, config.approvalStatusField ?? null, this.logger);
-    await this.engine.update('sys_approval_request', {
-      id: requestId, status: 'returned', pending_approvers: null, pending_approver_labels: null, completed_at: now, updated_at: now,
+    await recordSendBack(await claimTransition(this.transitions, raw, {
+      status: 'returned', pending_approvers: null, pending_approver_labels: null, completed_at: now, updated_at: now,
       ...(sendBackHeld !== undefined ? { prior_values_json: sendBackHeld } : {}),
       ...chainEndedMark,
-    }, { context: SYSTEM_CTX });
+    }));
     await this.syncApproverIndex(requestId, [], org, now);
     if (config.approvalStatusField) {
       await this.mirrorStatusField(
@@ -5466,12 +5643,20 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // gone fails the resubmit outright rather than recording a round that can
     // never open (#4420).
     await this.runs.assertRunResumable(runId, requestId);
+    await this.runs.assertRunWaitsOn(runId, requestId, 'resubmit');
+    // Rule: a resubmit is taken only when the revise window has a branch for it.
+    const noBranch = await this.runs.missingBranch(raw, APPROVAL_BRANCH_LABELS.resubmit, this.display.readerLabels(context)?.sentence);
+    if (noBranch) throw noBranch;
 
-    await this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
-      id: uid('aact'), request_id: requestId, organization_id: org,
-      step_name: nodeId, step_index: 0, action: 'resubmit',
-      actor_id: recordedActor(context), comment: input.comment ?? null, created_at: now,
-    }), { context: SYSTEM_CTX });
+    // [#42744] A resubmit leaves the request `returned`, so its claim moves the
+    // stamp: a second resubmit, or a recall, that read the same row is refused.
+    const claim = await claimTransition(this.transitions, raw, { updated_at: now });
+    await recordClaimedAction(this.transitions, claim, { kind: 'resubmit', actorId: recordedActor(context) }, async () =>
+      this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
+        id: uid('aact'), request_id: requestId, organization_id: org,
+        step_name: nodeId, step_index: 0, action: 'resubmit',
+        actor_id: recordedActor(context), comment: input.comment ?? null, created_at: now,
+      }), { context: SYSTEM_CTX }));
     // [ADR-0019 R8 ▲9, #40399] The revise window closes: the held set grows by
     // the fields first changed inside it, written on the returned request
     // BEFORE the resume, so the next round's request carries the grown set.
@@ -5628,25 +5813,6 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     await this.assertReassignTargetResolves(to, raw.organization_id ?? null);
     await this.assertReassignTargetIsNotSubmitter(raw, to, viaOverride, context);
     const now = this.clock.now().toISOString();
-    // Audit first, then mutate — mirrors decideNode(), so a failed audit
-    // write can never leave a moved slot without a trail.
-    await this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
-      id: uid('aact'), request_id: requestId, organization_id: raw.organization_id ?? null,
-      step_name: raw.flow_node_id ?? raw.current_step ?? null, step_index: 0, action: 'reassign',
-      // The hand-off parties are STRUCTURED fields (#4365) — the old default
-      // comment (`"<from> → <to>"`) baked raw user ids into user-facing text.
-      // `comment` is pure user input: absent unless the actor wrote one.
-      // They hold the two SLOT ADDRESSES in their stored spelling — a user id,
-      // an email or a `type:value` literal, exactly as on the slate — because
-      // a reassignment moves a slot, not necessarily a person. That is why
-      // they are slot-address columns like `acted_as`, not `sys_user` lookups
-      // (ADR-0118 D1: a lookup holds an id or null). The person who moved it
-      // is `actor_id`.
-      actor_id: recordedActor(context), acted_as: slot ?? null,
-      reassign_from: from, reassign_to: to,
-      via_override: viaOverride,
-      comment: input.comment ?? null, created_at: now,
-    }), { context: SYSTEM_CTX });
     // per_group / quorum (#3266): carry the delegated slot's group membership to
     // the new approver in the snapshot, so their approval still counts for the
     // original group.
@@ -5660,11 +5826,30 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         configPatch = { node_config_json: JSON.stringify(cfg) };
       }
     } catch { /* snapshot left untouched on parse failure */ }
-    await this.engine.update('sys_approval_request', {
-      id: requestId, pending_approvers: next.join(','), updated_at: now, ...configPatch,
+    const claim = await claimTransition(this.transitions, raw, {
+      pending_approvers: next.join(','), updated_at: now, ...configPatch,
       pending_approver_labels: await this.display.slateLabels(next),
-    }, { context: SYSTEM_CTX });
-    await this.syncApproverIndex(requestId, next, raw.organization_id ?? null, now, platformAdminSlotOpened(raw.node_config_json));
+    });
+    // A slot that moved with nobody on its trail is taken back.
+    await recordClaimedAction(this.transitions, claim, { kind: 'reassign', actorId: recordedActor(context) }, async () =>
+      this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
+        id: uid('aact'), request_id: requestId, organization_id: raw.organization_id ?? null,
+        step_name: raw.flow_node_id ?? raw.current_step ?? null, step_index: 0, action: 'reassign',
+        // The hand-off parties are STRUCTURED fields (#4365) — the old default
+        // comment (`"<from> → <to>"`) baked raw user ids into user-facing text.
+        // `comment` is pure user input: absent unless the actor wrote one.
+        // They hold the two SLOT ADDRESSES in their stored spelling — a user id,
+        // an email or a `type:value` literal, exactly as on the slate — because
+        // a reassignment moves a slot, not necessarily a person. That is why
+        // they are slot-address columns like `acted_as`, not `sys_user` lookups
+        // (ADR-0118 D1: a lookup holds an id or null). The person who moved it
+        // is `actor_id`.
+        actor_id: recordedActor(context), acted_as: slot ?? null,
+        reassign_from: from, reassign_to: to,
+        via_override: viaOverride,
+        comment: input.comment ?? null, created_at: now,
+      }), { context: SYSTEM_CTX }));
+    await this.syncMovedSlate(requestId, raw.organization_id ?? null, now);
 
     await this.notifier.notify({
       topic: 'approval.reassigned',
@@ -6870,15 +7055,16 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // ⛔ `recalled` is REFUSED on the rebuild path, deliberately, and this is
     // the one status where this verb declines rather than reconstructs.
     //
-    // Two status writers and THREE continuation behaviours, two of which issue
+    // Two status writers and FOUR continuation behaviours, three of which issue
     // no continuation at all: `recall` on a `pending` request resumes down
-    // `reject`; `recall` inside a revision window calls `cancelRun` instead
-    // (there is no reject edge at a revise-window node); and the dead-run sweep
-    // marks a request `recalled` for a run that is already gone. Nothing on the
-    // row distinguishes which of the three wrote it, and the two silent ones
-    // have no branch that SHOULD be walked — so any rebuild here is a guess
-    // whose failure mode is opening a fresh pending round on a request somebody
-    // deliberately withdrew, which was measured on the pre-guard build.
+    // `reject`, or cancels the run where the step has no edge labelled `reject`;
+    // `recall` inside a revision window calls `cancelRun` too (a revise-window
+    // node has no reject edge); and the dead-run sweep marks a request `recalled`
+    // for a run that is already gone. Nothing on the row distinguishes which of
+    // the four wrote it, and the three silent ones have no branch
+    // that SHOULD be walked — so any rebuild here is a guess whose failure mode
+    // is opening a fresh pending round on a request somebody deliberately
+    // withdrew, which was measured on the pre-guard build.
     //
     // A recall stranded by a build that HAS the journal replays exactly, from
     // the stash above; this refusal is the pre-journal population only, and it
@@ -6886,11 +7072,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     if (status === 'recalled') {
       throw new Error(
         `INVALID_STATE: request ${requestId} is 'recalled' and carries no journalled continuation, so the ` +
-        `signal cannot be rebuilt: a recall reaches this state three ways (resumed down 'reject', ` +
-        `terminally cancelled inside a revision window, or swept as a dead run) and two of them issue no ` +
-        `continuation at all — replaying the wrong one would re-open a request that was deliberately ` +
-        `withdrawn. Refusing to guess: cancel the run with the engine's cancelRun('${raw.flow_run_id}') if ` +
-        `the withdrawal should stand, or resume it by hand with the signal the flow expects.`,
+        `signal cannot be rebuilt: a recall reaches this state four ways (resumed down 'reject', ` +
+        `cancelled where the step has no edge labelled 'reject', cancelled inside a revision window, or ` +
+        `swept as a dead run) and three of them issue no continuation at all — replaying the wrong one ` +
+        `would re-open a request that was deliberately withdrawn. Refusing to guess: cancel the ` +
+        `run with the engine's cancelRun('${raw.flow_run_id}') if the withdrawal should stand, or resume it by hand with the signal the flow expects.`,
       );
     }
 
@@ -7455,9 +7641,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
   /**
    * Finalise one pending request whose owning run is terminal. Mirrors the
-   * shape of {@link recall} — audit row first (so a crash mid-release leaves a
-   * trace of the intent), then the status transition, approver-index sync and
-   * the optional status-field mirror. No resume/cancel of the run: it is already
+   * shape of {@link recall} — the claim on the request, then its audit row,
+   * approver-index sync and the optional status-field mirror. No resume/cancel of the run: it is already
    * terminal, which is precisely why we are here.
    */
   private async abandonForDeadRun(raw: any, runId: string, runStatus: string): Promise<void> {
@@ -7470,22 +7655,33 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
       ? await heldReadingsAtWindowClose(this.engine, raw, parseJson<any>(raw.node_config_json, {})?.approvalStatusField ?? null, this.logger)
       : undefined;
 
-    await this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
-      id: uid('aact'), request_id: raw.id, organization_id: org,
-      step_name: nodeId, step_index: 0, action: 'recall',
-      // ADR-0118 D1: no person did this, so `actor_id` is null — never a
-      // sentinel in the `sys_user` lookup. The row still reads apart from a
-      // submitter's withdrawal, which records the submitter: this one records
-      // nobody and names the dead run and its status below.
-      actor_id: null,
-      comment: `owning flow run ${runId} is ${runStatus} — request abandoned and record lock released`,
-      created_at: now,
-    }), { context: SYSTEM_CTX });
-
-    await this.engine.update('sys_approval_request', {
-      id: raw.id, status: 'recalled', pending_approvers: null, pending_approver_labels: null, completed_at: now, updated_at: now,
-      ...(windowHeld !== undefined ? { prior_values_json: windowHeld } : {}),
-    }, { context: SYSTEM_CTX });
+    let claim: TransitionClaim;
+    try {
+      claim = await claimTransition(this.transitions, raw, {
+        status: 'recalled', pending_approvers: null, pending_approver_labels: null, completed_at: now, updated_at: now,
+        ...(windowHeld !== undefined ? { prior_values_json: windowHeld } : {}),
+      });
+    } catch (err) {
+      if (!(err instanceof LostTransitionClaim)) throw err;
+      // [#42744] Another action moved the request since this read it, and owns
+      // what follows. One that is still open is read again by the next sweep.
+      this.logger?.info?.('[approvals] a request of an ended run was moved by another action first; it was not closed here', {
+        request: raw.id, run: runId, runStatus,
+      });
+      return;
+    }
+    await recordClaimedAction(this.transitions, claim, { kind: 'recall', actorId: null }, async () =>
+      this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
+        id: uid('aact'), request_id: raw.id, organization_id: org,
+        step_name: nodeId, step_index: 0, action: 'recall',
+        // ADR-0118 D1: no person did this, so `actor_id` is null — never a
+        // sentinel in the `sys_user` lookup. The row still reads apart from a
+        // submitter's withdrawal, which records the submitter: this one records
+        // nobody and names the dead run and its status below.
+        actor_id: null,
+        comment: `owning flow run ${runId} is ${runStatus} — request abandoned and record lock released`,
+        created_at: now,
+      }), { context: SYSTEM_CTX }));
     await this.syncApproverIndex(raw.id, [], org, now);
 
     const config = parseJson<ApprovalNodeConfig>(
@@ -7745,11 +7941,29 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     }), { context: SYSTEM_CTX });
 
     if (taken === 'reassign') {
-      await this.engine.update('sys_approval_request', {
-        id: raw.id, pending_approvers: escalatees.join(','), updated_at: now,
+      const slate = {
+        pending_approvers: escalatees.join(','), updated_at: now,
         pending_approver_labels: await this.display.slateLabels(escalatees),
-      }, { context: SYSTEM_CTX });
-      await this.syncApproverIndex(raw.id, escalatees, raw.organization_id ?? null, now, platformAdminSlotOpened(raw.node_config_json));
+      };
+      // [#42744] The marker above is single-shot, so a claim lost to a move of
+      // the slate alone is taken again on the row as it reads now. Where
+      // somebody ended the request as the sweep reached it, their action stands.
+      let row: any = raw;
+      for (let attempt = 1; ; attempt++) {
+        try {
+          await claimTransition(this.transitions, row, slate);
+          break;
+        } catch (err) {
+          if (!(err instanceof LostTransitionClaim)) throw err;
+          row = await this.pendingRowOf(raw.id);
+          if (row && attempt < CLAIM_ATTEMPTS) continue;
+          this.logger?.[row ? 'warn' : 'info']?.(
+            '[approvals] an overdue request was moved by another action first; it was not reassigned', { request: raw.id },
+          );
+          return;
+        }
+      }
+      await this.syncMovedSlate(raw.id, raw.organization_id ?? null, now);
       await this.notifier.notify({
         topic: 'approval.escalated',
         organizationId: raw.organization_id,
@@ -7789,6 +8003,18 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         // its resume failed is decided, and throws as it always did.
         if (!(await this.stillPending(raw.id, err))) throw err;
         notApplied = true;
+        // Nobody at the clock's door reads a refusal, and only a change of the
+        // flow ends this one. Said once: the marker above keeps every later
+        // sweep off the request.
+        if (err instanceof BranchMissingError) {
+          this.logger?.error?.(
+            `[approvals] SLA escalation '${action}' was not applied: the approval step has no branch for it. The `
+            + 'request stays pending past its deadline until a person acts on it, and every request of this flow meets '
+            + `the same. Give the step an out-edge with the missing label. ${WAITING_REQUEST_FLOW}`,
+            undefined,
+            { request: String(raw.id), node: err.nodeId, missingBranch: err.branch },
+          );
+        }
         await this.engine.insert('sys_approval_action', await this.display.actionRow(raw, {
           id: uid('aact'), request_id: raw.id, organization_id: raw.organization_id ?? null,
           step_name: raw.flow_node_id ?? raw.current_step ?? null, step_index: 0, action: 'comment',
@@ -7888,7 +8114,9 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const rows: any[] = Array.isArray(existing) ? existing : [];
     for (const row of rows) {
       if (desired.has(String(row.approver))) desired.delete(String(row.approver));
-      else await this.engine.delete('sys_approval_approver', { where: { id: row.id }, context: SYSTEM_CTX });
+      // [#42744] The predicate form: a row another call has already taken out is
+      // no rows, never a 404 that stops the door between its claim and its resume.
+      else await this.engine.delete('sys_approval_approver', { where: { id: row.id }, multi: true, context: SYSTEM_CTX });
     }
     for (const approver of desired) {
       await this.engine.insert('sys_approval_approver', {
@@ -7896,6 +8124,35 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
         organization_id: org, created_at: now,
       }, { context: SYSTEM_CTX });
     }
+  }
+
+  /** [#42744] The request as it reads now while it is still `pending`, else `undefined`. Never throws. */
+  private async pendingRowOf(requestId: string): Promise<any | undefined> {
+    try {
+      const rows = await this.engine.find('sys_approval_request', {
+        where: { id: requestId, status: 'pending' }, limit: 1, context: SYSTEM_CTX,
+      });
+      return Array.isArray(rows) ? rows[0] : undefined;
+    } catch (err: any) {
+      this.logger?.warn?.('[approvals] could not read a request again after another action moved it', {
+        request: requestId, error: err?.message ?? String(err),
+      });
+      return undefined;
+    }
+  }
+
+  /**
+   * [#42744] {@link syncApproverIndex} after a door that moved the slate of a
+   * request it left `pending`, from the row as it reads now: a later action may
+   * have ended the request already, and its approvers are not listed again.
+   */
+  private async syncMovedSlate(requestId: string, org: string | null, now: string): Promise<void> {
+    const rows = await this.engine.find('sys_approval_request', {
+      where: { id: requestId }, limit: 1, context: SYSTEM_CTX,
+    });
+    const row: any = Array.isArray(rows) ? rows[0] : undefined;
+    const slate = row?.status === 'pending' ? pendingSlateOf(row) : [];
+    await this.syncApproverIndex(requestId, slate, org, now, platformAdminSlotOpened(row?.node_config_json));
   }
 
   /**

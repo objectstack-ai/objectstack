@@ -12,6 +12,8 @@ import { compareSortValues, getSortValue, referencedRecordTitle, type SortValue 
 import { deriveColumnSummary, listViewGroupOrderColumn, type ListViewGroupHeaderRow } from '@objectstack/spec/ui';
 import { temporalCellText, temporalExtreme, temporalInstant, type TemporalCellFace } from './temporalCellFace';
 import { useGridTranslation } from './objectGridTranslations';
+import { useDisplayLocale } from '@object-ui/i18n';
+import { groupingLevelEmptyLabel } from './objectGridGroupingText';
 
 /** Supported aggregation function types. */
 export type AggregationType = 'sum' | 'count' | 'avg' | 'min' | 'max' | 'count_distinct';
@@ -661,9 +663,12 @@ export function useGroupedDataInOptionOrder(
   const rawFields = config?.fields;
   const fields = useMemo(() => usableGroupingFields(rawFields), [rawFields]);
   const isGrouped = fields.length > 0;
-  // The empty group's heading: the grid's own empty-value string.
+  // The empty group's heading: the level's own `nullLabel` where it declares
+  // one (`GroupingFieldSchema.nullLabel`), else the grid's own empty-value
+  // string.
   const { t } = useGridTranslation();
   const emptyLabel = t('grid.empty');
+  const displayLocale = useDisplayLocale();
 
   // Track which group keys have been explicitly toggled by the user.
   const [toggledKeys, setToggledKeys] = useState<Record<string, boolean>>({});
@@ -704,7 +709,7 @@ export function useGroupedDataInOptionOrder(
             row,
             raw,
             segment: extractValueKey(raw),
-            label: resolved ?? buildSegmentLabel(raw, f.field, formatValue, emptyLabel),
+            label: resolved ?? buildSegmentLabel(raw, f.field, formatValue, groupingLevelEmptyLabel(f, displayLocale, emptyLabel)),
             ...(orderColumn !== undefined ? { orderValue: orderValueOf(row[orderColumn]) } : {}),
           };
         });
@@ -759,7 +764,7 @@ export function useGroupedDataInOptionOrder(
         const segment = buildSegmentKey(row, f.field);
         if (!map.has(segment)) {
           map.set(segment, {
-            label: buildSegmentLabel(row[f.field], f.field, formatValue, emptyLabel),
+            label: buildSegmentLabel(row[f.field], f.field, formatValue, groupingLevelEmptyLabel(f, displayLocale, emptyLabel)),
             rows: [],
           });
           keyOrder.push(segment);
@@ -814,7 +819,7 @@ export function useGroupedDataInOptionOrder(
     };
 
     return buildLevel(data, 0, '', {});
-  }, [data, fields, isGrouped, toggledKeys, aggregations, aggregationsByDepth, formatValue, server, optionRanks, temporalAggregates, emptyLabel]);
+  }, [data, fields, isGrouped, toggledKeys, aggregations, aggregationsByDepth, formatValue, server, optionRanks, temporalAggregates, emptyLabel, displayLocale]);
 
   const toggleGroup = useCallback((key: string) => {
     setToggledKeys((prev) => {
