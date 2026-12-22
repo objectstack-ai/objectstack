@@ -373,3 +373,100 @@ for (const cell of CELLS) {
     },
   );
 }
+
+/**
+ * [#42789] The same door, on the address of a write. An imported table may key
+ * its rows by a number, so the door reads the path id `'1'` as `1` in `where`.
+ * The data API also folds the path id into the payload, where it stayed the
+ * text `'1'`, and every edit was refused `400 UPDATE_ID_MISMATCH`, on SQLite
+ * and PostgreSQL alike. Over real tables the platform did not create.
+ */
+const KEYED = 'rest_number_key_42789';
+const IDENTITY_KEYED = 'rest_identity_key_42789';
+
+const keyed = (name: string) => ({
+  name,
+  label: name,
+  external: { remoteName: name, writable: true },
+  tenancy: { enabled: false },
+  fields: { id: { name: 'id', type: 'number' as const }, title: { name: 'title', type: 'text' as const } },
+});
+
+for (const cell of CELLS) {
+  const config = cell.config();
+  describe.skipIf(!config)(
+    `[#42789] PATCH on an imported table with a number key — ${cell.label}${config ? '' : ` (skipped: set ${cell.env} to run this cell)`}`,
+    () => {
+      let engine: ObjectQL;
+      let driver: any;
+      let patch: (object: string, id: string, body: Record<string, unknown>) => Promise<{ status: number; body: any }>;
+      const titles = async (object: string) =>
+        Object.fromEntries((await engine.find(object, {})).map((r: any) => [String(r.id), r.title]));
+
+      beforeAll(async () => {
+        driver = new SqlDriver({ ...(config as any), schemaMode: 'external' });
+        const objects = cell.id === 'pg' ? [KEYED, IDENTITY_KEYED] : [KEYED];
+        for (const name of objects) {
+          const key = name === IDENTITY_KEYED ? 'integer generated always as identity primary key' : 'bigint primary key';
+          await driver.execute(`drop table if exists ${name}`);
+          await driver.execute(`create table ${name} (id ${key}, title varchar(50))`);
+        }
+        await driver.execute(`insert into ${KEYED} (id, title) values (0, 'zero'), (1, 'one'), (2, 'two'), (9007199254740992, 'even'), (9007199254740993, 'odd')`);
+        if (cell.id === 'pg') await driver.execute(`insert into ${IDENTITY_KEYED} (title) values ('one'), ('two')`);
+
+        engine = new ObjectQL();
+        engine.registerDriver(driver, true);
+        await engine.init();
+        for (const name of objects) {
+          engine.registry.registerObject(keyed(name) as any);
+          await engine.syncObjectSchema(name);
+        }
+        const protocol = new ObjectStackProtocolImplementation(engine as any);
+        const rest = new RestServer(createMockServer() as any, protocol as any, { api: { requireAuth: false } } as any);
+        (rest as any).resolveExecCtx = async () => ({ userId: 'test-user' });
+        rest.registerRoutes();
+        const route = rest.getRoutes().find((r: any) => r.method === 'PATCH' && r.path === '/api/v1/data/:object/:id');
+        expect(route).toBeDefined();
+        patch = async (object, id, body) => {
+          const res = makeRes();
+          await route!.handler({ params: { object, id }, body, query: {}, headers: {} } as any, res);
+          return { status: res._status ?? 200, body: res._json };
+        };
+      });
+
+      afterAll(async () => {
+        for (const name of [KEYED, IDENTITY_KEYED]) await driver?.execute(`drop table if exists ${name}`).catch(() => {});
+        try { await engine?.destroy(); } catch { /* noop */ }
+      });
+
+      it('answers 200 and writes that row alone; the path names the row whatever id the body carries', async () => {
+        const plain = await patch(KEYED, '1', { title: 'edited' });
+        expect(plain.status, JSON.stringify(plain.body)).toBe(200);
+        expect(plain.body.record).toMatchObject({ id: 1, title: 'edited' });
+        const echoed = await patch(KEYED, '1', { id: 2, title: 'edited again' });
+        expect(echoed.status, JSON.stringify(echoed.body)).toBe(200);
+        expect(await titles(KEYED)).toMatchObject({ 0: 'zero', 1: 'edited again', 2: 'two' });
+      });
+
+      it('a missing row is 404, and the row keyed 0 is still written', async () => {
+        const missing = await patch(KEYED, '99', { title: 'x' });
+        expect({ status: missing.status, code: missing.body.code }).toEqual({ status: 404, code: 'RECORD_NOT_FOUND' });
+        const zero = await patch(KEYED, '0', { title: 'nought' });
+        expect(zero.status, JSON.stringify(zero.body)).toBe(200);
+        expect(await titles(KEYED)).toMatchObject({ 0: 'nought' });
+      });
+
+      it('a key past the exact-integer range is refused, never written to the row it rounds to', async () => {
+        const res = await patch(KEYED, '9007199254740993', { title: 'x' });
+        expect({ status: res.status, code: res.body.code }).toEqual({ status: 400, code: 'UPDATE_ID_MISMATCH' });
+        expect(Object.values(await titles(KEYED))).not.toContain('x');
+      });
+
+      it.skipIf(cell.id !== 'pg')('a GENERATED ALWAYS identity key: the statement does not assign it', async () => {
+        const res = await patch(IDENTITY_KEYED, '1', { title: 'edited' });
+        expect(res.status, JSON.stringify(res.body)).toBe(200);
+        expect(await titles(IDENTITY_KEYED)).toEqual({ 1: 'edited', 2: 'two' });
+      });
+    },
+  );
+}

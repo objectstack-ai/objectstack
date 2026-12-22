@@ -66,10 +66,11 @@
  * column types of that object's table, once per table for the life of the
  * driver's knex client. The key is the PHYSICAL table, as `getBuilder`
  * addresses it, so a re-bound external object meets its new table's entry.
- * Nothing invalidates an entry: the driver never changes a key column's type,
- * and DDL made elsewhere is not observable here (as with the Oracle and SQL
- * Server catalog primes). A key retyped elsewhere fails or compares as its
- * old type until restart.
+ * For a leaf nothing invalidates an entry: the driver never changes a key
+ * column's type, and DDL made elsewhere is not observable here (as with the
+ * Oracle and SQL Server catalog primes). A key retyped elsewhere fails or
+ * compares as its old type until restart. The instant order, the other reader
+ * of these entries, does re-read them (`sql-driver-instant-order.ts`).
  *
  * Every other dialect is untouched: SQLite compares by column affinity (the
  * same rows, measured on step 3), MySQL and SQL Server are named as left in
@@ -111,6 +112,9 @@ type ColumnReading = FixedReadLeafKeyCast | null | typeof UNSPELLABLE;
 
 /** Per knex client: the physical table's key → each column's reading, read on the pool. A table with no entry has NO reading. */
 const castsByClient = new WeakMap<object, Map<string, ReadonlyMap<string, ColumnReading>>>();
+
+/** Per knex client: the tables whose reading {@link markColumnBaseTypesStale} asked to be taken again. */
+const staleByClient = new WeakMap<object, Set<string>>();
 
 /** Per caller transaction: the readings taken on its own connection, which may describe tables it has not committed. */
 const castsByTransaction = new WeakMap<object, Map<string, ReadonlyMap<string, ColumnReading>>>();
@@ -228,45 +232,99 @@ export async function primeFixedReadLeafKeyTypes(
 ): Promise<void> {
   const objects = new Set<string>();
   collectLeafKeyObjects(where, object, objects, new Set());
+  for (const target of objects) await primeColumnBaseTypes(source, target, options);
+}
+
+/**
+ * The one catalog read behind {@link primeFixedReadLeafKeyTypes}: `object`'s
+ * table, once per table, where the statement runs (module docblock, "Read
+ * where the statement runs"). A no-op on every dialect but PostgreSQL. A read
+ * that fails or finds no relation records nothing. Answers whether the
+ * catalog was read by this call.
+ */
+export async function primeColumnBaseTypes(
+  source: FixedReadLeafKeySource,
+  object: string,
+  options?: { readonly transaction?: unknown },
+): Promise<boolean> {
   const trx = savepointHost(options?.transaction);
-  for (const target of objects) {
-    // No options: the root client is the cache's key, as the compile site reads it.
-    const builder = source.getBuilder(target) as Knex.QueryBuilder & { _single?: { table?: unknown; schema?: unknown } };
-    const client = builder.client;
-    if (client.dialect !== 'postgresql') return;
-    const table = builder._single?.table;
-    if (typeof table !== 'string') continue;
-    const schema = typeof builder._single?.schema === 'string' ? builder._single.schema : undefined;
-    const key = tableKey(schema, table);
-    if (cacheOf(client).has(key)) continue;
-    if (trx !== undefined && transactionReading(trx, key) !== undefined) continue;
-    let rows: { column_name: string; type_schema: string; type_name: string }[];
-    try {
-      const relation = schema === undefined ? `format('%I', ?::text)` : `format('%I.%I', ?::text, ?::text)`;
-      const bindings = schema === undefined ? [table] : [schema, table];
-      const sql = COLUMN_BASE_TYPES_SQL.replace('%RELATION%', relation);
-      const result = trx === undefined
-        ? await client.raw(sql, bindings)
-        : await trx.transaction((savepoint) => savepoint.raw(sql, bindings));
-      rows = result.rows;
-    } catch {
-      // A catalog that cannot be read records nothing: the leaf is refused
-      // at compile (no reading), and the next door asks again. In a
-      // transaction the savepoint, not the caller's transaction, rolled back.
-      continue;
-    }
-    // No row: the relation is not visible to this session. Nothing is recorded.
-    if (!Array.isArray(rows) || rows.length === 0) continue;
-    const columns = new Map<string, ColumnReading>();
-    for (const row of rows) {
-      let reading: ColumnReading;
-      if (UNCAST_BASE_TYPES.has(`${row.type_schema}.${row.type_name}`)) reading = null;
-      else if (!bindableIdentifier(row.type_schema) || !bindableIdentifier(row.type_name)) reading = UNSPELLABLE;
-      else reading = Object.freeze({ schema: row.type_schema, type: row.type_name });
-      columns.set(row.column_name, reading);
-    }
-    (trx === undefined ? cacheOf(client) : cacheOf(trx, castsByTransaction)).set(key, columns);
+  // No options: the root client is the cache's key, as the compile site reads it.
+  const builder = source.getBuilder(object) as Knex.QueryBuilder & { _single?: { table?: unknown; schema?: unknown } };
+  const client = builder.client;
+  if (client.dialect !== 'postgresql') return false;
+  const table = builder._single?.table;
+  if (typeof table !== 'string') return false;
+  const schema = typeof builder._single?.schema === 'string' ? builder._single.schema : undefined;
+  const key = tableKey(schema, table);
+  if (cacheOf(client).has(key) && staleByClient.get(client)?.has(key) !== true) return false;
+  if (trx !== undefined && transactionReading(trx, key) !== undefined) return false;
+  let rows: { column_name: string; type_schema: string; type_name: string }[];
+  try {
+    const relation = schema === undefined ? `format('%I', ?::text)` : `format('%I.%I', ?::text, ?::text)`;
+    const bindings = schema === undefined ? [table] : [schema, table];
+    const sql = COLUMN_BASE_TYPES_SQL.replace('%RELATION%', relation);
+    const result = trx === undefined
+      ? await client.raw(sql, bindings)
+      : await trx.transaction((savepoint) => savepoint.raw(sql, bindings));
+    rows = result.rows;
+  } catch {
+    // A catalog that cannot be read records nothing: the leaf is refused
+    // at compile (no reading), and the next door asks again. In a
+    // transaction the savepoint, not the caller's transaction, rolled back.
+    return false;
   }
+  // No row: the relation is not visible to this session. Nothing is recorded.
+  if (!Array.isArray(rows) || rows.length === 0) return false;
+  const columns = new Map<string, ColumnReading>();
+  for (const row of rows) {
+    let reading: ColumnReading;
+    if (UNCAST_BASE_TYPES.has(`${row.type_schema}.${row.type_name}`)) reading = null;
+    else if (!bindableIdentifier(row.type_schema) || !bindableIdentifier(row.type_name)) reading = UNSPELLABLE;
+    else reading = Object.freeze({ schema: row.type_schema, type: row.type_name });
+    columns.set(row.column_name, reading);
+  }
+  (trx === undefined ? cacheOf(client) : cacheOf(trx, castsByTransaction)).set(key, columns);
+  if (trx === undefined) staleByClient.get(client)?.delete(key);
+  return true;
+}
+
+/**
+ * The base type {@link primeColumnBaseTypes} recorded for `column` of
+ * `object`'s table, or `undefined` when no reading has it, when it is a text
+ * column, or when its type cannot be spelled. Reads the catalog never.
+ */
+export function primedColumnBaseType(
+  source: FixedReadLeafKeySource,
+  object: string,
+  column: string,
+  transaction?: unknown,
+): FixedReadLeafKeyCast | undefined {
+  const builder = source.getBuilder(object) as Knex.QueryBuilder & { _single?: { table?: unknown; schema?: unknown } };
+  const table = builder._single?.table;
+  if (typeof table !== 'string') return undefined;
+  const key = tableKey(typeof builder._single?.schema === 'string' ? builder._single.schema : undefined, table);
+  const trx = savepointHost(transaction);
+  // The transaction's own reading first: it is the newer one when the client's is stale.
+  const reading = ((trx === undefined ? undefined : transactionReading(trx, key)) ?? castsByClient.get(builder.client)?.get(key))?.get(column);
+  return reading === undefined || reading === null || reading === UNSPELLABLE ? undefined : (reading as FixedReadLeafKeyCast);
+}
+
+/**
+ * Mark the client's reading of `object`'s table stale: the next
+ * {@link primeColumnBaseTypes} reads the catalog again and replaces it. The
+ * reading itself stays until then, because a concurrent door may be between
+ * its own prime and its compile, and a leaf with no reading is refused.
+ */
+export function markColumnBaseTypesStale(source: FixedReadLeafKeySource, object: string): void {
+  const builder = source.getBuilder(object) as Knex.QueryBuilder & { _single?: { table?: unknown; schema?: unknown } };
+  const table = builder._single?.table;
+  if (typeof table !== 'string') return;
+  let stale = staleByClient.get(builder.client);
+  if (stale === undefined) {
+    stale = new Set();
+    staleByClient.set(builder.client, stale);
+  }
+  stale.add(tableKey(typeof builder._single?.schema === 'string' ? builder._single.schema : undefined, table));
 }
 
 /** What the compile does with `record_id` for one outer column, per {@link fixedReadLeafKeyReading}. */
