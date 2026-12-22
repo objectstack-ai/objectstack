@@ -59,7 +59,7 @@ const running = {
   done: 40,
   failed: 1,
   skipped: 1,
-  remaining: 107,
+  remaining: 108,
   running: 1,
 };
 
@@ -71,12 +71,22 @@ const problems = [
 const stopped = {
   ...running,
   status: 'stopped',
-  endReason: 'stopped',
   endedAt: '2026-12-22T06:20:00.000Z',
   stoppedBy: { id: 'usr_8' },
   running: 0,
   remaining: 108,
   problems,
+};
+
+/** The 24 hours ran out: the host skipped the records left, and the batch is completed. */
+const expired = {
+  ...running,
+  status: 'completed',
+  endReason: 'expired',
+  endedAt: '2026-12-23T06:00:00.000Z',
+  skipped: 109,
+  remaining: 0,
+  running: 0,
 };
 
 describe('AiAgentBatchRequestSchema', () => {
@@ -117,7 +127,8 @@ describe('AiAgentBatchPreviewSchema', () => {
 });
 
 describe('AiAgentBatchSchema', () => {
-  it('parses a running batch and a stopped one whole', () => {
+  it('parses a running batch, a stopped one and one the host ended early whole', () => {
+    expect(AiAgentBatchSchema.parse(expired)).toEqual(expired);
     expect(AiAgentBatchSchema.parse(running)).toEqual(running);
     expect(AiAgentBatchSchema.parse(stopped)).toEqual(stopped);
   });
@@ -150,9 +161,9 @@ describe('AiAgentBatchSchema', () => {
 });
 
 describe('AiAgentBatchesResponseSchema', () => {
-  it('lists at most 20 batches', () => {
+  it('reads a longer list than today\'s 20, so a host that lists more does not fail this client', () => {
     const list = (n: number) => AiAgentBatchesResponseSchema.safeParse({ batches: Array.from({ length: n }, () => running) }).success;
-    expect([0, 20, 21].map(list)).toEqual([true, true, false]);
+    expect([0, 20, 21].map(list)).toEqual([true, true, true]);
   });
 
   it('carries no problems: the read of one batch does', () => {

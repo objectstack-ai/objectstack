@@ -98,6 +98,46 @@ export class UndoManager {
     return op;
   }
 
+  /**
+   * Drop `operation` from both stacks: its undo or redo was refused because the
+   * record changed since, so it can be neither undone nor redone any more.
+   */
+  discard(operation: UndoableOperation): void {
+    this.undoStack = this.undoStack.filter((op) => op !== operation);
+    this.redoStack = this.redoStack.filter((op) => op !== operation);
+    this.notify();
+  }
+
+  /**
+   * Record the version the write of an undo or redo of `operation` answered
+   * (objectstack#42809).
+   *
+   * That write put the record back into a state other operations know under its
+   * old version: undoing the second of two updates leaves the record as the
+   * first one wrote it, under a new version. So every operation on the same
+   * record that names the old version names the new one, and the next undo or
+   * redo of the chain is not refused over this one's own write. An operation
+   * that names any other version keeps it: something else changed the record in
+   * between, and its undo must be refused.
+   */
+  recordVersion(operation: UndoableOperation, direction: 'undo' | 'redo', version: string | undefined): void {
+    const own = direction === 'undo' ? 'priorVersion' : 'version';
+    const superseded = operation[own];
+    const restate = (op: UndoableOperation): UndoableOperation => {
+      if (op === operation) return { ...op, [own]: version };
+      if (!superseded || op.objectName !== operation.objectName || op.recordId !== operation.recordId) return op;
+      if (op.version !== superseded && op.priorVersion !== superseded) return op;
+      return {
+        ...op,
+        ...(op.version === superseded ? { version } : {}),
+        ...(op.priorVersion === superseded ? { priorVersion: version } : {}),
+      };
+    };
+    this.undoStack = this.undoStack.map(restate);
+    this.redoStack = this.redoStack.map(restate);
+    this.notify();
+  }
+
   /** Clear all undo and redo history. */
   clear(): void {
     this.undoStack = [];

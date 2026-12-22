@@ -304,7 +304,10 @@ const actionsWidth = () =>
   (screen.queryByTestId('studio-detail-position') && labelsShown() ? POSITION : 0) +
   (screen.queryByTestId('probe-primary') ? PRIMARY : 0) +
   (screen.queryByTestId('studio-detail-more') ? MORE : 0);
-const titleBox = () => Math.max(0, Math.min(TITLE_TEXT, layout.row - LEAD - ICON - chipsWidth() - STATUS - actionsWidth()));
+/** objectstack#42964 — the actions under the title: its line then holds only ‹ › beside it. */
+const ownLine = () => !!document.querySelector('[data-own-line]');
+const titleBox = () =>
+  Math.max(0, Math.min(TITLE_TEXT, layout.row - LEAD - ICON - chipsWidth() - STATUS - (ownLine() ? PAGER : actionsWidth())));
 
 function resizeRow(width: number) {
   layout.row = width;
@@ -341,11 +344,14 @@ describe('on a narrow row the fold follows StudioItemHeader’s rules', () => {
       if (id === 'studio-detail-close') return rect(LEAD);
       if (id === 'studio-item-status') return rect(STATUS);
       if (id === 'studio-detail-title') return rect(titleBox());
+      if (id === 'studio-detail-pager' || this.dataset.slot === 'item-pager') return rect(PAGER);
+      if (id === 'probe-primary') return rect(PRIMARY);
+      if (id === 'studio-detail-more') return rect(MORE);
       if (this.hasAttribute('data-studio-fold-label')) return rect(labelsShown() ? POSITION : 1);
       if (this.parentElement && isRow(this.parentElement)) {
         if (this.dataset.slot === 'identity-chips') return rect(chipsWidth());
         if (this.tagName === 'SPAN') return rect(ICON);
-        if (this.tagName === 'DIV') return rect(actionsWidth());
+        if (this.tagName === 'DIV') return rect(ownLine() ? layout.row : actionsWidth());
       }
       return realRect.call(this);
     });
@@ -399,6 +405,20 @@ describe('on a narrow row the fold follows StudioItemHeader’s rules', () => {
     // The group keeps the position as its name while the text is out of the row.
     expect(screen.getByTestId('studio-detail-pager')).toHaveAccessibleName('Item 3 of 5');
     expect(titleBox()).toBeGreaterThanOrEqual(READABLE);
+  });
+
+  it('a phone (320 px): the primary button and ⋯ take a line under the title, ‹ › stay beside it (objectstack#42964)', () => {
+    layout.row = 320;
+    render(<Header />);
+    // On one line: 320 − 32 − 32 − 30 − 166 = 60 px of title, short of its 100 readable.
+    const row = screen.getByTestId('studio-detail-title').parentElement!;
+    expect(actions()).toHaveAttribute('data-own-line');
+    expect(Array.from(actions().children).map((el) => el.getAttribute('data-testid'))).toEqual(['probe-primary', 'studio-detail-more']);
+    expect(row).toContainElement(screen.getByTestId('studio-detail-pager'));
+    expect(titleBox()).toBeGreaterThanOrEqual(READABLE);
+    resizeRow(900);
+    expect(actions()).not.toHaveAttribute('data-own-line');
+    expect(actions().firstElementChild).toBe(screen.getByTestId('studio-detail-pager'));
   });
 
   it('it follows the row: folds as it narrows, and gives everything back as it widens', () => {

@@ -40,19 +40,21 @@ import { AiAgentBackgroundNotRunningReasonSchema } from './ai-agent-background.z
  * of the five routes, judged by the host on every call; anyone else is refused
  * 403 PERMISSION_DENIED.
  *
+ * **By name alone.** These routes take no `?package=`. When two packages hold an
+ * agent of the name, the host runs the one it serves, and the answers name no
+ * package.
+ *
  * **A preview starts nothing.** It counts the picked records and estimates the
  * time, for the administrator to confirm.
  *
  * **A stop is not an undo.** It keeps the records not started yet from being
- * run. The model call in flight is not cut off, so one more record may still be
- * written after it, and what was written stays written.
+ * run. The run in flight makes no further model call, but an answer it already
+ * has is still written, so one more record may be written after the stop, and the
+ * counts of a stopped batch may change that once. What was written stays written.
  */
 
 /** The most records one batch takes. */
 const BATCH_MAX_RECORDS = 500;
-
-/** The most batches the list answers. */
-const BATCHES_LISTED = 20;
 
 // ── POST …/batches/preview and POST …/batches ─────────────────────────────
 
@@ -70,7 +72,7 @@ const BATCHES_LISTED = 20;
 export const AiAgentBatchRequestSchema = lazySchema(() => z.strictObject({
   object: z.string().min(1).describe('Object the records were picked from: the object the agent\'s writeBack names'),
   recordIds: z.array(z.string().min(1)).min(1).max(BATCH_MAX_RECORDS).describe(
-    'Ids of the records to run the agent on, 1 to 500',
+    'Ids of the records to run the agent on, 1 to 500 as sent; an id sent twice is one record',
   ),
 }));
 
@@ -83,7 +85,7 @@ export const AiAgentBatchRequestSchema = lazySchema(() => z.strictObject({
  */
 export const AiAgentBatchPreviewSchema = lazySchema(() => z.object({
   object: z.string().describe('Object of the records'),
-  total: z.number().int().nonnegative().describe('How many records'),
+  total: z.number().int().nonnegative().describe('How many records, each id counted once'),
   notReadable: z.number().int().nonnegative().describe('How many of the records cannot be read'),
   fields: z.array(z.string()).min(1).describe('The writeBack fields a run writes'),
   overwrites: z.number().int().nonnegative().describe(
@@ -111,8 +113,12 @@ export const AiAgentBatchPreviewSchema = lazySchema(() => z.object({
  * Where a batch is.
  *
  * - `running`: it has not ended.
- * - `completed`: it ended with no record left to run.
- * - `stopped`: it was ended while records were left; `remaining` counts them.
+ * - `completed`: every record has a run that ended, whatever its result. A batch
+ *   the host ended early is here too, with `endReason`: the records left were
+ *   written as skipped runs, so `remaining` is 0. Time running out is one such
+ *   cause (`expired`).
+ * - `stopped`: an administrator stopped it. The records not started have no run
+ *   and stay in `remaining`.
  */
 export const AiAgentBatchStatusSchema = lazySchema(() => z.enum(['running', 'completed', 'stopped']));
 
@@ -143,8 +149,8 @@ export const AiAgentBatchProblemSchema = lazySchema(() => z.object({
  * One batch: the answer of the start, of the read and of the stop. A stop of a
  * batch that already ended answers it unchanged.
  *
- * The counts are records, one run each. After a stop, `remaining` is the
- * records that were never run.
+ * The counts are records, one run each: `done + failed + skipped + remaining`
+ * is `total`, and `running` is a part of `remaining`, not a fifth count.
  */
 export const AiAgentBatchSchema = lazySchema(() => z.object({
   id: z.string().describe('Batch id: the :batchId of the read and stop routes'),
@@ -153,7 +159,10 @@ export const AiAgentBatchSchema = lazySchema(() => z.object({
   fields: z.array(z.string()).min(1).describe('The writeBack fields the runs write'),
   status: AiAgentBatchStatusSchema.describe('running, completed or stopped'),
   endReason: z.string().optional().describe(
-    'Why the batch ended, as the host\'s word; a client that does not know the word shows status alone',
+    'The one cause for which the host ended a completed batch early, skipping every record left: not_configured, '
+    + 'or a word of the skip reasons (paused, no_account, budget_exhausted, agent_changed; expired when its time ran out). Absent on a batch that '
+    + 'ran every record and on one a person stopped, which has stoppedBy. A client that does not know the word '
+    + 'shows status alone',
   ),
   startedBy: z.object({
     id: z.string().describe('User id of the administrator who started it'),
@@ -166,12 +175,19 @@ export const AiAgentBatchSchema = lazySchema(() => z.object({
     id: z.string().describe('User id of the administrator who stopped it'),
     name: z.string().optional().describe('Display name, when the store resolved one'),
   }).optional().describe('Who stopped the batch; absent when no one did'),
-  total: z.number().int().nonnegative().describe('How many records the batch holds'),
+  total: z.number().int().nonnegative().describe(
+    'How many records the batch holds, each id counted once; the sum of done, failed, skipped and remaining',
+  ),
   done: z.number().int().nonnegative().describe('How many records the agent ran on with success'),
   failed: z.number().int().nonnegative().describe('How many records\' runs failed'),
   skipped: z.number().int().nonnegative().describe('How many records were skipped: a check said no before the model was called'),
-  remaining: z.number().int().nonnegative().describe('How many records have not been run; after a stop, the ones that never will be'),
-  running: z.number().int().nonnegative().describe('How many records are being run now'),
+  remaining: z.number().int().nonnegative().describe(
+    'How many records have no ended run, the running one among them; after a stop, the ones not started, which never '
+    + 'will be, and the one that was running until it ends',
+  ),
+  running: z.number().int().nonnegative().describe(
+    'How many of the remaining records are being run now; may stay above 0 for a moment after a stop',
+  ),
   problems: z.array(AiAgentBatchProblemSchema).optional().describe(
     'The records that failed or were skipped, each with its reason; never on a batch of the list',
   ),
@@ -179,10 +195,11 @@ export const AiAgentBatchSchema = lazySchema(() => z.object({
 
 /**
  * `GET …/batches`: the `data` payload. The latest batches of the agent, at most
- * 20, each without its `problems`; the read of one batch carries them.
+ * 20, each without its `problems`; the read of one batch carries them. The number
+ * is not enforced here: a host that lists more must not fail an older client.
  */
 export const AiAgentBatchesResponseSchema = lazySchema(() => z.object({
-  batches: z.array(AiAgentBatchSchema.omit({ problems: true })).max(BATCHES_LISTED).describe(
+  batches: z.array(AiAgentBatchSchema.omit({ problems: true })).describe(
     'The latest batches of this agent, at most 20, without problems',
   ),
 }));
