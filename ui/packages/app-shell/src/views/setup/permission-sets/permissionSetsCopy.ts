@@ -223,6 +223,8 @@ const EN = {
   'save.saving': 'Saving…',
   'save.saved': 'Saved',
   'save.failed': 'The save did not go through: {reason}',
+  'save.scopeNotEnforced':
+    'Not saved: at least one object here uses the record scope “Own and reports”, “Own department” or “Department and below”, and this environment does not enforce them. Set those scopes to “Own” or “Whole organization” under “Object permissions”, and save again.',
   'save.conflict': 'Someone else just changed this permission set; it has been read again. Please make your change again.',
   'save.pendingDraft':
     'This permission set has an unpublished change (for example from Studio or the assistant). Publish or discard it under Studio → Changes first; nothing was saved here.',
@@ -568,6 +570,8 @@ const ZH: Record<PermissionSetsCopyKey, string> = {
   'save.saving': '正在保存…',
   'save.saved': '已保存',
   'save.failed': '保存没有成功：{reason}',
+  'save.scopeNotEnforced':
+    '保存没有成功：这里有对象用了「本人及下属」「本部门」或「本部门及下级」这几档记录范围，当前环境不支持。请在「对象权限」里把它们改为「本人」或「全组织」，再保存。',
   'save.conflict': '这个权限集刚被别人改过，已重新读取。请再修改一次。',
   'save.pendingDraft': '这个权限集有一份还没发布的修改（比如来自 Studio 或 AI 助手）。请先在 Studio 的「更改」里发布或放弃它；这里没有保存任何内容。',
   'save.leave': '有未保存的修改。离开并放弃这些修改？',
