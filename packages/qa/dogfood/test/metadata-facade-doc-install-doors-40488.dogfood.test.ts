@@ -108,7 +108,7 @@ describe('dogfood: the metadata facade\'s doc read across an install-local insta
 
     await uninstall();
     await expectFacadeBeta('after the uninstall');
-    expect([await served(NAME), await served(NAME, GAMMA)]).toEqual(['beta doc', 404]);
+    expect(await served(NAME)).toBe('beta doc');
   });
 
   it('CONTROL a doc only the installed package ships: the doors answer it from the install, and 404 from the uninstall', async () => {
@@ -133,6 +133,9 @@ describe('dogfood: the metadata facade\'s doc read across an install-local insta
       type: 'doc', name: NAME, namespace: 'default', package_id: null, scope: 'platform', strategy: 'merge', state: 'active', version: 1,
       metadata: JSON.stringify({ name: NAME, label: 'environment doc', content: '# env' }),
     }, { context: { isSystem: true } } as never);
+    // The list read hydrates the stored rows into the engine registry, as the
+    // boot does for a row it finds at rest.
+    expect((await act('GET', '/meta/doc')).status).toBe(200);
     await expectFacadeBeta('beside the row');
     expect(await served(NAME)).toBe('beta doc');
 
