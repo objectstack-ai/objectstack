@@ -14,8 +14,8 @@ Metadata-protocol: none
 
 When the out-edges of the node a run is parked on carry labels and none of them is the `branchLabel` the resume names, `AutomationEngine.resume` answers `INVALID_SIGNAL` and lists the node's branches. No node runs and the run stays parked, so a corrected resume continues it. `POST /automation/:name/runs/:runId/resume` answers it as `400`. A node whose out-edges carry no label, or that has none, declares no branches: a resume of it goes on whatever it names.
 
-The contract text of `ResumeSignal.branchLabel` and of the `INVALID_SIGNAL` code states the rule; no type or schema changes.
+The contract text of `ResumeSignal.branchLabel`, of the `INVALID_SIGNAL` code and of `APPROVAL_BRANCH_LABELS.resubmit` states the rule; no type or schema changes.
 
 Migration, for callers: a caller that sends `branchLabel` sends one of the labels on the parked node's out-edges, or leaves it out.
 
-Migration, for flow authors: the decision on an approval step is such a resume and names `approve` or `reject`. Give an approval step one out-edge labelled `approve` and one labelled `reject`.
+Migration, for flow authors: the decision on an approval step is such a resume and names `approve` or `reject`. Give an approval step one out-edge labelled `approve` and one labelled `reject`. A resubmit is one too and names `resubmit`: label the edge that leads from the revise window (the `approval_revise` step) back to the approval step `resubmit`, or leave it without a label.
