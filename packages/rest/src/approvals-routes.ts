@@ -35,6 +35,9 @@
  *   REQUEST time, and the field is not `readonly`, so a value copied at
  *   registration could part from it. The getter reads the field the handler
  *   read, when it read it.
+ * - `config` goes BY VALUE, as `data-action-routes.ts` takes it: the two lock
+ *   doors read `crud.dataPrefix` alone, the prefix `record-lock-routes.ts`
+ *   registers their successors under.
  *
  * Module-level helpers stay where they were and are imported:
  * `APPROVAL_REQUEST_LIST_PARAMS`, `UNDECLARED_WHOLE_NUMBER_PARAM` and
@@ -93,6 +96,36 @@ export const APPROVAL_RECORD_LOCK_PARAMS: readonly string[] = [];
  * headers). A name sent there is refused with the located 400, never dropped.
  */
 export const APPROVAL_RECORD_LOCKS_PARAMS: readonly string[] = [];
+
+/** The path of a record-lock door, the part before `/approvals/records/` first. */
+const APPROVAL_RECORD_LOCK_PATH = /^(.*)\/approvals\/records\/([^/]+\/(?:[^/]+\/lock|locks))\/?$/;
+
+/**
+ * The headers every answer of the two deprecated record-lock doors carries
+ * (ruling 7879734535: kept as published, removed at the next protocol major):
+ * `Deprecation`, and `Link` naming the data layer's lock read of the same
+ * record or records (ADR-0162 D9). The pairing, and the reason there is no
+ * `Sunset` date, are `metaItemLayersDeprecationHeaders`'.
+ *
+ * `requestPath` is the path THIS request arrived on (`IHttpRequest.path`),
+ * never the registered one, which on the environment-scoped mount is a
+ * template no client can request. It is parsed as a URL path because an
+ * adapter may hand it over decoded, and the parse percent-encodes it again. A
+ * request whose path is not a lock door's names no successor: `Deprecation`
+ * alone, never a guessed `Link`.
+ */
+export function approvalRecordLockDeprecationHeaders(
+    requestPath: unknown,
+    dataPrefix: string,
+): { Deprecation: 'true'; Link?: string } {
+    const path = typeof requestPath === 'string' && requestPath.startsWith('/')
+        ? new URL(`http://rest-server.invalid${requestPath}`).pathname
+        : '';
+    const door = APPROVAL_RECORD_LOCK_PATH.exec(path);
+    return door
+        ? { Deprecation: 'true', Link: `<${door[1]}${dataPrefix}/${door[2]}>; rel="successor-version"` }
+        : { Deprecation: 'true' };
+}
 
 /** The body keys `POST {basePath}/approvals/records/:object/locks` reads: `recordIds` alone. */
 const APPROVAL_RECORD_LOCKS_BODY_KEYS: readonly string[] = ['recordIds'];
@@ -212,6 +245,7 @@ function readApprovalStatusFilter(
  * See the module header for why `approvalsServiceProvider` is a getter.
  */
 export interface ApprovalsRouteHost {
+    readonly config: RestServer['config'];
     readonly routeManager: RestServer['routeManager'];
     readonly approvalsServiceProvider: RestServer['approvalsServiceProvider'];
     resolveRequestEnvironmentId: RestServer['resolveRequestEnvironmentId'];
@@ -251,6 +285,11 @@ export function registerApprovalsEndpoints(this: ApprovalsRouteHost, basePath: s
         code: 'NOT_IMPLEMENTED',
         message: 'Approvals service is not configured on this deployment',
     });
+    // Set before the handler's first gate, so a refusal carries it too.
+    const advertiseLockSuccessor = (req: any, res: any) => {
+        const headers = approvalRecordLockDeprecationHeaders(req.path, this.config.crud.dataPrefix);
+        for (const [name, value] of Object.entries(headers)) res.header(name, value);
+    };
     // One request read as the caller, and one `404 REQUEST_NOT_FOUND`, for
     // every door that answers about a single request: `getRequest` answers
     // `null` alike for an id it does not hold and for a request outside the
@@ -524,11 +563,17 @@ export function registerApprovalsEndpoints(this: ApprovalsRouteHost, basePath: s
     // master-detail line belongs to; ruling 7148480184) — and nothing else
     // (`recordLockPayload`). Optional on the contract, so an implementation
     // without it answers 501, never a guess.
+    //
+    // DEPRECATED, with the page door below (ruling 7879734535): both answer as
+    // published until the next protocol major removes them. The one lock read
+    // is the data layer's (`record-lock-routes.ts`, ADR-0162 D9), which each
+    // answer's headers name.
     this.routeManager.register({
         method: 'GET',
         path: `${dataPath}/approvals/records/:object/:recordId/lock`,
         handler: async (req: any, res: any) => {
             try {
+                advertiseLockSuccessor(req, res);
                 const environmentId = isScoped ? req.params?.environmentId : undefined;
                 const context = await this.resolveExecCtx(environmentId, req);
                 if (this.enforceAuth(req, res, context)) return;
@@ -565,6 +610,7 @@ export function registerApprovalsEndpoints(this: ApprovalsRouteHost, basePath: s
         path: `${dataPath}/approvals/records/:object/locks`,
         handler: async (req: any, res: any) => {
             try {
+                advertiseLockSuccessor(req, res);
                 const environmentId = isScoped ? req.params?.environmentId : undefined;
                 const context = await this.resolveExecCtx(environmentId, req);
                 if (this.enforceAuth(req, res, context)) return;

@@ -1,72 +1,127 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * #41042 — the newest-request-per-run read behind `viewer.superseded` and
- * `assertLatestForRun`: what one list call costs. The rule itself is pinned
- * through the real service in `approval-revise.test.ts`.
+ * The rule behind `viewer.superseded` and `assertLatestForRun`, read by read:
+ * what one list call costs (#41042), and which newer request on the run
+ * supersedes a returned one (#42184). The rule through the real service and
+ * automation engine is pinned in `approval-revise.test.ts`.
  */
 
 import { describe, expect, it } from 'vitest';
+import { SysApprovalAction } from '../sys-approval-action.object.js';
 import { SysApprovalRequest } from '../sys-approval-request.object.js';
-import { RUN_READS_AT_ONCE, newestRequestIdByRun } from './superseded.js';
+import { RUN_READS_AT_ONCE, newestRequestByRun, supersededIds, supersededReturnedIds } from './superseded.js';
 
-/** A `find`-only reader of `sys_approval_request` that counts reads in flight (the module calls nothing else). */
-function countingReader(rowsByRun: Record<string, Array<{ id: string; created_at: string }>>) {
+/** A `find`-only reader over `tables` that counts reads in flight (the module calls nothing else). */
+function countingReader(tables: Record<string, any[]>) {
   let inFlight = 0;
   let peak = 0;
-  const asked: any[] = [];
+  const asked: Array<{ object: string; opts: any }> = [];
   return {
     asked,
     peak: () => peak,
     async find(object: string, opts: any) {
-      if (object !== 'sys_approval_request') throw new Error(`unexpected object ${object}`);
-      const keys = Object.keys(opts?.where ?? {});
-      if (keys.length !== 1 || keys[0] !== 'flow_run_id' || typeof opts.where.flow_run_id !== 'string') {
+      const where = Object.entries(opts?.where ?? {});
+      if (!where.length || where.some(([key, v]) => key.startsWith('$') || typeof v !== 'string')) {
         throw new Error(`unsupported where ${JSON.stringify(opts?.where)}`);
       }
-      asked.push(opts);
+      asked.push({ object, opts });
       inFlight += 1;
       peak = Math.max(peak, inFlight);
       await new Promise((r) => setTimeout(r, 1));
       inFlight -= 1;
-      const run = opts.where.flow_run_id;
-      const rows = [...(rowsByRun[run] ?? [])]
-        .sort((a, b) => (a.created_at < b.created_at ? 1 : -1))
-        .map((r) => ({ ...r, flow_run_id: run }));
+      let rows = (tables[object] ?? []).filter((row) => where.every(([key, v]) => row[key] === v));
+      for (const { field, order } of [...(opts.orderBy ?? [])].reverse()) {
+        const dir = order === 'desc' ? -1 : 1;
+        rows = [...rows].sort((a, b) => (a[field] < b[field] ? -dir : a[field] > b[field] ? dir : 0));
+      }
       return rows.slice(0, opts.limit);
     },
   };
 }
 
-describe('newestRequestIdByRun (#41042)', () => {
+const at = (second: number) => `2026-12-01T00:00:${String(second).padStart(2, '0')}.000Z`;
+const request = (id: string, node: string | null, second: number, status = 'returned', run = 'run_1') =>
+  ({ id, flow_run_id: run, flow_node_id: node, created_at: at(second), status });
+const resubmit = (requestId: string, second: number) =>
+  ({ id: `act_${requestId}_${second}`, request_id: requestId, action: 'resubmit', created_at: at(second) });
+
+describe('newestRequestByRun (#41042)', () => {
   it('reads each distinct run once, limit 1, projected, and never more than RUN_READS_AT_ONCE at a time', async () => {
-    const rowsByRun: Record<string, Array<{ id: string; created_at: string }>> = {};
-    const runs: string[] = [];
-    for (let i = 0; i < 30; i++) {
-      runs.push(`run_${i}`);
-      rowsByRun[`run_${i}`] = [
-        { id: `r${i}_1`, created_at: '2026-12-01T00:00:00Z' },
-        { id: `r${i}_2`, created_at: '2026-12-02T00:00:00Z' },
-      ];
-    }
-    const reader = countingReader(rowsByRun);
+    const runs = Array.from({ length: 30 }, (_, i) => `run_${i}`);
+    const reader = countingReader({
+      sys_approval_request: runs.flatMap((run) => [
+        request(`${run}_1`, 'a', 1, 'returned', run), request(`${run}_2`, 'a', 2, 'pending', run),
+      ]),
+    });
     // Duplicates and an empty id cost nothing extra.
-    const newest = await newestRequestIdByRun(reader as any, [...runs, runs[0], '']);
+    const newest = await newestRequestByRun(reader as any, [...runs, runs[0], '']);
 
     expect(reader.asked).toHaveLength(30);
     expect(reader.peak()).toBeGreaterThan(1);
     expect(reader.peak()).toBeLessThanOrEqual(RUN_READS_AT_ONCE);
-    for (const opts of reader.asked) {
+    for (const { opts } of reader.asked) {
       expect(opts.limit).toBe(1);
-      expect(opts.fields).toEqual(['id', 'flow_run_id', 'created_at']);
-      expect(opts.orderBy).toEqual([{ field: 'created_at', order: 'desc' }]);
+      expect(opts.fields).toEqual(['id', 'flow_run_id', 'flow_node_id', 'created_at']);
+      expect(opts.orderBy).toEqual([{ field: 'created_at', order: 'desc' }, { field: 'id', order: 'desc' }]);
     }
     expect(newest.size).toBe(30);
-    expect(newest.get('run_7')).toBe('r7_2');
+    expect(newest.get('run_7')?.id).toBe('run_7_2');
   });
 
-  it('sys_approval_request declares the index the read seeks by', () => {
-    const indexed = (SysApprovalRequest.indexes ?? []).map((i: any) => i.fields.join(','));
-    expect(indexed).toContain('flow_run_id,created_at');
+  it('two requests stamped the same instant read in one order, whichever was stored first', async () => {
+    const [lo, hi] = [request('req_a', 'a', 1), request('req_b', 'a', 1)];
+    for (const stored of [[lo, hi], [hi, lo]]) {
+      const newest = await newestRequestByRun(countingReader({ sys_approval_request: stored }) as any, ['run_1']);
+      expect(newest.get('run_1')?.id).toBe('req_b');
+    }
+  });
+
+  it('the objects declare the indexes the reads seek by', () => {
+    const indexed = (object: any) => (object.indexes ?? []).map((i: any) => i.fields.join(','));
+    expect(indexed(SysApprovalRequest)).toContain('flow_run_id,created_at');
+    expect(indexed(SysApprovalAction)).toContain('request_id,created_at');
+  });
+});
+
+describe('which newer request supersedes a returned one (#42184)', () => {
+  const cases: Array<[string, any[], any[], boolean, number]> = [
+    ['nothing newer', [], [], false, 1],
+    ['a sibling on another node, no resubmit', [request('b', 'other', 3, 'recalled')], [], false, 3],
+    ['the next round, same node', [request('r2', 'step', 3, 'pending')], [resubmit('r1', 2)], true, 1],
+    ['a newer request on the node with no resubmit recorded', [request('r2', 'step', 3, 'pending')], [], true, 1],
+    ['a later node after the resubmit', [request('n', 'other', 3, 'pending')], [resubmit('r1', 2)], true, 2],
+    ['a later node stamped with the resubmit', [request('n', 'other', 2, 'pending')], [resubmit('r1', 2)], true, 2],
+    ['a sibling from before a resubmit that opened nothing', [request('b', 'other', 2, 'recalled')], [resubmit('r1', 3)], false, 3],
+    ['a later node past an unrecorded round of the node',
+      [request('r2', 'step', 2, 'approved'), request('n', 'other', 3, 'pending')], [], true, 3],
+    ['a newer request that names no node', [request('x', null, 3, 'pending')], [], true, 1],
+  ];
+
+  it.each(cases)('%s', async (_name, others, actions, superseded, reads) => {
+    const r1 = request('r1', 'step', 1);
+    const reader = countingReader({ sys_approval_request: [r1, ...others], sys_approval_action: actions });
+    expect((await supersededIds(reader as any, [r1])).has('r1')).toBe(superseded);
+    expect(reader.asked).toHaveLength(reads);
+    for (const { opts } of reader.asked) expect(opts.limit).toBe(1);
+  });
+
+  it('a request of another status is superseded by any newer one, and the served leaf never asks about it', async () => {
+    const done = request('r1', 'step', 1, 'approved');
+    const reader = countingReader({ sys_approval_request: [done, request('n', 'other', 2, 'pending')] });
+    expect([...await supersededIds(reader as any, [done])]).toEqual(['r1']);
+    reader.asked.length = 0;
+    expect([...await supersededReturnedIds(reader as any, [done])]).toEqual([]);
+    expect(reader.asked).toHaveLength(0);
+  });
+
+  it('a page of returned requests keeps its follow-up reads within RUN_READS_AT_ONCE', async () => {
+    const page = Array.from({ length: 30 }, (_, i) => request(`r${i}`, 'step', 1, 'returned', `run_${i}`));
+    const reader = countingReader({
+      sys_approval_request: page.flatMap((r) => [r, request(`${r.id}_b`, 'other', 2, 'recalled', r.flow_run_id)]),
+    });
+    expect((await supersededReturnedIds(reader as any, page)).size).toBe(0);
+    expect(reader.asked).toHaveLength(90);
+    expect(reader.peak()).toBeLessThanOrEqual(RUN_READS_AT_ONCE);
   });
 });

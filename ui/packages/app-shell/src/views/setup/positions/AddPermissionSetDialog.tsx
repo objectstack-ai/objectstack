@@ -17,6 +17,10 @@
  * the second write fails after the first landed, the dialog says the set
  * grants nothing to anyone yet and offers the retry, which is that write
  * alone.
+ *
+ * The record scopes it offers are the ones an adjustment of an app's set
+ * offers (ADR-0168 R12): the hierarchy depths only once discovery says this
+ * deployment enforces them, because the publish refuses them otherwise.
  */
 
 import * as React from 'react';
@@ -36,10 +40,12 @@ import { toast } from 'sonner';
 import { useMetadataType } from '../../../providers/MetadataProvider.js';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
 import { usePackageCreateAsk } from '../../metadata-admin/PackageCreateAsk.js';
+import { scopeChoicesOf } from '../permission-sets/permissionSetAdjustment.js';
+import { refusedForHierarchyScope } from '../permission-sets/permissionSetsCopy.js';
+import { useHierarchyScopesEnforced } from '../permission-sets/useHierarchyScopesEnforced.js';
 import { usePositionsCopy, type PositionsCopyKey } from './positionsCopy.js';
 import {
   ORGANIZATION_CUSTOMIZATION_PACKAGE_ID,
-  RECORD_SCOPES,
   SINGLE_OPS,
   adjustedSetRows,
   delegatesLosingReach,
@@ -200,6 +206,8 @@ export interface AddSinglePermissionDialogProps {
   setExists: boolean;
   /** The objects to pick from, by label. */
   objects: ReadonlyArray<{ name: string; label: string }>;
+  /** Whether this deployment enforces the hierarchy depths; they are not offered otherwise. */
+  hierarchyEnforced: boolean;
   /** The delegates the first single permission takes out of reach, when the set is not on the position yet. */
   delegateWarning?: React.ReactNode;
   /** Runs the writes; answers `null` when they landed, else the refusal and, after a partial failure, the retry. */
@@ -213,6 +221,7 @@ export function AddSinglePermissionDialog({
   setLabel,
   setExists,
   objects,
+  hierarchyEnforced,
   delegateWarning,
   onAdd,
   onClose,
@@ -220,7 +229,10 @@ export function AddSinglePermissionDialog({
   const { c } = usePositionsCopy();
   const [object, setObject] = React.useState('');
   const [ops, setOps] = React.useState<SingleOp[]>(['read']);
-  const [scope, setScope] = React.useState<RecordScope | ''>('');
+  const [pickedScope, setScope] = React.useState<RecordScope | ''>('');
+  const scopes = scopeChoicesOf(undefined, hierarchyEnforced);
+  // A pick the deployment stopped offering is no pick: the select shows, and the write sends, the object's default.
+  const scope = pickedScope !== '' && scopes.includes(pickedScope) ? pickedScope : '';
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [retry, setRetry] = React.useState<(() => Promise<string | null>) | null>(null);
@@ -292,7 +304,7 @@ export function AddSinglePermissionDialog({
               data-testid="position-single-scope"
             >
               <option value="">{c('what.scope.default')}</option>
-              {RECORD_SCOPES.map((s) => (
+              {scopes.map((s) => (
                 <option key={s} value={s}>
                   {c(SCOPE_COPY[s])}
                 </option>
@@ -341,13 +353,19 @@ export function AddSinglePermissionDialog({
   );
 }
 
-/** The sentence a single-permission outcome other than success says. */
+/**
+ * The sentence a single-permission outcome other than success says. The
+ * publish judges the whole supplemental set, so a hierarchy depth stored while
+ * the deployment enforced it refuses every later single permission: that
+ * refusal carries no sentence for the person, so it is worded here.
+ */
 export function singleRefusal(
   outcome: Exclude<SinglePermissionOutcome, { kind: 'published' }>,
   setLabel: string,
   c: ReturnType<typeof usePositionsCopy>['c'],
 ): string {
   if (outcome.kind === 'set-pending-draft') return c('single.pendingDraft');
+  if (outcome.kind === 'set-refused' && refusedForHierarchyScope(outcome.error)) return c('single.scopeNotEnforced', { set: setLabel });
   if (outcome.kind === 'set-refused') return c('write.failed', { reason: refusalSentence(outcome.error) });
   const inner = outcome.outcome;
   const reason =
@@ -382,6 +400,7 @@ export function SinglePermissionFlow({
   const client = useMetadataClient();
   const { ask, dialog: askDialog } = usePackageCreateAsk();
   const { items } = useMetadataType('object');
+  const hierarchyEnforced = useHierarchyScopesEnforced(true);
   const label = positionLabelOf(position);
   const setName = supplementalSetName(position.name);
   const existing = data.setsByName.get(setName);
@@ -409,6 +428,7 @@ export function SinglePermissionFlow({
         setLabel={setLabel}
         setExists={!!existing}
         objects={objects}
+        hierarchyEnforced={hierarchyEnforced}
         delegateWarning={<DelegateReachWarning losses={losses} />}
         onClose={onClose}
         onAdd={async (grant) => {

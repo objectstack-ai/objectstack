@@ -20,6 +20,7 @@ export {
   PRINT_CHROMIUM_PATH_ENV,
   PRINT_BROWSER_ENDPOINT_ENV,
   PRINT_CONSOLE_URL_ENV,
+  PRINT_BROWSER_TOKEN_ENV,
   type PrintPlacement,
   type PrintPlacementOptions,
 } from './config.js';

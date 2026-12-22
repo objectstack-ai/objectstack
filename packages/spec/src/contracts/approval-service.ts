@@ -1715,6 +1715,11 @@ export interface IApprovalService {
    * @param recordId - The target record's id
    * @returns `{ locked, lockSource }` for a locked record, `{ locked: false }`
    *   for an unlocked one, or `null` when the caller cannot read that record
+   * @deprecated Read the data layer's lock instead: `client.data.getRecordLock`,
+   *   `GET /api/v1/data/{object}/{id}/lock`. It answers for closed states and
+   *   approvals alike and says which in `lockReason`; this member answers for a
+   *   pending request only. It answers as published until the next protocol
+   *   major (20) removes it.
    */
   getRecordLock?(
     object: string,
@@ -1759,6 +1764,11 @@ export interface IApprovalService {
    * @param object - The target object's name
    * @param recordIds - The target records' ids, at least one
    * @returns One entry per id, in order
+   * @deprecated Read the data layer's locks instead:
+   *   `client.data.getRecordLocks`, `POST /api/v1/data/{object}/locks`. Entry
+   *   `i` answers for closed states and approvals alike and says which in
+   *   `lockReason`; this member answers for pending requests only. It answers
+   *   as published until the next protocol major (20) removes it.
    */
   getRecordLocks?(
     object: string,

@@ -33,7 +33,9 @@ import { findPlacingGroup, groupAt, groupPath, withGroupAt, type GroupSite } fro
  *    A declared list without `'*'` and no entry for it is left to the author
  *    in sources (a TODO: an entry would add a tab the page does not draw) and
  *    deleted at rest. A title on an audit FK (`created_by`, `updated_by`,
- *    `owner_id`) is deleted with a notice: no list is drawn for it.
+ *    `owner_id`) is deleted with a notice: no list is drawn for it. Where its
+ *    parent is not in `objects[]`, the TODO (sources) and the notice (at
+ *    rest) say the same and prescribe no `relatedLists` entry.
  *  - `inlineTitle` → the `label` of the parent's field group that places the
  *    child (the group 2a's `field-inline-grid-keys-to-placing-group` finds).
  *    Where that group holds only the table (no `fields`, and no field of the
@@ -73,6 +75,15 @@ const REMAINDER = '*';
  * None of those copies is exported, so the set is restated here.
  */
 const AUDIT_FK_FIELDS: ReadonlySet<string> = new Set(['created_by', 'updated_by', 'owner_id']);
+
+/**
+ * Why a `relatedListTitle` on an audit FK titles nothing: the one reason every
+ * branch gives, whether or not the parent is an object of the stack, so no
+ * branch prescribes a `relatedLists` entry for it.
+ */
+const auditTitleReason = (field: string, parent: string) =>
+  `'${field}' is an audit relationship, for which no related list is drawn on '${parent}', `
+  + `so the title had no list to head`;
 
 type Key = 'relatedListTitle' | 'inlineTitle';
 
@@ -284,16 +295,20 @@ const fieldTitleKeysToParent: MetadataConversion = {
           if (RELATIONSHIP_TYPES.has(def.type) && pIndex === undefined && !atRest) {
             for (const key of present) {
               outcomes.set(outcomeKey(child, name, key), { kind: 'todo' });
+              const declares = `The relationship '${child}.${name}' declares ${key} and its parent '${parent}' is not an `
+                + `object of this stack`;
               context?.reportTodo?.({
                 path: path(key),
                 from: JSON.stringify(def[key]),
-                reason:
-                  `The relationship '${child}.${name}' declares ${key} and its parent '${parent}' is not an object of `
-                  + `this stack, so the parent cannot be edited here. Left as stored; delete the key, and write `
-                  + (key === 'relatedListTitle'
-                    ? `{ list: '${child}', label } on the relatedLists of '${parent}'`
-                    : `the label of the field group of '${parent}' whose relatedList names '${child}'`)
-                  + `, where '${parent}' is defined.`,
+                // An audit FK's title has no list to head, wherever its parent
+                // is defined: the TODO says to delete it and prescribes no entry.
+                reason: key === 'relatedListTitle' && AUDIT_FK_FIELDS.has(name)
+                  ? `${declares}. Left as stored; delete the key: ${auditTitleReason(name, parent)}, and it has no effect.`
+                  : `${declares}, so the parent cannot be edited here. Left as stored; delete the key, and write `
+                    + (key === 'relatedListTitle'
+                      ? `{ list: '${child}', label } on the relatedLists of '${parent}'`
+                      : `the label of the field group of '${parent}' whose relatedList names '${child}'`)
+                    + `, where '${parent}' is defined.`,
               });
             }
             nextFields[name] = def;
@@ -314,7 +329,9 @@ const fieldTitleKeysToParent: MetadataConversion = {
           if (pIndex === undefined) {
             for (const key of present) {
               deleted(key, key === 'relatedListTitle'
-                ? `write { list: '${child}', label } on the relatedLists of '${parent}'`
+                ? (AUDIT_FK_FIELDS.has(name)
+                  ? auditTitleReason(name, parent)
+                  : `write { list: '${child}', label } on the relatedLists of '${parent}'`)
                 : `write the label of the field group of '${parent}' whose relatedList names '${child}.${name}'`);
             }
             continue;
@@ -327,8 +344,7 @@ const fieldTitleKeysToParent: MetadataConversion = {
               // entry to carry it: written anywhere, it would title a sibling's
               // list (a bare entry) or name a list the stack refuses.
               if (AUDIT_FK_FIELDS.has(name)) {
-                deleted(key, `'${name}' is an audit relationship, for which no related list is drawn on '${parent}', `
-                  + `so the title had no list to head`);
+                deleted(key, auditTitleReason(name, parent));
                 continue;
               }
               const parentObj = (next.objects as unknown[])[pIndex] as Dict;
