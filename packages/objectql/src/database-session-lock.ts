@@ -36,6 +36,24 @@ export function databaseSessionLockPgKey(name: string): string {
   return BigInt.asIntN(64, BigInt(`0x${createHash('sha256').update(name).digest('hex').slice(0, 16)}`)).toString();
 }
 
+/**
+ * The MySQL `GET_LOCK` name of the lock `name` on one database: `name`, a colon
+ * and the first 32 hex digits of SHA-256 of the database's name. A `GET_LOCK`
+ * name is server-wide, so a lock that guards one database has to name it
+ * ({@link DatabaseSessionLockWait.perDatabase}).
+ *
+ * A digest, not the name itself: MySQL refuses a lock name past 64 characters
+ * and a database name alone may be 64, and it compares lock names without
+ * case while a server on a case-sensitive file system keeps `App` and `app`
+ * apart. `name` may be up to 31 characters.
+ *
+ * ⛔ Never derived from anything else: every process on one database must
+ * arrive at the same name.
+ */
+export function databaseSessionLockMysqlName(name: string, database: string): string {
+  return `${name}:${createHash('sha256').update(database).digest('hex').slice(0, 32)}`;
+}
+
 /** The slice of knex the lock uses, typed structurally. */
 interface LockKnex {
   client: {
@@ -68,7 +86,8 @@ export interface DatabaseSessionLock {
  * is read as stalled: on the HOLD side each step of a holder's check and finish
  * — the liveness probe ({@link DatabaseSessionLock.isHeld}), the unlock
  * statement, and the close of the raw connection — and on the ACQUIRE side
- * each statement sent to take the lock — the run's marker, the try, the check
+ * each statement sent to take the lock — the question which database the
+ * session is on ({@link DatabaseSessionLockWait.perDatabase}), the run's marker, the try, the check
  * that the run already holds the lock there, and Postgres's `lock_timeout`
  * setting. The blocking wait gets the caller's wait on top of it
  * ({@link acquireDatabaseSessionLock}).
@@ -201,6 +220,13 @@ function stalledWhileTaking(pg: boolean, name: string, step: string, ms: number)
 interface LockSession {
   readonly pg: boolean;
   /**
+   * Narrow the lock to the session's own database, before any statement that
+   * names it, and answer the name it then goes by. Postgres runs no statement:
+   * an advisory lock is the database's already. MySQL asks the server which
+   * database the session is on and takes {@link databaseSessionLockMysqlName}.
+   */
+  scopeToDatabase(): Promise<string>;
+  /**
    * Send one statement of the TAKING of the lock, bounded: a session that has
    * not answered it within `ms` ({@link DATABASE_SESSION_LOCK_ANSWER_MS} by
    * default) is stalled, and this throws the line naming the lock's session
@@ -225,7 +251,7 @@ interface LockSession {
 }
 
 /**
- * Open a session for the lock named `name` on `driver`'s database, or `null`
+ * Open a session for the lock named `requested` on `driver`'s database, or `null`
  * when the lock does not apply there. Postgres and MySQL, by the driver's
  * `dialectName`; every other dialect, and a driver that names none, answers
  * `null`, runs no statement and never asks the driver for its Knex — SQLite
@@ -241,7 +267,7 @@ interface LockSession {
  * excludes every other session on the database, so the guarded work's own
  * pooled connections are serialized by it all the same.
  */
-async function openLockSession(driver: unknown, name: string): Promise<LockSession | null> {
+async function openLockSession(driver: unknown, requested: string): Promise<LockSession | null> {
   // [#31715] The dialect is the driver's own answer (`SqlDriver#dialectName`,
   // its one public "which SQL do I speak"), read BEFORE the driver is asked
   // for its Knex: a face that refuses to hand out Knex (the Turso remote
@@ -253,6 +279,7 @@ async function openLockSession(driver: unknown, name: string): Promise<LockSessi
   const knex = (driver as { getKnex?: () => LockKnex }).getKnex?.();
   if (!knex) return null;
   const pg = dialect === 'postgres';
+  let name = requested;
   const pgKey = pg ? databaseSessionLockPgKey(name) : '';
   const connection = await knex.client.acquireRawConnection();
   const run = async (sql: string, bindings: readonly unknown[]): Promise<Record<string, unknown> | undefined> =>
@@ -276,6 +303,23 @@ async function openLockSession(driver: unknown, name: string): Promise<LockSessi
     pg,
     answer,
     close,
+    async scopeToDatabase() {
+      if (pg) return name;
+      // Where the server folds database names (`lower_case_table_names` is not 0), two spellings reach one database.
+      const on = await answer(
+        'the question which database it is on',
+        'select if(@@lower_case_table_names = 0, database(), lower(database())) as db',
+        [],
+      );
+      if (typeof on?.db !== 'string') {
+        throw new Error(
+          `The MySQL session opened to take the lock '${name}' is on no database, so the lock cannot be taken for one. `
+            + 'Name the database in the datasource\'s connection.',
+        );
+      }
+      name = databaseSessionLockMysqlName(requested, on.db);
+      return name;
+    },
     async tryLock() {
       const tried = pg
         ? await answer('the try for the lock', 'select pg_try_advisory_lock(?::bigint) as locked', [pgKey])
@@ -377,14 +421,27 @@ export async function tryDatabaseSessionLock(
 
 /** How a waiting lock speaks: its one wait line and its refusal are the caller's words. */
 export interface DatabaseSessionLockWait extends DatabaseSessionLockRunOptions {
-  /** The lock's name: MySQL's `GET_LOCK` name, and the source of its Postgres key. */
+  /** The lock's name: MySQL's `GET_LOCK` name (see {@link perDatabase}), and the source of its Postgres key. */
   readonly name: string;
   /** How long to wait for another session to let go before refusing. */
   readonly waitMs: number;
   /** Called once, when the lock is found held and the wait begins. */
   onWait(): void;
-  /** The error thrown when the wait runs out; this run then did nothing under the lock. */
-  refuse(): Error;
+  /**
+   * The error thrown when the wait runs out; this run then did nothing under
+   * the lock. `lockName` is the name the lock was asked for by: `name`, or on
+   * MySQL with {@link perDatabase} the name of this database's own lock.
+   */
+  refuse(lockName: string): Error;
+  /**
+   * The lock guards ONE database, not every database that shares its server.
+   * It changes MySQL only, where a `GET_LOCK` name is server-wide: the lock is
+   * taken under {@link databaseSessionLockMysqlName}, so sessions on two
+   * databases never wait for each other, for one more statement (the session
+   * asks which database it is on). A Postgres advisory lock is database-wide
+   * already, and its key does not change.
+   */
+  readonly perDatabase?: boolean;
 }
 
 /**
@@ -394,7 +451,8 @@ export interface DatabaseSessionLockWait extends DatabaseSessionLockRunOptions {
  * lock found held by one of those in this database's namespace answers that
  * lock at once, with no wait and no line ({@link DatabaseSessionLockRunOptions}).
  *
- * Uncontended, it is silent: one statement, no output. Contended, it calls
+ * Uncontended, it is silent: one statement (two on MySQL with
+ * `wait.perDatabase`), no output. Contended, it calls
  * `onWait` ONCE, then waits up to `waitMs` and throws `refuse()` on timeout.
  * Any other failure is handed on as it is. Either way the session is closed.
  *
@@ -414,7 +472,9 @@ export async function acquireDatabaseSessionLock(driver: unknown, wait: Database
   const { pg, answer } = session;
   const { waitMs } = wait;
   let marker: LockMarker | null = null;
+  let lockName = wait.name;
   try {
+    if (wait.perDatabase) lockName = await session.scopeToDatabase();
     if (wait.ownLocks) marker = await session.mark();
     if (!(await session.tryLock())) {
       const own = wait.ownLocks ? await session.heldAmong(wait.ownLocks) : undefined;
@@ -435,7 +495,7 @@ export async function acquireDatabaseSessionLock(driver: unknown, wait: Database
           );
         } catch (error) {
           // 55P03 lock_not_available: `lock_timeout` ran out.
-          if ((error as { code?: unknown } | null)?.code === '55P03') throw wait.refuse();
+          if ((error as { code?: unknown } | null)?.code === '55P03') throw wait.refuse(lockName);
           throw error;
         }
       } else {
@@ -444,10 +504,10 @@ export async function acquireDatabaseSessionLock(driver: unknown, wait: Database
         const waited = await answer(
           `the wait for the lock (up to ${seconds} s)`,
           'select GET_LOCK(?, ?) as locked',
-          [wait.name, seconds],
+          [lockName, seconds],
           seconds * 1000 + DATABASE_SESSION_LOCK_ANSWER_MS,
         );
-        if (Number(waited?.locked) !== 1) throw wait.refuse();
+        if (Number(waited?.locked) !== 1) throw wait.refuse(lockName);
       }
     }
   } catch (error) {
