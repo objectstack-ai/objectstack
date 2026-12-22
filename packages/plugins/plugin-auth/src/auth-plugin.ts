@@ -103,6 +103,7 @@ import { personalViewCallerResolver, registerPersonalViewRoutes, PERSONAL_VIEW_R
 import { createPersonalViewDoorsService } from './personal-view-door-member.js';
 import { createTaskNoteDoorsService, mountTaskNoteDoors } from './task-note-door-member.js';
 import { createCalendarFeedDoorsService } from './calendar-feed-door-member.js';
+import { createCalendarFeedRateLimiter, type CalendarFeedRateLimiter } from './calendar-feed-rate-limit.js';
 import { registerCalendarFeedRoutes, type CalendarFeedDoorEngine, type CalendarFeedRoutesDeps, type CalendarFeedSettings } from './calendar-feed-routes.js';
 import type { CalendarFeedMetadata } from './calendar-feed-source.js';
 import { registerMembershipEndedSessionTrigger } from './membership-ended-session.js';
@@ -831,6 +832,8 @@ export class AuthPlugin implements Plugin {
   private invitationPreviewCounters: (() => Promise<CounterStore>) | null = null;
   /** The per-address window of the signed-out application-name read counts here; set in `init()`. */
   private oauthClientNameCounters: (() => Promise<CounterStore>) | null = null;
+  /** The calendar feed door's per-token budget, one for both of its faces; set in `init()`. */
+  private calendarFeedRateLimiter: CalendarFeedRateLimiter | null = null;
 
   constructor(options: AuthPluginOptions = {}) {
     this.options = {
@@ -1005,6 +1008,18 @@ export class AuthPlugin implements Plugin {
         degradedImpact:
           'The limit is still enforced, but PER NODE: an N-node deployment admits up to N× the configured ' +
           'reads per address per window',
+      });
+      // The calendar feed door's per-token window (`calendar-feed-rate-limit.ts`).
+      this.calendarFeedRateLimiter = createCalendarFeedRateLimiter({
+        counterStore: createLazyCounterStore({
+          resolveCache,
+          logger: ctx.logger,
+          subject: 'calendar feed rate limit',
+          degradedImpact:
+            'The limit is still enforced, but PER NODE: an N-node deployment admits up to N× the configured ' +
+            'reads per calendar link per window',
+        }),
+        logger: ctx.logger,
       });
     }
 
@@ -4156,6 +4171,11 @@ export class AuthPlugin implements Plugin {
       getAuth: () => (this.authManager ?? undefined) as unknown as RequestAuthService | undefined,
       tenancy: () => this.tenancy ?? undefined,
       resolveDeleteCaller: this.personalViewDoorDeps().resolveCaller,
+      getRateLimiter: () => {
+        // Never an unmetered read: the door answers this as its fault.
+        if (!this.calendarFeedRateLimiter) throw new Error('the calendar feed rate limit was never wired');
+        return this.calendarFeedRateLimiter;
+      },
     };
   }
 
