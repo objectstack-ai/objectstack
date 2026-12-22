@@ -388,10 +388,10 @@ describe('the early ledger read is quiet on a new database and loud on a failing
   it('a ledger table that is there and cannot be read is still reported', async () => {
     const file = databaseFile();
     const db = new DatabaseSync(file);
-    // The catalog lists its columns; every read of a row fails (the view's function does not exist).
+    // The catalog lists its columns; reading the ownership row fails at run time (its id is not JSON).
     db.exec('CREATE TABLE seed (id TEXT)');
-    db.exec('CREATE VIEW sys_migration AS SELECT id, json_extract(id, 1, 2) AS verified_at FROM seed');
-    db.exec("INSERT INTO seed (id) VALUES ('{')");
+    db.prepare('INSERT INTO seed (id) VALUES (?)').run(ORGANIZATION_OWNERSHIP_MIGRATION_ID);
+    db.exec("CREATE VIEW sys_migration AS SELECT id, json_extract(id, '$') AS verified_at FROM seed");
     db.close();
     const { lines, error } = await reportedReads(file);
     expect(lines.length).toBeGreaterThan(0);
