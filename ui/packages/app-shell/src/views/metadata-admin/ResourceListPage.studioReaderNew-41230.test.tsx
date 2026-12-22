@@ -16,6 +16,9 @@
  */
 
 // Paid at collection, not inside a case's clock (check:test-source-alias).
+import '@objectstack/formula';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 // The reach also holds a lazy `@objectstack/metadata-core` load (a tool binding's
 // fields); it is paid at collection as well (`check:test-source-alias`).
