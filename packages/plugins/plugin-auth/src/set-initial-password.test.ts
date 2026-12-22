@@ -26,6 +26,7 @@ describe('runSetInitialPassword', () => {
     const res = await runSetInitialPassword(api, makeRequest({ newPassword: 'admin123' }));
     expect(res.status).toBe(400);
     expect(res.body.error?.code).toBe('PASSWORD_POLICY_VIOLATION');
+    expect(res.body.error?.details).toEqual({ cause: 'dev_seed_password' });
     expect(api.setPassword).not.toHaveBeenCalled();
 
     vi.stubEnv('NODE_ENV', 'development');

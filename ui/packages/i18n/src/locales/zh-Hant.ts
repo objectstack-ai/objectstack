@@ -24,6 +24,7 @@ const zhHant = {
   // objectui#2600 B5 — 能力選擇器的作用域分組標題(能力標籤本身來自
   // capability 登錄檔,這裡只本地化分組標題這類 UI 字串)。
   capability: {
+    administratorNotice: '包含「{{capability}}」：持有人可以更改任何權限集和職位授予的權限。請只授予您願意設為管理員的人。',
     group: {
       platform: '平台',
       org: '組織',
@@ -47,7 +48,7 @@ const zhHant = {
     description: {
       manage_users: '在整個平台建立、編輯和停用使用者。',
       manage_org_users: '管理呼叫者所在組織內的成員。',
-      manage_metadata: '編寫並發布物件、檢視、流程及其他中繼資料。',
+      manage_metadata: '編寫並發布物件、檢視、流程及其他中繼資料。持有人可以更改任何權限集和職位授予的權限，請只授予您願意設為管理員的人。',
       manage_platform_settings: '配置平台全域設定(郵件、儲存、AI、許可等)以及僅平台可用的 Setup 頁面。',
       setup_access: '進入 Setup 應用。',
       setup_write: '儲存租戶及 Setup 設定頁面的更改。',
@@ -3489,6 +3490,8 @@ const zhHant = {
         serviceUnavailable: "伺服器出現問題，暫時無法登入。請稍後再試；如果問題持續，請聯絡管理員。",
         passwordTooShort: "該密碼短於本系統要求的最小長度。請設定更長的密碼，或向管理員詢問最小長度要求。",
         passwordTooLong: "該密碼超過了本系統允許的長度。請設定更短的密碼。",
+        defaultPasswordChoice: "這是僅供開發使用的預設密碼，本系統不接受。請設定其他密碼。",
+        defaultPasswordSignIn: "這是僅供開發使用的預設密碼，不能用於登入本系統。請伺服器的維護人員執行命令“os user set-password”設定新密碼。",
       },
       // objectui#3546 slice three — phone/OTP sign-in. `{seconds}` is LoginForm's own
       // literal `.replace()` hole, not i18next interpolation: keep the single braces.

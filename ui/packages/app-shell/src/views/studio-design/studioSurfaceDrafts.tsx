@@ -32,8 +32,12 @@ export function publishRefusalKey(type: string, name: string): string {
 
 export const NO_PUBLISH_REFUSALS: ReadonlyMap<string, StudioRefusal> = new Map();
 
-/** The Pending changes sheet's open state and the nonces a publish and a draft save move. */
-export function useStudioChangesSheet() {
+/**
+ * The Pending changes sheet's open state and the nonces a publish and a draft
+ * save move. `section` is the page's section (`tab`): the area, or one of the
+ * package's own pages.
+ */
+export function useStudioChangesSheet(section: string) {
   // Package-level publish (ADR-0033/0037/0048): drafts are per item, STAMPED
   // with this package (each save passes packageId → the draft row's
   // sys_metadata.package_id). Publishing promotes exactly THIS package's drafts in
@@ -43,6 +47,13 @@ export function useStudioChangesSheet() {
   // (`publishSavedItem`), so it leaves no draft; Changes and Publish are for the
   // drafts other writers (the copilot) and the editors not yet converted leave.
   const [changesOpen, setChangesOpen] = React.useState(false);
+  // objectstack#43258 — the sheet belongs to the section it was opened on: a
+  // Back that leaves the section closes it. The surface used to be mounted
+  // anew there, which closed it. Before the `?changes=` effect below, so an
+  // address that asks for the sheet on another section still opens it.
+  React.useEffect(() => {
+    setChangesOpen(false);
+  }, [section]);
   // objectui#12517 — the sheet opened to confirm from the top bar's Publish;
   // objectstack#37456 — that Publish is gone (概览's Pending tab publishes), so
   // every door left opens the sheet to review, the panel's own default.

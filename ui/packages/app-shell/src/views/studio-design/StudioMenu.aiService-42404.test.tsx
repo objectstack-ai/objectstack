@@ -20,6 +20,12 @@ const SERVED = [
   { type: 'skill', domain: 'ai' },
 ];
 
+// The menu asks the package list whether the package has a pair (objectstack#43260); this deployment lists none.
+vi.mock('./packages-io', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./packages-io')>()),
+  fetchListedPackageIds: async () => new Set<string>(),
+}));
+
 vi.mock('../metadata-admin/useMetadata', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useMetadataClient: () => ({}),

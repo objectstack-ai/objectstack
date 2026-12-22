@@ -16,6 +16,7 @@ const fr = {
   },
   // objectui#2600 B5 — capability picker scope group headers (labels come from the capability registry).
   capability: {
+    administratorNotice: "Comprend « {{capability}} » : son détenteur peut modifier ce qu'accorde chaque ensemble d'autorisations et chaque poste. Ne l'accordez qu'à des personnes que vous nommeriez administrateurs.",
     label: {
       manage_users: "Gérer les utilisateurs",
       manage_org_users: "Gérer les utilisateurs de l'organisation",
@@ -33,7 +34,7 @@ const fr = {
     description: {
       manage_users: "Créer, modifier et désactiver des utilisateurs sur toute la plateforme.",
       manage_org_users: "Gérer les membres de l'organisation de l'appelant.",
-      manage_metadata: "Créer et publier des objets, vues, flux et autres métadonnées.",
+      manage_metadata: "Créer et publier des objets, vues, flux et autres métadonnées. Son détenteur peut modifier ce qu'accorde chaque ensemble d'autorisations et chaque poste : ne l'accordez qu'à des personnes que vous nommeriez administrateurs.",
       manage_platform_settings: "Configurer les paramètres globaux de la plateforme (messagerie, stockage, IA, licences, …) et les pages de configuration réservées à la plateforme.",
       setup_access: "Entrer dans l'application de configuration.",
       setup_write: "Enregistrer les modifications des pages de paramètres du locataire et de la configuration.",
@@ -3437,6 +3438,8 @@ const fr = {
         serviceUnavailable: "La connexion est temporairement indisponible en raison d'un problème sur le serveur. Patientez un instant, puis réessayez. Si le problème persiste, contactez votre administrateur.",
         passwordTooShort: "Ce mot de passe est plus court que la longueur minimale de ce système. Choisissez un mot de passe plus long ou demandez la longueur minimale à votre administrateur.",
         passwordTooLong: "Ce mot de passe dépasse la longueur autorisée par ce système. Choisissez un mot de passe plus court.",
+        defaultPasswordChoice: "Il s'agit d'un mot de passe par défaut réservé au développement : ce système ne l'accepte pas. Choisissez un autre mot de passe.",
+        defaultPasswordSignIn: "Il s'agit d'un mot de passe par défaut réservé au développement : il ne permet pas de se connecter ici. La personne qui gère ce serveur peut définir un nouveau mot de passe avec la commande « os user set-password ».",
         invalidCredentials: "E-mail ou mot de passe invalide. Après plusieurs échecs, la connexion est suspendue pendant un moment. Mot de passe oublié ? Réinitialisez-le pour vous connecter immédiatement.",
         invalidCredentialsNoMail: 'E-mail ou mot de passe invalide. Après plusieurs échecs, la connexion est suspendue pendant un moment. Mot de passe oublié ? Demandez à votre administrateur de le réinitialiser.',
         emailNotVerified: "Veuillez vérifier votre adresse e-mail avant de vous connecter.",
