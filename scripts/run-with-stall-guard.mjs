@@ -12,7 +12,7 @@
 // timeout cannot tell "slow" from "stopped" -- only output progress can. So
 // this wrapper watches exactly that: if the wrapped command emits nothing for
 // --stall-minutes, it declares a stall, prints the last line seen and how long
-// ago it was seen, kills the command's process group, and exits 75
+// ago it was seen, ends every process of the command, and exits 75
 // (EX_TEMPFAIL: the sanctioned response is a rerun -- every #4250 occurrence
 // passed on rerun of the same commit).
 //
@@ -42,6 +42,24 @@
 // startup (exit 1, before anything runs). pnpm's recursive runner streams
 // with per-package prefixes (measured), so non-turbo callers are untouched.
 //
+// ## Which processes belong to the wrapped command
+//
+// turbo gives every task a process group of its own, so the group this guard
+// starts holds pnpm and turbo and not one test process. Everything below that
+// looks at processes, or signals them, therefore asks one selector
+// (`readProcesses`), which takes a process when either holds:
+//
+//   * a chain of living parents leads from it to the wrapped command. This covers
+//     a child with its own group and one with its own session (`detached: true`);
+//   * it is in the session that the wrapped command was started in. This covers a
+//     child whose parent died, whatever its group.
+//
+// Neither can take in this guard or anything beside it: a process gets into that
+// session, and under that parent, only by being started from there. Out of reach
+// is a process that left BOTH, with a session of its own and a dead parent: a
+// daemon. The exception is the teardown, which remembers whom it has signalled, so
+// a parent that dies first does not hide its child.
+//
 // ## The second signal: source-side write progress (the liveness probe)
 //
 // Output flushes are the primary instrument and they are measured at the WRONG
@@ -51,14 +69,28 @@
 // re-opens it, and the result is a healthy suite killed deterministically on an
 // innocent diff.
 //
-// So there is a second, independent signal: the bytes every process in the
-// wrapped group has passed to write(), read from /proc/<pid>/io (wchar). That is
+// So there is a second, independent signal: the bytes every process of the
+// wrapped command has passed to write(), read from /proc/<pid>/io (wchar). That is
 // the SAME quantity the guard already trusts, sampled at the SOURCE -- before
 // any buffering layer can hide it.
 //
+// ### Which bytes count
+//
+// Not those of a wakeup. To wake a thread, node writes 8 bytes to an eventfd, and
+// wchar counts them. A hung test is not still by that measure: with a showcase
+// stack booted in a dogfood test that then never settles, the test process wrote
+// 8 to 32 bytes every 30 seconds without end, a memory clean-up of the idle
+// process wrote 193,112 more, and all of it was in calls of 8 bytes. Counted as
+// progress, that defers EVERY hang of a booted stack to the cap. So each write
+// call has 8 bytes taken off, which leaves nothing of a wakeup and nearly all of
+// a line, a page or a message between test processes: the same stack while it
+// booted wrote 40 MB in 5 seconds, and a silent vitest file of small tests about
+// 5 KB. There is no rate below which real data is ignored; a hang that keeps
+// writing some is what the cap is for.
+//
 // ### What a genuinely frozen suite looks like to this probe
 //
-// Zero bytes written by ANY process in the group for the whole stall window.
+// Zero such bytes written by ANY process for the whole stall window.
 // Not "no CPU" -- CPU is precisely the signal that does not work here. Measured
 // on this repo (node 22, 2.5s sample, one process per shape):
 //
@@ -87,7 +119,7 @@
 //   * no output BUT source-side bytes still moving -> the kill is DEFERRED, and
 //     the deferral is announced loudly: it means a buffering layer is hiding a
 //     live suite from this guard, and that layer should be FIXED, not tolerated.
-//   * ...until --stall-cap-minutes, when the group is killed anyway under a
+//   * ...until --stall-cap-minutes, when the command is killed anyway under a
 //     DISTINCT verdict (STALL-CAP). That cap is what stops the probe from
 //     converting "kills healthy suites" into "never fires on spin hangs", which
 //     is strictly worse: a job sitting in_progress until the job timeout is the
@@ -124,6 +156,11 @@
 //      wrap is not watched at all -- on the `test` job that is 16 of its 17 steps.
 //      Raising a job timeout does not extend this guard's reach over either shape.
 //
+//   3. A DEFERRED KILL SPENDS THE JOB'S TIME. The probe sees the test processes
+//      under turbo only since #43377, so a hang that keeps writing real data is
+//      now ended at the cap where it used to be ended at the window. Limit 1
+//      applies to it.
+//
 // If /proc/<pid>/io cannot be read (not Linux, hardened permissions), the probe
 // reports itself UNAVAILABLE and the guard behaves exactly as it did before this
 // signal existed. An unreadable probe must never read as liveness.
@@ -132,13 +169,13 @@
 //
 // A declared stall triages itself instead of leaving a mystery for a human:
 //
-//   1. Every process in the command's process group is sampled twice via
+//   1. Every process of the wrapped command is sampled twice via
 //      /proc (state + CPU time, ~2s apart) and classified: a process that is
 //      BURNING CPU is sync-spinning or GC-thrashing; one that is idle is
 //      waiting on something that never settles.
 //   2. With --report-dir set AND the processes launched with
 //      NODE_OPTIONS="--report-on-signal --report-signal=SIGUSR2
-//      --report-directory=<dir>", each node process in the group gets a
+//      --report-directory=<dir>", each node process that can answer gets a
 //      SIGUSR2: a live event loop responds with a diagnostic report (exact JS
 //      stack + open libuv handles), which is digested into the output. A node
 //      process that produces NO report has a BLOCKED event loop -- the
@@ -146,14 +183,27 @@
 //      (Verified: report-on-signal is served BY the event loop, so a
 //      sync-blocked process stays silent -- that is signal, not failure.)
 //
+//      SIGUSR2 KILLS a process that does not handle it. So it goes only to a
+//      process whose executable is node, which was started with
+//      --report-on-signal, and whose handler is in place at that moment
+//      (/proc/<pid>/status, SigCgt). A shell, turbo, a compiler and a node process
+//      that was started without the flag are never signalled. pnpm and its like
+//      could answer, and are left out because their stacks say nothing about a
+//      hung test.
+//
 // Forensics are best-effort (Linux /proc; every step try/caught) and never
 // delay the kill by more than ~6s.
 //
 // ## Teardown: SIGTERM, then SIGKILL for real
 //
-// A stall verdict must leave nothing behind. SIGTERM goes to the whole process
-// group; the guard then WAITS for the group to actually empty (polling /proc)
-// and SIGKILLs whatever is still standing before it exits.
+// A stall verdict must leave nothing behind. SIGTERM goes to every process of the
+// wrapped command; the guard then WAITS until none is left (polling /proc) and
+// SIGKILLs whatever is still standing before it exits.
+//
+// To every process, and not to turbo alone: turbo does pass a SIGTERM on to its
+// tasks, but only while it runs. With turbo itself stopped, the group kill of an
+// earlier version ended turbo and left the whole task running (measured: pnpm, sh,
+// the test and its worker, all still there after the guard had exited).
 //
 // The wait is the point. The previous shape armed an unref'd
 // `setTimeout(SIGKILL, 10s)` and exited from the direct child's 'exit' handler
@@ -212,9 +262,9 @@
 // work, and this one only fires on an event that is rare and not reproducible on
 // demand. So its firing is exercised on every CI run against SYNTHETIC stalls:
 // an idle hang, a sync-spinning hang, a hang that never emits a first line, and
-// a SIGTERM-trapping descendant. The self-test asserts the verdict (exit 75),
+// descendants that trap SIGTERM in process groups of their own. The self-test asserts the verdict (exit 75),
 // the classification (idle vs ON-CPU), the SIGUSR2 harvest including the "no
-// report = blocked event loop" inference, full group teardown, and -- in the
+// report = blocked event loop" inference, full teardown, and -- in the
 // other direction -- that a healthy run still propagates its own exit status and
 // that steady output is never mistaken for a stall.
 //
@@ -248,7 +298,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { basename, join } from 'node:path';
-import { loadavg, tmpdir } from 'node:os';
+import { constants, loadavg, tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 const STALL_EXIT_CODE = 75; // EX_TEMPFAIL
@@ -263,6 +313,12 @@ const DEFAULT_CAP_MULTIPLE = 2;
 // deferral is a bug report about the pipeline, not routine noise -- but repeating
 // it every 5s would bury the suite's own output.
 const DEFER_NOTE_EVERY = 12;
+// What one write call may carry and still be no data -- see "Which bytes count" in
+// the header.
+const WAKEUP_BYTES = 8;
+// Node processes that only start other processes, by `processLabel`. Their stacks
+// say nothing about a hung test, so they are not asked for a report.
+const PACKAGE_RUNNER = /^(?:pnpm|npm|npx|yarn|corepack|turbo)\b/;
 // The machine readings -- see the header section of that name.
 const READING_TAG = '[machine]';
 const READING_TOP_PROCESSES = 3;
@@ -308,10 +364,10 @@ const argv = process.argv.slice(2);
 // not red. A battery BELOW its floor means cases stopped running; the remedy is
 // to find what stopped registering.
 //
-// 37 = the cases that run on EVERY host, measured off a run (#15317), never
+// 38 = the cases that run on EVERY host, measured off a run (#15317), never
 // derived by subtracting the conditional block by hand.
 const SELF_TEST_BATTERIES = Object.freeze({
-  'run-with-stall-guard self-test': 37,
+  'run-with-stall-guard self-test': 38,
 });
 
 // DELETING an entry silences that battery's floor exactly as effectively as
@@ -387,7 +443,7 @@ if (!Number.isFinite(stallCapMinutes) || stallCapMinutes <= stallMinutes) {
   console.error(
     `run-with-stall-guard: --stall-cap-minutes (${stallCapMinutes}) must be GREATER than ` +
       `--stall-minutes (${stallMinutes}).\n` +
-      '  The cap bounds how long the liveness probe may defer a kill while the wrapped group\n' +
+      '  The cap bounds how long the liveness probe may defer a kill while the wrapped command\n' +
       '  is still writing bytes at the source. A cap at or below the stall window disables\n' +
       '  the probe silently, and a probe that is silently off is indistinguishable from one\n' +
       '  that works -- so this is refused instead.',
@@ -429,8 +485,8 @@ const stallMs = stallMinutes * 60_000;
 const capMs = stallCapMinutes * 60_000;
 const log = createWriteStream(logPath, { flags: 'w' });
 
-// detached: own process group, so a stall verdict can kill pnpm -> turbo -> the
-// per-package vitest processes together, not just the top of the tree.
+// detached: a session of its own, which is what tells its processes from every other
+// one on the machine -- see `readProcesses`.
 const child = spawn(command[0], command.slice(1), {
   detached: true,
   stdio: ['ignore', 'pipe', 'pipe'],
@@ -573,29 +629,21 @@ function machineReading({ phase, sinceMs, rootPid, procRoot = '/proc' }) {
   ].join(' ');
 }
 
-/** How many processes the machine runs, and the ones that descend from `rootPid`
- *  or sit in its process group. By parent and not by group alone: turbo gives
- *  every task a process group of its own, so the group holds pnpm and turbo but
- *  none of the test processes. */
-function readProcesses(procRoot, rootPid) {
+/** How many processes the machine runs, and which of them belong to the wrapped
+ *  command `rootPid` -- see "Which processes belong to the wrapped command" in the
+ *  header. `known` (pid -> start time) adds processes that were seen to belong
+ *  earlier, for a caller that is about to break the parent chain by killing. */
+function readProcesses(procRoot, rootPid, known = new Map()) {
   const all = new Map();
   let count = 0;
   for (const entry of readdirSync(procRoot)) {
     if (!/^\d+$/.test(entry)) continue;
     count++;
-    const stat = attempt(() => readFileSync(join(procRoot, entry, 'stat'), 'utf8'));
-    if (!stat) continue; // gone between the two reads
-    // comm may contain spaces and parens, so split at the LAST ')'.
-    const rp = stat.lastIndexOf(')');
-    const f = stat.slice(rp + 2).split(' '); // f[1]=ppid f[2]=pgrp f[21]=rss in pages
-    const pid = Number(entry);
-    all.set(pid, {
-      pid,
-      comm: stat.slice(stat.indexOf('(') + 1, rp),
-      ppid: Number(f[1]),
-      inTree: pid === rootPid || Number(f[2]) === rootPid || undefined,
-      rssKb: Number(f[21]) * 4,
-    });
+    const p = readStat(procRoot, Number(entry));
+    if (!p) continue; // gone between the two reads
+    p.inTree = known.has(p.pid) ? known.get(p.pid) === p.start
+      : p.pid === rootPid || p.session === rootPid || undefined;
+    all.set(p.pid, p);
   }
   const inTree = (p) => {
     if (p === undefined) return false;
@@ -606,6 +654,38 @@ function readProcesses(procRoot, rootPid) {
     return p.inTree;
   };
   return { count, tree: [...all.values()].filter(inTree) };
+}
+
+/** The fields of /proc/<pid>/stat that this file uses, or undefined. */
+function readStat(procRoot, pid) {
+  const stat = attempt(() => readFileSync(join(procRoot, String(pid), 'stat'), 'utf8'));
+  if (!stat) return undefined;
+  // comm may contain spaces and parens, so split at the LAST ')'.
+  const rp = stat.lastIndexOf(')');
+  const f = stat.slice(rp + 2).split(' ');
+  return {
+    pid,
+    comm: stat.slice(stat.indexOf('(') + 1, rp),
+    state: f[0],
+    ppid: Number(f[1]),
+    session: Number(f[3]),
+    cpuTicks: Number(f[11]) + Number(f[12]), // utime + stime
+    start: f[19], // with the pid, names one process: a reused pid has another start
+    rssKb: Number(f[21]) * 4,
+  };
+}
+
+/** The live processes of the wrapped command. A zombie runs no code, writes
+ *  nothing and cannot be killed, so it is not one of them. */
+function wrappedProcesses(known) {
+  const { tree } = attempt(() => readProcesses('/proc', child.pid, known)) ?? { tree: [] };
+  return tree.filter((p) => p.state !== 'Z');
+}
+
+/** Signal the process that was sampled, never another one that got its pid since. */
+function signalProcess({ pid, start }, signal) {
+  if (readStat('/proc', pid)?.start !== start) return;
+  try { process.kill(pid, signal); } catch { /* gone, or not ours to signal */ }
 }
 
 /** `name@directory` of one process, in characters that no reader of the job log
@@ -629,6 +709,7 @@ function processLabel(procRoot, { pid, comm }) {
   return `${clean(name) || pid}${dir && `@${dir}`}`;
 }
 
+/** Only where /proc cannot list the processes (not Linux). */
 function killGroup(signal) {
   try {
     process.kill(-child.pid, signal);
@@ -654,43 +735,13 @@ const finish = (status) => {
   });
 };
 
-/** One /proc sample of every process in the child's process group.
- *  Returns Map<pid, {comm, state, cpuTicks, rssPages, cmdline}>. */
-function sampleGroup() {
-  const procs = new Map();
-  for (const entry of readdirSync('/proc')) {
-    if (!/^\d+$/.test(entry)) continue;
-    const pid = Number(entry);
-    try {
-      const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
-      // comm may contain spaces/parens -- split at the LAST ')'.
-      const rp = stat.lastIndexOf(')');
-      const comm = stat.slice(stat.indexOf('(') + 1, rp);
-      const f = stat.slice(rp + 2).split(' '); // f[0]=state f[2]=pgrp f[11]=utime f[12]=stime f[21]=rss
-      if (Number(f[2]) !== child.pid) continue;
-      let cmdline = '';
-      try {
-        cmdline = readFileSync(`/proc/${pid}/cmdline`, 'utf8').replace(/\0/g, ' ').trim();
-      } catch { /* raced with exit */ }
-      procs.set(pid, {
-        comm,
-        state: f[0],
-        cpuTicks: Number(f[11]) + Number(f[12]),
-        rssPages: Number(f[21]),
-        cmdline: cmdline || `[${comm}]`,
-      });
-    } catch { /* process vanished between readdir and read */ }
-  }
-  return procs;
-}
-
 // ---------------------------------------------------------------------------
 // The liveness probe: source-side write progress
 // ---------------------------------------------------------------------------
 
-/** Per-pid wchar counters observed on the previous poll. */
+/** What each process had written at the previous poll, by pid and start time. */
 let probeSeen = new Map();
-/** True once ANY group member's /proc/<pid>/io was read successfully. While
+/** True once the /proc/<pid>/io was read successfully. While
  *  this is false the probe is UNAVAILABLE and can never postpone a kill: an
  *  unreadable counter must not be mistaken for liveness. */
 let probeEverRead = false;
@@ -699,56 +750,47 @@ let probeEverRead = false;
  *  which is a stall's worth of free credit handed to a suite that is already
  *  frozen. */
 let probeBaselined = false;
-/** Bytes the group has written since the baseline -- quoted in the verdict. */
+/** Bytes the wrapped command has written since the baseline -- quoted in the verdict. */
 let probeBytes = 0;
 let lastProgressAt = Date.now();
 
-/** One poll of /proc/<pid>/io across the wrapped process group.
+/** One poll of /proc/<pid>/io across the wrapped command's processes.
  *
- *  Only POSITIVE per-pid deltas count, and a pid seen for the first time
+ *  Only POSITIVE per-process deltas count, and a process seen for the first time
  *  contributes its whole counter (new work starting IS progress), so a process
  *  exiting can never move the accumulator backwards -- an exit must read as
- *  neither a stall nor liveness. Every read is try/caught; the probe is
- *  best-effort and fails CLOSED. */
+ *  neither a stall nor liveness. A counter that cannot be read counts for
+ *  nothing: the probe is best-effort and fails CLOSED. */
 function pollWriteProgress() {
   let grew = 0;
   const next = new Map();
-  let entries;
-  try {
-    entries = readdirSync('/proc');
-  } catch {
-    return false; // not Linux: probeEverRead stays false, probe stays unavailable
-  }
-  for (const entry of entries) {
-    if (!/^\d+$/.test(entry)) continue;
-    const pid = Number(entry);
-    let wchar;
-    try {
-      const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
-      // f[2] = pgrp. Scoping to the detached child's group excludes this guard
-      // and every other agent's processes on a shared machine.
-      if (Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[2]) !== child.pid) continue;
-      const m = /^wchar:\s*(\d+)/m.exec(readFileSync(`/proc/${pid}/io`, 'utf8'));
-      if (!m) continue;
-      wchar = Number(m[1]);
-    } catch {
-      continue; // vanished mid-read, or io is not readable for this uid
-    }
+  for (const { pid, start } of wrappedProcesses()) {
+    const io = attempt(() => readFileSync(`/proc/${pid}/io`, 'utf8'));
+    const written = io && dataWritten(io);
+    if (written === undefined) continue; // vanished mid-read, or not readable for this uid
     probeEverRead = true;
-    next.set(pid, wchar);
-    const prev = probeSeen.get(pid);
-    grew += prev === undefined ? wchar : Math.max(0, wchar - prev);
+    const key = `${pid}:${start}`;
+    next.set(key, written);
+    grew += Math.max(0, written - (probeSeen.get(key) ?? 0));
   }
   probeSeen = next;
   if (!probeBaselined) {
     probeBaselined = true;
-    return false;
+    return;
   }
   if (grew > 0) {
     probeBytes += grew;
     lastProgressAt = Date.now();
   }
-  return grew > 0;
+}
+
+/** The bytes a process has written beyond WAKEUP_BYTES per write call, from the
+ *  text of its /proc/<pid>/io. See "Which bytes count" in the header. */
+function dataWritten(io) {
+  const [, wchar] = /^wchar:\s*(\d+)/m.exec(io) ?? [];
+  const [, syscw] = /^syscw:\s*(\d+)/m.exec(io) ?? [];
+  if (wchar === undefined || syscw === undefined) return undefined;
+  return Number(wchar) - WAKEUP_BYTES * Number(syscw);
 }
 
 /** One line for the verdict banner: what the second signal saw. */
@@ -758,71 +800,76 @@ function probeVerdictLine(now) {
     return 'UNAVAILABLE (/proc/<pid>/io unreadable here) -- output flushes were the only signal';
   }
   const quietM = ((now - lastProgressAt) / 60_000).toFixed(1);
-  return `no byte written by ANY process in the group for ${quietM}m -- FROZEN at the source, not merely buffered`;
+  return `no data written by ANY process of the wrapped command for ${quietM}m -- FROZEN at the source, not merely buffered`;
 }
 
-/** Classify every group member from two /proc samples and, when report-dir
- *  plumbing is armed, harvest SIGUSR2 diagnostic reports from the node
- *  processes. Returns the forensics text block (empty string off-Linux). */
+/** Classify every process of the wrapped command from two /proc samples and, when
+ *  report-dir plumbing is armed, harvest SIGUSR2 diagnostic reports from the node
+ *  processes that can answer. Returns the text block (empty string off-Linux). */
 async function collectForensics() {
   if (!existsSync('/proc')) return '';
   const lines = [];
   try {
-    const before = sampleGroup();
+    const before = wrappedProcesses().map((p) => ({
+      ...p, label: processLabel('/proc', p), cmdline: procText(p.pid, 'cmdline') || `[${p.comm}]`,
+    }));
     await sleep(2_000);
-    const after = sampleGroup();
+    const after = new Map(wrappedProcesses().map((p) => [`${p.pid}:${p.start}`, p]));
 
-    lines.push('Process group at stall time (2s CPU sample):');
-    for (const [pid, b] of before) {
-      const a = after.get(pid);
+    lines.push('Processes of the wrapped command at stall time (2s CPU sample):');
+    for (const b of before) {
+      const a = after.get(`${b.pid}:${b.start}`);
       const cpuDelta = a ? a.cpuTicks - b.cpuTicks : 0;
       // 2s sample at 100Hz ticks: >20 ticks ~= >10% of a core.
       const verdict =
         a === undefined ? 'exited during sampling'
         : cpuDelta > 20 || a.state === 'R' ? 'ON-CPU -- sync-spinning or GC-thrashing'
         : 'idle -- waiting on something that never settles';
-      const rssMb = Math.round(((a ?? b).rssPages * 4096) / 1_048_576);
+      const rssMb = Math.round((a ?? b).rssKb / 1024);
       const cmd = b.cmdline.length > 120 ? `${b.cmdline.slice(0, 117)}...` : b.cmdline;
-      lines.push(`  pid ${pid} [${b.state}${a ? `->${a.state}` : ''}] cpuΔ=${cpuDelta} ticks rss=${rssMb}MB  ${cmd}`);
+      lines.push(`  pid ${b.pid} ${b.label} [${b.state}${a ? `->${a.state}` : ''}] cpuΔ=${cpuDelta} ticks rss=${rssMb}MB  ${cmd}`);
       lines.push(`       -> ${verdict}`);
     }
 
     if (reportDir && existsSync(reportDir)) {
       const already = new Set(readdirSync(reportDir));
-      const nodePids = [...after.entries()]
-        .filter(([, p]) => /(^|\/)node(\s|$)/.test(p.cmdline) || p.comm === 'node')
-        .map(([pid]) => pid);
-      for (const pid of nodePids) {
-        try { process.kill(pid, 'SIGUSR2'); } catch { /* gone */ }
-      }
+      const tests = before.filter((p) =>
+        after.has(`${p.pid}:${p.start}`) && isNode(p) && !PACKAGE_RUNNER.test(p.label));
+      const asked = tests.filter(answersReportSignal);
+      for (const p of asked) signalProcess(p, 'SIGUSR2');
       await sleep(3_000);
       const fresh = readdirSync(reportDir).filter(
         (f) => f.startsWith('report.') && f.endsWith('.json') && !already.has(f),
       );
       const reportedPids = new Set();
       lines.push('');
-      lines.push(`Diagnostic reports (SIGUSR2 -> ${nodePids.length} node process(es), ${fresh.length} responded):`);
-      for (const file of fresh.slice(0, 6)) {
+      lines.push(`Diagnostic reports (SIGUSR2 -> ${asked.length} node process(es), ${fresh.length} responded):`);
+      for (const file of fresh) {
         try {
           const report = JSON.parse(readFileSync(join(reportDir, file), 'utf8'));
           const pid = report.header?.processId;
           reportedPids.add(pid);
           const js = report.javascriptStack ?? {};
           lines.push(
-            `  -- pid ${pid} (${file}): ${js.message || 'event loop responsive, no active JS frame -- awaiting something that never settles; check the report\'s libuv handles'}`,
+            `  -- pid ${pid} ${asked.find((p) => p.pid === pid)?.label ?? ''} (${file}): ${js.message || 'event loop responsive, no active JS frame -- awaiting something that never settles; check the report\'s libuv handles'}`,
           );
           for (const frame of (js.stack ?? []).slice(0, 10)) lines.push(`       ${frame.trim()}`);
         } catch (e) {
           lines.push(`  -- ${file}: unreadable (${e.message})`);
         }
       }
-      for (const pid of nodePids) {
+      for (const { pid, label } of asked) {
         if (reportedPids.has(pid)) continue;
         lines.push(
-          `  -- pid ${pid}: NO report -- its event loop is BLOCKED (the report is served ` +
+          `  -- pid ${pid} ${label}: NO report -- its event loop is BLOCKED (the report is served ` +
           'by the loop). Cross-check its CPU verdict above: on-CPU = sync spin / GC; ' +
           'idle = wedged outside JS.',
         );
+      }
+      const unarmed = tests.filter((p) => !asked.includes(p));
+      if (unarmed.length) {
+        lines.push(`  Not asked, because SIGUSR2 would kill a process without a report handler: ${
+          unarmed.map((p) => `pid ${p.pid} ${p.label}`).join(', ')}`);
       }
       lines.push('  Full reports kept in the report dir -- upload/inspect for handles and heap.');
     } else if (reportDir) {
@@ -836,29 +883,59 @@ async function collectForensics() {
   return lines.length ? `\n${lines.join('\n')}\n` : '';
 }
 
-/** Wait for the process group to actually empty after SIGTERM, then SIGKILL the
- *  holdouts. Returns the pids that had to be killed (empty = clean shutdown), so
- *  the log can name them: a process that ignored SIGTERM during a stall is
+/** One of the NUL-separated texts of /proc/<pid>, with spaces; '' if unreadable. */
+function procText(pid, name) {
+  return (attempt(() => readFileSync(`/proc/${pid}/${name}`, 'utf8')) ?? '').replace(/\0/g, ' ').trim();
+}
+
+/** By the executable: a process may rewrite its name and its command line. */
+function isNode({ pid }) {
+  return basename(attempt(() => readlinkSync(`/proc/${pid}/exe`)) ?? '') === 'node';
+}
+
+/** Whether SIGUSR2 gets a report out of this node process. Its default action is to
+ *  KILL, so the report flag alone is not enough: the handler must be in place. */
+function answersReportSignal({ pid }) {
+  const flagged = ['cmdline', 'environ'].some((f) => procText(pid, f).includes('--report-on-signal'));
+  const caught = /^SigCgt:\s*([\da-f]+)/m.exec(attempt(() => readFileSync(`/proc/${pid}/status`, 'utf8')) ?? '')?.[1];
+  const bit = 1n << BigInt(constants.signals.SIGUSR2 - 1);
+  return flagged && caught !== undefined && (BigInt(`0x${caught}`) & bit) !== 0n;
+}
+
+/** End every process of the wrapped command: SIGTERM, then SIGKILL for what is left
+ *  after `graceMs`. Returns the pids that had to be killed (empty = clean shutdown),
+ *  so the log can name them: a process that ignored SIGTERM during a stall is
  *  evidence about the stall, not noise. */
-async function reapGroup(graceMs) {
+async function endWrappedCommand(graceMs) {
   const deadline = Date.now() + graceMs;
   if (!existsSync('/proc')) {
-    // Off-Linux we cannot observe the group; wait out the grace, then escalate.
+    // Off-Linux we cannot observe the processes; wait out the grace, then escalate.
+    killGroup('SIGTERM');
     await sleep(graceMs);
     killGroup('SIGKILL');
     return [];
   }
-  let survivors = [];
-  while (Date.now() < deadline) {
-    try {
-      survivors = [...sampleGroup().keys()];
-    } catch {
-      survivors = [];
+  // Every process asked to end stays known: the death of its parent must not hide it.
+  const known = new Map();
+  const signalAll = (procs, signal) => {
+    for (const p of procs) {
+      known.set(p.pid, p.start);
+      signalProcess(p, signal);
     }
-    if (survivors.length === 0) return [];
+  };
+  let left = wrappedProcesses();
+  while (left.length && Date.now() < deadline) {
+    signalAll(left.filter((p) => !known.has(p.pid)), 'SIGTERM');
     await sleep(250);
+    left = wrappedProcesses(known);
   }
-  killGroup('SIGKILL');
+  const survivors = left.map((p) => p.pid);
+  // More than one round, because a process can start a child as it is being killed.
+  for (let round = 0; left.length && round < 20; round++) {
+    signalAll(left, 'SIGKILL');
+    await sleep(50);
+    left = wrappedProcesses(known);
+  }
   return survivors;
 }
 
@@ -870,7 +947,7 @@ const watchdog = setInterval(() => {
   if (silentMs < stallMs) return;
 
   // The second signal, in the ONE direction it is safe in. It may postpone a
-  // kill while the group is demonstrably still producing bytes -- never past the
+  // kill while the wrapped command is demonstrably still producing bytes -- never past the
   // cap, and never at all when the counters could not be read. An idle or a
   // sync-spinning hang writes nothing, so neither is ever postponed by this.
   const sourceAlive =
@@ -881,7 +958,7 @@ const watchdog = setInterval(() => {
     if (probeDeferrals % DEFER_NOTE_EVERY === 0) {
       const note =
         `\n⚠ stall guard: no output reached this guard for ${(silentMs / 60_000).toFixed(1)}m, but the wrapped\n` +
-        `  group has written ${probeBytes} bytes at the source since then -- deferring the kill\n` +
+        `  command has written ${probeBytes} bytes at the source since then -- deferring the kill\n` +
         `  until the cap (${stallCapMinutes}m). A live suite is being hidden from this guard by a\n` +
         '  buffering layer: FIX THE LAYER (every turbo under this guard must pin\n' +
         '  --log-order=stream), do not rely on this deferral.\n';
@@ -899,14 +976,14 @@ const watchdog = setInterval(() => {
     ? `
 ${'═'.repeat(72)}
 ⛔ STALL-CAP: nothing reached this guard for ${(silentMs / 60_000).toFixed(1)} minutes (cap: ${stallCapMinutes}m),
-   but the wrapped group kept WRITING the whole time.
+   but the wrapped command kept WRITING.
 
    frozen since : ${new Date(lastOutputAt).toISOString()}  (as this guard sees it)
    last written : ${new Date(lastProgressAt).toISOString()}  (as /proc/<pid>/io sees it)
    bytes written: ${probeBytes} since the probe's baseline
    last line    : ${lastLine}
 
-   This group is NOT frozen -- it is producing output that never arrives here.
+   It is NOT frozen -- it is producing output that never arrives here.
    Two things look exactly like this, and both are bugs to fix rather than
    wait out:
 
@@ -934,7 +1011,7 @@ ${'═'.repeat(72)}
 
    This is the #4250 failure mode -- the suite is STOPPED, not slow. A
    healthy run prints continuously; only a hang goes silent this long.
-   Killing the test process group and failing the step now, instead of
+   Killing the test processes and failing the step now, instead of
    sitting in_progress until the job timeout.
 
    Triage: every #4250 stall so far passed on a plain rerun of the same
@@ -951,12 +1028,11 @@ ${'═'.repeat(72)}
       announce(forensics);
       log.write(forensics);
     }
-    // Own the teardown AND the exit: waiting for the group to empty is the only
+    // Own the teardown AND the exit: waiting for every process to end is the only
     // way SIGKILL escalation can ever run (the direct child dies on SIGTERM at
     // once, and exiting on its death is what used to strand every descendant
     // that traps SIGTERM). The child's 'exit' handler defers to this path.
-    killGroup('SIGTERM');
-    const survivors = await reapGroup(SIGKILL_GRACE_MS);
+    const survivors = await endWrappedCommand(SIGKILL_GRACE_MS);
     if (survivors.length) {
       const note =
         `\n   ${survivors.length} process(es) ignored SIGTERM for ${SIGKILL_GRACE_MS / 1000}s ` +
@@ -979,7 +1055,7 @@ child.on('error', (err) => {
 child.on('exit', (code, signal) => {
   clearInterval(watchdog);
   if (stalled) {
-    // The stall path owns the exit — it is still reaping the group. Returning
+    // The stall path owns the exit — it is still ending the processes. Returning
     // here is what gives SIGKILL escalation a chance to run at all.
     return;
   }
@@ -1054,7 +1130,7 @@ function runGuard(args, env = {}, { timeoutMs = 90_000, marker = '' } = {}) {
       // erase the very leak it looks for — a mutation restoring the pre-fix
       // teardown went green while this sweep was in place. Survivors are swept
       // once, after every case has been judged.
-      resolve({ code, out, timedOut });
+      resolve({ code, out, timedOut, pid: p.pid });
     });
   });
 }
@@ -1217,7 +1293,9 @@ async function selfTest() {
     }
 
     // -- 4. Idle hang: event loop alive, nothing will ever settle. --
-    //    The "await-type" stall — a promise that never resolves.
+    //    The "await-type" stall — a promise that never resolves. Its process is not
+    //    still: like a hung test with a booted stack it keeps waking its own
+    //    threads, 8 bytes at a time, and that must not pass for progress.
     {
       const reports = join(dir, 'reports-idle');
       mkdirSync(reports, { recursive: true });
@@ -1225,7 +1303,7 @@ async function selfTest() {
         ['--log', join(dir, 'idle.log'), ...WINDOW, '--report-dir', reports, '--',
           process.execPath, '-e',
           "console.log('RUN alpha.test.ts'); console.log('RUN beta.test.ts'); " +
-            'setTimeout(() => {}, 1e9);', dir],
+            "setInterval(() => require('fs').stat('/', () => {}), 100);", dir],
         reportEnv(reports), { marker: dir },
       );
       const { code, out } = res;
@@ -1293,56 +1371,77 @@ async function selfTest() {
         out.includes('last line    : (no output yet)'));
     }
 
-    // -- 7. Teardown reaches a descendant that traps SIGTERM. --
-    //    ObjectKernelConfig.gracefulShutdown installs exactly this handler in
-    //    every kernel a test boots, so "dies on SIGTERM" cannot be assumed.
-    //    Before the reap loop, the guard exited on the direct child's death and
-    //    left such a descendant running.
+    // -- 7. Descendants outside the process group, as under turbo. --
+    //    `set -m` gives every background job a group of its own in the same session,
+    //    which is what turbo does with a task. All but the first process trap
+    //    SIGTERM: ObjectKernelConfig.gracefulShutdown installs exactly this handler
+    //    in every kernel a test boots, so "dies on SIGTERM" cannot be assumed.
     if (linux) {
-      const pidFile = join(dir, 'descendant.pid');
-      const script = join(dir, 'traps-sigterm.sh');
-      writeFileSync(
-        script,
-        'echo "turbo: running 2 packages"\n' +
-          `${process.execPath} -e '\n` +
-          '  require("fs").writeFileSync(process.argv[1], String(process.pid));\n' +
-          '  process.on("SIGTERM", () => {});\n' +
-          '  setTimeout(() => {}, 1e9);\n' +
-          `' "${pidFile}" &\nwait\n`,
-      );
-      const res = await runGuard([
-        '--log', join(dir, 'group.log'), ...WINDOW, '--', 'sh', script,
-      ], {}, { marker: dir });
-      const { code, out } = res;
-      checkConditional('SIGTERM-trapping descendant: the guard exits on its own', !res.timedOut,
-        'the guard never exited — teardown is broken');
-      checkConditional('stall with a SIGTERM-trapping descendant still exits 75',
-        code === STALL_EXIT_CODE, `exit ${code}`);
-      // "Dead" means gone OR a zombie: SIGKILL leaves the entry in /proc until
-      // the (now reparented) process is reaped, and in a container PID 1 may be
-      // slow to do it. A zombie runs no code and holds no handles — the thing
-      // this asserts is that it is not still RUNNING. Poll briefly so the
-      // verdict does not depend on reap latency.
-      const pid = Number(readFileSync(pidFile, 'utf8').trim());
-      let state = null;
-      for (let i = 0; i < 20; i++) {
-        try {
-          const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
-          state = stat.slice(stat.lastIndexOf(')') + 2).split(' ')[0];
-        } catch {
-          state = null; // reaped
+      const box = join(dir, 'outside-the-group');
+      mkdirSync(box);
+      const stuck = join(box, 'stuck.cjs');
+      writeFileSync(stuck, `
+        const [name, box] = process.argv.slice(2);
+        const { writeFileSync } = require('node:fs');
+        if (name !== 'own-group') process.on('SIGTERM', () => {});
+        if (name === 'no-flag') process.on('SIGUSR2', () => writeFileSync(box + '/usr2-no-flag', ''));
+        if (name === 'own-group') {
+          require('node:child_process').spawn(
+            process.execPath, [__filename, 'own-session', box], { detached: true, stdio: 'inherit' });
         }
-        if (state === null || state === 'Z') break;
-        await sleep(100);
+        setTimeout(() => {}, 1e9);
+        writeFileSync(box + '/' + name + '.pid', String(process.pid));
+      `);
+      const launcher = join(box, 'launcher.sh');
+      writeFileSync(launcher, `
+        trap 'touch "$3/usr2-shell"' USR2
+        set -m
+        "$1" "$2" own-group "$3" &
+        ( "$1" "$2" orphan "$3" & )
+        NODE_OPTIONS= "$1" "$2" no-flag "$3" &
+        NODE_OPTIONS='--report-on-signal --report-signal=SIGHUP' "$1" "$2" no-handler "$3" &
+        echo "turbo: running 2 packages"
+        wait
+      `);
+      // Not started by the guard, and otherwise the same: nothing may reach it.
+      const bystander = spawn(process.execPath, ['-e',
+        "for (const s of ['SIGTERM', 'SIGUSR2']) process.on(s, () => require('fs').writeFileSync(process.argv[1] + '/hit-bystander', s));" +
+          'setTimeout(() => {}, 1e9);', box], { env: { ...process.env, ...reportEnv(box) }, stdio: 'ignore' });
+      const { code, out, timedOut, pid: guardPid } = await runGuard(
+        ['--log', join(dir, 'group.log'), ...WINDOW, '--report-dir', box, '--',
+          'bash', launcher, process.execPath, stuck, box],
+        reportEnv(box), { marker: dir },
+      );
+      const bystanderAlive = bystander.exitCode === null && bystander.signalCode === null;
+      bystander.kill('SIGKILL');
+      const pids = Object.fromEntries(['own-group', 'own-session', 'orphan', 'no-flag', 'no-handler'].map(
+        (name) => [name, attempt(() => Number(readFileSync(join(box, `${name}.pid`), 'utf8')))]));
+      const outlived = (/were SIGKILLed: ([\d, ]+)/.exec(out)?.[1] ?? '').split(', ').map(Number);
+
+      checkConditional('descendants outside the group: a stall is declared and the guard exits on its own',
+        !timedOut && code === STALL_EXIT_CODE, `exit ${code}${timedOut ? ' (timed out)' : ''}`);
+      const groups = { 'own-group': 'in its own group', orphan: 'whose parent died', 'own-session': 'in its own session' };
+      for (const [name, what] of Object.entries(groups)) {
+        checkConditional(`the forensics name a process ${what}`, out.includes(`  pid ${pids[name]} stuck.cjs`), out);
+        checkConditional(`...and collect its stack report`, out.includes(`  -- pid ${pids[name]} stuck.cjs (report.`), out);
       }
-      const alive = state !== null && state !== 'Z';
-      checkConditional('the descendant does not outlive the guard', !alive,
-        `pid ${pid} still running (state=${state}) after the guard exited`);
-      checkConditional('the SIGKILL escalation is reported, not silent',
-        out.includes('ignored SIGTERM'));
-      if (alive) {
-        try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ }
-      }
+      // Each of these traps SIGTERM, so it is in this list unless SIGUSR2 killed it.
+      checkConditional('SIGUSR2 is kept from a node process that has no handler for it',
+        outlived.includes(pids['no-handler']), outlived.join(' '));
+      checkConditional('...from one that was started without the report flag, and from the shell',
+        !existsSync(join(box, 'usr2-no-flag')) && !existsSync(join(box, 'usr2-shell')));
+      checkConditional('the SIGKILL escalation is reported, not silent, and names who needed it',
+        ['orphan', 'own-session', 'no-flag'].every((name) => outlived.includes(pids[name])) &&
+          !outlived.includes(pids['own-group']), out.slice(-600));
+      // "Dead" means gone OR a zombie: SIGKILL leaves the entry in /proc until the
+      // (now reparented) process is reaped, and in a container PID 1 may be slow to
+      // do it. A zombie runs no code and holds no handles.
+      const alive = Object.entries(pids).filter(([, pid]) => !['Z', undefined].includes(readStat('/proc', pid)?.state));
+      checkConditional('no descendant outlives the guard, in whatever group, session or parentage',
+        Object.values(pids).every(Boolean) && alive.length === 0, `still running: ${JSON.stringify(alive)}`);
+      checkConditional('neither the guard nor a process beside it is signalled',
+        bystanderAlive && !existsSync(join(box, 'hit-bystander')) &&
+          !readdirSync(box).some((f) => f.startsWith('report.') && f.split('.')[3] === String(guardPid)));
     }
     // -- 8. HEALTHY silent-but-working: the shape the probe exists to protect. --
     //    The child writes real bytes the entire time, but none of them reach the
@@ -1352,8 +1451,9 @@ async function selfTest() {
     //    healthy suite; the source-side probe is what tells them apart.
     if (linux) {
       const sink = join(dir, 'buffered-output.txt');
+      // In a process group of its own (`set -m`), where turbo puts every task.
       const shape = [
-        process.execPath, '-e',
+        'bash', '-c', 'set -m; "$@" & wait $!', 'bash', process.execPath, '-e',
         "const fs = require('fs'); const fd = fs.openSync(process.argv[1], 'a'); let n = 0;" +
           "const t = setInterval(() => { fs.writeSync(fd, 'work '.repeat(80) + '\\n');" +
           "if (++n > 45) { clearInterval(t); fs.closeSync(fd); console.log('suite passed'); } }, 100);",
@@ -1484,8 +1584,8 @@ async function selfTest() {
     // -- 14. What a reading says, and what it leaves out, against a made-up /proc. --
     {
       const proc = join(dir, 'proc');
-      const stat = (pid, comm, ppid, pgrp, rssPages) =>
-        `${pid} (${comm}) S ${ppid} ${pgrp} ${'0 '.repeat(18)}${rssPages} 0\n`;
+      const stat = (pid, comm, ppid, session, rssPages) =>
+        `${pid} (${comm}) S ${ppid} ${pid} ${session} ${'0 '.repeat(17)}${rssPages} 0\n`;
       const put = (path, text) => {
         mkdirSync(join(proc, path, '..'), { recursive: true });
         writeFileSync(join(proc, path), text);
@@ -1496,11 +1596,12 @@ async function selfTest() {
       put('pressure/cpu', 'some avg10=88.00 avg60=0.00 avg300=0.00 total=9\n');
       put('1/stat', stat(1, 'systemd', 0, 1, 5_000));
       put('100/stat', stat(100, 'sh', 1, 100, 256));
-      put('200/stat', stat(200, 'node', 100, 200, 25_600)); // own group, as under turbo
+      put('200/stat', stat(200, 'node', 100, 100, 25_600)); // own group, as under turbo
       put('200/cmdline', 'node\0--require\0/x/hook.cjs\0/x/vitest.mjs\0run\0');
-      put('201/stat', stat(201, '| STALL FAIL a.test.ts', 200, 200, 51_200));
-      put('202/stat', stat(202, 'node', 200, 200, 12_800));
+      put('201/stat', stat(201, '| STALL FAIL a.test.ts', 200, 201, 51_200));
+      put('202/stat', stat(202, 'node', 1, 100, 12_800));
       put('202/cmdline', 'node\0-e\0secret()\0');
+      put('400/stat', stat(400, 'node', 1, 400, 99_999)); // not started by the wrapped command
       mkdirSync(join(proc, '300')); // a process that went away between the two reads
       const line = machineReading({ phase: 'run', sinceMs: 61_000, rootPid: 100, procRoot: proc });
       const has = (field) => ` ${line} `.includes(` ${field} `);
@@ -1508,14 +1609,16 @@ async function selfTest() {
         has('mem_avail=2000M/16000M') && has('swap_used=1000M/4000M') &&
           has('psi_mem=12.50/3.25') && has('psi_cpu=88.00'), line);
       check('a missing pressure file leaves out its own key only', !line.includes('psi_io'), line);
-      check('the process tree follows parents out of the process group',
-        has('procs=6') && has('tree=4/351M'), line);
+      check('the process tree follows a parent out of the session and the session past a dead parent',
+        has('procs=7') && has('tree=4/351M'), line);
       check('the largest processes are named by script, never by inline code',
         has('top=STALL-FAIL-a.test.ts:200M,vitest.mjs:100M,node:50M'), line);
       check('a reading stays one line in characters no log reader takes for a result',
         /^\[machine\] \S+Z run \+61s( [a-z_]+=[\w.\/:,@-]+)+$/.test(line), line);
 
       const bare = machineReading({ phase: 'run', sinceMs: 0, rootPid: 100, procRoot: join(dir, 'no-such-proc') });
+      check('the bytes of a wakeup are not data, those of a line are',
+        dataWritten('wchar: 193112\nsyscw: 24139\n') === 0 && dataWritten('wchar: 900\nsyscw: 20\n') === 740);
       check('without /proc a reading still has its time and disk, and nothing invented',
         bare.startsWith(`${READING_TAG} `) && bare.includes('disk_free=') &&
           !/mem_avail|swap_used|psi_|procs|tree|top/.test(bare), bare);
