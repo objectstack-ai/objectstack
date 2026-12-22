@@ -2925,12 +2925,9 @@ export class SqlDriver implements IDataDriver {
 
   /**
    * [commit 2200f8ec8] Declared as `IDataDriver.update()` declares it: the updated
-   * record, or `null` when no row carries `id` — the un-rotated path answers
-   * `formatOutput(...) || null` and the rotation path answers `null` once
-   * every shard has been probed. The annotation used to be an explicit
-   * `Promise<any>`, which an un-narrowed caller could read fields off with no
-   * compiler complaint; it is the contract's type now, pinned by
-   * `sql-driver-update-declared-null.test.ts`.
+   * record, or `null` when no row carries `id`, rotated or not, never `Promise<any>`
+   * (pinned by `sql-driver-update-declared-null.test.ts`). [#42834] A value the
+   * database will not store is refused `VALIDATION_FAILED` / 400, naming its field.
    */
   update(object: string, id: string | number, data: Record<string, any>, options?: DriverOptions): Promise<Record<string, unknown> | null> {
     // [#29520 codemod] The body moved to `sql-driver-sequence-semantics.ts` (see `SequenceSemanticsHost`).
@@ -9537,6 +9534,7 @@ export class SqlDriver implements IDataDriver {
       updateWithPresumedTimestamp: (...a) => driver.updateWithPresumedTimestamp(...a),
       updatedAtStamp: (...a) => driver.updatedAtStamp(...a),
       updatedAtStampIsPresumed: (...a) => driver.updatedAtStampIsPresumed(...a),
+      get valueShapeFields() { return driver.valueShapeFields; },
     }));
     classHeadHost.install((driver) => ({
       assertDialectEmits: (...a) => driver.assertDialectEmits(...a),
@@ -9615,6 +9613,7 @@ export class SqlDriver implements IDataDriver {
       set sequencesTableReady(v) { driver.sequencesTableReady = v; },
       stampInsertTimestamps: (...a) => driver.stampInsertTimestamps(...a),
       unresolvableFilterColumnRefusal: (...a) => driver.unresolvableFilterColumnRefusal(...a),
+      get valueShapeFields() { return driver.valueShapeFields; },
     }));
     databaseHelpersHost.install((driver) => ({
       get config() { return driver.config; },
@@ -9950,6 +9949,7 @@ export class SqlDriver implements IDataDriver {
       updatedAtStamp: (...a) => driver.updatedAtStamp(...a),
       updatedAtStampIsPresumed: (...a) => driver.updatedAtStampIsPresumed(...a),
       upsertTenantGuard: (...a) => driver.upsertTenantGuard(...a),
+      get valueShapeFields() { return driver.valueShapeFields; },
     }));
     sqliteSerialisationHost.install((driver) => ({
       get booleanFields() { return driver.booleanFields; },

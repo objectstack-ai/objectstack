@@ -45,6 +45,7 @@ import type { DriverOptions } from '@objectstack/spec/data';
 import { redactStatementFromMessage } from '@objectstack/types';
 import type { Knex } from 'knex';
 import type { SqlDriver } from './sql-driver.js';
+import { isNulCharacterRefusal, nulCharacterPredicateError } from './sql-driver-value-refusal.js';
 import {
   CREATE_INDEX_DDL,
   DROP_INDEX_DDL,
@@ -75,6 +76,8 @@ export interface RawExecutionHost {
 export function rawStatementFault(this: Pick<RawExecutionHost, 'logger'>, command: string, error: unknown): Error {
   const declared = (error as { status?: unknown } | null | undefined)?.status;
   if (typeof declared === 'number') return error as Error;
+  // [#42834] A bound text holding U+0000, which PostgreSQL text cannot: the caller's value.
+  if (isNulCharacterRefusal(error)) return nulCharacterPredicateError(error);
 
   const detail = (error as { message?: unknown } | null | undefined)?.message;
   const code = (error as { code?: unknown } | null | undefined)?.code;

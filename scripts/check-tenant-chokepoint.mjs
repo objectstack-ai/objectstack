@@ -292,6 +292,7 @@ const DECLARED_WATCH_HINTS = [
   'packages/drivers/driver-sql/src/sql-driver-transactions.ts',
   'packages/drivers/driver-sql/src/sql-driver-transactions-section.ts',
   'packages/drivers/driver-sql/src/sql-driver-upsert-conflict-target.ts',
+  'packages/drivers/driver-sql/src/sql-driver-value-refusal.ts',
   'packages/drivers/driver-sql/src/sql-driver-window-function-builder.ts',
   'packages/drivers/driver-sql/src/sql-driver-window-functions.ts',
 ];

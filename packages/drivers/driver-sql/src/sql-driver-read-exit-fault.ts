@@ -75,6 +75,7 @@ import {
   unsupportedFilterError,
 } from './sql-driver.js';
 import { federationUnresolvableColumnOf } from './sql-driver-top-level.js';
+import { isNulCharacterRefusal, nulCharacterPredicateError } from './sql-driver-value-refusal.js';
 
 /**
  * The `SqlDriver` members the functions below read — every one of them, and
@@ -429,6 +430,9 @@ export function backendStatementFault(this: Pick<ReadExitFaultHost, 'deferredDdl
   // recognizer for a dialect condition.
   const declared = (error as { status?: unknown } | null | undefined)?.status;
   if (typeof declared === 'number') return error as Error;
+  // [#42834] The one refusal of a predicate VALUE this terminal can attribute:
+  // only a bound text can hold U+0000, so this is not the guess refused above.
+  if (isNulCharacterRefusal(error)) return nulCharacterPredicateError(error);
 
   const detail = (error as { message?: unknown } | null | undefined)?.message;
   const code = (error as { code?: unknown } | null | undefined)?.code;
