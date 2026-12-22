@@ -3,8 +3,10 @@
 '@object-ui/i18n': patch
 ---
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
+
+Additive only: `@object-ui/i18n` gains three Studio texts in English and Chinese (`engine.agentPlan.paidFeature`, `engine.agentPlan.upgrade`, `engine.agentPlan.listHint`), and no existing key or text changes.
 
 On a plan without customer agents, Studio says so before anyone fills in the agent form (objectstack#43141).
 
