@@ -256,6 +256,7 @@ export interface EndpointResult {
   };
 }
 
+import { devSeedPasswordChoiceRefusal } from './dev-seed-credential.js';
 import { generatePlaceholderEmail } from './placeholder-email.js';
 import { authSystemWriteContext, runAttributedToUser } from './auth-actor-attribution.js';
 import { signInPhoneNumberHeld, storeSignInPhoneNumber } from './sign-in-phone-number.js';
@@ -412,6 +413,15 @@ async function resolvePassword(
     if (!generate) return badRequest(`${explicitKey} is required (or set generatePassword: true)`);
     resolved = { password: generateTemporaryPassword(temporaryPasswordLength(lengthPolicy)), generated: true };
   } else {
+    // A password the person's first sign-in would refuse is refused here
+    // (`dev-seed-credential.ts`).
+    const seedPassword = devSeedPasswordChoiceRefusal(explicit);
+    if (seedPassword) {
+      return {
+        status: 400,
+        body: { success: false, error: { code: seedPassword.code, message: seedPassword.message } },
+      };
+    }
     try {
       await deps.assertPasswordComplexity(explicit);
     } catch (error) {

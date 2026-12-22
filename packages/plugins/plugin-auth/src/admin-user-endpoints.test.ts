@@ -254,6 +254,22 @@ describe('runAdminCreateUser', () => {
     expect(m.createUser).not.toHaveBeenCalled();
   });
 
+  it('create-user and set-user-password refuse the development seed password outside development mode, and write nothing', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    try {
+      const m = makeDeps();
+      const created = await runAdminCreateUser(m.deps, makeRequest({ email: 'a@b.co', password: 'admin123' }), ACTOR);
+      const set = await runAdminSetUserPassword(m.deps, makeRequest({ userId: 'u1', newPassword: 'admin123' }), ACTOR);
+      for (const res of [created, set]) {
+        expect({ status: res.status, code: res.body.error?.code }).toEqual({ status: 400, code: 'PASSWORD_POLICY_VIOLATION' });
+      }
+      expect(m.createUser).not.toHaveBeenCalled();
+      expect(m.deps.assertPasswordComplexity).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('maps USER_ALREADY_EXISTS to 409', async () => {
     const m = makeDeps();
     m.createUser.mockRejectedValueOnce({
