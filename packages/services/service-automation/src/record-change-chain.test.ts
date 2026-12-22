@@ -14,6 +14,7 @@ import { defineActionDescriptor } from '@objectstack/spec/automation';
 import type { AutomationContext, AutomationResult } from '@objectstack/spec/contracts';
 import { AutomationEngine } from './engine.js';
 import { InMemorySuspendedRunStore } from './suspended-run-store.js';
+import { withScheduledWorkOn } from './deployment-switch.test-support.js';
 import type { SuspendedRunStore } from './engine-resume.js';
 import {
     DEFAULT_MAX_RECORD_CHANGE_CHAIN_DEPTH,
@@ -21,7 +22,7 @@ import {
     RECORD_CHANGE_CHAIN_WINDOW_MS,
 } from './record-change-chain.js';
 
-type Armed = { flowName: string; object?: string; fire: (ctx: AutomationContext) => Promise<unknown> };
+type Armed = { flowName: string; object?: string; refuseWrite?: () => string | undefined; fire: (ctx: AutomationContext) => Promise<unknown> };
 
 /** Stops a harness whose bound does not hold, so a red run ends. */
 const RUNAWAY = 60;
@@ -37,7 +38,7 @@ function harness(options?: { limit?: number; store?: SuspendedRunStore }) {
     engine.registerTrigger({
         type: 'record_change',
         start(binding, callback) {
-            armed.push({ flowName: binding.flowName, object: binding.object, fire: callback as Armed['fire'] });
+            armed.push({ flowName: binding.flowName, object: binding.object, refuseWrite: binding.refuseWrite, fire: callback as Armed['fire'] });
         },
         stop(flowName) {
             const at = armed.findIndex((a) => a.flowName === flowName);
@@ -80,8 +81,9 @@ function harness(options?: { limit?: number; store?: SuspendedRunStore }) {
             edges: nodes.slice(1).map((n, i) => ({ id: `e${i}`, source: nodes[i]!.id, target: n.id })),
         } as never);
     };
+    const asks = (flowName: string) => armed.find((a) => a.flowName === flowName)!.refuseWrite;
     const refusals = () => errors.filter((e) => JSON.stringify(e.meta).includes('Record-change chain limit reached'));
-    return { engine, flow, write, ran, errors, refusals, writes: () => writes };
+    return { engine, flow, write, ran, errors, asks, refusals, writes: () => writes };
 }
 
 const writeTo = (...objects: string[]) => ({ type: 'write_to', config: { objects } });
@@ -270,9 +272,49 @@ describe('record-change chain limit', () => {
         expect(h.refusals()).toHaveLength(0);
     });
 
+    it('tells a trigger that asks ahead of a write whether the run it starts is past the limit', async () => {
+        const h = harness({ limit: 2 });
+        const answers: Array<string | undefined> = [];
+        h.engine.registerNodeExecutor({
+            type: 'ask',
+            async execute() { answers.push(h.asks('on_c')!()); return { success: true }; },
+        });
+        h.flow('on_a', 'a', [{ type: 'ask' }, writeTo('b')]);
+        h.flow('on_b', 'b', [{ type: 'ask' }]);
+        h.flow('on_c', 'c', []);
+
+        expect(h.asks('on_c')!()).toBeUndefined();
+        await h.write('a');
+
+        expect(answers).toEqual([undefined, expect.any(String)]);
+        expect(answers[1]).toContain("the run of flow 'on_c' on object 'c' that this write starts would be number 3");
+        expect(answers[1]).toContain('chain are on_a → on_b → on_c. The write was refused before anything was stored.');
+    });
+
     it('refuses a limit that is not a whole number of at least 1', () => {
         for (const limit of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
             expect(() => harness({ limit })).toThrow(/maxRecordChangeChainDepth must be a whole number/);
         }
+    });
+});
+
+describe('a trigger that starts no record-change run', () => {
+    withScheduledWorkOn();
+
+    it('is given nothing to ask ahead of a write', () => {
+        const h = harness();
+        const bindings: Array<{ refuseWrite?: unknown }> = [];
+        h.engine.registerTrigger({ type: 'time_relative', start(binding) { bindings.push(binding); }, stop() {} });
+        h.engine.registerFlow('nightly', {
+            name: 'nightly', label: 'nightly', type: 'schedule', status: 'active',
+            nodes: [
+                { id: 'start', type: 'start', label: 'Start', config: { timeRelative: { object: 'a', dateField: 'due', offsetDays: [1] } } },
+                { id: 'end', type: 'end', label: 'End' },
+            ],
+            edges: [{ id: 'e', source: 'start', target: 'end' }],
+        } as never);
+
+        expect(bindings).toHaveLength(1);
+        expect(bindings[0]!.refuseWrite).toBeUndefined();
     });
 });

@@ -21,6 +21,8 @@ export interface FlowTriggerBinding {
     readonly condition?: string | { dialect?: string; source?: string; ast?: unknown };
     readonly schedule?: unknown;
     readonly config?: Record<string, unknown>;
+    /** Asked ahead of a write that would start the flow: a returned reason refuses the write. */
+    readonly refuseWrite?: () => string | undefined;
 }
 
 /**
@@ -73,7 +75,7 @@ export interface RecordChangeDataEngine {
      * probe needs (e.g. `{ name }`) is still a valid implementation for
      * consumer (1) and simply contributes no fields to consumers (2)/(3).
      */
-    getObject?(name: string): { fields?: Record<string, { type?: unknown } | undefined> } | undefined;
+    getObject?(name: string): { fields?: Record<string, { type?: unknown } | undefined>; managedBy?: unknown } | undefined;
     /**
      * Optional record re-read (the ObjectQL engine's `findOne`). When present,
      * {@link RecordChangeTrigger} uses it to hydrate the seeded `record` with
@@ -98,7 +100,32 @@ export interface RecordChangeDataEngine {
      * without it dispatches as before.
      */
     registry?: { isObjectPackageDisabled?(name: string): boolean };
+    /** Optional: the roll-ups `parent` holds (the ObjectQL engine's own index), read for the objects they sum up. */
+    getOwnedSummaryDescriptors?(parent: string): readonly { readonly childObject: string }[];
+    /** Optional: run `fn` around every engine operation, once per call and ahead of its hooks. */
+    registerMiddleware?(fn: (op: EngineOperation, next: () => Promise<void>) => Promise<void>): void;
 }
+
+/** What {@link RecordChangeTrigger} reads of an engine operation. */
+interface EngineOperation {
+    readonly object: string;
+    readonly operation: string;
+    readonly options?: unknown;
+    readonly context?: { readonly skipTriggers?: boolean };
+}
+
+/** The operations a roll-up is recomputed after. */
+const ROLLED_UP_WRITES: ReadonlySet<string> = new Set(['insert', 'update', 'delete']);
+
+/** The `managedBy` buckets whose rows the platform writes and no user does (ADR-0103). */
+const PLATFORM_WRITTEN: ReadonlySet<string> = new Set(['engine-owned', 'append-only']);
+
+/**
+ * The mark ObjectQL puts on the options of a roll-up recompute's own write
+ * (`SUMMARY_RECOMPUTE_WRITE`), by its registered key: this package has no
+ * build-time dependency on objectql.
+ */
+const SUMMARY_RECOMPUTE_WRITE: unique symbol = Symbol.for('objectstack.objectql.summaryRecomputeWrite') as never;
 
 /** Minimal logger surface (matches core's `ctx.logger`). */
 export interface TriggerLogger {
@@ -250,6 +277,9 @@ export class RecordChangeTrigger implements FlowTrigger {
     private readonly logger: TriggerLogger;
     /** flowName → packageId used for its hook(s), so stop() can unregister it. */
     private readonly bound = new Map<string, string>();
+    /** flowName → binding of each flow an update starts, read by the one middleware {@link guardRollUp} registers. */
+    private readonly rollUpGuards = new Map<string, FlowTriggerBinding>();
+    private rollUpGuarded = false;
     /**
      * Per-write re-read cache for computed-field hydration (#3426 follow-up).
      * The engine passes ONE HookContext reference to every binding's handler for
@@ -326,39 +356,7 @@ export class RecordChangeTrigger implements FlowTrigger {
 
         const handler = async (ctx: HookContext): Promise<void> => {
             try {
-                // Seed/bulk suppression: writes made with `context.skipTriggers`
-                // (notably package metadata SEED replay) must NOT fire
-                // record-change automation — seed rows are pre-existing end-state
-                // data, not user events. Firing "on create/update" flows for them
-                // is semantically wrong and was the vector for the 2026-07-06
-                // self-trigger loop that wedged first-boot. Lifecycle hooks still
-                // ran (they are separate); only the flow dispatch is skipped here.
-                if ((ctx.session as { skipTriggers?: boolean } | undefined)?.skipTriggers) {
-                    return;
-                }
-                // [ADR-0019 amendment R4 ▲5, #40399] An approval's restore of
-                // its record starts no run of that approval's OWN flow, the
-                // flow the triggering save started: put back to a value its
-                // start condition meets again, the record would open a new
-                // approval. Only that flow: every other flow bound here sees
-                // an ordinary update. The mark is read off the write's
-                // provenance, which the engine surfaces from the approvals
-                // plugin's system context alone.
-                const ownFlowOfRestore = ctx.provenance?.approvalRestoreFlowName;
-                if (ownFlowOfRestore !== undefined && ownFlowOfRestore === binding.flowName) {
-                    return;
-                }
-                // [#28117] A disabled package's object: "disabled" has one
-                // meaning (hidden + refused on the data plane + data kept), and
-                // a write that reaches the engine in-process (an app hook's
-                // `ctx.api.object(...)`, another flow, a service) still fires the
-                // object's lifecycle hooks. The write itself is untouched, so the
-                // data is kept; only the flow dispatch is withheld, asked per
-                // write, so an enable resumes it with nothing to re-bind.
-                const written = binding.object ?? ctx.object;
-                if (written && this.engine.registry?.isObjectPackageDisabled?.(written) === true) {
-                    return;
-                }
+                if (this.startsNoRun(binding, ctx)) return;
                 const automationCtx = await this.buildContext(binding, ctx);
                 try {
                     await callback(automationCtx);
@@ -378,6 +376,25 @@ export class RecordChangeTrigger implements FlowTrigger {
             }
         };
 
+        // The write that would start a run past the chain limit is refused here,
+        // ahead of every other before-save hook, so nothing is stored that the
+        // flow should have run for. Unlike `handler`, what this throws stops the write.
+        if (binding.refuseWrite) {
+            const guard = (ctx: HookContext): void => {
+                if (this.startsNoRun(binding, ctx)) return;
+                if (this.standsAtLimit(binding.object ?? ctx.object, ctx.input?.options)) return;
+                this.assertMayStart(binding);
+            };
+            for (const beforeEvent of new Set(hookEvents.map((event) => event.replace(/^after/, 'before')))) {
+                this.engine.registerHook(beforeEvent, guard, {
+                    object: binding.object,
+                    priority: Number.MIN_SAFE_INTEGER,
+                    packageId,
+                });
+            }
+            if (hookEvents.some((event) => event.endsWith('Update'))) this.guardRollUp(binding);
+        }
+
         // Bind every mapped hook event under the SAME packageId so stop()'s single
         // unregisterHooksByPackage tears all of them down together.
         for (const hookEvent of hookEvents) {
@@ -392,7 +409,115 @@ export class RecordChangeTrigger implements FlowTrigger {
         );
     }
 
+    /** Is `ctx`'s write one that starts no run of the bound flow, whatever its record holds? */
+    private startsNoRun(binding: FlowTriggerBinding, ctx: HookContext): boolean {
+        // Seed/bulk suppression: writes made with `context.skipTriggers`
+        // (notably package metadata SEED replay) must NOT fire
+        // record-change automation — seed rows are pre-existing end-state
+        // data, not user events. Firing "on create/update" flows for them
+        // is semantically wrong and was the vector for the 2026-07-06
+        // self-trigger loop that wedged first-boot. Lifecycle hooks still
+        // ran (they are separate); only the flow dispatch is skipped here.
+        if ((ctx.session as { skipTriggers?: boolean } | undefined)?.skipTriggers) {
+            return true;
+        }
+        // [ADR-0019 amendment R4 ▲5, #40399] An approval's restore of
+        // its record starts no run of that approval's OWN flow, the
+        // flow the triggering save started: put back to a value its
+        // start condition meets again, the record would open a new
+        // approval. Only that flow: every other flow bound here sees
+        // an ordinary update. The mark is read off the write's
+        // provenance, which the engine surfaces from the approvals
+        // plugin's system context alone.
+        const ownFlowOfRestore = ctx.provenance?.approvalRestoreFlowName;
+        if (ownFlowOfRestore !== undefined && ownFlowOfRestore === binding.flowName) {
+            return true;
+        }
+        // [#28117] A disabled package's object: "disabled" has one
+        // meaning (hidden + refused on the data plane + data kept), and
+        // a write that reaches the engine in-process (an app hook's
+        // `ctx.api.object(...)`, another flow, a service) still fires the
+        // object's lifecycle hooks. The write itself is untouched, so the
+        // data is kept; only the flow dispatch is withheld, asked per
+        // write, so an enable resumes it with nothing to re-bind.
+        const written = binding.object ?? ctx.object;
+        if (written && this.engine.registry?.isObjectPackageDisabled?.(written) === true) {
+            return true;
+        }
+        return false;
+    }
+
+    /** Refuse the write in progress when the run of the bound flow it starts would be past the chain limit. */
+    private assertMayStart(binding: FlowTriggerBinding): void {
+        const reason = binding.refuseWrite?.();
+        if (reason === undefined) return;
+        this.logger.warn(`[record-change] write refused: ${reason}`);
+        throw new Error(reason);
+    }
+
+    /**
+     * Does a write on `object` stand although the run it starts is refused? Two do:
+     *
+     *  - one on a table the platform writes itself ({@link PLATFORM_WRITTEN}):
+     *    a run's history, an audit row or a delivery's status must not be lost
+     *    because a flow watches the table;
+     *  - the roll-up of a parent. The child that caused it is stored by then,
+     *    so refusing it would only leave the parent's total wrong. The child's
+     *    own write is the one refused, by {@link guardRollUp}.
+     */
+    private standsAtLimit(object: string | undefined, options: unknown): boolean {
+        if ((options as Record<symbol, unknown> | undefined)?.[SUMMARY_RECOMPUTE_WRITE] === true) return true;
+        const managedBy = object ? this.engine.getObject?.(object)?.managedBy : undefined;
+        return typeof managedBy === 'string' && PLATFORM_WRITTEN.has(managedBy);
+    }
+
+    /**
+     * Ask before each write of an object that `binding`'s object sums up, too:
+     * the roll-up updates the parent, and that update starts the flow.
+     *
+     * One middleware serves every such flow. It is a middleware and not a hook
+     * on each child object, because a hook would turn a bulk write of children
+     * into a per-row dispatch, with that dispatch's ceiling. The child objects
+     * are read per write, so a roll-up published later is seen.
+     */
+    private guardRollUp(binding: FlowTriggerBinding): void {
+        this.rollUpGuards.set(binding.flowName, binding);
+        if (this.rollUpGuarded || !this.engine.registerMiddleware) return;
+        this.rollUpGuarded = true;
+        this.engine.registerMiddleware(async (op, next) => {
+            if (ROLLED_UP_WRITES.has(op.operation)) this.assertRollUpsMayStart(op);
+            await next();
+        });
+    }
+
+    private assertRollUpsMayStart(op: EngineOperation): void {
+        if (op.context?.skipTriggers) return;
+        for (const binding of this.rollUpGuards.values()) {
+            // First, because below the limit it is the only thing read.
+            if (binding.refuseWrite?.() === undefined) continue;
+            if (!this.sumsUp(binding.object, op.object) || this.standsAtLimit(op.object, op.options)) continue;
+            if (this.engine.registry?.isObjectPackageDisabled?.(binding.object!) === true) continue;
+            this.assertMayStart(binding);
+        }
+    }
+
+    /** Is a roll-up of `parent` recomputed after a write of `child`, directly or through the objects between them? */
+    private sumsUp(parent: string | undefined, child: string): boolean {
+        const seen = new Set<string>();
+        const queue = parent ? [parent] : [];
+        for (let object = queue.pop(); object !== undefined; object = queue.pop()) {
+            if (seen.has(object)) continue;
+            seen.add(object);
+            for (const { childObject } of this.engine.getOwnedSummaryDescriptors?.(object) ?? []) {
+                if (childObject === child) return true;
+                queue.push(childObject);
+            }
+        }
+        return false;
+    }
+
     stop(flowName: string): void {
+        this.rollUpGuards.delete(flowName);
         const packageId = this.bound.get(flowName);
         if (!packageId) return;
         try {
