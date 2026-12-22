@@ -7,7 +7,7 @@
 
 fix(lint): a dashboard number filter bound to a non-numeric field, and a text filter bound to a field that holds no text, are refused at publish; Studio's filter rows offer the fields their filter type can compare, judged on the object field's declared type
 
-Clause-②: no
+Clause-②: no (narrowing)
 Metadata-protocol: narrowed
 
 <!-- adr-0087: registered ui-dashboard-number-filter-field-not-numeric-refused, ui-dashboard-text-filter-field-holds-no-text-refused -->
