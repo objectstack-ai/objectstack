@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repo": "objectstack-ai/objectstack",
-  "generated_at": "2026-12-22T14:20:38.841Z",
+  "generated_at": "2026-12-22T20:21:38.593Z",
   "walk_phase": "incremental",
   "walk": {
     "open_set": {
@@ -11,8 +11,8 @@
     },
     "delta": {
       "complete": false,
-      "cursor": "2026-12-22T14:04:45.522Z",
-      "since": "2026-12-22T08:12:49.265Z",
+      "cursor": "2026-12-22T19:49:08Z",
+      "since": "2026-12-22T14:04:45.522Z",
       "slice": 300
     },
     "history": {
@@ -20,22 +20,22 @@
       "cursor": "2026-09-23T20:24:00Z"
     }
   },
-  "since": "2026-12-22T08:12:49.265Z",
-  "since_reason": "incremental from the previous run's next_since (2026-12-22T08:12:49.265Z)",
+  "since": "2026-12-22T14:04:45.522Z",
+  "since_reason": "resuming the previous run at 2026-12-22T14:04:45.522Z",
   "next_since": "2026-12-22T08:12:49.265Z",
   "resume": {
-    "since": "2026-12-22T14:04:45.522Z",
+    "since": "2026-12-22T19:49:08Z",
     "phase": "incremental",
     "stopped_by": "budget",
     "reason": "the per-run budget of 800 requests is spent"
   },
   "counts": {
-    "issues_open": 506,
-    "issues_closed": 19510,
+    "issues_open": 488,
+    "issues_closed": 19596,
     "issues_transferred": 16,
-    "pulls_open": 95,
-    "pulls_closed": 21000,
-    "records": 41127
+    "pulls_open": 111,
+    "pulls_closed": 21080,
+    "records": 41291
   },
   "board": {
     "open_issues_count": null,
@@ -46,7 +46,7 @@
     "verdict": "pending",
     "reason": "the board's own count was not read this run, so there is nothing to compare the census with",
     "expected": 0,
-    "archived": 506,
+    "archived": 488,
     "shortfall": null,
     "surplus": null,
     "gone_ledger": 62,
@@ -59,8 +59,8 @@
   },
   "requests": 800,
   "run": {
-    "numbers_read": 489,
-    "files_written": 858,
+    "numbers_read": 464,
+    "files_written": 877,
     "walk_complete": false,
     "open_set_completed_here": false,
     "delta_ran": false,

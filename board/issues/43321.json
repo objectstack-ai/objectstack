@@ -1,0 +1,33 @@
+{
+  "number": 43321,
+  "kind": "pull_request",
+  "title": "fix(service-analytics): a report grouped by the record id answers each record's own id",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T15:40:24Z",
+  "updated_at": "2026-12-22T19:20:59Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 8,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43321",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nFixes #43007\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：按记录编号分组的报表，超过 16 位的编号不再被取整，点进去能打开对应的记录；带前导零的编号也不再丢零。\n- 为什么做：原先报表把编号当普通数字显示，相邻两条记录会显示成同一个编号，点明细会报错。\n- 出错会怎样：只影响报表显示的编号，不改存储的数据，可直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n`NativeSQLStrategy.execute` presented every group key over a numeric column as one JS double, and took the dimension's own `number` where the host has no declaration for the column.\n\n- A numeric `id` (the base object's or a joined one's) now takes the record read door's rule, `presentRecordKey`: a number while a number holds it exactly, else its digits as text. `min` / `max` over `id` had the same defect on the same line and take the same rule.\n- A named column with no declaration is answered as stored. The dimension's declared type decides for a SQL expression only.\n- `presentRecordKey` moves from `driver-sql` to `@objectstack/core` (one new export). `driver-sql` re-exports it inside its own module, so there is one copy of the rule.\n\n**The reach is not the one the card names.** Reproduced on SQLite, PostgreSQL 16 and MySQL 8.0:\n\n| Object | Strategy | Before |\n|:--|:--|:--|\n| External table keyed by `bigint` | ObjectQL (the native strategy declines it, ADR-0062 D6) | already right |\n| Platform-owned table, `id` declared number | native | ids …992 and …993 both answered 9007199254740992; the drill-down filter was refused with 400 |\n| Platform-owned table, `id` not declared, dimension declared number | native | `\"0010\"` and `\"10\"` both answered `10` |\n\nRead first: the `presenters` block in `native-sql-strategy.ts`. The hunk to judge is the undeclared-column rule: on PostgreSQL and MySQL an undeclared `decimal` column under a dimension declared `number` answers its text again. The card asks for this, and the changeset says so.\n\nTwo-minute check: `pnpm --filter @objectstack/service-analytics exec vitest run src/__tests__/native-sql-record-key-group.test.ts` passes, 12 cases on SQLite, and the live cells are named skips without a database URL.\n\n## Tests\n\n- New `native-sql-record-key-group.test.ts`: platform-owned and external tables, on SQLite, live PostgreSQL 16 and live MySQL 8.0. Each case states which strategy must answer. With the strategy put back to the base, all 18 platform-owned cases fail and the 18 external-table controls pass; with the change all 36 pass.\n- `presentRecordKey` pinned in core's `exact-number.test.ts`.\n- `service-analytics`, whole suite with both live databases: 6,772 passed. One case failed because the local PostgreSQL ran on UTC, which that file forbids; with the server zone changed, that file passes.\n- `core` (exact-number, aggregate-answer) 47 passed; `driver-sql` (federated bigint key) 18 passed, 7 skipped. Typecheck of all three packages and eslint on the changed files: clean.\n\n## Acceptance notes\n\n- Not fixed here, noted: on the native path a report *filter* over a numeric `id` still narrows a digit string to a JS number, so filtering by `\"9007199254740993\"` can select the neighbour's group (measured on PostgreSQL). The engine door has a key rule for this (`exact-key-comparand.ts`); the analytics door does not. Same reach: a platform-owned object that declares `id` a number.\n- Not fixed here, noted: on SQLite, `engine.find` with `where: { id: 7 }` finds no row when `id` is declared a number on a platform-owned table, whose column is text. The answered small key therefore does not select its row there, before or after this change.\n- A separate defect found on the way (external tables on PostgreSQL, grouping by a related record's attribute) went to the seat for its own card.\n\n## Verification\n\nThe derived gate list was run at 45bc65eb. Not measured locally, left to CI:\n\n- `check:dual-build-cjs-loads` and `check:type-check-debt`: they need the whole repository built.\n- `check:query-options-erasure`, `check:slot-lookup`, `check:changeset-gate-self-tests` and the self-test of `check-adr-0087-registration`: over the local time limit.\n- The self-test of `check-plugin-teardown-shape`: needs the full history.\n\n`check-empty-changeset --correction-only` does not apply, because no existing changeset is edited.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01MonzH91SRVhvbL9KVXA44W)_\n"
+}

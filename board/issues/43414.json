@@ -1,0 +1,32 @@
+{
+  "number": 43414,
+  "kind": "issue",
+  "title": "Switching an action off by name does not see a second action of that name in an installed package, so one switch may turn off both",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T18:32:03Z",
+  "updated_at": "2026-12-22T19:23:15Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43414",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzgNWzzMmEA7H9vufBb\n\nFiling gate: ① (named landing: `refuseAmbiguousActionActivation`, `packages/runtime/src/domains/actions.ts`; reach: the action activation door) · Source: fleet (read for #43337 at main b79d031d; not measured)\nGrade (proposed): area:package · Bug · an action name declared on two objects, one of them from a package installed on the running server · rare, read only → priority:p3\nRelated: #43337\nIf-never-done: customer-visible — an administrator switches one action off and an action of the same name on another object stops with it, with no warning\n\n## What happens (by reading, not run)\n\nThe activation ledger stores one row per action name (ADR-0126 §4). The door therefore refuses `409 RESOURCE_CONFLICT` when the name is declared on two objects. It collects the declarations from the metadata service alone. No package door writes an installed package's items to that service (`object` excepted), so an action declared outside its object by an installed package is not collected. The door then counts one owner and lets the switch through, and the row addresses both.\n\n## Expected\n\nThe door counts the declarations the server serves, as the plain metadata read does, and refuses when two objects declare the name.\n\n## Re-check first\n\nBoot a server with an action `A` on one object, install a package that declares a standalone action `A` on another object, and switch `A` off. If the answer is already `409`, close this card with the reading. Actions declared inside an object may already be seen, because `object` is the one type that is written through.\n\nSize: S.\nBusiness reason: a switch that turns off more than it names is a silent change to a customer's app.\nReader: seat repo:objectstack@os-wangyibo.\nDedupe: searched (REST search, is:issue, open and closed) `refuseAmbiguousActionActivation`, `ambiguous action metadata service installed`; near hits #25297 and #25308 (closed, other doors), none on this check.\n\n**Dedupe words:** action activation, ambiguous action name, RESOURCE_CONFLICT, installed package action, activation ledger"
+}

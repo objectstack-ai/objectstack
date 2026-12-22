@@ -1,0 +1,28 @@
+{
+  "number": 43313,
+  "kind": "issue",
+  "title": "The console judges a navigation entry's data source with the page element's schema, so it accepts a key the navigation contract refuses",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "finding"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T15:23:35Z",
+  "updated_at": "2026-12-22T15:23:35Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43313",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmP1osixURZLyoyKFfT\n\nFiling gate: ⑤ a reader looser than the contract · Source: fleet · the contract review of PR #43233 (card #41811), one non-blocking note\nSuggested-grade: priority:p3 · Area: area:ux · Domain: domain:ui\nIf-never-done: internal-only — after PR #43233 the console still judges a navigation entry's `dataSource` with the page element's schema, so it accepts a key (`face`) the navigation contract refuses.\nWho benefits: maintainers of the navigation contract, because one schema then answers in both places.\nReader: the seat that takes `area:ux`; first step: `useNavMemberGates.ts` in `ui/packages/app-shell`, once #42813 and #42700 no longer hold that file and PR #43233 has merged.\nDedupe: searched `useNavMemberGates dataSource schema` (is:issue, open and closed). #41811 changes the contract and the save doors, not this reader.\n\n## What happens\n`reach:` by reading, not measured in the app. PR #43233 gives a navigation entry its own `NavItemApiDataSourceSchema`. The console reader keeps the page element's data source schema, which is wider.\n\n## Done when\n- The reader judges a navigation entry with `NavItemApiDataSourceSchema`.\n- A test pins that an entry the contract refuses is refused by the reader too."
+}

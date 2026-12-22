@@ -2,8 +2,8 @@
   "number": 43076,
   "kind": "issue",
   "title": "Studio item page: with a draft pending, the header's Save button is cut off at phone width",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -15,18 +15,21 @@
     "bug",
     "domain:ui",
     "finding",
-    "pm:queue",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-22T09:08:53Z",
-  "updated_at": "2026-12-22T11:09:57Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T18:51:02Z",
+  "closed_at": "2026-12-22T18:45:20Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43076",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmQSwkFdygdELMzKMdd\n\nFiling gate: ② a finding with a named location · Source: fleet (dev report 7942529933 on card #42606, PR #43033; L1 asked for the card)\nSuggested-grade: priority:p3 · Area: area:ux · Type: Bug\nreach: named producer, a person who opens a Studio item page on a phone while a draft is pending; seen in a browser on an agent's page, zh-CN, 390 px\n\n## Problem\nOn a Studio item page at 390 px, with an unpublished draft pending, the page header's Save button runs past the right edge and is cut. With no draft pending it fits. The draft chip takes the room.\n\nIf-never-done: customer-visible — a Studio item page on a phone, with a draft pending: the Save button is cut at the right edge.\n\n## Evidence\n[Screenshot at 390 px](https://raw.githubusercontent.com/objectstack-ai/objectstack/f7c14d9ccdb6f1c8a948455dce6476b6cf0c364f/8-draft-definition-off-test-390.png). Not measured: other item types, and which width it starts at. The page tells the reader that Studio is designed for desktop, so the grade is low.\n\n## Done when\nAt 390 px, with a draft pending, every header action is fully visible and can be pressed, in en and zh-CN.\n\nReader: the area:ux zone.\nDedupe: `Studio header Save clipped 390 draft chip` (is:issue): none found."

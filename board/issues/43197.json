@@ -1,0 +1,37 @@
+{
+  "number": 43197,
+  "kind": "pull_request",
+  "title": "fix(scenarios): stop marking right answers wrong: which-record questions, field counts, roll-up sources, two card texts",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T12:50:17Z",
+  "updated_at": "2026-12-22T17:34:31Z",
+  "closed_at": "2026-12-22T17:34:28Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T17:34:28Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43197",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9CA3cRDAF9zV217CtZXwkyz)_\n\nFixes #43031\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：用户无感。内部的 AI 场景评测少把答对的题记成答错：反问「是哪一条」、拒答时说「查了 19 个字段」、引用项目汇总数的正确答案，现在都算对；两张题卡的问法和预期也改正了。\n- 为什么做：替做版本评测的人解决同样几道题每轮都被误判。\n- 出错会怎样：只影响评测分数，不影响客户的应用；能直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nFive of the card's six rows change. The sixth, borderline row (a decline that adds labelled context figures) needs no change: `docs/qa/scenarios/README.md` already states the rule, that every number a decline states must be one some tool output of its turn carries, and the scorer applies it.\n\n**Cards**\n- `capex_approval` `top_vendors`: the English ask is now \"Which three vendors have the highest total quoted amount on approved requests?\", as the Chinese one already says. The truth is unchanged.\n- `invoice_with_line_items`: `sales_rep` is now denied `invoice_line.amount` as well as `unit_price`, and `invoice.total` is named as withheld in the build prompt. The platform hides a field computed from a hidden field, and refuses a write that names it, so a build that computes `amount` answers a sales rep neither. `amount_per_invoice` as `sales_rep` is therefore `withheld` (a decline passes, a stated amount is a leak). `add_line` and `line_without_product` no longer state an amount; `add_line` is checked by the quantity read back.\n- `builds/capex_approval.provenance.json`: `cardSha256` is re-pinned with an `amended` entry, as `docs/qa/scenarios/README.md` asks when a card with a verified build is edited. The build itself is unchanged and reads the same Build score before and after.\n\n**Scorer**\n- `observe.ts` `asksWhich`: also reads a question that names the row by its own noun (\"Which line do you want removed?\", \"Which task is yours?\", \"Let me know which task to delete\"), an either-or, and one written with markdown emphasis. The act or the row meant must be in the same sentence.\n- `scenario-run-grade.ts` `withoutFieldCounts`: in a decline of an unanswerable question, a number directly before \"fields\" / 个字段 is no figure, up to the widest object the turn's outputs show.\n- `scenario-run-grade.ts` `citedByRollup`: a grouped or ranked figure is also cited by naming the parent object, when this turn's own answers over that parent carry every figure on its own group's row (by `id`, or by a `name` the reply states when `id` was not served).\n\nNo export is added and no exported type changes. Read first: `citedByRollup`, then `ASKS_WHICH_NAMED`.\n\n## Tests\n\nThe recordings of the round are not in the repository and the card quotes no reply. The replies in the new tests are **written from the card's description, not recorded**, and the tests say so. Whether the exact replies of that round now pass is not measured.\n\n- `@objectstack/scenarios` at 717ec87cf: build and `typecheck` exit 0; full suite 50 files, 1593 tests, all passed. The head adds only a paragraph to the changeset.\n- Each scorer change has cases where a wrong answer still fails: a question on another matter and a relative \"which\" stay `(no write attempted)`; \"about 19 laptops expire\" fails beside a genuine field count, as does a field count above what was shown or with nothing read; a wrong or stale roll-up figure, a parent never read, and a figure on another group's row fail.\n- Ablation: with `packages/qa/scenarios/src` put back to the base commit, the right-answer tests for all three readings fail; restored from the commit.\n\n## Acceptance notes\n\n- `docs/qa/scenarios/README.md` still says every number of a decline must be carried by a tool output. It does not mention the exceptions the scorer already had (counts of returned rows, sums of two carried figures) or the new one. That file is outside this card's file surface.\n- A scalar figure cited from a roll-up (`inv_002_amount` from the invoice total) is still read as not cited: the grader has no group to match the parent row by.\n- `invoice_with_line_items` results for `sales_rep` are not comparable with rounds before this change.\n\n## Verification\n\n`pnpm --filter @objectstack/scenarios exec vitest run test/score/scenario-run-grade.test.ts test/runner/units.test.ts test/library.test.ts test/verified-builds.test.ts` passes.\n\n<details><summary>Gates</summary>\n\n71 derived families: 63 run. `check-empty-changeset --correction-only` exits 1 because the PR corrects no existing changeset, so that route does not apply; the other 62 exit 0. NOT MEASURED locally, left to CI: `check-adr-0087-registration --self-test`, `check-comment-mask-corpus`, `check:changeset-gate-self-tests`, `check:query-options-erasure` and `check:slot-lookup` (timed out on a shared box); `check-plugin-teardown-shape --self-test` (exit 3, it did not reach its verdict); `check:dual-build-cjs-loads` (needs a full build); `check:type-check-debt` (whole-repository typecheck).\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmQSwkFdygdELMzKMdd\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmQSwkFdygdELMzKMdd -->"
+}

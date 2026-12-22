@@ -2,9 +2,9 @@
   "number": 43225,
   "kind": "pull_request",
   "title": "fix(driver-sql): os migrate plan on MariaDB no longer lists every json column as changed",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -22,11 +22,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-22T13:21:51Z",
-  "updated_at": "2026-12-22T13:23:51Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 1,
+  "updated_at": "2026-12-22T17:17:24Z",
+  "closed_at": "2026-12-22T17:17:22Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T17:17:22Z",
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/43225",
   "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wg3w8dtq7tVkg8prHQQVeP7g)_\n\nFixes #43128\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：在 MariaDB 上，`os migrate plan` 不再把平台自己建的 json 列列成“类型被改过”；全新的库从 18 处误报降到 0。\n- 为什么做：运维靠这份计划判断升级，常年有十几处假的变更，真的变更就会被淹没。\n- 出错会怎样：只影响 MariaDB 上读取表结构的结果，不改任何数据；可以直接撤回。\n- 要你做什么：无。\n\n## What changes\nMariaDB has no json type. It stores a column declared `json` as `longtext` with the check `json_valid(<column>)` on it, and its catalog answers `longtext`, so the drift check listed every json column the platform had made.\n\n**The column introspection answers `json` for a `longtext` column that has that check.** The new `mariadbJsonColumns` reads which columns those are. It is asked only for a table that has a `longtext` column, and stops after `VERSION()` on a server that is not MariaDB.\n\n**A plain `longtext` column is still reported**, which is narrower than the card's ask (\"treat `longtext` as the stored form\"). Without the check the server does not mark the values as json, and a list written there reads back as one string (measured on 10.11). That is real drift, so the check decides, not the type name alone.\n\n**`introspectSchema()` works on MariaDB.** It failed with \"Undefined binding(s)\" because MariaDB answers the unaliased `table_name` in lower case. The query now names its result column. One line in the same file, in the claim.\n\n## Tests\n- `schema-drift.mariadb-json.test.ts`, live on the server `OS_TEST_MYSQL_URL` names, 4 passed on MariaDB 10.11 and on MySQL 8.0: a new table shows no change and its rows round-trip; a json column changed by hand to `varchar(255)`, `text` or `longtext` is listed, and a list in it reads back as a string.\n- `mariadb-json-column.test.ts`, 5 passed, no server needed: which server is asked what, an old MariaDB without `CHECK_CONSTRAINTS`, and any other failed read is thrown.\n- `os migrate plan` on a new app-todo database on MariaDB 10.11: 18 column changes on `main`, 0 here (the card counted 17). With `sys_user_preference.value` made `varchar` by hand, that one is listed.\n- Full `driver-sql` suite: on MySQL 8.0, 6244 passed, 0 failed. On MariaDB 10.11, 56 failed here and 72 on `main`: no test fails only here, and besides the four new tests, 12 existing ones pass only here. The 56 are not about this card.\n- Ablation: with the `json` answer taken out again, all four live tests fail on MariaDB. Restored.\n\n## Acceptance notes\n- **CI has no MariaDB server**, so there the live file runs on MySQL only. The MariaDB numbers above are from a local container.\n- On MariaDB `os migrate apply` without `--yes` still exits 1 after this. What is left is not columns: the two unique indexes of #43078 and the `sys_audit_amendment` index of #43132.\n- On a MariaDB too old to put the check on a json column, or to have `CHECK_CONSTRAINTS`, the columns are still listed. Not run on such a server.\n- Not measured locally, left to CI: `check:type-check-debt` (timed out), `check-adr-0087-registration --self-test`, `check:changeset-gate-self-tests`, `check:query-options-erasure`, `check:dual-build-cjs-loads`, `check:skill-examples` and `check-plugin-teardown-shape --self-test`.\n\n## Verification\nRead first: `packages/drivers/driver-sql/src/mariadb-json-column.ts`, then the two hunks in `sql-driver-introspection.ts`.\n\nTwo-minute check: `OS_TEST_MYSQL_URL=<a MariaDB> npx vitest run src/schema-drift.mariadb-json.test.ts` in `packages/drivers/driver-sql`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CY5RkTxcc2XmoEFQXU\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CY5RkTxcc2XmoEFQXU -->\n"

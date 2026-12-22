@@ -2,8 +2,8 @@
   "number": 43086,
   "kind": "issue",
   "title": "Setup exceptions: grants made by Create User or Add SSO look like legacy rows missing an end date",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,20 +14,21 @@
     "area:ux",
     "bug",
     "domain:ui",
-    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [
-    "os-yushun"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-22T09:19:55Z",
-  "updated_at": "2026-12-22T13:20:02Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T17:24:55Z",
+  "closed_at": "2026-12-22T17:19:39Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 5,
+  "comments": 8,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43086",
   "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nFiling gate: ① · Source: seat (hand-off 7936845908 on PR #42880, card #42648, out-of-scope item)\nType: Bug · area:ux · Grade: p3 — Confusing × administrators reviewing exceptions in Setup: grants made by Create User or Add SSO show as \"no end date\" warnings beside real gaps.\nIf-never-done: customer-visible noise. PR #42880 (ruling B, 「B 只在授权表的门上拒绝」) keeps the two user-creation routes exempt, so their grants stay open-ended by design. Setup's exception list still marks every open-ended row the same way, so an administrator cannot tell a by-design creation grant from a legacy row that needs an end date.\nreach: read in code; the marking predates #42880 and the exemption now makes it permanent.\nDedupe: `open-ended grant Setup`, `no end date Setup` — none found.\n\n## What is owed\n- Setup's exception list tells a creation-route grant (server-set mark) apart from a legacy open-ended row, and only the latter carries the \"needs an end date\" prompt.\n- Pin both row kinds."

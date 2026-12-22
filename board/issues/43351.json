@@ -1,0 +1,32 @@
+{
+  "number": 43351,
+  "kind": "issue",
+  "title": "fix(driver-sql): os migrate apply on SQLite silently removes a hand-made unique index when it rebuilds the table",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T16:23:57Z",
+  "updated_at": "2026-12-22T17:47:01Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43351",
+  "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nFiling gate: ① (named landing: `rebuildSqliteTablePatched`, `packages/drivers/driver-sql/src/sql-driver-schema-sync.ts`; reach: named producer `os migrate apply` through `applyMigrationEntries`, reproduced at that public driver method on SQLite) · Source: fleet (found while reading #43090)\nType: Bug · area:data · Grade: p2 — an operator's own unique index is silently dropped, and duplicates are accepted again\nGrade: area:data · Bug · Major when it hits (a uniqueness rule disappears and nothing says so) · rare shape (SQLite, an index made by hand, then a change that rebuilds the table) · reproduced → priority:p2 proposed, triage to confirm\nParent: none\nIf-never-done: customer-visible. An operator's own UNIQUE index on a SQLite table is gone after `os migrate apply`, no line reports it, and the table accepts duplicates.\n\n## What happens\n\nSQLite reconciles column drift by rebuilding the table: create a copy, move the rows, drop the original, rename. Dropping the original drops every index on it. The rebuild then calls `syncTableIndexes`, which recreates only the indexes metadata declares. An index a person made is not among them and is not reported.\n\n`content/docs/deployment/cli.mdx`, \"Index drift\", promises the opposite: \"A hand-rolled covering index you added in `psql` is never reported as drift, and `--allow-destructive` will not delete it.\"\n\n## Reproduction (run at `4d758c9c`, SQLite in memory, through `SqlDriver`)\n\n1. Sync an object `item` with text fields `code`, `colour`, `extra`.\n2. `CREATE UNIQUE INDEX my_own_ux ON item (code)` and `CREATE INDEX my_own_ix ON item (colour)`.\n3. Remove `extra` from the object. `detectManagedDrift` answers one entry: `drop_column extra`.\n4. `applyMigrationEntries(drift, { allowDestructive: true })` answers `applied: drop_column extra`.\n\n| | Indexes on `item` |\n|---|---|\n| before | `idx_item_created_at_id`, `my_own_ux`, `my_own_ix` |\n| after | `idx_item_created_at_id` |\n\nTwo rows with the same `code` are then both accepted.\n\nNeither lost index is on the dropped column. Not run: the `os migrate apply` command itself, and the other ops that take the same rebuild (from code: `tighten_not_null`, `relax_not_null`, `drop_column_default`, `set_column_default`). `relax_not_null` and the DEFAULT ops need no `--allow-destructive`.\n\n## Expected\n\nAfter a rebuild, every index the table had whose columns all survive is there again, with its own definition. One that cannot be rebuilt is named.\n\n## Direction\n\nRead each index's `sql` from `sqlite_master` before the swap. After it, run the statement again for each index that is still missing and that `syncTableIndexes` did not recreate. This also keeps partial and expression indexes. Doing it inside the rebuild's transaction means a failure rolls the rebuild back.\n\n## Acceptance\n\n- The reproduction ends with both hand-made indexes in place and the duplicate refused.\n- A partial and an expression index survive with the same definition.\n- An index over a dropped column goes with it, and a log line names it.\n- The declared indexes after a rebuild are the same as today.\n\n## Related\n\n- #43090 prints leftover UNIQUE indexes in the plan. Its line \"apply never drops an index from this list\" is narrowed because of this defect.\n- The function's file is held by #43047 now, so this one queues behind it.\n- Dedupe: issue searches for \"rebuildSqliteTablePatched index\" and \"sqlite rebuild loses index migrate apply\", closed ones included. By title, no hit is this defect. Closest, both closed: #12132 (a rebuild that runs when nothing needs it) and #11722 (ops reported applied that were not).\n\nBusiness reason: an operator who protects data with an index of their own keeps that protection through an upgrade.\nReader: triage, then the area:data holder.\n\n**Dedupe words:** sqlite table rebuild drops undeclared index hand-made unique index lost migrate apply"
+}

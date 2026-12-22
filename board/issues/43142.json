@@ -2,8 +2,8 @@
   "number": 43142,
   "kind": "issue",
   "title": "fix(studio): the background tab's status strip turns amber when the bound account cannot do the write-back, and its texts name the object and field by label (cloud#5976)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:ai",
     "domain:ui",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-22T11:24:40Z",
-  "updated_at": "2026-12-22T12:59:29Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T18:07:28Z",
+  "closed_at": "2026-12-22T18:03:12Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43142",
   "body": "repo:cloud@zhuangjianguo · zhuangjianguo · session_01Lft5DmR2nyMYd6pAFo1mLP\n\nIf-never-done: customer-visible — a hosted customer meets the AI-staff screen this card describes, in the console.\n\nFrom cloud#5976 (AI staff topic cloud#5023). Read against objectstack main on 2026-12-22: still present, and all of it is in the console. The host already answers what is needed (`writeBackAccess` on `GET /api/v1/ai/agents/:name/background`).\n\n**Repro**\n1. Bind a service account to an agent that writes back to an object. Remove the account's permission set grant.\n2. Open the agent in Studio › 后台运行.\n\n**Seen**\n- The yellow warning under the account is right: every run will fail.\n- The strip above it is green, 「后台运行中」. It is chosen from `notRunningReason` alone and never reads `writeBackAccess`.\n- The texts print API names (`gong_dan_fuwu_gong_dan`) where the reader knows 「工单」.\n\n**Change**, in `ui/packages/app-shell/src/views/metadata-admin/previews/AgentBackgroundPanel.tsx`\n1. With no `notRunningReason` and a `writeBackWarning` (`cannot_read_object` / `cannot_edit_field`), the strip is `tone=\"amber\"` with `AlertTriangle`. Reuse `STRIP_TONE` / `ICON_TONE`; no new colour.\n   - Title: 「后台运行已开启，但运行会失败」 / \"Background runs are on, but they will fail\".\n   - Body: one sentence that points at the warning below, for example 「AI 服务账号「{account}」的权限不够，见下方说明。」. Do not repeat the whole warning.\n   - Next step: the existing 「去分配权限」 link when `canChange`; nothing for a read-only viewer.\n   - The last-run line and the last-24-hours count stay under it.\n   - `ok`, no reading, or an unknown reading: green, as today. A `notRunningReason` still wins over this state.\n2. `object` and `field` in every text of the panel and of `AgentBackgroundBindDialog` are the object's and field's display labels in the reader's language, with the API name as fallback when no label is known. This covers the strip body, `writeBackAccess.*`, `account.description`, `trigger.whenValue`, `trigger.writeBackValue`, `trigger.never*` and `bind.*`. With several write-back fields, each is named by its label. The trigger's CEL condition stays as written.\n3. New copy in every Studio locale.\n\n**Acceptance**\n- `cannot_read_object` and `cannot_edit_field`: amber strip that says runs will fail; no green on the page's status.\n- zh-CN: 「工单」 and the field's label, no API name outside the condition.\n- An object with no label falls back to its name, never to an empty 「」.\n- Screenshots: zh-CN, desktop and phone, both readings, plus the green state unchanged.\n\nAfter it lands, a cloud pin bump carries it. No cloud change is needed, and cloud#5976 closes once the pin has it."

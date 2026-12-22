@@ -1,0 +1,37 @@
+{
+  "number": 43167,
+  "kind": "pull_request",
+  "title": "fix(driver-sql): a call that names a tenant reaches an external table whose organization column is renamed",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T12:03:47Z",
+  "updated_at": "2026-12-22T16:06:12Z",
+  "closed_at": "2026-12-22T16:06:09Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T16:06:09Z",
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43167",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgRktmQnQqiWA7WzcnbkjcaE)_\n\nFixes #43020\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n外部库的表里，组织那一列换了名字、再用列映射对上时，指明组织的读取、修改和删除以前一律被拒。现在按映射后的列名去限定组织，能正常读写，而且只碰到本组织的数据。\n普通登录用户在页面上的读取以前就是好的，受影响的是代码里自己指明组织的调用。\n表里根本没有组织这一列时，照旧拒绝，不会放开。没有用列映射的表，发出的查询一字不变。\n无\n\n## What changes\n\n`applyTenantScope` adds the tenant predicate to every scoped statement. It named the declared field (`organization_id`). For an external object whose `external.columnMap` renames that column, the remote table has no such name, so every scoped read answered `INVALID_FILTER` (400) and every scoped update and delete failed. The predicate now names the mapped column, resolved with `remoteColumn` as the other clauses of the statement are.\n\n| Call that carries a tenant, map `TENANT_CODE: 'organization_id'` | Before | Now |\n|:--|:--|:--|\n| `find`, `findOne`, `count`, `aggregate`, `distinct`, window read, latest per group, `explain` | refused | that tenant's rows |\n| `update`, `updateMany`, `delete`, `deleteMany`, `bulkDelete`, `upsert` | refused | that tenant's rows |\n| the same calls when the remote table has no such column | refused | refused |\n| an object without a map | works | the same statement |\n\n**The card's premise is narrower than its text.** The engine sends no tenant to the driver for an external object (`buildDriverOptions`), and its own organization filter already maps the name. So an ordinary signed-in read was not refused. A call that passes `tenantId` itself was, through the engine or straight to the driver.\n\n## Verification\n\nTwo-minute check: `pnpm --filter @objectstack/driver-sql exec vitest run 43020`. On SQLite alone, expect 16 passed and 4 skipped (one skip for each server that is not configured).\n\nRead first: `applyTenantScope` in `sql-driver-internal-helpers.ts`, then the test file.\n\n<details><summary>Tests</summary>\n\n- Two tenants own rows in one remote table, with one more row that has no tenant. Each door is asked as one tenant. It answers that tenant's rows, and the rows of the other tenant are read back unchanged after every write.\n- The new file on live servers: SQLite, PostgreSQL 16, MariaDB 10.11 (in place of MySQL), SQL Server 2022 and Oracle Free: 78 passed, 2 skipped. The two skips are the upsert case on SQL Server and Oracle, where the query builder has no merging insert for any object.\n- With the one line put back to the field name, 50 of those 78 fail. The rest pin what must not change.\n- The whole `@objectstack/driver-sql` package on SQLite: 4905 passed, 329 skipped (the live cells). Every tenant and column-map file again with PostgreSQL 16 and MariaDB 10.11 live, the process in `America/New_York`: 386 passed, 2 skipped.\n- `tsc --noEmit` exit 0 in the package. `eslint --no-inline-config` on both changed TypeScript files exit 0.\n\n</details>\n\n<details><summary>Gates</summary>\n\n`dispatch-gates.mjs --commands` derives 71 commands for this diff. The result of each is in the `os-dev-report` comment on #43020.\n\n</details>\n\n## Acceptance notes\n\n- `sql-driver.ts` is not edited, so its line count stays where it is.\n- The live MySQL and PostgreSQL cells run in CI only in the merge queue. SQL Server and Oracle have no CI job and were run by hand.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes. (Run on the changed source files only; the whole-repo run is left to CI.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English. (The maintainer summary is Chinese, as the fleet's PR convention asks.)\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CYPtzZzwCqDbgB1Ab7\n"
+}

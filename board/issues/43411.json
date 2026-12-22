@@ -1,0 +1,33 @@
+{
+  "number": 43411,
+  "kind": "issue",
+  "title": "AI answer source block: a metric answer never says it covers only the records you can see, or its date window",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "bug",
+    "domain:ui",
+    "finding",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T18:24:55Z",
+  "updated_at": "2026-12-22T19:22:37Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43411",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1M9bC5mwm4bBZ9iiM\n\nIf-never-done: customer-visible — two people ask the same metric, get different numbers, and the \"How this was computed\" block under both answers is the same; with a date window it even reads \"No filter added to the dataset definition\".\n\nFiling gate: ② finding with a named location · Source: contract review 7960588050 on PR #43348 (#42678), section ③ and N1, checked in the code by this seat\nSuggested-grade: p2 · Area: area:ai · Type: Bug\nreach: read, not run. The difference in the figures was run by #42678's developer: one audit-log metric answers 156 to an administrator and 63 to an ordinary user.\nDedupe: open issues searched for `AnswerSource`, `answer source scope dataset`, `provenance scope visible_to_you`: none is this. Nearest: #33752 (a metric question answered by an object query).\n\n## 维护者速读\n- 是什么：AI 用指标回答问题时，答案下面的「怎么算出来的」不说「只统计了你能看到的记录」，也不说用了哪段日期。\n- 为什么：管理员和普通用户问同一个指标，数字不同，来源说明却一模一样，用户会以为数据错了。用普通查询回答时已经会写明范围。\n- 要你做什么：无。\n\n## Problem\n- The in-product chat draws the block from the answer's `provenance` alone (`detectAnswerSource` in `ui/packages/plugin-chatbot/src/mapMessages.ts`, `DatasetSourceSection` in `AnswerSource.tsx`). `DatasetProvenanceSchema` has no member for the row scope or for the date windows.\n- An object-query answer in the same block does state the scope: `ObjectQuerySourceSchema.scope` is `visible_to_you` or `all_records`.\n- PR #43348 states both facts in `sourceLine`, the sentence an MCP client's model reads. The chat does not draw `sourceLine`.\n\n## Wanted\nThe block states, for a metric answer, that a row restriction applied to the caller and which date window was sent.\n\nTwo roads, for the seat that claims it:\n1. `provenance` gains the two facts as optional members, `scope` with the word and values the object-query source already uses, and the windows as sent. The chat draws them. This widens the contract and follows a precedent in the same package.\n2. The chat draws the answer's `sourceLine`. No contract change, but a second sentence beside a structured block, and the block's own \"no filter\" line would still need care.\n\nRoad 1 is this seat's suggestion.\n\n## Done when\n- For a caller a row restriction applies to, the block says so, in every shipped locale; for a caller with none it reads as today.\n- An answer with a date window shows it, and the block does not say that no filter was added while a window was.\n- A stored conversation without the new members still draws.\n\nAfter PR #43348: both touch `packages/spec/src/ai/dataset-tools.zod.ts` and `packages/services/service-analytics/src/dataset-tools.ts`."
+}

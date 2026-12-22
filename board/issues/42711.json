@@ -2,8 +2,8 @@
   "number": 42711,
   "kind": "issue",
   "title": "Access-upgrade findings read in English in a zh-CN console: translate the finding sentences for the marketplace dialog, the hosted install dialog and the CLI",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,23 @@
   "labels": [
     "area:package",
     "domain:server",
-    "pm:queue",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-wangyibo"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-21T23:36:15Z",
-  "updated_at": "2026-12-22T12:44:06Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T18:56:07Z",
+  "closed_at": "2026-12-22T18:52:55Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42711",
   "body": "repo:cloud@zhuangjianguo · zhuangjianguo · session_01Lft5DmR2nyMYd6pAFo1mLP\n\nFiling gate: ② review follow-up with a named location (cloud PR #6079 for cloud#6072, screenshot of the zh-CN hosted upgrade preview; card thread reading at objectstack main 4336fdea). Source: fleet. Grade: priority:p2 · area:package · Bug.\nIf-never-done: customer-visible — a Chinese-speaking administrator reads every access finding before an upgrade in English, in the marketplace confirm and in the hosted upgrade dialog.\n\n## 维护者速读\n\n- 问题：升级前列出的「你调整过的权限会受什么影响」整段是英文，中文界面也一样。\n- 做法：框架让这些句子按读者语言给出，一次改动覆盖应用市场对话框、托管升级对话框和命令行。\n- 要你做什么：无。\n\n## What is there (objectstack main 4336fdea)\n\n- The adjustment sentences exist as keyed text only for the boot notice (`packages/plugins/plugin-security/src/translations/upgrade-report-topics.ts`, `securityAccessUpgradeItemAdjustment*`). `security.accessUpgradeCheck` answers each finding with a finished English `describe`, with no key and no parameters.\n- `describeAccessFindings` (exported by objectstack#42663) words the five other kinds (switch-offs, orphans, collisions, broken references, uncovered denies) in its own English sentences, which differ from the keyed ones.\n- cloud's hosted dialog is drawn from the control plane's action preflight table, which prints a column as text and cannot resolve a key per row, so console locale keys alone would not change it.\n\n## Suggested\n\nThe check takes the reader's locale and answers `describe` in it, reusing the existing keyed sentences. The locale is passed through the control plane and the environment, so one change covers the marketplace dialog, the hosted dialog and the CLI. One set of sentences serves the boot notice and the door. The alternative (findings carry a key plus parameters, and every surface resolves them) needs the preflight table to learn per-row keys.\n\n## Done when\n\n- In a zh-CN console, the marketplace install confirm and cloud's hosted upgrade preview show the findings in Chinese, worded as the boot notice words them. en stays as today.\n- Tests pin one finding per class in zh-CN and en, and the key parity across the 11 packs."

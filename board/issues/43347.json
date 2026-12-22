@@ -1,0 +1,33 @@
+{
+  "number": 43347,
+  "kind": "pull_request",
+  "title": "docs(adr): ADR-0168 notes what a save stores and what an unreadable adjustment keeps",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T16:17:28Z",
+  "updated_at": "2026-12-22T19:03:25Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43347",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsLPvxxspBRbivbLPS6QBHeD)_\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- **用户能看到什么变化**：没有，这次只补设计文档。写进文档的规则已经随三个改动上线：保存权限调整时，没动过的格子原样保留；调整记录读不出来时，权限集不授予权限，但该关的字段和页签仍然关着；对象的默认可见范围单独判断，不受同一份自定义里其他内容影响。\n- **为什么做**：ADR-0168 的文字要和已经合并的代码一致，后面的开发以它为准。\n- **出错会怎样**：文字写错会误导后续开发，不影响运行中的系统，可以直接撤回。\n- **要你做什么**：现在不用做，契约复审还没做（contract review owed）；复审通过后再请你批准。\n\n## What changes\n\nOne file, `docs/adr/0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md`, 29 lines added, none changed or removed. A dated line in the status block and three dated notes:\n\n1. **Under D3.3:** which cells a save stores, keeps and takes out. The \"At save\" bullet is read with D2's first consequence. The note also says what an entry the app's set does not carry stores.\n2. **Under D4.7:** a permission set whose adjustment cannot be read grants nothing and keeps what it denies, with the rule for the case where the names cannot be read. The default visibility in an `object_extension` row is judged on its own.\n3. **Under Consequences, R3:** how that row reads with the D4.7 note.\n\nNo decision changes, and no existing sentence is reworded.\n\n## Why\n\nThree merged pull requests state these rules in code and in their changesets, and their reviews asked for the notes as a follow-up:\n\n| Note | Source |\n|---|---|\n| D3.3 | #42682, `ca6b61bc0c`, nit N2 of its review records |\n| D4.7 and R3, permission set | #42713, `8b4251f1e2`, nit N1 of its review record |\n| D4.7, object row | #42694, `808781b763` |\n\n## Verification\n\n- Each sentence was read against `main` at `c1c751f3`: `permission-set-adjustment-kept-cells.ts`, `permission-set-adjustment-diff.ts`, `permission-set-adjustment.ts` (`packages/core/src/security`), the two doors in `packages/runtime/src/domains`, `protocol-stored-access-key.ts` and `protocol-class-head.ts` (`packages/metadata-protocol/src`), `access-upgrade-report.ts` and `explain-engine.ts` (`packages/plugins/plugin-security/src`).\n- `dispatch-gates.mjs --commands` derived 21 commands. All 21 ran on this commit and exit 0.\n- Two-minute check: `git diff --numstat origin/main...HEAD` shows 29 added and 0 deleted lines in one file.\n\n## Acceptance notes\n\n- Read first: the bullet \"An entry the app's set does not carry\" under D3.3, and \"When the names cannot be read\" under D4.7.\n- ADR-0131 D4 was read for the same order and needs no note: it decides how a name resolves and what a name that resolves nowhere does. #42198 and #42694 change neither.\n- Written on Opus: this account's quota for the tier that `docs/adr/**` asks for is spent until 2026-12-27. The contract review reads it at tier.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (No code.)\n- [x] 2. Every name I added uses the casing for its kind. (None added.)\n- [x] 3. No formatter ran. (`pnpm lint` is left to CI.)\n- [x] 4. One order, one branch off an up-to-date `main`, one pull request.\n- [x] 5. Nothing publishes, so there is no changeset; both declaration lines are filled in.\n- [x] 6. `packages/spec` is not touched.\n- [x] 7. No hand edits to generated docs, changelogs or release notes.\n- [x] 8. Title, body and comments are in English, except the maintainer summary.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcSscEoySWa1vmXatAq\n\n<!-- signed: security@sunhaolin · sunhaolin · session_017xRBcSscEoySWa1vmXatAq -->\n"
+}

@@ -2,8 +2,8 @@
   "number": 43053,
   "kind": "issue",
   "title": "fleet-write relay: runs that wait over 120 s for a runner dead-letter every write, so a runner backlog stops all seats for its length",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:fleet",
     "domain:devx",
     "finding",
-    "pm:dispatched",
     "priority:p1",
     "tooling"
   ],
@@ -24,11 +23,15 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-22T07:18:18Z",
-  "updated_at": "2026-12-22T13:55:37Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T15:55:38Z",
+  "closed_at": "2026-12-22T14:31:02Z",
+  "closed_by": {
+    "login": "os-zhuang",
+    "id": 277994282,
+    "type": "User"
+  },
   "merged_at": null,
-  "comments": 5,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43053",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPJwWXPcQnSZpfnsgx\n\n## What happens\n\nThe relay (`.github/workflows/fleet-write.yml`, `runs-on: ubuntu-latest`) refuses any payload whose run starts more than `DEAD_LETTER_MS` = 120 s after its dispatch (`scripts/pm/fleet-write/dead-letter.mjs:90`). The comment at `dead-letter.mjs:79` sizes that limit on runs that started at most 52 s after creation.\n\nOn 2026-12-22 the wait for a runner went well past that, three times: around 05:10–05:30Z, 05:45Z, and from 06:51Z, when runs started about 9 minutes after dispatch. During each window every relay write of every seat dead-letters with zero writes (exit 4). This seat saw three dead-letters in a row on one hand-off (runs 50990086344, 50990587238; the third try at 06:32Z landed). Resending only lengthens the runner queue.\n\nNo write is lost or doubled, but claims, verdicts, landings and hand-offs across every zone stall for the length of the backlog.\n\n## Done when\n\nA runner backlog delays relay writes instead of dropping them. Either the limit measures what it was meant to guard (for example the age since the run was created, or a limit sized on the measured runner wait), or the relay gets a runner that is not shared with CI. The dead-letter guarantee (no stale write lands) still holds.\n\n## Evidence\n\n- `scripts/pm/fleet-write/dead-letter.mjs:48-90` (the limit and its sizing note).\n- Dead-letter annotations: run 50990086344 (started 170 s after dispatch), run 50990587238 (134 s)."

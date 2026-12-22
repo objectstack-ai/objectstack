@@ -1,0 +1,36 @@
+{
+  "number": 43391,
+  "kind": "pull_request",
+  "title": "fix(app-shell): the position confirm dialog keeps its title and Save on the screen",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T17:25:00Z",
+  "updated_at": "2026-12-22T19:33:34Z",
+  "closed_at": "2026-12-22T19:33:32Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T19:33:32Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43391",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9KQUuHkn4Cr3fNXGB7gn7Zz)_\nFixes #43096\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n用户能看到什么变化：管理员在「设置 → 岗位」或权限集里确认一项改动时，弹窗内容再长，标题和「保存」「取消」也一直在屏幕上，中间的内容可以滚动。\n为什么做：替改岗位权限的管理员解决点不到「保存」的问题。以前影响的委派管理员一多，或者用手机，弹窗就超出屏幕，改动存不了。\n出错会怎样：最坏是确认弹窗的排版不好看，不影响权限本身；可以直接撤回。\n要你做什么：无\n\n## What changes\n\n- **The confirm dialog** (`ConfirmWriteDialog.tsx`) is at most 90vh tall. Its title and its buttons stay in place, and everything between them is one scrolling region: the description, the change lists, the delegate warnings, both impact lists, a host's own choice, and a refusal. The classes are the ones `ActionParamDialog` and `FlowRunner` already use.\n- **The description is inside the region**, unlike in those two dialogs. A permission set's delete names every position that uses the set there, so it can be long itself.\n- **A refused save scrolls its reason into view.** It is the last thing in the region.\n- **Keyboard:** the region has a name and takes focus. Focus still opens on Cancel, and Tab goes Cancel, Save, region, people list.\n- **The impact panel** (`AccessImpactPanel.tsx`) drops its own 40vh limit in this dialog through one internal prop, so it is no scroll area inside another. Its people list keeps its 240px box, so the notices under a long list are not pushed far away. The sharing dialog in Access Overview does not scroll and keeps the limit.\n\nThe dialog is shared, so permission sets in Setup and the discard confirm in Studio's access pages get the same bound.\n\nRead first: the class strings and margins of the new region in `ConfirmWriteDialog.tsx`.\n\n## Tests\n\nRead at `0abeb86f`.\n\nMeasured in Chromium on the showcase app with real data: position Contributor, 16 holders, 6 delegate sets, adding \"Showcase Auditor\". Positions are pixels from the top of the screen.\n\n| Screen | Before: title top, Save bottom, click on Save | After: title top, Save bottom, click on Save |\n|---|---|---|\n| 1280 by 900 | -109, 1009, fails | 70, 830, works |\n| 1280 by 640 | -223, 863, fails | 57, 583, works |\n| 390 by 844 (phone) | -254, 1050, fails | 67, 729, works |\n\n- Keyboard: Page Down on the focused region moves it (643 of 643px on the phone).\n- Touch on the phone: swiping up moves the region, then the people list to its end, then the region to its end.\n- A refused save (the write was answered 409 by the test, nothing stored) shows its reason in view at all three sizes.\n- Three new cases in `AccessImpactPanel.test.tsx`, the harness that already mounts this dialog. With both source files as on main they fail and the other 28 pass; restored, `git diff HEAD` is empty.\n- 23 app-shell test files that reach the two components, and `ui-style-ratchet`: all pass. `@object-ui/app-shell` type-check passes for sources and tests.\n\n<details><summary>Gates run locally</summary>\n\n22 of the 39 derived commands. 21 exit 0, among them the changeset, ADR-0087 registration, undeclared dependency imports, test source alias and nul bytes gates. `check-empty-changeset --correction-only` exits 1 because this pull request corrects no existing changeset; that mode is only for one that does. The self-tests and the long whole-tree runs are left to CI.\n\n</details>\n\n## Screenshots\n\nShowcase app, English, light theme, the data above. Files are in the project folder `/mnt/project-files/objectstack-seat-os-steve/card-43096/`:\n\n| Width | Before | After, as opened | After, scrolled to the end |\n|---|---|---|---|\n| Desktop 1280 by 900 | `before-desktop.png` | `after-desktop.png` | `after-desktop-scrolled.png` |\n| Phone 390 by 844 | `before-phone.png` | `after-phone.png` | `after-phone-scrolled.png` |\n| Short desktop 1280 by 640 | `before-laptop.png` | `after-laptop.png` | `after-laptop-scrolled.png` |\n\nQuality lines ① to ⑥ pass for what this diff draws. It adds no element, text size or color except the focus ring.\n\n## Acceptance notes\n\nOne defect of the same kind, measured and not fixed here: the default visibility dialog in Setup, Access Overview (`DefaultVisibilityDialog`) has no height limit either. With \"Everyone can see and edit\" chosen, Save ends at 854 on an 844px phone screen, at 753 on 664px, and at 705 on a 640px desktop screen.\n\n## Verification\n\nIn Setup, Positions, open an app's position, press \"Add permission set\", pick one and continue, in a window about 640px tall. Expect the title and Save on the screen, and the text between them to scroll.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmT1vSNeraYJDvUWAR3)_\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmT1vSNeraYJDvUWAR3 -->"
+}

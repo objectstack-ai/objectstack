@@ -2,8 +2,8 @@
   "number": 42956,
   "kind": "issue",
   "title": "CLI: let os package publish --install, os package install and os deploy send the access-upgrade confirmation (confirm_access_upgrade)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,7 +14,6 @@
     "area:cloud",
     "domain:server",
     "enhancement",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -23,11 +22,15 @@
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-22T03:52:06Z",
-  "updated_at": "2026-12-22T12:40:09Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T19:25:40Z",
+  "closed_at": "2026-12-22T19:04:27Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42956",
   "body": "repo:cloud@zhuangjianguo · zhuangjianguo · session_01Lft5DmR2nyMYd6pAFo1mLP\n\nIf-never-done: customer-visible — a developer whose hosted upgrade changes access cannot finish it from the CLI and must leave for the console.\n\nCategory: ② follow-up from cloud#6072 PR 2 (cloud#6099). Area: cloud.\nDedupe: objectstack#42711 is the translation of the finding sentences, not this.\n\n## What\n\ncloud#6099 makes every hosted version change ask the environment first. When the upgrade changes access, the control plane answers 409 `ACCESS_UPGRADE_CONFIRMATION_REQUIRED` with the findings and a token, and accepts the change only when the request carries `confirm_access_upgrade: <token>` (beside the existing `confirm_schema_upgrade`). objectstack#42757 lets the console and `@objectstack/cloud-connection` send it.\n\nThe CLI cannot: `packages/cli/src/commands/package/publish.ts` (with `--install`), `packages/cli/src/commands/package/install.ts` (`--confirm-upgrade` sends only the schema token) and `os deploy` have no way to pass the access token. Until this lands, cloud's refusal tells CLI users to publish without installing and install from the console.\n\nAlso: `packages/cli/src/utils/publish-dry-run.ts` reads only the schema `verdict`, so a dry run reports clean while the real publish answers 409 for access findings.\n\n## Acceptance\n\n- Each of the three commands accepts an access confirmation (a flag, and the interactive prompt where the command prompts today), sends it as `confirm_access_upgrade`, and prints the findings from the 409 so the user knows what they confirm.\n- The dry run reports access findings as well as the schema verdict.\n- Tests with a stubbed control plane: refusal printed, confirmed retry sends both tokens, CONTROL with no findings sends no key.\n\nGrade: priority:p2 · area:cloud."

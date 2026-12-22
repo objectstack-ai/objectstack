@@ -13,18 +13,20 @@
   "labels": [
     "area:ai",
     "domain:docs",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "zhuangjianguo"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-22T11:35:14Z",
-  "updated_at": "2026-12-22T12:34:28Z",
+  "updated_at": "2026-12-22T16:29:10Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43149",
   "body": "repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DmyD4KpaTzSTGLtK5U\n\nFiling gate: ② QA finding with a named location · Source: contract review 7935698776 on PR #42918 (#42670), note 1 · Parent: objectstack-ai/cloud#5023\nDedupe: searched open issues for `ADR-0048 object or package draft not withheld`: none.\nIf-never-done: shipped-text — ADR-0048's 2026-12-22 amendment tells agents that an `object` draft of a disabled package is not withheld by the draft doors, but since PR #42932 (#42824) it is; an agent reading the ADR will expect the draft to be served.\n\n## Reach\nreach: by reading main after PRs #42918 and #42932 merged (both 2026-12-22T08:0xZ).\n- `docs/adr/0048-cross-package-metadata-collision.md` status line, the #42670 amendment: \"an `object` or `package` draft is not withheld by that rule\".\n- `withheldByDisable` in `protocol-meta-item-face.ts` now judges an `object` draft by its own package binding; only `package` returns first.\n\n## What\nNarrow the ADR sentence to `package` only (the holders docblock is fixed by #42922), citing #42824 / PR #42932. Comment and docs only. `docs/adr/**` is governed: the text is authored at the mandated tier and lands by the maintainer.\n\n## Done when\nThe ADR text matches `withheldByDisable` on main."

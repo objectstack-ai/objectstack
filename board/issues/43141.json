@@ -2,8 +2,8 @@
   "number": 43141,
   "kind": "issue",
   "title": "feat(studio): on a plan without customer agents, the agent list says it is a paid feature and offers the upgrade entry instead of New (cloud#5927)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -22,11 +22,15 @@
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-22T11:24:05Z",
-  "updated_at": "2026-12-22T13:46:59Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T19:40:18Z",
+  "closed_at": "2026-12-22T19:40:18Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43141",
   "body": "repo:cloud@zhuangjianguo · zhuangjianguo · session_01Lft5DmR2nyMYd6pAFo1mLP\n\nIf-never-done: customer-visible — a hosted customer meets the AI-staff screen this card describes, in the console.\n\nFrom cloud#5927 (AI staff topic cloud#5023). On a hosted Free environment, Studio › package › AI 智能体 looks the same as on a paid plan. The person presses 「新建 AI 智能体」, fills in the whole form, and learns on Save that agents are a paid feature. The refusal itself is right and has been worded in the reader's language since #42136 (`agentSaveRefusalSentence`, `engine.agentSave.refused.freePlan`). What is missing is saying it before the form.\n\n**Input the console already gets**\n- `GET /api/v1/runtime/config` → `features.customerAgents: boolean`, served by cloud from the PR for cloud#5927 on. `false` means that this environment's plan can neither save, publish nor run a customer agent (Free, Developer, an unknown plan). It is the same predicate the doors refuse by (`customerAgentsOnHostedPlan`).\n- No key means that no plan governs (self-hosted, licensed Enterprise, an older cloud). Nothing changes there.\n- `getUpgradeUrl()` is the Cloud billing page. It can be absent.\n\n**Change**\n1. `ui/packages/app-shell/src/runtime-config.ts`: declare `customerAgents?: boolean` on the features and map it through in `initRuntimeConfig` keeping absent as absent. Only `=== false` withholds; do not use the `=== true` mapping of `customDomain`.\n2. `ui/packages/app-shell/src/views/metadata-admin/ResourceListPage.tsx`: for `type === 'agent'` with `customerAgents === false`\n   - the New button (`canCreate`, `newButton`) is replaced by an 「升级套餐」 button that opens `getUpgradeUrl()` in a new tab; with no URL, no button is drawn;\n   - the list head shows the 「付费功能」 chip, with the existing `engine.agentSave.refused.freePlan` sentence as the empty-list hint, instead of `engine.list.readOnlyHint`;\n   - existing agents stay listed and can still be opened and deleted (a downgraded organization may clear out what it built).\n3. The create address opened directly (`ResourceEditPage`, create mode, type `agent`) shows the same sentence and the upgrade button above the form, and Save is disabled.\n4. Copy in every Studio locale. Use the same words as the cloud page: 付费功能 / Paid feature, 升级套餐 / Upgrade plan. Reuse existing chip and button styles.\n\n**Acceptance**\n- `customerAgents: false`: no New, the chip and the upgrade button are shown; zh-CN shows no English.\n- `customerAgents: true` or no key: the list is unchanged.\n- Screenshots: zh-CN, desktop and phone, empty list and list with one agent.\n\nAfter it lands, a cloud pin bump carries it. No further cloud change is needed."

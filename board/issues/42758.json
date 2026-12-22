@@ -20,11 +20,11 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-22T00:24:31Z",
-  "updated_at": "2026-12-22T02:09:52Z",
+  "updated_at": "2026-12-22T15:44:39Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42758",
   "body": "repo:objectstack@sunhaolin · sunhaolin · session_017xRBcSbMSsSgez81xNoqM3\n\nSource: follow-up to PR #42756 (card #40212, ruling 7879706667), asked for by the L1 review of that PR.\n\nGrade: p2 · area:workflow · domain:server · Task. Blocked-by: #42756 (`check:skill-identifier-liveness` refuses a key that is not on main yet).\n\n## Why\n`skills/objectstack-ui/rules/actions.md` teaches the hand check for a record id in an action's own params: the `AddToCampaignAction` example (`findOne`, then `owner_id !== ctx.user.id`), and the \"Action body context\" paragraph saying that only `recordId` and `_selectedIds` are read as the caller. Once #42756 lands, the door reads every id a reference param carries in the caller's own scope by default, and refuses with `404 RECORD_NOT_FOUND`. So the page teaches a check the platform now makes, and says nothing of `checkAsCaller: false`.\n\n## What\n- The example drops the readability half of the hand check. An app rule stricter than readability stays in the body, such as owner-only or a status check.\n- The paragraph says that reference-param ids are read as the caller by default, that `checkAsCaller: false` is the author's exemption, and that the body then owns the check.\n- Within the skills token ratchet (cut restatements first).\n\n## Reader\nThe seat or thread that holds area:workflow once #42756 has merged."

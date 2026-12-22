@@ -1,0 +1,37 @@
+{
+  "number": 43271,
+  "kind": "pull_request",
+  "title": "perf(app-shell): Setup's access pages read the package summary, not the full package list",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T14:15:06Z",
+  "updated_at": "2026-12-22T16:42:32Z",
+  "closed_at": "2026-12-22T16:42:30Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T16:42:30Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43271",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi99g5rd9rkM5strZ1XB5HqMb)_\n\nFixes #42688\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：管理员在设置里打开「访问总览」「岗位」「权限集」时，不再每次下载全部应用包的完整清单，网速慢时打开更快；画面内容不变。\n- 为什么做：这几页只需要每个应用的名字和能不能改，却每次下载几兆数据；首页、快捷搜索和动作开关有同样的问题，一并改了。\n- 出错会怎样：最多是这些页面上应用名显示成编号、或应用内容显示为不可改；不影响数据，可直接撤回。\n- 要你做什么：无\n\n## What changes\n\nA new reader, `fetchPackageSummaries()` in `ui/packages/app-shell/src/views/studio-design/packageSummaryRead.ts`, asks `GET /api/v1/packages/summary` and parses its rows with the existing `parsePackages`. No served shape changes, and `packages-io.ts` is not edited.\n\nCallers moved, with what each reads of a package:\n\n| Caller | Reads | In the summary |\n|:---|:---|:---|\n| `useSetupPositions` (Access overview, Positions, Upgrade notices) | id, name, writable | yes |\n| `useSetupPermissionSets` (Permission sets, Upgrade notices) | id, name, writable | yes |\n| Home's pending-drafts row | id, name | yes |\n| Studio command palette | id, name | yes |\n| `useActionLedger` (the action switch on a read-only app) | id, kernel or not | yes: `parsePackages` leaves out a package whose manifest scope is `system` or `cloud`, and the summary carries that scope |\n\n**Freshness.** Every call sends its own request; nothing is held or shared. A read asked after a package write is therefore a request sent after it, and no write has to forget anything. The request uses `cache: 'no-cache'`: the browser sends the stored `ETag` each time and the server answers a bodiless `304` while its answer is unchanged. The validator is the hash of the answer the server would send now, so a package written elsewhere moves it too.\n\n**Risk to read first:** `packageSummaryRead.ts`, the no-sharing choice. A page that mounts both Setup hooks (Upgrade notices) now sends two small revalidated requests where it shared one full-list request. Sharing would need a drop hook in `forgetPackageListReads`, in the file another change holds.\n\n## Why\n\nThe three pages kept three members per row of a list that carries every manifest whole, with `no-store` and no validator, so every visit downloaded it again.\n\n## Tests\n\n- New `packageSummaryRead.test.ts`: the request (`/summary`, `no-cache`), the entries, a read asked after a write while an earlier one is still on the wire, and refusals.\n- New `packageSummaryReaders-42688.test.tsx`: the exact package request `useSetupPositions`, `useSetupPermissionSets` and `useActionLedger` each send, and that name and writable verdict still arrive.\n- The Home and command palette tests now pin the summary request; the palette one also pins that the full list is never asked.\n- Other touched tests move their package double to the new reader. The module-top imports in them are what `check:test-source-alias` asks of an edited test file.\n\n<details><summary>Readings</summary>\n\n- Ablation: with `useSetupPositions` back on `fetchPackages`, its pin goes red: `expected [ { url: '/api/v1/packages', …(1) } ] to deeply equal`, received `\"cache\": \"no-store\"`. 1 failed, 2 passed. Restored.\n- Setup, Home, palette, action switch and package reader tests: 140 files, 1583 passed.\n- Studio, item page and touched tests: 61 of 62 files passed; the one red was a fixture in `StudioDesignSurface.metadataArea-28561.test.tsx` that did not serve the palette's summary read. Fixed in this branch.\n- That file, the package reader tests and the palette's hosts: 29 files, 290 passed.\n- `pnpm --filter @object-ui/app-shell run type-check`: exit 0. eslint on the changed files: 0 errors.\n- Derived gates run locally: the ones that finished pass. Left to CI: `check-comment-mask-corpus`, `check:changeset-gate-self-tests`, `check:query-options-erasure` (each hit its local time limit), the gate self-tests and `ui` `scripts/` tests.\n\n</details>\n\n## Acceptance notes\n\n- Callers left on the full list: `PackageCreateAsk` needs `admittedTypes`, which the summary does not carry. Studio's own surfaces keep the whole, `no-store` read by their stated design. `ResourceListPage` and `MetadataListCreateDialog` read only members the summary has; they are outside this card's files and are not opened by these pages.\n- No byte figure of our own is quoted: the change was not measured against a running server. The card holds the before reading.\n- No screenshot: nothing on screen changes.\n\n## Verification\n\nOpen Setup, then Positions, with DevTools Network open. Expected: `/api/v1/packages/summary` and no `/api/v1/packages` without `/summary`; on a second visit the summary is revalidated (`304`). App names and the read-only state show on each row as before.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; eslint passes on the changed files (the full `pnpm lint` is CI's).\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done. (CI is still to run.)\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmT64V2xbcJJWwKsmAt\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmT64V2xbcJJWwKsmAt -->\n"
+}

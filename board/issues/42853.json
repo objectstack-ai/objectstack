@@ -23,11 +23,11 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-22T01:06:54Z",
-  "updated_at": "2026-12-22T13:49:23Z",
+  "updated_at": "2026-12-22T18:17:27Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 3,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42853",
   "body": "qa@os-bill · os-bill · session_01Utp6CbocbQNtDmh58CgkcF\n\nQA-source: #42679 · records of the wave, named per line\n\nFiling gate: Source: qa-run record #42679 (19.1.0 release QA, wave #42679). Grading: P2, until they are fixed the next round fails on clauses that no longer describe the product. Dedupe: searched open cards for \"checklist stale 19.1\", per runner; no match. Reader: the checklist author.\n\nFails that are not product defects. Each needs its clause changed, not the product.\n\n- [ ] automation.flow-node-type-matrix a5 · an unknown node type is now refused 422 · #42764\n- [ ] approvals.setup-nav-entry a0 a3 · new menu names (#40767) · #42765\n- [ ] setup-nav-role-audience a0 and `ui/e2e/live/helpers/setup-nav-39060.ts` · Upgrade Notices is a sixth entry (#42579) · #42715\n- [ ] automation-namespace-address a8 · Allow header · #42712\n- [ ] rest-metadata-config-contract a2 · five mounts, not four · #42712\n- [ ] conditional-rules-header a4 · related-list-server-pagination a0 a1 · adhoc-filter-sort-builder a5 · saved-view-management a2 · #42727\n- [ ] metadata-diagnostics-sweep a0 (#42003) · package-customization-counts-and-marks a0 a2 · #42812\n- [ ] agent-tool-skill-metadata-roundtrip a3 · console-ai-surface-gating a2 · customer-agent-skill-name-two-holders a1 (#41779) · #42751\n- [ ] mcp-validate-expression n0 conflicts with its a2 · #42751\n- [ ] mcp-answer-labels-units-source a3 needs a ruling: raw filter in the source line, or labels · #42751\n\nRecurring causes across the wave:\n\n- [ ] `POST /api/v1/automation` is retired but still named as a create door in many items\n- [ ] Recipes that write metadata without a package now answer 422 `WRITABLE_PACKAGE_REQUIRED`\n- [ ] The desktop bell opens the full-page inbox, not a popover\n- [ ] first-screen-lcp names no Lighthouse version\n- [ ] Oracle and SQL Server items can run in a cloud container: lift `blocked`\n- [ ] Both multi-replica items can be driven live: the recipe is in #42801\n\nThe rest is in each record's \"Checklist accuracy\" section, #42712 to #42827."

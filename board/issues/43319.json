@@ -1,0 +1,37 @@
+{
+  "number": 43319,
+  "kind": "pull_request",
+  "title": "fix(driver-sql): a transaction MySQL undid at a caught deadlock is refused, not half stored",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T15:37:50Z",
+  "updated_at": "2026-12-22T19:15:50Z",
+  "closed_at": "2026-12-22T19:15:48Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T19:15:48Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43319",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgUYu39g5Do7QEmZecJg2M7Z)_\n\nFixes #42988\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- **用户能看到什么变化**：用 MySQL 时，保存途中撞上死锁、而保存后的自定义逻辑接住错误继续写，以前会显示\"保存成功\"，但记录其实没存、只存下了后写的部分。现在这次保存整单不存，并答\"没有存下，可以重发\"。\n- **为什么做**：这是会丢数据的问题。从网页接口实测，20 次死锁里 20 次都显示成功而记录没存。\n- **出错会怎样**：MySQL 上每个事务的语句现在都经过一道检查。最坏的情况是某次本可以继续的保存被误拒，调用方会看到报错，不会悄悄丢数据。\n- **要你做什么**：不用做什么，走正常审核。\n\n## What changes\n\nMySQL undoes the whole transaction at a deadlock. A caller that caught the error could write on, and each later statement then committed by itself. `commit` resolved.\n\n- **MySQL.** `beginTransaction` puts a guard on the transaction's connection. After a failed statement it asks the server, by the status flag on the answer to `DO 0`, whether the transaction is still open. If not, every later statement and the COMMIT are refused. A statement that succeeds costs nothing extra.\n- **Which errors count is the server's answer, not a list.** Measured on 8.0.46: a deadlock (1213) and a full lock table (1206) undo the transaction, a lock wait timeout (1205) does only under `innodb_rollback_on_timeout=ON`, and a duplicate key does not.\n- **Statements of one transaction go out one at a time.** `mysql2` queues what a caller issues together, so a statement sent beside the losing one would already be on its way, and would commit by itself.\n- **PostgreSQL** stored nothing in this case before either. If the statement that failed had lost to another transaction, the later statements and `commit` now answer that, in place of \"current transaction is aborted\" and a 500.\n- **The answer** is `409 LOCK_CONFLICT` when another transaction was the cause. For any other error that undid the transaction, `commit` answers the `500 DATABASE_ERROR` it already had for PostgreSQL. Only `commit` says that nothing was stored.\n- `content/docs/api/error-catalog.mdx`: a hook that catches this error cannot save the rest of the request.\n\n## Tests\n\n`sql-driver-42988-lost-transaction.test.ts`, 15 cases on live PostgreSQL 16 and MySQL 8.0.46: a caught deadlock with and without later statements, a statement sent together with the one that lost, a deadlock inside a nested transaction, the connection's next transaction, a duplicate key (unchanged on both), a lock wait timeout, a savepoint that recovered, and DDL, which commits the rows before it.\n\n## Acceptance notes\n\n- **Over HTTP, through an `after*` hook: yes, it was reachable.** Showcase app with a temporary `afterUpdate` hook that updates two shared records and, in its `catch`, inserts a row; 20 crossed pairs of `PATCH`. Before, on MySQL: 20 of the 20 losers answered 200 with their record not saved and the hook's row stored. After: 20 of 20 answer 409 and nothing is stored. A hook that only swallows the error gives the same 409, from `commit`. PostgreSQL the same: before, the losers answered 400 with the database's own words.\n- **Through a flow.** A flow started by an `after*` record change runs after the commit since #42985, so it is no longer part of the save's transaction. No flow was measured here.\n- **1205 under `innodb_rollback_on_timeout`: yes, it does the same.** The MySQL cases also pass on a second server started with that option. CI has no such server; the test asks the server and expects accordingly.\n- 1206 was measured by hand on a server with a 5 MB buffer pool: the later write is refused, `commit` answers 500, nothing is stored. It has no case in the test file.\n- SQL Server and Oracle are not covered; there is no server here to measure them on.\n\n## Verification\n\n- `@objectstack/driver-sql` full suite on both live servers, set up as the live-database job in CI does: 7,722 passed, 32 skipped, 1 test and 1 suite failed. Both come from this machine, as on #43159: `sql-driver-11565-row-byte-budget` expects MySQL to refuse a table that this MySQL creates, and the `pgvector` suite needs an extension that is not installed here.\n- Typecheck of `driver-sql`: clean.\n- 105 path-derived gates run, no finding. `check-empty-changeset --correction-only` answers that it does not apply. No verdict here, CI runs them: `check:dts-closure` (needs the console build), and `check:changeset-gate-self-tests`, `check:slot-lookup`, `check:query-options-erasure`, `check:type-check-debt` and `check-adr-0087-registration --self-test`, which ran out of time.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CbezSMSSFHU719d6Tf\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CbezSMSSFHU719d6Tf -->"
+}

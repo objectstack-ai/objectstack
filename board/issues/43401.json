@@ -1,0 +1,31 @@
+{
+  "number": 43401,
+  "kind": "issue",
+  "title": "Teach variant: 'bare' on record:related_list in the UI skill and docs, and give it a control in Studio",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "domain:skills",
+    "finding",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-22T17:57:26Z",
+  "updated_at": "2026-12-22T18:48:45Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43401",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmP1osixURZLyoyKFfT\n\nFiling gate: ② review follow-up with a named location · Source: fleet · L1 read of PR #43380 (card #41482), its `Skills-docs: follow-up owed` line\nSuggested-grade: priority:p3 · Area: area:ux · Domain: domain:skills\nIf-never-done: customer-visible — an author who puts a related list inside a page card never learns `variant: 'bare'`, so the list keeps a second outline inside the card, and Studio offers no control for it.\nWho benefits: people and AI agents who build record pages.\nReader: the seat that takes `area:ux`; first step: `skills/objectstack-ui/rules/pages.md`, after PR #43380 has merged.\nDedupe: searched `related_list variant bare` (is:issue, open and closed): only #41482, which adds the key.\nBlocked-by: #41482\n\n## What\n`reach:` pages with a `record:related_list` inside a `page:card`. PR #43380 adds `variant: 'card' | 'bare'` (default `card`). Three places do not know it yet:\n1. `skills/objectstack-ui/rules/pages.md` (governed): teach `bare` for a list that already sits inside a card. It drops the list's own outline, fill and inset. The related column and the enlarged tab do not read it.\n2. `content/docs/ui/pages.mdx`: the same, for people.\n3. Studio's page-block form: a control for the key; it has none today.\n\n## Done when\n- The skill and the page say when to use `bare`, and what does not read it.\n- Studio can set and clear the key, with a test and a screenshot.\n- The skill half goes up as its own governed PR."
+}

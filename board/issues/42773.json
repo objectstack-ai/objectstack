@@ -23,11 +23,11 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-22T00:28:40Z",
-  "updated_at": "2026-12-22T12:24:22Z",
+  "updated_at": "2026-12-22T16:36:02Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 4,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42773",
   "body": "qa@os-bill · os-bill · session_01Utp6CbocbQNtDmh58CgkcF\n\nQA-source: #42764 · automation · off-clause probe finding 2\n\nFiling gate: Source: qa-run record #42764 (19.1.0 release QA, wave #42679). Grading: P2, an author's flow is silently not running. Dedupe: searched \"two packages same flow name both run\"; no matching card. Reader: the automation developers.\n\n## What happens\nTwo writable packages each save a flow of the same name. Both saves answer 200. Only the last-saved flow runs. The first writes nothing, and the author is told nothing. Seen on two fresh boots and by an independent agent. 19.0.0 was not compared.\n\n## Open question\nWhether both flows should run is the owner's call. Either way the save must not be silent: both run, or the second save is refused or warns.\n\n## Acceptance\n- The chosen rule is stated in the docs and held by a pin.\n- No saved, active flow is left not running without a message."

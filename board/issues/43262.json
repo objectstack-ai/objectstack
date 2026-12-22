@@ -12,18 +12,20 @@
   },
   "labels": [
     "area:ux",
+    "bug",
+    "domain:ui",
     "pm:queue",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
-  "type": null,
+  "type": "Bug",
   "created_at": "2026-12-22T14:14:30Z",
-  "updated_at": "2026-12-22T14:14:30Z",
+  "updated_at": "2026-12-22T16:14:26Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 0,
+  "comments": 1,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43262",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n_Measured on staging (os-4e4qa4.objectos.app) on 2026-12-22 by clicking each of Studio's 26 left-menu entries (Resource Timing + Server-Timing; the network was slow and the environment had just cold-started, so seconds are inflated and bytes are not). The cause was read against `origin/main` 5214dbdaf4._\n\n## Ruling\nThe maintainer ruled in the seat's direct chat on 2026-12-22 and accepted every recommendation: 「都按推荐」. The five points, across the Studio card set:\n1. The metadata client's GETs move from `cache: 'no-store'` to `cache: 'no-cache'`, so the server confirms each use (as #42129 did for the package summary). This is not a client reuse window.\n2. `GET /packages/summary` gains `version` and `admittedTypes`, so the Studio surface's own read leaves the full list too.\n3. A failed chunk after a deploy gets a Refresh button in the error box. There is **no** automatic reload.\n4. The diagnostics sweep is measured warm first. A counts-only read is not added unless that measurement asks for it.\n5. The builder remount between `:tab` and `metadata/*` is accidental and gets fixed; it is not kept as a state reset.\n\n_Observed in the browser on 2026-12-22 (staging, across a deploy); cause read against `origin/main` 5214dbdaf4._\n\n## Observed\nA Studio 报表 list that was open before a staging deploy drew: \"Component \"data-table\" failed to render - Failed to fetch dynamically imported module: .../_console/assets/datasetNameCell-_Jo9_3Vu.js - Retry\". The asset answers 404: the new build names it differently. Retry redraws the same box. Only a manual reload gets out.\n\n## Cause\n- The cell is a nested `React.lazy` (`ui/packages/app-shell/src/views/metadata-admin/anchors.ts`), caught by `ui/packages/react/src/SchemaRenderer.tsx#SchemaErrorBoundary`. Its `handleRetry` clears the boundary's state, but `lazy()` keeps its rejection for the page's life, so the child throws the same error at once.\n- `ui/apps/console/src/components/studioChunkRecovery.tsx` reloads only for the builder chunk's own rejection (`loadStudioBuilder`) and offers Refresh only at the `/studio` boundary (#41544). The app's main boundary (`AppContent.tsx`, `<ErrorBoundary>` with no `reloadFor`) still offers Try Again for a failed route chunk.\n- There is no global handler: `vite:preloadError` is not listened for anywhere under `ui/`. `index.html`'s `RETRY_KEY` covers the boot entry only. There are about 116 `lazy()` sites.\nEvery open tab meets this after every deploy.\n\n## Expected\nA chunk that cannot be fetched is recognised as such everywhere, and the person is offered the one action that works: reload. No dead Retry.\n\n## Fix direction\n- Recommended (no contract change): move `isChunkFetchError` to a shared module; `SchemaErrorBoundary` and the app-shell `ErrorBoundary` default both offer Refresh (a reload) in place of Retry / Try Again for it. One recogniser, so a new `lazy()` site needs no wiring.\n- Ruled (point 3): button only. The error box offers Refresh (a full reload) for a chunk-fetch failure; nothing reloads automatically, so no unsaved input is lost.\n- Out of scope: keeping the previous build's assets served after a deploy (a hosting change).\n\n## Re-check\nBuild the console, open a Studio 报表 list, replace `dist` with a second build, then trigger a lazy cell or route: the box offers Refresh and the reload lands on the same address with the new build. A render error that is not a chunk failure still offers Retry.\n\n## Notes\n- Size S (button-only) or M (with the guarded auto-reload). Files: `SchemaRenderer.tsx`, `chrome/ErrorBoundary.tsx`, `studioChunkRecovery.tsx`, a shared helper, tests beside `StudioRoute.chunkRecovery-41189.test.tsx`.\n- Risk: `@object-ui/react` must not import app-shell; the helper belongs in the lower package. A new translated string for the schema boundary, which is English-only today."

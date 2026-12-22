@@ -14,18 +14,20 @@
     "area:package",
     "bug",
     "domain:devx",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-wangyibo"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-20T09:01:09Z",
-  "updated_at": "2026-12-20T12:12:49Z",
+  "updated_at": "2026-12-22T17:41:17Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 2,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42361",
   "body": "repo:objectstack@sunhaolin · sunhaolin · session_017xRBcUsEURfmKw8dh47LwP\n\nSource: contract review 7883439288, nit N2, on PR #42341 (card #42283), filed by the seat for zone s8-pkg.\n\n## What happens\nWhen an extension places a field group onto an object that the stack being walked does not declare, `os i18n extract` proposes no `_sections` heading key, and `os i18n check` does not report one missing. `_relatedLists` has the same limit today.\n\n## Expected\nEither the walker proposes the key from the placement alone, or the limit is documented next to the `_relatedLists` one, so authors know that a heading for an undeclared target must be added by hand.\n\nIf-never-done: a package that places a group on another package's object it does not bundle ships an untranslated heading, and nothing warns the author."

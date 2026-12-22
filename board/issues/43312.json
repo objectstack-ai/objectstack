@@ -1,0 +1,37 @@
+{
+  "number": 43312,
+  "kind": "pull_request",
+  "title": "fix(approvals,ui): five surfaces stop showing internal names and English to end users",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T15:23:23Z",
+  "updated_at": "2026-12-22T18:24:53Z",
+  "closed_at": "2026-12-22T18:24:51Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T18:24:51Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43312",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9GpKJ3T1W7w9zmukEv85mGZ)_\n\nFixes #42899\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户看到什么：审批动态、空图表、头像上传、AI 对话里的记录标签、手册里的状态流转图，这五处不再出现内部名字或英文，都换成用户自己的语言或业务名称。\n- 为什么改：中文用户在日常使用中会读到只有开发人员才懂的名字，看不明白发生了什么。\n- 万一出错：只影响这几处显示的文字，不影响数据、审批结果和权限，回退这一个改动即可。\n- 需要维护者做什么：不需要做决定，正常评审即可。\n\n## What changes\n\n1. **Approval timeline notes** (`plugin-approvals`, `translations/messages.ts`). Seven messages in eleven languages named `excludeSubmitter`, `fallbackApprovers` or `onEmptyApprovers`. They now say what the step does: \"this step does not let the submitter approve their own request\". The notes are rendered from the catalog by message code, so requests that are already open read the new words too.\n2. **Empty dashboard widgets and charts** (`plugin-dashboard`, `plugin-charts`). The source line shows the dataset's or object's display label. While the label loads, when none is declared, and when the definition cannot be read, the line is left out. `ObjectChart` had its own copy of the same line and the same defect, so it is fixed here as well.\n3. **Avatar field** (`fields`). The button and the size hint use translation keys that already exist in every locale pack. The old hint said \"PNG, JPG\", which was not true: the picker accepts any image.\n4. **AI panel record chip** (`app-shell`). The chip shows a placeholder while the record is read and then its name, so `object · id` is never its text. A record that cannot be read is named by its object's label. The pair stays in the tooltip only.\n5. **Live state-machine block** (`components`). Fixed on the platform side, not in HotCRM. A rule with no `label` is titled \"Lifecycle of\" its object. A label added in HotCRM would show one language to every reader, because translation bundles carry a rule's `message` and not its `label`. A rule that has a `label` is titled as before.\n\nNo locale pack is edited and no translation key is added.\n\n## Why\n\nPeople who use the product in Chinese read internal identifiers and English in five everyday places.\n\n## Tests\n\n- `submitter-exclusion-note.test.ts`: no shipped language names an approval configuration key; the integration tests pin the new Chinese and English sentences.\n- `WidgetEmptyState.uniformDefault`, `DatasetWidget`, `ObjectChart.emptyResult`: the label is shown (zh-CN: 「数据源： 销售预测」), and nothing is shown when there is no label or the read is refused.\n- `AvatarField.fileId-10785`: zh-CN button and hint.\n- `ChatFocusRow.recordName-42899` (new): no render, from the first one on, shows the object name or the id.\n- `metadata-viewer`: the title of a state machine without a label.\n\n## Screenshots\n\nAll light theme, zh-CN, taken on the showcase app with a console built from this branch. Files are in the project folder `/mnt/project-files/card-42899/shots/`.\n\n- 1440 px and 390 px, light, approval note on an expense report its approver submitted: `approval-desktop.png`, `approval-phone.png`\n- 1440 px and 390 px, light, empty dashboard widget (date range \"yesterday\"): `dash-desktop.png`, `dash-phone.png`. The showcase declares this dataset's label in English only, so the label reads \"Project Metrics\".\n- 1440 px and 390 px, light, avatar field on a new record: `avatar-desktop.png`, `avatar-phone.png`\n- 1440 px and 390 px, light, state-machine block, with the showcase rule's `label` removed for this run only: `state-desktop.png`, `state-phone.png`\n- AI record chip: no screenshot. The local showcase has no AI service, so this one is proven by its unit test only.\n\n## Acceptance notes\n\n- Items 1 to 3 have a zh-CN test that shows translated text and no machine name.\n- Item 4: the chip never shows the internal pair. Its first render is a placeholder, because the record's name is not known until it is read.\n- Item 5: fixed on the platform side, as explained above.\n- Seen while working and not changed here: the administrator-rescue note still shows an approver type as its internal word, and an avatar file that is too large or is not an image is refused without a message.\n\n## Verification\n\nOn head `9113d2ea`:\n\n- `plugin-approvals` suite: 3404 of 3405 passed on the full run; the one failure pinned an old sentence, was updated, and passes in its own file (10 of 10).\n- `plugin-charts` (1393), `plugin-dashboard` (2134) and the `console/ai` and `layout` suites of `app-shell` (2220) pass. In `fields` and `components`, the 11 files that touch the changed controls pass (574); the full suites run in CI.\n- Type checks of all six packages pass.\n- Undoing each change makes its test fail: approval note (1), dataset label (3), chart source (1), record chip (1), avatar button (2), state-machine title (3). Every mutation was restored and `git diff HEAD` was empty afterwards.\n- `chatFocus-36999.test.tsx` gained four module-top imports, which `check:test-source-alias` asks of an edited file that mounts the chat page.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (No formatter ran; lint is left to CI.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English. (The maintainer summary is in Chinese, as the fleet asks.)\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmQz5WRLwFQNdDvndnv -->"
+}

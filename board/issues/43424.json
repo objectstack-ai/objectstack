@@ -1,0 +1,32 @@
+{
+  "number": 43424,
+  "kind": "pull_request",
+  "title": "fix(components): a page button's confirm dialog names the button when its action has no label",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T19:08:58Z",
+  "updated_at": "2026-12-22T19:48:24Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43424",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9WitoJNnjHgsm7KR5s4ifPT)_\n\nPart of #41828\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n用户能看到什么变化：点页面上的按钮（如「全部暂停」）时，确认弹窗的标题和确认按钮会写按钮自己的名字；以前这类按钮有时显示通用的「确认操作」「继续」，有时直接露出内部名 pause_all。操作完成后的提示语也一样，现在写「“全部暂停”已完成」。\n为什么做：替在页面上点按钮的人解决「不知道自己在确认什么」的问题。\n出错会怎样：最坏是弹窗标题不合适，不影响操作本身；可以直接撤回。\n要你做什么：无\n\n## What changes\n\nAn `element:button` whose inline action has no `label` of its own now passes the button's text to the action runner, in the user's language. The runner already titles the confirm dialog, and labels its confirm button, from the action's label. One call in `ui/packages/components/src/renderers/basic/elements.tsx` changes.\n\n| Inline action | Dialog title and confirm button before | Now |\n|---|---|---|\n| no `label`, no `name` | \"Confirm Action\" / \"Continue\" | the button's text |\n| no `label`, `name: 'pause_all'` | `pause_all` / `pause_all` | the button's text |\n| own `label` | that label | that label |\n\nThe spec already says the button supplies its own label (`ElementButtonPropsSchema.action`), so this makes the renderer do what the contract says.\n\n**The success toast changes too.** The runner names the action by the same label in its default toast, so an action with no `successMessage` ends in another text, also when it asks nothing first (button \"Pause all\"):\n\n| Inline action | Toast before | Now |\n|---|---|---|\n| no `label`, no `name` | \"Action completed successfully\" | \"Pause all completed\" |\n| no `label`, `name: 'pause_all'` | \"pause_all completed\" | \"Pause all completed\" |\n| own `label` | that label | that label |\n\nThe same label also titles the notice a refused `flow` action opens (read in code, not run), and the param dialog of an action with `params`, so those stop showing the machine name too. A translation at `globalActions.NAME.label` still wins, as it does for a declared label.\n\n**What stays open on the card.** The card asks for a new `confirmTitle` key and for `submitText` beside `confirmText`. Neither is here. Since #26663 every labelled action already names its dialog, so the zone asked the filer whether a title that differs from the label is still needed.\n\nRead first: the `localizeActionTexts` call in `elements.tsx`.\n\n## Tests\n\nRead at `419ba49c`, except the 78-file set and the derived gates below, read at `1a64e066`. The later commit changes a code comment, the test file and the changeset.\n\n- New `element-button-confirm-label-41828.test.tsx`, 11 passed. Confirm dialog: no name, name only, blank label, and a control where the action's own label wins. Toast, for an action that asks nothing first: no name and name only. English and Chinese.\n- With the fix taken out, 10 of the 11 fail and the control passes. The file was restored to its committed blob.\n- The `element-button`, `action`, `renderers/basic` and `renderers/action` tests, and the page-address test in app-shell: 78 files, 1,153 tests passed.\n- `@object-ui/components` type-check (source and tests): exit 0. eslint on both files: 0 errors.\n\n## Screenshots\n\nLight theme. A throwaway page in the Console's dev server, not a signed-in app: the real `element:button`, action runner, `ActionConfirmDialog`, `ConsoleToaster` and Console styles, with sample text. The action is named `pause_all` and has no label. Files are in the project folder `/mnt/project-files/objectstack-seat-os-steve/card-41828/`:\n\n| Width | English | Chinese |\n|---|---|---|\n| Desktop 1280 | `after-en-1280.png` | `after-zh-CN-1280.png` (before: `before-zh-CN-1280.png`) |\n| Phone 390 | `after-en-390.png` | `after-zh-CN-390.png` |\n\nThe success toast, at 1280, for the same button without a question: `toast-after-zh-CN-1280.png`, `toast-after-en-1280.png` (before: `toast-before-zh-CN-1280.png`, which shows `pause_all`).\n\nOnly the text changes, and it fits.\n\n## Acceptance notes\n\n- NOT MEASURED: the whole `@object-ui/components` suite, reason: one third of it ran past 285 s beside the gates. CI runs it.\n- NOT MEASURED: whether the cloud page behind the card uses this button shape, reason: that repository is not readable here.\n\n## Verification\n\nTwo-minute check: `cd ui && pnpm exec vitest run packages/components/src/__tests__/element-button-confirm-label-41828.test.tsx`, expect 11 passed.\n\n<details><summary>Local gates derived from the diff</summary>\n\n- At `419ba49c` again: both changeset gates, the ADR-0087 registration gate, `check:nul-bytes` and `check:cross-package-test-inputs`, all exit 0.\n- At `1a64e066`: 41 commands derived, 38 run, 33 exit 0.\n- `check-empty-changeset.mjs --correction-only` exits 1 with \"route 0 does not apply\": this diff edits no existing changeset. The main form of that gate exits 0.\n- NOT MEASURED, reason: over the 200 s limit on this container: `check-adr-0087-registration --self-test`, `check-comment-mask-corpus`, `check:changeset-gate-self-tests`, `check:query-options-erasure`.\n- NOT MEASURED, reason: left to CI as too long: `ui` `vitest run scripts/`, `check:type-check-debt`, spec `check:liveness`.\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmRhwBJdTqRWoM2J6G1\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmRhwBJdTqRWoM2J6G1 -->\n"
+}

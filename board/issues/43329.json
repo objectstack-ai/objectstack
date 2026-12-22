@@ -1,0 +1,32 @@
+{
+  "number": 43329,
+  "kind": "issue",
+  "title": "metadata-protocol: after an install or uninstall, a stored view deleted while the views are laid again can stand until a restart",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T15:55:32Z",
+  "updated_at": "2026-12-22T16:33:36Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43329",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzh2ua5ZyvGvGnMaTvi\n\nFiling gate: ② review follow-up with a named location (PR #43239 for #42191 and #42183, `packages/metadata-protocol/src/protocol-lent-envelope-heal.ts`; named by the card thread and osw-L1-b). Source: fleet.\nGrade: area:package · Bug · priority:p3 · needs a delete that settles in the short time in which an install or uninstall lays the stored views again · read in the code, not measured\nParent: #42191\nBlocked-by: #43239\nIf-never-done: customer-visible — on an environment kernel, a customized view deleted during an install or uninstall can keep showing until the server restarts\n\n## Problem\n\nSince PR #43239, an install, enable or uninstall reads the stored rows once more and lays the views in the order a restart would. That re-read has four loose ends:\n\n1. A delete that settles during the last row, or inside an open transaction, starts no second pass. On a kernel with an environment the deleted view can stand until a restart.\n2. Nothing caps the re-reads while metadata writes keep landing.\n3. Alternating failures are each logged again.\n4. The comment \"at most one read per event\" is no longer exact.\n\n## Expected\n\n1. After the event has settled, a deleted view is not served, whenever the delete landed.\n2. The number of re-reads per event has a fixed cap, and reaching it is logged once.\n3. One log line per run of failures, until a read succeeds.\n4. The comment says what the code does.\n\n## Not part of this card\n\nTwo shapes in which the registry's own bare view entry differs from a restart, while the read by name, the list and the layered read all equal it (60 shapes measured by the card thread). No public read moves, so nothing is filed for them."
+}

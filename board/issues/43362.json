@@ -1,0 +1,32 @@
+{
+  "number": 43362,
+  "kind": "issue",
+  "title": "Launcher list GET /me/apps names one app when two packages hold an app of the same name, so the other app is missing",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T16:35:11Z",
+  "updated_at": "2026-12-22T17:58:52Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43362",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzf4RJNY3FszGBKdJSZ\n\nFiling gate: ① (named landing: `packages/plugins/plugin-hono-server/src/current-user-endpoints.ts`, the `byName` map of `GET /me/apps`; reach: a real server over HTTP, measured) · Source: fleet (row A of the sweep #39769, measured in report 7958704148)\nGrade: area:package · Bug · Broken (an app a person may open is not offered) · rare configuration: two apps of one name, one from an installed package and one the environment made → priority:p2\n\n## Problem\nShowcase booted with its real services. An administrator created the package `com.example.qaholder` (`POST /packages`, 201) and saved an app of a name the showcase ships: `PUT /meta/app/showcase_app?package=com.example.qaholder`, label OWN APP (200).\n\n| The environment's own app | `GET /meta/app` | `GET /me/apps`, administrator and member alike |\n|:--|:--|:--|\n| needs no permission | both apps | only OWN APP, the shipped app is missing |\n| needs a permission nobody holds | the shipped app | an empty list, although the shipped app needs no permission |\n\nSo the two reads disagree, and in the second case an app that should be open to everyone is offered to nobody.\n\nCause, by reading: the endpoint fills one map keyed by app name, the last app of a name wins, and the permission filter runs after that. An app the caller may not open can therefore push out one they may.\n\nSeen on the served path and on the registry fallback. What the console's launcher then draws was not opened in a browser: a comment in an existing test says it narrows `GET /meta/app` by these names.\n\nNo app was listed to a caller who may not open it.\n\n## Expected\n`GET /me/apps` lists every app the caller may open, also when two packages hold one name, and says of each which package it is from. An app the caller may not open never hides another one.\n\n## Done when\n- Tests hold two apps of one name through the served path and the fallback, in both cases of the table.\n- The app of a `.custom` package still stands in for its base's app and is listed once.\n- The console's launcher is checked with both apps, by name and package, and each entry opens its own app.\n- Whether the answer gains a member is said in the pull request (`Clause-②:`).\n\nBusiness reason: a customer who builds an app with a name an installed product also uses keeps both apps in the launcher.\nReader: the seat that claims the next `area:package` card.\nRelated: #43337 (the same endpoint keeps answering from what the server booted with). Whoever takes one reads the other first.\nDedupe: REST search, is:issue, open and closed, for `me/apps`, `launcher app missing same name`, `current-user-endpoints app`, `app name two packages`: near hits #33648 (closed, a disabled package's app), #43337, #43302; none on two apps of one name.\n\n**Dedupe words:** me/apps byName same app name two packages launcher app missing current-user-endpoints"
+}

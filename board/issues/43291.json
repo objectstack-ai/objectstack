@@ -1,0 +1,34 @@
+{
+  "number": 43291,
+  "kind": "issue",
+  "title": "Liveness ledger: the flow screens row says no console code reads option labels, and the flow runner does",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "domain:spec",
+    "finding",
+    "pm:dispatched",
+    "priority:p3"
+  ],
+  "assignees": [
+    "os-jerry-ai"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-22T14:42:48Z",
+  "updated_at": "2026-12-22T19:36:02Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43291",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmQSwkFdygdELMzKMdd\n\nIf-never-done: shipped-text — the liveness ledger says no console code reads a screen field's option labels, so the next reader of that row may drop or re-plan a key that works\n\nFiling gate: ② stale record, named location · Source: fleet (dev report 7951121634 and L2 7952504609 on PR #43189, card #43119)\nSuggested-grade: priority:p3 · Type: Task\nreach: read, not run\n\n## Problem\nThe note of the `flows.screens` row in `packages/spec/liveness/translation.json` (main `222cfeb1`, line 277) still says that nothing in the console reads a screen field's translated options. `ui/packages/app-shell/src/views/FlowRunner.tsx:475` calls `resolveFlowScreenFieldOptions`. The row's status, `live`, is right; only its note and evidence lag.\n\n## Change\nName the reader in the row's evidence and correct the note.\n\n## Done when\nThe row names every reader of a screen field's copy, options included.\n\nDedupe: `liveness translation flows screens options note`: none open."
+}

@@ -1,0 +1,33 @@
+{
+  "number": 43399,
+  "kind": "pull_request",
+  "title": "fix(plugin-security): the upgrade notice lists a moved navigation entry once, for the app it was added to",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T17:47:09Z",
+  "updated_at": "2026-12-22T19:37:55Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43399",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwB1iGZL42559FWomXrK65dPo)_\n\nFixes #43361\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 管理员升级软件包后收到的通知里，导航项「所在分组没了」只报真正没了分组的那一条；以前环境里若有自建的同名应用，同一条会重复两遍，或误报没有变动的项。\n- 替收到升级通知的管理员解决：不必再逐条核对通知是真是假。\n- 出错时最多是这一类提示多一条或少一条，不影响菜单本身和其他提示，可直接撤回。\n- 要你做：无。\n\n## What changes\n\nThe upgrade impact report lists navigation entries that lost their group. It asked the registry by app name, once for each listed app, and the registry keeps that answer by name. With an app of the shipped name in the customer's own package, a real finding was listed twice, and a group that only the own app lacks was reported as gone.\n\nIn `packages/plugins/plugin-security/src/upgrade-impact-report.ts`:\n\n1. Each app name is asked once.\n2. A finding stands only when the entry sits at the top level of the app it was added to.\n\n**Which app an entry was added to.** No new rule for the choice itself: the report calls `resolvePackageScopedHolders` (ADR-0150 D3), as the permission set backfill in this package does, and asks it from the package that added the entry:\n\n- that package's own app of the name;\n- else the one app held by its declared dependencies or by a platform (`sys`) package;\n- where the rule picks none, each candidate that a package ships in code. \"Ships in code\" is the check this report already uses for its other findings.\n\n**Two vendor packages that ship the same app name.** If the adding package declares a dependency on one of them, only that app is looked at. If it declares neither (or both), the registry really adds the entry to both apps, so one row is listed when either app has no such group.\n\nA disabled vendor package still counts as the holder of its app, so its entries are not reported against the own app that is left.\n\nNo change to `@objectstack/objectql`, to a published type or to a public method. `getAppNavDiagnostics(name)` answers as before.\n\n## Why\n\nAn administrator can act on the notice without checking each row by hand.\n\n## Tests\n\nAt 578495b2, in the report's wiring test set-up (real engine over SQL, real `SecurityPlugin` and its start-up handler):\n\n| Vendor package | No own app | Own app without the group | Own app with the group |\n|:--|:--|:--|:--|\n| upgraded, group gone | 1 row, count 1 | 1 row, count 1 | 1 row, count 1 |\n| not upgraded, group still there | 0 | 0 | 0 |\n\n- Each own-app cell runs in both load orders, and the test checks the order in which the registry lists the two apps. That makes 10 tests for the six cells. Each checks the whole row (app, group, package, moved items) and the count.\n- Four more tests: two vendor packages with a declared dependency, two without, a package that declares the customer's package, and a disabled vendor package.\n- With the old report under the new tests: 10 failed, 60 passed. With the fix: 70 passed (both test files of the report).\n- Whole `@objectstack/plugin-security` suite: 340 files, 9712 passed, 52 skipped. `typecheck` exits 0. ESLint on the two changed files exits 0.\n\n<details><summary>Local gates: 74 derived, 67 run, 7 not measured</summary>\n\n66 exit 0. `check-empty-changeset.mjs --correction-only` exits 1 with \"route 0 does not apply\": this PR corrects no existing changeset, so that is its expected answer.\n\nNot measured, too slow for the local limit: `check-adr-0087-registration.mjs --self-test`, `check-comment-mask-corpus.mjs`, `check:changeset-gate-self-tests`, `check:type-check-debt`.\n\nNot measured, own prerequisite not met here (exit 3): `check-plugin-teardown-shape.mjs --self-test` (shallow clone), `check:i18n` and `check:dual-build-cjs-loads` (packages not built).\n\n</details>\n\n## Acceptance notes\n\n- Not run on a full server or in a browser.\n- The own app and the vendor's app stand side by side only when the two packages declare different namespaces. Without that, the platform does not serve the own app when it loads after the vendor's. The tests declare both.\n- The registry's own log warning is still written per app name, so it can still name the shipped app when only the own app lacks the group. The notice no longer repeats that.\n\n## Verification\n\nRead first: `navContributionApps` and `lostItsGroup` in `upgrade-impact-report.ts`. The risk is the choice of app where the rule picks none.\nTwo-minute check, after a build: `pnpm --filter @objectstack/plugin-security exec vitest run src/upgrade-impact-report.wiring.test.ts`; 21 tests pass.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzf4RJNY3FszGBKdJSZ\n"
+}

@@ -12,18 +12,20 @@
   },
   "labels": [
     "area:ux",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-15T11:45:13Z",
-  "updated_at": "2026-12-15T12:20:48Z",
+  "updated_at": "2026-12-22T19:32:22Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41478",
   "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\nSource: cloud#5749 (T3 of topic objectstack-ai/cloud#5744), PR objectstack-ai/cloud#5777 merged as f19c2e60, which ships the fallback named below.\n\n\n**What.** A `type: 'api'` row action (objectstack#40180) can name a dotted path into its answer, e.g. `resultMessage: 'data.adminAccessNote'`. When the answer carries a string there, the console shows it (toast or note) in place of the generic 「\"<label>\"已完成」. When the path is empty, nothing changes.\n\n**Why.** cloud's role door answers `adminAccessNote` when an admin is demoted: in a system where they are the only administrator, they keep the rights until another owner or admin signs in there. The row-table cannot show it, so the 成员 page says it ahead of time in the confirmation (cloud#5749, S1 of its L2).\n\n**Acceptance.** A row action with `resultMessage` shows that string from a 2xx answer; a missing or non-string value falls back to today's toast; a refusal's message is shown as today. Spec, zod and a console test."

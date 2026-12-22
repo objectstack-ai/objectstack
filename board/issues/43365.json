@@ -1,0 +1,33 @@
+{
+  "number": 43365,
+  "kind": "issue",
+  "title": "Authoring lint reports the other languages of a translated text as unknown keys when the text has an Asturian (ast) version",
+  "state": "closed",
+  "state_reason": "not_planned",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "finding",
+    "lean-close"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T16:38:44Z",
+  "updated_at": "2026-12-22T18:51:31Z",
+  "closed_at": "2026-12-22T18:51:31Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43365",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmP1osixURZLyoyKFfT\n\nFiling gate: ① product defect (a valid text is reported as wrong) · Source: fleet · contract review 7958825252 (S3) of PR #43236 (card #41390)\nSuggested-grade: priority:p3 · Area: area:ux · Domain: domain:spec\nIf-never-done: customer-visible — an author who translates an action text into Asturian sees the other languages of that text reported as unknown keys at `os validate` and at the page save, although the text is valid.\nWho benefits: authors who use the `ast` locale tag.\nReader: the seat that takes `domain:spec`; first step: `recordMemberKeeps` in `packages/spec/src/kernel/metadata-authoring-lint.ts`, after PR #43236 has merged.\nDedupe: searched `asturian locale map unknown key`, `metadata-authoring-lint ast locale` (is:issue, open and closed): no such card.\nBlocked-by: #41390\n\n## What happens\n`reach:` by reading, not run. The walk stays silent on a locale map only when it carries none of the declared keys of the object member beside it. `ast` is an optional key of the template envelope and also the locale tag for Asturian. So `{ en: 'Leave?', ast: '¿Colar?' }` parses whole, and its other tags are still reported.\n\n## Done when\n- The walk decides by the key an envelope requires, `dialect`.\n- A map that carries `ast` draws nothing, and an envelope with an extra key is still reported. Tests pin both."
+}

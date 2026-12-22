@@ -1,0 +1,36 @@
+{
+  "number": 43290,
+  "kind": "pull_request",
+  "title": "fix(plugin-detail): a page-bound record action names its bound object, so field-backed prompts open",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T14:42:25Z",
+  "updated_at": "2026-12-22T18:46:14Z",
+  "closed_at": "2026-12-22T18:46:12Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T18:46:12Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43290",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9T5KV3WkYgf4ZFUsV1iXsiB)_\n\nFixes #43062\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：在普通页面上通过数据源绑定记录的快捷操作和提示条按钮，弹出参数框时会正常显示输入框，并预填当前记录的值；记录页和工具栏不变。\n- 为什么做：修复云控制台「组织设置」里组织所有者无法重命名组织的问题（cloud#5622 第 1 项）。\n- 出错会怎样：最坏情况是这类按钮的参数框仍像以前一样拒绝显示字段，可以直接撤回本次改动。\n- 要你做什么：无。\n\n## What changes\n- `ui/packages/plugin-detail/src/renderers/recordActionDispatch.ts`: `recordActionDispatch(action, record, objectName?)` puts the bound object's name on the dispatch as `objectName` when the action declares none, as `DeclaredActionsBar` does. An action's own non-empty `objectName` wins. This applies to both the record and no-record returns.\n- `record-quick-actions.tsx` passes `ctx.objectName`; `record-alert.tsx`'s CTA passes `recordCtx.objectName`.\n- On a page bound through `dataSource`, the bound object now also reaches the rest of the run, as it does from the record toolbar: an `api` action the bound object declares goes through the action door, and the generic list-level handler and a flow launch run against the bound object.\n- On a record page the bound object is the route object (the handler's existing fallback), so nothing changes there. The toolbar is untouched.\n- Changeset: `@object-ui/plugin-detail` patch.\n\n## Tests\n- New `record-actions.boundObjectName-43062.test.tsx` (4 cases) runs both blocks through the real `resolveActionParams`, on a route with no object of its own:\n  - The field-backed param resolves (no `unresolvedField`), takes its label from the field, and `defaultFromRow` prefills it.\n  - An action's own `objectName` wins.\n- Door pin (L1 rework): new `ui/packages/app-shell/src/hooks/__tests__/useConsoleActionRuntime.quickActionsBoundDoor-43062.test.tsx` mounts the real `useConsoleActionRuntime` with no route object, the real ActionProvider/ActionRunner and `RecordQuickActionsRenderer` bound to `sys_organization`. A declared `api` action sends one request to `/api/v1/actions/sys_organization/recalc_organization` with the record id. With the caller's argument dropped it goes red. It lives in app-shell because plugin-detail cannot import app-shell (claim amendment).\n- Ablations (`scripts/ablation-replace.mjs`): the helper, and each caller separately. The bound-object pins go red with \"expected '.display_name' to be undefined\", the same refusal production shows.\n- plugin-detail: 4366 tests passed; type-check exit 0. dispatch-gates --commands: 40 derived, 40 run, all exit 0 (the route-0 fall-through of `check-empty-changeset --correction-only` is expected).\n\n## Acceptance notes\n- Screenshots, 1280×720 at 2×: project files `objectstack-seat-os-steve/card-43062/before.png` (the refusal \".display_name\", Confirm disabled) and `after.png` (the \"Organization name\" input prefilled \"Acme Holdings\"). No showcase page binds `record:quick_actions` through `dataSource` with a field-backed param, so they come from a throwaway console entry (not committed) that renders the real runtime, ActionProvider, `RecordQuickActionsRenderer` and param dialog with no route object. Before = the caller argument reverted.\n- Read first: `recordActionDispatch.ts` (which name wins), then the two caller lines.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmRs1djSg59eH4MHV8Z\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmRs1djSg59eH4MHV8Z -->\n"
+}

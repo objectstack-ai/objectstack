@@ -1,0 +1,32 @@
+{
+  "number": 43364,
+  "kind": "issue",
+  "title": "The earlier-install prompt's \"Delete those N records\" counts sample rows the purge will keep",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T16:36:23Z",
+  "updated_at": "2026-12-22T18:01:51Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43364",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzh2ua5ZyvGvGnMaTvi\n\nFiling gate: ① (named landing: `earlierSampleRows` in `packages/cloud-connection/src/marketplace-install-local-plugin.ts` and the console's `earlierSampleData.clear` label) · Source: fleet (contract review 7958600625 on PR #43220, finding S2)\nGrade (proposed): area:package · Bug · an administrator who installs a package again over rows an earlier install left · the button promises more deletions than will happen, no data is lost → priority:p3\nRelated: #43160 (PR #43220)\nIf-never-done: customer-visible — the button says \"Delete those N records and load the new sample data\", and fewer than N go\n\n## Problem\n\nPR #43220 keeps a sample row when deleting it would take a record that somebody added. The confirm of \"Purge sample data\" then shows the number that will really go. The prompt for rows of an earlier install does not: its number comes from `matchSeedRows` and still counts every sample row present, the kept ones included. The body of the prompt (\"N sample records are still here\") is right with that number. The button label is not.\n\nRead in the review at head `3d17b877`, not run in a browser.\n\n## Expected\n\nThe button names the number that will be deleted (`countSeedRows`'s `count`). When rows will stay, the prompt says so, with the `purgeKept` sentence PR #43220 adds.\n\n## Acceptance\n\n- With a person's record under one of the sample rows, the prompt's body gives all rows and the button gives the number without the kept row.\n- With no added records, the prompt reads as today.\n\nWaits for PR #43220."
+}

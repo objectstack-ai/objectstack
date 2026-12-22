@@ -1,0 +1,32 @@
+{
+  "number": 43394,
+  "kind": "issue",
+  "title": "plugin-auth: backfill ban_cause on sys_user rows banned before #42235",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:server",
+    "finding",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-22T17:36:55Z",
+  "updated_at": "2026-12-22T19:26:16Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43394",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmRpjD1aRkbpKmp9mZW\n\nFiling gate: out-of-scope row named by ruling 7934164324 on #42235 (\"backfill of old rows, as a separate card\") · Source: PR #43249 (#42235) dev report 7954247468 · Dedupe: ban_cause backfill, legacy English ban_reason.\n\n## What\nAfter PR #43249, `sys_user.ban_cause` carries a closed code (`service_account_suspended`, `owner_left`, `owner_deactivated`, `owner_banned`, `scim_deactivated`) for bans written from then on. Rows banned before it still hold the English reason text in `ban_reason` and no cause. Every reader falls back to the legacy English, so decisions hold, but those rows keep showing English in a zh-CN (or any non-English) record, and the new Ban Cause column stays empty for them.\n\n## Ask\nA one-time, idempotent backfill that maps each legacy English family reason to its code and clears the English text where it was the platform's own wording (not an administrator's words). Decide the carrier (migration step vs. boot-time heal) and keep the legacy-English fallback until the backfill is known to have run.\n\n## Done when\nA row banned before #43249 shows the localized cause and no platform-written English reason; the readers' decisions are unchanged."
+}

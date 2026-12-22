@@ -2,8 +2,8 @@
   "number": 42980,
   "kind": "issue",
   "title": "Studio and AI draft review: a refused publish can still show a Saved advisory toast",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,20 +14,21 @@
     "area:ux",
     "bug",
     "domain:ui",
-    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [
-    "os-steve"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-22T04:20:56Z",
-  "updated_at": "2026-12-22T12:05:53Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T16:15:50Z",
+  "closed_at": "2026-12-22T16:10:30Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 5,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42980",
   "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nFiling gate: ① · Source: seat (L1 7936843528 on PR #42941, card #42683)\nType: Bug · area:ux · Grade: p3 — Confusing × administrators editing metadata in Studio or reviewing an AI draft: a refused publish can still show a \"Saved\" advisory toast.\nIf-never-done: customer-visible wrong behaviour. PR #42941 holds the save-door advisory toast until the publish answer comes back, but only for the Setup permission-set and position writes. `ResourceEditPage` and the AI draft review also call `publishDetailSave`, so a publish refused there can still show 「已保存 — …」 over the refusal.\nreach: read in code (both call sites reach `publishDetailSave` without `withHeldSaveAdvisories`); not measured live.\nDedupe: `withHeldSaveAdvisories ResourceEditPage`, `AI draft review saved toast` — none found.\n\n## What is owed\n- Wrap the save plus publish of `ResourceEditPage` and the AI draft review in `withHeldSaveAdvisories`, as PR #42941 does for Setup, with pins showing a refused publish shows no \"Saved\" toast."

@@ -12,18 +12,20 @@
   },
   "labels": [
     "area:ux",
+    "bug",
+    "domain:ui",
     "pm:queue",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
-  "type": null,
+  "type": "Bug",
   "created_at": "2026-12-22T14:14:18Z",
-  "updated_at": "2026-12-22T14:14:18Z",
+  "updated_at": "2026-12-22T16:02:12Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 0,
+  "comments": 1,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43259",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n_Measured on staging (os-4e4qa4.objectos.app) on 2026-12-22 by clicking each of Studio's 26 left-menu entries (Resource Timing + Server-Timing; the network was slow and the environment had just cold-started, so seconds are inflated and bytes are not). The cause was read against `origin/main` 5214dbdaf4._\n\n## Ruling\nThe maintainer ruled in the seat's direct chat on 2026-12-22 and accepted every recommendation: 「都按推荐」. The five points, across the Studio card set:\n1. The metadata client's GETs move from `cache: 'no-store'` to `cache: 'no-cache'`, so the server confirms each use (as #42129 did for the package summary). This is not a client reuse window.\n2. `GET /packages/summary` gains `version` and `admittedTypes`, so the Studio surface's own read leaves the full list too.\n3. A failed chunk after a deploy gets a Refresh button in the error box. There is **no** automatic reload.\n4. The diagnostics sweep is measured warm first. A counts-only read is not added unless that measurement asks for it.\n5. The builder remount between `:tab` and `metadata/*` is accidental and gets fixed; it is not kept as a state reset.\n\n_Measured in the browser on 2026-12-22 (staging, Resource Timing and Server-Timing; the link was slow and the environment had just cold-started, so seconds are inflated and bytes are not); cause read against `origin/main` 5214dbdaf4._\n\n## Observed\nStudio for `app.objectstack.hotcrm`, left menu, in-app navigation:\n- 共享规则, 对象, AI 工具, 选项列表 and 权限集 each sent `GET /api/v1/meta/package`: 597 KB on the wire, 4241 KB decoded. On AI 工具 it was the whole cost of the page (601 KB, 6.4 s on the slow link).\n- The response carries an `ETag` and `private, no-cache`, and still came back as a full `200` each time (see the revalidation card).\n\n## Cause\n`ui/packages/app-shell/src/views/metadata-admin/ResourceListPage.tsx#DefaultMetadataList` reads `client.list('package')` on every mount and keeps `{ id, name }` per project package (`package-scope.ts#buildPackageScopeOptions`). Those options only feed `pickedPackage`, the `?package=` repair and `packageNamed`. Inside Studio's area the package is the route's (`host.packageId`): `activePackage` never reads the pick, the repair returns early on `host`, and `packagesPending` is false. The read has no reader there. `DirectoryPage.tsx` has the same effect with the same guard missing.\n\nOutside Studio (Setup's lists) the options are read, but they are three manifest members per row.\n\nScales with installed packages and manifest size, not with records.\n\n## Expected\nA Studio list sends no package-collection read. A Setup list learns the scope options from a few KB.\n\n## Fix direction\n- Recommended (no contract change): do not start the read when the area host or the environment scope supplies the package; in the remaining case build the options from the summary reader that #42688 exports from `packages-io.ts` (`manifest.{id,name,scope}` is all `buildPackageScopeOptions` reads).\n- Not recommended: caching the collection in the list page. It keeps the 4.2 MB first read and adds a second holder of the package list.\n- Expected: about 4.2 MB decoded (0.6 MB on the wire) less per Studio list mount.\n\n## Re-check\nOpen Studio for a package with DevTools Network, click five type entries in the left menu: no request to `/api/v1/meta/package`. In Setup, open a metadata list with no `?package=`: the scope still resolves to the app's package and the address is repaired as before.\n\n## Notes\n- Size S. Files: `ResourceListPage.tsx`, `DirectoryPage.tsx`, their tests. Depends on #42688 only for the Setup half; the Studio half stands alone.\n- Risk: `packageNamed` reads the options; under a host it must keep its present value (false without `?package=`)."

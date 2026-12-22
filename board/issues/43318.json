@@ -1,0 +1,36 @@
+{
+  "number": 43318,
+  "kind": "pull_request",
+  "title": "fix(app-shell): Studio history and four Setup pages show times in the workspace's zone",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T15:31:18Z",
+  "updated_at": "2026-12-22T18:17:04Z",
+  "closed_at": "2026-12-22T18:17:02Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T18:17:02Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43318",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9AxsZNdcGn1gKGQK3u9uwmb)_\nFixes #43098\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：应用搭建里元数据的「历史」页签，以及设置里的连接器连接、连接器凭证、回收站、Slack 四个页面，时间都改为按工作区时区显示；以前跟着每个人的浏览器走。\n- 为什么做：「历史」和旁边的「审计记录」对同一次修改显示两个不同的时间；回收站的「保留至」日期还可能差一天。\n- 出错会怎样：只影响显示，不改任何数据；能直接撤回。\n- 要你做什么：无\n\n## What changes\n\nThe way of PR #43095, for the places it left out. Every time goes through the shared formatter in `@object-ui/core`; no new formatter.\n\n- **History tab** (`HistoryPanel`), **Connector connections**, **Connector credentials**, **Slack**: `formatDateTimeStamp`, the face of the Audit log tab.\n- **Recycle bin**: \"Deleted\" and \"Kept until\" sit side by side in a list of records, so they use the faces of a list's `datetime` and `date` columns. The year is always written, because an entry deleted in December is kept until January.\n- **Publish history** of a package (`StudioPackageOverviewPage`): its time already used the shared face, but the page did not draw again when the workspace's zone arrived after the list. It now has the one subscription the card asks for. The other five redraw already, through `useDisplayLocale`.\n- A value that is not a time is still shown as it came, and a missing one as before.\n\n### The four Setup pages, measured\n\nWorkspace zone Asia/Shanghai, browser zone America/Los_Angeles, one stored moment, `2026-12-21T21:04:05Z`:\n\n| Page | Before | After |\n|:--|:--|:--|\n| Connector connections | 12/21/2026, 1:04:05 PM | 12/22/2026, 5:04:05 AM |\n| Connector credentials | 12/21/2026, 1:04:05 PM | 12/22/2026, 5:04:05 AM |\n| Slack | 12/21/2026, 1:04:05 PM | 12/22/2026, 5:04:05 AM |\n| Recycle bin, deleted | 12/21/2026, 1:04:05 PM | Dec 22, 2026 5:04 am |\n| Recycle bin, kept until (`2026-12-31T21:04:05Z`) | 12/31/2026 | Jan 1, 2027 |\n\nAll four had the defect, so all four are fixed. The History tab and the Publish history read the same way before and after.\n\n### Displays that change besides the zone\n\n- In locales written on a 24-hour clock, these times now use the 12-hour clock of the `datetime` columns, as the Audit log does: `2026/12/22 上午5:04:05`.\n- The Recycle bin no longer shows seconds, and writes the month as a word.\n\nRead first: `useDisplayTimes` in `RecycleBinPage.tsx`.\n\n## Tests\n\nOne new case for each of the six places, in that page's own test file (the History tab's is in `studioTimes.displayZone-42972.test.tsx`, beside the Audit log's). Each draws the page in the browser's zone (UTC), then lets the workspace's zone (Shanghai) arrive, and covers a value that is not a time. The Publish history case covers the late zone alone.\n\nOn `f2eb5f5d`; the only later commit adds three imports to `SlackSetupPage.test.tsx`, which passes on `29ee977d` (11 passed):\n\n- `views/setup`: 53 files, 989 passed.\n- `views/item-tools`, and the touched `metadata-admin` and `studio-design` files: 15 files, 167 passed.\n- `type-check` of `@object-ui/app-shell`: exit 0.\n- `ui/scripts`: 175 files, 5259 passed, 2 skipped.\n\nPutting `main`'s six source files back turned 7 cases red: the six new ones, and the German History time in `metadataAdminFaces.displayLocale-9909.test.tsx`, which pinned a 24-hour clock and is updated here.\n\n<details><summary>Gates</summary>\n\n39 derived commands, all run locally: 38 with exit 0. `check:test-source-alias` was red once and passes since `SlackSetupPage.test.tsx` loads its dynamic imports at the top (`29ee977d`).\n\n`check-empty-changeset --correction-only` answers exit 1: this pull request corrects no older changeset, so that route does not apply; the plain `check-empty-changeset` run passes.\n\n`Clause-②: no`: no new export, i18n key or changed signature.\n\n</details>\n\n## Screenshots\n\nThe real components on one test page with stubbed answers, workspace zone Asia/Shanghai (arriving 1.5 s after the first draw), browser zone America/Los_Angeles, light theme, two rows each. Desktop 1280 wide, phone 390 wide. Files are in the project folder `objectstack-seat-os-steve/card-43098/`.\n\n- `before-PAGE-desktop-en.png` and `after-PAGE-desktop-en.png`, for `history` (with the Audit log below it), `connections`, `credentials`, `recycle`, `slack`, `overview` (the Publish history).\n- `after-PAGE-phone-en.png` for the same six.\n- `after-history-desktop-zh.png`, `after-recycle-desktop-zh.png`: the same in Chinese.\n\nOnly the text of the times changes. On desktop every time fits on its line. On a phone the connector and Recycle bin tables still scroll sideways and the narrow columns wrap their times; the layout is not touched here.\n\n## Acceptance notes\n\n- PR #43178 also edits `ResourceHistoryPage.tsx`, in other lines (which package the History tab asks for). Whichever lands second should merge without a conflict.\n\n## Verification\n\n`pnpm --dir ui exec vitest run packages/app-shell/src/views/setup/RecycleBinPage.test.tsx` passes, and its last case shows the \"Kept until\" day moving from `Dec 31, 2026` to `Jan 1, 2027`.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; eslint on the changed files reports 0 errors, the full `pnpm lint` is CI's.\n- [x] 4. One issue, one branch, one pull request.\n- [x] 5. A changeset is included, and both declaration lines are filled in here and in it.\n- [x] 6. `packages/spec` is not touched.\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English, except the maintainer summary.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmSxa2upW1HSP4MbG39\n"
+}

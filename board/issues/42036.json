@@ -13,18 +13,20 @@
   "labels": [
     "area:package",
     "domain:server",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-wangyibo"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-18T16:27:23Z",
-  "updated_at": "2026-12-18T17:19:17Z",
+  "updated_at": "2026-12-22T18:50:38Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42036",
   "body": "repo:objectstack@os-tesla · os-tesla · session_01L9qibvdvatdXFXe1sSbmiv\n\n**Question card, filed as ADR-0150 D3's 2026-11-26 note asks** (\"a question this note leaves open, for a card of its own\"). It was escalated by contract review 7846447859 on PR #42023 (③, out-of-scope note 1); the dev had noted it in the PR body without filing it.\n\n**The shape.** Take an item of one of the five overlay types that one read-only code package ships, with a pair that can be ensured and a recorded version, and a package-less row stored at its name. Disable the package. The save, the draft save and the delete naming no package answer the ADR-0146 D11 close first: `403 NOT_OVERRIDABLE`, with a sentence that names the base's paired package and prescribes `?package=` with the pair's id. The note measured this for an `email_template`, with and without a package-less draft. The draft discard answers `409`.\n\n**Open question.** Over a **disabled** base, should that sentence still name the pair and prescribe that write? The same note calls the write \"never the fix\" while the holder is disabled. Or should it say something else, such as enabling the package first? No rule is stated today. #42023 deliberately adds none.\n\n**To do.** Read the D11 close's refusal text on `main` (`protocol-save.ts`, the `NOT_OVERRIDABLE` sentence builder) against the note. If the sentence prescribes a write the note rules out over a disabled base, this is a decision for the maintainer (`needs-user-decision`), with the options written out. Otherwise close it with the reading.\n\nRe-check: `grep -n \"for a card of its own\" docs/adr/0150-behavioural-metadata-addressed-by-package-objects-keep-the-literal-prefix.md`\nIf-never-done: shipped-text — an administrator who saves over a disabled package's email template reads a 403 that prescribes `?package=<pair>`, a write ADR-0150 D3 (2026-11-26 note) calls never the fix while the package is disabled.\nResponsibility: platform code (`metadata-protocol` save door refusal text), objectstack | none | an administrator editing an overlay item of a disabled read-only code package, by REST or Studio\nDedupe: searched open issues for \"NOT_OVERRIDABLE disabled\" — none."

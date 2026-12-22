@@ -2,9 +2,9 @@
   "number": 43207,
   "kind": "pull_request",
   "title": "fix(metadata-protocol): an unsupported record scope on a permission set is refused in the author's language",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -22,11 +22,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-22T13:02:23Z",
-  "updated_at": "2026-12-22T13:41:22Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 2,
+  "updated_at": "2026-12-22T17:31:31Z",
+  "closed_at": "2026-12-22T17:31:29Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T17:31:29Z",
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/43207",
   "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\n\nFixes #42981\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：权限集用了「本部门」这类当前环境不支持的记录范围，保存草稿或发布时，提示会按用户的语言显示（平台的 11 种语言都有），说明是哪个权限集、哪个对象、哪一项，以及该改成什么。以前不管什么语言都是英文。\n- 为什么做：替用 Studio、接口或 MCP 改权限集的非英文用户解决看不懂拒绝原因的问题。系统设置页面有自己的提示，不变。\n- 出错会怎样：只影响这句提示的文字，拒绝规则和数据都不变，可以直接撤回。\n- 要你做什么：无\n\n## What changes\n\nThe runtime authoring gate refuses to publish a permission set whose `readScope` or `writeScope` is a hierarchy depth when no hierarchy resolver is mounted, and warns on a draft save. That finding (`hierarchy-scope-capability-required`) had no `userMessage`, so clients showed its English developer text in every locale.\n\n- **`runtime-authoring-gate.user-text.ts` (new):** the finding's sentence in the 11 platform locales, typed by the platform locale table so a new locale does not compile without one. It lives beside the gate, as `build-probes.user-text.ts` does, because the gate produces this finding itself and no lint rule owns the id. The setting and scope words are Setup's own, copied per locale from plugin-security's access vocabulary (that package depends on this one, so they cannot be imported).\n- **`runtime-authoring-gate.ts`:** `findHierarchyScopeCapabilityGaps` sets `userMessage` in the request's language. The locales already reached the gate on both doors.\n- **`permissionSetsCopy.ts`:** one comment, which said the refusal carries no sentence for the person. No behaviour change.\n\nFor example, in Chinese: 权限集“Sales Manager”中“Deal”的“记录范围（看）”设为“本部门及下级”，当前环境不支持这一档：拥有该权限集的人实际只能触及自己的记录。请改为“本人”或“全组织”。\n\n`rule`, `path`, `where`, `message`, `hint`, severity and the verdict are unchanged.\n\n## Why\n\nThe person who meets this refusal has to change a setting, and could not read which one unless they read English.\n\n## Verification\n\n- `vitest run src/runtime-authoring-gate src/protocol.runtime-authoring-gate.test.ts` in `packages/metadata-protocol`: 17 files, 429 tests passed, 8 of them new.\n  - Every platform locale has its own sentence; in each, the 3 scopes on 2 axes read differently, name both labels and show no metadata key.\n  - The exact `zh-CN` and `en` sentences, the fallback to the workspace default and then English, the fallback from label to API name, and a batch draft's label.\n  - Through `saveMetaItem` and `publishMetaItem` with a Chinese request: the active save, the draft save and the publish each answer in Chinese, with `message` still the developer text.\n- Ablation: with the request's locales not passed to the sentence, 5 of those tests fail.\n- `tsc --noEmit` for `metadata-protocol`: exit 0. `eslint` on the changed files of that package: no findings.\n- `dispatch-gates --commands`: 58 of its commands were run. 55 exit 0. `check-empty-changeset --correction-only` answers that it does not apply. `check:dual-build-cjs-loads` and `check:lean-entry-closure` were NOT MEASURED, because they need builds this worktree does not have. The `--self-test` commands, `check:changeset-gate-self-tests`, `check-comment-mask-corpus` and `ui vitest scripts/` were not run. All of these are left to CI.\n- Not run: the full `metadata-protocol` suite, and a live server. The translations were written by the author of this change and have not been read by a native speaker of each language.\n\n## Acceptance notes\n\n- A draft save names the object by its API name, and a publish names it by its label. A draft reads no object collection, and reading one only for a label was not judged worth it (seat ruling in the claim, 7951252060).\n- Out of scope: the permission-set adjustment door (`packages/runtime/src/domains/permission-set-adjustment.ts`, `hierarchyScopeRefusal`) refuses the same scopes with an English 400 and no `userMessage`.\n- `runtime-authoring-gate.ts` is also edited by #43103 at other hunks (consent 7951211295). Whichever lands second merges `main`.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (No formatter ran; only the changed `metadata-protocol` files were linted locally, the full run is CI's.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [ ] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [ ] 8. Title, body and comments are in English. (Except the maintainer summary, which is in Chinese by convention, and the quoted example.)\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done. (Except the runs listed above as left to CI.)\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzHASExc11WS5WA3ue5c\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzHASExc11WS5WA3ue5c -->\n"

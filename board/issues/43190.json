@@ -12,6 +12,7 @@
   },
   "labels": [
     "documentation",
+    "pm:awaiting-merge",
     "size/s",
     "tooling"
   ],
@@ -21,11 +22,11 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-22T12:36:00Z",
-  "updated_at": "2026-12-22T13:20:04Z",
+  "updated_at": "2026-12-22T15:23:14Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 3,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/43190",
   "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgVqLLPkndhqwRUz2P7kA87Z)_\n\nRefs #39770\n\nClause-②: no\nMetadata-protocol: none\n\nChangeset-correction: .changeset/42420-i18n-extract-extension-fields.md — its BREAKING paragraph left out two cases the shipped change covers, an extension of the stack's own object and `os i18n extract --check`\n\n## 维护者速读\n\n- 用户能看到什么变化：升级说明补上两种会受影响的情况；繁体中文界面里，网络推送记录的一处帮助文字与页面标题用词一致。\n- 为什么做：复核时发现升级说明写漏了，客户升级后检查报错会找不到原因；要赶在 19.1.0 发布前改好。\n- 出错会怎样：只改文字，不改任何功能，可直接撤回。\n- 要你做什么：无\n\n## What changes\n\nFour text rows of the sweep card. No behaviour changes.\n\n| Row | File | Change |\n|---|---|---|\n| Release note of #42420 | `.changeset/42420-i18n-extract-extension-fields.md` | The BREAKING paragraph now covers an extension of the stack's own object, and `os i18n extract --check`, with its remedy. The opening paragraph follows: it covers both kinds of object, and limits \"never for that object's own label\" to another package's. |\n| Approvals comment | `approval-runs.ts` | Names `SubflowBubbleModule.bubbleToParent`. The line had moved from 737 to 837. |\n| Metadata comment | `protocol-package-bindings.ts` | The `DERIVED_PROVENANCE_KEYS` docblock names its third caller, `layHandedBackExpansions`. |\n| Traditional Chinese help | `zh-Hant.objects.generated.ts` of plugin-webhooks | The help of `sys_http_delivery.webhook_id` says 傳送, as the record's title 「HTTP 傳送」 does. |\n\nThe approvals comment is kept in that package's `dist`, so it and the Traditional Chinese help each have a patch changeset. The metadata comment is in no built file and has none.\n\n## Why\n\nThe first row ships to customers with 19.1.0. The contract review of PR #42794 (7934617141, N1 and N2) measured both cases going from exit 0 to exit 1 while the note named neither.\n\n## Choices made here\n\n- **One PR, not two.** The changeset gate settles a correction by the `Changeset-correction` line above, and it accepts that beside a PR's own changeset.\n- **The generated file is edited in place.** Its header says to edit the leaf strings, because a re-run of the extractor fills gaps and leaves an existing translation alone. The English source did not change.\n- **Only the help named by the row.** The webhook page's related list 「最近投遞」 and some help texts in `service-messaging` also say 投遞. They are outside the row and unchanged.\n\n## Tests\n\nText only, so no test is added.\n\n<details><summary>Local readings</summary>\n\n- At e38d2fdc, before the last push (release notes only), the derived local gate set: 60 of the 66 commands run exit 0.\n- `check-empty-changeset` (two commands) is red without a PR body, by design; with this body as the event payload both exit 0.\n- Not the change, but this checkout: `check:i18n`, `check:dts-closure` and `check:dual-build-cjs-loads` need packages not built here, and the plugin-teardown self-test needs a deeper clone.\n- NOT MEASURED locally: `check-adr-0087-registration --self-test` and the other slow checks of the derived set, 4 in all, reason: over the time limit here. CI runs them.\n\n</details>\n\n## Verification\n\nRead the diff. `pnpm check:i18n-stale-fill` exits 0.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CaaV3bFQ3uorXZGbqK\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CaaV3bFQ3uorXZGbqK -->\n"

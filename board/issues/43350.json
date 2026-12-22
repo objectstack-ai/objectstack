@@ -1,0 +1,33 @@
+{
+  "number": 43350,
+  "kind": "pull_request",
+  "title": "docs(skills): teach the quiet face, an action param's lookupFilters and grouping level labels",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T16:23:08Z",
+  "updated_at": "2026-12-22T18:49:41Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43350",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9DxBWM5sv5VVtjYwC8xEeuo)_\n\nPart of #41810\nPart of #42061\nPart of #43001\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- **用户能看到什么变化：** 产品界面不变。帮人搭应用的 AI 以后会用三项已上线的功能：页面小数字加载或出错时只显示浅色短横线；按钮弹窗里的选人、选记录框可以按当前记录缩小范围；列表分组可以自定标题和空组的名字。\n- **为什么做：** 功能已上线，但 AI 读的技能说明没写，AI 不会用，只能绕路或做错。\n- **出错会怎样：** 不影响已有应用。最坏的情况是 AI 照着不准的句子写配置，改文字即可。\n- **要你做什么：** 两级审核通过后，请批准合并。\n\n## What changes\n\nText and eval cases only, all in the UI skill. Every sentence describes behaviour that is on `main`.\n\n| File | Change |\n|---|---|\n| `skills/objectstack-ui/rules/pages.md` | New section \"API `dataSource`\": the binding, both `face` values, what a quiet `stat` keeps, and that the face is drawn before `visibleWhen` is decided. |\n| `skills/objectstack-ui/rules/actions.md` | A reference param's own `lookupFilters`: which params take it, that it narrows and never widens, what a `$record` value reads, when an entry is left out, and that the action still has to check. One example carries it. |\n| `skills/objectstack-ui/rules/list-views.md` | A grouping level's `label` and `nullLabel`: display only, drawn by the grid. |\n| `skills/objectstack-ui/evals/page-data-bindings.json` | New eval file, three cases, one for each subject. |\n| `skills/objectstack-ui/evals/README.md` | Lists the new file. |\n\n**Size.** The three rule files had no headroom, so each addition is paid for in the same file, and no ceiling moves.\n\n| Reading | Before | After |\n|---|---|---|\n| `rules/pages.md` | 22707 B | 22708 B |\n| `rules/actions.md` | 17878 B | 17877 B |\n| `rules/list-views.md` | 18065 B | 18068 B |\n| Whole skills bundle | 340074 tokens | 341415 tokens |\n| All `SKILL.md` files together | 2141 lines | 2141 lines |\n\nThe bundle grows by the new eval file and its README line; neither has a ceiling.\n\n**What paid for it.** Table padding, blank lines and wording. Two checked action examples (print page, open PDF) became inline snippets, and two example blocks became one, so `actions.md` has 3 type-checked blocks where it had 6. One sentence that the table above it already implies is gone from `list-views.md`: that the two findings in the search table fail `os validate`.\n\nChangeset: `patch` on `@objectstack/skills`.\n\n## Tests\n\nNo product code changes, so no product test is added. The three eval cases are the tests of this text.\n\n## Live check\n\n**NOT MEASURED.** The skill evals need a signed-in model, and this container has no such credential. The eval seat measures them. `check-skill-eval-tokens` reads `ui/skills` only, so it does not judge the new file either.\n\n## Acceptance notes\n\n- **The data skill still says otherwise until its own half lands.** `skills/objectstack-data/rules/field-types.md` on `main` says an action dialog leaves `$record` entries out. PR 43285 rewrites the same lines, so that half of card 42061, and card 41892, follow in a third pull request after it merges. Until then the two skills disagree on this one point, and the text here is the one that matches the code.\n- `list-views.md` says that the grid draws a grouping level's `label` and `nullLabel` and names no other view. That is true on `main` and stays true when the code half of card 43001 adds other views.\n- **How the text was written.** The claims ask for effort high. The subagent that wrote the skill text ran at the contract-review tier but at effort medium. The thread then checked every sentence it wrote against the code. The two later commits are the thread's own: one removed a clause about other views, and one answers the L1 review (what `path` selects, the new-tab sentence, a lost noun).\n- A `$record` path that hops through a lookup is not described, for lack of room.\n- This is why no card closes here: each one has another half.\n\n## Verification\n\nRun in this container. The gate list is the one `dispatch-gates --commands` derives (54 commands), plus `check:skill-examples`. The full list ran on 508e769a. After each follow-up commit (3727b272 and d3ea4183), the token ratchet, `check:skill-examples`, `check:skill-links`, `check:skill-identifier-liveness`, `check:doc-authoring`, `check:corpus-claim-drift` and `check:role-word` ran again, and all exit 0.\n\n- **Passed:** token ratchet, `check:skill-examples` (354 marked examples type-checked), `check:skill-links`, `check:skill-identifier-liveness`, `check:skill-served-sections`, `check:skill-frame-sync`, `check:skill-compatibility`, `check:doc-authoring`, `check:doc-formula-expressions`, `check:corpus-claim-drift`, `check:role-word`, `check:closed-ceremony-text`, `check:pm-skill-id-lint`, `check:published-files`, the changeset checks and the other path-derived gates. 48 commands exit 0.\n- **Not measured here, left to CI:** `check:dts-closure`, `check:dual-build-cjs-loads` and `check:lean-entry-closure` need a full workspace build. `check-adr-0087-registration --self-test`, `check-comment-mask-corpus` and `check:changeset-gate-self-tests` ran past the time limit of 9 minutes here.\n- `check-empty-changeset --correction-only` answers that its route does not apply, because this pull request edits no existing changeset.\n- Every code span, link and heading of the three rule files was compared before and after: none is lost.\n- A trial merge with `main` at edbdd0e6 is clean, and the three file sizes above hold after it.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmPsHwLUiDjiDpg7qWS)_\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmPsHwLUiDjiDpg7qWS -->\n"
+}

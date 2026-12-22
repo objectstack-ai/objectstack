@@ -2,8 +2,8 @@
   "number": 43031,
   "kind": "issue",
   "title": "Scenario cards: two card texts and four scorer readings that mark a right answer wrong (P3 list)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,7 +13,6 @@
   "labels": [
     "area:ai",
     "domain:devx",
-    "pm:dispatched",
     "priority:p3"
   ],
   "assignees": [
@@ -22,9 +21,13 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-22T05:59:49Z",
-  "updated_at": "2026-12-22T13:18:23Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T17:44:00Z",
+  "closed_at": "2026-12-22T17:34:30Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
   "comments": 5,
   "locked": false,

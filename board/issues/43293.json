@@ -1,0 +1,36 @@
+{
+  "number": 43293,
+  "kind": "pull_request",
+  "title": "docs(deployment): add the Printing section to self-hosting",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-bob"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T14:43:38Z",
+  "updated_at": "2026-12-22T17:34:30Z",
+  "closed_at": "2026-12-22T17:34:28Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T17:34:28Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43293",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bob\"} -->\n_Requested by **bob** · [project thread](https://claude.ai/code/project/chan_013Ae3mTPsPLvKnjVpJF7Hgc?thread=cmsg_013Ae3mTPsPLvKnjVpJF7Hgc7oowr16786brL298fAEiTo)_\n\nFixes #42925\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：自己部署的运维人员在部署文档里多了一节「打印」，讲清不配浏览器时退回浏览器打印、以及两种接浏览器的方式；用户界面无变化。\n- 为什么做：打印专题的部署文档欠账，补上社区版「开发者自带浏览器」那一半。\n- 出错会怎样：只是文档，写错了运维会配错打印浏览器，打印退回浏览器自带打印；可直接撤回。\n- 要你做什么：无。\n\n## What changes\n\nAdds a `## Printing` section to `content/docs/deployment/self-hosting.mdx`, after File preview, in that section's shape:\n\n- the service is composed on every `os start` / `os dev` / `os serve` boot through the always-on `print` capability (`--preset minimal` composes none); the official image carries the service and no browser;\n- with no engine configured, or one that did not answer at startup, the print button falls back to the browser's own print (links the print-pages fallback section);\n- a variables table for the four `OS_PRINT_*` variables, `OS_PRINT_BROWSER_TOKEN` included, plus a link to the catalog's existing `#printing` section;\n- local placement: Chromium and a CJK font added to your own image on top of the official one, `OS_PRINT_CHROMIUM_PATH`, and `OS_PRINT_CONSOLE_URL` (own port on http; the public https address when the session cookie is `Secure` or domain-scoped);\n- remote placement: `OS_PRINT_BROWSER_ENDPOINT` + `OS_PRINT_BROWSER_TOKEN`, `ws://` vs `wss://`, and what a bare headless Chromium container does not give (no DevTools auth, a per-start WebSocket path, only its image's fonts).\n\nNo image of ours is named (ruling quoted on #42523).\n\nCard scope: item 1 of #42925 (the `OS_PRINT_BROWSER_TOKEN` row in `environment-variables.mdx`) was split to #43240 because another claim holds that file. This PR completes the card's remaining scope, item 2, hence the closing line.\n\nRead first (by risk):\n1. The local-placement paragraph on `OS_PRINT_CONSOLE_URL` and the `Secure` cookie: read from `principal-session-mint.ts` / the `PrincipalSessionCookie` contract and `cookieFor` in `chromium-driver.ts`, not exercised end to end.\n2. The three bullets on a bare headless Chromium container.\n\n## Tests\n\nDocs only; no code changed.\n\n<details><summary>Claims checked against main (fea154e32)</summary>\n\n- Composition: `packages/spec/src/kernel/platform-capabilities.ts` (`print` in the always-on set), `packages/cli/package.json` depends on `@objectstack/service-print`; `content/docs/ui/print-pages.mdx` \"Compose the print service\".\n- Placements, misconfiguration and the startup probe: `packages/services/service-print/src/config.ts` (`resolvePrintPlacement`), `print-service-plugin.ts` start.\n- Token as `Authorization: Bearer`, one browser per render, local control socket on loopback: `chromium-driver.ts`.\n- Fallback answers: `print-pages.mdx` \"When nothing can print to a file\" (503 for unconfigured / not answering).\n- Cookie attributes (`Secure` / `__Secure-` on a secure deployment, `domain` when configured): `packages/spec/src/contracts/auth-service.ts`, `chromium-driver.ts` `cookieFor`.\n- DevTools endpoint: measured on Chrome for Testing 158 in this container: two headless starts on the same port served `ws://127.0.0.1:9333/devtools/browser/38262d46-...` and `.../27be637c-...`, and `/json/version` answered with no credential.\n</details>\n\n## Acceptance notes\n\n- **No worked Dockerfile.** The card asks for one \"run once for real before publishing\". This container has no Docker daemon (`docker info`: no `/var/run/docker.sock`), so it could not be built or run; per the dispatch, the requirements are given in prose (Debian base, the distribution's Chromium, `fonts-noto-cjk`, the two variables) and no unverified Dockerfile is published. A verified Dockerfile remains owed by whoever can build and run it.\n- **The \"browser that goes away\" fallback is not documented.** #43016 (still open) changes a browser lost after a successful probe from 500 to 503, which would make it fall back too. On main today it answers 500, so the section only claims the fallback for an engine that is not configured or did not answer at startup; #43016 should extend the sentence when it lands.\n- The https / `Secure` cookie advice is the conservative reading of the code; it was not exercised against a real https deployment.\n\n## Verification\n\nTwo minutes: open the docs page `/docs/deployment/self-hosting#printing` (`pnpm docs:dev`) and expect the Printing section between File preview and Health checks, with working links to Print Pages, its fallback section and the catalog's Printing section.\n\n<details><summary>Local gates on b709b0199aa</summary>\n\n`node scripts/pm/dispatch-gates.mjs --ran`: 46 derived, 44 run (each exit 0), 2 NOT-MEASURED, 0 UNRUN. Among them `check:doc-anchors` (all internal fragments resolve), `check:doc-authoring`, `check:doc-frontmatter`, `check:docs-single-h1`, `check:docs-image-tag`, `check:published-readme-links`, `check:nul-bytes`, `check:docs-transcript-drift` (after building `@objectstack/lint...`).\nNOT MEASURED: `@objectstack/spec check:docs` (needs the gen:schema tree; no spec or reference page touched), `@objectstack/spec check:skill-examples` (exit 3 PREREQUISITE NOT MET; no skill touched). Both left to CI.\n</details>\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset. (Publishes nothing: `content/docs/**` only, `skip-changeset`.)\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_012dn2AdUkNYaBQYasLKz9sV\n"
+}

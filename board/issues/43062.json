@@ -2,8 +2,8 @@
   "number": 43062,
   "kind": "issue",
   "title": "fix(record): a quick action on a page bound through `dataSource` cannot open a field-backed prompt, because the dispatch names no object",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,20 +14,21 @@
     "area:ux",
     "bug",
     "domain:ui",
-    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [
-    "os-steve"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-22T07:54:17Z",
-  "updated_at": "2026-12-22T13:06:59Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T18:49:50Z",
+  "closed_at": "2026-12-22T18:46:14Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43062",
   "body": "repo:cloud@zhuangjianguo · zhuangjianguo · session_01Lft5DmR2nyMYd6pAFo1mLP\n\nIf-never-done: customer-visible — an organization owner cannot rename the organization from organization settings in the cloud console.\n\nFiling gate: ① product defect, reproduced · Source: the premise step of objectstack-ai/cloud#5622 item 1 (cloud `023be5c`, objectstack `c2033b35`, local stack, zh-CN). Same code on objectstack main `59e9e4dc`. Blocks objectstack-ai/cloud#5622 item 1.\nSuggested grade: priority:p1 · area:ux (an organization owner cannot rename the organization from organization settings; the system page still can).\nDedupe: searched `quick_actions objectName params refused`, `field-backed param object metadata quick actions bound`, `ActionParamDialog unresolved param page dataSource`. No matching card.\n\n## 维护者速读\n\n- 问题：云控制台「组织设置 › 常规 › 重命名」现在根本改不了名。弹窗里没有输入框，只有红字「无法显示该参数：它所依据的字段不在对象元数据中」，「确认」是灰的。\n- 原因：这个按钮在一张普通页面上，不在记录页上。按钮知道自己绑定的是哪个对象，但点击时没有把对象名带给弹窗，弹窗因此查不到字段。\n- 影响：普通页面上用 `dataSource` 绑定记录、参数又引用对象字段的快捷操作都会这样。系统页「常规」里的同一个「重命名」正常。\n- 要你做什么：无。\n\n## What main does today\n\n- `ui/packages/plugin-detail/src/renderers/recordActionDispatch.ts`: the dispatch carries the bound record (`params._rowRecord`, objectstack#42565) but not the bound object's name. `record-quick-actions.tsx` has it as `ctx.objectName` (`recordBinding.tsx` provides it); `record-alert.tsx` uses the same helper.\n- `ui/packages/app-shell/src/hooks/useConsoleActionRuntime.tsx`: the param handler resolves field-backed params against `action.objectName || objectName || ''`. On a page route with no page object, that is `''`.\n- `ui/packages/fields/src/resolveActionParams.ts`: `''.display_name` is not found, so the param gets `unresolvedField` and `ActionParamDialog` refuses it.\n- `ui/packages/app-shell/src/views/DeclaredActionsBar.tsx` does put `objectName` on its dispatch.\n\n## Reproduction\n\nCloud control plane, as an organization owner: `/_console/apps/com.objectstack.cloud/page/organization_settings` › 重命名. The dialog shows the refusal with `.display_name`, and 确认 is disabled. Screenshot: `/mnt/project-files/evidence/cloud-5622/org-settings-refused-zh-CN-desktop.png`.\n\nControl: with the served `rename_organization` action given `objectName: 'sys_environment'` in the browser and nothing else changed, the same click opens the input, prefilled with the organization's name.\n\n## What\n\n`recordActionDispatch` carries the bound object's name as `objectName` when the action declares none, as `DeclaredActionsBar` does. Both callers (`record:quick_actions`, `record:alert`) pass it.\n\n## Acceptance\n\n1. On a page with no object of its own, a `record:quick_actions` bound through `dataSource` opens a field-backed param as an input, and `defaultFromRow` prefills it.\n2. An action that declares its own `objectName` keeps it.\n3. The record page and the toolbar are unchanged.\n4. Tests pin both blocks, through the real param resolver rather than a stubbed handler.\n\n## Size\n\nS."

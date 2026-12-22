@@ -1,0 +1,32 @@
+{
+  "number": 43342,
+  "kind": "issue",
+  "title": "QA checklist: record-edit-undo says an Undo has no conflict check, which #43292 changes",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "domain:docs",
+    "finding",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-22T16:13:55Z",
+  "updated_at": "2026-12-22T17:37:34Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43342",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPJwWXPcQnSZpfnsgx\n\nBlocked-by: #43232\n\n`docs/qa/platform-checklist/areas/records-forms.json`, item `records-forms.record-edit-undo` (revision 9). Since PR #43292 (#42809), an Undo or Redo of an `undoable` action sends the record's version as If-Match. If the record changed since, the write is refused with 409, the later value stays and a \"Save conflict\" toast shows. The item still says the opposite.\n\nThe checklist file is held by PR #43232, so this correction waits for it.\n\nDone when, in a new revision of the item:\n1. acceptance[3] (CONCURRENT-CLOBBER) expects the refusal instead of \"no ifMatch, will overwrite\";\n2. steps[5] checks for the refusal instead of observing and flagging;\n3. negative[1] scores a silent overwrite as FAIL, not as an expected risk.\n\nThe item stays `blocked` (no packaged `undoable` action in the showcase)."
+}

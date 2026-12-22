@@ -1,0 +1,33 @@
+{
+  "number": 43396,
+  "kind": "pull_request",
+  "title": "feat(driver-sql,cli): os migrate plan names a leftover UNIQUE index no metadata declares",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T17:42:52Z",
+  "updated_at": "2026-12-22T19:38:25Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 6,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43396",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nFixes #43090\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## What changes\n\n`os migrate plan` now names every UNIQUE index in the database that no metadata declares. Each one is listed with its table, its columns and the statement that removes it:\n\n```text\nℹ 1 UNIQUE index(es) in the database are declared by no metadata. Each one refuses rows that repeat its columns:\n        • sys_user [qa_ix_role] UNIQUE (role)\n            ALTER TABLE \"sys_user\" DROP CONSTRAINT \"qa_ix_role\";\n      ObjectStack cannot tell who created them, so this plan proposes no change for them. …\n```\n\n- **It is a report, not drift.** The section stands apart from the change list. `os migrate apply` gets no entry from it, and `total`, `changes` and the exit code stay as they were.\n- **No more \"in sync\" beside a finding.** With nothing else to migrate, the closing line says that such an index still refuses rows.\n- **`--json`** gains `undeclaredUniqueIndexes`: `{ status: \"read\", indexes }`, or `{ status: \"unreadable\", detail }` when the plan could not read them.\n- **The statement fits the index.** On PostgreSQL, a UNIQUE index that backs a constraint gets `DROP CONSTRAINT`, because the server refuses `DROP INDEX` on it. A plain one gets `DROP INDEX`. MySQL gets `ALTER TABLE … DROP INDEX`, plus the hash shadow column where the index has one. An index SQLite made for a table constraint has no statement, so none is printed.\n\nWhere it lives:\n\n- `driver-sql/src/schema-drift.ts`: the orphan pass of `diffManagedIndexes` already met these indexes and skipped them. Its walk is now shared, and the new `undeclaredUniqueIndexes` returns what the drift list leaves out. The drift output is unchanged.\n- `driver-sql/src/undeclared-unique-indexes.ts` (new): `readUndeclaredUniqueIndexes(driver)`, exported with the type `UndeclaredUniqueIndex`. It covers Turso's remote mode too.\n- `cli/src/utils/undeclared-unique-indexes.ts` (new) and `migrate/plan.ts`: collecting and printing.\n- `cli.mdx`, section \"Index drift\".\n\n## Why\n\nAn index declared under its own `name` keeps that name in the database. Once the app that declared it is removed, nothing tells it apart from an index an operator made, so orphan detection passed over both in silence. The index went on refusing rows while the plan said there was nothing to migrate. The database does not record who made an index, so the plan names it and leaves the choice to the operator.\n\n## Verification\n\n- **driver-sql**: 29 index and drift test files, 440 passed and 2 skipped, with live PostgreSQL 16 and live MySQL 8.0. The new file is `sql-driver-43090-undeclared-unique-index.test.ts`.\n- **driver-turso**: 6 files, 50 passed, including a new remote-mode test.\n- **cli**: 40 files of the migrate and plan tests, 400 passed and 9 skipped.\n- `typecheck` for the three packages, and ESLint over the changed TypeScript files: exit 0.\n- **The card's steps on the full platform**, with an extension that declares two UNIQUE indexes on `sys_user` and is then removed:\n  - PostgreSQL: a healthy database lists none. After the removal both indexes are listed, and the change count is the same as before. After `apply`, the one on the platform's own column remains, is listed, and gets the new closing line.\n  - MySQL: a healthy database lists none, and both indexes are listed after the removal.\n- **Repository gates**: 112 commands derived from the diff.\n  - `check:query-options-erasure` is NOT MEASURED: it hit a 500 s local limit. CI runs it.\n  - `check-empty-changeset --correction-only` answers that its route does not apply, because this PR edits no existing changeset.\n  - The rest exit 0.\n\n## Acceptance notes\n\n- **SQLite.** Any column drop through `os migrate apply` rebuilds the table and loses every index no metadata declares. That is #43351, not fixed here. This PR only makes the plan report such an index while it exists.\n- **MySQL, seen while running the card's steps, not caused by this diff.** `apply --allow-destructive` stopped as PARTIAL with exit 1: `ALTER TABLE sys_user DROP COLUMN qa_u - Column 'qa_u' has a generated column dependency`. A leftover column whose UNIQUE index uses a hash shadow column cannot be dropped, because `apply` drops columns before indexes.\n- **Not listed, on purpose:** plain, partial and expression indexes, and the indexes the platform builds for itself.\n- SQL Server was not run.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (`packages/spec` is not touched.)\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes.\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01MonzH8S1GH1RA5WFnw4JeW)_\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzH8S1GH1RA5WFnw4JeW -->\n"
+}

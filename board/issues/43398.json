@@ -1,0 +1,32 @@
+{
+  "number": 43398,
+  "kind": "issue",
+  "title": "docs: ban reason pages and the suspend route note still quote the English stored reasons after ban_cause",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:docs",
+    "finding",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T17:44:54Z",
+  "updated_at": "2026-12-22T18:42:06Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43398",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmRpjD1aRkbpKmp9mZW\n\nFiling gate: out-of-scope findings of PR #43249 (#42235) dev report 7954247468 · Dedupe: ban_cause docs, suspend reason English, checklist verify ban reason.\n\n## What\nAfter PR #43249 the platform stores a closed code in `sys_user.ban_cause` and leaves `ban_reason` to the caller's own words (or null). These texts still describe the old English stored reasons:\n- `content/docs/permissions/authentication.mdx` around lines 479-480 and 1906;\n- `docs/qa/platform-checklist/areas/identity-auth.json` verify line around 3357;\n- `packages/plugins/plugin-auth/src/auth-route-ledger.ts` line ~306, the `/service-account/suspend` note (it was held by #42821's claim when #43249 was built).\n\n## Ask\nRewrite them to describe `ban_cause` (the codes and their localized labels), a null `ban_reason` when no words are given, and the `cause` field of the suspend answer.\n\n## Done when\nNo page, checklist line or route note quotes a platform-written English ban reason as what is stored."
+}

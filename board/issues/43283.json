@@ -1,0 +1,34 @@
+{
+  "number": 43283,
+  "kind": "issue",
+  "title": "metadata-protocol: a read naming the package that ships a dashboard serves the environment's overlay or answers 409, by the order the packages were registered",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p3"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T14:35:33Z",
+  "updated_at": "2026-12-22T18:40:04Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43283",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzgNWzzMmEA7H9vufBb\n\nFiling gate: ① (named landing: the plain read of one item in `packages/metadata-protocol/src/protocol-meta-item-face.ts` and the registry walk it asks; reach: `GET /api/v1/meta/TYPE/NAME?package=ID`, both answers measured in process) · Source: fleet (measured by zone osw-package-b for #42323)\nGrade (proposed): area:package · Bug · an environment with two packages holding one dashboard name and its own overlay · the read answers 409 for one install order → priority:p3\nRelated: #42323\nIf-never-done: customer-visible — opening a customized dashboard at its own package answers 409 in one install order and serves it in the other\n\n## What happens\n\nMeasured on main dd233996, in process on the protocol verbs (REST not run), types `dashboard` and `report`, on a kernel bound to an environment and on one bound to none; the same answer in every cell.\n\nPackage `crm` ships X in code. The environment stores its own overlay of X (a row bound to no package). Package `hr`, of another namespace, holds its own stored X and is enabled.\n\n1. **The read naming `crm` depends on registration order.** With `crm` registered first it serves the environment's overlay. With `crm` registered last it answers `409 RESOURCE_CONFLICT`: \"held by 2 packages in the declared dependency closure of package com.qa.crm: package com.qa.crm; package com.qa.hr\". The stored rows and the installed packages are the same in both, and neither package was declared to depend on the other in the probe.\n2. **The delete naming `crm` in that second order.** It answers `200` with `reset: false`, says nothing was deleted and names the rows that remain. #42323 makes the delete naming the shipper remove the environment's row where the read naming the shipper serves it, and leaves this one cell as it is, because the read there serves nothing. Its Expected 1 is met in this cell only once the read is settled.\n\n## Expected\n\n1. A read naming a package gives one answer for the same stored rows and the same installed packages, whatever the registration order.\n2. The delete naming that package then acts on the row that read serves, or refuses as the read does. If this turns today's `reset: false` receipt into a refusal, the pull request declares it as a narrowing (precedent: PR #42313).\n\n## Re-check\n\nOn `main`, compose the harness `packages/runtime/src/meta-delete-packageless-own-item-41357.integration.test.ts` for `dashboard`: register crm's X, save X naming no package, install hr, save X with `packageId: hr`; then read X with `packageId: crm`. Repeat with crm registered after hr. Two different answers mean item 1 holds.\n\nSize: S to M (the registry walk is shared by other read doors).\nBusiness reason: whether an administrator can open their own version of a dashboard should not depend on which app was installed first.\nReader: seat repo:objectstack@os-wangyibo.\nDedupe: searched (REST search, is:issue) `registration order read package overlay` and `meta read package-less row \"registration order\" dashboard 409`; nearest are #42323 (the delete), #41357 and #42012 (reads and deletes naming no package, closed), none covers the read naming the shipper.\n\n**Dedupe words:** read naming the shipper registration order overlay, declared dependency closure 409 dashboard, package-less row served by load order"
+}

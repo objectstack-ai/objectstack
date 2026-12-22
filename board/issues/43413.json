@@ -1,0 +1,33 @@
+{
+  "number": 43413,
+  "kind": "issue",
+  "title": "Deleting a permission set can say nobody uses it while people in another organization hold it",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "finding",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T18:30:58Z",
+  "updated_at": "2026-12-22T19:23:04Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43413",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmT64V2xbcJJWwKsmAt\n\nFiling gate: ① product defect (the confirmation of a deletion says something false) · Source: fleet · L1 read of PR #43393 (comment 7962311234, card #42386), confirmed in the code by its developer\nSuggested-grade: priority:p2 · Area: area:ux · Domain: domain:ui · Type: Bug\nIf-never-done: customer-visible — an administrator deletes a permission set because the page says nobody uses it, and people in another organization of the same environment lose it at once.\nWho benefits: administrators of an environment with several organizations.\nReader: the zone that takes `area:ux` for Setup and access (ost-UX3), after PR #43393 and the last PR of #42386 have merged (same texts); first step: the count behind the confirmation, `describePermissionSetReach` in `packages/core/src/security/resolve-authz-context.ts`.\nDedupe: searched `describePermissionSetReach` and `delete permission set another organization holders` (is:issue, open and closed). Nearest: #42386, which corrects the same confirmation for the active organization only.\n\n## What happens\n`reach:` an environment with several organizations; an administrator in one of them opens a permission set in Setup and presses Delete. The people and positions shown are counted for the active organization only. The definition belongs to the whole environment (ADR-0131 D6), so deleting it takes it from the holders in every organization. The confirmation can say \"No position or person uses it\" while people elsewhere hold it.\n\nRead in the code, not reproduced in a running app. It was so before #43393.\n\n## Done when\n- First reproduce it with two organizations. If the deletion is refused or reaches one organization only, close this card with that evidence.\n- The confirmation says that its count is for this organization, and warns that people in other organizations can lose the permissions too. It shows no name, count or other fact about another organization to an administrator who may not see that organization.\n- An environment with one organization reads as today.\n- The usage numbers beside the confirmation on the same page say the same scope."
+}

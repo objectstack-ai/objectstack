@@ -13,18 +13,20 @@
   "labels": [
     "area:ux",
     "domain:data",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-19T20:48:42Z",
-  "updated_at": "2026-12-22T06:07:22Z",
+  "updated_at": "2026-12-22T19:21:59Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 2,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42254",
   "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nSource: fleet · cards #42186/#42187 (PR #42253), out-of-scope finding from the dev report 7874423008, zone oy-agent\nIf-never-done: customer-visible — zh-CN admins see English fragments in the titles of identity records.\n\n## What\nSeveral identity objects build their record title from English string literals in a formula, so the title is English whatever the reader's locale:\n- `sys-two-factor`: 'Two-factor for ' + …\n- `sys-verification`: 'Verification'\n- the ' in ' join in the business-unit, team and scim-group member objects.\n\nPR #42253 fixed the same pattern for invitations; these are the remaining members of the family.\n\n## Done when\n- Every identity object title in `packages/platform-objects/src/identity/` renders in the reader's locale (one card covers the whole family; enumerate the files touched).\n\nDedupe words: record title formula literal, Two-factor for, Verification, member join in, identity objects i18n."

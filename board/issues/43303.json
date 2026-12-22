@@ -1,0 +1,37 @@
+{
+  "number": 43303,
+  "kind": "pull_request",
+  "title": "feat(marketplace): say an upgrade's access findings in the reader's language",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T14:59:37Z",
+  "updated_at": "2026-12-22T18:52:55Z",
+  "closed_at": "2026-12-22T18:52:53Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T18:52:53Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43303",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwB4cJH8RfkkivZX9PQmz4T41)_\n\nFixes #42711\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：管理员在应用市场升级一个应用时，升级前列出的权限检查结果现在按他的界面语言显示（中文等十种语言），以前不管什么语言都是英文；英文界面一字不变。\n- 为什么做：看中文的管理员要先读懂这些结果才能决定是否确认升级，而升级后的通知早已是中文，同一件事前后两种语言。\n- 出错会怎样：只影响这几句话用什么语言显示，不影响升级是否放行；不改任何已保存的数据，可直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n- **The check words the findings (`plugin-security`).** `security.accessUpgradeCheck` takes an optional `locale`. With one, each finding carries `describe`: the boot notice's own item and sentence for it (`accessNoticeItems` and the `messages.securityAccessUpgradeItem*` packs), with the app's translated labels. The new file is `access-upgrade-sentences.ts`; no message key is added.\n- **English is unchanged, byte for byte.** No locale, English, or a language with no pack answers exactly what the check answers today, and the door words it as today.\n- **The token does not depend on the reader.** `findingSet` digests each adjustment's sentence, so it is computed on the English answer before anything is translated. A token read in Chinese confirms the same findings in English.\n- **The door reads the language (`cloud-connection`).** `POST /marketplace/install-local` passes the request's `Accept-Language`, which the Console already sends. `describeAccessFindings` keeps a sentence the check has worded and words the rest in English, as before.\n- **Hosted install.** `POST /cloud-connection/install` forwards the reader's `Accept-Language` to the control plane. The control plane does not use it yet; that half is a follow-up in the cloud repository.\n\nRead first: `access-upgrade-check.ts`, the last hunk (the token before the translation); then `access-upgrade-sentences.ts`.\n\n## Tests\n\n- `access-upgrade-sentences.test.ts` (new): one finding per class, in every one of the ten packs beside English, equals what the messaging service's real renderer makes of the boot notice for a recipient in that language; exact zh-CN sentences; regional tags (`zh-TW` reads `zh-Hant`); nothing translated for English, no language or an unknown one; a throwing `i18n` service costs the labels' language, not the answer.\n- `access-upgrade-check.test.ts`: zh-CN sentences under the token an English reader gets, and the answer for `en-US` and an unknown language equal to the answer with no locale.\n- `access-upgrade-findings.test.ts`: every family keeps the check's sentence.\n- `marketplace-install-local-access-upgrade.test.ts`: `Accept-Language: zh-CN` answers Chinese findings; their token installs with a request that names no language; no header, `*` and `en-US` answer today's English.\n- `cloud-connection-plugin.test.ts`: the header is forwarded, and not sent for none or `*`.\n\nKey parity across the 11 packs is already pinned in `upgrade-report-notification-topics.test.ts`.\n\nAblation: with the token taken from the translated answer, the `access-upgrade-check.test.ts` case goes red (1 failed, 34 passed, on the token); restored, `git diff HEAD` empty.\n\nFull suites: `cloud-connection` 1694 passed, `plugin-security` 9716 passed (52 skipped). Both packages type check, test layers included.\n\n## Screenshots\n\nThe real Marketplace page of this branch's Console and server, on a self-hosted runtime with a stub catalogue: version 1 installed, one permission set and one position switched off, one record scope widened, then the update to version 2. Light theme. Files are in the project folder `objectstack-seat-osw/card-42711-shots/`.\n\n- `confirm-zh-CN-1280.png`, `confirm-zh-CN-390.png`: the three findings in Chinese, nothing cut off.\n- `confirm-en-1280.png`: the same three in today's English. The token is the same one.\n\n## Acceptance notes\n\n- The refusal's `error.message` keeps its English frame around the translated findings. The Console draws `details.findings`, not that text.\n- The notice's sentence for a switched-off item does not name the positions that grant its candidates, which the English door sentence does. They stay in `details.findings[].candidates`.\n- `os package install` names no language and stays in English.\n- A field that only the incoming version knows under its new name is shown by its API name.\n\n## Verification\n\n`pnpm --filter @objectstack/plugin-security exec vitest run src/access-upgrade-sentences.test.ts`. Expect 17 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzgNvKVTXdhz7SM3JrC\n\n<!-- signed: repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzgNvKVTXdhz7SM3JrC -->\n"
+}

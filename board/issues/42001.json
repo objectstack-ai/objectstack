@@ -2,8 +2,8 @@
   "number": 42001,
   "kind": "issue",
   "title": "Pin the UI placeholder-email domain to plugin-auth's constant across the ui/ boundary (follow-up of #41994)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,23 @@
   "labels": [
     "area:ai",
     "domain:ui",
-    "pm:queue",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-elon-musk"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-18T11:38:37Z",
-  "updated_at": "2026-12-18T12:18:27Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T17:03:17Z",
+  "closed_at": "2026-12-22T16:57:22Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42001",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbGoh6tpGfshK9bGfH\n\nFiling gate: ① follow-up of PR #41994 (L1, zone ob-ai) · Source: #41898\nType: Task · area:ai · priority:p3 · Parent: #41898 · Reader: zone ob-ai of `repo:objectstack@os-bill`.\nDedupe: `repo:objectstack-ai/objectstack is:issue placeholder.invalid drift pin ci-filter-parity` — none.\n\n## What\nPR #41994 pins the three UI copies of the placeholder domain (`ui/packages/components/src/lib/placeholder-email.ts`, `ui/packages/plugin-grid/…/importCoercionContract.ts`, `ui/packages/core/src/utils/record-title.ts`) to each other and to the literal `placeholder.invalid`. It does not pin them to the authority, `PLACEHOLDER_EMAIL_DOMAIN` in `packages/plugins/plugin-auth/src/placeholder-email.ts:22`: a UI test that reads that file fails `check:ci-filter-parity` unless `.github/workflows/ci.yml`'s `ui` filter gains a row for it (measured at PR #41994 heads `778f7654`, `ea34ee6d`), and ci.yml is governed (Tier H).\n\n## Ask\nPin the UI literal to plugin-auth's constant so a change on either side fails a test that runs for that change: either a ci.yml `ui` filter row (with the usual comment) plus the cross-tree read, or a test on the plugin-auth side whose CI filter already covers the UI files it reads. Pick the cheaper route that `check:ci-filter-parity` and `check:cross-package-test-inputs` both accept.\n\n## Done when\nChanging plugin-auth's domain alone turns a CI test red, and both checks pass.\n\nIf-never-done: if the auth domain ever changes, the UI keeps hiding the old one and shows the new placeholder addresses, with nothing red."

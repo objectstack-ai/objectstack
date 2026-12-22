@@ -1,0 +1,34 @@
+{
+  "number": 43298,
+  "kind": "issue",
+  "title": "os CLI: a command that exits 1 can lose the end of a long report when its output goes to a pipe",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "domain:devx",
+    "pm:dispatched",
+    "priority:p3"
+  ],
+  "assignees": [
+    "os-jerry-ai"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T14:53:13Z",
+  "updated_at": "2026-12-22T19:37:46Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43298",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzf4RJNY3FszGBKdJSZ\n\nFiling gate: ① (named landing: the exit path of `packages/cli/bin/run.js`, by reading; reach: `os migrate meta --write` piped to another command, measured) · Source: fleet (os-dev note on PR #43237, card #43052)\nGrade: area:build · Bug · Impeded (the report is cut, the run itself is not harmed; writing to a file instead is a way around it) · developers only, a long report, a non-zero exit and a pipe together → priority:p3\nIf-never-done: customer-visible — a developer or a script that pipes an upgrade report gets part of it, with no word that the rest is missing\n\n## Problem\n`os migrate meta --from 19.0 --write 2>/dev/null | wc -c` on a project with 5 changes, a run that exits 1 because some sites are left by hand. The full report is 104,435 bytes. Eight runs, CLI built from the branch of PR #43237 at 30a9a2a1:\n\n- 3 of 8 runs lost the end: 54,491, 58,537 and 75,160 bytes arrived.\n- 8 of 8 dry runs of the same project, which exit 0, arrived whole.\n\nThe defect was there before that pull request, which does not touch the exit path.\n\nLikely place, by reading, not proven: when a command ends with an error, `packages/cli/bin/run.js` calls `handle(error)` of `@oclif/core`, which ends the process. Output to a pipe is asynchronous in Node, so what the pipe has not taken yet is dropped. The same cause was fixed for one repository script in #21659. If that is it, every `os` command that prints a long report and exits non-zero is affected, `--json` output included. That wider reach was not measured.\n\n## Expected\nA command that exits non-zero delivers its whole output to a pipe, as it does to a file and to a terminal.\n\n## Done when\n- The cause is measured first, not taken from this card.\n- A test runs the built CLI with a report larger than one pipe buffer and a non-zero exit, reads it through a pipe with a slow reader, and gets every byte.\n- A closed pipe (`| head -1`) still ends the command, and the exit code is unchanged.\n\nBusiness reason: a developer upgrading an app, or a script reading the report, sees every change that is left for a person.\nReader: the seat that claims the next `area:build` card.\nDedupe: REST search, is:issue, open and closed, for `stdout truncated`, `pipe truncated json`, `process.exit stdout flush cli`, `loses output`: one near hit, #21659 (closed, a repository script, not the CLI).\n\n**Dedupe words:** cli piped stdout truncated exit 1 report lost end pipe flush handle"
+}

@@ -1,0 +1,31 @@
+{
+  "number": 43432,
+  "kind": "issue",
+  "title": "Metadata API docs: disabled-package write bullet names the wrong remedy and claims per-item publish is refused",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:docs",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T19:22:56Z",
+  "updated_at": "2026-12-22T19:22:56Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43432",
+  "body": "repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DmyD4KpaTzSTGLtK5U\n\nFiling gate: ② QA finding with a named location · Source: `Skills-docs: follow-up owed — content/docs/api/metadata-api.mdx` on PR #43307 (#42826) · Parent: objectstack-ai/cloud#5023\nDedupe: searched open issues for `metadata-api.mdx disable`, `Saves and other writes disabled package`: none. #43328 fixes the publish door itself; this card fixes the page.\nIf-never-done: customer-visible. An author (or an AI) who follows the page gets a 409 and is told to enable the package, when the refusal actually asks them to name the package with `?package=`. The page also says the bare per-item publish is refused, but it still promotes the draft in the #43328 cells.\n\n## Reach\nreach: by the #42826 card thread's search of skills/** and content/docs (generated references and release notes excluded), at PR #43307 head `1ed249f6`.\n- `content/docs/api/metadata-api.mdx`: under `PATCH /packages/:id/disable`, the bullet \"Saves and other writes\".\n  - The bullet says that where a row is stored under no package for the name, the 409 tells the author to enable the package first. After PR #43307 the bare save and discard beside a disabled package answer 409 and ask the author to name the package (`?package=`). Seen for a `skill` with the environment's own row beside D's row, and for a `position` or `form` row customizing D's shipped item (the discard).\n  - The bullet says the per-item publish is refused. That was not true on main for the #43328 cells, and it stays untrue until #43328 lands.\n- No skill under skills/** teaches these writes beside a disabled package.\n\n## What\nAfter PR #43307 merges, rewrite that bullet to match the doors: give the `?package=` remedy for the bare save and discard, and say what the per-item publish does. If #43328 has landed by then, describe the publish after its fix. If it has not, say that the publish still promotes the draft and cite #43328.\n\n## Done when\nThe bullet matches the save, discard and publish answers on main, and `check-doc-authoring` and the docs link checks pass.\n\nBlocked-by: #42826"
+}

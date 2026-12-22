@@ -1,0 +1,32 @@
+{
+  "number": 43363,
+  "kind": "issue",
+  "title": "fix(driver-sql): on MySQL a list filter over a decimal key reaches the neighbouring row, and a bulk update or delete by it changes that row",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p1"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T16:36:13Z",
+  "updated_at": "2026-12-22T18:00:57Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43363",
+  "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nFiling gate: ① a product defect, reproduced · Source: fleet\nType: Bug · area:data · Grade: p2 — a bulk update or delete by a list changes or removes a neighbouring row\nreach: public driver doors (a list filter, count, updateMany, deleteMany) on an external MySQL table whose key or lookup column is a decimal; the REST doors above them were not driven\nGrade: area:data · Bug · p2 · size S · another row is read, changed or deleted, and the answer says success\nIf-never-done: wrong-data — `deleteMany` with `parent $in ['9007199254740993', '77']` also deletes the row whose parent is 9007199254740992\nBusiness reason: a decimal(20,0) key is an ordinary choice in an older database, and plain digits trigger it. It needs keys past 2^53 that sit next to each other.\nReader: the data zone.\nDedupe: searched issues, open and closed, on 2026-12-22: `decimal IN list MySQL`, `external decimal key neighbour`, `IN list double MySQL key`. #43013 is about a fraction, an exponent or more than 64 bits, and PR #43238 leaves this unchanged. #42913 made such lists exact over a `bigint` column only.\n\n## What happens\n\nMeasured on MySQL 8.0.46. Rows are keyed 77, 9007199254740992, 9007199254740993 and 9007199254740994; `parent` holds the same number as the key. The list is `['9007199254740993', '77']`, both plain digits.\n\nRaw SQL, `decimal(20,0)` and `decimal(30,2)` alike:\n\n| Condition | Rows |\n|---|---|\n| `id = '9007199254740993'` | ...993 |\n| `id in ('9007199254740993')` | ...993 |\n| `id in ('9007199254740993', '77')`, selecting only the key | 77, ...992, ...993 |\n| `id in (9007199254740993, 77)` | 77, ...993 |\n\nThrough the driver (built `dist` of PR #43238's branch, called directly):\n\n| Door | `decimal(20,0)` and `decimal(30,2)` | `bigint` |\n|---|---|---|\n| `find` / `count` with `parent $in` | 3 rows, ...992 among them | 2 rows |\n| `updateMany` with `parent $in` | also changes ...992 | right |\n| `deleteMany` with `parent $in` | also deletes ...992 | right |\n| `find` with `id $in`, `fields: ['id']`, and `count` | 3 rows, ...992 among them | 2 rows |\n| `find` with `id $nin` | leaves ...992 out | right |\n| `deleteMany` with `id $nin` | keeps ...992, which it should delete | right |\n| `find` with `id $in` and all fields; `updateMany` with `id $in`; `bulkDelete` | right | right |\n\n## Cause, as read\n\n`oneTypeList` in `packages/drivers/driver-sql/src/exact-integer-read.ts` writes a mixed list as text, which is exact over a `bigint` column. Over a decimal column MySQL appears to compare a list of two or more texts as doubles. The last row of the table is right probably because MySQL looks the values up in the primary key's index there. That is inferred from the results, not from a query plan, so do not rely on it.\n\n## Not measured\n\n- The REST doors.\n- SQLite, PostgreSQL, SQL Server and Oracle.\n- A decimal column on a managed table.\n\n## Ask\n\nMake a list over a decimal column on MySQL compare exactly, as a single value does. PR #43238 adds a catalog read of an external table's number columns that may tell where it is needed.\n\n## Done when\n\n- `$in` and `$nin` over a decimal key or lookup column reach only the rows they name, for find, count, `updateMany` and `deleteMany`.\n- The same list over a `bigint` and a text column answers as before.\n- The time of an indexed `$in` over 1M rows is measured before and after."
+}

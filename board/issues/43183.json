@@ -2,9 +2,9 @@
   "number": 43183,
   "kind": "pull_request",
   "title": "fix(approvals): a returned request closed because its run ended leaves the record to another approval that opened on it since",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -22,11 +22,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-22T12:13:30Z",
-  "updated_at": "2026-12-22T13:01:54Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 2,
+  "updated_at": "2026-12-22T17:02:00Z",
+  "closed_at": "2026-12-22T17:01:57Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T17:01:57Z",
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/43183",
   "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgELz6RfbiDAGrATJtW21vE6)_\n\nRefs #43144\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:一条记录走了新的审批以后,系统关闭它早先退回、流程已结束的旧单据时,不再退回这条记录的字段值;新审批用同一个状态字段的,状态也不再改动。以前「已批准」会变成「已撤回」,字段值也会退回旧值。\n- 为什么做:从 19.0.0 升级的客户可能留有这种旧单据,升级后第一次后台清理就会改错数据。19.0.0 本身没有这个问题,需要赶上 19.1.0。\n- 出错会怎样:最坏是旧单据关闭后,记录没有退回原值,需要人工改一次;撤回本次改动就恢复原样,不涉及数据迁移。\n- 要你做什么:无\n\n## What changes\n\nA `returned` request does not hold its record, so the record can go through a new approval while the old request is still there. When the old request's run had ended, closing it (`abandonForDeadRun`) put the record back without asking whether another approval had opened on it.\n\nNow it asks, before its first write. When another approval opened a request on the record since, the old request is closed as before (`recalled`, its audit row, its approver index), and:\n\n- **the held values** are not put back;\n- **the status field** is left as it is where any of those newer requests mirrors onto the same `approvalStatusField`, read off that request's own node snapshot (ADR-0162 D5, as `abandonApproval` asks it). Where they mirror onto another field, or onto none, the old request writes what an abandoned request leaves, as today.\n\nThe rule holds at both places that close such a request: the dead-run sweep, and the close as the engine cancels or fails the run.\n\n- **Another approval** is one of another root run. A newer request of the same approval does not count: that approval is abandoned as a whole, so the record is put back, as today.\n- **The marks** of a decision that was held back between steps are cleared for the old approval only, as today. The newer approval's are never read or written.\n- **Cost:** one read more for each `returned` request that is closed. A `pending` request asks nothing: no request opens beside it.\n- **A read that fails** fails the close with nothing written, and the next sweep tries again.\n\nFirst read: `newerApprovalsOnRecord` in `approval-service.ts`, then its uses in `abandonForDeadRun`.\n\n## Tests\n\n`approval-returned-beside-newer-43144.integration.test.ts`, 14 cases on the real kernel, engine, automation service, approval nodes and record lock, over a file SQLite. At each of the two places:\n\n| The record since the send-back | Before | After |\n|---|---|---|\n| a newer approval, approved | status `recalled`, amount back to 100 | status `approved`, amount 900 |\n| a newer approval, pending | status `recalled`, amount back to 100 | status `pending`, amount 900, still locked, and it can be approved |\n| a newer approval on another status field, or on none, approved | status `recalled`, amount back to 100 | status `recalled`, amount 900, the newer approval's own field unchanged |\n| two newer approvals, only the older one on the same field | status `recalled`, amount back to 100 | status `approved`, amount 900 |\n| no newer approval | put back | put back |\n| a newer request of the same approval | put back | put back |\n\nOn main's service (f6e2b2fc) every row but the last two is red at both places, 10 of 14; the last two are the controls. Reading only the newest request instead of all of them turns the two-approvals row red.\n\nThe guide, `approvals.mdx`, \"What an abandoned approval leaves\", states the rule.\n\n## Acceptance notes\n\n- The old request is not reopened or hidden: its timeline shows that its run ended and that it was closed.\n- A record whose status an earlier sweep already changed is not repaired. That sweep is on main only, not in 19.0.0.\n- Two calls in the same instant: a new approval that opens between the read and the writes that follow it is not seen. The window is the few writes of one close.\n\n## Verification\n\n- Whole package `@objectstack/plugin-approvals` on the first head, b3687614: 181 files, 3336 tests. One unrelated case (`approval-closed-states-37766`, a package publish) hit its 5 s limit while the machine was busy with the gates, and passed when its file was run alone.\n- After the second commit: the 560 tests of the files about restore, recall, revise, the sweep and the status mirror pass, and so do the documentation gates the page adds.\n- `typecheck`: green. `eslint` on the changed files: green.\n- Gates from `dispatch-gates` on the first head: of the 77 commands, 71 pass here, and `check-empty-changeset --correction-only` answers that it does not apply (no existing changeset is changed). `check:changeset-gate-self-tests`, the self-test of `check-adr-0087-registration` and `check:query-options-erasure` did not finish within 9 minutes on this machine; `check:i18n` and `check:dual-build-cjs-loads` need a build of the whole repository. These five are left to CI.\n- `git merge-tree` against #43138, which edits the same file: no conflict.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CbQeiXvGK9Ykjnhn8J\n\n<!-- signed: repo:objectstack@os-bill · os-bill · session_01Utp6CbQeiXvGK9Ykjnhn8J -->\n"

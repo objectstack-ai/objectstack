@@ -2,8 +2,8 @@
   "number": 42219,
   "kind": "issue",
   "title": "rest: pin that the app bundle's page members and GET /meta/page admit the same pages",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,21 @@
   "labels": [
     "area:ux",
     "domain:server",
-    "pm:queue",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-19T15:32:31Z",
-  "updated_at": "2026-12-19T16:18:20Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T19:20:48Z",
+  "closed_at": "2026-12-22T19:15:50Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42219",
   "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4cxjywR278DDQfXSGZB\n\nFiling gate: ② review follow-up with a named location · Source: fleet (L1 REWORK 7869708985 on PR #42206 for #42128, item 4).\nIf-never-done: blocks #42128 — once a record page is read from the app bundle, a later change that adds a `page` branch to only one of the two gates would let the bundle and the list pick different record pages, with nothing failing.\n\n## 维护者速读\n- 是什么：给「应用包里的页面」和「页面列表接口」两条读取路径加一个一致性测试，保证两边放行的页面永远相同。\n- 为什么：#42128 让打开记录时直接用应用包里的页面。今天两边规则一致（L1 已按代码核过），但没有测试钉住，以后只改一边就会悄悄不一致。\n- 要你做什么：无。\n\n## What\nIn `packages/rest`, add a test that, for type `page` and the same caller, the app bundle's page members (`createMetaItemAnswer` per item, the item gate in `meta-item-read-gate.ts`, `serve(document)` at about `:2075`) and `GET /api/v1/meta/page` (the list gate, `createMetaListReadGate`, about `:2282`) admit the same set of pages, including a page bound to an object the caller may not read. It also needs an ablation: adding a `page` branch to only one gate turns the test red.\n\n## Facts\n- Read by L1-a at PR #42206 head `0695fdad` (comment 7869708985): today both gates serve `page` items unmasked, and the bundle keeps only pages bound to objects the caller can read; objects outside the bundle fall back to the list read on the client (`ui/packages/app-shell/src/providers/recordPagesRead.ts:97-102`).\n- Re-check: `grep -n \"serve(document)\\|createMetaListReadGate\" packages/rest/src/meta-item-read-gate.ts`\n\nDedupe: searched `bundle page gate parity` (0 open), `meta page list item gate` (0 open), `record page bundle first` (#42128 only)."

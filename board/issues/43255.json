@@ -2,9 +2,9 @@
   "number": 43255,
   "kind": "pull_request",
   "title": "docs(lint): the seed-record-key-repeated texts say that a clash between two packages is refused",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -21,11 +21,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-22T14:01:41Z",
-  "updated_at": "2026-12-22T14:07:28Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 1,
+  "updated_at": "2026-12-22T16:37:12Z",
+  "closed_at": "2026-12-22T16:37:09Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T16:37:09Z",
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/43255",
   "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBHpQNJp5p3By6nYa7Nb18k9)_\n\nFixes #42145\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n用户能看到什么变化：应用开发者读「校验元数据」文档页时，会看到两个应用包的种子数据冲突会被拒绝；以前这页说两个包之间从不检查。\n为什么做：种子数据冲突的检查早已做好，这页文档和一处规则说明还停在旧行为，会误导开发者和读文档的 AI。\n出错会怎样：只改说明文字，不影响任何运行行为，可直接撤回。\n要你做什么：无\n\n## What changes\n\n- `content/docs/deployment/validating-metadata.mdx`, the `seed-record-key-repeated` row: rewritten and shorter (1,199 to 1,173 bytes). It says that each package is judged by its own run; two packages of a composed stack are judged once, in load order, naming both; the seed load refuses the later record and the earlier package's value stays; a masked column is judged only between two packages and named without a value; the runtime door sees one seed item, so a clash with another dataset is left to the load.\n- `packages/lint/src/authoring-rules.ts`, the comment above `validateSeedRepeatedKeys`: the same correction. No code line changes; the file transpiled without comments is identical before and after.\n- The row's old clause about the boot of a built artifact (\"author time leaves alone\") is dropped. It is no longer true: since #42071 the load judges such an artifact's packages as two packages, as author time does.\n- A `patch` changeset for `@objectstack/lint`. A comment normally does not publish, but this one sits inside an array literal and the build keeps it: the new sentence is found in `dist/index.js`, `index.cjs`, `runtime.js` and `runtime.cjs`.\n\nSources read: `validate-seed-repeated-keys.ts`, the rule's `os explain` text, `seed-repeated-key.ts` in `packages/metadata-protocol`, and the changesets of #41986, #42071, #42086 and #42142. The kept value follows ruling 7865226946.\n\n## Tests\n\n`@objectstack/lint` build and `typecheck` pass; the seed and authoring-rule test files pass (9 files, 182 tests). No test is added: no behaviour changes. Local gates ran at 2c6ef73b; the families that need a full build or hit the local time cap are NOT MEASURED locally and are left to CI.\n\n## Acceptance notes\n\n- `packages/lint/src/validate-seed-repeated-keys.ts`, header comment (the paragraph ending \"until the copies are stamped too (#42071)\"), still describes the state before #42071 landed. It is a source comment outside this card's file surface; not changed here.\n- The docs row leaves the finer comparison rules (top-level `data` beside `packages[]`, uncompared field types) to `os explain seed-record-key-repeated`.\n\n## Verification\n\nRead first: the one table row in `validating-metadata.mdx`. Two-minute check: `os explain seed-record-key-repeated`; its paragraph on two packages says the same as the row.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzgNWzzMmEA7H9vufBb\n"

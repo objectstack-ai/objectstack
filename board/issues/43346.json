@@ -1,0 +1,33 @@
+{
+  "number": 43346,
+  "kind": "pull_request",
+  "title": "docs(adr): ADR-0090 D12 notes who staffs a position that carries no permission set",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T16:17:27Z",
+  "updated_at": "2026-12-22T18:40:50Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43346",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjs3xQUN1HfnLgSGWZDx2w4n6)_\n\nOrder: comment 7954908588 on #42665, the ADR-0090 D12 row. No card.\n\nClause-②: no\nMetadata-protocol: none\nRuling-ref: maintainer, 2026-12-21, 「B 不能,由总管理员分配」, as quoted in the body of #42914, which built it\n\n## 维护者速读\n\n- 用户能看到什么变化：没有，这次只在权限设计文档里补一条带日期的说明，记下已经上线的规则：不带权限集的岗位（例如只用来接审批的岗位）由总管理员或组织管理员安排人员，分级管理员不能安排、修改或移除；分级管理员把一条任职改到另一个岗位时，原岗位和新岗位都要在其权限范围内。\n- 为什么做：这是您 12 月 21 日选定的规则，代码已经合并，设计文档里还没有写。\n- 出错会怎样：最坏是说明写得不准，误导后来的开发；只加文字、没有改动原有句子，可以直接撤回。\n- 要你做什么：等复审通过后，批准并合并。\n\n## What changes\n\nOne file, `docs/adr/0090-permission-model-v2-concept-convergence.md`, add-only: a dated note at the end of D12 and one pointer in the status block, as the ADR's earlier amendments do. No existing line changes and no decision is rewritten.\n\nThe note states two rules:\n\n1. A position that carries no permission set is outside every delegated scope. The tenant-level administrator staffs it, and an organization administrator creates and removes its assignments inside the organization boundary. The note says which sets are counted, what a delegate is answered, that an invitation's placement is judged when it is issued, and that the listing of assignable positions follows the same predicate.\n2. An edit that changes an assignment's position is judged on both the stored position and the new one, by one held scope.\n\nIt then names the existing sentences to read with it: D12's *what* and *which* bullets, the 2026-10-15 status line, and item 3 of the 2026-10-17 amendment.\n\n## Why\n\nThe contract review of #42914 (record 7935856624, nit N4) found the rule tagged D12 in the code and not yet written under D12.\n\n## Tests\n\nNo test: text only. Each statement was read on `main` at `c1c751f3`:\n\n| Statement | Read at |\n|:--|:--|\n| Both rules, and what a delegate is answered | `assertAssignmentWrite`, `delegablePosition` and `firstApprovalFailure` in `packages/plugins/plugin-security/src/delegated-admin-gate.ts` |\n| The tenant-level administrator | `authorize` in the same file |\n| The organization administrator: create and remove, never an edit in place | `organizationAdminFailure` and `positionBoundaryFailure` in the same file |\n| Which sets are counted | `setsBoundToPosition` in the same file; `positionGrantedSets` in `packages/core/src/security/position-granted-sets.ts` |\n| The listing | `describeDelegableScope` in the same file |\n| Invitations | `assertIssuable` in `packages/plugins/plugin-security/src/invitation-placement.ts` |\n\n`dispatch-gates.mjs --commands` derives 21 commands for this diff. All 21 were run on this head and each answered exit 0.\n\nNo changeset: the diff publishes nothing, so it takes `skip-changeset`. The rule's own changeset is on `main` (`.changeset/delegated-setless-position.md`).\n\n## Verification\n\n- Read first: rule 1's organization-administrator bullet and its bullet on which sets are counted. They are the two places the note says more than the ruling's words.\n- Two-minute check: `git diff --numstat origin/main...HEAD` prints 42 added and 0 deleted lines in one file.\n- Tier H: this stays a draft until the maintainer approves it.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcV7DMMMJoZfcR1gYTR\n\n<!-- signed: security@sunhaolin · sunhaolin · session_017xRBcV7DMMMJoZfcR1gYTR -->\n"
+}

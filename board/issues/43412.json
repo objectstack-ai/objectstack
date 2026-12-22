@@ -1,0 +1,31 @@
+{
+  "number": 43412,
+  "kind": "issue",
+  "title": "docs(skills): objectstack-data says a kernel object is never extended — a code package can add fields to Users and Organizations",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:skills",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T18:27:33Z",
+  "updated_at": "2026-12-22T19:22:19Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43412",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzgYToFfWhJko5d9J8R\n\nFiling gate: ③ a direct order · Source: topic #38172, developer stage, on Yibo Wang's (os-wangyibo) direction of 2026-12-22T03:52Z, 「首先要解决开发人员定制，下一步再考虑界面定制，用fable重新评估。」 and 「开发人员定制就不应该限制软件包」. Announced as \"not filed\" in the table of #38172, to be filed when #42790 lands; it landed 2026-12-22T18:17Z. ⛔ Not a claim.\nParent: #38172 · developer stage.\nDedupe: searched open issues on 2026-12-22 for `objectstack-data SKILL.md extend sys_user`: only #38172 and #42796, and #42796 leaves `skills/**` out. PR #43285 (#31112) works in the same folder and does not touch `SKILL.md`.\nGrade: area:data · Task · p3 (the topic's grade) · evidence: read at `origin/main`, 2026-12-22T18:20Z\nIf-never-done: shipped-text — `skills/objectstack-data/SKILL.md`, rule 3, tells an agent that `sys_user` cannot be extended and to keep the field on an object of its own\n\n## Why\n\nRule 3 of `skills/objectstack-data/SKILL.md` says: \"a kernel object (scope `system`/`cloud`: `sys_user`) is not, `400` at `extend` on save, publish, restore and pair install: look it up from your object\". That is true for the runtime doors (Studio, MCP, a `.custom` package). It is not true for code: a package's `objectExtensions` adds fields to `sys_user` and `sys_organization`, they are saved (#42790), and the record pages show them (#42792). An agent that writes a project follows the sentence and builds a side object for an employee number.\n\nReader: one dev, one PR, governed (`skills/**`), so a person merges it.\n\n## Scope\n\n- Rule 3 of `SKILL.md`: keep the refusal for the runtime doors, and add that in a project's code `defineObjectExtension` adds fields to `sys_user` and `sys_organization`, with plain names (no `__c`).\n- `references/examples-objects.md`, Object Extension Model: one short example, and in one line each: standard permissions decide who writes the field; a field that would stop people from signing up is refused (#42788); a value on a user is shared by every organization the person belongs to.\n- Regenerate what is derived from the skill text. Stay within the size ratchets of the two files.\n\n## Acceptance\n\n- The example type-checks in the skill example gate.\n- No sentence says that Studio or MCP can add a field to these objects.\n\nSize: S, 1 PR."
+}

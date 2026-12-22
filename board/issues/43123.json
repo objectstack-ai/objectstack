@@ -2,8 +2,8 @@
   "number": 43123,
   "kind": "issue",
   "title": "Queue-flake anchor: src/sql-driver-42940-commit-outcome.test.ts",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "not_planned",
   "draft": null,
   "author": {
     "login": "github-actions[bot]",
@@ -12,17 +12,22 @@
   },
   "labels": [
     "finding",
+    "lean-close",
     "queue-flake-anchor"
   ],
   "assignees": [],
   "milestone": null,
   "type": null,
   "created_at": "2026-12-22T11:06:46Z",
-  "updated_at": "2026-12-22T11:06:46Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T17:04:03Z",
+  "closed_at": "2026-12-22T17:04:03Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 0,
+  "comments": 1,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43123",
   "body": "`src/sql-driver-42940-commit-outcome.test.ts` has ejected **2 pull requests** from the merge\nqueue within a rolling 24 hours — **2 independent hits** once\nGitHub's speculative stacking is accounted for. This issue is the single place for\nthat conversation; it is refreshed by the merge-queue-triage workflow on every\nfurther ejection.\n\n| PR | stack | queue build |\n|---|---|---|\n| #42823 | independent | [51006832549](https://github.com/objectstack-ai/objectstack/actions/runs/51006832549) |\n| #42891 | independent | [51034819005](https://github.com/objectstack-ai/objectstack/actions/runs/51034819005) |\n\n**This issue is a NAME, not a diagnosis.** The workflow that files it reads the\nfailing test file path out of the job logs and counts PRs; it does not\nknow whether this is a flake, a load/timing cliff, a semantic conflict between\nqueued PRs, or a real regression, and it does not act on any of those. No test is\nskipped, quarantined or re-queued by it, and no PR is labelled by it — weakening\na gate stays a human act.\n\nWhat to do with it: read one victim PR's triage comment for the failure REASON\nline beside the FAIL line (a timeout and an assertion are the same FAIL line and\nopposite diagnoses), decide the cause, and close this issue with the fix or with\nthe reason it is not one.\n\nA later queue build that went green on the same `main` is a control only if its\naffected-only selection ran the failing package; a green group that never selected\nit carried the same tree without testing it.\n\nLast refreshed by queue build [51034819005](https://github.com/objectstack-ai/objectstack/actions/runs/51034819005) (PR #42891).\n\n---\n_Filed by the merge-queue-triage workflow (#4859, aggregation #10128)._\n\n<!-- queue-signature-anchor:src/sql-driver-42940-commit-outcome.test.ts -->"

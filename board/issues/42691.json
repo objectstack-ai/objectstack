@@ -22,11 +22,11 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-21T23:20:58Z",
-  "updated_at": "2026-12-22T13:57:26Z",
+  "updated_at": "2026-12-22T16:56:36Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 5,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42691",
   "body": "Filing gate: ① · Source: fleet (new-user browser walkthrough, 2026-12-21)\nType: Bug · area:ux · Grade: p2: UX rule, builders in ordinary use.\nIf-never-done: the helper text contradicts the list, and a builder has to scan ~130 system objects (sys_metadata, Migration Journal Entry, ...) to find their own.\nreach: measured once in the browser UI on a local hosted stack (cloud 6493634652, framework pin 90ab22c114), zh-Hans, as a new owner and an invited member.\nReader: ui seat owning Studio access copy and the permission-set editor.\nDedupe: `permission set object picker system objects`, `permission set \"add object\" picker`: 0 hits.\n\n## Repro\n1. Studio → a package → permission sets → new set.\n2. Open '添加对象'.\n\n## Expected\nThe hint matches what the picker offers; the package's own objects come first or system objects are grouped apart. System objects stay admissible (runtime-gate.ts:611 admits them on purpose).\n\n## Where\n`ui/packages/app-shell/src/views/studio-design/access/studioAccessCopy.ts:62`, `:225` (hint); `packages/lint/src/runtime-gate.ts:611`.\n"

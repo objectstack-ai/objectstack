@@ -1,0 +1,32 @@
+{
+  "number": 43375,
+  "kind": "issue",
+  "title": "History cleanup counts dashboard, report, app, page, hook, book and cube versions per name, so one package's saves can evict another's",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T16:52:44Z",
+  "updated_at": "2026-12-22T18:23:44Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43375",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzh2ua5ZyvGvGnMaTvi\n\nFiling gate: ① (named landing: `packages/metadata-protocol/src/history-cleanup.ts`; reach: the retention pass over `sys_metadata_history`) · Source: fleet (card thread of #42948, PR #43178)\nGrade (proposed): area:package · Bug · a workspace where two packages hold one item name, once the version limit is reached · older versions of the quieter package disappear from its history → priority:p3\nRelated: #42948 (PR #43178)\nIf-never-done: customer-visible — an administrator cannot roll one package's dashboard back, because the other package's saves used up the versions kept for that name\n\n## Problem\n\nThe cleanup keeps a number of versions for each item. For the types stored per (package, name) it counts per package. For seven types (`dashboard`, `report`, `app`, `page`, `hook`, `book`, `analytics_cube`) it counts per name only. Two packages can each hold an item of one name in these types, so the versions of both share one limit.\n\nRead in the code by the card thread, not measured. It was so before PR #43178, which only makes the seven types' history answer per package.\n\n## Expected\n\nThe limit counts one package's versions of an item, for these seven types as for the others.\n\n## Acceptance\n\n- Two packages hold one dashboard name. Package A saves more versions than the limit; after the cleanup, every version of package B within its own limit is still there.\n- With one holder, the cleanup keeps the same versions as today.\n- Rows written before a package was recorded keep their present treatment, and the test says which.\n\nWaits for PR #43178."
+}

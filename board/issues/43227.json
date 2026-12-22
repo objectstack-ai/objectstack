@@ -2,9 +2,9 @@
   "number": 43227,
   "kind": "pull_request",
   "title": "fix(app-shell): an open action dialog keeps what the user typed when the user scope changes",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -21,11 +21,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-22T13:23:22Z",
-  "updated_at": "2026-12-22T14:00:20Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 0,
+  "updated_at": "2026-12-22T17:25:49Z",
+  "closed_at": "2026-12-22T17:25:47Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T17:25:47Z",
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/43227",
   "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9AucMBM8P7yYwMWh4pmrymP)_\n\nFixes #43014\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:在操作的参数弹窗里填写时,如果后台重新读取了本人的岗位、权限或功能开关,已填的内容不再被清回默认值。\n- 为什么做:这是「弹窗里填的内容突然丢失」那张卡留下的另一处,替填写操作弹窗的用户解决。\n- 出错会怎样:只影响参数弹窗里填的值,不动数据和服务端;可直接撤回。\n- 要你做什么:无\n\n## What changes\n\nThe effect that fills an action dialog's values with the defaults ran on every new user scope, because the visible parameter list is rebuilt with it. It now fills them once per opening, and a later scope changes only the parameters whose visibility it changes (`ActionParamDialog.tsx`):\n\n- **Same parameters visible:** every typed value stays. So do the error marks, the refusal of the last run, and the busy state of a run in flight. Before, a new scope in mid-run enabled Confirm again.\n- **A parameter becomes visible:** it starts from its default. The rest stays.\n- **A parameter becomes hidden:** its value, error mark and pending upload are dropped, so it is not submitted.\n- **Hidden, then shown again:** it starts from its default, not from the earlier text. This is the decision the card asked for, and it is what `main` did.\n- **A new opening,** or other parameters handed to the open dialog: starts from the defaults.\n\nOne case is stricter than `main`: an upload that finishes after its parameter was hidden no longer puts that value back into what is submitted.\n\nThe danger submit button (#42841) and the time zone work (#43009) are untouched.\n\n## Why\n\nA user filling in an action's dialog lost what they had typed when their positions, permissions or features were read again while it was open.\n\n### How often the scope changes during one opening\n\nRead in the code, not run live. Normally zero times: `ExpressionProvider` rebuilds the scope only when the user object, the feature flags, the permission map or the capability list is a new object, and the app and Home mounts pass stable ones across renders. It changes once each time one of these happens while the dialog is open:\n\n- a session read brings back a user with a changed field, such as new positions (since #43004, an unchanged user keeps the same object; before it, every session renewal counted);\n- the permissions are asked again, which `MePermissionsProvider` does for another user or organization;\n- the feature flags arrive after the record form page has already been drawn (once per page load);\n- a page block above the dialog with an API source, or an app page bound to a record, reads its data again.\n\nA dialog opened from the console's root runtime sits above that provider and reads a constant empty scope, so it never sees a change.\n\n## Tests\n\n`ActionParamDialog.scopeKeepsInput-43014.test.tsx`, 8 cases, changes the scope while the dialog is open. Against `main`'s dialog 5 of the 8 fail, the kept value among them. The other 3 (new opening, other parameters, hidden then shown again) hold on both, since that behaviour is unchanged.\n\nWith the change: every `ActionParamDialog` and placement test file passes, 23 files, 228 tests.\n\n## Screenshots\n\nNone owed: nothing in the layout, copy or styling changes.\n\n## Acceptance notes\n\n- `InternalFormRoute` mounts `ExpressionProvider` without `features`, so that provider builds a new scope each time the route renders. The Home layout inside it mounts its own stable scope, so no dialog is affected today. Noted, not changed.\n\n## Verification\n\nHead `32010de474`, `origin/main` merged once. That merge brought no file under `ui/packages` or `packages/spec/src`.\n\n- `pnpm --filter @object-ui/app-shell run type-check`: exit 0.\n- eslint on the two changed source files: 0 errors.\n- `check:vi-mock-inherit`, `check:vi-mock-override-shape`, `check:vi-mock-specifiers`: exit 0.\n- `dispatch-gates --commands` derives 40 commands. 33 ran and exited 0. `check-empty-changeset --correction-only` exited 1 because it answers whether the PR only corrects an old changeset, and this one does not; the gate itself passes.\n- NOT MEASURED, left to CI: `check-adr-0087-registration --self-test`, `check-comment-mask-corpus`, `check:changeset-gate-self-tests`, `check:query-options-erasure`, `check:type-check-debt` (they do not finish in this container), and the whole `ui/scripts` suite (stopped at 300 s; the 4 files of it that read mocks and citations pass, 216 tests).\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (No formatter ran; the full lint is CI's.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done. (Left to CI where noted above.)\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmP1osixURZLyoyKFfT\n"

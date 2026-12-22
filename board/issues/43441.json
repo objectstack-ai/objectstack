@@ -1,0 +1,31 @@
+{
+  "number": 43441,
+  "kind": "issue",
+  "title": "A listing's translations refuse the platform's own Chinese tags zh-Hans and zh-Hant as keys",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:spec",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T19:39:54Z",
+  "updated_at": "2026-12-22T19:39:54Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43441",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufziLYkVwCzpZRqea9LM\n\nFiling gate: ① (named landing: `PackageLocaleSchema` in `packages/spec/src/marketplace/package.zod.ts`) · Source: fleet (os-dev report 7964967605 on #43390, PR #43438)\nGrade (proposed): area:package · Bug · a publisher who writes a listing in Chinese · the schema's refusal is measured, which door runs it is not → priority:p3\nRelated: #43390\nIf-never-done: customer-visible — a publisher who uses the platform's own language tags has the listing refused, or stores keys that the published schema calls invalid\n\n## Problem\n\n`PackageLocaleSchema` accepts a language with an optional two-letter region: `zh`, `zh-CN`, `zh-TW`. It refuses `zh-Hans` and `zh-Hant` (`invalid_key`). Those two are the tags of the platform's locale table, the ones an app's own translations use. The resolver of PR #43438 reads them, and #43390 describes listings that carry them, so such keys reach a store by some way that does not run this schema. By reading, the command line passes the keys on unchecked.\n\n## Expected\n\nThe keys of `translations` accept every tag of the platform's locale table, beside what is accepted today. Measure first which doors run the schema (publish, listing edit, the command line), and say in the pull request which of them refuse such a listing today.\n\nA published schema accepts more, so the change is `Clause-②: yes (widening)`.\n\nSize: S.\nBusiness reason: a publisher for Taiwan, Hong Kong and mainland China writes one listing with both scripts, in the tags the rest of the platform uses.\nReader: the area:package zones of repo:objectstack@os-wangyibo.\nDedupe: searched (REST search, is:issue) `PackageLocaleSchema`, `translations zh-Hant marketplace listing key`; #43390 is the reading side, none covers the schema.\n\n**Dedupe words:** PackageLocaleSchema, zh-Hant, zh-Hans, translations key, invalid_key, listing locale"
+}

@@ -14,18 +14,18 @@
     "area:data",
     "bug",
     "domain:server",
-    "pm:blocked",
-    "priority:p3"
+    "pm:queue",
+    "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-22T12:12:08Z",
-  "updated_at": "2026-12-22T13:20:19Z",
+  "updated_at": "2026-12-22T15:31:49Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 0,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43181",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbZW2anvQhc5Unw2en\n\nFiling gate: ① a product gap, the missing indexes measured on MariaDB 10.11.14 · Source: fleet\nreach: any MariaDB deployment, and MySQL before 8.0.13\nGrade: area:data · Bug · p3 · size M · two uniqueness rules are not enforced by the database there\nIf-never-done: customer-visible — on MariaDB two simultaneous saves can leave two rows for one setting or one notification preference, and which one counts is then open\nBusiness reason: the platform names the two keys as guards against duplicate rows. On MariaDB nothing guards them, and #43078 only makes the report about it honest.\nReader: the data zone.\nDedupe: searched issues, open and closed, on 2026-12-22: `MariaDB sys_setting index`, 4 titles read. #41873 (closed) built both keys on MySQL 8.0.13 and later; #43078 reports them as not buildable elsewhere.\n\n## What happens\n\nThe unique keys of `sys_setting` and `sys_notification_preference` treat an empty column as a value, which takes a functional key part. MariaDB and older MySQL have none. The developer of #43078 reports that the platform already uses hidden generated columns for a similar case, and that the same way could carry these two keys.\n\n## Ask\n\n1. Say first whether MariaDB is a supported platform database. If it is not, close this card with that sentence in the documentation.\n2. If it is, build the two keys over hidden generated columns there, through the existing helper, with the rule for rows that already collide unchanged.\n\n## Done when\n\n- On MariaDB a second row with the same identity is refused by the database, and `os migrate plan` no longer names the two indexes.\n\nBlocked-by: #43078"

@@ -1,0 +1,34 @@
+{
+  "number": 43302,
+  "kind": "issue",
+  "title": "GET /meta/app/:name/bundle answers 409 for the whole app when two apps ship a page of one name on an object the app opens",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "pm:dispatched",
+    "priority:p3"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T14:56:34Z",
+  "updated_at": "2026-12-22T19:16:11Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43302",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufziLYkVwCzpZRqea9LM\n\nFiling gate: ① (reach: `GET /api/v1/meta/app/<package>/bundle` on a server with two enabled apps, answered 409 on a real boot) · Source: fleet (os-dev report 7954961134 on #43107)\nGrade: area:package · Bug · Unpolished (the screens work, the app opens with more requests) · measured → priority:p3\nIf-never-done: customer-visible — an app that shares a page name with another installed app loses its one-request load and opens slower, with nothing that says why\n\n## Problem\n\nThe console loads an app with one request, `GET /meta/app/:name/bundle`. When two enabled packages ship a page of one name on an object that the app opens, that request answers 409 `RESOURCE_CONFLICT` for the whole bundle. The console then falls back to the `/meta/page` list and one read per item, so the screens still work.\n\nMeasured on a local server built from 18e3d023: both apps (`com.acme.sales`, `com.acme.store`) get the 409.\n\nCause, read in the code: `packages/rest/src/meta-app-bundle-routes.ts` reads each member by type and name, without the package, and a read that names no package is refused when two packages hold that name.\n\nTwo apps may each ship a page of the same name (#42947, #43107), so this is a valid setup.\n\n## Expected\n\nThe bundle of an app carries the page that the console draws for that app, in the order #43107 uses: the app's own package, then the object's package, then the first page of that name. One member that cannot be read alone does not cost the app its bundle.\n\nSize: S.\nBusiness reason: apps from the marketplace open as fast beside each other as they do alone.\nReader: the area:package zones of repo:objectstack@os-wangyibo.\nDedupe: searched (REST search, is:issue) `app bundle 409`, `RESOURCE_CONFLICT meta`, `meta-app-bundle`; #43107 is the console half, #42219 pins which pages the bundle admits, neither covers this answer.\n\n**Dedupe words:** app bundle 409, RESOURCE_CONFLICT, meta-app-bundle, bare name"
+}

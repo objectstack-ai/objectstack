@@ -1,0 +1,37 @@
+{
+  "number": 43393,
+  "kind": "pull_request",
+  "title": "fix(app-shell): deleting a permission set says who holds it directly; singular counts on the access overview and members pages",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T17:36:26Z",
+  "updated_at": "2026-12-22T19:38:03Z",
+  "closed_at": "2026-12-22T19:38:00Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T19:38:00Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43393",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9AyeFuP6dNF2vtZUj4rDeJU)_\nPart of #42386\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 管理员在「设置」里删除一份没有岗位使用、但有人直接持有的权限集时，确认框会说明有几个人会失去权限；以前会说「没有岗位或个人在用」。英文界面里只有一个人时写成单数，应用升级提示页的副标题补上了应用建议的权限集。\n- 替管理员解决：照着错误的提示删除，会把别人正在用的权限拿掉，而且删除后无法恢复。\n- 只改提示文字，不改删除本身；出错最多是某句话不准，可以直接撤回。\n- 无\n\n## What changes\n\n- **The delete confirmation no longer says nobody uses a set that people hold.** It chose \"No position or person uses it.\" from the position count alone. When no position uses the set, it now reads the served count of holders:\n  - people hold it: \"No position uses it. 2 people hold it directly. After deleting they lose these permissions at once.\"\n  - the count was not served: \"No position uses it. Whether anyone holds it could not be read. After deleting, anyone who does loses these permissions at once.\"\n  - the count is 0: the old sentence, unchanged.\n- The three new sentences are in a new file, `permissionSetDeleteCopy.ts`, because another seat holds `permissionSetsCopy.ts`.\n- **Counts of 1 in English**, with the `{n|one|other}` form of the first part:\n  - `accessOverviewCopy.ts`: the impact list, its notices and the position picker. \"Affects 1 of the 1 people it reaches:\" is now \"It reaches 1 person and affects 1:\". The two sentences about people who keep access are turned around the same way (\"Of the 2 people who change, 1 keeps …\"), so the plural reading of these three sentences changes too.\n  - `membersCopy.ts`: \"Added 1 person\", \"1 person was not added\", \"1 day left\". Its own copy of the fill function is gone; it uses the shared one.\n- **Upgrade Notices subtitle**, English and Chinese: it also names the permission sets apps suggest for every member, which the page lists since #43272.\n\nChinese text changes only in the delete confirmation and the Upgrade Notices subtitle.\n\n**Still open on this card:** \"1 people\" and \"1 positions\" on the permission set pages, in `permissionSetsCopy.ts`. #43210 and #43207 (for #43086 and #42981) edit that file. The finished change waits on `claude/issue-42386-wip`.\n\n## Why\n\nAn administrator reads this sentence just before a delete that cannot be undone. It said nobody was affected when people were.\n\n## Screenshots\n\nShowcase app on a live local server, this branch, desktop 1280 px, light theme. Only wording changes, so one picture per surface and language. Files are in the project folder `/mnt/project-files/card-42386/shots/`:\n\n| Surface | English | Chinese |\n|---|---|---|\n| Delete a set 2 people hold directly | `delete-held-en.png` | `delete-held-zh-CN.png` |\n| Restore a position, impact list, 1 person | `restore-impact-en.png` | `restore-impact-zh-CN.png` |\n| Upgrade Notices header | `upgrade-notices-en.png` | `upgrade-notices-zh-CN.png` |\n\nThe dialog texts fit. The page header draws its subtitle on one line and cuts what does not fit. At 1280 px the Chinese subtitle fits whole; in English the first two sentences fit and the last one is cut, as it was before.\n\n## Tests\n\n- `vitest run` over `views/setup/permission-sets`, `positions`, `accessOverview` and `upgradeNotices`: 29 files, 685 tests, all pass on the branch with current `main` merged in.\n- `pnpm run type-check` in `ui/packages/app-shell` (source and test programs): exit 0 on the same head.\n- eslint on the changed files: 0 errors.\n- New pins, English and Chinese: a set held directly, holders not served, no usage served at all. The plural pin of the first part now also reads the members and access overview texts.\n\n<details><summary>Ablation</summary>\n\nThe dialog put back to the old choice (position count alone): 6 failed, 2 passed. `Received: \"… No position or person uses it. This cannot be undone. …\"` for a set 2 people hold. Restored; `git diff HEAD` is empty.\n\n</details>\n\n## Acceptance notes\n\n- Only grants in force now are counted, as the server counts them. A grant that starts on a later day is not in the number.\n- When a position does use the set, the sentence is as before; its number already includes people who hold the set directly.\n- The Upgrade Notices texts still say \"1 notice(s)\" and \"1 adjustment(s)\" in English. Not changed here.\n\n## Verification\n\n- Read first: `permissionSetDeleteCopy.ts`, then the delete dialog in `PermissionSetPage.tsx`.\n- Two minutes: in Setup, Permission Sets, create a set, give it to one person under Usage, then More, Delete permission set. Expect \"No position uses it. 1 person holds it directly.\"\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (not touched)\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (no formatter ran; eslint on the changed files has 0 errors; the full run is CI's)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (not touched)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done. (full suites are left to CI)\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmSrmXoQweHuHhgKgex)_\n"
+}

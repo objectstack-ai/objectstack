@@ -1,0 +1,34 @@
+{
+  "number": 43320,
+  "kind": "pull_request",
+  "title": "perf(security): the access overview resolves every position's sets in one read, and says where its time goes",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "dependencies",
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T15:39:12Z",
+  "updated_at": "2026-12-22T18:42:37Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 7,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43320",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi95tRsn38pMF6JUQyMp16xy1)_\n\nFixes #42697\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 管理员在设置里打开「访问总览」和权限集列表时，等待变短；总览页在本地模拟远程数据库时约快一半，页面内容不变。\n- 总览页原来对每个岗位各查一次数据库，岗位越多越慢；现在所有岗位一次查完。\n- 如果出错，只会是这两页和「谁能操作这个对象」显示不出来或显示错，不影响任何人实际拥有的权限；可以直接撤回。\n- 无\n\n## What changes\n\n- **Access overview** (`GET /api/v1/security/access-overview`): every position's permission sets are resolved in one call, so the activation ledger is read once instead of once per position. `describeObjectAccess` (\"who may act on this object\") had the same loop in the same file and uses the same call.\n- **Organization-wide `sys_user_position` reads** in `@objectstack/core` (`countPositionHolders`, `describePermissionSetReach`) name the five columns they use, as the `sys_member` and grant reads beside them already do. Unnamed, each one also computed the assignment's record title, which costs a `sys_user` read. This is the part that shortens `GET /api/v1/meta/permission?include=usage`, and the position list's `?include=grants` also gets it.\n- **`Server-Timing` members**, one per step, recorded only when the request's timing is collected: `access-catalog`, `access-holders`, `access-sets`, `access-objects`, `access-exceptions`; `usage-reach`, `usage-adjustments`. `@objectstack/plugin-security` now depends on `@objectstack/observability` for this, as `rest` and `runtime` do.\n\nNo route, type, answer or admission changes. The memo alternative on the card is not built.\n\n## Why\n\nReadings from a local showcase server, main `be84a543` against this branch. The data: 15 positions, 19 permission sets, 138 objects, 3 members, SQLite. The \"remote\" columns add 20 ms before every SQL statement to stand in for a database a network hop away. SQLite runs statements one at a time, so reads a server would send in parallel are added up here. These are local readings, not staging ones; the first request after boot is left out.\n\n| `total`, ms, three readings each | main | this branch |\n|---|---|---|\n| overview, remote | 697 / 697 / 695 | 339 / 346 / 334 |\n| usage, remote | 294 / 301 / 285 | 270 / 274 / 266 |\n| overview, local | 38 / 38 / 36 | 22 / 28 / 19 |\n| usage, local | 15 / 18 / 18 | 16 / 16 / 17 |\n\n| SQL statements | main | this branch |\n|---|---|---|\n| overview | 31 | 15 |\n| usage | 13 | 12 |\n\n<details><summary>Which step held the time (remote, ms, third reading)</summary>\n\n| step | main | this branch |\n|---|---|---|\n| `access-catalog` | 0.1 | 0.1 |\n| `access-holders` | 66 | 42 |\n| `access-sets` | 329 | 23 |\n| `access-objects` | 5 | 5 |\n| `access-exceptions` | 132 | 108 |\n| `usage-reach` | 129 | 108 |\n| `usage-adjustments` | 0.2 | 0.3 |\n\nThe rest of each total is the request's own sign-in and grant resolution, about 160 ms here, which this change does not touch.\n\n</details>\n\nThe overview's statement count no longer depends on the number of positions. On usage the gain is one statement, about 8% in the remote reading and nothing measurable locally. The card's 300 ms target is for HotCRM on staging; it is **NOT MEASURED** here and needs a reading after deploy, where the new members will name the slow step.\n\n## Tests\n\n- `plugin-security`, whole suite: 340 files, 9704 passed, 52 skipped. `core`, whole suite without the repo project: 184 files, 4301 passed. Type check of both packages: exit 0.\n- New in `describe-access-overview.test.ts`: positions that share sets, with same-named ledger rows, get each position's own answer; the number of reads does not grow with the number of positions; a failed ledger read refuses with 503; one timing member per step; `describeObjectAccess` reads the ledger once.\n- New in `resolve-authz-context.grant-projection.test.ts`: both organization-wide readers name their columns.\n- Turned off to see the tests fail: without the shared read, 2 tests go red (54 reads instead of 14); without the column list, 2 core tests go red.\n- Derived gate list, 99 commands: 97 exit 0. `check:dual-build-cjs-loads` is **NOT MEASURED** locally (exit 3, it needs the ui packages built) and is left to CI. `check-empty-changeset --correction-only` exits 1 because this PR corrects no earlier changeset; the plain form exits 0.\n\n## Acceptance notes\n\n- The answers of both reads were compared whole between main and this branch on the showcase data: identical apart from the generated organization id.\n- A failed ledger read still refuses the whole overview (`503 SERVICE_UNAVAILABLE`), pinned with and without an organization.\n- Not changed here: every signed-in request pays the same extra `sys_user` read, because `resolveUserAuthzGrants` reads the caller's own `sys_user_position` rows without naming columns. A test pins that read as unprojected. Reported to the seat.\n\n## Verification\n\nRead first: `packages/plugins/plugin-security/src/security-plugin-position-access.ts` (`describeAccessOverview`, and the `inForce` argument of `resolvePositionPrincipalSets`), then `POSITION_HOLDER_ROW_COLUMNS` in `packages/core/src/security/resolve-authz-context.ts`. The risk to check is that reading the ledger for all positions together cannot move one position's answer: the shared-set test names a permission set after a switched-off position, and a permission row after a live one.\n\nTwo-minute check: start the showcase with `OS_SERVER_TIMING=true`, sign in as an administrator, and request `/api/v1/security/access-overview` with `curl -D -`. Expect the five `access-*` members and `db` at 15 queries.\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmTS4kodh75ja8G7Xw7 -->"
+}

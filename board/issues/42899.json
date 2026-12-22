@@ -2,8 +2,8 @@
   "number": 42899,
   "kind": "issue",
   "title": "界面上露出内部名和未翻译的英文：审批提示里的 excludeSubmitter、仪表盘空组件的数据集名、头像上传控件、AI 面板的上下文标签、手册里的状态机名",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,21 @@
   "labels": [
     "area:ux",
     "domain:ui",
-    "pm:queue",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-22T02:28:21Z",
-  "updated_at": "2026-12-22T06:05:46Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T18:36:05Z",
+  "closed_at": "2026-12-22T18:24:52Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42899",
   "body": "director#1 · hotlong · session_f4c42f815d5e47b39de5e9fb0d6d7864\n\nCategory: ③ maintainer-directed task · Source: maintainer (in session, 2026-12-22: 「测试出的问题用过fable分析合理性后立卡」); found in the director's HotCRM 7.1.0 browser test on staging tenant huayan (staging build of cloud main, HotCRM 7.1.0 with all six modules), each finding reviewed by a second model before filing\nBatch-of: 12 · HotCRM 7.1.0 browser test 2026-12-22\nReader: the objectstack lane for domain:ui plus `packages/plugins/plugin-approvals` translations; one PR, or one per place if the lane prefers.\nDedupe: `repo:objectstack-ai/objectstack excludeSubmitter` → 47 (nearest #40531 closed 2026-12-10 — other approval messages, not these four); `… WidgetEmptyState 数据源` → 1, unrelated; `… Upload Avatar` → 130, nearest #36779 / #36610 closed (picture proportions, not the label). None covers these places.\nGrading: area:ux · Bug · priority:p3 (wording; nothing breaks)\n\n## 维护者速读\n测试中在五处看到工程用名或英文直接给了最终用户。都是小改动，合在一张卡里。\n\n## Readings (staging huayan, 2026-12-22, Chinese locale)\n1. Approval tab on a timesheet / expense report / travel request with no other approver: 「本步骤设置了 excludeSubmitter，提交人已从审批人中移除，且没有其他人可以处理。」 — source `packages/plugins/plugin-approvals/src/translations/messages.ts` ~407–410 (four zh messages carry the key name).\n2. Empty dashboard widgets: 「数据源： time_utilization」「数据源： project_financials」「数据源： case_metrics」 — `ui/packages/plugin-dashboard/src/WidgetEmptyState.tsx` (`sourceLabel`).\n3. Contact form avatar control: 「Upload Avatar」「PNG, JPG up to 5MB」 — `ui/packages/fields/src/widgets/AvatarField.tsx` ~191, English on `origin/main`.\n4. AI panel opened on a record first shows the context chip 「crm_project · a4NuIeCFqy8QgG-G」 (object name + record id) before switching to the record's name.\n5. HotCRM service manual page (`crm_service_cases.zh.md` ~14–18, a live state-machine block) renders the rule's machine name 「case_status_progression」 as its title. Whether the renderer should use the rule's label or HotCRM should give the rule one is for the lane to settle; move that line to hotcrm if it is the latter.\n\n## Acceptance\n- Lane-run: for 1–3, a test or snapshot in zh-CN showing the translated text and no machine name; for 4, the chip shows the record name from the first render; for 5, the PR says which side fixed it."

@@ -1,0 +1,33 @@
+{
+  "number": 43301,
+  "kind": "issue",
+  "title": "An invitee who comes back from a provider sign-in to a revoked or expired invitation stays on \"Loading invitation…\" for good",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:ui",
+    "finding",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T14:53:28Z",
+  "updated_at": "2026-12-22T16:30:38Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43301",
+  "body": "repo:objectstack@sunhaolin · sunhaolin · session_017xRBcTvkXUKowJYK36UhBC\n\nFiling gate: ② a fleet finding, met by the card thread of #42893 while testing its change. It is older than that change. ⛔ Not a claim.\nType: Bug · Suggested grade: p3.\nIf-never-done: customer-visible — the person sees a page that never finishes loading, with no reason and no button.\n\n## 维护者速读\n\n收到邀请的人用第三方账号登录回来，如果这时邀请已经被撤回或过期，页面会一直停在「正在加载邀请」，不说原因，也没有按钮。应该显示邀请已失效的提示。现在不需要你做什么。\n\n## What happens\n\n`ui/packages/app-shell/src/console/organizations/manage/AcceptInvitationPage.tsx`: back from a provider sign-in, the page redeems the invitation through `acceptInvitationOneStep`. When that call throws, the code falls back with `setProviderReturn(false)`, which should let the page's ordinary lookup run and show its answer. The lookup effect reads `providerReturn` but does not list it in its dependencies, so it does not run again, and the page keeps its loading text. ESLint warns about that line.\n\n## Evidence\n\nSeen in jsdom with a mocked refusal of `acceptInvitationOneStep`. By reading, an invitation revoked or expired while the person is at the provider makes the server throw. Not tried in a browser or against a real provider.\n\n## Expected\n\nThe page falls back to its ordinary lookup and shows what that answers, such as the not-found or expired sentence.\n\n## Acceptance\n\n- A test in which the redemption is refused after a provider return, and the page then shows the lookup's answer. It fails on today's code.\n- The redemption still runs once.\n\nDedupe: open issues searched for \"AcceptInvitationPage\" and \"Loading invitation\"; only #42893, which is another defect."
+}

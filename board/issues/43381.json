@@ -1,0 +1,33 @@
+{
+  "number": 43381,
+  "kind": "pull_request",
+  "title": "fix(metadata-protocol): over a disabled package, the refused write names the enable when an old customization is hidden with it",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T17:04:39Z",
+  "updated_at": "2026-12-22T18:52:04Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43381",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBFfkK6RocCg6Lo3nMdHaG4f)_\nPart of #42036\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 软件包停用后，如果它带的仪表盘、报表或邮件模板上还留着一份早先的旧式定制，管理员去保存、发布、删除或回滚时，提示现在会说「请先启用该软件包」；以前会叫他把内容另存到配套的定制包里。\n- 照以前的提示做会显示成功却什么都看不到，重新启用后旧定制还会被悄悄顶掉；您已定过这种情况的办法是先启用，这次让提示和它一致。\n- 只换了这一种情况下的提示文字，该拒绝的照样拒绝，不动任何数据；可以直接撤回。\n- 无。\n\n## What changes\n\nOne message, in one case, for a dashboard, a report or an email template. A write that names no package of an item a read-only package ships is refused `403 NOT_OVERRIDABLE` (the ADR-0146 D11 close). The sentence sends the caller to the base's paired `.custom` package.\n\nWhere every package holding the name is disabled **and** a row or draft is stored for it under no package, that advice is wrong. The stored row is the disabled package's customization, hidden with it. The prescribed write succeeds, shows nothing, and after the enable is served in place of the hidden row. ADR-0150 D3 (note of 2026-11-26) already rules the remedy for such a row: the enable, never `?package=`.\n\n| Stored under no package, base disabled | Before | Now |\n|---|---|---|\n| a row, a draft, or both: save, draft save, publish, delete, rollback | `403`, write it into the pair | `403`, enable the package first |\n| the same: draft discard | `409`, enable the package first | unchanged |\n| nothing | `403`, write it into the pair | unchanged |\n\nThe new sentence, for the save (474 to 478 characters for this name across the verbs; the client cut is 500):\n\n> Enable the package that holds email_template 'acme.welcome' first (GET /api/v1/packages shows which packages are disabled; PATCH /api/v1/packages/:id/enable enables one). Nothing was written. Every package holding the name is disabled, and the row stored for it under no package is that package's customization, hidden with it. Naming a package (?package=) does not reach that row. Enabled, this save is still closed (ADR-0146 D11); its refusal then says where the row goes.\n\nThe code, the status, and the close's place ahead of the disabled-holders judgment do not move.\n\nA `view` and a `translation` meet the same close and keep its old sentence. The disabled-holders judgment covers the types the registry reads by package, and these two are not among them yet: #42953 carries that. This PR asks the one judgment and adds no second spelling of it, so their sentence follows when #42953 lands. Both are pinned as controls.\n\nHow it is decided:\n\n- `packagelessCloseSubject` already read the item's rows of every state and package. It now also hands on whether one is stored under no package, so there is no second store read.\n- `ProtocolWriteGatesFacet.packagelessOverlayWriteRefusal` asks the existing judgment, `packagelessHolderRefusal`, whether every holder is disabled. There is no second spelling of that condition.\n- `hiddenCustomizationSentence` in `protocol-packaged-base-refusal.ts` is the new text.\n\nRead first: the ask in `protocol-write-gates.ts`.\n\n## Tests\n\n`packages/objectql/src/disabled-holder-packageless-row-doors.test.ts`, one new `describe` in the existing harness file, 28 cases:\n\n- Five doors × (a row, a draft only, both). Each asserts status and code, the remedy first, no package or pair id in the message, at most 500 characters, and every stored row byte-identical. Each then enables the package again and checks what the sentence promises: the row is served as stored, and the same request reads the ordinary close sentence, which names the ceremony that moves the row.\n- Controls: nothing stored, and a row stored at another locale only, keep the ordinary sentence; the draft discard keeps its `409`.\n- The save of a dashboard and of a report with a row stored: the enable, no package named, nothing written. The save of a view and of a translation: the ordinary sentence, unchanged (#42953).\n\n| Run | Result |\n|---|---|\n| New tests, source unchanged | 15 failed, 32 passed |\n| With the change | 47 passed |\n| Ablation: the sentence chosen from the stored row alone, holders not judged (rebuilt, mutation confirmed in `dist/`) | 15 failed, 32 passed, at the enabled-package control |\n| Restored and rebuilt | 47 passed |\n| With the four other types added | 51 passed |\n\nThe whole `@objectstack/metadata-protocol` suite passed before the merge of `main`: 439 files, 24892 tests. After the merge, 6 related `objectql` files: 337 passed. `typecheck` of both packages: exit 0.\n\nI searched the runtime, REST, dogfood and Setup UI tests for other pins on this sentence in this cell and found none.\n\n## Acceptance notes\n\n- The ADR-0150 note and the two docs sentences that describe this refusal follow in a second pull request, because `docs/adr/` lands separately.\n- An item a kernel package ships keeps its own sentence, which offers no pair and no `?package=`. The disable door refuses platform packages, so that case was read, not run.\n- Run in process. The five doors on `email_template`; the save alone on the other four types.\n\n## Verification\n\n`pnpm --filter @objectstack/objectql exec vitest run --project local src/disabled-holder-packageless-row-doors.test.ts` after building its dependencies. Expect 51 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzhuNRZRpXzNdc87inw\n\n<!-- signed: repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzhuNRZRpXzNdc87inw -->\n"
+}

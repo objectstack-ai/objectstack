@@ -1,0 +1,36 @@
+{
+  "number": 43359,
+  "kind": "pull_request",
+  "title": "docs(ui): say which create forms honour suggestFrom, and teach the quiet face of an API binding",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T16:29:53Z",
+  "updated_at": "2026-12-22T19:33:34Z",
+  "closed_at": "2026-12-22T19:33:32Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T19:33:32Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43359",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9DxBWM5sv5VVtjYwC8xEeuo)_\n\nFixes #42346\nPart of #41810\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- **用户能看到什么变化：** 只有说明文字变了。文档现在讲清楚：新建表单会按名称自动填接口名，哪些新建入口有、哪些没有；页面上的小数字在加载中或读取失败时，可以只显示一个浅色短横线。\n- **为什么做：** 这两项功能已经上线，但说明里没写，或者提到了外部用不到的名字，搭应用的人不知道能用、在哪里能用。\n- **出错会怎样：** 不影响运行。最坏的情况是某句说明不准，改文字即可。\n- **要你做什么：** 不需要做什么，审核通过后由专区合并。\n\n## What changes\n\nText only. No behaviour, type or schema changes.\n\n| File | Change |\n|---|---|\n| `ui/packages/components/README.md` | Lists `form` and adds a section on `suggestFrom`: create forms only, stops at the first edit of the target, every layout this renderer draws, and the three create surfaces that do not honour it. |\n| `content/docs/frontend/plugins/plugin-form.mdx` | New section on `suggestFrom` with a table of which create surfaces suggest, and the fact that nothing on the server reads the key. |\n| `content/docs/ui/pages.mdx` | New section on `face` for an element's API binding: what each value draws, that the failure is still told, what a `stat` keeps, and when `visibleWhen` is judged. Checked example. |\n| `ui/packages/react/README.md` | The quiet face paragraph describes the dash and no longer names a component the package does not export. |\n| `ui/packages/core/src/registry/Registry.ts` | One TSDoc sentence on `drawsQuietFace`: the frame props handed with the node are the authored values, so a `${…}` hole in one arrives as written. |\n\nChangeset: `patch` on `@object-ui/components`, `@object-ui/react` and `@object-ui/core`.\n\n## Tests\n\nNo test is added: no code path changes. The new `pages.mdx` example is type-checked by `check:skill-examples`.\n\n## Acceptance notes\n\n- `content/docs/frontend/data-source.mdx` already documents both faces on `main`, so it is not touched.\n- The `pages.mdx` text is a separate section, so it does not meet the lines PR 43223 rewrote. That PR is on `main` now, and a trial merge of this branch with that `main` is clean.\n- The skill half of card 41810 is its own pull request, because `skills/**` lands by another route. That is why this one says \"Part of\" for that card.\n\n## Verification\n\nRun in this container. The gate list is the one `dispatch-gates --commands` derives (67 commands). The full list ran on cda16c88.\n\n- **Follow-up commit 7fc24d92.** CI's `check:doc-snippets` was red on the first head: the two `suggestFrom` snippets were bare object members and did not parse. They are now `const fields = { … };`. Each snippet compiled on its own under `--strict` gives 14 errors before and 0 after. The whole gate needs 33 built packages, so CI judges it. The doc gates and `check:skill-examples` ran again and exit 0.\n- CI's Ruling-ref step was also red on the first head, because GitHub answered HTTP 503 when it read a card.\n\n- **Passed:** `check:skill-examples` (the new `pages.mdx` example is one of its blocks), `check:docs`, `check:doc-anchors`, `check:doc-frontmatter`, `check:doc-authoring`, `check:doc-formula-expressions`, `check:doc-security-posture`, `check:docs-spec-enumerations`, `check:docs-single-h1`, `check:docs-transcript-drift`, `check:published-readme-links`, `check:skill-identifier-liveness`, `check:corpus-claim-drift`, `check:role-word`, `check:vendor-version-stamps`, the changeset checks and the other path-derived gates. 62 commands exit 0.\n- `pnpm --dir ui exec vitest run scripts/`, in two halves: 5259 tests passed, 2 skipped, 0 failed (the first try of the second half ran out of memory; it passed with two workers).\n- **Not measured here, left to CI:** `check-adr-0087-registration --self-test`, `check-comment-mask-corpus` and `check:changeset-gate-self-tests` ran past the time limit of 9 minutes here. The type check of `ui/packages/core` was not run, because the only change there is a comment.\n- `check-empty-changeset --correction-only` answers that its route does not apply, because this pull request edits no existing changeset.\n- A trial merge with `main` at edbdd0e6 is clean.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmPsHwLUiDjiDpg7qWS)_\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmPsHwLUiDjiDpg7qWS -->\n"
+}

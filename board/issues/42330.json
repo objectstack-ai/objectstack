@@ -2,8 +2,8 @@
   "number": 42330,
   "kind": "issue",
   "title": "[Console] Expression user binds the active organization id (current_user.organizationId)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,21 @@
   "labels": [
     "area:ux",
     "domain:ui",
-    "pm:queue",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-20T06:02:02Z",
-  "updated_at": "2026-12-22T07:25:18Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T16:46:50Z",
+  "closed_at": "2026-12-22T16:42:32Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42330",
   "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4d1D7dvykSdNSjhd8Yy\n\nFiled split out of #41502 under the maintainer's ruling (see below).\n\n## Problem\n`EvalUserSchema` declares `current_user.organizationId` and the server already binds it (`packages/objectql/src/engine-execution-plumbing.ts:249-254`), but the console's `buildExpressionUser` (`ui/packages/app-shell/src/providers/expressionUser.ts:158-183`) builds the expression user without it. A declarative `visible` reading `current_user.organizationId` errors in the console and fail-closed hides the action for everyone (e.g. Set Active on the organization record page, #41502). The value exists on the session as `activeOrganizationId` (`ui/packages/auth/src/types.ts:137`), not on the user.\n\n## Ruling\nRuling-ref: 「A 控制台补上组织ID」 — Elon, decision card in the seat's #41502 decision thread, 2026-12-20 06:01Z; card text: the console binds the active organization id; six call sites and a published function signature change; it touches the 2026-08-27 ruling; done on a separate card.\n\n## Scope\n- `buildExpressionUser` takes the session's active organization id and binds `organizationId`; the six mount points pass it: `AppContent.tsx:347`, `RecordFormPage.tsx:298`, `AccountMenu.tsx:121`, `HomeLayout.tsx:153`, `DocsPortalShell.tsx:105`, console `InternalFormRoute.tsx:92` (re-read at dispatch).\n- The 2026-08-27 ruling note at `expressionUser.ts:110-120` refuses a second, wider entry point: the change widens the one entry by exactly this declared member, no second door; update that note to say so with this card's Ruling-ref.\n- `ConditionBuilder.tsx:360-378` `CONTEXT_SUBJECTS` follows the bound member.\n\n## Acceptance\n- A `visible` reading `current_user.organizationId` evaluates the same in the console as on the server (test at each mount family).\n- Published app-shell export changes: `Clause-②: yes (widening)` + L2.\n\nPremise re-check: `grep -n \"organizationId\" ui/packages/app-shell/src/providers/expressionUser.ts` (expect no binding before the fix)."

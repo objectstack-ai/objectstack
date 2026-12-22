@@ -2,8 +2,8 @@
   "number": 41497,
   "kind": "issue",
   "title": "Hero avatar is always round: allow a square (rounded-corner) shape for logos",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,18 +12,21 @@
   },
   "labels": [
     "area:ux",
-    "pm:queue",
     "priority:p3"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-15T14:10:55Z",
-  "updated_at": "2026-12-15T15:17:41Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T19:00:11Z",
+  "closed_at": "2026-12-22T18:40:00Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41497",
   "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\nSource: cloud#5756 (T2 of topic objectstack-ai/cloud#5744), PR objectstack-ai/cloud#5787.\n\n\nThe mockup draws the organization logo as a rounded square (radius 10px) on 我的组织. `hero`'s `avatar` draws the `Avatar` primitive, round, with no shape option, so a square logo has its corners cut. Ask: an optional `avatar.shape: 'round' | 'square'` (rounded-md)."

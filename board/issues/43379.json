@@ -1,0 +1,32 @@
+{
+  "number": 43379,
+  "kind": "issue",
+  "title": "lint i18n: the translation check never asks for the heading over a child table, nor for a tab title an arrangement gives a related list on another package's object",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:devx",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T17:03:35Z",
+  "updated_at": "2026-12-22T18:33:09Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43379",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzf4RJNY3FszGBKdJSZ\n\nFiling gate: ① (named landing: `packages/lint/src/i18n-walk.ts`; reach: `os i18n check` and `os i18n extract`, the first row measured on the built walk) · Source: fleet (found by the build of PR #43371, cards #42361 and #42362)\nGrade: area:package · Bug · Impeded (a missing translation is not reported; the page shows the source text) · developers who translate an app → priority:p3\nIf-never-done: customer-visible — a person who reads the app in another language sees the heading over a line-item table in the source language, and the check that should have said so passed\n\n## Problem\n1. **The heading over a child table.** A field group that holds a child table (`fieldGroups[].relatedList`) gets no `objects.OBJECT._sections.GROUP.label` key, on the project's own objects too. `content/docs/ui/translations.mdx` names exactly that key for this heading (\"Inline child-grid heading\"). So `os i18n extract` does not write it and `os i18n check` never asks for it. Measured with an own object and with a placed group.\n2. **A tab title given by an arrangement.** A `.custom` package can give a related list on an object outside the project a tab title of its own. It gets no `_relatedLists` key: `pushRelatedListLabels` is called only for objects the project defines. Read, not run.\n\n## Expected\nBoth texts get their key in `os i18n extract`, and `os i18n check` reports them when a language has no translation.\n\n## Needs the maintainer's word before a build\nBoth make a strict check ask for more: a project that passes `os i18n check --strict` today can fail after the change. That is a declared narrowing, as PR #43371 is for two neighbouring cases. Its ruling (7957699293 on #42361, 「两处一起改」) covers those two cases, not these.\n\n## Done when\n- The maintainer has said yes to the stricter check, or the page is corrected to say the key is not asked for.\n- Tests hold: a child table on an own object, on a placed group, and a group whose heading the page does not draw, which is never asked for.\n- The tab title has one test with an arrangement and one without.\n\nBusiness reason: a team that ships an app in several languages finds every untranslated heading before its users do.\nReader: the seat that claims the next `area:package` card, after the ruling.\nRelated: #42361, #42362, PR #43371 (same file, lands first).\nDedupe: REST search, is:issue, open and closed, for `i18n check child table heading _sections`, `relatedList field group heading translation key`, `_relatedLists key custom arrangement`: near hits #36528 and #36595 (closed: the key itself and its refusal); none on these two.\n\n**Dedupe words:** i18n walk fieldGroups relatedList _sections key child table heading pushRelatedListLabels arrangement strict"
+}

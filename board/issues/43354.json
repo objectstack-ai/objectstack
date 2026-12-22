@@ -1,0 +1,33 @@
+{
+  "number": 43354,
+  "kind": "pull_request",
+  "title": "docs(adr): ADR-0138 D2 notes what else stops or ends a calendar link",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T16:25:28Z",
+  "updated_at": "2026-12-22T19:02:33Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43354",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsVgMqR7iBEkidi35ALhYMPG)_\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：用户无感，只给设计记录 ADR-0138 补一段带日期的说明，写明还有三件事会让日历订阅链接停用或删除：组织要求多因素认证而成员还没设置（暂停，设置后恢复）；企业目录停用成员（删除）；删除单点登录提供方后成员没有任何登录方式（删除）。\n- 为什么做：这三条规则已随 PR 42680 和 42864 上线，设计记录还停在 12 月 21 日那段说明，其中几句要和新规则对照着读。\n- 出错会怎样：最坏是记录里某句话写得不准，后来的开发照着它做错；只新增文字，没有改写原有句子，可以直接撤回。\n- 要你做什么：请审阅新增文字，批准并合并。\n\n## What changes\n\n`docs/adr/0138-guest-model-anonymous-principal-doors-grants-and-organization.md`, add-only (+74, no existing line changed), in two places:\n\n- **Status block**: one `· **Amended** (2026-12-22, …)` entry, after the one of 2026-12-21.\n- **Under D2's table**: one dated note, \"Amended 2026-12-22 — what else stops or ends a calendar link\", after the note of 2026-12-21. It states:\n  - the three rules, each as `main` holds it: an `account`-scope authentication policy on the owner stops the link while it holds; a directory deactivation deletes the owner's links; deleting an SSO provider deletes the links of the people it leaves with no way to sign in, and who keeps theirs;\n  - which passages of the 2026-12-21 note to read with these rules: what stops a link, the four ways the door does not match a key, the uniform refusal and its `503`, and what a request costs;\n  - the enforcing files and the tests that pin each rule.\n\nNo code changes and no decision is rewritten.\n\n## Why\n\nOrder: comment 7954908588 on #42665, the ADR-0138 row. PRs #42680 and #42864 each noted that the ADR text follows separately, because `docs/adr/**` is governed.\n\n## Verification\n\nDocs only, so no test. Every sentence was written from the merged files at `origin/main` c1c751f3, not from the order's wording. `node scripts/pm/dispatch-gates.mjs --commands` derives 21 commands for this diff; all 21 were run and exit 0.\n\nRead first, by risk:\n\n1. \"The four ways the door does not match a key\", against `calendar-feed-routes.ts#readCalendarFeed`, `calendar-feed-revocation.ts` and `sso-provider-lifecycle.ts#suspendStrandedUsers`.\n2. The cost bullet and the `503` sentence, against `auth-manager-password-session-policy.ts#resolveUserAuthGates`.\n3. Rule 3's exceptions, against `unlinked-sign-in.ts`.\n\nTwo-minute check: `git diff origin/main -- docs/adr | grep '^-' | grep -v '^---'` prints nothing.\n\n## Acceptance notes\n\n- The 2026-12-21 note's sentences on the door's rate limit and on an object whose metadata cannot be read are left alone. PR #42799 changed both behaviours, and card #42883 carries their revision. The new note says so.\n- The changeset of #42680 says a policy that cannot be read answers `503`. The code answers `503` when the policy computation rejects, while a lookup that fails inside it answers no posture. The note states what the code does.\n- Contract review 7960785184 passed head `c3dbd5bb` with one should-fix finding and three nits, all answered at `4cc167a4`: the cost bullet names password expiry as a condition (S1), the maintainer's choice links its record (N1), rule 2 covers every directory change that leaves the user inactive (N2), and a request, not a timer, refreshes the policy snapshot (N3).\n- The text was drafted below the tier an ADR asks for, which this thread cannot raise. The contract review of this text compensates.\n- No changeset: `docs/adr` only (`skip-changeset`).\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (not touched)\n- [x] 2. Every name I added uses the casing for its kind. (no name added)\n- [x] 3. No formatter ran; `pnpm lint` passes. (no code)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request. (a no-card order)\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset. (nothing publishes)\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (not touched)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [x] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcUnQWHrP9rrs2W6Du6\n\n<!-- signed: security@sunhaolin · sunhaolin · session_017xRBcUnQWHrP9rrs2W6Du6 -->\n"
+}

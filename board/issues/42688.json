@@ -2,8 +2,8 @@
   "number": 42688,
   "kind": "issue",
   "title": "Setup's Access overview, Positions and Permission sets each download the full package list (4.2 MB) to read three fields per row",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,18 +13,21 @@
   "labels": [
     "area:ux",
     "domain:ui",
-    "pm:queue",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-21T23:20:05Z",
-  "updated_at": "2026-12-22T00:28:28Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T16:47:06Z",
+  "closed_at": "2026-12-22T16:42:32Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42688",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n_Measured in the browser on 2026-12-22 (network level: Resource Timing and Server-Timing); cause read against `origin/main` d6f762b1e2._\n\n## Observed\nHosted environment (staging runtime, build reporting 19.0.0), 2026-12-22, Setup, in-app navigation:\n- Access overview 4.4 MB, Positions 4.3 MB, Permission sets 4.3 MB of API data per open; in each, `GET /api/v1/packages` is 4.2 MB decoded.\n- That response is `no-store` with no `ETag`, so every visit downloads it again.\n- The other requests on these pages total under 200 KB.\n\n## Cause\n- `ui/packages/app-shell/src/views/setup/positions/useSetupPositions.ts#useSetupPositions` and `ui/packages/app-shell/src/views/setup/permission-sets/useSetupPermissionSets.ts#useSetupPermissionSets` call `fetchPackages()` and keep `{ id, name, writable }` per row. `AccessOverviewPage` and `UpgradeNoticesPage` mount the same hooks.\n- `ui/packages/app-shell/src/views/studio-design/packages-io.ts#fetchPackages` reads the full list, every manifest whole. The slim form already exists: `GET /api/v1/packages/summary` (#42129, `packages/runtime/src/domains/package-summary-read.ts`) serves `manifest.{id,name,scope,namespace}` + `writable` with an `ETag`, and `parsePackages` reads it unchanged. Only `fetchSessionPackages` uses it today.\n- Scales with installed packages and their manifest size, not with record count.\n\n## Expected\nThese pages read the package summary: a few KB, revalidated to a bodiless `304` when unchanged.\n\n## Fix direction\n- Recommended (no contract change): export a summary-backed reader from `packages-io.ts` and use it in the two Setup hooks. Check the other `fetchPackages` callers outside Studio (`HomePage`, `CommandPalette`, `useActionLedger`) for the same move.\n- Alternative: have `GET /security/access-overview` and the position / permission lists carry each package's name and writable verdict, removing the request. That changes served shapes and needs a maintainer decision.\n- Expected: about 4.2 MB and 0.5-1 s less per open of each page; more on a slow link.\n\n## Re-check\nOn main, open Setup -> Positions with DevTools Network: no request to `/api/v1/packages` without `/summary`; total transfer for the page under 300 KB; package names and the read-only posture still shown on each row."

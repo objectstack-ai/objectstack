@@ -1,0 +1,34 @@
+{
+  "number": 43281,
+  "kind": "issue",
+  "title": "Developers open the draft pull request when they want CI, not at the first push",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:devx",
+    "pm:dispatched",
+    "priority:p1",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-22T14:34:51Z",
+  "updated_at": "2026-12-22T18:26:27Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43281",
+  "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nIf-never-done: `nothing — kept: maintainer-directed — 「立卡：草稿阶段少跑全套测试。」`\n\nFiling gate: ③ a direct order of the maintainer, 2026-12-22 · Source: maintainer\n\n## 维护者速读\n- 是什么：现在开发 agent 第一次推送就开草稿 PR，之后每推一次都跑一遍检查。改成先只推分支，需要跑检查时再开草稿 PR。\n- 为什么：24 小时里 620 次 PR 检查有 473 次在草稿阶段跑，很多结果没人用，却占着机器。\n- 省多少：最多约占全部机器时间的 13%；如果开发中途仍要看一次检查结果，大约省一半。\n- 代价：问题会晚一些才发现。合并前的检查一项不少。\n- 要你做什么：规则文件在受管范围，合并时需要你批准。\n\n## What happens\n\nA push to a branch with no pull request starts no CI (`ci.yml` runs on `push` to `main` only). A push to a branch with an open pull request, draft or not, starts the pull request battery. Neither `ci.yml` nor `lint.yml` looks at the draft state.\n\nThe rules open the pull request early, and ask for many pushes:\n\n- `.claude/skills/pm-dispatch/references/area-lease.md`: 「首推即开 draft PR」\n- `.claude/agents/os-dev.md`: 「每个可编译小步即 commit + push;有可展示内容即开 draft PR」\n- `AGENTS.md`: push a WIP commit before every step that takes minutes\n\nMeasured from 2026-12-21 13:30Z to 2026-12-22 13:30Z:\n\n| Reading | Value |\n|---|---|\n| CI pull request runs | 620, of which 473 were created while the pull request was a draft |\n| CI pull request runs per merged pull request | 2.6 |\n| Test Core and Test UI minutes on draft pushes that were not the last | 62,300, about 13% of the day (upper bound) |\n\n## Wanted\n\nThe process road, which changes no gate and no workflow:\n\n1. A developer pushes to the branch as often as before. The WIP rule in `AGENTS.md` stays: a push without a pull request costs nothing.\n2. The draft pull request is opened when the developer wants the CI verdict: local checks have run, and the work is ready to be read.\n3. After that, pushes are gathered: fix what the run named, then push once, not once for each fix.\n\n## Keep working\n\n- **Taking over a stopped session** relies on the pushed branch. Check that every step which looks for a draft pull request finds the branch instead: `area-lease.md` (hand-over near 80%: 「每工作分支留 draft PR」), `dispatch-runbook.md` (subscribe as soon as the draft exists), `execution-duties.md` (governed line count at the first draft; direct acceptance when a report is missing).\n- **Overlap between lanes.** `overlap-check.mjs` and `check-handover.mjs --inflight` read open pull requests. Until one exists, the file surface in the `Claim:` comment has to be enough. Measure that before the rule lands; if it is not enough, fix that first.\n- `check-dispatch-gates.mjs` and the other `scripts/pm` readers of the draft state give the same answers.\n\n## Not in this card\n\n- ⛔ No change to the required checks, and none to the merge queue's battery.\n- The workflow road (skip the shards while the pull request is a draft) is not taken. A skipped required check reads as green, so it would weaken a gate (#22998).\n\n## Done when\n\n- The texts above say one thing, in one place, and the others point to it.\n- Over 24 hours after landing, CI pull request runs per merged pull request are read again and posted here, against 2.6.\n\nGrade: `priority:p1`, set by triage beside its sister card on cancelling dead merge groups; the maintainer named no grade · `area:fleet` · `domain:devx` · Task · size S. Tier H: `AGENTS.md` and `.claude/**` need the maintainer's approval.\n\nDedupe: searched open and closed issues on 2026-12-22 for `draft pull request CI`, `open draft PR later full battery` and `WIP push draft CI cost`. None is this.\n"
+}

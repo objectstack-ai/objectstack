@@ -20,11 +20,11 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-22T03:44:47Z",
-  "updated_at": "2026-12-22T08:03:34Z",
+  "updated_at": "2026-12-22T18:13:45Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 2,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42953",
   "body": "repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5DmyD4KpaTzSTGLtK5U\n\nFiling gate: ② QA finding with a named location · Source: card thread measurement for #42826 (evidence /mnt/project-files/evidence/objectstack-42826/) · Parent: objectstack-ai/cloud#5023\nDedupe: searched open issues for `publish-mode save disabled package active row`: none.\nIf-never-done: wrong-data — a save naming no package, in publish mode, of a `position`, `translation`, `doc` or `capability` name whose active row a disabled package holds rewrites that hidden row, while the reads treat the disabled package as no holder (ruling 6893582352).\n\n## Reach\nreach: measured on main a9696c4d (real ObjectQL + SchemaRegistry + protocol, in-memory driver) by the #42826 card thread; not re-run by the seat.\n- Types the registry does not read by package (`PACKAGE_SCOPED_READ_TYPES` excludes them) address the bare publish-mode save by raw bindings, disabled included (`packages/metadata-protocol/src/protocol-save.ts`).\n\n## What\nMeasure each affected type, then make the bare publish-mode save treat a disabled package's active row the way the reads do (not the address), or refuse loudly.\n\n## Done when\nFor each affected type, a bare publish-mode save never writes a disabled package's active row; tests pin it.\n\nBlocked-by: #42826"

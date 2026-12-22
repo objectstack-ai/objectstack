@@ -1,0 +1,37 @@
+{
+  "number": 43276,
+  "kind": "pull_request",
+  "title": "fix(runtime,cli): quiet first boot on a new database, and os dev promises an in-place upgrade only when it makes one",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T14:25:46Z",
+  "updated_at": "2026-12-22T17:09:06Z",
+  "closed_at": "2026-12-22T17:09:04Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T17:09:03Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43276",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwB1iGZL42559FWomXrK65dPo)_\n\nPart of #42852\n\nRows 4 and 5, and the invoice comment of row 7. The card stays open for its other rows.\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:第一次在全新数据库上启动服务,不再出现一条吓人的数据库报错;用旧版 Postgres 开发库启动开发模式时,不再先说会自动升级、下一行又说不会。\n- 为什么做:升级验收时发现这两处提示会让人以为系统坏了,或以为数据已被处理,实际都没有。\n- 出错会怎样:最坏是启动检查晚一步给出拒绝,数据不受影响;可以直接撤回。\n- 要你做什么:无\n\n## What changes\n\n**Row 4: the false database error on the first boot of a new database.** Measured, not read: the line comes from the protocol 19 boot guard (`FormTypeSwitchBootGuardPlugin`), not from plugin-auth. Its early half reads `sys_migration` when the drivers are connected and before the schema sync has created any table. The guard already treated the refused read as \"decide later\", but the SQL driver had reported it by then.\n\n`packages/runtime/src/form-type-switch-boot-guard.ts` now asks the driver's existing catalog read, `listPhysicalColumns`, before it reads the row. Only a catalog that answers with no columns skips the read. A driver without that member, or a catalog read that fails, reads the row as before. No log level changed, and no new catch hides a failed row read.\n\n**Row 5: `os dev` on a database it cannot upgrade in place.** The database is now resolved before anything is printed. \"os dev upgrades it in place, keeping a copy first\" is printed only for a local SQLite file. The refusal text is unchanged.\n\n**Row 7: the invoice comment.** On main the record page heads a placed table with the `label` of the `relatedLists` entry, or the child's plural label when there is none (\"Invoice Lines\" here). The group's label heads the form's grid only. The comment on the `lines` group says so now. The comment on the `account` lookup in the same file made the same claim about the Account's `invoices` group and is corrected with it.\n\nRiskiest hunk: `refuseBeforeWrites` in `packages/runtime/src/form-type-switch-boot-guard.ts`.\n\n## Tests\n\n- `form-type-switch-boot-guard.kernel.test.ts` (runtime): 33 passed. New: an empty database boots twice with no refused read reported; a `sys_migration` that is there and cannot be read is still reported.\n- Without the new check, the empty-database case turns red. With the check answering \"absent\" for every database, the two existing \"refused before the schema sync\" cases turn red.\n- `dev-organization-ownership-recover.test.ts` (cli): 5 passed. New: a database that is not a local SQLite file gets the refusal and nothing in front of it. The file now loads the packages `dev.js` imports lazily at collection, as `check:test-source-alias` asks of an edited test.\n- `typecheck` of `@objectstack/runtime` and `@objectstack/cli`: exit 0.\n\n| Real boot of a minimal config with no plugins | Before | After |\n|---|---|---|\n| `os serve` / `os start`, empty SQLite file, first boot | 1 `DATABASE_ERROR` line | 0 |\n| The same, second boot | 0 | 0 |\n| `os serve`, empty PostgreSQL 16 database | not run | 0 |\n| `os dev`, PostgreSQL 16 database without the ownership marker | not run | the guard's refusal, then only \"does not upgrade it in place\" |\n\n\"Before\" was measured with `os serve`, \"after\" with `os start`.\n\n## Acceptance notes\n\n- `packages/runtime/src/form-type-switch-boot-guard.ts` and its kernel test are outside the claim's file surface. `check-handover --inflight` found no claim that holds them.\n- The whole `@objectstack/runtime` suite did not finish within 9 minutes on the shared container and is left to CI. The boot-guard files and the `os dev` files ran locally.\n\n## Verification\n\nIn an empty directory with a minimal `objectstack.config.ts`, run `OS_DATABASE_URL=file:./new.db os start`. Expected: the server is ready and no line says `no such table: sys_migration`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzf4RJNY3FszGBKdJSZ\n"
+}

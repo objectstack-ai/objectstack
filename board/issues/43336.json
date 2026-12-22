@@ -1,0 +1,32 @@
+{
+  "number": 43336,
+  "kind": "issue",
+  "title": "Auth config: the providers array type-checks and nothing reads it",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "domain:spec",
+    "finding",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-22T15:58:10Z",
+  "updated_at": "2026-12-22T16:48:42Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43336",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmQSwkFdygdELMzKMdd\n\nIf-never-done: customer-visible — a developer who writes the `providers` array gets a config that type-checks and a login page with no social sign-in\n\nFiling gate: ② declared, not enforced, named location · Source: fleet (dev report 7951881731 and L2 7956571442 on PR #43206, card #42889)\nSuggested-grade: priority:p3 · Type: Task\nreach: read, not run\n\n## Problem\n`AuthConfigSchema` declares `providers: z.array(AuthProviderConfigSchema).optional()` (`packages/spec/src/system/auth-config.zod.ts:660`, main `be84a543`). No non-test source in `plugin-auth`, `cli` or `runtime` reads `.providers` of that config. `content/docs/permissions/authentication.mdx:792` already says the array produces no working OAuth and names `socialProviders` instead. So the key is accepted in silence and does nothing.\n\n## Change\nEnforce or remove (ADR-0049). The docs already name the replacement, so removal with a message that names `socialProviders` looks right. That narrows what a config may declare, so the lane decides.\n\n## Done when\nEither the key works, or a config that declares it is refused with the replacement named, and the docs note goes with it.\n\nDedupe: `AuthConfig providers`: none open."
+}

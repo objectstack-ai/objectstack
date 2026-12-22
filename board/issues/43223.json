@@ -1,0 +1,37 @@
+{
+  "number": 43223,
+  "kind": "pull_request",
+  "title": "feat(ui): a row-table column draws a day, and a row action words its success toast",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "os-steve",
+    "id": 317605050,
+    "type": "User"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T13:21:41Z",
+  "updated_at": "2026-12-22T16:06:13Z",
+  "closed_at": "2026-12-22T16:06:10Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T16:06:10Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43223",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi97tze8uUefT8XQWbVfTPjMv)_\nFixes #41403\n\nClause-②: yes (widening)\nMetadata-protocol: added\nSkills-docs: none — the objectstack-ui skill's `row-table` row (`skills/objectstack-ui/rules/pages.md`) names the `badge` format only and teaches no `rowActions` key, so no sentence there lists what this widens; the new keys are taught in `content/docs/ui/pages.mdx`, `content/docs/frontend/data-source.mdx` and the app-shell README, all updated here\n\n## 维护者速读\n\n- 用户能看到什么变化：行表格的日期列可以只显示到「日」（2026年12月4日），不再带时分；点行菜单里的操作成功后，提示语可以写成具体的话，例如「邀请已发送到 zhang.wei@example.com」，而不是「“再次邀请”已完成」。\n- 为什么做：岗位管理这类用行表格拼的页面，日期太长，成功提示看不出对谁做了什么。\n- 出错会怎样：只影响写了这两个新配置的页面，没写的页面和原来一样；配置写错时页面会直接指出是哪个配置，可以直接撤回。\n- 要你做什么：无\n\n## What changes\n\nThe card has four parts. Two were already on main when this work began: coloured chips (`format: 'badge'` with `tones`, #41439) and phone cards (#41731). This pull request adds the other two.\n\n**`format: 'date'`**, on a `row-table` column and on a `secondary` part. A timestamp is drawn as its day in the viewer's locale and display time zone, the date half of the face `datetime` draws. A value with no time (`2026-12-11`) is the day it names in every zone.\n\n**`successMessage`** on an `api` row action: a string or an inline translation map. It is what the success toast says in place of the line that names the action's `label`. The page's action runner already read this key and already fills `{{ record.FIELD }}` from the row and `{{ result.FIELD }}` from the answer; the block had no way to declare it. A refusal still shows the server's sentence.\n\nWhat is refused, in the schema and, for a page that never went through it, in the block's own reader (an error panel naming the key):\n\n| Written | Why it is refused |\n|---|---|\n| `successMessage` on a `url` action | that action opens an address and has no success toast |\n| a blank `successMessage` (a blank language inside a map: schema only) | the toast would have no text |\n| a `${…}` token in it | that is `target`'s spelling; the runner would show it as written |\n\nNew optional members on exported types, all additive: `RowTableRowAction.successMessage`, and `'date'` in the `format` union of `RowTableColumn` and of its `secondary` part.\n\nThe two docs pages also gain `badge` where `data-source.mdx` had missed it.\n\nRead first: `ui/packages/types/src/zod/product-blocks.zod.ts`, then `rowTableActions.tsx`.\n\n## Tests\n\n- `product-block-arms-12197.test.ts`: the new keys parse, and each refusal above is reported at `successMessage`.\n- `rowTable-31856.test.tsx`: a `date` column and a `date` second-line part; a date-only value keeps its day in every zone; an unknown format is still refused.\n- `rowTableActions-40180.test.tsx` and `rowTableActions.consoleRuntime-40180.test.tsx`: the reader's refusals, and the toast through the console's real runner with a hole filled from the row.\n\nWith the date face and the `successMessage` pass-through both removed, 5 tests fail (4 date, 1 toast) and 43 pass.\n\n## Screenshots\n\nReal browser, light theme, the real block, console runner and toast. The page is a temporary harness with three sample invitations and a stubbed endpoint; it is not in this pull request. \"Before\" is the same page without the new keys (`datetime`, no `successMessage`), not a build of main. Files are in the project folder `objectstack-seat-os-steve/card-41403/`:\n\n| File | Width, language, state | What it shows |\n|---|---|---|\n| `before-1280.png` | 1280, Chinese, after an invite | dates with the time; toast 「“再次邀请”已完成」 |\n| `after-1280.png` | 1280, Chinese, after an invite | 「2026年12月4日」; toast 「邀请已发送到 zhang.wei@example.com」 |\n| `after-1280-en.png` | 1280, English, after an invite | toast \"Invitation sent to zhang.wei@example.com\" |\n| `after-390.png` | 390, Chinese, after an invite | the same rows as stacked cards |\n\nNo shot scrolls sideways.\n\nQuality line: ① the rows are in the table, or in cards on the phone; ② each row's menu is in its row; ③ the list is a table; ④ status and role are chips; ⑤ no large blank area at desktop width; ⑥ no size or colour is added, the date uses the cell's own text.\n\n## Acceptance notes\n\n- Not here: a mark on the viewer's own row (「（你）」). The card mentions it but does not ask for it in its acceptance; it needs new text and its own design.\n- Not here: `docs/qa/platform-checklist/areas/studio-authoring.json`, item `studio-authoring.page-row-table-block`, lists the formats as \"text, datetime, enum\". It already missed `badge` and now also misses `date`. #42853 and #32063 hold that file.\n\n## Verification\n\nChecked in a real browser at 1280 and 390, in Chinese and English. Local, on this branch: the `console/blocks` tests, the `types` arm, mirror-parity and imported-default tests and the CLI's product-block test pass; `@object-ui/types` type-check exit 0; eslint on the changed files, 0 errors; docs link, fence and type checks exit 0. The full suites and the `app-shell` type-check are CI's.\n\n---\n_Generated by [Claude Code](https://claude.ai/code)_"
+}

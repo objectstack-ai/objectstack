@@ -1,0 +1,34 @@
+{
+  "number": 43279,
+  "kind": "issue",
+  "title": "Merge queue: cancel the CI and Lint runs of a group that no longer exists",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:devx",
+    "pm:dispatched",
+    "priority:p1",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-22T14:27:26Z",
+  "updated_at": "2026-12-22T16:56:28Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43279",
+  "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nIf-never-done: `nothing — kept: maintainer-directed — 「立卡p1 队列里的组作废后，自动取消它的检查。」`\n\nFiling gate: ③ a direct order of the maintainer, 2026-12-22 · Source: maintainer\n\n## 维护者速读\n- 是什么：合并队列里前面一组失败后，后面的组全部作废重建，但作废的那些检查还会继续跑完。改成自动取消。\n- 为什么：这些检查的结果没人用，却在最忙的时候占着机器，让其他检查和写卡通道排队。\n- 省多少：约占全部机器时间的 6%，主要在高峰。\n- 风险：不降低检查力度，只取消已经作废的组。最坏的情况是误取消了还有效的组，那个 PR 要重新排队。\n- 要你做什么：这是工作流文件，合并时需要你批准。\n\n## What happens\n\nWhen a merge group fails and leaves the queue, GitHub builds every group behind it again on a new `gh-readonly-queue/…` branch. The runs of the old groups are not stopped.\n\n`ci.yml` and `lint.yml` both cancel superseded runs, but for a merge group the concurrency key falls through to `github.ref`. That ref is different for every group, so nothing ever shares a key and nothing is cancelled.\n\nMeasured from 2026-12-21 13:30Z to 2026-12-22 13:30Z (every CI and Lint run listed, with its jobs):\n\n| Reading | Value |\n|---|---|\n| CI merge-group runs | 471, for 236 pull requests |\n| Runs whose group did not merge | 241 |\n| Of all 471, cancelled | 1 |\n| CI runs that went on after their replacement existed | 160, median 15 min each |\n| CI jobs that started after their group was dead | 1,068 |\n| Runner minutes spent that way, CI and Lint | 27,800, about 6% of the day |\n\nIn the same day the repository stood near its ceiling of about 500 jobs at once for about 13 hours. The write relay starves in those hours (#43053).\n\n## Wanted\n\nWhen a merge group is dead, its unfinished `CI` and `Lint & Type Check` runs are cancelled within a few minutes.\n\n- **What dead means:** the run's own `gh-readonly-queue/…` branch no longer exists. ⛔ Never cancel by pull request number, age or position alone: a live group must not be touched. When the branch cannot be read, do nothing.\n- **When to look:** a red run does not end its group at once. The queue removes the failed entry only after the entries ahead of it have merged, so one look at the moment of the red comes too early. The start of a new group is a better moment, or a short repeated look. Decide this on a measurement.\n- **Where:** `merge-queue-triage.yml` already listens to finished merge-group CI runs, but only with `actions: read`; cancelling needs `actions: write`. Give that permission to one job of its own, which checks out no pull request code. A separate small workflow is equally good.\n\n## Read first\n\n- `merge-queue-triage.yml` reads a cancelled run as \"something ahead failed\" and posts no comment. Keep that true.\n- `queue-duration-budget.yml` (#36646) and the queue-flake anchors count merge-group runs. A cancelled dead run must not shorten the measured duration, and must not hide a red that had already happened.\n\n## Done when\n\n- A test covers three cases: a dead group is cancelled, a live group is not, and an unreadable branch is not.\n- On `main`, over 24 hours with at least one queue failure, no run of a dead group goes on for more than about 5 minutes, and no live group was cancelled. Post that reading here.\n\n## Not in this card\n\nThe queue's `max_entries_to_build` (20) is a repository setting. It is the administrator's, and it is separate.\n\nGrade: `priority:p1`, set by the maintainer · `area:fleet` · `domain:devx` · Task · size S. Tier H: `.github/workflows/**` needs the maintainer's approval.\n\nDedupe: searched open and closed issues on 2026-12-22 for `cancel merge_group`, `merge queue cancel superseded group` and `gh-readonly-queue cancel run`. None is this. Nearest: #36646, the queue's speed budget.\n"
+}

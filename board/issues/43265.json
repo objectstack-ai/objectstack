@@ -1,0 +1,37 @@
+{
+  "number": 43265,
+  "kind": "pull_request",
+  "title": "feat(ui): hero's avatar can be a rounded square, for a logo",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T14:14:49Z",
+  "updated_at": "2026-12-22T18:40:00Z",
+  "closed_at": "2026-12-22T18:39:58Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T18:39:58Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43265",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9QMRnhFCXfZ7PEk2e9xKA4C)_\nFixes #41497\n\nClause-②: yes (widening)\nMetadata-protocol: added\nSkills-docs: none — no page under `skills/**` or `content/docs/**` lists the `hero` block's avatar keys; the app-shell README, which does, is updated here\n\n## 维护者速读\n\n- 用户能看到什么变化：页面顶部卡片里的头像可以设成圆角方形，组织的方形 logo 不再被圆形切掉四个角；没有设置的页面和原来一样是圆形。\n- 为什么做：云端「我的组织」页的效果图把组织 logo 画成圆角方形，现有卡片只能画圆形。\n- 出错会怎样：只影响写了这个新选项的页面，写错取值时校验会指出来；可以直接撤回。\n- 要你做什么：无\n\n## What changes\n\nThe `hero` block's `avatar` takes an optional `shape`: `'circle'` (what it draws when omitted, as today) or `'square'`, a square with rounded corners (`rounded-md`, the shape the console's organization pages draw a logo in). The picture and the name's letter both take the shape.\n\nThe card suggests `'round' | 'square'`. The `avatar` component in `@object-ui/types` already declares `shape: 'circle' | 'square'`, so this uses that spelling and the vocabulary stays one.\n\nOnly `hero.avatar` takes the key. An `avatar-stack` item, which stands for a person, still refuses it.\n\nNew optional member on an exported type, additive: `HeroBlockProps.avatar.shape`. No new root export and no new translation key.\n\nThe README, the zod descriptions, the TypeScript comments and the block's input description said \"a round avatar\"; each now says what the shape is. The console's development-only preview gallery gains two square examples, a logo and a letter.\n\nRead first: `ui/packages/types/src/zod/product-blocks.zod.ts`, then `BlockAvatar` in `ui/packages/app-shell/src/console/blocks/productBlocks.tsx`.\n\n## Tests\n\n- `product-block-arms-12197.test.ts`: `circle` and `square` parse on a hero avatar; `round` and an undeclared key are refused there; `shape` is refused on an `avatar-stack` item.\n- `productBlocks-12197.test.tsx`: the avatar and its letters are both round with no shape and with `circle`, and both `rounded-md` with `square`.\n\n## Screenshots\n\nReal browser, the real block in the console's preview gallery (`/preview-gallery.html?only=product_blocks`), sample organizations. Each shot shows three cards: the default round avatar, a square logo picture, and a square letter. Files are in the project folder `objectstack-seat-os-steve/card-41497/`:\n\n| File | Width, theme |\n|---|---|\n| `1280-light.png` | 1280, light |\n| `390-light.png` | 390, light |\n| `1280-dark.png` | 1280, dark |\n| `390-dark.png` | 390, dark |\n\nComputed corner radius in all four: fully round for the default, 8px for both square ones; each avatar is 48 by 48.\n\nQuality line: ① the content is in the card; ② the button is in the card it acts on; ③ no list is drawn; ④ no status text is added; ⑤ the card's layout is unchanged; ⑥ no text size or colour is added.\n\n## Acceptance notes\n\n- #43223, which edits the `row-table` parts of five of the same files, is merged into this branch from `main` with no conflict; this change's own diff is unchanged.\n- `ui/apps/console/src/preview-gallery.tsx` is a development page no build publishes.\n- Not here: the `avatar` component declares `shape` and `size`, but its renderer reads neither, so an authored `shape: 'square'` there still draws a circle. Filed as #43304.\n- The mockup draws a 10px radius; the card asks for `rounded-md`, which is 8px in the console.\n\n## Verification\n\nTwo-minute check: run the console dev server and open `/preview-gallery.html?only=product_blocks`; under \"avatar-stack and hero avatar\" the second and third cards show rounded squares.\n\nLocal, on `b90fe247`: the `types` arm and mirror-parity tests and all `console/blocks` tests, 297 passed in 8 files; `@object-ui/types` type-check exit 0. `@object-ui/app-shell` type-check exit 0 on `5e219968`, before `main` was merged. The full suites are CI's.\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmSrMiQoBjooyfiSvcf -->"
+}

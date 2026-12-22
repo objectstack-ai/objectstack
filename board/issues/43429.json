@@ -1,0 +1,32 @@
+{
+  "number": 43429,
+  "kind": "issue",
+  "title": "fix(studio): the record picker on an agent’s Test run tab shows blank rows when the object has no field called name",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "bug",
+    "domain:ui",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T19:20:09Z",
+  "updated_at": "2026-12-22T19:20:09Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43429",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4czANAqvLAFrAuh2RDg\n\nFiling gate: ① a user-visible product defect, reproduced, with a named place · Source: fleet (dev of #43295, PR #43423)\nSuggested-grade: priority:p2 · Area: area:ai · Type: Bug\nreach: run in the Console against a local server: Studio › agent › Test run › 「选择…」, on an object whose title field is not called `name`.\n\nIf-never-done: customer-visible — an administrator who tests an agent sees a list of empty rows and must know the record's ID by heart.\n\n## 维护者速读\n- 是什么：在应用搭建里试运行 AI 员工时，点「选择…」挑一条记录，弹窗里只有空白行，表头写着「NAME」。\n- 什么时候出现：对象没有叫 `name` 的字段时，例如标题字段叫「主题」的工单。\n- 影响：三条工单看起来一模一样，没法挑，只能手工输入记录 ID。\n- 要你做什么：无。\n\n## Problem\n`AgentTestPanel.tsx` opens `RecordPickerDialog` with the object's name only. With no `displayField` and no `columns`, the dialog falls back to one column, `name` (`RecordPickerDialog.tsx`, `declaredDisplayField ?? 'name'`). An object with another title field answers no value for it, so every row is blank. The count under the list is right.\n\n## Change\nGive the dialog the object's own title field, by the rule the lookup fields already use, and more columns if that rule gives them. No second rule for what a record's title is.\n\n## Done when\n- On an object whose title field is not `name`, each row shows the record's title and the column header is that field's label in the reader's language.\n- On an object that has no title field, the rows can still be told apart.\n- On an object with a `name` field nothing changes.\n- Screenshots: zh-CN, desktop and phone.\n\nReader: zone em-ai2 of `repo:objectstack@os-elon-musk`, after PR #43423 merges (same file).\nDedupe: `RecordPickerDialog displayField`, `record picker blank rows`, `RecordPickerDialog name column` (is:issue, open and closed), read 2026-12-22: none on this; nearest #27410 and #27433, closed, the user pickers in Setup.\nBlocked-by: #43423"
+}

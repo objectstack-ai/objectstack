@@ -12,19 +12,21 @@
   },
   "labels": [
     "area:ux",
+    "bug",
     "domain:ui",
     "finding",
+    "pm:blocked",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-22T12:59:03Z",
-  "updated_at": "2026-12-22T13:20:13Z",
+  "updated_at": "2026-12-22T14:50:16Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 0,
+  "comments": 1,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43204",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmRs1djSg59eH4MHV8Z\n\nFiling gate: ② review follow-up with named locations · Source: fleet (L1-a and L2 7947316599 on PR #42975 for #42729)\nSuggested-grade: priority:p2 · area:ux. A conflict choice that overwrites records the user was never shown.\n\nIf-never-done: on a data source without `transactionalBatch`, choosing Overwrite after one stale op re-sends every op unguarded. Ops that already committed are written again, and any other stale record in the batch is overwritten with no dialog.\n\n## Where\n- `ui/packages/plugin-form/src/occSave.tsx` (the `saveBatchWithOcc` retry: `failedOperationIndexOf(err)` is undefined there, so it calls `versions.fill(undefined)`).\n- `ui/packages/core/src/adapters/batchTransaction.ts` (the emulation rethrows the single write's 409 without the op index; earlier updates and deletes are not undone).\n\n## Done when\n- The emulation's refusal names the failing op index, as the server batch does with `failedOperation`.\n- Overwrite re-keys only that op to the 409's `currentVersion` and keeps every other token; ops committed before the refusal are not sent again.\n- A test sends a batch with two stale records through the emulation and sees a second dialog, not a silent overwrite.\n\nDedupe words: batch emulation overwrite tokens, saveBatchWithOcc fill undefined, failedOperation emulation.\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmRs1djSg59eH4MHV8Z -->\n"

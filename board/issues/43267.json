@@ -1,0 +1,37 @@
+{
+  "number": 43267,
+  "kind": "pull_request",
+  "title": "feat(runtime): export the flow input reader MCP list_actions uses",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T14:14:53Z",
+  "updated_at": "2026-12-22T17:02:41Z",
+  "closed_at": "2026-12-22T17:02:39Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T17:02:38Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43267",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjs7p1emBe9UHhTDvD3x3hStE)_\n\nFixes #41704\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：用户无感；平台把读取流程动作输入项的方法公开出来，供云端产品直接使用。\n- 为什么做：应用内助手和外部智能体接口现在各有一份读法，改了一边，两边列出的输入项就会不一致。\n- 出错会怎样：对外的动作列表内容不变；云端尚未改用它，可以直接撤回。\n- 要你做什么：无\n\n## What changes\n\n- `@objectstack/runtime` exports `summarizeFlowInputParams(flow)`, the function MCP `list_actions` uses to list the inputs of a flow action that declares no `params` of its own (declared params win), and its row type `FlowInputParamSummary` (`name`, `type`, `required`, and optional `description` and `enum`). `enum` holds the string option values only.\n- The function took a `deps` argument it never read. It is gone from `summarizeFlowInputParams`, `jsonTypeOf` and `summarizeActionParams`, so MCP and a host call one `(flow)` signature. None of the three was exported from the package before.\n- What `list_actions` answers does not change: the edited code builds the same rows from the same inputs.\n\n## Tests\n\n- A new case in `action-flow-input-params.test.ts` imports from the package entry and compares its answer with the `params` MCP's action summary publishes for the same flow action, which declares no `params`. With the export line removed, that case fails.\n- The existing cases for the flow reader and the param help text keep their expected values; only the dropped argument changed.\n\n## Acceptance notes\n\n- **Cloud follow-up** (carrier: the zone seat files it). The rows are not action param declarations: `type` is already a JSON type word and the label is already in `description`. Cloud should map them straight to its tool schema. Passed through its `resolveParam`, an `array` row would become `string` and the description would be lost. Two more things to handle there:\n  - The function sees the flow alone. Cloud must keep asking it only when the action declares no `params`, as it does today, to list what MCP lists.\n  - A `list` or `object` variable that no screen field collects reads `string`, on this reader and in `list_actions` alike. That is what `list_actions` answered before this PR, and this PR does not change it.\n\n## Verification\n\n- `@objectstack/runtime`, whole `local` suite in four shards at `ab8164749`: 16,716 passed in 743 files. The type check is clean. The commit after it changes comments and the changeset only.\n- The built package answers through both `import` and `require`.\n- Two-minute check: `pnpm --filter @objectstack/runtime exec vitest run --project local src/action-flow-input-params.test.ts` passes.\n- Read first: `packages/runtime/src/index.ts` (the new public names), then `summarizeFlowInputParams` in `packages/runtime/src/action-execution.ts`.\n- The local gate list is in the report on the card.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcVF1fdfSi4jkwdrBrj\n<!-- signed: repo:objectstack@sunhaolin · sunhaolin · session_017xRBcVF1fdfSi4jkwdrBrj -->\n"
+}

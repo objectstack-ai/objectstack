@@ -1,0 +1,32 @@
+{
+  "number": 43343,
+  "kind": "issue",
+  "title": "fix(service-analytics): on Postgres, a report or dataset filtered by a rating with a decimal (greater than 3.5) answers 500",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "pm:blocked",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T16:14:58Z",
+  "updated_at": "2026-12-22T17:47:44Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43343",
+  "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nFiling gate: ① product defect with a reproduction · Source: fleet (out-of-scope finding of the card thread of #43005)\nType: Bug · area:data · Grade: p2 — Broken × report authors on PostgreSQL: a report filtered by a rating with a decimal bound answers 500 (the grade of #43005, the same defect on the record door).\nIf-never-done: user-visible. A report with a legal filter fails with an internal error; no wrong numbers are shown.\nreach: a dataset's own filter, a measure's filter, or an analytics query's `where`, comparing a rating field with a decimal, through the native SQL strategy on PostgreSQL. SQLite answers it correctly; MySQL was not run through analytics.\nDedupe: two open-issue searches (native analytics rating postgres 500; dataset filter decimal 22P02) found no card. Nearest: #43005, which fixes the filter compiler in driver-sql; this statement never passes through that compiler.\n\n## 维护者速读\n- 是什么：用 Postgres 时，报表按评分筛选「大于 3.5」会报内部错误；SQLite 正常。\n- 为什么：评分按整数存，Postgres 不肯把 3.5 当整数读；报表自己拼查询，不经过 #43005 要修的那段代码。\n- 影响谁：用 Postgres、并在报表或数据集里按评分的小数界限筛选的客户。\n- 要你做什么：无。\n\n## What happens\nMeasured on main 4d758c9c: `AnalyticsServicePlugin` over a real `ObjectQL` engine and `SqlDriver`, three rows rated 3, 4 and 5. Each query issued one native statement.\n\n| Query | SQLite | PostgreSQL 16 |\n|:--|:--|:--|\n| no filter | 3 | 3 |\n| dataset filter `stars > 3.5` | 2 | 500 `DATABASE_ERROR` (22P02) |\n| measure filter `stars > 3.5` | 2 | 500 `DATABASE_ERROR` (22P02) |\n| query `where` `stars > 3.5`, and the text `\"3.5\"` | 2 | 500 `DATABASE_ERROR` (22P02) |\n| control: `stars > 3` | 2 | 2 |\n| control: a `number` field `> 3.5` | 2 | 2 |\n\nCause: `native-sql-strategy.ts` binds the comparand as a bare `$n`. PostgreSQL types it by the integer column and refuses the text `3.5`.\nNot measured: `read-scope-sql.ts`, which compiles an access rule's filter for the same statement and also binds a bare parameter; and external integer columns.\n\n## Acceptance\n- A dataset filter, a measure filter and a query `where` with a decimal comparand on a rating give the same numbers on PostgreSQL, MySQL and SQLite. Pinned on a real PostgreSQL.\n- An access rule's filter with a decimal comparand is measured the same way and stated.\n- A whole-number comparand keeps its statement.\n- An external `real` column still matches 3.3. A cast on every numeric field would break that.\n\nOrder: after #43005, so both use one rule for which columns are cast.\nBlocked-by: #43005"
+}

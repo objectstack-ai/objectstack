@@ -2,8 +2,8 @@
   "number": 41403,
   "kind": "issue",
   "title": "row-table display: coloured enum chips, row-action success message, date-only format, phone card folding",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,18 +12,24 @@
   },
   "labels": [
     "area:ux",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-15T06:13:51Z",
-  "updated_at": "2026-12-15T11:48:29Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T16:06:12Z",
+  "closed_at": "2026-12-22T16:06:12Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41403",
   "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\nSource: cloud#5750 (topic objectstack-ai/cloud#5744), PR objectstack-ai/cloud#5775, which ships a fallback for this gap at the pinned console (b9bcc375).\n\n\n**What happens today.** At the pin, a `row-table`:\n- (a) draws an `enum` column as plain label text, with no coloured chip;\n- (b) has no `successMessage` on a row action, so a successful `api` action toasts 「“<label>”已完成」;\n- (c) has `datetime` as its only date format, so a full timestamp shows where a day would do;\n- (d) does not fold into cards on a phone. It scrolls sideways, and the ⋮ column squeezes CJK cells to one character per line.\n\n**Where it bites.** cloud#5750 邀请记录:\n- (a) 状态 (已接受 / 已拒绝 / 已撤销 / 已过期) is plain text where the mockup has chips.\n- (b) 「再次邀请」 toasts 「“再次邀请”已完成」 rather than \"邀请已发送到 …\".\n- (c) The reading sends `sentOn` / `expiresOn` as UTC day strings. Seven timestamp columns wrapped 管理员 / 已撤销 one character per line at 1440px.\n- (d) The page carries a second, phone-only table (邮箱 + 状态, no row menu) switched by `responsiveStyles`, so 「再次邀请」 is a desktop-only step.\n\n**Ask.**\n- (a) An `enum` column takes a colour per value, drawn as the same chip as an object list's select field.\n- (b) A row action takes `successMessage` (locale map, may name row paths).\n- (c) A `date` format draws a day in the viewer's locale and time zone.\n- (d) Below the small breakpoint, a `row-table` folds each row into a card: title column, the other columns as label/value lines, and the row menu in the card's corner.\n\n**Acceptance.**\n- An `enum` column with colours draws chips, and one without colours stays as today.\n- A row action with `successMessage` toasts it on success, and the failure toast is unchanged.\n- A `date` column draws `2026-12-11` (or the locale's form) from an ISO timestamp, in the viewer's zone.\n- At 390px a `row-table` draws cards with every column and the row menu, with no sideways scroll."

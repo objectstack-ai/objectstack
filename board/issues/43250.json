@@ -1,0 +1,37 @@
+{
+  "number": 43250,
+  "kind": "pull_request",
+  "title": "feat(cloud-connection): a host can answer the default logo per request",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "sunhaolin"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T14:00:23Z",
+  "updated_at": "2026-12-22T16:10:31Z",
+  "closed_at": "2026-12-22T16:10:28Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T16:10:28Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43250",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsXecboLe8ZqbvH9Bx3vQKpT)_\n\nFixes #41467\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:这次合并后用户无感;云端接上之后,没有上传过标志的托管环境,左上角、登录页和链接预览会显示所属组织的标志,不再是产品默认图标。\n- 为什么做:一台托管服务器同时服务很多环境,原来只能给它们配同一个默认标志,云端的组织标志功能在等这个入口。\n- 出错会怎样:取标志失败或地址不合规时,页面照常打开,显示原来的默认标志;可以直接撤回。\n- 要你做什么:无。\n\n## What changes\n\n`RuntimeConfigPlugin` takes one new optional option, `resolveDefaultLogoUrl(c)`. `GET /api/v1/runtime/config` now serves `branding.logoUrl` from the first of these that has one:\n\n1. the logo saved in Setup → Branding\n2. `resolveDefaultLogoUrl`, asked with the request's context\n3. the `logoUrl` option\n4. `OS_LOGO_URL`\n\nWith none, the console draws its built-in mark.\n\n- The resolver runs only when no Branding logo is served.\n- Only an absolute `https:` URL is taken. A relative path, `http:`, `data:`, `javascript:` or a non-string is refused.\n- A refused answer is dropped and a throw is caught: the deployment's own logo is served, and each of the two is logged once per process. `undefined`, `null` or an empty string means no logo for this request and is not logged. The log is not re-armed by a good answer, because one plugin serving many environments gets good and bad answers alternately on an anonymous route.\n- The warning names the kind of answer refused, not the address, which could be a whole `data:` image or a signed URL.\n\nA host that passes no resolver serves what it served before.\n\nRead first: `packages/cloud-connection/src/runtime-config-default-logo.ts` (what is accepted), then the handler hunk in `runtime-config-plugin.ts`. The risk is there: the route is anonymous and every console load waits for the resolver. The option's documentation tells the host to answer only a public logo, cache a remote lookup and bound its wait.\n\n## Why\n\nA hosted shard runs one `RuntimeConfigPlugin` for every environment, so the static `logoUrl` cannot carry a logo that differs per organization. The cloud half is separate work in that repository.\n\n## Tests\n\nHead `4e210657`. Its second commit changes words only (changeset, README, comments): both source files compile to identical code with comments removed. The suite, typecheck, build and full gate run below were measured at `21477ea7`; 86 of the gates were run again at `4e210657`, all exit 0.\n\n- `pnpm --filter @objectstack/cloud-connection exec vitest run`: 112 files, 1,703 tests passed. `typecheck` (source and test programs): exit 0. `build`: exit 0.\n- The new cases cover each arm: resolver answer used per request, used where the Branding namespace is not offered, saved logo wins and the resolver is not asked, six refused answers, throw, rejection, no resolver.\n- With `runtime-config-plugin.ts` put back to the base commit, 10 of the 12 new cases fail. The other two (a saved logo wins, no resolver) pin behaviour that must not change, so they pass on both.\n\n<details><summary>Derived gates: 105 derived, 100 exit 0, 1 not applicable, 4 NOT MEASURED</summary>\n\n- Not applicable: `check-empty-changeset.mjs --correction-only` answers exit 1 because this PR corrects no existing changeset; the workflow uses that answer as a condition.\n- NOT MEASURED: `check:skill-examples`, `check:dual-build-cjs-loads`, `check:published-readme-exports`, reason: exit 3, they need packages built that this change does not touch. Left to CI.\n- NOT MEASURED: `check-plugin-teardown-shape.mjs --self-test`, reason: exit 3, its pinned fixture commit is not in this shallow clone. Left to CI.\n\n</details>\n\n## Acceptance notes\n\n- **`https:` only, not \"the same rule as `externalLogoUrl`\".** That function in `service-settings` also accepts `http:`. The card's acceptance list says `http:` is ignored, so this follows the list and leaves that function alone. The console's `img-src` policy allows remote images over `https:` only, so an `http:` logo would not load anyway.\n- **An uploaded logo the logo door withholds counts as no Branding logo**, as does a failed settings read. Both already fell back to the host logo; the resolver now comes first there too.\n- **Sign-in page and link previews follow without another change**: they read the same payload.\n- No environment variable is added.\n\n## Verification\n\nTwo minutes: `pnpm --filter @objectstack/cloud-connection exec vitest run src/runtime-config-branding-settings.test.ts` after building the package's dependencies. Expect 27 passing cases, 12 of them under \"the host's per-request default logo\".\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcRdxSKuWZbC7CJufv6\n\n<!-- signed: repo:objectstack@sunhaolin · sunhaolin · session_017xRBcRdxSKuWZbC7CJufv6 -->\n"
+}

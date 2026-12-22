@@ -13,18 +13,19 @@
   "labels": [
     "area:data",
     "bug",
+    "domain:server",
     "pm:queue",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
-  "type": null,
+  "type": "Bug",
   "created_at": "2026-12-22T13:18:27Z",
-  "updated_at": "2026-12-22T13:18:27Z",
+  "updated_at": "2026-12-22T15:54:34Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 0,
+  "comments": 1,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43215",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\n## Ruling\nThe maintainer ruled in the seat's direct chat on 2026-12-22, accepting all six recommended points: 「都按推荐」. The six points:\n1. The signal is the existing `ApiErrorSchema` fields `retryable: true` + `retryAfterSeconds`, plus the standard `Retry-After` header. No new error code is registered.\n2. The console's waiting text is drawn by the existing `ConnectionBanner` with waking copy, once for every view. It is not drawn per view under each skeleton.\n3. The threshold stays at today's `ROUTE_SLOW_LOAD_MS` (10 s); there is no separate 5 s threshold.\n4. The save notice is shown only on the declared \"not executed\" answer. The \"request never reached the server\" clause is dropped.\n5. There is no pre-wake request on tab focus (the shared feeds already refetch on `visibilitychange`), and no client-side 401 handling; the server fixes the 401.\n6. `/data` may show the \"starting up\" sentence as a declared refusal instead of \"Internal server error\".\n\nThe meta-401 card is the first in the delivery order the maintainer accepted. It implements only the narrow re-raise (a declared 5xx). The general \"un-swallowing\" that #12537 left open stays unruled.\n\n## Observed\nStaging `os-4e4qa4.objectos.app`, 2026-12-22, a console tab left open about 85 minutes, then one click on a list route. After about 21 s:\n- `data/crm_opportunity`, `data/sys_personal_view` and a `sys_user_preference` PATCH answered **503**.\n- `meta/object`, `meta/app/…/bundle` and `meta/view` answered **401**, with a valid session cookie.\n\nOne retry 22 s later answered 200 everywhere. The session had never ended.\n\n## Cause (read in source, not yet reproduced in a test)\n`RestServer.computeExecCtx` (`packages/rest/src/rest-server.ts`) calls `kernelManager.getOrCreate(environmentId)` to find the environment's auth service. On a host whose kernel is still building, that call throws after the waiter bound (cloud `KernelManager.waiterTimeoutMs`, 20 s) with a status-carrying error: `statusCode: 503`, `retryAfterSeconds`, code `kernel_warming`.\n\nThe method's outer `catch` ends in `rethrowAuthzStoreUnavailable(err)`, which re-raises only the branded permission-store outage and returns `undefined` for everything else. The `/meta` umbrella gate then reads \"no context\" as an anonymous caller and `enforceAuth` answers `ANONYMOUS_DENY_BODY`, 401. The `/data` doors reach the kernel on another path, so the same condition answers 503 there. One condition, two statuses, decided by which door asked.\n\n## Expected\nA request that could not be judged because the environment is not ready is answered as not ready (503, retryable), never as \"you are not signed in\". A 401 is only for a caller the server judged and found without a session.\n\n## Fix direction\nIn `computeExecCtx`'s catch, re-raise an error that declares a 5xx status of its own (`status` / `statusCode` in 500–599) the way the branded store outage is re-raised, so the door's existing error exit answers it. Every other fault keeps the fail-closed \"no context\" answer.\n\nScope: #12537 (2026-08-29) recorded this swallow and left the general \"un-swallowing\" unruled. Only the narrow form (a declared 5xx) is ruled here; see Ruling.\n\n## Re-check\n- Unit: a `kernelManager.getOrCreate` that rejects with `{ statusCode: 503, retryAfterSeconds: 15 }` → `GET /meta/object` answers 503, not 401; a rejecting plain `Error` still answers 401.\n- The console's 401 path (`sessionEndEvents`, objectstack#32138) is no longer triggered by a starting environment.\n- Staging: repeat the idle-tab reading; no 401 among the first answers."

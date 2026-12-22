@@ -2,8 +2,8 @@
   "number": 42235,
   "kind": "issue",
   "title": "zh-CN record shows the English ban_reason \"AI service account suspended\"",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,8 +13,7 @@
   "labels": [
     "area:ai",
     "domain:server",
-    "pm:dispatched",
-    "priority:p3"
+    "priority:p2"
   ],
   "assignees": [
     "os-steve"
@@ -22,11 +21,15 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-19T16:50:27Z",
-  "updated_at": "2026-12-22T07:56:53Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T19:16:38Z",
+  "closed_at": "2026-12-22T19:11:52Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 9,
+  "comments": 17,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42235",
   "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nSource: fleet · card #42133 (PR #42230), out-of-scope finding from the dev report 7870407290 and L1 record 7870839386, zone oy-agent\nIf-never-done: customer-visible — a zh-CN admin sees an English suspension reason on a suspended AI service account.\n\n## What\nAfter an org admin suspends an AI service account, the zh-CN record shows ban_reason \"AI service account suspended\" in English: the suspend door writes that literal into the record.\n\n## Done when\n- The suspension reason shows in the reader's locale (a stored key or code rendered through i18n, not a stored English sentence), or the field is documented as a raw log value and not shown as user text.\n\nDedupe words: ban_reason, AI service account suspended, suspend door literal, zh-CN."

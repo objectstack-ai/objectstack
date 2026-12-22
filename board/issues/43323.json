@@ -1,0 +1,34 @@
+{
+  "number": 43323,
+  "kind": "issue",
+  "title": "Merge queue: run a failed test file once more before the group goes red, and file a card when it then passes",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:devx",
+    "pm:dispatched",
+    "priority:p1",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-22T15:53:15Z",
+  "updated_at": "2026-12-22T18:05:06Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43323",
+  "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nIf-never-done: `nothing — kept: maintainer-directed — 「立卡」, the answer to this seat's proposal of 2026-12-22, \"a failed test in the merge queue is retried once by itself, and a card is filed for it\"`\n\nFiling gate: ③ a direct order of the maintainer, 2026-12-22 · Source: maintainer\n\n## 维护者速读\n- 是什么：合并队列里有测试失败时，只把失败的那个测试文件自动重跑一次。重跑通过，PR 就不会被踢出队列，同时自动记卡去修这个测试。\n- 为什么：时好时坏的测试会误踢不相关的 PR，排在后面的 PR 也要全部重跑。今天一次通过的 PR 约 29 分钟合入，重跑过的约 102 分钟。\n- 风险：偶尔才出现的真问题，可能因为重跑通过而被放过。所以每次「重跑才通过」都必须留下记录并记卡，不能悄悄变绿。\n- 不变的：真正的错误重跑后还是失败，照样踢出。PR 自己的检查和主干检查都不重跑。\n- 要你做什么：这是工作流文件，合并时需要你批准。\n\n## What happens\n\nOne test that fails now and then throws out a pull request it has nothing to do with, and every group behind it is built again.\n\nTwo cases of 2026-12-22, both on changes that do not touch the failing test:\n\n| Group | The pull request changes | What failed | Card |\n|---|---|---|---|\n| #43213, run 51089208608 | `service-print` | `Live E2E UI`, `studio-editor.spec.ts:91` | #42551 |\n| #43105, run 51089240080 | `packages/lint`, documents | `Test UI (5/16)`, `LinkedAccountsPage.test.tsx` | #43069 |\n\nWhat a rebuild costs, CI merge-group runs created 2026-12-22 06:36Z to 15:34Z:\n\n| Reading | Value |\n|---|---|\n| Groups built | 300, for 122 pull requests, 108 of them merged |\n| Groups per merged pull request | 2.4 on average |\n| Last entry into the queue to merge, one group only | median 29 min (44 pull requests) |\n| The same, more than one group | median 102 min (64 pull requests) |\n| Entries that left the queue without merging | 15 |\n\n⚠️ Not all 15 are flakes. Some are real reds, and one is a lost runner (#43306). How many a retry would have saved is not measured. Measure it first, from the ejection comments of `merge-queue-triage.yml`.\n\n## Wanted\n\nOn `merge_group` only, a test file that fails is run once more, alone, in the same job. If it passes, the job is green and the pass is recorded as \"passed on retry\". If it fails again, the job is red as today.\n\n- **Scope:** `Test Core`, `Test UI`, `Dogfood Regression Gate`, `Temporal Conformance`, `Live E2E UI`. Start with the ones the measurement names.\n- **Once, and only a few:** when more than a small number of files fail in one job, do not retry. That is a real red, and the queue must hear of it fast.\n- **Never for:** a build, type check, lint or gate step, or a stalled or killed job.\n- ⛔ Not on `pull_request`, `push` or `schedule`: there a flake must stay visible.\n\n## It must never go green in silence\n\n- Each \"passed on retry\" writes the test file, the case and the first failure's reason line where a person and a script can read it.\n- It counts as a sighting for the queue-flake anchors. `merge-queue-triage.yml` listens to red runs only, so today a retried pass would leave no trace there. An anchor or a card is filed at the first sighting, and the retry does not lower its grade.\n- The turbo cache must not store a retried pass as an ordinary pass and replay it on `main`.\n\n## Read first\n\n- The header of `merge-queue-triage.yml` (#4859, #10128): a second try is a fair test for a timing failure, but an assertion about product behaviour that passes the second time may be a real defect. This card changes who pays for that doubt, the author's card and not the whole queue. It does not make the doubt go away, so the record must carry the reason line.\n- `fail-fast` on `merge_group` (#31517): the retry must end before the job reads red, or the siblings are already cancelled.\n- `ci.yml` starts the live specs with `--retries 0`.\n\n## Done when\n\n- Tests cover four cases: fail then pass is green and recorded, fail twice is red, too many failures are not retried, and no other event retries.\n- A red group is reported at most about 3 minutes later than today.\n- After 7 days on `main`, post here: the number of retried passes, the cards filed for them, and the queue's failure rate against 14.8% in the week to 2026-12-21 (#36646).\n\nGrade: `priority:p1`, set by this seat, as the other queue cards of the day (#43279, #43306): each false ejection stops up to nine other pull requests · `area:fleet` · `domain:devx` · Task · size M. Tier H: `.github/workflows/**` needs the maintainer's approval.\n\nThis does not replace the repair of the flaky tests (#42551, #43069, #43070).\n\nDedupe: searched open and closed issues on 2026-12-22 for `flaky test retry merge_group`, `retry once merge queue flake` and `vitest retry`. None is this. Nearest: #36646, the queue's speed budget.\n"
+}

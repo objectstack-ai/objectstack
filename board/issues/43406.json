@@ -1,0 +1,33 @@
+{
+  "number": 43406,
+  "kind": "issue",
+  "title": "fix(runtime): a script that calls `ctx.api.object(X).upsert`, `updateMany` or `deleteMany` always fails, although the skill teaches all three",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:build",
+    "bug",
+    "domain:server",
+    "finding",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T18:08:09Z",
+  "updated_at": "2026-12-22T18:50:38Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43406",
+  "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nFiling gate: ① (b) declared contract not honoured, measured · Source: fleet (out-of-scope finding of the reading of #43049)\nType: Bug · area:build · Grade: p2 — (the grade of #38630, the same gap for `updateById`)\nIf-never-done: user-visible. An action built on one of these calls fails on every use. A hook built on one makes the user's own save fail.\nreach: every action body and hook body in the QuickJS sandbox, on every database. Named producer: `skills/objectstack-data/references/data-hooks.md:295` lists the three under `api.write`, and AI authors read that skill.\nDedupe: four issue searches, open and closed (`\"upsert not implemented\"`; updateMany \"not implemented\" body; `api.write` upsert leaf; QuickJS upsert updateMany deleteMany repository) found no card. Nearest: #38630 (closed), whose ruling notes these three as a drift outside its question; #16249 (closed), `.create()`; #43027 (open), another call form that is publishable and fails.\n\n## 维护者速读\n- 是什么：操作脚本和钩子脚本里调用 `upsert`、`updateMany`、`deleteMany` 必定失败，报「not implemented」。\n- 为什么：沙箱提供了这三个方法名，技能文档也教，但引擎里没有对应的实现。\n- 影响谁：写脚本的人和 AI。操作每次点击都失败；钩子会让用户的保存一起失败。\n- 要你做什么：在下面 A、B 里选一个，建议 A。\n\n## What happens\nMeasured on main 9dfc3dda with a real `ObjectQL`, a better-sqlite3 `SqlDriver` and the real `QuickJSScriptRunner`. Action and hook bodies (`afterInsert`) gave the same answer.\n\n| Call in the body | Answer |\n|:--|:--|\n| `upsert({ id, … }, ['id'])` | `SandboxError: ctx.api.object('…').upsert not implemented` |\n| `updateMany({ … }, { where })` | the same, for `updateMany` |\n| `deleteMany({ where })` | the same, for `deleteMany` |\n| control: `update({ id, … })` | written |\n| control: `update({ … }, { where, multi: true })` | every matching row written |\n| control: `delete({ where, multi: true })` | every matching row deleted |\n\nThe error has no code and no status. No row changed. In the hook case the insert that fired it failed too, and its record was not stored.\n\nCause: the sandbox installs the three names (`quickjs-runner.ts`, `WRITE`) and forwards by name to the engine's repository. `ObjectRepository` has none of them, and the engine has no `upsert` at all.\n\nThe places that present them as usable:\n- `skills/objectstack-data/references/data-hooks.md:295`\n- `packages/lint/src/rule-explanations/record-writes.ts:147` (`upsert`, `updateMany`) and `:232`\n- `SANDBOX_API_WRITE_METHODS` in `packages/lint/src/validate-action-body-capabilities.ts:157`\n\nBy reading, not run: the build's `api.write` inference also matches them (`hook-bodies.mdx:459` says so), and I found no refusal of them at build or publish. `HookObjectApi` does not declare them.\n\n## Route, for a decision\n- **A (recommended):** stop teaching them, and refuse them at build and publish with the form that works, as `.create()` is refused since #16249. At run time the message names the same form. Nothing that works today stops working. For `upsert` the form is `findOne`, then `update` or `insert`.\n- **B:** implement all three on the engine's repository. `updateMany` and `deleteMany` would be other names for `multi: true`. `upsert` needs its own rules for matching, permissions and organizations, which the REST batch door already had to settle (#41614).\n\n`skills/**` is a governed path, so either route needs the maintainer's approval for the skill line.\n\n## Acceptance\n- No skill, page or lint text offers a method that the sandbox cannot run.\n- Under A: a body that calls one is refused before it is published, and the message names the working form. Pinned for actions and hooks.\n- Under B: each of the three writes the right rows from an action and from a hook. Pinned on the real runner.\n- The three controls above stay green."
+}

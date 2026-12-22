@@ -1,0 +1,36 @@
+{
+  "number": 43289,
+  "kind": "pull_request",
+  "title": "fix(app-shell): an authored record page with a discussion panel offers Field Changes",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T14:42:13Z",
+  "updated_at": "2026-12-22T18:11:01Z",
+  "closed_at": "2026-12-22T18:10:59Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T18:10:58Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43289",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9Ae8XFdS65Hgr7AVD9cwNXV)_\nFixes #42811\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：在自己设计的记录页上放了讨论面板时，面板右上角的筛选里现在有「字段变更」，选中后逐条列出谁把哪个字段从什么改成什么；以前没有这个选项。\n- 为什么做：系统自带的记录页早就能看字段变更，自己设计的页面却看不到，页面作者即使写了默认只看字段变更也不起作用。\n- 出错会怎样：只影响自己设计的记录页上这个筛选是否出现，不改动任何数据，可以直接撤回。没有历史查看权限的人仍然看不到它。\n- 要你做什么：无\n\n## What changes\n\n`RecordDetailView` offers Field Changes, and reads the history, only when the object list it is handed holds `sys_audit_log`. The record route asked for that object on the default record page alone; on an authored page it asked for the page's objects and their lookup targets and nothing else. So the filter was never offered there, and an authored `filterMode: 'changes_only'` read as All Activity.\n\n`readPageObjectScope` now also asks for `sys_audit_log` on a record route whose object declares `enable.trackHistory`:\n\n- It rides the `?names=` presence read the route already sends for the lookup targets, so the open sends no extra metadata request (an object with no lookup target to ask sends this one).\n- A caller who may not read the audit log gets no filter: that read leaves the object out, and it is never asked by name.\n- The page does not wait for the answer. The filter appears once it lands, and an authored `changes_only` takes effect then.\n- An object without `trackHistory` asks nothing more.\n\nThe function's last parameter, internal to the package, changes from a boolean to the record's object name. A phone draws the default record page, so nothing changes there.\n\nRead first: `ui/packages/app-shell/src/console/appObjectScope.ts`, the hunk in `readPageObjectScope`.\n\n**Two-minute check.** Give a full record page with `record:discussion` to an object with `enable.trackHistory`, edit a record of it, and open the panel's filter: Field Changes is listed and shows the edit.\n\n## Tests\n\n- New cases in `AppContent.packagelessRecordRelated-29552.test.tsx`: a packaged app, a package-less app, no app bundle, an untracked object, a caller refused the audit log, and a page drawn while the answer is still out. With the source change undone, 4 of them fail; the untracked and refused cases are controls and pass both ways.\n- The 89 `app-shell` test files that reach this module: 815 passed. `tsc` on `app-shell`, tests included: exit 0. The rest of the package's tests are CI's.\n\n<details><summary>Local gates on da5601a4</summary>\n\n40 derived. 33 exit 0. `check-empty-changeset --correction-only` exits 1 because this PR corrects no existing changeset; the same script without that flag exits 0.\n\nNOT MEASURED locally, reason: stopped at 200 s on a 4-core container. CI decides them: `check-adr-0087-registration --self-test`, `check-comment-mask-corpus`, `check:changeset-gate-self-tests`, `check:query-options-erasure`, `check:type-check-debt`. Not run, left to CI: `pnpm --dir ui exec vitest run scripts/`.\n\n</details>\n\n## Screenshots\n\nA real server and console on `examples/app-crm`, 1440 wide, light theme, signed in as the admin, the same account record before and after. The example has no authored account page, so one with `page:header`, `record:details` and `record:discussion` was added for these shots and is not in this pull request.\n\nFiles are in the project folder `objectstack-seat-os-steve/card-42811/`:\n\n- `before-desktop-menu.png`: the filter lists All Activity, Comments Only, Tasks Only.\n- `after-desktop-menu.png`: Field Changes is listed too.\n- `after-desktop-changes.png`: Field Changes chosen, three edits with old and new values.\n\n| Requests on that open | Before | After |\n|---|---|---|\n| Object presence reads | `sys_user`, then `sys_comment_reaction` | `sys_user,sys_audit_log`, then `sys_comment_reaction` |\n| History read (`/data/sys_audit_log`) | none | one |\n\nQuality line: only one entry is added to an existing menu, and the rows are the panel's existing ones; ① to ⑥ hold, no size or colour changed. No phone shot: a phone does not draw the authored page.\n\n## Acceptance notes\n\n- \"Offers Field Changes to a user who may read the history\": checked live as the admin. The refused user is covered by the test above, not live.\n\n## Verification\n\nChecked in a real browser at 1440 on both sides of the change; the request table above is from those two opens.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmQBN91AtQXA2HPt38h)_\n"
+}

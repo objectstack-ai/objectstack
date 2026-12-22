@@ -14,7 +14,6 @@
     "area:data",
     "bug",
     "domain:server",
-    "pm:dispatched",
     "priority:p2"
   ],
   "assignees": [
@@ -23,7 +22,7 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-22T01:02:54Z",
-  "updated_at": "2026-12-22T06:06:44Z",
+  "updated_at": "2026-12-22T16:12:01Z",
   "closed_at": "2026-12-22T06:06:44Z",
   "closed_by": {
     "login": "objectstack-fleet[bot]",

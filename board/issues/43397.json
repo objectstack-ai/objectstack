@@ -1,0 +1,33 @@
+{
+  "number": 43397,
+  "kind": "pull_request",
+  "title": "fix(platform-objects): the organization page shows the fields a package adds to sys_organization",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T17:43:45Z",
+  "updated_at": "2026-12-22T18:44:47Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43397",
+  "body": "Part of #42792\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：软件包给「组织」加的字段，现在会显示在组织页上，位置在「成员、邀请、团队」标签的上方；没有软件包加字段时，组织页和今天一样。\n- 为什么做：属于「扩展用户和组织」专题的开发人员定制部分，按您选的「保留两页，只补上新字段」做；用户页在下一个改动里做。\n- 出错会怎样：最多是管理员在组织页上多看到或少看到几个字段，不影响数据和权限；可以直接撤回。\n- 要你做什么：无\n\n## What changes\n\n- The organization page gets one `record:details` block holding `{ group: '*' }` (#43131), between the Slug strip and the tab strip. `'*'` draws every field the block does not hide, and `hideFields` names every field `sys_organization` has of its own. So the block draws added fields only.\n- `hideFields` is read off the object, not listed by hand: the fields it declares, plus the plan the registry injects platform columns from (`resolveInjectedSystemColumns`; for this object that is `id` alone, because it is `managedBy: 'better-auth'`). A field the object gains later stays off this page until someone edits the page.\n- An added field with a `place` shows under its group's heading, one without after the last group.\n\n**Why above the tabs.** These are fields of the organization itself, and the tabs hold other objects' records. Members stays the first and open tab (ADR-0133). A Details tab would be there on every deployment, empty where no package adds a field.\n\n## Why\n\nThe page names what it draws, so a field a package adds was in the database and in the edit form, but not on the page. Ruling 7954957871 keeps the page hand-written and adds the new fields to it.\n\nThis is PR 1 of 2. The user page follows once #43249 has merged.\n\n## Tests\n\n- New `sys-organization-added-fields.test.ts`, 5 cases. Checked that it can fail: with `hideFields` frozen as a hand list and a field added to the object, 3 of 5 cases go red; with the derived list and the same new field, all 5 pass.\n- `@objectstack/platform-objects` at 5b9922a51: 157 files, 3383 tests passed; `typecheck` exit 0.\n\n## Screenshots\n\nMeasured in a running app (`examples/app-starter`, single organization, 1440 x 900 at scale 2) with a package that adds Region, placed in Identity, and Cost centre, with no place. Values were written straight to the database, because the data API refuses them until #42790. Files are in the project's folder `/mnt/project-files/osw-platform-42792-org/`.\n\n| Case | Read on the page | File |\n|---|---|---|\n| Admin, English | Identity: Region; then Other: Cost centre | `with-extension--admin--en.png` |\n| Admin, Chinese | 基本信息: 地区; then 其他: 成本中心 | `with-extension--admin--zh-CN.png` |\n| Same package, today's page | neither field | `today-with-extension--admin--en.png` |\n| Reader whose permission hides Region | Cost centre only; the API answer has no `region` either | `with-extension--mia--en.png` |\n| Another reader, not restricted | both fields | `with-extension--ned--en.png` |\n| Reader who may read neither field | identical to today's page, pixel for pixel | `with-extension-all-hidden--mia--en.png` |\n| No package, new page against today's page | identical, pixel for pixel, in English and Chinese, admin and member; tab strip at y = 186 in both | `no-extension--*.png`, `today-no-extension--*.png` |\n| Package adds a group of its own | Identity, Tax, Other, in that order | `with-extension-own-group--admin--en.png` |\n| Fields added, no values yet | one line: \"Identity · Other · 2 empty sections · Expand\" | `with-extension-no-values--admin--en.png` |\n\nThe edit form is the same on both pages: the same fields and values with the package, no field without it.\n\n## Verification\n\nInstall a package that extends `sys_organization` with one field, set a value in the database, and open Setup, then Organization. The field stands above the Members tab. Remove the package and the page is as before.\n\n## Acceptance notes\n\n- Until #42790 merges, an added field on this page can be double-clicked and edited, and saving is refused (403, with the reason shown). The edit form already behaves this way today. Reading works now.\n- On a phone the console draws the generic record page for an organization, not this one, so this change is not seen there. That page already shows the added fields. This is how it was before, and where each page is drawn is not in scope.\n- The cloud control plane registers its own organization page, which this change does not reach.\n- Not run here: `check:dual-build-cjs-loads` (it needs every package built) and the checkers' own self-tests, which are left to CI.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (not touched)\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (eslint run on the changed folder only)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (not touched)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English, except the maintainer summary.\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done. (full suites are left to CI)\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzgYToFfWhJko5d9J8R\n\n<!-- signed: repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzgYToFfWhJko5d9J8R -->\n"
+}

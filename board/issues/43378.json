@@ -1,0 +1,32 @@
+{
+  "number": 43378,
+  "kind": "issue",
+  "title": "DatabaseLoader writes history rows for dashboard, report, app, page, hook, book and cube without naming the package",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T17:02:23Z",
+  "updated_at": "2026-12-22T18:32:36Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43378",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzh2ua5ZyvGvGnMaTvi\n\nFiling gate: ① (named landing: the history writer of `DatabaseLoader`, the metadata service's loader; reach: not measured, see below) · Source: fleet (card thread of #42948, PR #43178)\nGrade (proposed): area:package · Bug · a workspace where two packages hold one item name and a write goes through the metadata service · a history version that names no package → priority:p3\nRelated: #42948 (PR #43178)\nIf-never-done: customer-visible — a version written this way cannot be told apart by package, so an administrator may not find it in that package's history\n\n## Problem\n\nThe metadata service has its own writer of `sys_metadata_history` rows beside the metadata protocol's. For seven types (`dashboard`, `report`, `app`, `page`, `hook`, `book`, `analytics_cube`) it records no package. PR #43178 reads history per package for these types.\n\nRead in the code by the card thread. **Not measured:** which writes still reach this writer on a running server.\n\n## Expected\n\nFirst measure the reach. If a write reaches it, the row names the package, as the protocol's writer does. If none does, say so here and close the card, or remove the writer.\n\n## Acceptance\n\n- A list of the doors that reach the writer, each measured on a booted server.\n- For each door found: save an item of one of the seven types into a package and read its history naming that package; the version is there.\n\nWaits for PR #43178."
+}

@@ -1,0 +1,33 @@
+{
+  "number": 43376,
+  "kind": "pull_request",
+  "title": "fix(driver-sql): the column map of an external object is applied to the whole row at once",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T16:55:44Z",
+  "updated_at": "2026-12-22T19:17:58Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43376",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgRktmQnQqiWA7WzcnbkjcaE)_\n\nRefs #43020 (closed; this is the follow-up on the same column map). GHSA-vp75-486p-363f.\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n外部库的表可以用列映射给每一列换名字。现在一整行按映射一次算好，每个字段拿到的都是映射指定的那一列，跟映射里的先后顺序无关。\n新建、修改之后返回的那一行也一样。库里存的数据没有动，配置不用改。\n没有用列映射的表，和远端列名不与别的字段重名的映射，结果和以前一样。\n无\n\n## What changes\n\nRule: the column map of an external object is applied to the whole row at once, from the row the remote table answered.\n\n`formatOutput` in `sql-driver-sqlite-serialisation.ts` reads every mapped value from the remote row before it writes any field. A remote column may therefore be spelled as another field of the object, in a pair, a chain or a ring, and the order of the map's entries has no effect. The row object is kept, because `findRows` relies on it.\n\nStatements are unchanged: filters, sorts, groups and writes name the same columns as before.\n\n## Verification\n\nTwo-minute check: `pnpm --filter @objectstack/driver-sql exec vitest run external-column-map-row`. On SQLite alone, expect 28 passed and 4 skipped (one skip for each server that is not configured).\n\nRead first: the first block of `formatOutput`, then the test file.\n\n<details><summary>Tests</summary>\n\n- Four maps (a pair, a chain in both orders, a ring) at every door that answers rows or writes them: `find` with and without a projection, a filter and a sort, `findOne`, the window read, `create`, `bulkCreate`, `update`, `upsert`, `distinct`, `aggregate`.\n- On live servers, SQLite, PostgreSQL 16, MariaDB 10.11 (in place of MySQL), SQL Server 2022 and Oracle Free: 132 passed, 8 skipped. The skips are the upsert case on SQL Server and Oracle, where the query builder has no merging insert for any object.\n- With the source change taken out, 84 of those 132 fail. The rest pin what must not change.\n- The whole `@objectstack/driver-sql` package on SQLite: 4957 passed, 338 skipped (the live cells).\n- Every test file that names a column map, on the five servers: 1430 passed, 10 skipped, 17 failed. All 17 are the MySQL cells of `sql-driver-42834-value-refusal.test.ts`, on the MariaDB that stands in for MySQL here. The same 17 failed on this machine before this change; they have not been run on a real MySQL here.\n- `tsc --noEmit` exit 0 in the package. `eslint --no-inline-config` on both changed TypeScript files exit 0.\n\n</details>\n\n<details><summary>Gates</summary>\n\n`dispatch-gates.mjs --commands` derives 72 commands. 66 were run here and 63 exit 0. The other three: `check-empty-changeset --correction-only` answers a route question (this diff corrects no existing changeset), `check:dts-closure` needs every package built, and `check-comment-mask-corpus` passed its 240 s limit. Six were left to CI because they are slow or need packages that are not built here: `check-adr-0087-registration --self-test`, `check:changeset-gate-self-tests`, `check:query-options-erasure`, `check:type-check-debt`, `check:dual-build-cjs-loads`, `check-plugin-teardown-shape --self-test`.\n\n</details>\n\n## Acceptance notes\n\n- `sql-driver.ts` is not edited, so its line count stays where it is.\n- The live MySQL and PostgreSQL cells run in CI only in the merge queue. SQL Server and Oracle have no CI job and were run by hand; their cells answer to their own expectation flags.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [x] 3. No formatter ran; `pnpm lint` passes. (Run on the changed source files only; the whole-repo run is left to CI.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English. (The maintainer summary is Chinese, as the fleet's PR convention asks.)\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CYPtzZzwCqDbgB1Ab7\n"
+}

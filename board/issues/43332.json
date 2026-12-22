@@ -1,0 +1,35 @@
+{
+  "number": 43332,
+  "kind": "pull_request",
+  "title": "fix(app-shell): an empty text result reads as empty, not the word null",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T15:57:01Z",
+  "updated_at": "2026-12-22T19:04:27Z",
+  "closed_at": "2026-12-22T19:04:26Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T19:04:26Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43332",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9T5KV3WkYgf4ZFUsV1iXsiB)_\n\nFixes #43108\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：管理员在操作结果对话框和填写前的预检面板里，文本字段没有值时显示为空白，不再显示 null 这个词。\n- 为什么做：SSO 提供方未配置组声明时，说明写着\"空表示不映射任何组\"，下面却显示 null，前后矛盾。\n- 出错会怎样：只影响显示；最坏是空值又显示成 null，可直接撤回。\n- 要你做什么：无。\n\n## What changes\n- `ui/packages/app-shell/src/views/ActionResultDialog.tsx`: `ResultField` treats a null or undefined value of a `text` field as an empty string, so it draws an empty text block, the same way a table cell draws an absent value. Before, `valueFitsFormat` rejected it and the field fell back to JSON, which printed `null`.\n- The param dialog's `PreflightPanel` draws its fields through the same exported `ResultField`, so this covers both places. `ActionParamDialog.tsx` is not edited.\n- Any other value that does not fit `text` (an object, a number) still draws as JSON; `json` fields are unchanged.\n- skip-changeset: `@object-ui/app-shell` is private.\n\n## Tests\n- New pins in `ActionResultDialog.test.tsx`:\n  - null text in the result dialog;\n  - null and undefined text through `ResultField`, called with PreflightPanel's arguments;\n  - controls: an object under `text` and a null under `json` still draw as JSON.\n- Ablation (the fix line reverted): exactly the 3 null-text pins go red (3 failed, 39 passed); the controls stay green.\n- The 29 test files that use `ResultField` pass (347 tests); app-shell type-check exit 0. The whole app-shell suite is left to CI's Test UI.\n- dispatch-gates --commands: 28 derived, 27 run with exit 0; `check:query-options-erasure`'s whole-tree pass timed out locally (NOT MEASURED, CI runs it).\n\n## Acceptance notes\n- The preflight pin exercises `ResultField` with the panel's exact arguments, not a mounted `ActionParamDialog`: the panel passes the value straight through and makes no decision of its own.\n- Screenshots, 1280×800 at 2×: project files `objectstack-seat-os-steve/card-43108/before-show-groups-claim-null.png` and `after-show-groups-claim-empty.png`.\n  - Measured on a real showcase boot through the console: Setup → SSO Providers → a provider with no groups claim → Show Groups Claim. The real `get-groups-claim` bridge answered `groupsClaim: null`. The provider row was inserted into the database directly, because OIDC registration needs the issuer's discovery document, which is unreachable offline.\n  - Before: the monospace word `null` in a JSON box. After: an empty text bar.\n  - The shot is the Show Groups Claim dialog (\"Empty means the provider maps no groups.\"). The Edit Groups Claim result dialog uses the same `ResultField` text path and was not shot separately.\n  - The \"Copy Groups claim\" button still sits beside the empty bar and copies an empty string. Moving from the JSON layout also moves it from below the value to beside it. Whether to hide copy for an empty value is polish this card does not cover.\n  - Both shots also show the record header's overflow menu left open behind the dialog. It is unchanged by this PR and is #42907's second item.\n- Other formats (secret, qrcode, datetime, code-list) still fall back to JSON for null. The card is about text only, and no failing user path was measured for those.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmRs1djSg59eH4MHV8Z\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmRs1djSg59eH4MHV8Z -->\n"
+}

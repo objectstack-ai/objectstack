@@ -2,9 +2,9 @@
   "number": 43210,
   "kind": "pull_request",
   "title": "fix(setup): a permission set given at account creation is not shown as missing an end date",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -22,11 +22,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-22T13:10:50Z",
-  "updated_at": "2026-12-22T14:00:07Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 1,
+  "updated_at": "2026-12-22T17:19:39Z",
+  "closed_at": "2026-12-22T17:19:37Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T17:19:37Z",
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/43210",
   "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nFixes #43086\n\nClause-②: yes (widening) — `sys_user_permission_set` serves one more read-only column, `granted_at_account_creation`\nMetadata-protocol: none\n\n## 维护者速读\n- 以前，「新建用户」和「批量加 SSO 用户」给的权限集，在权限集的个人例外列表里和缺到期时间的旧记录一样标黄，并提示补填到期。现在这类记录显示「长期 · 创建账号时授予」，不标黄、不提示。真正缺到期时间的记录照旧提示。\n- 做法：授权表多一个只读字段，由服务器记下来源。调用方传的值不会存下来。\n- 限制：上线前用这两个入口建的记录没有留下来源，仍会提示补填到期，不做回填。\n- 要你做什么：无。若不同意加这个字段，可以在卡上否决。\n\n## What changes\n\n- `sys-user-permission-set.object.ts`: a read-only boolean, `granted_at_account_creation`.\n- `grant-exception-terms.ts`: the insert hook stores `true` when the account-creation mark names the row's user. On any other non-system insert it removes a value the caller sent, because the engine's create-side `readonly` strip does not judge `sys_` objects. An update that moves a recorded grant to another user or set clears it. A table registered without the column is left alone.\n- `exceptionsModel.ts`, `PersonalExceptionsSection.tsx`, `permissionSetsCopy.ts`: such a row reads \"Long-term · given when the account was created\" in muted text, with no \"Add an end date\". It sorts after the dated exceptions and before the system's rows. It keeps \"End early\" and still counts as an exception, as the served count does.\n- The new label and help text in all 11 locales, and a changeset (patch).\n\n## Why\n\nThe two routes store open-ended grants by design, but the mark that excuses them lived only on the write's context. A stored row looked the same as a legacy one, so Setup asked for an end date on both.\n\n**Limit:** grants these routes wrote before this ships have no record of their origin, so they keep the \"Add an end date\" prompt. There is no backfill: comparing timestamps would be a guess about an access record.\n\n## Verification\n\n- `grant-exception-terms.test.ts` (real engine, SQL driver and SecurityPlugin): the record is stored for a marked grant, is not stored for a caller's own claim, survives an unrelated edit, cannot be claimed or cleared by an update, is cleared when the grant is re-pointed, and is skipped where the column is not declared.\n- `exceptionsModel.test.ts`, `PersonalExceptionsSection.test.tsx`: both row kinds side by side, the order, the count, English and Chinese.\n- Live on app-showcase: Create User stored `true`. A data-door POST that sent `granted_at_account_creation: true` with an end date and a reason stored `null`; one without them was refused 400. The object's New form does not offer the field; the record page shows it.\n- Not driven live: Add SSO users, which needs a managed environment. Its tests pin that the route marks the write.\n\n<details><summary>Local runs</summary>\n\n- plugin-security: the 133 test files that mention the grant table or the object bundles, 4493 passed, 7 skipped. plugin-auth: the two route test files, 223 passed. app-shell: the exceptions folder, 37 passed.\n- Typecheck of plugin-security and app-shell: exit 0. eslint on the touched files: 0 errors, 2 warnings.\n- Gates derived by `dispatch-gates`, not all measured here. Timed out at 150 s and left to CI: `check-adr-0087-registration --self-test`, `check-comment-mask-corpus`, `check-issue-citations --census`, `check:changeset-gate-self-tests`. Unmet prerequisite (exit 3): `check-plugin-teardown-shape --self-test`, `check:dual-build-cjs-loads`, `check:published-readme-exports`. `check:fetch-history` failed one self-test here (\"healthy clone reads an older blob on demand\"); this diff touches nothing it reads, and I did not establish the cause. Entries that need a CI or pull-request context were not run.\n\n</details>\n\n## Screenshots\n\nFresh showcase, seeded admin, light theme. Li Na and Wang Fang were both made with Create User. Wang Fang's record was then emptied in the scratch database to stand for a grant written earlier. Zhang Wei's exception has an end date.\n\n| | Desktop 1440 | Phone 390 |\n|---|---|---|\n| zh-CN | `/mnt/project-files/objectstack-seat-os-yushun/card-43086/zh-1440-exceptions.png` | `/mnt/project-files/objectstack-seat-os-yushun/card-43086/zh-390-exceptions.png` |\n| en | `/mnt/project-files/objectstack-seat-os-yushun/card-43086/en-1440-exceptions.png` | `/mnt/project-files/objectstack-seat-os-yushun/card-43086/en-390-exceptions.png` |\n\nQuality lines:\n- ① Pass: no layout changed; one cell's text and one button differ.\n- ② Pass: no control moved; \"Add an end date\" is absent on the new row kind only.\n- ③ Pass: no list or container added.\n- ④ Pass: the state is said in words, not by color alone.\n- ⑤ Pass: the text fits its cell at 1440 and its card at 390.\n- ⑥ Pass: no new type size or color; `text-muted-foreground` is reused.\n\n## Acceptance notes\n\n- `permission-sets.mdx` and `authorization.mdx` gain a short note on the field. The holder of `content/docs` consented on #43086 (comment 7951450596), and claim amendment 7952452391 adds the two pages.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzHANoqTcGuDgXSCJVgN\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzHANoqTcGuDgXSCJVgN -->\n"

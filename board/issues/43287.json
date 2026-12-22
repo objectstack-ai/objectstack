@@ -1,0 +1,32 @@
+{
+  "number": 43287,
+  "kind": "issue",
+  "title": "fix(platform-objects): on a phone and in the side preview, the organization record opens with one tab per business object, and Members is behind \"More\"",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T14:38:32Z",
+  "updated_at": "2026-12-22T16:20:33Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43287",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzgYToFfWhJko5d9J8R\n\nFiling gate: ① a defect measured while analysing #42792 (topic #38172), outside that card. ⛔ Not a claim.\nDedupe: searched issues, open and closed, on 2026-12-22: `related lists tabs organization record page`, `phone record page sys_organization tabs`, `relatedLists hide another package list`, `OBJECTS_KEEPING_AUTHORED_PAGE`. #35897 and #35901 (closed) made the rules this rests on; #36170 (open) is about lists paired by a text value. No card carries this.\nGrade: area:ux · Bug · p3 (nothing is lost or wrong, the lists are reachable) · evidence: measured in a running app at `origin/main` `6abe2c665`\nIf-never-done: customer-visible — an administrator who opens the organization on a phone does not see Members among the tabs\n\n## What happens\n\nStarter example, platform administrator, Setup, a window 390 px wide: the organization record shows the tabs Details, Organizations, Articles and \"More 51\". Members, Invitations and Teams are inside \"More\". On the desktop full page the authored page shows Members, Invitations, Teams.\n\nSince #36150 a phone and the side preview draw the standard page for this object (ruling 7066490078). The standard page draws one tab per child list, and nearly every object has a lookup to `sys_organization`. `sys_organization` declares no `relatedLists`, so the lists come in registration order.\n\n## What helps today, measured\n\n`relatedLists` on `sys_organization` naming `sys_member`, `sys_invitation` and `sys_team` puts these three first, in that order. The lists other packages add still follow (Articles, Companies, Contacts, \"More 41\"): `content/docs/ui/pages.mdx` states that a declared `relatedLists` does not hide them (#35901).\n\n## Scope\n\n- Declare `relatedLists` on `packages/platform-objects/src/identity/sys-organization.object.ts`, Members first, with the columns the authored page uses.\n- Whether an object may close its tab list to other packages' lists is a change of the rule of #35901 and is not part of this card.\n- The desktop page does not change: ruled 2026-12-22T14:01Z, 「保留两页，只补上新字段」 (#42792).\n\n## Acceptance\n\n- At 390 px and in the side preview the first tabs after Details are Members, Invitations, Teams.\n- A list another package adds is still reachable.\n- The desktop full page is the same as before.\n\nReader: one dev, one PR. Size: S."
+}

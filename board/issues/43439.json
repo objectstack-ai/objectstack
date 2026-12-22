@@ -1,0 +1,33 @@
+{
+  "number": 43439,
+  "kind": "pull_request",
+  "title": "fix(driver-sql): two objects bound to one external table are each filtered by their own fields",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-bill"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T19:39:21Z",
+  "updated_at": "2026-12-22T19:42:15Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43439",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-bill\"} -->\n_Requested by **Bill** · [project thread](https://claude.ai/code/project/chan_016iMXWSZDzqWRWvWzdNo8wg?thread=cmsg_016iMXWSZDzqWRWvWzdNo8wgNPU4buZHhdxwcb8k2gAsb7)_\n\nFixes #43022\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户会看到什么变化：同一张外部表接成两个对象（比如「全部客户」和「重点客户」）时，两个对象都能正常打开记录、正常筛选。以前先接入的那个会查不到记录，或者报字段不存在。\n- 为什么改：系统按外部表名去找对象，同一张表有两个对象时，总是找到后接入的那个，用了它的字段去筛选前一个对象。\n- 出问题会怎样：只影响外部表的查询。撤回这个 PR 就恢复原样，没有数据或表结构改动。\n- 需要你做什么：不需要。\n\n## What changes\n\nThe filter compiler is handed a query builder and looks up every per-object fact (field to column, declared types, what a catalog said of a column) by object name. It found that name by mapping the builder's remote table back to an object. One remote table may be bound by several objects, and the map keeps the one bound last.\n\n- `builder-object.ts` (new, 31 lines): a builder carries the object it was opened for, in knex's own `queryContext`, which a clone keeps. The key is a symbol, so a host hook that knex hands the context to finds no name of this driver in it.\n- `sql-driver-internal-helpers.ts`: `getBuilder` puts it there when the table is not the object's own name.\n- `sql-driver-filter-helpers.ts`: `coercionKey` asks the builder first. The old lookup stays as the fallback, for a builder a caller opened itself.\n- `sql-driver.ts`: the docblock of `coercionKey` only; the file keeps its line count.\n\nAn object that is alone on its table gets the statement it had.\n\n## Why it is wider than the card\n\nThe card reports Oracle and a `RAW(16)` key. The lookup is the same on every dialect, so with two objects on one table, the one bound first had these faults:\n\n| Case | before | after |\n|---|---|---|\n| a filter by its own field, mapped under another name by the second object (any dialect) | refused as an unknown column | its rows |\n| a filter by its own `boolean` or `datetime` field (any dialect) | compared without the declared type | compared by it |\n| Oracle, `RAW(16)` key, read by id | not found | its row |\n| SQL Server, `uniqueidentifier` key, read by id | its row | its row |\n| SQL Server, `uniqueidentifier` key, matched as text | no row | its row |\n| SQL Server, `datetime` column both objects name alike, equal to the value just read | no row, no error | its row |\n\nThe last row is the note of the review of #43173.\n\n## Verification\n\n`sql-driver-43022-one-table-two-objects.test.ts`, 9 tests:\n\n- On SQLite, so in CI: both binding orders, through `find`, `count`, `distinct`, `aggregate`, `updateMany` and `deleteMany`, and the other object beside it.\n- With a recorded connection, so in CI: the bounds SQL Server is sent for a `datetime` column.\n- Live, not run by any CI job: a uuid key read through both objects on Oracle 23ai and on SQL Server 2022, there once with `datetime2(7)` and once with `datetime`.\n- **Ablation:** with the builder's object ignored, 6 of the 9 fail, the live ones among them. Restored.\n- The whole `driver-sql` suite with SQL Server and Oracle up: 5,438 passed, 331 skipped (no PostgreSQL or MySQL here), and one file failed in its setup, `sql-driver-42787-insert-key-form.test.ts`: my Oracle test user may not create a trigger (ORA-01031). It does not reach this code.\n- That run was before `main` was merged in. After it, the 15 files that cover external objects and this card ran again on both servers: 748 passed, 8 skipped.\n- `tsc --noEmit` in `driver-sql` and `eslint` on the changed files: clean.\n\nThe reconciliation of the locally run gates is in the `os-dev-report` comment on #43022.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (No schema touched.)\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (No formatter ran; the lint result is CI's.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [ ] 8. Title, body and comments are in English. (English, except the four-line maintainer summary the fleet asks for.)\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done. (Lint and the full build are left to CI.)\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Utp6CXWJgV1rmXGiQYq9Jd\n"
+}

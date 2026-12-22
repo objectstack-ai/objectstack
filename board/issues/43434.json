@@ -1,0 +1,29 @@
+{
+  "number": 43434,
+  "kind": "issue",
+  "title": "SchemaRenderer docblock quotes an old visibility advisory sentence as the current message",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "finding"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T19:24:48Z",
+  "updated_at": "2026-12-22T19:24:48Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43434",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPJwWXPcQnSZpfnsgx\n\nL1-b nit on PR #43409 (zone ost-L). The docblock near `SchemaRenderer.tsx:1605` still quotes \"a constant `false` hides the node on every row\" as the current advisory text; the message changed.\n\nDone when: the docblock quotes the current text or names the message by its key.\n\nSuggested: p3, area:ux (doc comment only)."
+}

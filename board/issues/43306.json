@@ -1,0 +1,35 @@
+{
+  "number": 43306,
+  "kind": "issue",
+  "title": "CI: a Test Core slice whose runner loses contact stays \"in progress\" for 45 minutes and holds the merge queue",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "bug",
+    "domain:devx",
+    "pm:dispatched",
+    "priority:p1",
+    "tooling"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T15:05:15Z",
+  "updated_at": "2026-12-22T19:22:49Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43306",
+  "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nIf-never-done: `nothing — kept: maintainer-directed — 「43134 的问题要排查吗？」, and 「每个测试失败都应该派  p1 任务吧？」`\n\nFiling gate: ③ the maintainer asked for this on 2026-12-22 · Source: maintainer\n\n## 维护者速读\n- 是什么：测试分片所在的机器中途失去响应，任务还显示「运行中」，要约 45 分钟后才被 GitHub 判为失败。\n- 影响：24 小时里已确认 6 次。发生在合并队列的排头时，整个队列都在等它。2026-12-22 下午 #43134 就这样卡住了队列，你手动移出后才恢复。\n- 不是这个 PR 的问题：排在它后面、包含同样改动的三组，同一个分片都通过了。\n- 要做：查清机器为什么失去响应；在查清之前，先让队列几分钟内就能发现并处理。\n- 要你做什么：如果改到工作流文件，合并时需要你批准。\n\n## What happens\n\nA `Test Core` slice stops writing its log at one moment and stays `in_progress`. About 45 to 50 minutes after its start the job ends as a failure with \"The hosted runner lost communication with the server\".\n\nRead from every job of the CI and Lint runs from 2026-12-21 13:30Z to 2026-12-22 13:30Z, 6 jobs carry that annotation, all of them `Test Core`:\n\n| Job | Slice | Where | Started | Ended after |\n|---|---|---|---|---|\n| 157217616697 | 5/14 | pull request | 2026-12-21 23:52Z | 46 min |\n| 157293320150 | 3/14 | pull request | 2026-12-22 02:14Z | 45 min |\n| 157310519693 | 13/14 | push to `main` | 2026-12-22 02:47Z | 46 min |\n| 157405434219 | 13/14 | merge queue, #42977 | 2026-12-22 06:00Z | 47 min |\n| 157583778584 | 9/14 | pull request | 2026-12-22 10:56Z | 50 min |\n| 157584922859 | 4/14 | pull request | 2026-12-22 10:58Z | 45 min |\n\nThe seventh, not yet ended when this was written, is the one that held the queue: job 157725286163, `Test Core (4/14)`, run 51079498611, #43134.\n\n- Started 14:22:14Z; the last log line is 14:25:24.833Z, in the middle of `@objectstack/runtime` with 54 of 372 test files done. No line since, at 15:00Z. The normal duration of this slice is 13 minutes, 17 at most.\n- The stall guard (`scripts/run-with-stall-guard.mjs`, `--stall-minutes 10`) should have ended it at about 14:35Z and did not. So the guard stopped too, which points at the whole machine and not at one test. This is an inference, not a proof.\n- The same slice passed in the three groups behind it, which contain the same change (9 to 15 minutes).\n\n## What it is not, as far as is known\n\n- Not the exit 143 of #39940, closed as delivered on 2026-12-22. That was memory, and the job ended at once with a shutdown signal. Two of the six above came after its first repair #43068; its closing note names both as having no proven cause.\n- Not always the tests: 157584922859 was lost in `Setup workspace` and 157293320150 in the closure build.\n\n## Wanted\n\n1. **The cause.** Take memory, load and disk readings in the slice at short intervals, written so that they survive the loss of the machine, and compare a lost slice with a good one. If it is on the side of the runner host, say so with the evidence.\n2. **A fast exit for the queue, at once.** Something outside the lost machine has to notice: a slice of a merge group that is silent or far past its usual time is reported within a few minutes, and the group is ended, not left for 45. #43279 builds the cancel of dead groups in the same workflow and is a natural home.\n\n⛔ A shorter `timeout-minutes` is not the answer by itself. The value 60 is derived from measurements and has a written condition for lowering it (`ci.yml`, above the `test` job; #22516, #25376), and whether it is enforced at all once the runner is lost has to be tested first.\n\n⛔ No test is skipped or quarantined, and no automatic re-run hides the reading.\n\n## Done when\n\n- The cause is named with a reading, or the runner host is shown to be at fault.\n- A lost slice in the merge queue no longer holds the queue for more than about 10 minutes past its usual end.\n- Over 7 days, the number of jobs with this annotation is posted here.\n\nGrade: `priority:p1`, it stops the merge queue for everyone · `area:fleet` · `domain:devx` · Bug · size M. Tier H if `.github/workflows/**` is touched.\n\nDedupe: searched open and closed issues on 2026-12-22 for `runner lost communication Test Core`, `hosted runner lost contact shard` and `Test Core hang timeout-minutes`. Nearest: #39940 (closed, exit 143) and #41669 (closed).\n"
+}

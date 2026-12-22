@@ -2,8 +2,8 @@
   "number": 41467,
   "kind": "issue",
   "title": "Runtime config: a per-request fallback for branding.logoUrl, so a hosted environment can show its organization's logo when Setup › Branding sets none",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -12,7 +12,6 @@
   },
   "labels": [
     "area:cloud",
-    "pm:dispatched",
     "priority:p3"
   ],
   "assignees": [
@@ -21,11 +20,15 @@
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-15T10:58:26Z",
-  "updated_at": "2026-12-22T14:00:25Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T16:26:37Z",
+  "closed_at": "2026-12-22T16:10:30Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 2,
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41467",
   "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\nSource: cloud#5756 (T2 of topic objectstack-ai/cloud#5744), verify-first answer https://github.com/objectstack-ai/cloud/issues/5756#issuecomment-7732508897. Cloud ships everything else of the logo card now; the system corner waits on this card.\n\n## What\n`RuntimeConfigPlugin` (`packages/cloud-connection/src/runtime-config-plugin.ts`) gains one option, a per-request resolver for the deployment logo, e.g.\n`resolveDefaultLogoUrl?: (c) => Promise<string | undefined> | string | undefined`.\n`brandingBlock` becomes `logoUrl: saved.logoUrl ?? (await resolveDefaultLogoUrl?.(c)) ?? this.logoUrl`.\nOnly an absolute `https:` URL is taken from the resolver (same rule as `externalLogoUrl` in `service-settings/src/branding-logo-door.ts`); anything else is ignored with one warning.\n\nOrder stays: the environment's own Setup › Branding logo first, then the resolver, then `OS_LOGO_URL` / the host option, then the product glyph.\n\n## Why\nThe system's top-left corner (`ProductHomeMark`, `ui/packages/app-shell/src/layout/AppHeader.tsx`) draws `getLogoUrl()` = runtime config `branding.logoUrl` = the saved `branding.logo_url` setting, else the host's static `logoUrl`. It never reads the organization's logo (`sys_organization.logo` is drawn only on the multi-organization Organizations pages). On a hosted shard one `RuntimeConfigPlugin` serves every environment (cloud `objectos-stack.ts`), so the static `logoUrl` cannot carry a per-organization logo. Cloud already injects per-request resolvers into this plugin (`resolvePlanFeatures`), so the seam has a precedent.\n\n## Cloud follow-up (filed by the seat after this lands and the pin moves)\ncloud#5756's corner item: the cloud `RuntimeConfigPlugin` subclass resolves the request's environment → its organization's public logo address on the control plane (a new anonymous per-organization logo door, which the invitation mail needs anyway).\n\n## Acceptance\n- With no Branding logo saved and a resolver answering an https URL, `GET /api/v1/runtime/config` serves that URL as `branding.logoUrl`.\n- A saved Branding logo still wins.\n- A resolver answering a relative path, `http:`, `data:` or `javascript:` is ignored.\n- A resolver that throws serves the host logo and warns once.\n\n## Fallback\nUntil this lands, a hosted system corner keeps the environment's own Branding logo or the host logo. The seat ruled out cloud writing `branding.logo_url` into the environment: it would overwrite the environment administrator's choice."

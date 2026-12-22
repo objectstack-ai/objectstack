@@ -1,0 +1,32 @@
+{
+  "number": 43137,
+  "kind": "issue",
+  "title": "Extension save that drops an override of a record-mode amount is accepted and leaves the dashboard dark",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:data",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T11:20:46Z",
+  "updated_at": "2026-12-22T15:59:02Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43137",
+  "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CbZW2anvQhc5Unw2en\n\nFiling gate: ① a product defect, measured by a contract review · Source: fleet\nreach: item save, draft verdict and Publish all of an `object_extension`, for a package that overrides a field of its own object through its own extension\nGrade: area:data · Bug · p3 · size S · a dashboard goes dark after a save that was accepted; no wrong number is shown\nIf-never-done: customer-visible — an author drops an override, the save is accepted, and every widget on the dataset answers \"Dataset query failed: 400\"\nBusiness reason: #42541 closes this for an extension that turns a field into record mode. The road back through a dropped override stays open and ends in the same dark dashboard.\nReader: the data zone.\nDedupe: searched issues, open and closed, on 2026-12-22: `object_extension record-mode`, titles read. #42541 is the parent; nothing else names a dropped override.\n\n## What happens\n\nNotes N1 and N3 of contract review 7948635279 on PR #43103, measured on a real kernel:\n\n- A package's object declares an amount in record mode. Its own extension overrides the field as a plain one, and a dataset totals it without a group. A save of the extension that no longer overrides the field is accepted, the field is in record mode again, and the dataset no longer answers.\n- Cause: the pass without the package's extension already holds the finding, so the gate treats it as older than this write.\n\n## Ask\n\n1. On an extension write that has a live extension, let only the stored pass cancel a finding.\n2. Correct the wording of the v19 semantic entry and of section 6 in `content/docs/deployment/validating-metadata.mdx`: they say \"a field it adds\", but a field that the package's own object declares and its extension declares again is refused too.\n3. Weigh note N5 and say what was decided: switching an existing field to record mode answers `409 DESTRUCTIVE_CHANGE` at the object door, and the same switch on a field that an extension added is accepted without that answer.\n\n## Done when\n\n- The save above is refused with the dataset named, at all three doors.\n- An extension whose dataset was already ungrouped before the write can still be saved again.\n\nBlocked-by: #42541"
+}

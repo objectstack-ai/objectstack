@@ -1,0 +1,37 @@
+{
+  "number": 43275,
+  "kind": "pull_request",
+  "title": "fix(metadata-protocol): Setup replaces every access adjustment row that cannot be read",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T14:25:23Z",
+  "updated_at": "2026-12-22T18:31:17Z",
+  "closed_at": "2026-12-22T18:31:15Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T18:31:15Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43275",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBFfkK6RocCg6Lo3nMdHaG4f)_\nFixes #42497\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 管理员在 Setup 里重新设置某个对象的默认可见范围时，如果库里那条旧调整已经损坏，现在会直接换成新的一条；以前会报错，或者提示成功但坏数据还在。\n- 系统启动日志让管理员去 Setup 修这条数据，但 Setup 自己修不了；这次让说的和做的一致。\n- 出错只影响已经损坏的调整数据；修好之前对象仍按「仅本人可见」处理，不会放宽。可以直接撤回。\n- 无。\n\n## What changes\n\nA stored access adjustment row (`object_extension`, `position_extension`, `permission_extension` in an app's paired `.custom` package) cannot be read when its body does not parse, is not an object, or names no target (no `extend`). The boot, the list read and the item read already treated all three as unreadable and served them closed (ADR-0168 D4.7). The layer below them recognised only the first, and only when the row carried a `checksum`. That layer is `storedPairRowDocument`, used by the repository, the Setup write, the generic doors' judges and the lock gate.\n\nThe rule now sits in that one function, so every caller agrees with the reads.\n\n**Item 2, a row with no `extend`.** Reproduced over the real route: the Setup PUT answered `422 INVALID_METADATA`, because the write carried the stored body, without its `extend`, into the new one. It now replaces the row with `{ extend, sharingModel, basedOn }`.\n\n**The position and permission-set doors had the same gap in another form.** Saving the value the row held before it was damaged matched the kept `checksum`, so the save answered 200 and left the damaged row stored. An `object_extension` row that was not an object did the same. All three doors now replace the row.\n\n**Item 1, a row with no `checksum`: not a real input, and it now behaves as a stamped one.**\n\n| Measured | Result |\n|---|---|\n| Inserts into `sys_metadata` in this repo at 9c5ef07a | two writers, `SysMetadataRepository` and `DatabaseLoader`; both stamp |\n| The same at 0c1829a2, the commit that made `object_extension` a stored item | those two stamp; a third, the datasource admin door, did not, and writes only `datasource` rows |\n| The generic data API on `sys_metadata` | `get` and `list` only |\n| `objectstack-ai/cloud` at a4eda0f | no product writer; one local benchmark script inserts `object` and view rows |\n\nSo only a hand edit of the table makes one. Handling it took one condition in `rowToItem` plus a version for such a row (the hash of its stored bytes), so DELETE, the Setup PUT and the generic save now work on it instead of answering 500 or 503.\n\n**Two more places in the same path**, found by testing the Setup PUT with a damaged pending draft: the draft read (`?state=draft`) and the change record a draft save keeps both parsed the stored bytes again and answered 500. Both now read them through the same function.\n\n**Publishing a damaged draft is refused.** With both the draft and the published row unreadable, `POST /meta/position_extension/NAME/publish` (and `permission_extension`) answered 200 and stored the damaged body again. It now answers `422 INVALID_METADATA`, as `object_extension` already did, and writes nothing. The draft can be discarded.\n\n### What a repair loses\n\nEvery key of the damaged body, as the repair of an unparseable row already did. For an `object_extension` row that includes fields and arrangement added in Studio, which were not served while the row was unreadable. Earlier saved versions stay in the item's history.\n\n### What stays closed\n\nUntil a repair lands the object is served `private`; the pins read that before every repair. A value wider than the app's still needs its confirmation and note over a damaged row. An item lock (`_lock`) that a body still declares keeps binding when the body parses.\n\n## Tests\n\n- `packages/runtime/src/unreadable-pair-row-doors.http.pin.test.ts`, real kernel over HTTP. A new top-level `describe` in the existing harness file: 3 damaged bodies × stamp kept or absent, at each door (48 new cases, 56 in the file).\n  - With this PR: 56 passed.\n  - With the five source files at the base commit and the package rebuilt: 30 failed, 26 passed.\n- `packages/metadata-protocol/src/protocol-unreadable-pair-row.test.ts`: the reads' rule and the repository's rule agree on 13 bodies for each type; the item lock is kept; versions are stable and follow the bytes.\n- Control: a `view`, `object`, `permission` or `picklist_extension` row that does not parse still throws, stamped or not.\n- Whole `@objectstack/metadata-protocol` suite at 83db4b2a: 439 files passed, 24891 tests passed.\n- `typecheck` of `metadata-protocol` and `runtime`: exit 0.\n\n## Acceptance notes\n\n- **Files outside the claimed surface.** `protocol-object-default-visibility-write.ts` (comment and a simpler check; the fix is in the shared function) and `protocol-meta-item-reads.ts` (the draft read). `protocol-lock-version-gates.ts` and `packages/runtime/src/domains/object-default-visibility.ts` needed no change. In `sys-metadata-repository.ts` two places outside the version helpers changed: `recordDraftChanges` (one line) and `promoteDraft` (the refusal).\n- **Not changed: three reads still answer 503 for an unparseable row.** `GET /meta/object_extension/NAME/layers`, `GET /meta/object_extension/NAME?preview=draft`, and the list with `?preview=draft`; the same for `position_extension`.\n\n## Verification\n\nRead first: `unreadable-pair-row-body.ts` (the rule), then `servedRowBody` and `servedVersion` in `sys-metadata-repository.ts`. The risk to check is a pair row being called unreadable when it can be read: such a row must name a string `extend`, which every save door already requires.\n\nTwo minutes: `pnpm --filter @objectstack/runtime exec vitest run --project local src/unreadable-pair-row-doors.http.pin.test.ts` after building `@objectstack/metadata-protocol`. Expect 56 passed.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzhuNRZRpXzNdc87inw\n\n<!-- signed: repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzhuNRZRpXzNdc87inw -->\n"
+}

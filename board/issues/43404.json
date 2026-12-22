@@ -1,0 +1,32 @@
+{
+  "number": 43404,
+  "kind": "issue",
+  "title": "fix(driver-sql): os migrate apply on MySQL stops at a removed field whose UNIQUE index uses a hash column, and drops nothing else on that table",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p2"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T18:04:01Z",
+  "updated_at": "2026-12-22T18:49:36Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43404",
+  "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nFiling gate: ① (named landing: `applyMigrationEntriesKeepingDeferral` and the MySQL `drop_column` arm of `applyDriftOpInPlace`, `packages/drivers/driver-sql/src/sql-driver-schema-sync.ts`) · Source: fleet (found while running #43090's steps)\nType: Bug · area:data · Grade: p2 — a customer-run destructive migration stops part-way on MySQL\nBug · area:data · Grade: p2 — an operator on MySQL who removes an app cannot finish the cleanup with the command the plan names; the exit code and the message say so, and the server still runs (proposed, triage to confirm)\nIf-never-done: customer-visible — on MySQL, `os migrate apply --allow-destructive` exits 1 after an app with a unique text field is removed, and the removed fields of that table stay in the database.\nreach: public command measured — `os migrate apply --allow-destructive` on MySQL 8.0 exits 1, PARTIAL.\nDedupe: `generated column dependency`, `hash shadow drop_column`, `MySQL migrate apply PARTIAL column` (issue search, closed included, first page read by title). Same symptom, other command: #41872 (closed; fixed only in `migrate organization-ownership`, `packages/cli/src/utils/organization-ownership-column-drops.ts`). Reverse case: #13056 (closed; an index drop now collects its hash column). No open card on this one.\n\n## Business reason\n\nAn operator who removes an app on MySQL can clean its fields out of the database with the documented command, as on PostgreSQL.\n\n## Reproduction (run on MySQL 8.0, full platform, on the #43090 branch before it merged main)\n\n1. Boot with an extension that adds fields `qa_u` and `qa_x` to `sys_user`, with a UNIQUE index over `qa_u`. The key is too wide for MySQL, so the driver keys a generated hash column.\n2. Remove the extension.\n3. `os migrate apply --allow-destructive`.\n\n- Expected: exit 0 and both columns gone. The same steps on PostgreSQL end that way.\n- Actual: exit 1, PARTIAL: `ALTER TABLE sys_user DROP COLUMN qa_u - Column 'qa_u' has a generated column dependency`. Neither `qa_u` nor `qa_x` is dropped.\n\n#43090's diff does not touch this path.\n\n## Mechanism (from code)\n\n- Column entries run before index entries, on the assumption that \"a `drop_column` takes its indexes with it\". On MySQL the index is over the generated column, and MySQL refuses to drop a column that a generated column reads.\n- The refusal throws out of the loop over the table's entries, so every later column entry of that table is skipped too. That is why `qa_x` stays.\n- An index declared under its own `name` gets no `drop_index` entry, so a second run should stop at the same place. An index with a generated name does get one later in the same run, so there a second run should succeed. Neither second run was measured.\n\n## Direction\n\nIn the MySQL `drop_column` arm, first find the driver's own hash columns that read this column. For each, drop its index, then the hash column, with the existing `dropOrphanedHashShadowColumn`. Then drop the column. Any other generated column stays, and the refusal names it.\n\n## Acceptance\n\n- The reproduction exits 0, and `qa_u`, `qa_x`, the hash column and its index are gone, for an index with its own `name` and for one with a generated name.\n- A generated column the driver did not make is never dropped. The entry is reported as skipped and the line names that column.\n- One refused column does not stop the other columns of the same table.\n- PostgreSQL and SQLite are unchanged.\n\n## Workaround\n\nAfter #43090, `os migrate plan` prints a statement that drops the index and its hash column together. From code, running it and then `apply` again should finish; not measured.\n\nReader: triage, then the area:data holder."
+}

@@ -23,11 +23,11 @@
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-22T00:27:53Z",
-  "updated_at": "2026-12-22T14:00:15Z",
+  "updated_at": "2026-12-22T19:00:03Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 3,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42767",
   "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH9SucVhDcA1J5ZmhDv\n\nFiling gate: ① (published contract prose that points at the wrong file, read off main) · Source: fleet (PR #42724 os-dev out-of-scope finding; L1 7931649030 asked for its own card)\nType: Docs · area:data · Grade: p3 — Impeded × integrators and AI authors reading the spec `.d.ts`: the TSDoc sends them to a file that only holds the `javascript` refusal.\nIf-never-done: shipped-text — `packages/spec/src/data/mapping.zod.ts` (~274 at main) says \"ENFORCED: `packages/rest/src/import-mapping.ts` applies it row by row\"; the row loop is `applyMappingToRows` in `packages/core/src/utils/import-mapping.ts`, and the published TSDoc names the wrong place.\nreach: read off code at origin/main on 2026-12-22, not measured live.\nDedupe: `ImportFieldMappingSchema import-mapping`, `rest/src/import-mapping applies` — no open card.\n\n## What\nThe TSDoc on `ImportFieldMappingSchema` (and the line near ~90 that names the same file for the refusal, which is right) should name `applyMappingToRows` in `packages/core/src/utils/import-mapping.ts` for the per-row application, and keep `packages/rest/src/import-mapping.ts` only for the `javascript` refusal.\n\n## Done when\n- The TSDoc names the file that applies each transform; the generated references follow (`check:generated`).\n\nReader: oy-data zone (repo:objectstack@os-yushun), next data text batch."

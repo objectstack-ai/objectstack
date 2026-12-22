@@ -1,0 +1,34 @@
+{
+  "number": 43295,
+  "kind": "issue",
+  "title": "fix(studio): the Test run tab of an agent names the write-back object and fields by API name, where the Background tab names them by label",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "bug",
+    "domain:ui",
+    "pm:dispatched",
+    "priority:p2"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T14:50:15Z",
+  "updated_at": "2026-12-22T19:19:54Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43295",
+  "body": "repo:objectstack@os-elon-musk · os-elon-musk · session_016WV4czANAqvLAFrAuh2RDg\n\nFiling gate: ① a user-visible product defect with a named place · Source: fleet (dev report 7954996606 on #43142, PR #43282)\nSuggested-grade: priority:p3 · Area: area:ai · Type: Bug\nreach: named producer, read in the source at main be84a543, not run: every agent with a write-back target draws these texts on Studio › agent › Test run. The dev of #43142 saw \"Record of support_ticket\" there, and `AgentItemTabs.draftPending-41985.test.tsx` finds the control by that name.\n\nIf-never-done: customer-visible — an administrator reads 「选一条记录（gong_dan）」 on one tab and 「工单」 on the next, for the same object.\n\n## Problem\n#43142 makes the Background tab name the write-back object and fields by their labels in the reader's language. The Test run tab beside it still prints API names. In `ui/packages/app-shell/src/views/metadata-admin/previews/AgentTestPanel.tsx`:\n- the record picker's label (`engine.agentRun.record.label`);\n- the warning before a run that writes (`engine.agentRun.preview.writeWarning`, `writeWarningFields`);\n- the result lines (`engine.agentRun.result.writtenTo`, `writtenToFields`, `writeRefusedBody`, `writeRefusedBodyFields`);\n- the refusal `engine.agentRun.reason.recordNotOfWriteBackObject`.\n\n## Change\nReuse `write-back-labels.ts`, the sibling module PR #43282 adds: a translation first, then the definition's label, then the API name. No second resolver. A run in the list may name fields the current definition no longer has; those keep their API name.\n\n## Done when\n- With object label 「工单」 and field label 「AI 摘要」, no API name appears in the texts above.\n- An object or field with no label shows its API name, never an empty 「」.\n- Screenshots: zh-CN, desktop and phone, before a run and after one.\n\nReader: zone em-ai2 of `repo:objectstack@os-elon-musk`, after PR #43282 merges.\nDedupe: `AgentTestPanel in:body` and `\"engine.agentRun\" in:body` (is:issue, open and closed), read 2026-12-22: no card on these names; nearest #43142, the Background half.\nBlocked-by: #43282"
+}

@@ -1,0 +1,37 @@
+{
+  "number": 43273,
+  "kind": "pull_request",
+  "title": "fix(app-shell): Setup access English copy: separate the delete confirmation sentences and use singular counts on position pages",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T14:15:18Z",
+  "updated_at": "2026-12-22T16:30:52Z",
+  "closed_at": "2026-12-22T16:30:49Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T16:30:49Z",
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43273",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi99g5rd9rkM5strZ1XB5HqMb)_\nPart of #42386\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用英文界面的管理员在「设置」里删除权限集、恢复岗位默认时，确认文字不再连成一片，岗位页上只有一个人时写成单数；以前会读到「1 people」。中文界面一字未变。\n- 替看英文界面的管理员解决：删除和恢复是不能随手点的操作，确认文字要读得通。\n- 只改英文文字，出错最多是某句话读着别扭；可以直接撤回。\n- 无\n\n## What changes\n\n- **Delete permission set confirmation:** its sentences now go through the existing `joinSentences`, so English puts a space between them (\"… at once. This cannot be undone.\") and Chinese puts none, as before.\n- **A count of 1 is singular in English.** `fill` in `positionsCopy.ts` now also reads `{n|person|people}`: the first word for 1, the second otherwise. A plain `{token}` works as before. The other copy files that share `fill` have no such token, so they are unchanged.\n- **The holders phrase has no mid-sentence capital:** \"for holders of this position\", \"for all members\".\n- **Two confirmations are reworded.** \"{who} lose what this position grants\" would have read \"1 person lose\". It is now \"What this position grants ends at once for {who}.\" The confirmation for removing a set from a position is worded the same way.\n\nThe same fault, found while looking through these files and fixed here:\n\n- `positionsCopy.ts`: `page.people` (position page and list), `remove.whoCount`, `delete.whoCount`, `pick.effect`, `pick.doneCount`, `list.pending`.\n\n**Still open on this card:** the permission set pages keep \"1 people\" and \"1 positions\", the delete confirmation's \"{n} people in all\" included. Those texts are in `permissionSetsCopy.ts`, which another seat holds for #43086 and #42981. The finished change for that file waits on the branch `claude/issue-42386-wip` and only needs the new `{n|one|other}` form from this pull request.\n\n## Why\n\nAn administrator reads these lines just before a delete or a restore. In English they ran together and said \"1 people\".\n\n## Screenshots\n\nDesktop 1280 px, light theme, English. These are the real Setup pages and dialogs, with sample data in place of the server reads. Only wording changed, so there is one picture per dialog; the text fits in each.\n\nDelete a permission set\n![Delete a permission set](https://raw.githubusercontent.com/objectstack-ai/objectstack/claude/issue-42386-screenshots/permission-set-delete.png)\n\nRestore a position to the app default\n![Restore a position](https://raw.githubusercontent.com/objectstack-ai/objectstack/claude/issue-42386-screenshots/position-restore.png)\n\nDelete a position\n![Delete a position](https://raw.githubusercontent.com/objectstack-ai/objectstack/claude/issue-42386-screenshots/position-delete.png)\n\nRemove a permission set from a position\n![Remove a set](https://raw.githubusercontent.com/objectstack-ai/objectstack/claude/issue-42386-screenshots/position-set-remove.png)\n\n## Tests\n\n- `vitest run packages/app-shell/src/views/setup packages/app-shell/src/views/studio-design/access`: 58 files, 1029 tests passed.\n- `pnpm run type-check` in `ui/packages/app-shell` (source and test programs): exit 0.\n- New pins, English and Chinese: the restore body and the delete dialog. For every string in `positionsCopy.ts`: no plural noun follows a count of 1 in English, and no Chinese string carries a singular form.\n\n<details><summary>Ablation</summary>\n\n- Singular choice in `fill` disabled: 4 failed, 2 passed. `Received: \"Takes off the 1 permission sets you added. … It takes effect at once for 1 people.\"`\n- Delete dialog joined with no separator: 1 failed, 5 passed. `Received: \"… they lose these permissions at once.This cannot be undone.\"`\n- Both restored; `git diff HEAD` is empty.\n\n</details>\n\n## Acceptance notes\n\n- The restore dialog's impact list still says \"Affects 1 of the 1 people it reaches:\" (visible in the picture). That text is in `accessOverviewCopy.ts`, outside this card, and is reported separately.\n- The delete confirmation says \"No position or person uses it.\" for a set that people hold directly and no position uses. That is an older fault, in Chinese too, reported separately and not changed here.\n\n## Verification\n\n- Read first: `positionsCopy.ts` (`fill`, shared by five copy files), then the delete dialog in `PermissionSetPage.tsx`.\n- Two minutes: with the Console in English, open Setup, Permission sets, a set of your own that a position uses, then More, Delete permission set. Expect a space between the sentences: \"After deleting they lose these permissions at once. This cannot be undone.\"\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (not touched)\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (no formatter ran; eslint on the changed files has 0 errors; the full run is CI's)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (not touched)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done. (full suites are left to CI)\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmT64V2xbcJJWwKsmAt\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmT64V2xbcJJWwKsmAt -->\n"
+}

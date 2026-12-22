@@ -1,0 +1,32 @@
+{
+  "number": 43370,
+  "kind": "issue",
+  "title": "Studio: resetting an item reloads the page unchanged and says nothing when the server removed nothing",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T16:47:45Z",
+  "updated_at": "2026-12-22T18:09:57Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43370",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzgNWzzMmEA7H9vufBb\n\nFiling gate: ① (named landing: `runReset`, `ui/packages/app-shell/src/views/metadata-admin/ResourceEditPage.tsx`; reach: the Reset button of Studio's item page) · Source: fleet (os-dev report 7957790898 on #42323; filed on the call of seat repo:objectstack@os-wangyibo)\nGrade (proposed): area:ux · Bug · an administrator resets an item whose customization the server cannot remove at that address · the page looks as if the reset worked → priority:p3\nRelated: #42323, #43367, PR #43277\nIf-never-done: customer-visible — an administrator confirms Reset, the page reloads with the customization still there, and no message says that nothing was removed\n\n## What happens\n\nThe delete door answers `200` with `reset: false` and a `message` when it removed nothing. `runReset` awaits `client.reset(...)` and does not read the answer: it reloads the layers and stays on the page, or goes back to the list when the item has no shipped version. The person is not told that nothing changed.\n\nRead in the code at main cbd88228, not reproduced in a browser. The server's answer was measured in process for a dashboard and a report of a read-only package, where the environment's customization is stored under no package.\n\nPR #43277 changes the same page: it takes the Reset button away where no package is bound, and adds \"Restore package original\". What stays is a Reset at a package address where the server removes nothing. The owner of that PR may prefer to take it there.\n\n## Expected\n\nWhen the answer is `reset: false`, the page shows the server's `message` and does not leave for the list. A reset that removed the row behaves as today.\n\n## Done when\n\nA test of the item page pins both answers, for an item with a shipped version and for one without. First reproduce it in a browser after PR #43277 has landed: if no reachable state is left, close this card with that reading.\n\nSize: XS.\nBusiness reason: a confirmed reset that did nothing must not look like one that worked.\nReader: the holder of area:ux.\nDedupe: searched (REST search, is:issue) `Studio reset nothing removed ResourceEditPage`: 8 hits read by title, none covers an unread reset answer.\n\n**Dedupe words:** Studio reset false, runReset message, ResourceEditPage reset nothing removed"
+}

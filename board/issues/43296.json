@@ -1,0 +1,37 @@
+{
+  "number": 43296,
+  "kind": "pull_request",
+  "title": "feat(app-shell): every member sees the \"AI has stopped\" banner when AI credits run out",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T14:50:34Z",
+  "updated_at": "2026-12-22T18:54:31Z",
+  "closed_at": "2026-12-22T18:54:28Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T18:54:28Z",
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43296",
+  "body": "Fixes #43224\n\nThe console half of cloud#5835: draws the `credits.banner` that objectstack-ai/cloud PR 6115 sends. Either half can ship first.\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：组织的 AI 积分用完、AI 停止时，环境里每个能用 AI 的成员在所有页面顶部看到横幅；管理员看到怎么继续和一个按钮（充值或升级），普通成员看到何时恢复、该找谁。以前要用 AI 被拒绝才知道。\n- 为什么做：AI 积分计费的第 9 条裁定，要求控制台向所有成员显示这条横幅。\n- 出错会怎样：读不到用量或内容不合格时横幅不显示，其他功能照常；可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n- **`useAiUsage`** reads `credits.banner` strictly. A malformed banner drops alone and the balance stands. `action.url` counts only as http(s).\n- **`AiStoppedBanner`** draws the server's sentence in the display language (English otherwise) and its button. The button opens `action.url`, else the declared upgrade address, else the control plane's origin, in a new tab. It uses the `warning` status tokens, because the UI style ratchet refuses new raw amber classes.\n- **One reading.** `aiUsageStore.ts` holds one reading per address for the banner, the chat menu and the usage indicator. A reader that mounts within 30 s of an answer uses that answer; later it sees the held answer and it is asked again. A finished turn, a refused send or a tab re-focus always asks again, and an older answer still on the way is dropped.\n- **No new request without AI.** The shell sits outside the data layer that carries the authenticated catalog read, so it does not read the catalog. The surfaces that already read it report the answer (`aiServedSignal.ts`), and the banner asks for usage only after an agent was listed.\n\n## Tests\n\n- `ConsoleShell.aiStoppedBanner-43224.test.tsx`, over the real shell, catalog and reader: each acceptance case, one request shared with the usage indicator, no usage request on a runtime without AI, and the banner leaving at sign-out.\n- `useAiUsage.test.ts`: eight malformed banners, the shared reading, the dropped late answer, the stale answer.\n- One existing helper there now unmounts between two reads, since two mounted readers share an answer.\n- `packages/app-shell/src/{layout,console,hooks}` before the rebase: 678 files, 6,518 tests passed. After the rebase: the `ConsoleShell` and `useAiUsage` files, 67 passed. Type check and eslint on the changed files: 0 errors.\n\n## Screenshots\n\nTaken on a local cloud built from cloud PR 6115 with this console, light theme, in the project's evidence folder `evidence/objectstack-43224/`:\n\n- `home-admin.zh-CN.1440`, `home-admin.zh-CN.390`, `home-admin.en-US.1440`: administrator, paid plan, top-up button\n- `home-member.zh-CN.1440`, `home-member.zh-CN.390`, `home-member.en-US.1440`: plain member, no button\n- `home-admin-free.zh-CN.1440`, `home-admin-free.zh-CN.390`, `home-admin-free.en-US.1440`: administrator, Free, upgrade button\n- `chat-admin-free.zh-CN.1440`: the same with the chat open; the page asked for usage once in total\n\nSelf-check: ① the sentence sits in its strip; ② the button is in the strip it belongs to; ③ no list; ④ no status in inline punctuation; ⑤ the strip is as wide as the content; ⑥ 14px text and the `warning` tone. No horizontal scroll at 390.\n\n## Acceptance notes\n\n- A member without an AI seat sees no banner: their catalog is empty and AI is hidden from them everywhere.\n- A page opened directly that reads no agent catalog shows no banner until a surface that reads it has been on screen.\n- The top-up button's address was checked, not clicked: the local payment keys are stubs.\n\n## Verification\n\n- Repository checks run locally: 16 passed before I stopped the sweep to free the machine. `check-adr-0087-registration --self-test` and `check-comment-mask-corpus` hit my time limit, and the rest were not run. NOT MEASURED locally, left to CI.\n- `ui/scripts` tests: the style ratchet passed on its own; the full folder hit my time limit, left to CI.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Lft5DoAfAJGkkUL3dh6tdB\n\n<!-- signed: repo:cloud@zhuangjianguo · zhuangjianguo · session_01Lft5DmR2nyMYd6pAFo1mLP -->"
+}

@@ -1,0 +1,34 @@
+{
+  "number": 43389,
+  "kind": "issue",
+  "title": "Console dev server: importing @objectstack/lint fails in the browser, so Studio access grouping is missing in dev",
+  "state": "closed",
+  "state_reason": "not_planned",
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "finding",
+    "lean-close"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T17:21:56Z",
+  "updated_at": "2026-12-22T18:53:32Z",
+  "closed_at": "2026-12-22T18:53:31Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43389",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPJwWXPcQnSZpfnsgx\n\nMeasured by zone ost-L at the head of PR #43340 (#42691), not on its base. Under the Console's Vite dev server, `import('@objectstack/lint')` fails in the browser with \"Module 'module' has been externalized for browser compatibility\". `loadPackageObjectClosure` then returns null, so Studio's access picker shows no grouping and no hint in dev. The built Console works.\n\nDone when: the dev server loads the module (or the closure falls back the same way the built Console does), and a check proves it in dev.\n\nSuggested: p3, area:ux (developer experience only; users of a built Console are not affected)."
+}

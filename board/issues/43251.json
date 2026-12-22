@@ -11,17 +11,22 @@
     "type": "Bot"
   },
   "labels": [
-    "finding"
+    "area:ux",
+    "bug",
+    "domain:ui",
+    "finding",
+    "pm:queue",
+    "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
-  "type": null,
+  "type": "Bug",
   "created_at": "2026-12-22T14:00:47Z",
-  "updated_at": "2026-12-22T14:00:47Z",
+  "updated_at": "2026-12-22T18:51:31Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 0,
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43251",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmP1osixURZLyoyKFfT\n\nFiling gate: ① product defect (a wrong reference is saved) · Source: fleet · dev report on card #42897\nSuggested-grade: priority:p2 · Area: area:ux · Domain: domain:ui\nIf-never-done: wrong-data — when the object a lookup points at has a field named `value`, picking a record stores that field's value as the reference instead of the record's id.\nWho benefits: apps whose objects have a field named `value`.\nReader: the seat that takes `area:ux`; first step: `recordToOption` in `ui/packages/fields/src/widgets/LookupField.tsx`, after the PR of #42897 has merged.\nDedupe: searched `recordToOption`, `lookup stores wrong reference`, `lookup value field id` (is:issue, open and closed). #42897 is the grid's copy of the same option.\n\n## What happens\n`reach:` a line grid in a master-detail form, pick and save. Measured in a test: a rate card `{ id: 'rc1', value: 42 }` with a declared field `value` saves `rate_card: 42`. The option is built with the id first and the record spread over it. By reading only, the record form is affected too, because it stores the option's `value`.\n\n## Done when\n- The stored reference is the record's id whatever fields the record has, in the grid and in the record form.\n- A real `value` or `label` field can still be copied into a line.\n- Tests pin both."

@@ -2,8 +2,8 @@
   "number": 43160,
   "kind": "issue",
   "title": "Purge sample data deletes records people created under a sample record, while the confirm says they will not be touched",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -23,11 +23,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-22T11:53:44Z",
-  "updated_at": "2026-12-22T13:21:14Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T19:45:06Z",
+  "closed_at": "2026-12-22T19:45:06Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 3,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43160",
   "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufziLYkVwCzpZRqea9LM\n\nFiling gate: ① (named landing: `packages/cloud-connection/src/marketplace-install-local-purge.ts`, `purgeSeedRows`; reach: `POST /api/v1/marketplace/install-local/:manifestId/purge-sample-data`, the **Purge sample data** menu item, measured over HTTP on a real boot) · Source: fleet (os-dev report 7947928571 on #32679)\nGrade: area:package · Bug · Severe (stored customer records deleted, silently) · administrators, often · measured → priority:p1\nParent: #32679\nIf-never-done: wrong-data — clearing the sample data also deletes records people added under it, and neither the confirm nor the answer says so\n\n## Problem\n\nThe purge deletes each sample row through the engine, and the engine's cascade takes the row's children with it, whoever created them. The console's confirm says \"User-added records will NOT be touched\", and `content/docs/deployment/marketplace-handbook.mdx` step 6 says the purge \"deletes only the records your seed created\".\n\nMeasured with the example CRM installed through the real door (28 sample rows):\n\n- one user-made line item on the sample opportunity \"Acme — Q3 Platform Renewal\", then purge: the line item is gone. The answer is `deleted 27, skipped 0, errors 1`, and neither it nor the count before it mentions the line item.\n\nMeasured with a probe package, one relation kind each, a user-made child on a sample parent:\n\n| Relation | After the purge |\n|:--|:--|\n| master-detail, `cascade` or no `deleteBehavior` written | the user's child is deleted |\n| lookup with `cascade` | the user's child is deleted |\n| plain lookup (set null) | the child stays, its link is emptied |\n| lookup with `restrict`, or a required lookup | parent and child both stay |\n\nHotCRM is exposed widely: its accounts cascade to contacts, contracts, quotes and sales orders (read from its source, not run).\n\n## Expected\n\nA purge never deletes a record the seed did not create. A sample row whose deletion would take such a record along stays, with the sample rows it needs, the way a row the engine refuses to delete stays today. The answer and the console say how many stayed and why. The count before a purge gives the number that will really go.\n\nA plain lookup from a user's record to a deleted sample row is emptied by design. The confirm and the page say so.\n\n## Done when\n\n- The line-item case and each row of the table are pinned on a real engine, with a child two levels down and a child in an object of another package beside them.\n- The count and the purge agree in those cases.\n- The confirm text in every locale and the handbook step are true.\n\nSize: M.\nBusiness reason: an administrator who tries the app, starts real work on top of the sample data and then clears it loses that work, with a message that says the opposite.\nReader: zone osw-package (repo:objectstack@os-wangyibo), next free slot.\nDedupe: searched (REST search, is:issue) `purge sample data` (13 hits with an app-install subject, none on cascading children; #21728 and #30616 are closed and about other faults), `purgeSeedRows cascade`.\n\n**Dedupe words:** purge sample data, cascade, user-created, purgeSeedRows, master-detail, user-added records"

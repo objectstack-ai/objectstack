@@ -1,0 +1,33 @@
+{
+  "number": 43327,
+  "kind": "pull_request",
+  "title": "fix(driver-sql): a numeric id on a text key is stored as its text on every dialect",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T15:54:51Z",
+  "updated_at": "2026-12-22T19:09:17Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43327",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nFixes #43179\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化:在 SQLite 上用数字 12 作为记录编号新建记录,现在存成 12,和 PostgreSQL、MySQL 一致,之后按 12 能查到。\n- 为什么做:数据专区;首次试用多用 SQLite,同一脚本换到 PostgreSQL 应表现一致。\n- 出错会怎样:只影响调用方以数字作编号的新建与导入;改动可直接撤回,已存的旧记录不动。\n- 要你做什么:无。\n\n## What changes\n\nOn SQLite a record created with a JSON number as its id (`id: 12`) was stored as `'12.0'`: better-sqlite3 binds a number as REAL, and a TEXT-affinity key column keeps the REAL's text form. `findOne` by `'12'` (the id a REST path sends) then found nothing. PostgreSQL and MySQL store `'12'`.\n\n- New `packages/drivers/driver-sql/src/text-key-number.ts`: `textKeyFromNumber(host, object, rows, options)` writes each row's finite numeric `id` as `String(id)` when the object's key column holds text: every managed object, and a federated object whose `insertKeySource` answers `'nanoid'` or `'uuid'`. A federated table whose key the database makes (`'database'`) keeps the number. Strings, bigints and non-finite numbers are untouched. The catalog is read only when a row carries a numeric id (cached per table, as for keyless rows).\n- Called once in each insert door, right after the existing caller-id / generated-key block and before `formatInput`: `create` (`sql-driver-crud.ts`), `bulkCreate` (`sql-driver-bulk-operations.ts`), `upsert` (`sql-driver-sequence-semantics.ts`).\n- Nothing is refused, and no read path changes. A fraction keeps the form other dialects already store (`'12.5'`).\n\n## Tests\n\nNew `src/text-key-number.test.ts`, SQLite `:memory:` always, live PG/MySQL cells via the dialect matrix (declared un-run here: NOT MEASURED in this container, `OS_TEST_POSTGRES_URL` / `OS_TEST_MYSQL_URL` unset; the live job runs them in the merge queue).\n\n- create / bulkCreate / upsert with `id: 12` store `'12'` (`typeof` = `text`) and `findOne` by `'12'` finds it; `12.5` stores `'12.5'`; a numeric `_id` is written the same way; a string id is unchanged; a second upsert by `12` merges onto the same row.\n- Federated SQLite: an `INTEGER PRIMARY KEY` table still takes the number (`typeof` = `integer`) via create, bulkCreate and upsert; a `varchar` key table gets `'12'`.\n\n<details><summary>Readings at a48d57d2</summary>\n\n- `vitest run src/text-key-number.test.ts`: 7 passed, 2 skipped (unprovisioned live cells).\n- Ablation (helper made a no-op, test kept): 5 failed, 2 passed. Red: create 12 (`'12.0'`), create fraction/_id (`['12.5','7.0']`), bulkCreate (`['12.0','12.5','x1']`), upsert (`['12.0']`), federated text key (`'12.0'`). Green as controls: string id unchanged, federated integer key.\n- `@objectstack/driver-sql` full suite: Test Files 299 passed, 15 skipped; Tests 4920 passed, 332 skipped.\n- `@objectstack/driver-sql` typecheck: exit 0 (`--listFiles` includes both new files).\n- Derived gates (`dispatch-gates --commands`, 72): 65 run exit 0 except the two notes below; 7 NOT MEASURED locally (240 s cap: `check-adr-0087-registration --self-test`, `check:changeset-gate-self-tests`, `check:query-options-erasure`, `check:type-check-debt`; prerequisite exit 3: `check:dual-build-cjs-loads`, `check:lean-entry-closure` need a full build, `check-plugin-teardown-shape --self-test` needs an unshallow clone). `check-empty-changeset --correction-only` exit 1 = route does not apply (no changeset corrected). CI runs all of them.\n\n</details>\n\n## Acceptance notes\n\n- Surface note: `upsert` lives in `sql-driver-sequence-semantics.ts`, not `sql-driver-bulk-operations.ts`; its hunk is the same one-line call beside the existing key block (the file is over 1,000 lines, so only a call was added).\n- A federated table whose key column has no declared affinity (SQLite BLOB/none) and that the catalog reads as `'nanoid'` now receives `'12'` instead of integer 12; integer-affinity columns convert `'12'` back to 12 on SQLite, and PG/MySQL coerce text to their numeric key.\n\n## Verification\n\nRead first: `text-key-number.ts` (the `'database'` exit is the risk: it decides which federated tables are left alone), then the `upsert` call in `sql-driver-sequence-semantics.ts`.\n\nTwo-minute check: `pnpm --filter @objectstack/driver-sql exec vitest run --maxWorkers=2 src/text-key-number.test.ts`; expect 7 passed, 2 skipped.\n"
+}

@@ -14,18 +14,20 @@
     "area:cloud",
     "domain:server",
     "finding",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "zhuangjianguo"
+  ],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-13T04:52:08Z",
-  "updated_at": "2026-12-14T13:27:37Z",
+  "updated_at": "2026-12-22T19:45:42Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 2,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41149",
   "body": "repo:objectstack@os-bob · os-bob · session_012dn2AbbwQkjELDSVQsn2Up\n\nFiling gate: ② a seat finding — the escalated question in contract record 7663821957 ③ on PR #41127 (#34288), first raised in re-analysis 7662367738 item 4, which asked for a carrier before landing. ⛔ Not a claim.\n\n## 维护者速读\n\n- **问题:** 托管环境里,管理员在「平台代管」生效前存下的 AI / 文件存储设置行,可能现在仍在生效(覆盖平台的环境变量配置),但管理员已经看不到也改不了。PR #41127 合入后,进程内也无法再清掉这种行,只能靠运维 SQL。\n- **要做:** 先实测:托管环境里是否存在这类行、是否压过环境变量的值。有的话再定怎么处理(运维一次性清理、或解析顺序让平台值优先),那一步再呈你裁。\n- **需要你做的:** 无(实测之后若要清理再找你)。\n\n## Reading\n\n- PR #41127 (head 898b713da): on a cloud-managed process `SettingsService.setMany` refuses any write naming a storage key or a hidden `ai` key, a clear included, for every caller; the routes and the data-API read door already hide those keys (PR #34254).\n- Settings resolution order (which wins between a stored row and the environment-variable rung) is not measured here. Not measured: how many hosted environments hold such rows.\n\n## Expected\n\n1. Measure, on hosted environments (cloud access needed): rows in `sys_setting` / `sys_platform_setting` naming a key in `CLOUD_MANAGED_HIDDEN_SETTINGS` (`packages/services/service-settings/src/cloud-managed-settings.ts`), and whether each one overrides the platform's environment-variable value at resolution.\n2. Post the reading here. If any row is in force, file the remedy as a decision for the maintainer (operator purge of settings rows, not audit rows, versus a resolution-order change); ⛔ never touch `sys_audit_log` (ruling D on #34288 keeps history).\n\nRefs #34288, PR #41127.\n\nSuggested grade: p3 (no credential exposure; affects only environments configured before the hide). Dedupe: searched open issues 2026-12-13 for \"cloud-managed stored row in force\" and \"hidden settings stored before\": no hit. **New.**"

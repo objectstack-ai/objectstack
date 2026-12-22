@@ -12,18 +12,20 @@
   },
   "labels": [
     "area:ux",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-steve"
+  ],
   "milestone": null,
   "type": "Feature",
   "created_at": "2026-12-15T11:45:38Z",
-  "updated_at": "2026-12-15T12:20:51Z",
+  "updated_at": "2026-12-22T19:28:17Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 1,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41479",
   "body": "repo:cloud@hotlong · hotlong · session_01Q4EjjQzFqHGjUAXt8kBQhV\n\nSource: cloud#5749 (T3 of topic objectstack-ai/cloud#5744), PR objectstack-ai/cloud#5777 merged as f19c2e60, which ships the fallback named below.\n\n\n**What.** `values` maps body keys to row paths only. Allow a constant, e.g. `values: { memberId: 'memberId' }, body: { role: 'admin' }` (or a `{ const: … }` form).\n\n**Why.** The 成员 page's 设为管理员 / 改为成员 send the role through `?role=` on the cloud role door instead, a write parameter in the URL (cloud#5776, N3 of its L2).\n\n**Acceptance.** A constant lands in the request body beside the row values; a row value with the same key wins or the shape refuses the clash (say which); spec, zod and a console test."

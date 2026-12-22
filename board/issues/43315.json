@@ -1,0 +1,36 @@
+{
+  "number": 43315,
+  "kind": "pull_request",
+  "title": "fix(console): the first-run checklist leaves out \"Invite colleagues\" where the host does not offer the platform's invitation",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T15:24:42Z",
+  "updated_at": "2026-12-22T18:07:44Z",
+  "closed_at": "2026-12-22T18:07:42Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T18:07:41Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43315",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9994NZmWuZQ7Gq75ZfMZsak)_\nFixes #41755\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n用户能看到什么变化：在自己提供邀请方式的平台上（目前只有云控制台），管理员的「首次使用清单」不再出现「邀请同事」这一行，进度也只数看得到的行；其他部署和以前一样。\n为什么做：替这些管理员去掉一个点进去却没有邀请按钮的入口。\n出错会怎样：最坏是清单里少显示「邀请同事」一行，邀请本身不受影响；可以直接撤回。\n要你做什么：无\n\n## What changes\n\n- **The checklist's invite row** (\"Invite colleagues\") is drawn only where the `sys_user` object the server serves declares `invite_user`. A host that passes `offerInviteUserAction: false` to `AuthPlugin` registers the object without that action, so the row is gone there, done or not. No new client flag, no new served field, no new text.\n- **The progress** follows by itself: it counts the rows drawn, so the pill reads 0/3 instead of 0/4.\n- **While the answer is out** the checklist is not drawn at all, as it already waits for every other reading, so the row neither flashes nor disappears. **If the read is refused or fails** the row is left out and the rest is drawn, which is what the row already does when members or invitations cannot be read.\n- **The plugin-auth README** gains \"Offering your own invitation\": the option, its default, what `false` withholds, and that the invite endpoint is unchanged.\n\nRead first: `firstRunChecklistState.tsx` (the one effect that asks), then `readInviteOffered` in `firstRunChecklistLogic.ts`.\n\nCost: the read goes out beside the members and invitations reads, for the same administrators only, through the adapter's cached object read. On a page of the Setup app it sent no request, because the app's bundle already holds `sys_user`. Elsewhere it is one `GET /api/v1/meta/object/sys_user`.\n\n## Tests\n\nRead at `0c6a7f34`.\n\n- `ui/apps/console/src/pages/settings/` and four `App.*` boot-read files: 62 files, 619 passed. `@object-ui/console` type-check passed.\n- New cases in `FirstRunChecklist.test.tsx`: offered (control: the row, its link and 0 of 3, from one read); withheld (no row, no link to the Users page, 0 of 2); withheld with colleagues already there; withheld with every other row done, so the pill stands aside; the answer still out, for both hosts; a refused read.\n- The existing \"a checklist that stands aside reads nothing\" cases now count this read too.\n- Two sibling test files served no adapter. They now serve a `sys_user` that offers the action, as an unset host does. Their assertions are unchanged.\n- With the condition removed, 4 of the 7 new cases fail (the withheld ones) and the 3 controls pass. Restored, `git diff HEAD` empty.\n\n<details><summary>Gates run locally</summary>\n\n15 of the 74 derived commands, the ones that read the changed files, all exit 0: ADR-0087 registration, changeset (no-major, empty), issue citations, affected docs, doc authoring, engine double contract, nul bytes, cross-package test inputs, keyed text bounds, org identifier, closed ceremony text, undeclared dependency imports, ADR anchors, published files. The rest are left to CI.\n\n</details>\n\n## Screenshots\n\nCRM example app, console built from this branch, English, light theme. Two local servers: one unset, one with `offerInviteUserAction: false` set by hand in the built CLI (not committed; the CLI has no switch for it). Files are in the project folder `/mnt/project-files/card-41755/shots/`:\n\n| Host | Desktop 1280 | Phone 390 |\n|---|---|---|\n| Unset: four rows, 0 of 4 | `offered-desktop.png` | `offered-phone.png` |\n| Withheld: three rows, 0 of 3 | `withheld-desktop.png` | `withheld-phone.png` |\n\nQuality lines: ① to ⑥ pass for what this diff draws; it removes one row and adds no element, size or color.\n\n## Acceptance notes\n\nTwo defects seen on the way, neither caused by this change and neither fixed here:\n\n- On a phone (390 by 664) the checklist popover with four rows is taller than the space above its pill. Its title and close button are cut off at the top (the close button sits at y = -33). It is visible in `offered-phone.png`.\n- With `OS_CLOUD_MANAGED=1` the invite row is still drawn, but `invite_user` is hidden there by its own `visible` rule, so the row's Invite button opens a Users page with no Invite button (it has Add User). The object still declares the action, so this change does not cover it. An existing test pins the row on that profile.\n\n## Verification\n\nStart a host with `offerInviteUserAction: false`, sign in as its administrator, open any app and press \"Get started\" at the bottom of the sidebar. Expect no \"Invite colleagues\" row, and a count one lower than on a host that leaves the option unset.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmP2YHqtMTjyj4Ev9TQ)_\n"
+}

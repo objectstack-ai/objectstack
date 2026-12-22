@@ -1,0 +1,35 @@
+{
+  "number": 43372,
+  "kind": "pull_request",
+  "title": "test(app-shell): two queue flakes wait for what they read: the sign-in address and the dialog's lazy widgets",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "os-elon-musk"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T16:48:26Z",
+  "updated_at": "2026-12-22T19:04:28Z",
+  "closed_at": "2026-12-22T19:04:26Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T19:04:25Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43372",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-elon-musk\"} -->\n_Requested by **Elon** · [project thread](https://claude.ai/code/project/chan_01WedDzV26nniwxv7jC88B9D?thread=cmsg_01WedDzV26nniwxv7jC88B9DS6dzD9miXYias3Urxtvzwh)_\n\nFixes #43069\nFixes #43070\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：用户无感，只改两个测试文件。以后机器慢时，「已关联账号」页和操作参数弹窗的测试不会再误报失败。\n- 为什么做：这两个误报把没有改到它们的 PR 踢出合并队列，后面的 PR 全部重跑。\n- 出错会怎样：最坏是测试又误报一次；产品代码没动，可直接撤回。\n- 要你做什么：无。\n\n## What changes\n\n**Linked accounts (#43069).** The page runs `await signOut()` and then navigates. The case waited for `signOut` to be called and then read the element that shows the address. That element is on the page before the move too, so the case could read the old address. It now holds the sign-out itself, checks that the page stays put while it runs, releases it, and waits for the address.\n\n**Action param dialog (#43070).** Each widget is a lazy module behind `Suspense`, and `findBy…` waits one second. The red run's page dump shows the picker's loading skeleton, not a slow query. The named case was already repaired on `main` after that red, by #43045, which loads that one widget ahead. The same delay still broke twelve other cases of the file. Now every widget the cases draw is loaded at module scope, where no test timeout applies. A case that draws a widget missing from the list fails at once, on every machine.\n\n**Same pattern elsewhere in the first file.** The registry case reaches two more dynamic imports (`@objectstack/formula/eval-permissions` and `/formula-return`). They are now loaded at module top; `check:test-source-alias` asks this of any test file a change edits.\n\nNo skip, no quarantine, no limit raised. The delays showed no product defect, so neither component changes.\n\n## Tests\n\n| Run | Before | After |\n|:---|:---|:---|\n| Sign-out finishes 200 ms late | 1 failed of 13: got the page's own address, expected `/login?redirect=…` | 13 passed |\n| Every widget load takes 1.5 s, file as it was at the red | 13 failed of 59, the named case with the card's own error | |\n| Every widget load takes 1.5 s, file at `main` be84a543 | 12 failed of 63 | 63 passed |\n\nBoth files together: 5 of 5 runs green on an idle box, 3 of 3 with 8 busy processes on 4 cores (76 tests each run).\n\nBroken on purpose, one at a time, each restored to `HEAD` afterwards:\n\n- The page navigates without waiting for the sign-out: the stale-session case fails.\n- The sign-in address loses its way back: the stale-session case fails.\n- The dialog ignores the param's `widget`: the permission-set case fails, no `combobox`.\n- One widget taken off the list, no delay: its case fails in 6 ms and names the widget.\n\n<details><summary>What was read in the two files</summary>\n\n- Linked accounts, all 13 cases. The other twelve wait for the element or call that carries the result, and what they read next is drawn in the same render. \"Not now\" reads the address after the card has gone; both come from the same location change.\n- Action param dialog, all 63 cases. The `filterVisibleParams` and `serializeParamValues` cases are synchronous. Every case that opens the dialog waits on a lazy widget and is covered by the list, except the four submit-style cases, which read only the dialog's own buttons.\n\n</details>\n\n## Acceptance notes\n\n- The two failing runs are job 156843022239 (and run 51089240080) for the first case and job 157094398836 for the second.\n- Test files only, nothing published: `skip-changeset`.\n\n## Verification\n\nAt 969bf9b6: 26 of the 27 gate commands derived for this diff exit 0, plus `type-check` of `@object-ui/app-shell` (its test program lists both files) and eslint on both files. `check-comment-mask-corpus` exited 0 one commit earlier, before the two added imports. The full UI suite is left to this PR's checks.\n\nTo check in two minutes, run this in `ui/`; expect 76 passed:\n\n```bash\npnpm exec vitest run packages/app-shell/src/console/linked-accounts/LinkedAccountsPage.test.tsx packages/app-shell/src/views/ActionParamDialog.test.tsx\n```\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_016WV4cw9WExYqxQwREcUeCC)_\n"
+}

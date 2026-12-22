@@ -2,9 +2,9 @@
   "number": 43168,
   "kind": "pull_request",
   "title": "fix(app-shell): the Studio page editor stays on screen while a canvas block loads its code",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -21,11 +21,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-22T12:03:49Z",
-  "updated_at": "2026-12-22T13:22:59Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 1,
+  "updated_at": "2026-12-22T15:58:17Z",
+  "closed_at": "2026-12-22T15:58:15Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T15:58:14Z",
+  "comments": 3,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/43168",
   "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9AucMBM8P7yYwMWh4pmrymP)_\n\nFixes #42551\n\n## 维护者速读\n\n- 用户能看到什么变化：在 Studio 打开带表单的页面时，编辑器不再整块消失一下变成「Loading…」；这时点「添加区块」也能打开选择框，以前这一下会白点。\n- 为什么做：同一个问题让一条自动测试偶尔失败，两次把别人的改动挤出合并队列。\n- 出错会怎样：最坏是编辑页面时某个区块的预览多显示一会儿灰色占位；可以直接撤回，不涉及数据。\n- 要你做什么：无\n\nClause-②: no\nMetadata-protocol: none\n\n## What changes\n\nThe flaky test had found a product defect, so the fix is in the product and the test is unchanged.\n\nA form block on the page canvas loads its field editors lazily, after its object's metadata has answered. That load suspended up to the Studio route's `Suspense`, so the whole editor, header included, was hidden for about 0.1 to 0.6 s. If the hide landed between the press and the release on **Add block**, the release and the click went to another element. The button took the press, no picker opened, and the click was lost.\n\n`BlockLivePreview` in `ui/packages/app-shell/src/views/metadata-admin/previews/PageBlockCanvas.tsx` now holds its own `Suspense`. Its fallback is the grey placeholder an off-screen block already shows. The wait stays inside the block's card and the rest of the editor keeps taking clicks.\n\nRead this first: the `Suspense` in `BlockLivePreview`. It wraps every block preview on the canvas, not only forms.\n\n## Tests\n\nLive runs used this tree's backend and production Console build, taken before `origin/main` was merged in. \"Before\" is the same tree with only the product file at the base commit.\n\n| Condition | Before | After |\n|:---|:---|:---|\n| Editor hidden during load (40 loads) | 40 of 40 | 0 of 40 |\n| Button held down until the hide, or for 1 s if none comes, then released (20 loads) | no picker 20 of 20 | picker opened 20 of 20 |\n| Playwright's plain `click()`, with the object answers released 0 to 65 ms after it starts (40 loads) | no picker 1 of 40; an earlier, wider sweep 2 of 13 | picker opened 40 of 40 |\n\n- Event log of a lost click in the plain `click()` case: `pointerdown` on Add block, editor hidden, `mouseup` and `click` on another element, no dialog in the next 8 s. That is the symptom in both queue logs.\n- The unchanged `studio-editor.spec.ts`, 20 repeats of both cases on the fix: 40 passed. Without the forced timing it also passed 15 of 15 before the fix, so this run alone does not prove the repair.\n- New unit case in `PageBlockCanvas.test.tsx`: a block whose code is still loading leaves the canvas and its Add block button on screen. With the product file reverted: 1 failed, 7 passed. Restored: 8 passed.\n- `packages/app-shell/src/views/metadata-admin/previews/`: 175 files, 2144 passed, 22 skipped.\n- `ui/scripts`: 175 files passed, 2 skipped; 5259 tests passed, 2 skipped.\n- `@object-ui/app-shell` type-check: exit 0; its test program was run again on the head, exit 0.\n\n## Screenshots\n\nShowcase page \"New Project + Tasks\", light theme, with the date editor's file held back so the loading moment stands still. Desktop is 1440×900, phone 390×844. Files are in the project folder `objectstack-seat-os-steve/card-42551/`.\n\n- `before-loading-desktop.png`, `before-loading-phone.png`: the editor is gone, only \"Loading…\" is left.\n- `after-loading-desktop.png`, `after-loading-phone.png`: the editor is there and the form's card shows the placeholder.\n- `after-picker-open-while-loading-desktop.png`, `after-picker-open-while-loading-phone.png`: the picker opened during the load. It stayed open when the load finished.\n- `after-loaded-desktop.png`, `after-loaded-phone.png`: the finished page.\n\nQuality line: the placeholder sits in the block's card, and no text, size, color or action was added. The finished layout is unchanged. The narrow property column on the phone was there before.\n\n## Acceptance notes\n\n- The queue runs' screenshots and videos could not be downloaded here (the storage host is blocked). The link to those two failures is the same symptom in their logs plus the reproduction above.\n- A related defect is not fixed here: on a **record** page the open picker closes by itself when the sample records arrive. `withRecordBinding` in `PagePreview.tsx` wraps the canvas only then, which remounts it. Reproduced 2 of 2 with that answer delayed 1.5 s. This test uses an app page, so it is not affected. Reported to the seat for its own card.\n- The editor's Preview mode renders the page without a boundary of its own (`PagePreview.tsx`), so the same blink may exist there. Read in code, not reproduced.\n\n## Verification\n\n- Two-minute check: open a page with a form block in Studio on a throttled network. The header and canvas stay in place while the form's card shows a grey placeholder, and Add block opens the picker.\n- Derived gates on `faa4ea5b2f`: 39 derived, 34 run. 33 exited 0. `check-empty-changeset --correction-only` exited 1, which only says this is not a correction-only PR; the plain `check-empty-changeset` is green.\n- NOT MEASURED, left to CI because they do not finish in this container: `check-adr-0087-registration --self-test`, `check-comment-mask-corpus`, `check:changeset-gate-self-tests`, `check:query-options-erasure`, `check:type-check-debt`. The rest of the app-shell suite is also left to CI.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmP1osixURZLyoyKFfT\n"

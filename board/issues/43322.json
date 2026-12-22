@@ -1,0 +1,33 @@
+{
+  "number": 43322,
+  "kind": "pull_request",
+  "title": "docs(spec): the import field mapping's type docs name the function that applies a transform",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "protocol:data",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T15:40:37Z",
+  "updated_at": "2026-12-22T19:00:02Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43322",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\n\nFixes #42767\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n用户无感：只改了一段随开发包发布的英文说明，原来把读者指到了错的文件。\n替集成方和写配置的 AI 解决：照着说明就能找到真正处理导入转换的代码。\n即使说明写错也不影响运行，可以直接撤回。\n无\n\n## What changes\n\nThe TSDoc on `ImportFieldMappingSchema` said that `packages/rest/src/import-mapping.ts` applies a `transform` row by row. That file only re-exports the function and refuses `javascript`. The text now names `applyMappingToRows` in `packages/core/src/utils/import-mapping.ts`.\n\nIt also says who refuses the `javascript` transform with a 400. There are three places, not one: the import door (`resolveNamedMapping`) and both job pulls (`connector-pull.ts` and `datasource-pull.ts` in `service-automation`).\n\nNo schema, export or behaviour changes. The mention near line 90 of the same file is right and stays.\n\n## Why\n\nThe text ships in the published type declarations, so an integrator or an AI author was sent to the wrong file.\n\n## Verification\n\nRead first: `packages/spec/src/data/mapping.zod.ts`, the one hunk.\n\nTwo-minute check: `git grep -n \"applyMappingToRows(\" packages/core/src/utils/import-mapping.ts`. Expect the exported function that loops over the rows.\n\n<details><summary>Tests and gates, at dcf2452f; the later head 5cbfef3e only merges main and is left to CI</summary>\n\n- `@objectstack/spec`: build exit 0, then `check:generated`, all 14 artifacts up to date. No generated file changes.\n- `mapping.test.ts`, `external-lookup-retirement.test.ts` and `connector.test.ts`: 81 passed. The rest of the package's suite is left to CI, because only a comment changed.\n- `eslint --no-inline-config` on the changed source file: exit 0.\n- `dispatch-gates.mjs --commands` derives 88 commands: 83 exited 0. `check:docs` is one of them: it failed once while other commands were rebuilding the same schema directory, and passes when run alone.\n- `check-empty-changeset --correction-only` exits 1 as a route answer: this diff corrects no existing changeset.\n- NOT MEASURED, prerequisite missing here, left to CI: `check-plugin-teardown-shape --self-test`, `check:doc-formula-expressions`, `check:dual-build-cjs-loads`, `check:lean-entry-closure`.\n\n</details>\n\n## Acceptance notes\n\n- PR #43176 edits the same file from line 590 on. `overlap-check` merges both cleanly, and its seat agreed to the split. Whichever lands second merges `main`.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind. (No name added.)\n- [x] 3. No formatter ran; `pnpm lint` passes. (Run on the changed source file only; the whole-repo run is left to CI.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Checked; none changed.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English. (The maintainer summary is Chinese, as the fleet's PR convention asks.)\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzH7pRd5NQSQpF4w14jz\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzH7pRd5NQSQpF4w14jz -->\n"
+}

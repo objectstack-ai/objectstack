@@ -2,8 +2,8 @@
   "number": 43132,
   "kind": "issue",
   "title": "MySQL and MariaDB refuse two platform indexes: sys_audit_amendment (key too long) and sys_file.owner_id (TEXT)",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -23,9 +23,13 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-22T11:12:12Z",
-  "updated_at": "2026-12-22T13:20:06Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T17:10:44Z",
+  "closed_at": "2026-12-22T17:10:44Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
   "comments": 3,
   "locked": false,

@@ -1,0 +1,32 @@
+{
+  "number": 43335,
+  "kind": "issue",
+  "title": "Skill evals: api case 3 expects no app surface for a Stripe signature, while the skill teaches config.signature",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "domain:skills",
+    "finding",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-22T15:58:07Z",
+  "updated_at": "2026-12-22T16:49:17Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43335",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmQSwkFdygdELMzKMdd\n\nIf-never-done: eval — the case keeps refusing an answer that follows the skill, and keeps rewarding one that calls a supported route a gap\n\nFiling gate: ② a check that refuses a right answer, named location · Source: fleet (L2 7956571442 on PR #43206, card #42889)\nSuggested-grade: priority:p3 · Area: area:ai · Type: Task · Governed: `skills/**` (Tier H)\nreach: read, not run\n\n## Problem\n`skills/objectstack-api/evals/endpoints-auth-routes.json` case 3 (verify Stripe's signature) expects the answer to say that a callback signed by Stripe has no app surface, because the inbound `type: 'api'` flow hook \"checks only `x-objectstack-signature`\". Its `must_contain` asks for that header name. Trap 2 of `skills/objectstack-api/SKILL.md` (main `be84a543`, lines 111-113) now teaches that the start node can declare a vendor's HMAC-SHA256 header as `config.signature`, Stripe-style included.\n\n## Change\nRewrite the expected answer and the matchers to the route trap 2 teaches. Check against the engine first that `config.signature` covers Stripe's own header format.\n\n## Done when\nAn answer that uses `config.signature` as the skill teaches passes, and one that mounts on `http.server` still fails.\n\nDedupe: `config.signature eval`: none open. Related: #42890."
+}

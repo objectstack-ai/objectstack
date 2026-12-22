@@ -1,0 +1,37 @@
+{
+  "number": 43274,
+  "kind": "pull_request",
+  "title": "fix(app-shell): the console binds the active organization id as `current_user.organizationId`",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T14:15:24Z",
+  "updated_at": "2026-12-22T16:42:33Z",
+  "closed_at": "2026-12-22T16:42:30Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T16:42:30Z",
+  "comments": 3,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43274",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi99g5rd9rkM5strZ1XB5HqMb)_\n\nFixes #42330\n\nClause-②: yes\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：在控制台里，按「当前所在组织」设置显示条件的按钮、字段和菜单，以前对所有人都失灵，现在会按条件正确显示；切换组织后不用刷新就跟着变。\n- 为什么做：这是您已裁定的「控制台补上组织ID」，让同一个条件在控制台和服务器上得到同样的结果。\n- 出错会怎样：最多是这类条件显示得不对，数据权限仍由服务器把关；可以直接撤回，不留数据。\n- 要你做什么：无\n\n## What changes\n\n- `buildExpressionUser(user, activeOrganizationId?)` binds `organizationId` on both branches: the id, or `null` when no organization is active, the id is empty, or nobody is signed in. That is what the server binds for a signed-in caller (`buildEvalUser`). The second argument is optional, so a one-argument caller still compiles and gets a bound `null`.\n- All six mount sites pass `useAuth().session?.activeOrganizationId` and list it in the memo, so a switch is followed even though the user object stays the same: `AppContent`, `RecordFormPage`, `AccountMenu`, `HomeLayout`, `DocsPortalShell`, and the console's `InternalFormRoute`. A search found no other place that builds an expression user, and the existing ratchet test over mount sites agrees.\n- The 2026-08-27 ruling note in `expressionUser.ts` now says that the one entry widened by exactly this declared member, with this card's ruling, and that there is still no second entry point.\n- The condition builder offers `user.organizationId`. Like its three neighbours, the entry is labelled by its own spelling in every language, so no translation catalogue is touched.\n\n## Why\n\n`EvalUserSchema` declares `current_user.organizationId` and the server binds it, but the console did not. A `visible` that read it failed to evaluate, and the action was hidden for everyone. The decision is the maintainer's ruling quoted on the card: 「A 控制台补上组织ID」.\n\n## Screenshots\n\nThe real action inspector on a page of the Console dev server, with its metadata reads answered by a stub. Light theme, subject list open, new entry last.\n\nDesktop, 1280 px:\n\n![Condition builder subject list, desktop](https://raw.githubusercontent.com/objectstack-ai/objectstack/claude/issue-42330-screenshots/desktop.png)\n\nPhone, 390 px:\n\n![Condition builder subject list, phone](https://raw.githubusercontent.com/objectstack-ai/objectstack/claude/issue-42330-screenshots/phone.png)\n\nUI quality lines: the list gains one row and nothing else moves. The text fits at both widths, and no type size, color or layout changed.\n\n## Tests\n\nOn `28b63606`:\n\n- Each app-shell mount site is driven through the real `AuthProvider`: the answers for organization A, after a switch to B, and with none active equal the answers under the acting user the server builds. A fault is reported apart from `false`. `InternalFormRoute` has its own case in `FormPage.predicateScope.test.tsx`.\n- Type pins hold the two-argument signature and its optional second argument.\n- Expression-user, condition-builder and form-route files: `Test Files 23 passed (23)`, `Tests 289 passed (289)`.\n- A wider run (providers, account menu, Home, docs portal, record form, app content, condition builder; 142 files) ran on the earlier commit `5ad8f131`: 1329 passed, 1 failed. The failure was an exact-shape pin that did not list the new key. It is updated and green in the run above.\n- `type-check` for the `@object-ui/app-shell` tests and for `@object-ui/console`: exit 0. The app-shell sources alone were last checked on `8de98359`, exit 0; only tests and the changeset changed after it.\n\n<details><summary>Ablations</summary>\n\n- Memo keyed on `[user]` alone at all six sites: 6 failed, 18 passed. The six are the switch cases, one per site.\n- `organizationId` not bound on the signed-in branch: 13 failed, 11 passed.\n- Unmodified: 24 passed.\n\n</details>\n\n## Acceptance notes\n\n- `Clause-②: yes`: a published function gains an optional argument and one more key in its result. No spec schema changed.\n- The value is as fresh as the session the console holds, the same answer `positions` comes from. A switch re-reads it. If that re-read fails, both stay on the old organization until the next read. Leaving or deleting the active organization does not explicitly re-read it either (read from the code, not reproduced).\n- For a signed-out caller the server builds no acting user at all. The console keeps its existing rule for that branch: every member is bound, so a condition answers instead of faulting.\n- `AppContent.expressionUserShape.test.ts` now imports the function from its own module instead of through `AppContent`; that the two are the same function stays pinned by the ratchet test.\n- Not run locally, left to CI: `ui/scripts` tests, gate self-tests, and the derived gates unrelated to this diff.\n\n## Verification\n\nRead first: `providers/expressionUser.ts` (the binding and the ruling note), then `AppContent.tsx` (the memo dependencies; a missing one leaves the old organization on screen after a switch).\n\n```bash\npnpm --dir ui exec vitest run packages/app-shell/src/providers/expressionUser.activeOrganization-42330.test.tsx\n```\n\nExpect every case to pass, two for each of the five app-shell mount sites.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (No formatter ran; eslint reports no error on the changed files. The full lint is left to CI.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmT64V2xbcJJWwKsmAt\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmT64V2xbcJJWwKsmAt -->\n"
+}

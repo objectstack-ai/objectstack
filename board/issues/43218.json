@@ -12,18 +12,20 @@
   },
   "labels": [
     "area:ux",
+    "domain:ui",
+    "enhancement",
     "pm:blocked",
-    "priority:p3"
+    "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
-  "type": null,
+  "type": "Feature",
   "created_at": "2026-12-22T13:18:57Z",
-  "updated_at": "2026-12-22T13:18:57Z",
+  "updated_at": "2026-12-22T15:55:46Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 0,
+  "comments": 1,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43218",
   "body": "repo:objectstack@hotlong · hotlong · session_2d709547c1624199b93584a53fbaaca2\n\nBlocked-by: #43216\n\n## Ruling\nThe maintainer ruled in the seat's direct chat on 2026-12-22, accepting all six recommended points: 「都按推荐」. The six points:\n1. The signal is the existing `ApiErrorSchema` fields `retryable: true` + `retryAfterSeconds`, plus the standard `Retry-After` header. No new error code is registered.\n2. The console's waiting text is drawn by the existing `ConnectionBanner` with waking copy, once for every view. It is not drawn per view under each skeleton.\n3. The threshold stays at today's `ROUTE_SLOW_LOAD_MS` (10 s); there is no separate 5 s threshold.\n4. The save notice is shown only on the declared \"not executed\" answer. The \"request never reached the server\" clause is dropped.\n5. There is no pre-wake request on tab focus (the shared feeds already refetch on `visibilitychange`), and no client-side 401 handling; the server fixes the 401.\n6. `/data` may show the \"starting up\" sentence as a declared refusal instead of \"Internal server error\".\n\nThe meta-401 card is the first in the delivery order the maintainer accepted. It implements only the narrow re-raise (a declared 5xx). The general \"un-swallowing\" that #12537 left open stays unruled.\n\n## Observed\nStaging, 2026-12-22, a tab idle about 85 minutes: a `sys_user_preference` PATCH answered 503 after about 21 s. The same would happen to a record form's save. The user is shown the generic failure text and cannot tell whether the record was written.\n\n## Cause\nThe console has no way to know that a failed write was not executed. A 503 `SERVICE_UNAVAILABLE` is answered both before dispatch (the environment's kernel is still building) and for faults during a write. No idempotency key exists on the write routes (`packages/rest`, `packages/client`, `data-objectstack` carry none), so resending by itself could write twice.\n\n## Expected\nWhen a write is answered with the declared \"starting, not executed\" shape (framework card (#43216): 503, `error.retryable: true`, `retryAfterSeconds`):\n- The form stays open with every value, and Save is enabled again.\n- An inline amber notice: 「环境正在唤醒，这次保存没有提交。你填写的内容都还在，请稍后再点「保存」。」\n- The console does not resend the write.\n\nFor any other failure the form behaves as today. In particular a write whose request got **no answer** (fetch rejected, timeout) is not given this notice: the server may have executed it, so the text must not say it was not submitted. That case keeps today's failure text.\n\n## Fix direction\n- `@object-ui/react`: one predicate, \"this error is the declared not-executed answer\", read from the error's `httpStatus`, `retryable` and `retryAfterSeconds`. Forms and inline editors ask it; none of them tests `503` by hand.\n- `plugin-form`: the notice in the form's existing error slot (`ObjectForm.tsx` rethrows to its container today; confirm where the failure text is drawn for the modal, drawer and page forms before choosing the slot).\n- Two locale keys, zh-Hans and en.\n\nBlocked by the framework card (#43216): without the declared shape this would be a guess from the status. The design's \"or the request never reached the server\" clause is dropped (Ruling point 4).\n\n## Re-check\n- Form test: a data source rejecting with `{ httpStatus: 503, retryable: true, retryAfterSeconds: 15 }` → notice shown, values kept, Save enabled, one request sent.\n- The same with a plain 503, a 400 and a rejected fetch → today's text, no notice.\n- Staging: idle tab, edit a record, Save → notice; Save again after half a minute → saved once."

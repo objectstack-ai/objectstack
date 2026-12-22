@@ -2,8 +2,8 @@
   "number": 43096,
   "kind": "issue",
   "title": "Position confirm dialog: content taller than the screen pushes the title and Save out of reach",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -15,18 +15,21 @@
     "bug",
     "domain:ui",
     "finding",
-    "pm:queue",
     "priority:p2"
   ],
   "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-22T09:55:37Z",
-  "updated_at": "2026-12-22T11:10:24Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T19:42:33Z",
+  "closed_at": "2026-12-22T19:33:33Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 1,
+  "comments": 5,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43096",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmP1osixURZLyoyKFfT\n\nFiling gate: ① product defect (Save cannot be reached) · Source: fleet · dev report on card #43018\nSuggested-grade: priority:p3 · Area: area:ux · Domain: domain:ui\nIf-never-done: customer-visible — when the confirm dialog for a position's permission sets has more to say than the screen is tall, its title and Save button leave the screen and the change cannot be saved.\nWho benefits: administrators who change what a position may do.\nReader: the seat that takes `area:ux`; first step: the dialog content in `ui/packages/app-shell/src/views/setup/positions/ConfirmWriteDialog.tsx`, after the PR of #43018 has merged.\nDedupe: searched `ConfirmWriteDialog overflow`, `dialog taller than viewport`, `save button off screen` (is:issue, open and closed). No hit is this.\n\n## What happens\n`reach:` Setup, Positions, a position, add or remove a permission set, at 1280x900. The dialog has no height limit and does not scroll. Seen in a browser on an early head of the branch for #43018, where the Save button was outside the viewport and could not be clicked; not measured on main. That PR limits only the impact panel, so other tall content in the dialog can still do it.\n\n## Done when\n- With content taller than the screen, the title and the buttons stay visible and the content scrolls.\n- A screenshot shows it at desktop and phone width."

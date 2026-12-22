@@ -1,0 +1,34 @@
+{
+  "number": 43228,
+  "kind": "pull_request",
+  "title": "fix(spec, core, formula): clock changes resolve by one rule east and west of UTC, and a day starts at its first instant",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "protocol:data",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-yushun"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T13:35:58Z",
+  "updated_at": "2026-12-22T18:51:30Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 11,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43228",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-yushun\"} -->\nFixes #43000\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n- 用户能看到什么变化：在柏林等 UTC 以东的时区，夏令时切换那一小时里填写或导入的时间，现在按平台写明的规则保存，比以前早一小时；智利、古巴、亚速尔等地在零点调钟的那一天，报表和工作日历从当天第一刻算起，不再多算前一天的一小时。\n- 为什么做：平台规定只有一条夏令时规则，实际上只在 UTC 以西成立。\n- 出错会怎样：只影响每年调钟那一两个小时的时间换算，已保存的数据不变；可以直接撤回。\n- 要你做什么：无。\n\n## What changes\n**One daylight-saving rule, in every zone.** `zonedWallClockToUtcMs` says that a repeated reading is its first occurrence and a skipped one is the instant before the gap. It read the zone offset at the wall clock taken as UTC, which east of UTC is already past the transition, so there both readings took the later instant. It now reads the offset a day to either side and picks by the written rule. 02:30 on 2026-10-25 in Europe/Berlin is 00:30Z, was 01:30Z.\n\n**A day starts at its first instant.** `zonedDateStartToUtcMs` was midnight through that same function. Where the clock skips midnight, the rule gives an instant on the day before. That was already the answer west of UTC, and the fix alone would have moved Africa/Cairo and Asia/Beirut there too. A skipped midnight now answers the transition instant.\n\n**Working calendars use the same day start.** `packages/formula/src/work-calendar.ts` read a midnight through the shared rule, so with the first change alone the hour before a skipped midnight in Africa/Cairo or Asia/Beirut would have counted as the next day, and a period ending at `24:00` would have ended an hour early. Zones west of UTC had that already. A midnight there is now the day's first instant. This came from the contract review.\n\n**Deliberate correction of two pinned rows.** In `analytics-date-range.test.ts`, the America/Asuncion rows for `next_month` and `next_quarter` expected a period starting 2023-10-01 to open at 03:00Z, which is 23:00 on 30 September there. They now expect 04:00Z, the first instant of 1 October.\n\n`analytics-date-range.ts` changes in a comment only: it gave the old day-start answer as its reason.\n\n## Why\nADR-0157 D11 has one daylight-saving rule for the platform. Imports without an offset, working calendars, date-range presets and drill ranges all read it here.\n\n## Tests\n- Every offset change of 2025 and 2026 in the platform's zone list, 518 in all: before, 294 of 294 east of UTC broke the rule and 224 of 224 west kept it; now all 518 keep it.\n- Old against new on 120,000 random wall clocks from 1950 to 2040: 5 differ, each on a transition and each 60 minutes earlier.\n- `core` full suite: 4374 passed. `service-analytics` full suite: 6365 passed, 406 skipped. `formula` full suite: 2761 passed. `spec` full suite: 30865 passed. `spec` and `core` type checks pass.\n- The working calendar's day start, checked against the zone's own calendar on the four days around every 2025 and 2026 change: 2072 of 2072 right.\n- Ablation, with the old source substituted at load so the tree was not edited: old wall-clock function, 2 failed; old day start, 9 failed; both, 9 failed; neither, 110 passed. Old working calendar, 3 failed.\n\n## Acceptance notes\n- Stored values are not migrated. A row saved earlier in one of those hours keeps its instant.\n- `core` and `formula` each work out a skipped midnight. One shared function would be a new export of `@objectstack/spec`, which this card does not decide.\n- `check:dual-build-cjs-loads` needs a full build and was not measured locally; CI runs it.\n\n## Verification\nRead first, by risk:\n1. `packages/spec/src/data/wall-clock.ts`: the last lines of `zonedWallClockToUtcMs`, which choose between the two candidates.\n2. `packages/core/src/utils/datetime.ts`: the search in `zonedDateStartToUtcMs`, which runs only when midnight was skipped.\n3. `packages/formula/src/work-calendar.ts`: `dayStartOf`.\n\nTwo-minute check: run `src/utils/datetime.test.ts` in `packages/core` after building `spec`.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01MonzHBWzyxBKYrpa2c26Vh\n\n<!-- signed: repo:objectstack@os-yushun · os-yushun · session_01MonzHBWzyxBKYrpa2c26Vh -->\n"
+}

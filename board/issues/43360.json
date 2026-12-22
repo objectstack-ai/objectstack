@@ -1,0 +1,32 @@
+{
+  "number": 43360,
+  "kind": "issue",
+  "title": "fix(service-analytics): a report filtered by a record id past 2^53 answers a neighbouring record's group",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:data",
+    "bug",
+    "domain:server",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T16:31:23Z",
+  "updated_at": "2026-12-22T17:57:22Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43360",
+  "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nFiling gate: ① product defect with a named location · Source: card thread of #43007 (measured while testing its fix)\nType: Bug · area:data · Grade: p3 — a wrong answer with no error, in a rare configuration\nIf-never-done: a wrong answer with no error, in a rare configuration. No stored value changes.\nreach: `AnalyticsService.queryDataset` with `runtimeFilter`, on the native SQL strategy, for a platform-owned object that declares `id` a number and holds ids past 2^53. External tables do not reach it: the native strategy declines them (ADR-0062 D6).\nDedupe: `numberComparandDoorVerdict` (6 hits), `analytics filter 2^53` (71): the only open one is #43007. Nearest: #21426 (closed, added the number verdict this path now runs), #42913 (closed, the engine and record doors).\nBlocked-by: #43007 (same file, and its fix makes the report answer the exact id that is then filtered on)\n\n## 维护者速读\n- 是什么：报表按超过 16 位的记录编号筛选时，可能显示相邻另一条记录的数据，而且不报错。\n- 为什么：筛选时编号被当成普通数字取整了；记录列表的筛选早已处理好，报表这条路没有跟上。\n- 影响谁：平台自建表里把编号声明成数字、且编号超过 16 位的对象，很少见。\n- 要你做什么：无。\n\n## Measured on the #43007 branch (45bc65eb; it does not touch the filter code)\n\nObject with `id` declared `number`; rows 9007199254740992 and 9007199254740993; dataset grouped by `id` with `runtimeFilter` on that dimension, the id sent as a string of digits:\n\n| Database | Filter | Answer |\n|:--|:--|:--|\n| PostgreSQL 16 | `\"9007199254740993\"` | the group of **9007199254740992** |\n| MySQL 8.0 | `\"9007199254740992\"` | **two groups** instead of one |\n| SQLite | `\"9007199254740992\"` | no group |\n\n## Where\n\n`packages/services/service-analytics/src/strategies/native-sql-strategy.ts`, `judgedNumberComparand`: it applies the number verdict to `id` too, which turns the digits into a JS number. The engine's `where` door asks the key rule first (`packages/objectql/src/exact-key-comparand.ts`, `readKeyComparand`). That module lives in objectql, which service-analytics has only as a dev dependency, so a shared rule needs a home both can import. ⛔ No second copy.\n\n## Acceptance\n\n- Each filter above answers its own group alone, on all three databases.\n- A key comparand gets the engine door's answers: the digits of an integer are kept as written, and a JS number past 2^53, or a fraction or exponent no number holds, is refused `INVALID_FILTER` / 400.\n- The `id` of a joined object follows the same rule. A numeric field that is not a key keeps the number verdict.\n- Pinned on live PostgreSQL and MySQL."
+}

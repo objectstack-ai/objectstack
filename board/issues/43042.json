@@ -2,8 +2,8 @@
   "number": 43042,
   "kind": "issue",
   "title": "A master-detail form test goes red on a slow CI shard: it reads the line grid's header without waiting for the grid",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -11,17 +11,24 @@
     "type": "Bot"
   },
   "labels": [
-    "finding"
+    "area:ux",
+    "domain:ui",
+    "finding",
+    "priority:p1"
   ],
   "assignees": [],
   "milestone": null,
-  "type": null,
+  "type": "Task",
   "created_at": "2026-12-22T06:32:47Z",
-  "updated_at": "2026-12-22T06:32:47Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T14:14:35Z",
+  "closed_at": "2026-12-22T12:51:30Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 0,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43042",
   "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmP1osixURZLyoyKFfT\n\nFiling gate: ④ test that can go red without a defect · Source: fleet · merge queue build 50978551318, which ejected PR #42962 on 2026-12-22\nSuggested-grade: priority:p3 · Area: area:ux · Domain: domain:ui\nIf-never-done: noise — a slow Test UI shard can throw an unrelated pull request out of the merge queue, and everything queued behind it is built again.\nWho benefits: everyone who lands pull requests.\nReader: the seat that takes `area:ux`; the first step is the one test named below.\nDedupe: searched `topLevelFieldsWarnCoverage-8847` and `columnheader Qty flake` (is:issue, open and closed). No hit is this test.\n\n## Problem\n`ui/packages/plugin-form/src/__tests__/topLevelFieldsWarnCoverage-8847.test.tsx`, the case \"a name the parent does not declare is dropped — a DETAIL column name included — while the line grid keeps its column\", waits until the parent form has drawn a field (`mountMembers`). It then reads the line grid's `Qty` column header at once, with `getAllByRole`. Nothing waits for the line grid.\n\nSeen on 2026-12-22: Test UI (11/16), job 157383696617, `Unable to find an accessible element with the role \"columnheader\" and name \"Qty\"`, 80 ms into the case. PR #42962 changes four field widgets and the record stage menu, not this form. The cause is read from the test, not reproduced.\n\n## Done when\n- The case waits for the line grid's header, and still fails if the grid loses the column.\n- The other cases of the file that read the line grid are checked for the same pattern."

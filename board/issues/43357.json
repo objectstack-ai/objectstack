@@ -1,0 +1,33 @@
+{
+  "number": 43357,
+  "kind": "pull_request",
+  "title": "docs(adr): ADR-0048's draft-read note follows the disabled-package rule for every type but package",
+  "state": "open",
+  "state_reason": null,
+  "draft": true,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "pm:awaiting-merge",
+    "size/xs",
+    "skip-changeset"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T16:29:08Z",
+  "updated_at": "2026-12-22T17:56:32Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43357",
+  "body": "Fixes #43149\n\n## What changes\n\nOne status-line amendment in `docs/adr/0048-cross-package-metadata-collision.md` (the 2026-12-22 entry for #42670), two sentences. No code changes.\n\n- **Which types the disable rule withholds:** the note said an `object` or `package` draft of a disabled package is not withheld. Now only `package` is excepted, and an `object` draft is withheld like any other.\n- **Which packages count as holders:** the note said every package counts for a type outside `PACKAGE_SCOPED_READ_TYPES`. Now a disabled package is not counted there either, though the customization pair of a disabled holder still is. Every package counts only for the `package` type.\n\nThe text was authored at the mandated tier on the seat side and applied verbatim.\n\n## Why\n\nPR #42932 (#42824) and PR #43157 (#42922) changed both behaviours after the note was written. An agent reading the ADR would expect a disabled package's `object` draft to be served, and it is withheld.\n\n## Verification\n\n- `check-adr-anchors`, `check-adr-links`, `check-adr-symbol-anchors` and `adr-index --report` pass on this head.\n- `check:doc-authoring`, `check:doc-anchors`, `check:issue-citations` and `check:adr-index` pass too.\n- Read against `main` at edbdd0e6: `draftHoldersOf` in `protocol-draft-holders.ts` and the `withheldByDisable` docblock in `protocol-meta-item-face.ts` say what the note now says.\n- No build, lint, typecheck or package tests were run locally; the diff is one Markdown line and CI covers them.\n\nClause-②: no\nMetadata-protocol: none\n\nNo changeset: nothing published changes.\n\n## Acceptance notes\n\n- `docs/adr/**` is a governed path, so this stays a draft for the seat to review and land.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic. (Not touched.)\n- [x] 2. Every name I added uses the casing for its kind. (No names added.)\n- [ ] 3. No formatter ran; `pnpm lint` passes. (No formatter ran. Lint is left to CI.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset. (Nothing publishes.)\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (Not touched.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done. (Local build and tests were not run; CI runs them.)\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Lft5Diji7Ggegw3keK6fVV\n\n<!-- signed: repo:objectstack@zhuangjianguo · zhuangjianguo · session_01Lft5Diji7Ggegw3keK6fVV -->"
+}

@@ -1,0 +1,37 @@
+{
+  "number": 43317,
+  "kind": "pull_request",
+  "title": "feat(cli): confirm an upgrade that changes access from os package publish --install and os deploy",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/l",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "zhuangjianguo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T15:30:13Z",
+  "updated_at": "2026-12-22T19:04:28Z",
+  "closed_at": "2026-12-22T19:04:26Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T19:04:25Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43317",
+  "body": "Fixes #42956\n\nClause-②: yes (widening)\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：用命令行把应用升级到 ObjectOS Cloud 的开发者，遇到会改变环境里访问设置的升级时，终端会列出每一条影响，并可当场确认继续；以前只能改去控制台操作。\n- 为什么做：托管升级刚加上“访问变更需确认”的关卡，命令行没有办法把确认发过去，升级会卡住。\n- 出错会怎样：没有这类影响的升级，发送的请求和以前一样；确认不对时照旧拒绝，什么都不会发布；本改动可直接撤回。\n- 要你做什么：无\n\n## What changes\n\nThe hosted control plane (cloud#6099) refuses an upgrade that would change what an access choice made in the environment covers: `409 ACCESS_UPGRADE_CONFIRMATION_REQUIRED`, until the request carries the findings' token as `confirm_access_upgrade`.\n\n- **`os package publish --install`** takes `--confirm-access-upgrade <token>`. The refusal prints every finding and the exact command that confirms them.\n- **`os deploy` to ObjectOS Cloud** takes the same flag (it was refused there before). On a terminal it asks the y/N question it already asks for schema findings. Off a terminal, or with `--json`, it exits 1 with the findings and the command.\n- **Both stops together.** The control plane judges access before schema. A retry therefore keeps the token already accepted beside the new one. Where the dry run reports both kinds, one question or one command confirms both.\n- **The dry run** (`--dry-run`, and the plan printed before an install) reports access findings. When not every access choice could be read, it says so instead of reading as clean.\n- **`os deploy --json`** gains `accessWouldStop`; `confirm` names every token needed.\n\nUnchanged: `os package install` talks to a self-hosted runtime and already sends this confirmation, so the card's premise about it was out of date. `os deploy` to a self-hosted runtime keeps its documented rule that only the schema stop asks.\n\nThe new code is in `packages/cli/src/utils/publish-access-upgrade.ts`. One line in the error code ledger records that the CLI names the existing code itself when the dry run predicts the refusal (`check:error-code-provenance` asks for it). No code is added.\n\n## Why\n\nA developer whose hosted upgrade changes access could not finish it from the command line.\n\n## Tests\n\n- `packages/cli` unit tier: 492 files, 7477 passed, 0 failed. The integration tier is left to CI.\n- New `test/package-publish-access-upgrade.test.ts` and new cases in `test/deploy.test.ts`, against a stubbed control plane: refused, confirmed, both kinds (the last request carries both tokens), a stale token, the dry run, no terminal, and the CONTROL (no finding: neither key is sent).\n- The built CLI against a local stub server: without a terminal it exits with the findings; on a real terminal, two yes answers sent `[null, null]`, then the access token, then both.\n- NOT MEASURED: a run against a real control plane that serves cloud#6099 (merged today). The stubs follow its route source.\n\n## Acceptance notes\n\n- `os package publish` prints the retry and does not ask, as for schema findings today (the card: a prompt \"where the command prompts today\").\n- cloud's refusal text still advises command line users to publish without installing and to finish in the console. That sentence can go once a CLI with this change is released (carrier: cloud).\n\n## Verification\n\nRead first: `packages/cli/src/utils/publish-access-upgrade.ts`, then the ask loop in `packages/cli/src/commands/deploy.ts`.\n\nTwo-minute check: `pnpm --filter @objectstack/cli exec vitest run test/package-publish-access-upgrade.test.ts`, expect 11 passed.\n\nGates on `0aa62ce3` (131 derived): 128 exit 0, the 111 first derived having run on the commit before it and every one the last edit touches re-run. Not green locally: `check-empty-changeset --correction-only` (does not apply: no existing changeset is corrected), `check-plugin-teardown-shape --self-test` (fails the same way on a clean `origin/main`), and `check-adr-0087-registration --self-test` (NOT MEASURED: over 9 minutes here). CI owns all three.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01Lft5Dji5Aib5Kifqs46j5d\n\n<!-- signed: repo:cloud@zhuangjianguo · zhuangjianguo · session_01Lft5DmR2nyMYd6pAFo1mLP -->\n"
+}

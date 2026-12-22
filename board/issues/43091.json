@@ -1,0 +1,37 @@
+{
+  "number": 43091,
+  "kind": "pull_request",
+  "title": "fix(mcp): a bare object name is answered with the prefixed object the caller can see, not \"not recorded\"",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T09:52:33Z",
+  "updated_at": "2026-12-22T16:30:51Z",
+  "closed_at": "2026-12-22T16:30:49Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T16:30:49Z",
+  "comments": 5,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43091",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9CA3cRDAF9zV217CtZXwkyz)_\n\nFixes #43026\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：在外部 AI 助手里问「发票」时，助手漏写了应用前缀，以前会答「系统没有这项数据」；现在会被告知完整名称，再去读。\n- 为什么做：版本验收的场景测试里，这个拒绝出现在 14 次提问中，有几次因此答错了用户。\n- 出错会怎样：助手看到的提示不准，数据本身不受影响，能直接撤回。用户无权看的对象不会被提到。\n- 要你做什么：无。\n\n## What changes\n\n`query_records`, `aggregate_records`, `get_record` and `get_record_context`, when the caller's schema shows no object by the name sent:\n\n| The caller's own `list_objects` listing | Answer |\n|---|---|\n| holds an object whose name is the sent one with a package prefix | the refusal's `error.message` names it and asks for the full name; `notRecorded` / `ifNotRecorded` are left out |\n| holds none, or cannot be read | as before: `notRecorded` and `ifNotRecorded` |\n\nThe code and status are unchanged, and there is no new answer key.\n\n- **Only what the caller can see.** The names come from `bridge.listObjects()`, under the system-object rule the `list_objects` tool applies (now one shared helper). A hidden object is not in that listing, so its answer is byte for byte the no-match answer.\n- **Both doors.** The check sits in the shared tool layer, so HTTP and stdio answer alike.\n- **Several matches.** Up to five are named, shortest first; past that the sentence adds \"call list_objects\". The agent has to pick a name, so naming them saves it a call.\n- **What counts as a prefix.** Any prefix `NAMESPACE_PATTERN` admits. A namespace may carry underscores and the listing names no package, so `line` also names `crm_invoice_line`. The sentence asks the agent to read it only if it holds what the user asked for, and otherwise to say the data is not recorded.\n- **Languages.** The four `ifNotRecorded` is written in, chosen the same way.\n- A field the object does not have, and a `403`, are answered as before and do not read the listing.\n\n## Tests\n\nAt `fc0ce0124`; the commit after the test run adds only the changeset.\n\n- `pnpm --filter @objectstack/mcp test`: 91 files, 1746 passed. `typecheck`: exit 0, test layer included.\n- New cases in `mcp-not-recorded.test.ts`: the three tools; one, five and six matches; look-alike names; system objects; a failing listing; the four languages; and the stdio bridge over the shared ADR-0106 case table, visible and hidden.\n- With the source file put back to the base, 10 of the new cases fail and 43 cases pass; restored, all 53 pass. The hidden, no-match and failing-listing cases pass on both sides, as they should: those answers did not change.\n\n## Live check\n\n`pnpm dev:crm -- --fresh`, tools called over `/api/v1/mcp` by three signed-in callers, before (base source, `@objectstack/mcp` rebuilt) and after.\n\n| `query_records` of | caller | before | after |\n|---|---|---|---|\n| `lead` | administrator, sales user | says not recorded | names `crm_lead` |\n| `lead` | user whose `crm_lead` read is refused `403` | says not recorded | says not recorded, as for `invoice` |\n| `invoice` | all three | says not recorded | says not recorded |\n| `user` | all three | says not recorded | names `sys_user`, which their `list_objects` lists |\n\nCost: one listing read, on that miss only. Median of 15 calls, same shared box: `invoice` 34 ms before, 40 ms after.\n\nNOT MEASURED: what a model does with the new sentence. This container has no Claude subscription login (`claude auth status`: not logged in). The scenario seat measures it in its next ask round.\n\n## Acceptance notes\n\n- The unmatched `403` path is untouched: a read of a hidden object by its full name is refused as before.\n- `describe_object` answers a bare name with \"not found\" and no \"not recorded\" sentence. It is unchanged and does not name the prefixed object.\n- ADR-0160 describes the record tools as naming \"only what the caller typed\". This names one thing more, an object the caller's listing shows, which that record's naming bound allows. The ADR is not edited.\n\n## Verification\n\n- Read first: `prefixedObjectNoticeOf` in `packages/mcp/src/mcp-http-tools.ts`, then `listedNames` in `registerObjectTools`. The risk is a name from anywhere but the caller's listing.\n- Two minutes: `pnpm --filter @objectstack/mcp exec vitest run src/mcp-not-recorded.test.ts`; expect 53 passed.\n\n<details><summary>Local gates</summary>\n\n`dispatch-gates --ran` at `fc0ce0124`: 71 derived, 65 run (each exit 0), 6 NOT MEASURED, 0 unrun.\n\n- Killed at a 170 s cap on the shared container, no verdict: `check-comment-mask-corpus`, `check:changeset-gate-self-tests`, `check:query-options-erasure`, `check:slot-lookup`, `check:type-check-debt`.\n- Exit 3, the shallow clone cannot reach its pinned fixture commit: `check-plugin-teardown-shape --self-test`.\n\nThese are left to CI. `eslint --no-inline-config` on both changed TypeScript files: exit 0.\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01ADHkmQSwkFdygdELMzKMdd\n\n<!-- signed: repo:objectstack@os-steve · os-steve · session_01ADHkmQSwkFdygdELMzKMdd -->\n"
+}

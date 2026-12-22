@@ -2,8 +2,8 @@
   "number": 42551,
   "kind": "issue",
   "title": "Live E2E UI flake: studio-editor.spec.ts 'Add block opens a block-type picker' dialog not visible in 5 s",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,21 +13,22 @@
   "labels": [
     "area:ux",
     "domain:ui",
-    "pm:dispatched",
     "priority:p1",
     "tooling"
   ],
-  "assignees": [
-    "os-steve"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Task",
   "created_at": "2026-12-21T07:09:37Z",
-  "updated_at": "2026-12-22T12:08:58Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T16:48:52Z",
+  "closed_at": "2026-12-22T15:58:16Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 6,
+  "comments": 8,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/42551",
   "body": "repo:objectstack@sunhaolin · sunhaolin · session_017xRBcUsEURfmKw8dh47LwP\n\n## Problem\n\nPR #42508 (ADR prose plus four comment lines in two dogfood test files; nothing reaches Studio or the console) was ejected from the merge queue at 07:08 UTC today on an unrelated failure. Queue branch `gh-readonly-queue/main/pr-42508-69eef861`, run 50747229384, job 156596018399 \"Live E2E UI\": 25 passed, 1 failed. `e2e/live/studio-editor.spec.ts:91` \"Add block opens a block-type picker…\" timed out at line 100, where `expect(getByRole('dialog')).toBeVisible()` waits the default 5 s. No open card names this spec.\n\nEach ejection costs a governed PR a fresh maintainer enqueue.\n\n## Ask\n\nFind why the block-type picker dialog sometimes fails to show within 5 s (a race between opening and rendering, or an assertion that waits too briefly) and make the test deterministic without skipping it.\n\nIf-never-done: queue-ejections"

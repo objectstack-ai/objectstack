@@ -1,0 +1,34 @@
+{
+  "number": 43309,
+  "kind": "pull_request",
+  "title": "docs(spec): the seed repeated-key upgrade entry covers two datasets and two packages",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/s",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T15:07:07Z",
+  "updated_at": "2026-12-22T19:30:26Z",
+  "closed_at": "2026-12-22T19:30:23Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T19:30:23Z",
+  "comments": 9,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43309",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwBHpQNJp5p3By6nYa7Nb18k9)_\n\nFixes #42063\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 用户能看到什么变化：软件包作者升级时读到的说明，以前只讲“同一份初始数据里两条记录重复”，现在也讲清楚两份初始数据、两个软件包写同一条记录时会被拒绝，以及怎么改。\n- 为什么做：系统已经在拒绝这些情况，升级说明却没写，作者会对着报错找不到原因；这份说明要赶在带有该限制的版本发布之前补上。\n- 出错会怎样：只改说明文字，不改任何行为；最坏是某句话写得不准，可以直接撤回。\n- 要你做什么：无\n\n## What changes\n\nThe step-19 upgrade entry `seed-key-repeated-record-refused` (`packages/spec/src/migrations/entries/semantic/`) said the rule judges two records of one dataset. The text now covers what the rule and the load refuse on `main`:\n\n- two `upsert` / `update` datasets of one object in one package, same key, same column, different values;\n- the same between two packages: both are named, the package earlier in the load order keeps its value, and a value may change once. A `secret` / `password` column both packages set is refused whatever the values are, so \"the same value\" is not offered as a fix there;\n- the places that refuse it, and which of them can see a second dataset or a second package;\n- what stays legal, and the fixes.\n\nThe header comment and `acceptanceCriteria` say the same. `id` and `relevantWhen` are unchanged. One patch changeset for `@objectstack/spec`. No code changes.\n\n## Why\n\nThe load and `seed-record-key-repeated` were widened in #42049, #42144 and the later seed changes, and each changeset said the amended entry was owed on this card. An author who upgrades would read that only one dataset is judged.\n\n## Verification\n\nEach statement was read against `packages/metadata-protocol/src/seed-repeated-key.ts`, `seed-loader.ts`, `packages/lint/src/validate-seed-repeated-keys.ts`, and the callers that hand the load its earlier packages: boot and hot reload (`app-plugin.ts`), draft publish (`protocol-publish-batch.ts`), the package apply route (`domains/packages.ts`) and install / upgrade / reseed (`marketplace-install-local-plugin.ts`).\n\n## Tests\n\nAt head `16550d389`; the fix commit `07e7b0768` changes text only, and `src/migrations` was run again on it (276 passed). CI judges the rest on that head:\n\n- `pnpm --filter @objectstack/spec build`: exit 0.\n- `vitest run --project local src/migrations` in `packages/spec`: 7 files, 276 passed, 23 todo.\n- `check:spec-changes`, `check:upgrade-guide`, `check-adr-0087-registration --base origin/main`: exit 0.\n- The rest of the gate list `scripts/pm/dispatch-gates.mjs --commands` derives for this diff, and the package typecheck, are itemised in the report comment on the card, with anything not measured.\n\n## Acceptance notes\n\n- `os validate` / `build` / `lint` see one stack, so a clash with a separately installed package shows only at load. The entry says so.\n- Publishing one `seed` item is refused only for a key repeated inside that item; a clash with another dataset is refused by the next load that carries both datasets. The entry says so, and names the columns the load does not compare.\n- The three older changesets that say this text is owed on this card are left as they are.\n- Review first: the `reason` paragraph. Two-minute check: read the entry next to `os explain seed-record-key-repeated`; the two agree.\n\n## Human Minimum\n\n- [x] 1. Schemas start as Zod; `packages/spec` holds no runtime logic.\n- [x] 2. Every name I added uses the casing for its kind.\n- [ ] 3. No formatter ran; `pnpm lint` passes. (No formatter ran; the repository-wide lint is left to CI.)\n- [x] 4. One issue, one branch off an up-to-date `main`, one pull request.\n- [x] 5. A change that publishes carries a changeset, and both declaration lines are filled in here and in the changeset.\n- [x] 6. `packages/spec` touched: its generated artifacts are regenerated and committed. (None is stale.)\n- [x] 7. No hand edits to `content/docs/references/`, `packages/*/CHANGELOG.md` or `content/docs/releases/`.\n- [x] 8. Title, body and comments are in English.\n- [ ] The *Before Submitting* list in CONTRIBUTING.md is done.\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01WGufzgNWzzMmEA7H9vufBb)_\n\n<!-- signed: repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzgNWzzMmEA7H9vufBb -->\n"
+}

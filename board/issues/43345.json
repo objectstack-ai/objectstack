@@ -1,0 +1,36 @@
+{
+  "number": 43345,
+  "kind": "pull_request",
+  "title": "test(rest): pin that the app bundle and GET /meta/page admit the same pages",
+  "state": "closed",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "size/s",
+    "skip-changeset",
+    "tests"
+  ],
+  "assignees": [
+    "os-steve"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T16:15:39Z",
+  "updated_at": "2026-12-22T19:15:50Z",
+  "closed_at": "2026-12-22T19:15:48Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T19:15:48Z",
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43345",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-steve\"} -->\n_Requested by **Steve** · [project thread](https://claude.ai/code/project/chan_01FdL1XeUyvVNxLreh3F4Qi9?thread=cmsg_01FdL1XeUyvVNxLreh3F4Qi9W1wbrR4TwV97C3QBtLBK1o)_\n\nFixes #42219\n\n## 维护者速读\n\n- 用户能看到什么变化：用户无感，只加测试。\n- 为什么做：打开记录时，页面有时来自应用包，有时来自页面列表；今天两边放行的页面一样，但没有测试保证以后也一样。\n- 出错会怎样：最坏是测试误报、挡住别人的合并请求；可以直接撤回。\n- 要你做什么：无\n\nClause-②: no\nMetadata-protocol: none\n\n## What changes\n\nOne new `describe` in `packages/rest/src/meta-app-bundle-routes.test.ts`, the bundle route's own harness file, and one module-top import of `@objectstack/objectql` there, which `check:test-source-alias` asks of a changed file that boots `RestServer`. No source file changes. Every case reads both routes of a real `RestServer` as the same caller:\n\n- An app whose navigation names every page is served the same page documents as `GET /api/v1/meta/page`, for the admin and for the member. Nothing is unreached in that app, so a missing page can only be a refused one. Documents are compared, not only names, so a rule that trims a page is caught too.\n- A page bound to an object the member may not read is judged alike by both reads, while the object itself is withheld from the member. The refusal comes from the security service's `canReadObject`.\n- For each object the `crm` bundle serves, its bound pages equal the list's. A page whose object is not served, and that the navigation does not name, is not in the bundle. That is the case in which the console reads the list (`recordPagesRead.ts`).\n\nRead first: the `PAGE_LIST` fixture. `legal_page` carries `requiredPermissions`, which the page schema refuses. It is there on purpose, so that a rule copied from the `form` or `dashboard` arm into one gate has a page to judge. No case says whether that page is served.\n\n## Why\n\nThe bundle asks the item gate about each page (`createMetaItemReadGate`), and the list route asks the list gate (`createMetaListReadGate`). On main at be84a543 neither has a `page` arm and both serve the page as given. The next `page` rule could land in one of them only, and nothing failed.\n\n## Tests\n\n- `meta-app-bundle-routes.test.ts`: 23 passed, 4 of them new.\n- `@objectstack/rest` `test`: 478 files, 10,180 passed, 406 skipped (exit 0), run on 403c9ced9d; the head adds one import line to this test file, re-run there with 23 passed.\n- `@objectstack/rest` `typecheck` (source and test layer) exit 0. ESLint on the file exit 0.\n\nAblation: one extra `page` branch in one gate at a time, through `scripts/ablation-replace.mjs`, each restored and proven equal to HEAD. The tests import the gate from source, so no build stands between.\n\n| Branch added to one gate | Result |\n| --- | --- |\n| item gate: refuse a page whose `requiredPermissions` the caller lacks | red, 1 failed |\n| item gate: refuse a page bound to an object the caller may not read | red, 2 failed |\n| list gate: leave out a page whose `requiredPermissions` the caller lacks | red, 1 failed |\n| list gate: leave out a page bound to an object the caller may not read | red, 2 failed |\n| list gate: drop the `object` key from each page | red, 3 failed |\n\nIn every row all failures are the new cases; the 19 older cases in the file stay green, so nothing in this file caught these before.\n\n## Acceptance notes\n\n- `skip-changeset`: a test file is not in the package's published files.\n- The pin is about agreement between the two reads. It does not say that a page bound to an unreadable object should be listed. A later rule may change that answer, in both gates together.\n- The file claim meets one in-flight row, #38301, whose line names the move-in route tests under `packages/rest/src`. No move-in file is touched here.\n\n## Verification\n\n`pnpm --filter @objectstack/rest exec vitest run --project local src/meta-app-bundle-routes.test.ts` prints 23 passed.\n\n<details><summary>Gates on 10dfb93b3</summary>\n\n`dispatch-gates --commands` derives 55 commands. 49 ran on this head and all exited 0; `check:dts-closure` did so after one rebuild, because an earlier gate had left two half-built packages in this container.\n\n- NOT MEASURED, left to CI: `check:query-options-erasure`, `check:slot-lookup` (did not finish here), `check:type-check-debt` (stopped at a failed build of `@objectstack/embedder-openai`), `check:dual-build-cjs-loads` (needs every package built), `check-temporal-live-filter` and its self-test (need a dependency this partial install does not hold).\n\n</details>\n\n---\n_Generated by [Claude Code](https://claude.ai/code/session_01ADHkmSjG5i3tBByBAtfi2g)_\n"
+}

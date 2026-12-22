@@ -1,0 +1,33 @@
+{
+  "number": 43344,
+  "kind": "pull_request",
+  "title": "fix(metadata-protocol,docs): the seed clash between two packages offers no remedy that is refused again, and the disable docs say which requests they cover",
+  "state": "open",
+  "state_reason": null,
+  "draft": false,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "documentation",
+    "size/m",
+    "tests",
+    "tooling"
+  ],
+  "assignees": [
+    "os-wangyibo"
+  ],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T16:15:23Z",
+  "updated_at": "2026-12-22T19:33:02Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 4,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/pull/43344",
+  "body": "<!-- claude-projects-attribution: {\"github_login\":\"os-support-ai\"} -->\n_Requested by **Yibo Wang** · [project thread](https://claude.ai/code/project/chan_01BVUyyPie8gHwoPM18iABwB?thread=cmsg_01BVUyyPie8gHwoPM18iABwB1iGZL42559FWomXrK65dPo)_\n\nPart of #39769\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 应用开发者装两个应用包、两边种子数据给同一条记录写了同一个保密字段时，报错不再建议「改成相同的值」；接口文档里「停用应用包」一节改为逐类说明各请求的答案。\n- 属于每周的应用包小修合集：旧提示会让开发者白改一次，文档开头一句说得比平台实际行为宽。\n- 只改提示和文档文字，不改变任何拒绝或保存行为，可直接撤回。\n- 要你做：无。\n\n## What changes\n\n1. **The seed refusal between two packages** (`packages/metadata-protocol/src/seed-repeated-key.ts`). A masked column (`secret`, `password`) that both packages set is refused without comparing the values. The message still offered \"gives it the same value\", and that is refused again. The remedy now depends on the columns that clash:\n   - only masked columns: stop setting the column, or make the dataset `ignore`;\n   - masked and plain columns: the same two remedies, and the text names the plain columns that the same value settles;\n   - only plain columns: unchanged.\n\n   The message for two datasets of one package is unchanged. It never judges a masked column, so its advice is true.\n2. **`PATCH /packages/:id/disable`** (`content/docs/api/metadata-api.mdx`). The section opened with one answer for every request that names no package. It now says that the reads and lists count only the enabled packages, and each bullet says which requests it covers. Checked against the code, three more statements changed:\n   - an object of a disabled package, read by name, answers `404 OBJECT_PACKAGE_DISABLED`, not `NO_DRAFT` or a plain missing name;\n   - \"No write lands on a hidden item\" was too broad. The `409` covers types such as `app`, `page` and `flow`. It does not cover every type: `object`, `view`, `action` and `capability` are among the types outside it;\n   - `403 NOT_OVERRIDABLE` also comes first for a type that takes no edit of a packaged item, not only for a base with a paired `.custom` package.\n\nRow A of the sweep: measured, see the card's report. No change here.\n\n## Why\n\nBoth texts sent a reader to an answer the platform does not give.\n\n## Tests\n\nAt 457d86a1:\n\n- `@objectstack/metadata-protocol`: the 34 `src/seed*` test files pass (460 tests); `typecheck` exits 0.\n- New cases: a masked clash leaves the option out; a mixed clash names the plain column, and following that advice leaves the masked column refused; each offered remedy settles a masked clash.\n- With the old source, two of these cases fail. Restored, all pass.\n- The rest of the package's tests were not run here. CI runs them.\n- At 03e78080 (one more docs commit, no code): 43 of the 45 gates derived for the docs page exit 0. Not measured: `check-comment-mask-corpus.mjs` (over 170 s) and `check:skill-examples` (packages not built). A temporary probe over a real engine, removed before the commit, saved with no package while the holding package was disabled: `object`, `action`, `capability`, `doc`, `position` and `seed` changed the stored item, `page` was refused `409`, and `field` and `job` take no write at all.\n\n<details><summary>Local gates: 98 derived, 89 run, 9 not measured</summary>\n\n88 exit 0. `check-empty-changeset.mjs --correction-only` exits 1 with \"route 0 does not apply\": this PR corrects no existing changeset, so that is its expected answer.\n\nNot measured, over the local limit of 180 s: `check-adr-0087-registration.mjs --self-test`, `check-comment-mask-corpus.mjs`, `check:changeset-gate-self-tests`, `check:query-options-erasure`, `check:slot-lookup`, `check:type-check-debt`.\n\nNot measured, own prerequisite not met here (exit 3): `check-plugin-teardown-shape.mjs --self-test` (shallow clone), `check:skill-examples` and `check:dual-build-cjs-loads` (packages not built).\n\n</details>\n\n## Acceptance notes\n\n- `packages/lint/src/validate-seed-repeated-keys.ts` gives the same \"gives it the same value\" advice for a masked column at author time. It is outside this claim's files and is not changed here.\n- The write gap that the docs now state is tracked on #42953 (publish-mode saves) and #42826 (drafts). When they land, that sentence of the docs needs an update.\n\n## Verification\n\nRead first: `crossSourceRemedy` in `seed-repeated-key.ts`, then the second bullet of the disable section.\nTwo-minute check: `pnpm --filter @objectstack/metadata-protocol exec vitest run src/seed-loader-cross-package-42086.test.ts`; 31 tests pass.\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01WGufzf4RJNY3FszGBKdJSZ\n\n<!-- signed: repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzf4RJNY3FszGBKdJSZ -->"
+}

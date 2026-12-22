@@ -2,8 +2,8 @@
   "number": 43131,
   "kind": "issue",
   "title": "feat(spec,plugin-detail): a record:details section `{ group: '*' }` draws the fields no other section of the block draws, and an empty block leaves no gap",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -13,20 +13,23 @@
   "labels": [
     "area:data",
     "domain:spec",
-    "pm:dispatched",
     "priority:p3"
   ],
   "assignees": [
     "os-wangyibo"
   ],
   "milestone": null,
-  "type": null,
+  "type": "Feature",
   "created_at": "2026-12-22T11:11:57Z",
-  "updated_at": "2026-12-22T13:51:45Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T18:23:06Z",
+  "closed_at": "2026-12-22T16:42:32Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 5,
+  "comments": 7,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43131",
   "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzgYToFfWhJko5d9J8R\n\nFiling gate: ③ a direct order · Source: topic #38172, developer stage, on Yibo Wang's (os-wangyibo) direction of 2026-12-22T03:52Z, 「首先要解决开发人员定制，下一步再考虑界面定制，用fable重新评估。」; the contract half of #42792, found by its dev report 7948401528. ⛔ Not a claim.\nParent: #38172 · developer stage · card D5a.\nDedupe: searched issues, open and closed, on 2026-12-22: `\"record:details\" section` (open), `\"fields no section names\"`, `record page ungrouped fields kind full`, `page-section-group-unknown`, `record:details remaining fields`. No card carries this work; #42792 waits on it.\nGrade: area:data · Feature · p3 (the topic's grade) · evidence: probed and read at `origin/main` `f71e27082`\nIf-never-done: blocks #42792 — a field a package adds to Users or Organizations is on neither record page\n\n## Why\n\nAn authored record page (`kind: 'full'`) names its groups and fields before any extension exists. Probed with the real registry fold and the real renderer, an extension of `sys_organization`:\n\n- a field placed in one of the object's own groups is drawn;\n- a field with no `place`, and a field in a group the extension itself adds, are not. No section can reach them (`ui/packages/plugin-detail/src/renderers/record-details.tsx`, the two notes on the ungrouped bucket and on an unknown group);\n- with no extension the block leaves empty wrapper elements, so its cell in `page-block-grid.tsx` is not hidden and everything below moves down one gap (16px, read from the class).\n\n`content/docs/data-modeling/object-extensions.mdx` promises that an unplaced field shows after the last group. The generic record page keeps that promise; an authored one cannot.\n\nReader: one dev, one PR.\n\n## Scope\n\n- `packages/spec/src/ui/component.zod.ts`: a `record:details` section accepts `group: '*'`. It draws every declared group no other section of the block names, each under its own heading, then the ungrouped fields. `hideFields` still applies, and so do field permissions. Written at most once, last or anywhere, with no other key beside it. The precedent is `'*'` in `relatedLists` (`RELATED_LISTS_REMAINDER`). `SectionGroupKeySchema` is shared with forms and does not change.\n- A field another section of the block lists by name is not drawn again.\n- An object that declares no `fieldGroups` is read as all ungrouped.\n- `record-details.tsx`: the rest section, and the block renders nothing at all when none of its sections has a field to draw.\n- `packages/lint/src/validate-page-field-bindings.ts` and `page-section-group-unknown` accept `'*'`; Studio's block designer keeps a stored `'*'` when it saves.\n- Regenerated reference docs; one paragraph on the extensions page.\n\nNot in scope: the two platform pages (#42792); forms; making every authored page show added fields without its author asking.\n\n## Acceptance\n\n- With an extension, a page whose block ends in `{ group: '*' }` draws a placed field under its group, a field in the extension's own group under that heading, and an unplaced field last.\n- With no extension and every owner field in `hideFields`, the block leaves no element, and the block below it sits exactly where it did.\n- Negative: a field in `hideFields`, or one the reader may not read, is not drawn.\n- Negative: a second `'*'`, or `'*'` beside `fields`, `label` or another key a group owns, is refused with a message that says what to write.\n- Negative: a page with no `'*'` renders as today.\n\n## Tier, review, changeset\n\n- `Clause-②: yes` · `Metadata-protocol: added`. Contract review at `CONTRACT_REVIEW_TIER` (published schema). Security review: not required.\n- Changesets: `spec`, `lint` and the touched `ui` packages.\n\nSize: M, 1 PR."

@@ -2,8 +2,8 @@
   "number": 43085,
   "kind": "issue",
   "title": "Permission-set editor's own holders list adds a holder with no end date or reason, which the grant door now refuses",
-  "state": "open",
-  "state_reason": null,
+  "state": "closed",
+  "state_reason": "completed",
   "draft": null,
   "author": {
     "login": "objectstack-fleet[bot]",
@@ -14,20 +14,21 @@
     "area:ux",
     "bug",
     "domain:ui",
-    "pm:dispatched",
     "priority:p3"
   ],
-  "assignees": [
-    "os-yushun"
-  ],
+  "assignees": [],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-22T09:19:16Z",
-  "updated_at": "2026-12-22T13:19:27Z",
-  "closed_at": null,
-  "closed_by": null,
+  "updated_at": "2026-12-22T18:46:19Z",
+  "closed_at": "2026-12-22T18:43:10Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
   "merged_at": null,
-  "comments": 4,
+  "comments": 6,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43085",
   "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nFiling gate: ① · Source: seat (hand-off 7936845908 on PR #42880, card #42648, out-of-scope item)\nType: Bug · area:ux · Grade: p3 — Broken × administrators on a host that mounts the permission-set editor's own holders list: its Add user would now be refused.\nIf-never-done: customer-visible refusal. Since PR #42880, a new `sys_user_permission_set` row must carry an end date and a reason. `AssignedUsersSection` (mounted from `PermissionMatrixEditor.tsx` when no area host supplies the holders link) still adds a holder with neither, so on such a host Add user answers a validation refusal with no field to fill.\nreach: read in code. Setup and Studio both provide the area host, which replaces this section with a link, so no live mount was found in the shipped apps; a third-party host without that area host reaches it.\nDedupe: `AssignedUsersSection`, `open-ended grant Setup` — only sweep #39768 (unrelated row) found.\n\n## What is owed\n- Either remove the section's Add user (and the section, if nothing else reads it), pointing at the Setup exception flow, or have Add ask for the end date and reason the grant door now requires.\n- Pin: the editor without an area host either shows no Add, or sends both fields."

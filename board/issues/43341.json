@@ -1,0 +1,32 @@
+{
+  "number": 43341,
+  "kind": "issue",
+  "title": "A delete naming no package removes a disabled package's stored item that no read shows, instead of asking to enable the package",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:package",
+    "bug",
+    "domain:server",
+    "pm:queue",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T16:11:06Z",
+  "updated_at": "2026-12-22T17:37:27Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 1,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43341",
+  "body": "repo:objectstack@os-wangyibo · os-wangyibo · session_01WGufzgNWzzMmEA7H9vufBb\n\nFiling gate: ① (named landing: the naming-no-package branch of `deleteMetaItemUnaudited`, `packages/metadata-protocol/src/protocol-diff-delete-load.ts`; reach: `DELETE /api/v1/meta/:type/:name`, measured in process) · Source: fleet (os-dev report 7957790898 on #42323, PR #43330)\nGrade (proposed): area:package · Bug · one disabled package holds the name through a stored row only, beside a row bound to no package · its item is lost on enable → priority:p3\nRelated: #42323, #42826\nIf-never-done: wrong-data — a delete removes a disabled package's stored item, and enabling the package does not bring it back\n\n## What happens\n\nOnly one package holds the name, through a stored row, and it is disabled. A row bound to no package is stored beside it (laid by the store in the probe, so the registry had not taken it). The read naming no package serves nothing, but the delete naming no package removes the disabled package's row. The same state reached through the save door is refused `409` with the \"enable the package first\" remedy.\n\nPR #43330 closes the neighbouring state, where an enabled package ships the item.\n\n## Expected\n\nThe delete answers this state as it answers the one reached through the save door: `409 RESOURCE_CONFLICT` with the enable remedy, nothing removed. That refuses a request which succeeds today, so the pull request declares the narrowing.\n\n## Re-check\n\nOn `main`, lay an active row of a `dashboard` bound to package `hr` and one bound to no package in the store, with no package shipping the name; disable `hr`; read and then delete the name with no package. The delete answering success with `hr`'s row gone means the bug holds. Measure first whether a running environment reaches this state after a restart: the save door route is already refused.\n\nSize: S.\nBusiness reason: switching an app off must not let an unrelated delete lose its content.\nReader: seat repo:objectstack@os-wangyibo.\nDedupe: searched (REST search, is:issue) `disabled package stored row delete naming no package`: nearest are #42826 (draft writes only, PR #43307), #42948 (rollback) and #42323 (an enabled package ships the item).\n\n**Dedupe words:** disabled package stored row, bare delete, enable remedy, hydrated row not registered"
+}

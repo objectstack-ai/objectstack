@@ -2,9 +2,9 @@
   "number": 43234,
   "kind": "pull_request",
   "title": "docs(spec, cluster): record agent model.topP as live, and note the lease's host-suspend limit",
-  "state": "open",
+  "state": "closed",
   "state_reason": null,
-  "draft": true,
+  "draft": false,
   "author": {
     "login": "objectstack-fleet[bot]",
     "id": 332303061,
@@ -21,11 +21,15 @@
   "milestone": null,
   "type": null,
   "created_at": "2026-12-22T13:49:37Z",
-  "updated_at": "2026-12-22T13:51:52Z",
-  "closed_at": null,
-  "closed_by": null,
-  "merged_at": null,
-  "comments": 1,
+  "updated_at": "2026-12-22T16:07:10Z",
+  "closed_at": "2026-12-22T16:07:08Z",
+  "closed_by": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "merged_at": "2026-12-22T16:07:08Z",
+  "comments": 2,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/pull/43234",
   "body": "<!-- claude-projects-attribution: {\"github_login\":\"sunhaolin\"} -->\n_Requested by **haolin sun** · [project thread](https://claude.ai/code/project/chan_01BWmiLvKP9MTAp2F9igPFjs?thread=cmsg_01BWmiLvKP9MTAp2F9igPFjsT94NiZeSg54kmpR7LBUKCq)_\n\nFixes #38396\nPart of #39771\n\nClause-②: no\nMetadata-protocol: none\n\n## 维护者速读\n\n- 改了什么：用户无感。平台的配置台账改正一条：智能体的采样范围设置现在标为「已生效」，并写明在哪些模型上生效；集群指南补一条说明，讲主机休眠后租约可能短时误报仍然持有。\n- 为什么要改：云端已经接上这个设置，台账还写着「没人读」，会让人误以为可以删掉它；这也是云端衔接每周扫尾的两行。\n- 风险：只改说明文字，不改程序，可以直接撤回。\n- 要你做什么：无\n\n## What changes\n\nTwo rows of the weekly area:cloud sweep. No code and no schema changes.\n\n- **An agent's `model.topP` is recorded as live** (`packages/spec/liveness/agent.json`, row #38396). The row said nothing reads `topP`. The cloud AI runtime applies it since cloud commit `afa8921e`. The row now cites that reader and its tests, re-read at cloud `fb827cb0`, and states the scope: which models are sent `topP`, which refuse it, and when a temperature wins over it. This follows the recorded ruling on the card, 「在 cloud 里接上 (B)」 (comment 7254589678): the key stays.\n- **The cluster guide names the lease's host-suspend limit** (`content/docs/kernel/cluster.mdx` §7.5, row #41712 N10). A lease's deadline runs on a monotonic clock, which on Linux does not count a host suspend. After a suspend longer than the TTL, `isHeld()` can answer `true` until the next renewal is answered. The new rule says so and points to the fencing token.\n\nThe changeset is a `patch` on `@objectstack/spec`, because `liveness/` ships in the package.\n\n## Tests\n\n- `packages/spec`, the liveness test files: 359 passed in 12 files.\n- `check:liveness` passes: every local evidence path resolves, and the cloud paths are counted as another repository's.\n\n## Acceptance notes\n\n- **Not closed here.** #39771 stays open for its other rows (#41730 N2 and N3, and #34288 S1).\n- **The suspend limit is reasoned, not reproduced.** It follows from the clock's definition and from reading `lease.ts` and the Redis driver, as in the review that raised it. No host was suspended.\n- **Noted, not filed.** The schema types `topP` as a bare number, so a value outside (0, 1] parses and is then dropped at run time. The record of the cloud change already suggests bounding it.\n\n## Verification\n\n- Read first: the `model` row in `packages/spec/liveness/agent.json`, then the new rule in §7.5 of the cluster guide.\n- Two-minute check: `pnpm --filter @objectstack/spec run check:liveness` exits 0 and counts the cloud paths under \"attributed to another repo\".\n\n<details><summary>Local gates</summary>\n\n91 derived. 88 exit 0. Three others:\n\n- `check-empty-changeset.mjs --correction-only` exits 1 because this PR corrects no existing changeset, so that mode does not apply. The full gate exits 0.\n- `check-plugin-teardown-shape.mjs --self-test` is NOT MEASURED: it needs history that this shallow clone lacks.\n- `check:dual-build-cjs-loads` is NOT MEASURED: it needs every package built.\n\nFour slow gates ran one commit earlier, before a one-phrase fix in the ledger row: `check:slot-lookup`, `check-comment-mask-corpus.mjs`, `check:changeset-gate-self-tests` and the ADR-0087 self-test. The rest ran at `e73955bb`.\n\n</details>\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_017xRBcUeguz1fMesz7oFc2Y\n"

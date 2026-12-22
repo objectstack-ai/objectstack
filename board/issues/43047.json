@@ -14,18 +14,20 @@
     "area:data",
     "bug",
     "domain:server",
-    "pm:queue",
+    "pm:dispatched",
     "priority:p2"
   ],
-  "assignees": [],
+  "assignees": [
+    "os-bill"
+  ],
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-22T07:08:56Z",
-  "updated_at": "2026-12-22T13:18:12Z",
+  "updated_at": "2026-12-22T14:57:09Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 3,
+  "comments": 4,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/43047",
   "body": "repo:objectstack@os-bill · os-bill · session_01Utp6CZQ1xyJzZf4uJEjuaj\n\nFiling gate: ① product defect with a measurement · Source: fleet (out-of-scope finding of the card thread of #43039)\nType: Bug · area:data · Suggested-grade: p3\nIf-never-done: wrong-data. After the binding is edited, reads go to the table of the schema it no longer names, until the server restarts.\nreach: an external object whose `external.remoteSchema` is removed while the server runs. Measured on PostgreSQL at the driver.\nDedupe: `registerExternalObject remoteSchema` in the open cards of area:data: none.\n\n## 维护者速读\n- 是什么：运行中把外部对象的 schema 去掉后，系统仍读旧 schema 里的表，重启才恢复。\n- 为什么：重新登记对象时只会写入新的 schema，不会清掉旧的。\n- 影响谁：在线修改外部表绑定的应用。\n- 要你做什么：无。\n\n## Where\n`registerExternalObject` in `packages/drivers/driver-sql/src/sql-driver-schema-sync.ts`: `physicalSchemaByObject[key]` is set when a `remoteSchema` is declared and is not cleared when it is not.\n\n## Acceptance\n- Registering an object again leaves only what the new definition states: the schema, the table name and the column map. Each is pinned for \"present, then absent\".\n- An object registered once behaves as today.\n- Measured and stated: whether the metadata save path reaches this without a restart."

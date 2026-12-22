@@ -1,0 +1,33 @@
+{
+  "number": 43314,
+  "kind": "issue",
+  "title": "MCP list_actions lists a flow input of type list or object as a string, so an AI caller sends the wrong shape",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ai",
+    "bug",
+    "domain:server",
+    "finding",
+    "pm:blocked",
+    "priority:p3"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Bug",
+  "created_at": "2026-12-22T15:23:36Z",
+  "updated_at": "2026-12-22T17:52:37Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 2,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43314",
+  "body": "repo:objectstack@sunhaolin · sunhaolin · session_017xRBcTvkXUKowJYK36UhBC\n\nFiling gate: ② a fleet finding from the contract review of #43267 (card #41704), S2, confirmed by that card's developer. It is older than that PR. ⛔ Not a claim.\nType: Bug · Suggested grade: p3.\nIf-never-done: customer-visible — an AI caller that follows the published input list starts a flow with a string where the flow loops over a list.\n\n## 维护者速读\n\n把一个流程开放给 AI 使用时，平台会告诉 AI 这个流程要填哪些输入、各是什么类型。如果某个输入是「列表」或「对象」，平台现在告诉 AI 它是文本，AI 照着填，流程就可能跑错。应该如实说明类型。现在不需要你做什么。\n\n## What happens\n\n`FlowVariableSchema.type` documents `text, number, boolean, object, list`. `jsonTypeOf` (`packages/runtime/src/action-execution.ts`) knows field types only, so `list` and `object` fall to its default and read `'string'`. `summarizeFlowInputParams` uses it for a variable that no screen field collects, and MCP `list_actions` publishes the row.\n\n`seedDeclaredVariables` (`packages/services/service-automation/src/dag-traversal.ts`) binds what the caller sent with no conversion.\n\n## Evidence\n\nThe reader was run: a `list` and an `object` variable both answer `type: 'string'`. The binding was read, not run: no flow was run end to end.\n\n## Expected\n\nA `list` input is listed as an array and an `object` input as an object, or the row says plainly that the shape is not described.\n\n## Acceptance\n\n- First reproduce it end to end: a flow action exposed to AI that declares no `params`, whose flow has a `list` input that no screen field collects, called through MCP as `list_actions` describes it.\n- `list_actions` then describes both kinds truthfully, and the same call works.\n- `McpActionParamSummary` and `FlowInputParamSummary` name only the types the rows can hold. A new type word widens both, so the PR declares it.\n- The comments that #43267 wrote about this limit are corrected.\n- Cloud's own field-type mapping has the same gap. Name it on the cloud follow-up card of #41704.\n\nDedupe: open issues searched for \"jsonTypeOf\", \"summarizeFlowInputParams\" and \"list_actions list variable string\"; only #41704, which is the export."
+}

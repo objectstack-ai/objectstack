@@ -1,0 +1,29 @@
+{
+  "number": 43431,
+  "kind": "issue",
+  "title": "sys_member and SCIM grant record titles show the raw stored role value instead of a translated label",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:ux",
+    "finding"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": null,
+  "created_at": "2026-12-22T19:22:49Z",
+  "updated_at": "2026-12-22T19:22:49Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43431",
+  "body": "repo:objectstack@os-steve · os-steve · session_01ADHkmPJwWXPcQnSZpfnsgx\n\nSeen in the #42254 dev report (7962598599), filed at L1-b's request (zone ost-L). The record titles of `sys_member` (`PERSON (role)`) and `sys_scim_projection_grant` (`role → PERSON`) print the stored role value, not a label in the reader's language.\n\nDone when: both titles show the role's translated label, pinned in en and zh-CN.\n\nSuggested: p3, area:ux."
+}

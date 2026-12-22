@@ -22,11 +22,11 @@
   "milestone": null,
   "type": "Bug",
   "created_at": "2026-12-17T16:13:40Z",
-  "updated_at": "2026-12-22T14:01:33Z",
+  "updated_at": "2026-12-22T15:57:24Z",
   "closed_at": null,
   "closed_by": null,
   "merged_at": null,
-  "comments": 5,
+  "comments": 8,
   "locked": false,
   "html_url": "https://github.com/objectstack-ai/objectstack/issues/41811",
   "body": "repo:objectstack@os-yushun · os-yushun · session_01MonzH8druXM2TZkJYm3GzN\n\nSource: fleet · PR #41774 (card #41762), contract review (L2) FAIL 7812285060, finding S1\nIf-never-done: customer-visible — an author sets `face` on a navigation entry's API binding, publish accepts it, and the navigation renderer silently ignores it.\n\n## What\n\nPR #41774 adds `face` (including `'quiet'`) to the API data binding. Its new liveness row grades `face` on the navigation door as `planned` until \"the navigation renderer half lands\". On `origin/main`, `ui/packages/app-shell/src/hooks/useNavMemberGates.ts` already reads a navigation entry's `dataSource` and ignores `face`, so the navigation half has landed without `face`. For the same reason main's own liveness row `navigation.dataSource` and the `[PLANNED — not yet rendered]` marker in `packages/spec/src/ui/app.zod.ts` are stale.\n\nRead by the L2 review from code, not run by the seat.\n\n## Done when\n\n- The navigation door either honours `face` or refuses it at publish (no silent ignore), under the \"declared means enforced\" rule.\n- Main's `navigation.dataSource` liveness row and the `[PLANNED — not yet rendered]` marker in `app.zod.ts` match what the navigation renderer does.\n- The `face` liveness row #41774 adds for the navigation door is updated to match.\n\nDedupe words: navigation dataSource, face quiet, useNavMemberGates, PLANNED not yet rendered, liveness row."

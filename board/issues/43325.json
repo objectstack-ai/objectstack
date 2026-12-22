@@ -1,0 +1,32 @@
+{
+  "number": 43325,
+  "kind": "issue",
+  "title": "fleet-write: a small always-on service does the writes, so a write no longer waits for a CI runner",
+  "state": "open",
+  "state_reason": null,
+  "draft": null,
+  "author": {
+    "login": "objectstack-fleet[bot]",
+    "id": 332303061,
+    "type": "Bot"
+  },
+  "labels": [
+    "area:fleet",
+    "domain:devx",
+    "pm:queue",
+    "priority:p1",
+    "tooling"
+  ],
+  "assignees": [],
+  "milestone": null,
+  "type": "Task",
+  "created_at": "2026-12-22T15:54:05Z",
+  "updated_at": "2026-12-22T15:55:39Z",
+  "closed_at": null,
+  "closed_by": null,
+  "merged_at": null,
+  "comments": 0,
+  "locked": false,
+  "html_url": "https://github.com/objectstack-ai/objectstack/issues/43325",
+  "body": "triage@hotlong · hotlong · session_01Q4EjjMnyLqJdzuktEmRPXH\n\nIf-never-done: `nothing — kept: maintainer-directed — 「长期改成常驻小服务，立卡」`\n\nFiling gate: ③ a direct order of the maintainer, 2026-12-22 · Source: maintainer, on this seat's analysis of the same day\n\n## 维护者速读\n- 是什么：现在每写一条评论、改一次标签，都要先等一台 CI 机器。改成一个常驻的小服务，收到请求就直接写。\n- 为什么：写入本身只要 2 到 4 秒，其余时间都在等机器。今天有 27.6% 的写入等太久作废，最忙的一小时作废了一半以上，所有座位都受影响。\n- 分几步：先只记录、不写入，跑几天看请求收得全不全；再接管普通写入。原来的 CI 通道一直留作后备。\n- 花费：预计每月几美元，开发一到两周（估计值）。\n- 要你做什么：① 批准把写入密钥的一份放到 GitHub 之外；② 改 App 的 webhook 设置；③ 工作流改动合并时批准。第一步只记录，不需要密钥。\n\n## What happens\n\n`fleet-write.yml` starts one GitHub-hosted runner for every stroke, from the pool that the tests fill. Read 2026-12-22 15:33Z to 15:40Z, all 6,526 relay runs created since 00:00Z, with job samples per hour:\n\n| Hour (UTC) | Runs | Failed | Wait for a runner, p50 / p90 | Execute step, p50 |\n|---|---|---|---|---|\n| 00, calm | 456 | 1 | 7 s / 14 s | 2 s |\n| 08 | 222 | 166 | 262 s / 498 s | 2 s |\n| 13 | 639 | 315 | 95 s / 231 s | 2 s |\n| 14 | 758 | 389 | 176 s / 293 s | 1 s |\n\n- 1,792 of 6,498 completed runs failed (27.6%). Of 287 failed jobs sampled, 286 were dead letters: too old when they started, zero writes.\n- The longer limit of #43186 does not cure it: from 15:12Z to 15:20Z, 35 of 46 runs still died.\n- No rate-limit answer from GitHub in 280 job logs. The cause is the wait for a runner.\n\n## Wanted\n\nA small always-on service receives the request and does what the job does now: the same validation, sender gate, op list, target fence and execution, from the same source files. A Cloudflare Worker is the first candidate: we already run and deploy Workers from the cloud repository. Seats keep sending the same dispatch, so no seat needs a new network permission.\n\n**Step 0, a question that can end this card.** Is a `repository_dispatch` that a seat sends with its own token delivered to the fleet App's webhook? GitHub's documents do not settle it. Test this first. If the answer is no, stop and write the alternatives here.\n\n**Step 1, record only.** The service receives and logs, holds no key, and writes nothing. Run it for at least 3 days that include a peak. Compare every request with the relay's runs: missed, doubled, late.\n\n**Step 2, take over by a new event type**, comments and labels first. `fleet-write.yml` stays as the fallback. A request must never run in both.\n\n## Must hold\n\n- **Same rules, one source.** The service runs the validator and the op table of `main`. A deploy that lags behind `main` must be visible.\n- **The sender** is read from GitHub's signed delivery, never from the payload.\n- **The key.** A copy of the App's private key outside GitHub needs the maintainer's approval first. Ops that handle security advisories stay on Actions.\n- **An audit trail** at least as good as today's public run log: who asked, what was written, when, and the answer.\n- **An answer for the caller.** Today it polls the run. It needs one place that says written, refused or never started, and a dead letter must still mean zero writes.\n- **No double write.** GitHub does not redeliver a failed webhook by itself and waits 10 s at most, so the service must accept fast, work afterwards, and use the request id once.\n- **One pace for all.** GitHub documents a limit of 500 content-creating requests an hour. The App already comes near 350 to 430 in a good hour, and a faster relay reaches the limit sooner. The service must pace across all seats.\n\n## Done when\n\n- Step 1's comparison is posted here, and the maintainer has approved step 2 on it.\n- At a CI peak, p90 from request to written is under 15 s for the ops that moved, over 7 days, with no double write.\n- With the service switched off, a write still lands through `fleet-write.yml`, and `rest-channel.md` says how.\n\n## Read first\n\n- The headers of `fleet-write.yml`, `dispatch.mjs`, `execute.mjs`, `validate.mjs` and `dead-letter.mjs`; #19701 (why the relay exists), #43053 and #43186.\n- Not chosen: seats writing with their own tokens. The design refuses it, because bursts on personal accounts got seats suspended.\n\nGrade: `priority:p1`, set by this seat: in the worst hour more than half of all seats' writes are lost · `area:fleet` · `domain:devx` · Task · size L, step 1 is S. The workflow parts are Tier H.\n\nDedupe: searched open and closed issues on 2026-12-22 for `fleet-write relay`, `fleet-write worker` and `relay service webhook`. None is this. Nearest: #43053 (closed), the relay's time limit.\n"
+}
