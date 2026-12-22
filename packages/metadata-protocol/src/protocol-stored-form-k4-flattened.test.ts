@@ -25,9 +25,14 @@
  *     (`getUnreadableFormBodies`, which `GET /forms/:slug` and
  *     `POST /forms/:slug/submit` call).
  *
+ * The same holds of every other stored `view` row whose form content must be
+ * corrected by hand (an unreadable container or item, a form the `form` schema
+ * refuses): each case's steps are followed the same way. Where the switch is
+ * recorded, the census names a protocol-19 server's steps alone.
+ *
  * Control: an ordinary 18.x `OBJECT.KEY` form item (its body under `config`)
- * still moves, and a container whose `formViews` is not an object keeps the
- * container fix.
+ * still moves, and a container whose `formViews` is not an object is told to
+ * repair that entry only where 18.x may still take the save.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // check:test-source-alias — the protocol's lazy `@objectstack/lint` load is paid at collection, not in a case's window.
@@ -152,21 +157,44 @@ describe('[#39393 K4] a flattened 18.x form overlay row holds the switch, and bo
         expect(census.precheck.canSwitch).toBe(true);
     });
 
-    it('control: a container whose `formViews` is not an object keeps the container fix', async () => {
-        const { census, report } = await readings([row(OBJECT, BASE, { name: OBJECT, object: OBJECT, formViews: 'not-a-map' })]);
-        const [hold] = census.unreadable;
-        expect(hold.cause).toBe('unreadable');
-        expect(hold.action).toContain(CONTAINER_FIX);
-        expect(report[0]).toContain(CONTAINER_FIX);
-        expect(report[0]).not.toContain('DELETE /api/v1/meta/view/');
+    it('control: a container whose `formViews` is not an object: the in-place repair is 18.x\'s alone, and the server\'s line names the form door', async () => {
+        for (const packageId of [null, BASE]) {
+            const { census, report } = await readings([row(OBJECT, packageId, { name: OBJECT, object: OBJECT, formViews: 'not-a-map' })]);
+            const [hold] = census.unreadable;
+            expect(hold.cause).toBe('unreadable');
+            const [on19, on18] = hold.action.split(ON_18);
+            // `BASE` accepts no save, so the row cannot be repaired in place there: each member goes to a package that does.
+            expect(on18).toContain(packageId === null ? `PUT /api/v1/meta/view/${OBJECT} carrying` : `PUT /api/v1/meta/view/${OBJECT}.KEY?package=PACKAGE`);
+            expect(on18.includes('so delete nothing')).toBe(packageId === null);
+            expect(on18).toContain(CONTAINER_FIX);
+            // Protocol 19's view door refuses that save, repaired or not.
+            for (const text of [on19, report[0]]) {
+                expect(text).not.toContain(CONTAINER_FIX);
+                expect(text).toContain(`PUT /api/v1/meta/form/${OBJECT}.KEY?package=PACKAGE`);
+            }
+        }
+    });
+
+    // Ablation: the line's old ending → a server on protocol 19 says its own major is still ahead.
+    it('the server\'s line does not say the row holds an upgrade the server has already passed', async () => {
+        for (const body of [flattened(`${OBJECT}.held`), { name: 'held_container', object: OBJECT, formViews: 'held' }]) {
+            const { report } = await readings([row(body.name, null, body)]);
+            expect(report).toHaveLength(1);
+            expect(report[0]).not.toContain('next protocol major');
+            expect(report[0]).not.toContain('holds the upgrade');
+            expect(report[0]).toContain('`os migrate stored-forms` lists it');
+        }
     });
 });
 
 const WORK = 'com.acme.work';
 
 /** A protocol over a store its save and delete doors write: one writable package, `WORK`, beside the row's own. */
-function writableProtocolOver(seed: StoredRow[]) {
-    const tables = new Map<string, Array<Record<string, unknown>>>([['sys_metadata', seed.map((r) => ({ organization_id: null, version: 1, ...r }))]]);
+function writableProtocolOver(seed: StoredRow[], ledger: Array<Record<string, unknown>> = []) {
+    const tables = new Map<string, Array<Record<string, unknown>>>([
+        ['sys_metadata', seed.map((r) => ({ organization_id: null, version: 1, ...r }))],
+        ['sys_migration', ledger],
+    ]);
     const tableOf = (name: string) => {
         if (!tables.has(name)) tables.set(name, []);
         return tables.get(name)!;
@@ -212,10 +240,11 @@ function writableProtocolOver(seed: StoredRow[]) {
             ...NO_PACKAGE_SCOPED_READS,
             registerItem: () => undefined,
             registerObject: () => undefined,
-            listItems: () => [],
+            // The object the views are of, which `WORK` depends on: a list view names one its package reaches.
+            listItems: (type: string) => (type === 'object' ? [{ name: OBJECT, _packageId: BASE, fields: { title: { type: 'text' }, body: { type: 'textarea' } } }] : []),
             getItem: () => undefined,
             getObject: () => undefined,
-            getPackage: (id: string) => (id === WORK ? { manifest: { id: WORK, name: 'work', version: '1.0.0' }, scope: 'project' } : undefined),
+            getPackage: (id: string) => (id === WORK ? { manifest: { id: WORK, name: 'work', version: '1.0.0', dependencies: { [BASE]: '^1' } }, scope: 'project' } : undefined),
             getArtifactItem: () => undefined,
             getPackagedObjectOwner: (name: string) => (name === OBJECT ? { packageId: BASE, ownership: 'own' } : undefined),
             isPackageDisabled: () => false,
@@ -230,7 +259,7 @@ function writableProtocolOver(seed: StoredRow[]) {
         at: `${r.type}/${r.name}@${r.package_id ?? 'none'}`,
         body: typeof r.metadata === 'string' ? JSON.parse(r.metadata) : r.metadata,
     }));
-    return { protocol, stored };
+    return { protocol, stored, engine };
 }
 
 /** The doors a text names, in the order it names them. */
@@ -350,5 +379,156 @@ describe('[#42820] the printed steps, followed through the real save and delete 
         expect(census.bodyRefusals).toEqual([]);
         expect(census.forms.map((f) => [f.form, f.outcome])).toEqual([[target, 'keep']]);
         expect((await protocol.getMetaItem({ type: 'form', name: target })).item).toMatchObject({ sharing });
+    });
+});
+
+describe('[#42820] a form that must be corrected by hand: the printed steps, followed on protocol 19', () => {
+    const savedWritable = process.env.OS_METADATA_WRITABLE;
+    beforeEach(() => { delete process.env.OS_METADATA_WRITABLE; ObjectStackProtocolImplementation.resetEnvWritableCache(); });
+    afterEach(() => {
+        if (savedWritable === undefined) delete process.env.OS_METADATA_WRITABLE;
+        else process.env.OS_METADATA_WRITABLE = savedWritable;
+        ObjectStackProtocolImplementation.resetEnvWritableCache();
+    });
+
+    const target = `${OBJECT}.quick`;
+    const form = { type: 'simple', sections: [{ fields: ['title'] }] };
+    const all = { type: 'grid', columns: ['title'] };
+    /** `data` a form item refuses by name, and a move does not drop. */
+    const data = { provider: 'api', object: OBJECT };
+    const linkOf = (slug: string) => ({ ...sharing, publicLink: `/forms/${slug}` });
+
+    /** One census action, whichever list it is in, and the server's line where it reports the row. */
+    async function printed(protocol: any) {
+        const lines: string[] = [];
+        const spy = vi.spyOn(console, 'error').mockImplementation((line: unknown) => { lines.push(String(line)); });
+        try {
+            await protocol.getUnreadableFormBodies();
+        } finally {
+            spy.mockRestore();
+        }
+        const census = await listStoredFormsOf(protocol);
+        return { action: census.unreadable[0]?.action ?? census.bodyRefusals![0]!.action, line: lines.find((l) => l.startsWith('[Protocol] The stored view')) };
+    }
+
+    type Case = { label: string; name: string; packageId: string | null; body: (slug: string) => Record<string, unknown>; doors: string[]; line: boolean };
+    const container = (extra: Record<string, unknown>) => ({ name: OBJECT, object: OBJECT, ...extra });
+    const cases: Case[] = [
+        // (a) `actionFor`: a form that reads and that the `form` schema refuses.
+        { label: 'a refused item, package-less', name: target, packageId: null, line: false,
+            body: (slug) => ({ name: target, object: OBJECT, viewKind: 'form', config: { ...form, data, sharing: linkOf(slug) } }),
+            doors: [`PUT form/${target}`, `DELETE view/${target}`] },
+        { label: 'a refused item, bound to a package that takes no save', name: target, packageId: BASE, line: false,
+            body: (slug) => ({ name: target, object: OBJECT, viewKind: 'form', config: { ...form, data, sharing: linkOf(slug) } }),
+            doors: [`PUT form/${target}`, `DELETE view/${target}`] },
+        { label: 'an item refused for its name', name: 'loose_item', packageId: null, line: false,
+            body: (slug) => ({ name: 'loose_item', object: OBJECT, viewKind: 'form', config: { ...form, sharing: linkOf(slug) } }),
+            doors: [`PUT form/${target}`, 'DELETE view/loose_item'] },
+        { label: 'a refused container form beside a list, bound to a package that takes no save', name: OBJECT, packageId: BASE, line: false,
+            body: (slug) => container({ listViews: { all }, formViews: { quick: { ...form, data, sharing: linkOf(slug) } } }),
+            doors: [`PUT form/${target}`, 'PUT view/LIST', `DELETE view/${OBJECT}`] },
+        // (b), (c) an unreadable body: the server's line and the census hold.
+        { label: 'an unreadable container entry beside a list and a linked form', name: OBJECT, packageId: null, line: true,
+            body: (slug) => container({ listViews: { all }, formViews: { quick: { ...form, sharing: linkOf(slug) }, other: 'x' } }),
+            doors: [`PUT form/${target}`, `PUT view/${OBJECT}`] },
+        { label: 'an unreadable container that serves no list', name: OBJECT, packageId: BASE, line: true,
+            body: (slug) => container({ form: slug, formViews: {} }),
+            doors: [`PUT form/${target}`, `DELETE view/${OBJECT}`] },
+        { label: 'an unreadable item that names no object', name: target, packageId: null, line: true,
+            body: (slug) => ({ name: target, viewKind: 'form', config: { ...form, sharing: linkOf(slug) } }),
+            doors: ['PUT form/OBJECT.quick', `DELETE view/${target}`] },
+    ];
+
+    /** The doors of a text, as `VERB type/name`. */
+    const named = (text: string) => doorsIn(text).map((d) => `${d.verb} ${d.type}/${d.name}`);
+
+    // Ablation: the texts before this round → the first door is `PUT view/…` with the corrected body, which the save door refuses.
+    it.each(cases)('$label: the corrected form is saved first, its link last, and nothing holds the upgrade', async ({ label, name, packageId, body, doors, line }) => {
+        const slug = `corrected-${label.length}`;
+        const { protocol, stored } = writableProtocolOver([row(name, packageId, body(slug))]);
+        const texts = await printed(protocol);
+        const on19 = texts.action.split(ON_18)[0]!;
+        // An unreadable item names no object for the text to fill in: the text says OBJECT.KEY only where the name must change.
+        const expected = doors.map((d) => d.replace('form/OBJECT.quick', `form/${target}`));
+        expect(named(on19)).toEqual(expected);
+        expect(texts.line === undefined).toBe(!line);
+        if (texts.line !== undefined) expect(named(texts.line)).toEqual(expected);
+
+        const save = (extra: Record<string, unknown> = {}) => protocol.saveMetaItem({ type: 'form', name: target, item: { name: target, object: OBJECT, ...form, ...extra }, packageId: WORK });
+        const own = packageId !== null ? { packageId } : {};
+        for (const step of doorsIn(on19)) {
+            if (step.verb === 'PUT' && step.type === 'form') expect(await save()).toMatchObject({ success: true });
+            else if (step.verb === 'PUT' && step.name === name) {
+                await protocol.saveMetaItem({ type: 'view', name, item: container({ listViews: { all } }), ...own });
+            } else if (step.verb === 'PUT') {
+                const list = `${OBJECT}.all`;
+                await protocol.saveMetaItem({ type: 'view', name: list, item: { name: list, object: OBJECT, viewKind: 'list', label: 'All', config: all }, packageId: WORK });
+            } else expect(await protocol.deleteMetaItem({ type: 'view', name, ...own })).toMatchObject({ success: true });
+        }
+        expect(await save({ sharing: linkOf(slug) })).toMatchObject({ success: true });
+
+        const after = await listStoredFormsOf(protocol);
+        expect(after.unreadable).toEqual([]);
+        expect(after.bodyRefusals).toEqual([]);
+        expect(after.precheck.canSwitch).toBe(true);
+        expect(after.forms.map((f) => [f.form, f.outcome])).toEqual([[target, 'keep']]);
+        expect(stored().filter((r) => r.at.startsWith('view/')).length).toBe(doors.some((d) => d.startsWith('PUT view/')) ? 1 : 0);
+        expect((await protocol.getMetaItem({ type: 'form', name: target })).item).toMatchObject({ sharing: linkOf(slug) });
+    });
+
+    it.each(cases)('$label: the save through the view door, as the texts named it before, is refused and leaves the row', async ({ name, packageId, body }) => {
+        const { protocol, stored } = writableProtocolOver([row(name, packageId, body('refused'))]);
+        const before = JSON.stringify(stored());
+        const repaired = name === OBJECT ? container({ formViews: { quick: form } }) : { name: target, object: OBJECT, viewKind: 'form', config: form };
+        await expect(protocol.saveMetaItem({ type: 'view', name: repaired.name, item: repaired, ...(packageId !== null ? { packageId: WORK } : {}) }))
+            .rejects.toMatchObject({ code: 'INVALID_METADATA', status: 422 });
+        expect(JSON.stringify(stored())).toBe(before);
+    });
+
+    it('a row that can be read holds its form\'s public address until it goes: why the link is saved last', async () => {
+        const [item] = cases;
+        const { protocol } = writableProtocolOver([row(item!.name, null, item!.body('held-address'))]);
+        await expect(protocol.saveMetaItem({ type: 'form', name: target, item: { name: target, object: OBJECT, ...form, sharing: linkOf('held-address') }, packageId: WORK }))
+            .rejects.toMatchObject({ code: 'FORM_ADDRESS_TAKEN', status: 409 });
+    });
+
+    describe('the recorded switch decides whether the census names an 18.x server\'s steps', () => {
+        const at = '2026-12-01T00:00:00.000Z';
+        const recorded = { id: 'adr-0159-form-type-switch', last_run_at: at, verified_at: at, applied_at: at, blocking: 0, advisory: 0 };
+        const rows = [...cases.map((c) => ({ label: c.label, row: row(c.name, c.packageId, c.body('switch')) })), { label: 'a flattened row', row: row('k4_overlay', null, flattened('k4_overlay')) }];
+
+        // Ablation: pass `'unknown'` whatever the ledger answers → the 18.x steps are printed on a switched database.
+        it.each(rows)('$label: recorded → protocol 19\'s steps alone, the same rows held', async ({ row: seeded }) => {
+            const unswitched = await listStoredFormsOf(writableProtocolOver([seeded]).protocol);
+            const switched = await listStoredFormsOf(writableProtocolOver([seeded], [recorded]).protocol);
+            const actions = (c: typeof switched) => [...c.unreadable.map((u) => u.action), ...c.bodyRefusals!.map((r) => r.action)];
+            expect(actions(unswitched)[0]).toContain(ON_18);
+            for (const action of actions(switched)) expect(action).not.toContain('18.x');
+            expect(actions(switched)[0]!.endsWith('Then run this command again.')).toBe(true);
+            // The steps for protocol 19 are the same ones, in the same order.
+            expect(named(actions(switched)[0]!)).toEqual(named(actions(unswitched)[0]!.split(ON_18)[0]!));
+            // Which rows hold the upgrade, and what the run does with each, does not depend on it.
+            expect(switched.precheck.canSwitch).toBe(unswitched.precheck.canSwitch);
+            expect(switched.precheck.counts).toEqual(unswitched.precheck.counts);
+        });
+
+        it.each([
+            { label: 'no row', ledger: [] },
+            { label: 'a row that is not verified', ledger: [{ ...recorded, verified_at: null }] },
+            { label: 'a row that counts blocking findings', ledger: [{ ...recorded, blocking: 2 }] },
+            { label: 'another migration\'s row alone', ledger: [{ ...recorded, id: 'adr-0104-value-shapes' }] },
+        ])('$label: not known to have switched, so both releases\' steps are named', async ({ ledger }) => {
+            const { unreadable } = await listStoredFormsOf(writableProtocolOver([row('k4_overlay', null, flattened('k4_overlay'))], ledger).protocol);
+            expect(unreadable[0]!.action).toContain(ON_18);
+            expect(unreadable[0]!.action).toContain('If the server runs protocol 19');
+        });
+
+        it('a ledger read that fails, or that the engine does not offer, counts as not known', async () => {
+            for (const break_ of [(e: any) => { const { findOne } = e; e.findOne = async (t: string, o: any) => { if (t === 'sys_migration') throw new Error('no such table: sys_migration'); return findOne(t, o); }; }, (e: any) => { delete e.findOne; }]) {
+                const { protocol, engine } = writableProtocolOver([row('k4_overlay', null, flattened('k4_overlay'))], [recorded]);
+                break_(engine);
+                expect((await listStoredFormsOf(protocol)).unreadable[0]!.action).toContain(ON_18);
+            }
+        });
     });
 });

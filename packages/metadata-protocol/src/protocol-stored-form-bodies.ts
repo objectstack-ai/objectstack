@@ -39,7 +39,7 @@
  */
 
 import { PROJECTED_FORM_SOURCE_KEY } from '@objectstack/spec/ui';
-import type { StoredFormPlace } from './protocol-form-reads.js';
+import { containerRelease, correctedFormSteps, type StoredFormPlace, type StoredFormServing } from './protocol-form-reads.js';
 import type { StoredFormAddress, StoredFormAddressPlan, StoredFormDestination, StoredFormRowRef } from './protocol-stored-form-migration.js';
 import { servedInvalidVerdict } from './protocol-stored-view-selection.js';
 
@@ -182,7 +182,10 @@ function doorOf(type: string, name: string, packageId: string | undefined): stri
     return `PUT /api/v1/meta/${type}/${name}${packageId !== undefined ? `?package=${packageId}` : ''}`;
 }
 
-function actionFor(plan: StoredFormAddressPlan & { outcome: 'move' | 'keep' }, path: string, object: unknown, lists: readonly string[]): string {
+function actionFor(
+    plan: StoredFormAddressPlan & { outcome: 'move' | 'keep' }, path: string, object: unknown, lists: readonly string[],
+    serving: StoredFormServing, readOnly: boolean,
+): string {
     const row = plan.served;
     if (plan.outcome === 'keep' && row.type === 'form') {
         return `Save the form again with a body the schema accepts, in Studio or with ${doorOf('form', row.name, row.packageId)} `
@@ -198,20 +201,26 @@ function actionFor(plan: StoredFormAddressPlan & { outcome: 'move' | 'keep' }, p
         // deleted only when it holds none.
         // The forms are written first, so a refused save loses nothing. A form's public link is held by
         // the container while it holds the form (`FORM_ADDRESS_TAKEN` on protocol 19), so it follows last.
-        const query = row.packageId !== undefined ? `?package=${row.packageId}` : '';
-        const release = lists.length > 0
-            ? `save the container again without its \`form\` and \`formViews\` (PUT /api/v1/meta/view/${row.name}${query} carrying its `
-                + `body less those two keys), so its list view(s) ${lists.map((l) => `'${l}'`).join(', ')} stay where they are`
-            : `delete the container, which serves no list view (DELETE /api/v1/meta/view/${row.name}${query})`;
+        const release = containerRelease({ ...row, readOnly }, lists.length > 0, ` ${lists.map((l) => `'${l}'`).join(', ')}`);
         return `The upgrade writes nothing while this form stands, and it renames no form. On the release you are running, `
             + `keep a copy of the container's body, then save each of its forms as its own form named '${object}.KEY' (in Studio, a new `
             + `form on '${object}'), without its \`sharing\` where that names a public link: the container holds that address for now. `
             + `Once every form is saved, ${release}; save each form that had a public link again with its \`sharing\`; `
             + `point anything that opened '${plan.form}' at the new name; then run this command again.`;
     }
-    return 'The upgrade writes nothing while this body stands. On the release you are running, correct the form where it '
-        + `is stored and save it again, in Studio or with ${doorOf(row.type, row.name, row.packageId)} carrying the corrected `
-        + 'body, then run this command again.';
+    // [#42820] A `view` row's form, refused for its body or, on an item, for its name. Protocol 19's view
+    // door takes no form back, corrected or not, so its steps go through the `form` door.
+    const steps = correctedFormSteps({
+        name: row.name,
+        ...(row.packageId !== undefined ? { packageId: row.packageId, readOnly } : {}),
+        holds: row.grain === 'expansion' ? 'container' : 'item',
+        ...(typeof object === 'string' && object !== '' ? { object } : {}),
+        lists: lists.length > 0,
+        renames: row.grain === 'item' && path === 'name',
+        correction: 'corrected as the message above says',
+        correctionInPlace: 'the form corrected as the message above says',
+    }, serving);
+    return `The upgrade writes nothing while this body stands. Write the corrected form before you delete anything: ${steps}`;
 }
 
 /** The list views a stored row serves (a container's `listViews` and `list` members), by the names the read serves them as. */
@@ -223,11 +232,16 @@ function listsOf(place: StoredFormPlace): string[] {
  * [ADR-0159 D2, D7] The verdict of the `form` schema on every body the census
  * plans to write (a move's, and a kept row's that takes a withdrawal) and on
  * every stored `form` row it keeps: one entry per refused body, in plan order.
- * A row planned at several addresses is named once.
+ * A row planned at several addresses is named once. `serving`: what the
+ * caller knows of the server that will take each printed action.
+ * `readOnly`: whether a row's package takes no save, which decides how a
+ * container keeps its list views; without it, every package is taken to take one.
  */
 export function storedFormBodyRefusals(
     forms: readonly StoredFormAddressPlan[],
     places: readonly StoredFormPlace[],
+    serving: StoredFormServing = 'unknown',
+    readOnly: (row: StoredFormRowRef) => boolean = () => false,
 ): StoredFormBodyRefusal[] {
     const out: StoredFormBodyRefusal[] = [];
     const seen = new Set<string>();
@@ -252,7 +266,8 @@ export function storedFormBodyRefusals(
             row,
             path: verdict.path,
             message: verdict.message,
-            action: actionFor(plan, verdict.path, (body as Record<string, unknown> | undefined)?.object, listsOf(place)),
+            action: actionFor(plan, verdict.path, (body as Record<string, unknown> | undefined)?.object, listsOf(place),
+                serving, readOnly(row)),
         });
     }
     return out;

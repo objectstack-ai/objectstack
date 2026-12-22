@@ -43,7 +43,9 @@
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { deriveViewContainerObject } from '@objectstack/spec';
 import { pairsOf, type InstalledManifestLookup } from '@objectstack/metadata-core';
+import { DATA_MIGRATION_FLAG_OBJECT, FORM_TYPE_SWITCH_MIGRATION_ID, isDataMigrationFlagVerified, type DataMigrationFlag } from '@objectstack/spec/system';
 import { PROJECTED_FORM_SOURCE_KEY, isAggregatedViewContainer, isServedViewItem, projectViewForms, type UnreadableFormBody } from '@objectstack/spec/ui';
 import { installedManifestsOfEngine } from './installed-manifests.js';
 import type { ProtocolHost } from './protocol-host.js';
@@ -629,17 +631,12 @@ export async function readEffectiveFormList(
  *    `config`. Where the row already has an `OBJECT.KEY` name, that save
  *    replaces the row itself, so a delete after it would remove the new form.
  *
- * `serving` says what the caller knows. `'this-server'`: the running server
- * prints the text, so it serves protocol 19 and only those steps are named.
- * `'unknown'`: the census is read by the protocol-19 CLI over a database an
- * 18.x server may still serve, since a protocol-19 server does not start on it
- * before the switch, which this row holds (D7-c). It names each release's
- * door, each as its own complete sequence.
+ * `serving` says what the caller knows ({@link StoredFormServing}).
  */
 export function flattenedFormItemRemedy(
     row: { readonly name: string; readonly packageId?: string },
     body: unknown,
-    serving: 'this-server' | 'unknown' = 'unknown',
+    serving: StoredFormServing = 'unknown',
 ): string | undefined {
     if (!body || typeof body !== 'object' || Array.isArray(body) || isAggregatedViewContainer(body)) return undefined;
     const v = body as Record<string, unknown>;
@@ -652,11 +649,11 @@ export function flattenedFormItemRemedy(
     const remove = `delete this row (DELETE /api/v1/meta/view/${row.name}${query})`;
     const form = `save the form as a form item named '${target}', in Studio as a new form on ${named !== undefined ? `'${named}'` : 'its object'}, `
         + `or with PUT /api/v1/meta/form/${target}?package=PACKAGE, where PACKAGE is a package that accepts saves and the body is this row's `
-        + `own without \`viewKind\`, its \`name\` '${target}'${named !== undefined ? '' : ' and its `object` the object it edits'}. `
+        + `own without \`viewKind\`${v.config !== undefined ? ' and `config`' : ''}, its \`name\` '${target}'${named !== undefined ? '' : ' and its `object` the object it edits'}. `
         + `Once that save is accepted, ${remove}`;
     const again = (own ? '' : `Point anything that opened '${row.name}' at the new name. `)
         + 'Saving this row again as it is keeps the shape that cannot be read.';
-    if (serving === 'this-server') return `Write the form before you delete anything: ${form}. ${again}`;
+    if (serving !== 'unknown') return `Write the form before you delete anything: ${form}. ${again}${runAgain(serving)}`;
     const view = `PUT /api/v1/meta/view/${target}${query} with the same \`object\`, \`viewKind: 'form'\` and the form body (its \`type\`, \`sections\` and \`sharing\`) under \`config\``;
     const before = own
         ? `${view} replaces this row, so delete nothing`
@@ -664,7 +661,176 @@ export function flattenedFormItemRemedy(
         : `save the form with ${view}${row.packageId !== undefined ? `, or in a package that accepts saves where '${row.packageId}' does not` : ''}, `
             + `and once that save is accepted, ${remove}`;
     return `Write the form before you delete anything. If the server runs protocol 19, ${form}. `
-        + `If it still runs 18.x, which has no form door, ${before}. ${again} Then run this command again.`;
+        + `If it still runs 18.x, which has no form door, ${before}. ${again}${runAgain(serving)}`;
+}
+
+/**
+ * [#42820] What the printer of a way out knows about the server that will take
+ * its steps.
+ *
+ *  - `'this-server'`: the running server prints the text, so it serves
+ *    protocol 19 and only those steps are named.
+ *  - `'switched'`: the census is read over a database whose switch is recorded
+ *    ({@link formTypeSwitchRecorded}). Only a protocol-19 server's steps are
+ *    named there too.
+ *  - `'unknown'`: the census is read by the protocol-19 CLI over a database an
+ *    18.x server may still serve, since a protocol-19 server does not start on
+ *    it before the switch, which the row holds (D7-c). Each release's doors are
+ *    named, each as its own complete sequence.
+ */
+export type StoredFormServing = 'this-server' | 'switched' | 'unknown';
+
+/** The census's closing step; the server's own line is no command to run again. */
+function runAgain(serving: StoredFormServing): string {
+    return serving === 'this-server' ? '' : ' Then run this command again.';
+}
+
+/**
+ * [ADR-0159 D7] Whether this database records the protocol-19 form switch: the
+ * verified `sys_migration` row the upgrade command writes, or the birth marker
+ * of a database created on protocol 19. The question the boot guard asks, by
+ * the same key and the same predicate. A read that cannot be made or that
+ * fails answers `false`: not known to have switched.
+ */
+export async function formTypeSwitchRecorded(engine: unknown): Promise<boolean> {
+    const reader = engine as { findOne?: (object: string, query: Record<string, unknown>) => Promise<unknown> } | null | undefined;
+    if (typeof reader?.findOne !== 'function') return false;
+    try {
+        const row = await reader.findOne(DATA_MIGRATION_FLAG_OBJECT, {
+            where: { id: FORM_TYPE_SWITCH_MIGRATION_ID }, context: { isSystem: true },
+        }) as DataMigrationFlag | null | undefined;
+        if (!row || row.id !== FORM_TYPE_SWITCH_MIGRATION_ID) return false;
+        return isDataMigrationFlagVerified({ ...row, blocking: Number(row.blocking ?? Number.NaN) });
+    } catch {
+        return false;
+    }
+}
+
+/** A stored `view` row whose form content must be corrected by hand, as {@link correctedFormSteps} addresses it. */
+export interface CorrectedFormRow {
+    readonly name: string;
+    readonly packageId?: string;
+    /** Whether `packageId` takes no save ({@link acceptsNoSave}): the row can be deleted there, and saved only elsewhere. */
+    readonly readOnly?: boolean;
+    /** One form item, or a container that also may serve list views. */
+    readonly holds: 'item' | 'container';
+    /** The object the form edits, where the body names it. */
+    readonly object?: string;
+    /** Whether the container serves a list view, which the steps must keep. */
+    readonly lists?: boolean;
+    /** Whether the row's own name is no name the `form` door accepts, on an item. */
+    readonly renames?: boolean;
+    /** What to correct in the body, as the end of "the body is …". */
+    readonly correction: string;
+    /** What to correct in the row itself, as an 18.x view door takes it. */
+    readonly correctionInPlace: string;
+}
+
+/** Whether a row's package takes no save, by the save door's own two predicates: it is not installed, or it is read-only. */
+export function acceptsNoSave(
+    host: Pick<ProtocolHost, 'isWritablePackage' | 'uninstalledNamedBaseRefusal'>,
+    row: { readonly name: string; readonly packageId?: string },
+): boolean {
+    return row.packageId !== undefined && (!host.isWritablePackage(row.packageId)
+        || host.uninstalledNamedBaseRefusal({ type: 'view', name: row.name, packageId: row.packageId }) !== null);
+}
+
+/**
+ * How a container lets its forms go once each is saved on its own, keeping the
+ * list views it serves. A row whose package takes no save (422
+ * `WRITABLE_PACKAGE_REQUIRED`) still takes the delete, so there its lists are
+ * saved as their own items first.
+ */
+export function containerRelease(
+    row: { readonly name: string; readonly packageId?: string; readonly readOnly?: boolean }, lists: boolean, listNames = '',
+): string {
+    const query = row.packageId !== undefined ? `?package=${row.packageId}` : '';
+    const remove = `DELETE /api/v1/meta/view/${row.name}${query}`;
+    if (!lists) return `delete the container, which serves no list view (${remove})`;
+    if (row.readOnly === true) {
+        return `save each list view it serves${listNames} as its own item (PUT /api/v1/meta/view/LIST?package=PACKAGE, its \`viewKind: 'list'\` and `
+            + `the list under \`config\`), since '${row.packageId}' accepts no save, and then delete the container (${remove})`;
+    }
+    return `save the container again without its \`form\` and \`formViews\` (PUT /api/v1/meta/view/${row.name}${query} carrying its `
+        + `body less those two keys), so its list view(s)${listNames} stay where they are`;
+}
+
+/**
+ * [ADR-0159 D3, D6 rule 7, D7-c; #42820] The way out for form content a stored
+ * `view` row holds and that no door can take as it is: an operator corrects it
+ * by hand, and the door that takes the corrected form depends on the release.
+ *
+ *  - Protocol 19's view door refuses every form in a view (422
+ *    `INVALID_METADATA`), corrected or not. The form goes in at the `form`
+ *    door, in a package that accepts saves, and the old row goes after it. A
+ *    row whose form can be read holds that form's public address until then
+ *    (409 `FORM_ADDRESS_TAKEN`), so the link is saved last.
+ *  - 18.x has no `form` type. Its view door takes the corrected row in place.
+ *
+ * Every step was followed through the real doors of both releases. The text
+ * starts in lower case, to stand after a colon.
+ */
+export function correctedFormSteps(row: CorrectedFormRow, serving: StoredFormServing): string {
+    const container = row.holds === 'container';
+    const object = row.object ?? 'OBJECT';
+    const query = row.packageId !== undefined ? `?package=${row.packageId}` : '';
+    const remove = `delete this row (DELETE /api/v1/meta/view/${row.name}${query})`;
+    const target = container || row.renames === true ? `${object}.KEY` : row.name;
+    const on19 = `${container ? `keep a copy of this container's body, then save each of its forms as its own form item named '${target}'` : `save the form as a form item named '${target}'`}, `
+        + `in Studio as a new form on ${row.object !== undefined ? `'${row.object}'` : 'its object'}, or with PUT /api/v1/meta/form/${target}?package=PACKAGE, `
+        + `where PACKAGE is a package that accepts saves and the body is ${container ? 'that form\'s own' : 'this row\'s `config`'}, ${row.correction}, with its \`name\` '${target}', `
+        + `its \`object\` ${row.object !== undefined ? `'${row.object}'` : 'the object it edits'} and no \`data\`. Leave out a \`sharing\` that names a public link: this row can hold that address until it lets the form go. `
+        + `Once ${container ? 'every form is saved' : 'that save is accepted'}, ${container ? containerRelease(row, row.lists === true) : remove}. `
+        + `Then save ${container ? 'each form that had a public link' : 'the form'} again with its \`sharing\`${container ? '' : ', if it had a public link'}`;
+    const again = (container ? ' Point anything that opened one of its forms under another name at the new name.' : '')
+        + (row.renames === true ? ` Point anything that opened '${row.name}' at the new name.` : '');
+    if (serving !== 'unknown') return `${on19}.${again}${runAgain(serving)}`;
+    const inPackage = row.readOnly === true ? '?package=PACKAGE' : query;
+    const accepts = row.readOnly === true ? `, where PACKAGE is a package that accepts saves ('${row.packageId}' does not)` : '';
+    const on18 = row.renames === true
+        ? `save the form with PUT /api/v1/meta/view/${target}${inPackage} with the same \`object\`, \`viewKind: 'form'\` and the corrected form under `
+            + `\`config\`${accepts}, and once that save is accepted, ${remove}`
+        : row.readOnly !== true
+            ? `PUT /api/v1/meta/view/${row.name}${query} carrying the whole row, ${row.correctionInPlace}, replaces this row, so delete nothing`
+            : container
+                ? `save each of its forms and list views as its own item, ${row.correctionInPlace}, with PUT /api/v1/meta/view/${object}.KEY?package=PACKAGE, its \`viewKind\` and the `
+                    + `body under \`config\`${accepts}, and once every save is accepted, ${remove}`
+                : `PUT /api/v1/meta/view/${row.name}?package=PACKAGE carrying the whole row, ${row.correctionInPlace}${accepts}, and once that save is accepted, ${remove}`;
+    return `if the server runs protocol 19, ${on19}. If it still runs 18.x, which has no form door, ${on18}.${again}${runAgain(serving)}`;
+}
+
+/** The list views a container body serves, whether or not its form content can be read. */
+const servesLists = (body: Record<string, unknown>): boolean =>
+    [body.list, ...Object.values((body.listViews ?? {}) as object)].some((l) => !!l && typeof l === 'object');
+
+/**
+ * [ADR-0159 D6 rule 7, D7-c] The way out for a stored `view` body the
+ * projection cannot read ({@link projectViewForms}'s `unreadable`), whatever
+ * its shape: the flattened overlay's own ({@link flattenedFormItemRemedy}),
+ * else the corrected form's ({@link correctedFormSteps}).
+ */
+export function unreadableFormRemedy(
+    row: { readonly name: string; readonly packageId?: string; readonly readOnly?: boolean },
+    body: unknown,
+    serving: StoredFormServing = 'unknown',
+): string {
+    const flattened = flattenedFormItemRemedy(row, body, serving);
+    if (flattened !== undefined) return flattened;
+    const v = (body ?? {}) as Record<string, unknown>;
+    const address = { name: row.name, ...(row.packageId !== undefined ? { packageId: row.packageId, readOnly: row.readOnly === true } : {}) };
+    const steps = v.viewKind === 'form' && !isAggregatedViewContainer(v)
+        // The projection reads no object, or no name, out of the item.
+        ? correctedFormSteps({
+            ...address, holds: 'item', renames: !row.name.includes('.'),
+            correction: 'lifted to the top level', correctionInPlace: 'its `name` and the `object` the form edits added',
+        }, serving)
+        : correctedFormSteps({
+            ...address, holds: 'container', lists: servesLists(v),
+            ...((object) => (object !== undefined ? { object } : {}))(deriveViewContainerObject(v)),
+            correction: 'written again by hand where the stored entry is not an object (its `type` and `sections`)',
+            correctionInPlace: 'its form content repaired (a `form` or `formViews` entry that is an object)',
+        }, serving);
+    return `Write the corrected form before you delete anything: ${steps}`;
 }
 
 /** The rows {@link readUnreadableFormBodies} has reported, so each is said once per process. */
@@ -674,17 +840,18 @@ const REPORTED_UNREADABLE = new Set<string>();
  * [ADR-0159 D6 rule 7] Every stored `view` body the projection cannot turn
  * into `form` items, with the `sharing.publicLink` slugs it names: the doors
  * close each of those links. Each such row is said ONCE at `error`, naming the
- * row (type, name, package), the links it closed, the way out this release
- * ships (an old-shape save that repairs the body), and the read-only ceremony
- * command that lists every stored row holding the upgrade to major 19
- * (`os migrate stored-forms`, ADR-0159 D7-c: such a body holds it).
+ * row (type, name, package), the links it closed, the way out through the doors
+ * of the server that prints it ({@link unreadableFormRemedy}), and the read-only
+ * ceremony command that lists every stored row the protocol-19 switch cannot
+ * move (`os migrate stored-forms`, ADR-0159 D7-c). The line does not say that
+ * the row holds the upgrade: a server that prints it runs protocol 19 already.
  */
 export async function readUnreadableFormBodies(
-    host: Pick<FormReadHost, 'readActiveOverlayRows' | 'storedOverlayEntries' | 'rethrowUnlessMetadataStoreUnprovisioned'>,
+    host: Pick<FormReadHost, 'readActiveOverlayRows' | 'storedOverlayEntries' | 'rethrowUnlessMetadataStoreUnprovisioned'> & Pick<ProtocolHost, 'isWritablePackage' | 'uninstalledNamedBaseRefusal'>,
     report: (line: string) => void = (line) => console.error(line),
 ): Promise<UnreadableFormBody[]> {
     const out: UnreadableFormBody[] = [];
-    for (const entry of await storedEntries(inFormRequestScope(host as FormReadHost), 'view')) {
+    for (const entry of await storedEntries(inFormRequestScope(host as unknown as FormReadHost), 'view')) {
         const projection = projectViewForms(entry.data);
         if (projection.unreadable === undefined) continue;
         const body: UnreadableFormBody = {
@@ -700,15 +867,14 @@ export async function readUnreadableFormBodies(
         REPORTED_UNREADABLE.add(key);
         const where = body.packageId !== undefined ? `package '${body.packageId}'` : 'no package';
         const closed = body.links.length > 0 ? body.links.map((l) => `/forms/${l}`).join(', ') : 'no public link';
-        const item = flattenedFormItemRemedy(body, entry.data, 'this-server');
+        const remedy = unreadableFormRemedy(
+            { ...body, readOnly: acceptsNoSave(host, body) }, entry.data, 'this-server',
+        );
         report(
             `[Protocol] The stored view '${body.name}' (${where}) carries form content that cannot be read: `
             + `${body.reason}. The public forms it names are closed: ${closed}. `
-            + (item !== undefined
-                ? `To re-open them (ADR-0159 D6 rule 7): ${item.charAt(0).toLowerCase()}${item.slice(1)} Until then the row holds the upgrade to the next protocol major: `
-                : `Save the view again with its form content repaired (a \`form\` or \`formViews\` entry that is an object) to re-open them (ADR-0159 D6 rule 7). `
-                    + 'Until it is repaired the row holds the upgrade to the next protocol major: ')
-            + `\`os migrate stored-forms\` lists it with every other stored row that does (ADR-0159 D7-c).`,
+            + `To re-open them (ADR-0159 D6 rule 7): ${remedy.charAt(0).toLowerCase()}${remedy.slice(1)} `
+            + '`os migrate stored-forms` lists it with every other stored row the protocol-19 form switch cannot move (ADR-0159 D7-c).',
         );
     }
     return out;
