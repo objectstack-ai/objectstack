@@ -49,6 +49,7 @@
 
 import { StandardErrorCode } from '@objectstack/spec/api';
 import type { Knex } from 'knex';
+import { lockConflictRefusal } from './sql-driver-lock-conflict.js';
 import type { SqlDriver } from './sql-driver.js';
 
 /**
@@ -148,6 +149,9 @@ export async function commit(this: Pick<TransactionHost, 'releaseTransaction'>, 
     const answer = (await trx.commit()) as { response?: { command?: unknown } } | undefined;
     await trx.executionPromise;
     if (answer?.response?.command === 'ROLLBACK') throw commitRolledBackError();
+  } catch (error) {
+    // [#42843] A `SERIALIZABLE` transaction can lose at its COMMIT.
+    throw lockConflictRefusal(error) ?? error;
   } finally {
     this.releaseTransaction(transaction);
   }
