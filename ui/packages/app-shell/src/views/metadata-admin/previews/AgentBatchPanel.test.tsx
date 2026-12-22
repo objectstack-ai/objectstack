@@ -10,12 +10,14 @@ import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import {
+  AiAgentBackgroundSchema,
   AiAgentBatchErrorSchema,
   AiAgentBatchPreviewSchema,
   AiAgentBatchProblemReasonSchema,
   AiAgentBatchRefusalReasonSchema,
   AiAgentBatchSchema,
   AiAgentBatchesResponseSchema,
+  type AiAgentBackground,
   type AiAgentBatch,
   type AiAgentBatchPreview,
 } from '@objectstack/spec/api';
@@ -26,17 +28,16 @@ import type { AgentBackgroundState } from './agent-run-state';
 
 const WRITE_BACK = { object: 'support_ticket', field: 'ai_summary' };
 
-const READY = {
+const background = (notRunningReason?: AiAgentBackground['notRunningReason']): AgentBackgroundState => ({
   status: 'ready',
-  data: {
+  data: AiAgentBackgroundSchema.parse({
+    agentName: 'ticket_summarizer',
     account: { id: 'usr_ai', name: 'Ticket AI', owner: { id: 'usr_1' }, permissionSets: [], state: 'ok' },
-    enabled: true,
+    switch: { enabled: true },
+    ...(notRunningReason ? { notRunningReason } : {}),
     canChange: true,
-  },
-} as unknown as AgentBackgroundState;
-
-const idle = (notRunningReason: string) =>
-  ({ status: 'ready', data: { ...(READY as { data: object }).data, notRunningReason } }) as unknown as AgentBackgroundState;
+  }) as AiAgentBackground,
+});
 
 const SCHEMA = {
   name: 'support_ticket',
@@ -144,7 +145,7 @@ function open(props: Partial<React.ComponentProps<typeof AgentBatchPanel>> = {},
   });
   return render(
     <AdapterCtx.Provider value={adapter}>
-      <AgentBatchPanel agentName="ticket_summarizer" writeBack={WRITE_BACK} published background={READY} {...props} />
+      <AgentBatchPanel agentName="ticket_summarizer" writeBack={WRITE_BACK} published background={background()} {...props} />
     </AdapterCtx.Provider>,
   );
 }
@@ -184,9 +185,9 @@ describe('#42990 AgentBatchPanel', () => {
       body: { object: 'support_ticket', recordIds: ['T-1', 'T-2', 'T-3'] },
     });
     expect(screen.getByTestId('agent-batch-confirm-records').textContent).toBe('3');
-    expect(screen.getByTestId('agent-batch-confirm-not-readable').textContent).toContain('1: “Ticket AI” cannot read');
+    expect(screen.getByTestId('agent-batch-confirm-not-readable').textContent).toContain('1, skipped: “Ticket AI” has no read access');
     expect(screen.getByTestId('agent-batch-confirm-writes').textContent).toBe('“AI Summary”');
-    expect(screen.getByTestId('agent-batch-confirm-overwrites').textContent).toContain('2: already filled in');
+    expect(screen.getByTestId('agent-batch-confirm-overwrites').textContent).toContain('2 already filled in');
     expect(screen.getByTestId('agent-batch-confirm-time').textContent).toContain('About 25 minutes to 2 hours, possibly longer');
     expect(screen.getByTestId('agent-batch-confirm-limits').textContent).toContain('within 24 hours');
     // The host's credit average has no agreed wording, so it is not on the page.
@@ -316,8 +317,8 @@ describe('#42990 AgentBatchPanel', () => {
   });
 
   it.each([
-    [{ background: idle('paused') }, 'background runs are paused'],
-    [{ background: idle('no_seat') }, 'the AI service account has no seat'],
+    [{ background: background('paused') }, 'background runs are paused'],
+    [{ background: background('no_seat') }, 'the AI service account has no seat'],
     [{ published: false, writeBack: undefined }, 'this agent is not published yet'],
     [{ writeBack: undefined }, 'the published version does not say where to write its answer'],
   ])('keeps the pick button off, with the reason', async (props, reason) => {
@@ -327,7 +328,7 @@ describe('#42990 AgentBatchPanel', () => {
   });
 
   it('needs no trigger: an agent without one can still run a batch', async () => {
-    open({ background: idle('no_trigger') });
+    open({ background: background('no_trigger') });
     const button = await pickButton();
     await waitFor(() => expect(button.disabled).toBe(false));
     expect(screen.queryByTestId('agent-batch-blocked')).toBeNull();
@@ -345,12 +346,13 @@ describe('#42990 AgentBatchPanel', () => {
   });
 
   it('says a time in minutes, and in hours from ninety minutes on', () => {
-    expect([20, 60, 1500, 5400, 5280, 86_400].map((s) => batchDurationText(s))).toEqual([
+    expect([20, 60, 1500, 3600, 5280, 5400, 86_400].map((s) => batchDurationText(s))).toEqual([
       'less than a minute',
       '1 minute',
       '25 minutes',
-      '1.5 hours',
+      '1 hour',
       '88 minutes',
+      '1.5 hours',
       '24 hours',
     ]);
   });

@@ -54,6 +54,7 @@ import {
   type AiAgentRunFailureReason,
 } from '@objectstack/spec/api';
 import { t as tr, tFormat } from '../i18n.js';
+import { isZhLocale } from '../schema-field-label.js';
 import {
   AGENT_BATCH_MAX_RECORDS,
   isBatchLive,
@@ -102,19 +103,17 @@ export function batchProblemText(reason: AiAgentBatchProblemReason, locale?: str
   return isFailureReason(reason) ? failureReasonText(reason, locale) : batchSkipReasonText(reason, locale);
 }
 
-/** A length of time in whole minutes, or in hours from ninety minutes on. */
+/** A length of time in whole minutes, in hours for an hour and from ninety minutes on. */
 export function batchDurationText(seconds: number, locale?: string): string {
   if (seconds < 60) return tr('engine.agentBatch.lessThanAMinute', locale);
   const minutes = Math.round(seconds / 60);
+  if (minutes === 60) return tr('engine.agentBatch.unit.hour', locale);
   if (minutes < 90) {
     return minutes === 1
       ? tr('engine.agentBatch.unit.minute', locale)
       : tFormat('engine.agentBatch.unit.minutes', locale, { count: minutes });
   }
-  const hours = Math.round(minutes / 6) / 10;
-  return hours === 1
-    ? tr('engine.agentBatch.unit.hour', locale)
-    : tFormat('engine.agentBatch.unit.hours', locale, { count: hours });
+  return tFormat('engine.agentBatch.unit.hours', locale, { count: Math.round(minutes / 6) / 10 });
 }
 
 function timeEstimateText({ minSeconds, maxSeconds }: AiAgentBatchPreview['timeEstimate'], locale?: string): string {
@@ -137,6 +136,9 @@ function refusalText(result: Exclude<AgentBatchCallResult<unknown>, { kind: 'ok'
     ? tr('engine.agentBatch.refusedPermission', locale)
     : tFormat('engine.agentBatch.refusedOther', locale, { message: result.error.message });
 }
+
+/** What stands between two sentences: Chinese full stops carry their own space. */
+const sentenceGap = (locale?: string) => (isZhLocale(locale) ? '' : ' ');
 
 type ObjectSchema = Record<string, unknown> & {
   label?: string;
@@ -352,7 +354,7 @@ export function AgentBatchPanel({ agentName, writeBack, published, background, o
       className="mt-4 overflow-hidden rounded-xl border bg-card"
       data-testid="agent-batch-panel"
     >
-      <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start sm:justify-between">
+      <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start sm:justify-between sm:px-5">
         <div className="min-w-0">
           <h3 id="agent-batch-title" className="flex items-center gap-1.5 text-sm font-semibold">
             <ListChecks aria-hidden className="h-4 w-4 text-muted-foreground" />
@@ -393,7 +395,7 @@ export function AgentBatchPanel({ agentName, writeBack, published, background, o
       {notice && (
         <p
           role="alert"
-          className="border-t bg-warning-subtle px-4 py-2.5 text-xs text-warning-subtle-foreground"
+          className="border-t bg-warning-subtle px-4 py-2.5 text-xs text-warning-subtle-foreground sm:px-5"
           data-testid="agent-batch-notice"
         >
           {notice}
@@ -401,13 +403,13 @@ export function AgentBatchPanel({ agentName, writeBack, published, background, o
       )}
 
       {state.status === 'loading' && (
-        <div className="flex items-center gap-2 border-t px-4 py-3 text-xs text-muted-foreground" data-testid="agent-batch-loading">
+        <div className="flex items-center gap-2 border-t px-4 py-3 text-xs text-muted-foreground sm:px-5" data-testid="agent-batch-loading">
           <Loader2 className="h-3.5 w-3.5 animate-spin" /> {tr('engine.agentBatch.loading', locale)}
         </div>
       )}
       {state.status === 'unreadable' && (
         <div
-          className="flex flex-wrap items-center gap-2 border-t px-4 py-3 text-xs text-muted-foreground"
+          className="flex flex-wrap items-center gap-2 border-t px-4 py-3 text-xs text-muted-foreground sm:px-5"
           data-testid="agent-batch-unreadable"
         >
           {tFormat('engine.agentBatch.unreadable', locale, { message: state.message ?? '' }).trim()}
@@ -482,7 +484,7 @@ function ConfirmDialog({
   const total = shown?.total ?? count;
   const rows: Array<{ label: string; value: React.ReactNode; note?: string; testId: string }> = shown
     ? [
-        { label: tr('engine.agentBatch.confirm.records', locale), value: shown.total, testId: 'agent-batch-confirm-records' },
+        { label: tr('engine.agentBatch.confirm.records', locale), value: tFormat('engine.agentBatch.confirm.recordsValue', locale, { count: shown.total }), testId: 'agent-batch-confirm-records' },
         ...(shown.notReadable > 0
           ? [
               {
@@ -515,7 +517,7 @@ function ConfirmDialog({
           note: [
             ...(shown.timeEstimate.sampledRuns === 0 ? [tr('engine.agentBatch.confirm.timeUnmeasured', locale)] : []),
             tr('engine.agentBatch.confirm.timeOneByOne', locale),
-          ].join(' '),
+          ].join(sentenceGap(locale)),
           testId: 'agent-batch-confirm-time',
         },
       ]
@@ -667,7 +669,7 @@ function CurrentBatch({
 
   return (
     <div className="border-t" data-testid="agent-batch-current">
-      <div className="space-y-3 p-4">
+      <div className="space-y-3 p-4 sm:px-5">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
           <span className="font-semibold">{tr(running ? STATUS_KEY.running : 'engine.agentBatch.latest', locale)}</span>
           <Pill tone={STATUS_TONE[batch.status]}>{running ? `${ended} / ${batch.total}` : tr(STATUS_KEY[batch.status], locale)}</Pill>
@@ -703,7 +705,7 @@ function CurrentBatch({
               batch.running > 0 && tr('engine.agentBatch.stopInFlight', locale),
             ]
               .filter(Boolean)
-              .join(' ')}
+              .join(sentenceGap(locale))}
           </p>
         )}
       </div>
@@ -726,7 +728,8 @@ function CurrentBatch({
                   <td className={TD}>
                     <Pill tone={PROBLEM_TONE[p.status]}>{tr(PROBLEM_KEY[p.status], locale)}</Pill>
                   </td>
-                  <td className={cn(TD, 'text-muted-foreground')}>
+                  {/* The reasons are written to follow "Why:", so they start in lower case. */}
+                  <td className={cn(TD, 'text-muted-foreground first-letter:uppercase')}>
                     {p.reason ? batchProblemText(p.reason, locale) : tr('engine.agentBatch.reasonUnknown', locale)}
                   </td>
                 </tr>
@@ -739,8 +742,8 @@ function CurrentBatch({
   );
 }
 
-const TH = 'px-4 py-2 text-left text-xs font-medium text-muted-foreground';
-const TD = 'px-4 py-2.5 align-top';
+const TH = 'px-4 py-2 sm:px-5 text-left text-xs font-medium text-muted-foreground';
+const TD = 'px-4 py-2.5 align-top sm:px-5';
 
 function EarlierBatches({ batches, locale }: { batches: readonly AgentBatchSummary[]; locale?: string }) {
   const displayLocale = useDisplayLocale();
@@ -749,7 +752,7 @@ function EarlierBatches({ batches, locale }: { batches: readonly AgentBatchSumma
   const wide = 'hidden sm:table-cell';
   return (
     <div className="border-t" data-testid="agent-batch-earlier">
-      <h4 className="px-4 pb-2 pt-3 text-xs font-semibold">{tr('engine.agentBatch.earlier', locale)}</h4>
+      <h4 className="px-4 pb-2 pt-3 sm:px-5 text-xs font-semibold">{tr('engine.agentBatch.earlier', locale)}</h4>
       <table className="w-full text-[13px]">
         <thead className="bg-muted/40">
           <tr>
