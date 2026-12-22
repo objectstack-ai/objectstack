@@ -586,11 +586,11 @@ export interface PermissionStudioHeaderParts {
   title: string;
   /** The line under the title: provenance, default and lock labels. */
   note: React.ReactNode;
-  /** The granted-object and field-override counts, once loaded. */
+  /** The granted-object and field-override counts, once loaded; absent when the pending draft could not be read. */
   meta?: string;
   /** The page's own actions: the save status, the environment's Save, the artifact tier's Clone. */
   actions: React.ReactNode;
-  /** The page's own ⋯ items (`DropdownMenuItem`s): the name and label editor; `null` where the set cannot be saved. */
+  /** The page's own ⋯ items (`DropdownMenuItem`s): the name and label editor; `null` where the set cannot be saved or its pending draft could not be read. */
   menuItems: React.ReactNode;
   /** The five section tabs (`StudioTab`s), none active while {@link PermissionStudioFrame.toolOpen}. */
   sectionTabs: React.ReactNode;
@@ -608,7 +608,8 @@ export interface PermissionStudioFrame {
   toolPanel?: React.ReactNode;
   /**
    * Told, on every load, who wrote the set's pending draft: its per-key
-   * provenance (`draftChanges`), `null` with no draft or none recorded. The
+   * provenance (`draftChanges`), `null` with no draft, none recorded or a
+   * draft that could not be read. The
    * host draws the AI-draft notice from it (epic decision 1).
    */
   onDraftChangesRead?: (changes: DraftChange[] | null) => void;
@@ -1233,6 +1234,7 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
         // objectstack#29148 — a refused draft read is no absence: see `draftRefused`.
         if (pendingRead && 'refused' in pendingRead) {
           forgetSetVersion();
+          onDraftChangesReadRef.current?.(null);
           setDraftRefused({ error: pendingRead.refused });
           return;
         }
@@ -1244,6 +1246,7 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
         const settledRead = pendingRead && settleDraftRead(pendingRead, lay, layeredPackageId === packageId);
         if (pendingRead && !settledRead) {
           forgetSetVersion();
+          onDraftChangesReadRef.current?.(null);
           setDraftRefused({ error: pendingRead.failed, failed: true });
           return;
         }
@@ -2144,8 +2147,9 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
       {/* objectui#11787 — the package door autosaves (see the autosave
           above), so its Save button gives way to the status line every
           Studio pillar shows: saving while in flight, the last-saved time
-          once landed, and why an edit is held when a CEL error holds it. */}
-      {writable && packageId && (
+          once landed, and why an edit is held when a CEL error holds it.
+          None of them beside a refused draft read: no edit is open there. */}
+      {writable && packageId && !draftRefused && (
         saving ? (
           <span
             className="inline-flex items-center gap-1 text-[11px] text-muted-foreground"
@@ -2554,7 +2558,8 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
   function renderStudio(chrome: PermissionStudioChrome) {
     const objectsGranted = stats[0].value;
     const fieldOverrides = stats[1].value;
-    const meta = loading
+    // A refused draft read installs no set, so there is nothing to count.
+    const meta = loading || draftRefused
       ? undefined
       : `${tFormat(objectsGranted === 1 ? 'engine.studio.access.grantedOne' : 'engine.studio.access.grantedOther', locale, { count: objectsGranted })} · ${tFormat(
           fieldOverrides === 1 ? 'engine.studio.access.overridesOne' : 'engine.studio.access.overridesOther',
@@ -2620,7 +2625,8 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
             // objectstack-ai/objectstack#41230 — the name and label editor
             // only where they can be saved: `writable` holds the author
             // answer, so a Studio reader is offered no edit the door refuses.
-            menuItems: writable ? basicsItemEl : null,
+            // Nor beside a refused draft read, where no such panel is drawn.
+            menuItems: writable && !draftRefused ? basicsItemEl : null,
             sectionTabs: sectionTabsEl,
           })
         ) : (

@@ -334,3 +334,59 @@ describe('#6435 — the contrast pins: what this change deliberately does NOT to
     expect(call.ast).toEqual({ object: 'task', where: { id: { $in: ['a', 'b'] } } });
   });
 });
+
+/**
+ * [#42789] The address spelled twice on an object whose `id` is a number: the
+ * `where` doors narrow `where.id`, and the payload's `id` must leave them in the
+ * same form. The dispatch comparison itself stays strict.
+ */
+describe('#42789 — a payload id written identically to where.id takes the form the where doors gave it', () => {
+  async function write(data: Record<string, unknown>, options: EngineUpdateOptions, object = 'remote_ticket') {
+    const { engine, calls } = await makeEngine();
+    const fields = { id: { type: 'number' }, title: { type: 'text' } };
+    engine.registry.registerObject({ name: 'local_ticket', fields } as any);
+    engine.registry.registerObject({ name: 'remote_text_keyed', external: { remoteName: 'text_keyed', writable: true }, tenancy: { enabled: false }, fields: { ...fields, id: { type: 'text' } } } as any);
+    engine.registry.registerObject({ name: 'remote_ticket', external: { remoteName: 'tickets', writable: true }, tenancy: { enabled: false }, fields } as any);
+    const sent = { ...data };
+    const error: any = await engine.update(object, data, options).then(() => null, (e) => e);
+    expect(data, 'the caller\'s payload is not edited').toEqual(sent);
+    return { calls, refusal: error && { code: error.code, status: error.status } };
+  }
+  const MISMATCH = { code: ENGINE_UPDATE_ID_CONFLICT_CODE, status: ENGINE_UPDATE_ID_CONFLICT_STATUS };
+
+  it.each([['1', 1], ['-7', -7], ['1.5', 1.5], [5n, 5]])('%s twice binds %s', async (id, bound) => {
+    const { calls, refusal } = await write({ id, title: 'x' }, { where: { id } } as EngineUpdateOptions);
+    expect(refusal).toBeNull();
+    // A remote key may be an identity column, so the statement does not assign it.
+    expect(calls).toEqual([{ fn: 'update', id: bound, data: { title: 'x' } }]);
+  });
+
+  it('an external object keyed by text hands its driver the id, as a plugin driver may read it', async () => {
+    const { calls, refusal } = await write({ id: 'n_cut', title: 'x' }, { where: { id: 'n_cut' } }, 'remote_text_keyed');
+    expect(refusal).toBeNull();
+    expect(calls).toMatchObject([{ fn: 'update', id: 'n_cut', data: { id: 'n_cut', title: 'x' } }]);
+  });
+
+  it('a table the platform made keeps the address in its SET payload', async () => {
+    const { calls, refusal } = await write({ id: '1', title: 'x' }, { where: { id: '1' } }, 'local_ticket');
+    expect(refusal).toBeNull();
+    expect(calls).toMatchObject([{ fn: 'update', id: 1, data: { id: 1, title: 'x' } }]);
+  });
+
+  it.each([
+    ['another row', '2', '1'],
+    ['another row, as a number', 2, '1'],
+    ['two spellings the caller chose', '1', 1],
+    ['a key the double cannot hold', '9007199254740993', '9007199254740993'],
+  ])('still refused: %s', async (_name, payloadId, whereId) => {
+    const { calls, refusal } = await write({ id: payloadId, title: 'x' }, { where: { id: whereId } });
+    expect(refusal).toEqual(MISMATCH);
+    expect(calls).toEqual([]);
+  });
+
+  it("the row keyed 0 is still addressed by its text, since a falsy id names no row", async () => {
+    const { calls, refusal } = await write({ id: '0', title: 'x' }, { where: { id: '0' } });
+    expect(refusal).toBeNull();
+    expect(calls).toEqual([{ fn: 'update', id: '0', data: { title: 'x' } }]);
+  });
+});

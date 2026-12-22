@@ -11,7 +11,7 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
   Tooltip, TooltipContent, TooltipProvider, TooltipTrigger,
 } from '@object-ui/components';
-import { Upload, FileSpreadsheet, CheckCircle2, AlertCircle, XCircle, X, ArrowRight, ArrowLeft, Save, Trash2, ClipboardPaste, Download, Undo2 } from 'lucide-react';
+import { Upload, FileSpreadsheet, CheckCircle2, AlertCircle, XCircle, X, ArrowRight, ArrowLeft, Save, Trash2, ClipboardPaste, Download, Undo2, Link2 } from 'lucide-react';
 import { useObjectTranslation, notifyDataChanged } from '@object-ui/react';
 import { resolveAffordance, sanitizeFileNameBase } from '@object-ui/core';
 import { useDisplayLocale } from '@object-ui/i18n';
@@ -55,6 +55,11 @@ import {
   type SharedMappingDraft, type SharedMappingRefusal,
 } from './sharedMappingDraft';
 import { identityRowErrorMessage, rowResultField } from './importIdentityRowErrors';
+import {
+  conflictingFixedCell, fixedFieldsNotCarried, fixedValueLabel, joinFixedMatchKey, mappingMatchKey, refusedRowResults, savedMappingSourceOf,
+  toFileRows, withFixedValues,
+  type ImportFixedValue,
+} from './importFixedValues';
 
 /** Default English fallback strings used when no I18nProvider is mounted
  *  (standalone / unit-test usage). Mirrors the keys under `grid.import.*`.
@@ -260,6 +265,9 @@ export const IMPORT_DEFAULT_TRANSLATIONS: Record<string, string> = {
   'grid.import.legacyReferenceBlocked': 'Import blocked: {{fields}} are relation fields that need the server import route to resolve names into record IDs, and this connection doesn’t support it. Importing them as plain text would corrupt the data. Upgrade the backend/client, or unmap these columns and import them separately.',
   // Shown in the mapping step when a required field has no column mapped — the
   // reason the Next button is disabled. Field names are listed as `label (name)`.
+  'grid.import.fixedValueNote': '{{field}} is set to “{{value}}” on every row. Your file does not need this column.',
+  'grid.import.fixedValueMismatch': '“{{value}}” is not “{{expected}}”, the record this import adds to, so this row is not imported.',
+  'grid.import.savedMappingNotCarried': 'no {{fields}} column',
   'grid.import.missingRequiredHint': 'Can’t continue — required field(s) not mapped: {{fields}}. Add a matching column to your file, or go back and upload one that includes it.',
   // Shown on the completion screen when the import ran via the legacy per-row
   // fallback (server `/import` route unavailable) — no server-side coercion.
@@ -425,6 +433,11 @@ export interface ImportWizardProps {
      *  that writes the column through that endpoint, as the identity import
      *  does. Only an `email` field reads it. */
     emailRule?: 'identity';
+    /** A column the platform adds to every object (the object schema's `system`
+     *  flag, `owner_id`). Mappable like any other field; read only to leave it
+     *  out of a template asked for by an explicit column list, as the server's
+     *  own column rule does ({@link ImportWizardProps.fixedValues}). */
+    system?: boolean;
   }>;
   dataSource: any;
   onComplete?: (result: ImportResult) => void;
@@ -479,7 +492,21 @@ export interface ImportWizardProps {
   /** Opens the place where this object's shared mappings are managed. Left
    *  out, the Saved mapping list offers no "Manage". */
   onManageMappings?: () => void;
+  /** Fields every row of this import carries with one value the host knows: on
+   *  a related list, the relationship field with the parent record
+   *  (objectstack#42538). The file need not name such a field: the mapping step
+   *  does not ask for it, the template leaves it out, and the wizard sends the
+   *  value in every row, where the import door judges it like any other cell. A
+   *  row whose own cell names something else is refused with a sentence and is
+   *  not sent. In `update` and `upsert` the value also joins the match key, so
+   *  an existing record that holds another value is never matched, and so never
+   *  moved; a host whose field cannot be a match key (it holds a list) offers
+   *  `insert` alone through {@link ImportWizardProps.writeModes}. */
+  fixedValues?: readonly ImportFixedValue[];
 }
+
+/** No fixed value: the import of an object's own list. */
+const NO_FIXED_VALUES: readonly ImportFixedValue[] = [];
 
 /** Every write mode the generic import door accepts — the wizard's offer when
  *  the host names no narrower set (`ImportWizardProps.writeModes`). */
@@ -842,6 +869,13 @@ type CellRefusal =
       code: 'invalid_number' | 'invalid_boolean' | 'invalid_date' | 'invalid_time' | 'invalid_email' | 'invalid_option';
       /** The refused value: the trimmed cell, or the refused token of a multi-value cell. */
       value: string;
+    }
+  | {
+      /** The cell names something other than the value this import fixes for its field. */
+      code: 'fixed_value_mismatch';
+      value: string;
+      /** What the fixed value reads as. */
+      expected: string;
     };
 
 /** What the check needs to know about this import beyond the cell and its field. */
@@ -896,6 +930,12 @@ function checkImportCell(
   return refused === undefined ? undefined : { code: 'invalid_option', value: refused };
 }
 
+/** The refusal of a cell in a field this import fixes: only for naming something else. */
+function checkFixedCell(cell: string, fixed: ImportFixedValue): CellRefusal | undefined {
+  const value = conflictingFixedCell(cell, fixed);
+  return value === undefined ? undefined : { code: 'fixed_value_mismatch', value, expected: fixedValueLabel(fixed) };
+}
+
 /** The sentence a cell refusal reads as: the one the server's code reads as, where one exists. */
 function cellRefusalMessage(
   refusal: CellRefusal,
@@ -909,6 +949,8 @@ function cellRefusalMessage(
     case 'invalid_time': return t('grid.import.invalidTime', { value: refusal.value });
     case 'invalid_option': return t('grid.import.invalidOption', { value: refusal.value });
     case 'invalid_email': return t('grid.import.invalidEmail');
+    case 'fixed_value_mismatch':
+      return t('grid.import.fixedValueMismatch', { value: refusal.value, expected: refusal.expected });
   }
 }
 
@@ -979,7 +1021,12 @@ function applyTemplate(
   return next;
 }
 
-type MappedCol = { csvIdx: number; field: ImportTargetField };
+type MappedCol = {
+  csvIdx: number;
+  field: ImportTargetField;
+  /** Set on a column of a field this import fixes: the only thing its cell is checked against. */
+  fixed?: ImportFixedValue;
+};
 
 /**
  * The legacy per-row `create` path's check. Every write there is a create, so a
@@ -1023,7 +1070,8 @@ function checkImportRow(
 ): Array<Extract<RowFinding, { source: 'client' }>> {
   const out: Array<Extract<RowFinding, { source: 'client' }>> = [];
   for (const col of checkedCols) {
-    const refusal = checkImportCell(row[col.csvIdx] ?? '', col.field, opts);
+    const cell = row[col.csvIdx] ?? '';
+    const refusal = col.fixed ? checkFixedCell(cell, col.fixed) : checkImportCell(cell, col.field, opts);
     if (refusal) out.push({ source: 'client', field: col.field, csvIdx: col.csvIdx, refusal });
   }
   return out;
@@ -1149,6 +1197,16 @@ function assembleImportRequest(
      *  the cells the preview parsed, never the file as uploaded. An .xlsx sheet
      *  and a paste keep JSON rows. */
     csvFile?: boolean;
+    /** The fields the import fixes ({@link ImportWizardProps.fixedValues}).
+     *  They join the match key of an update or upsert, so a row matches only a
+     *  record that already holds the fixed value (`joinFixedMatchKey`). */
+    fixedFields?: readonly string[];
+    /** The key the named mapping writes by, read off the mapping itself
+     *  (`mappingMatchKey`) and never off `matchFields`, which holds only the
+     *  key fields the preview shows a column for. The door reads a sent
+     *  `matchFields` over the mapping's own key, so it is sent only to add the
+     *  fixed fields to that key. */
+    mappingKey?: readonly string[];
   },
 ): ImportRequestOptions {
   // A `json`-declared mapping is the one CSV-file request that keeps JSON rows:
@@ -1159,17 +1217,20 @@ function assembleImportRequest(
   const payload = asCsv
     ? { format: 'csv' as const, csv: sourceRowsToCsv(rows) }
     : { format: 'json' as const, rows };
+  const fixedFields = opts.fixedFields ?? [];
   if (opts.mappingName) {
+    const matchFields = joinFixedMatchKey(opts.mappingKey ?? [], fixedFields);
     return {
       ...payload,
       mappingName: opts.mappingName,
+      ...(fixedFields.length > 0 && matchFields.length > 0 ? { matchFields } : {}),
       ...(opts.dryRun ? { dryRun: true } : {}),
     };
   }
   return {
     ...payload,
     writeMode: opts.writeMode,
-    ...(opts.writeMode !== 'insert' ? { matchFields: opts.matchFields } : {}),
+    ...(opts.writeMode !== 'insert' ? { matchFields: joinFixedMatchKey(opts.matchFields, fixedFields) } : {}),
     createMissingOptions: opts.createMissingOptions,
     skipBlankMatchKey: opts.skipBlankMatchKey,
     ...(opts.dryRun ? { dryRun: true } : {}),
@@ -1708,7 +1769,10 @@ const SavedMappingBar: React.FC<{
   writeModes: readonly ImportWriteMode[];
   /** The host's "Manage" door (`ImportWizardProps.onManageMappings`). */
   onManage?: () => void;
-}> = ({ mappings, activeName, onSelect, onClear, writeModes, onManage }) => {
+  /** The labels of the fixed fields a mapping cannot carry; a mapping with any
+   *  is listed disabled, those fields named, so it cannot be picked. */
+  notCarried: (m: SavedMapping) => string[];
+}> = ({ mappings, activeName, onSelect, onClear, writeModes, onManage, notCarried }) => {
   const { t } = useImportTranslation();
   if (mappings.length === 0) return null;
   return (
@@ -1727,15 +1791,17 @@ const SavedMappingBar: React.FC<{
           {mappings.map((m) => {
             const mode = m.mode ?? 'insert';
             const refused = !savedMappingAccepted(m, writeModes);
+            const missing = notCarried(m);
             return (
               <SelectItem
                 key={m.name}
                 value={m.name}
-                disabled={refused}
+                disabled={refused || missing.length > 0}
                 data-testid={`import-saved-mapping-option-${m.name}`}
               >
                 {m.label || m.name}
                 {refused && ` (${writeModeLabel(t, mode)})`}
+                {!refused && missing.length > 0 && ` (${t('grid.import.savedMappingNotCarried', { fields: missing.join(', ') })})`}
               </SelectItem>
             );
           })}
@@ -1825,7 +1891,9 @@ const StepMapping: React.FC<{
    *  description (objectui#12303), so the reason is the control's, not only
    *  text that happens to sit above it. */
   missingRequiredHintId: string;
-}> = ({ headers, fields, mapping, onMappingChange, inferredTypes, suggestions, templates, selectedTemplateId, onSelectTemplate, onSaveTemplate, onDeleteTemplate, savedMappings, activeMapping, onSelectSavedMapping, onClearSavedMapping, onManageMappings, writeModes, missingRequired, missingRequiredHintId }) => {
+  /** See `SavedMappingBar`. */
+  notCarried: (m: SavedMapping) => string[];
+}> = ({ headers, fields, mapping, onMappingChange, inferredTypes, suggestions, templates, selectedTemplateId, onSelectTemplate, onSaveTemplate, onDeleteTemplate, savedMappings, activeMapping, onSelectSavedMapping, onClearSavedMapping, onManageMappings, writeModes, missingRequired, missingRequiredHintId, notCarried }) => {
   const { t } = useImportTranslation();
   const usedFields = useMemo(() => new Set(Object.values(mapping)), [mapping]);
   const suggestionByCol = useMemo(() => {
@@ -1854,6 +1922,7 @@ const StepMapping: React.FC<{
         onClear={onClearSavedMapping}
         writeModes={writeModes}
         onManage={onManageMappings}
+        notCarried={notCarried}
       />
       {activeMapping ? (
         <SavedMappingSummary mapping={activeMapping} fields={fields} />
@@ -2571,7 +2640,7 @@ const ImportHistoryPanel: React.FC<{
 export const ImportWizard: React.FC<ImportWizardProps> = ({
   objectName, objectLabel, fields, dataSource, onComplete, onCancel, open, onOpenChange, onErrorMode = 'skip',
   templateStorageKey, templateStorage, savedMappings, initialFile, extraOptionsContent, renderResultExtra,
-  writeModes = ALL_WRITE_MODES, onSaveSharedMapping, onManageMappings,
+  writeModes = ALL_WRITE_MODES, onSaveSharedMapping, onManageMappings, fixedValues = NO_FIXED_VALUES,
 }) => {
   if (writeModes.length === 0) {
     throw new Error('ImportWizard: `writeModes` must name at least one write mode the target accepts.');
@@ -2629,6 +2698,13 @@ export const ImportWizard: React.FC<ImportWizardProps> = ({
     () => new Map(fields.map((f) => [f.name, f.label])),
     [fields],
   );
+  // The fixed values by field (`ImportWizardProps.fixedValues`), and the fields
+  // a saved mapping has no plain column for, by label.
+  const fixedByField = useMemo(() => new Map(fixedValues.map((f) => [f.field, f])), [fixedValues]);
+  const notCarried = useCallback(
+    (m: SavedMapping) => fixedFieldsNotCarried(m, fixedValues).map((f) => fieldLabelByName.get(f.field) ?? f.field),
+    [fixedValues, fieldLabelByName],
+  );
   // Field api-name → its source CSV column (first mapped match wins), so a
   // dry-run error can name the offending cell value without parsing the message.
   const csvIdxByField = useMemo(() => {
@@ -2667,10 +2743,19 @@ export const ImportWizard: React.FC<ImportWizardProps> = ({
   // CRUD-affordance bit: the template has its own endpoint, not the data door.
   const perms = usePermissions();
   const templateSource = dataSource as Partial<DataSource> | undefined;
+  // A template without the fixed fields names its columns, and the server
+  // honours a named list as sent: so the columns its own rule leaves out (the
+  // platform's, and those an import cannot write) are left out here.
+  const templateFields = fields
+    .filter((f) => !f.matchOnly && !f.system && !fixedByField.has(f.name))
+    .map((f) => f.name);
   const fetchTemplate = templateSource?.downloadImportTemplate;
   const downloadTemplate = typeof fetchTemplate === 'function'
+    && (fixedValues.length === 0 || templateFields.length > 0)
     && resolveAffordance('importTemplate', { objectName, perms }).allowed
-    ? () => fetchTemplate.call(templateSource, objectName)
+    ? () => (fixedValues.length > 0
+      ? fetchTemplate.call(templateSource, objectName, { fields: templateFields })
+      : fetchTemplate.call(templateSource, objectName))
     : undefined;
 
   const toggleMatchField = useCallback((name: string) => {
@@ -2740,14 +2825,16 @@ export const ImportWizard: React.FC<ImportWizardProps> = ({
     // A mapping writing in a mode the target refuses is never applied: the
     // selector lists it disabled with its mode named (objectui#12697), and no
     // path swaps its mode for another one behind the user's back.
-    if (!savedMappingAccepted(m, writeModes)) return;
+    // Nor is one that cannot carry this import's fixed value: its rows would
+    // be created without it (objectstack#42538).
+    if (!savedMappingAccepted(m, writeModes) || notCarried(m).length > 0) return;
     setMappingName(name);
     setSelectedTemplateId(null);
     setMapping(savedMappingToDisplayIndexMap(m, headers));
     if (m.mode === 'update' || m.mode === 'upsert') setWriteMode(m.mode);
     if (Array.isArray(m.upsertKey)) setMatchFields(m.upsertKey.filter((f) => typeof f === 'string'));
     setDryRunResult(null);
-  }, [availableMappings, headers, writeModes]);
+  }, [availableMappings, headers, writeModes, notCarried]);
 
   // objectui#13343 — when the object ships exactly ONE saved mapping the target
   // accepts, the mapping step opens with it applied, exactly as picking it from
@@ -2765,9 +2852,9 @@ export const ImportWizard: React.FC<ImportWizardProps> = ({
     if (step !== 'mapping' || headers.length === 0 || availableMappings.length === 0) return;
     preselectDecidedRef.current = true;
     if (mappingName !== null) return;
-    const applicable = availableMappings.filter((m) => savedMappingAccepted(m, writeModes));
+    const applicable = availableMappings.filter((m) => savedMappingAccepted(m, writeModes) && notCarried(m).length === 0);
     if (applicable.length === 1) handleSelectSavedMapping(applicable[0].name);
-  }, [step, headers, availableMappings, mappingName, writeModes, handleSelectSavedMapping]);
+  }, [step, headers, availableMappings, mappingName, writeModes, notCarried, handleSelectSavedMapping]);
 
   // Return to hand-mapping: clear the named mapping and re-run auto-mapping.
   const handleClearSavedMapping = useCallback(() => {
@@ -2824,8 +2911,8 @@ export const ImportWizard: React.FC<ImportWizardProps> = ({
 
   const missingRequired = useMemo(() => {
     const mapped = new Set(Object.values(mapping));
-    return fields.filter((f) => importRequiresValue(f) && !mapped.has(f.name));
-  }, [fields, mapping]);
+    return fields.filter((f) => importRequiresValue(f) && !mapped.has(f.name) && !fixedByField.has(f.name));
+  }, [fields, mapping, fixedByField]);
   // objectui#12303 — the "Can't continue" hint's id, so the Next it disables
   // is described by it. A saved mapping lets the server own the columns, so
   // Next is not held back by the missing fields then, and the hint is not shown.
@@ -2888,14 +2975,20 @@ export const ImportWizard: React.FC<ImportWizardProps> = ({
   // the import button counts the rows nothing was found on.
   const mappedCols = useMemo<MappedCol[]>(
     () => Object.entries(mapping).flatMap(([idx, fieldName]) => {
-      const field = fields.find((f) => f.name === fieldName);
-      return field ? [{ csvIdx: Number(idx), field }] : [];
+      const fixed = fixedByField.get(fieldName);
+      // A fixed field the caller has no target for (a saved mapping names it)
+      // is still compared: its cell must not be overwritten unseen.
+      const field = fields.find((f) => f.name === fieldName)
+        ?? (fixed ? { name: fieldName, label: fieldName, type: 'text' } : undefined);
+      return field ? [{ csvIdx: Number(idx), field, ...(fixed ? { fixed } : {}) }] : [];
     }),
-    [mapping, fields],
+    [mapping, fields, fixedByField],
   );
   const checkedCols = useMemo(() => {
     const transformed = transformedSourceColumns(activeMapping, headers);
-    return mappedCols.filter((col) => !transformed.has(col.csvIdx));
+    // A fixed field's column is compared as written: the mappings offered here
+    // hand its cell through unchanged (`savedMappingSourceOf`).
+    return mappedCols.filter((col) => col.fixed || !transformed.has(col.csvIdx));
   }, [mappedCols, activeMapping, headers]);
   // A named mapping's request does not carry the setting (assembleImportRequest).
   const keepUnknownOptions = !mappingName && createMissingOptions;
@@ -2945,6 +3038,36 @@ export const ImportWizard: React.FC<ImportWizardProps> = ({
   // The rows the import is expected to write: those with no finding at all.
   const importableRowCount = rows.length - findings.byRow.size;
 
+  // The rows whose own cell names something other than a fixed value, and the
+  // rows the request carries: all the others, by 0-based index in the file. A
+  // refused row is never sent, since the import door would accept its cell and
+  // write the row under the record it names (`importFixedValues.ts`).
+  const refusedRows = [...clientFindings].flatMap(([rIdx, found]) => {
+    const conflict = found.find((f) => f.refusal.code === 'fixed_value_mismatch');
+    return conflict
+      ? [{ row: rIdx + 1, field: conflict.field.name, message: cellRefusalMessage(conflict.refusal, t) }]
+      : [];
+  }).sort((a, b) => a.row - b.row);
+  const refusedRowNumbers = new Set(refusedRows.map((r) => r.row));
+  const sentRows = rows.map((_, i) => i).filter((i) => !refusedRowNumbers.has(i + 1));
+  /** The door's answer in the file's own row numbers, the refused rows counted as failed. */
+  const inFileRows = <R extends Pick<ImportRecordsResult, 'total' | 'errors' | 'results'>>(answer: R): R => (
+    refusedRows.length === 0 ? answer : {
+      ...answer,
+      total: answer.total + refusedRows.length,
+      errors: answer.errors + refusedRows.length,
+      results: [...toFileRows(answer.results ?? [], sentRows), ...refusedRowResults(refusedRows)]
+        .sort((a, b) => a.row - b.row),
+    }
+  );
+  // The same, for a background job: it can answer after the wizard closed and
+  // dropped its rows, so a run keeps the reading it was started with.
+  const inFileRowsOfRun = React.useRef<typeof inFileRows>((answer) => answer);
+  /** The answer when the file's every row was refused: there is nothing to send. */
+  const nothingSent = (dryRun: boolean): ImportRecordsResult => inFileRows({
+    object: objectName, dryRun, writeMode, total: 0, ok: 0, errors: 0, created: 0, updated: 0, skipped: 0, results: [],
+  });
+
   // Build raw, mapping-applied rows keyed by target field name (inline
   // corrections applied). Values stay RAW strings — the server coerces them to
   // storage values from field metadata, so booleans / dates / lookups / selects
@@ -2964,11 +3087,12 @@ export const ImportWizard: React.FC<ImportWizardProps> = ({
 
   // Legacy fallback — per-row `create` with light client-side validation. Used
   // only when the adapter/client can't reach the server `/import` route.
-  const legacyImport = useCallback(async () => {
+  const legacyImport = async () => {
     // Relation columns need the server to resolve display text into record
     // IDs; per-row `create` would store the raw text verbatim. Refuse up
     // front — corrupting relation data is worse than not importing.
-    const refFields = mappedReferenceFields(mapping, fields);
+    // A fixed field is written as its value, a record's id, so it is no such column.
+    const refFields = mappedReferenceFields(mapping, fields).filter((f) => !fixedByField.has(f.name));
     if (refFields.length > 0) {
       const importResult: ImportResult = {
         totalRows: rows.length,
@@ -2988,9 +3112,10 @@ export const ImportWizard: React.FC<ImportWizardProps> = ({
 
     const errors: ImportResult['errors'] = [];
     let importedRows = 0, skippedRows = 0;
-    const mappedCols = Object.entries(mapping).map(([idx, name]) => ({
+    const mappedCols = Object.entries(mapping).filter(([, name]) => !fixedByField.has(name)).map(([idx, name]) => ({
       csvIdx: Number(idx), field: fields.find((f) => f.name === name)!,
     }));
+    const refusedByRow = new Map(refusedRows.map((r) => [r.row, r]));
 
     for (let i = 0; i < rows.length; i++) {
       const original = rows[i];
@@ -3002,6 +3127,9 @@ export const ImportWizard: React.FC<ImportWizardProps> = ({
       // The per-row create runs no import coercion, so only the engine's own
       // option check applies: the one *Keep unknown option values* leaves.
       const { record, errors: rowErrors } = validateRow(effectiveRow, mappedCols, i + 1, true);
+      const refused = refusedByRow.get(i + 1);
+      if (refused) rowErrors.unshift(refused);
+      for (const fixed of fixedValues) record[fixed.field] = fixed.value;
       if (rowErrors.length > 0) {
         skippedRows++;
         errors.push(...rowErrors);
@@ -3022,7 +3150,7 @@ export const ImportWizard: React.FC<ImportWizardProps> = ({
     // was downgraded (no server-side coercion) instead of reporting a clean win.
     const importResult: ImportResult = { totalRows: rows.length, importedRows, skippedRows, errors, degraded: true };
     setResult(importResult); setImporting(false); onComplete?.(importResult);
-  }, [rows, mapping, fields, dataSource, objectName, onComplete, onErrorMode, corrections, t]);
+  };
 
   // Publish a finished job's outcome — the result screen, the job read behind
   // its Undo button, and onComplete — at most once per run (see jobRunRef). A
@@ -3039,8 +3167,9 @@ export const ImportWizard: React.FC<ImportWizardProps> = ({
       importResult = cancelledJobToImportResult(prog);
     } else {
       if (typeof ds?.getImportJobResults !== 'function') return false;
-      importResult = jobResultToImportResult(await ds.getImportJobResults(id));
-      if (prog.status === 'failed' && importResult.errors.length === 0) {
+      const report = await ds.getImportJobResults(id);
+      importResult = jobResultToImportResult(inFileRowsOfRun.current(report));
+      if (prog.status === 'failed' && !(report.results ?? []).some((r) => !r.ok)) {
         importResult.errors.push({ row: 0, field: '', message: prog.error ?? 'Import failed' });
       }
     }
@@ -3120,28 +3249,55 @@ export const ImportWizard: React.FC<ImportWizardProps> = ({
   // Assemble the server import request from the current mapping + options.
   // `dryRun` reuses the exact same payload the real import will send, so the
   // pre-check validates precisely what would be written.
-  // The format the chosen mapping declares, kept as a string so the callback
-  // below keys on the declaration, not on a memoised object's identity.
+  // The format the chosen mapping declares.
   const mappingSourceFormat = activeMapping?.sourceFormat;
-  const buildImportRequest = useCallback((dryRun = false): ImportRequestOptions =>
-    assembleImportRequest(
-      // A named mapping is applied server-side over SOURCE-header rows; the
-      // hand-mapped, field-keyed rows are for the manual path only. Either
-      // travels as CSV text for a CSV file (assembleImportRequest).
-      mappingName ? buildSourceRows(headers, rows, corrections) : buildRawRows(),
+  const buildImportRequest = (dryRun = false): ImportRequestOptions => {
+    // A named mapping is applied server-side over SOURCE-header rows; the
+    // hand-mapped, field-keyed rows are for the manual path only. Either
+    // travels as CSV text for a CSV file (assembleImportRequest).
+    const fileRows = mappingName ? buildSourceRows(headers, rows, corrections) : buildRawRows();
+    // Each fixed value under the key the door reads its field from.
+    const fixedCells = Object.fromEntries(fixedValues.map((f) => [
+      (activeMapping && savedMappingSourceOf(activeMapping, f.field)) ?? f.field, f.value,
+    ]));
+    return assembleImportRequest(
+      fixedValues.length > 0 ? withFixedValues(fileRows, sentRows, fixedCells) : fileRows,
       {
         writeMode, matchFields, createMissingOptions, skipBlankMatchKey, dryRun, csvFile,
-        ...(mappingName ? { mappingName, mappingSourceFormat } : {}),
+        ...(fixedValues.length > 0 ? { fixedFields: fixedValues.map((f) => f.field) } : {}),
+        ...(mappingName ? { mappingName, mappingSourceFormat, mappingKey: mappingMatchKey(activeMapping) } : {}),
       },
-    ),
-  [buildRawRows, mappingName, mappingSourceFormat, headers, rows, corrections, writeMode, matchFields, createMissingOptions, skipBlankMatchKey, csvFile]);
+    );
+  };
 
-  const handleImport = useCallback(async () => {
+  const handleImport = async () => {
     setImporting(true); setProgress(0);
     cancelPollRef.current = false;
     jobRunRef.current += 1;
     setJobId(null); setAsyncCounts(null); setFinishedJob(null); setUndoOutcome(null);
 
+    const toResult = (res: ImportRecordsResult): ImportResult => ({
+      totalRows: res.total,
+      importedRows: res.ok,
+      skippedRows: res.skipped + res.errors,
+      createdRows: res.created,
+      updatedRows: res.updated,
+      errors: res.results
+        .filter((r) => !r.ok)
+        .map((r) => ({
+          row: r.row, field: r.field ?? '', message: r.error ?? r.code ?? 'Import failed', code: r.code,
+          ...(firstCellScope(r) ? { scope: firstCellScope(r) } : {}),
+        })),
+      serverResult: res,
+    });
+
+    if (sentRows.length === 0) {
+      const { serverResult: _none, ...importResult } = toResult(nothingSent(false));
+      setResult(importResult); setImporting(false); onComplete?.(importResult);
+      return;
+    }
+
+    inFileRowsOfRun.current = inFileRows;
     const request = buildImportRequest();
 
     // Route large files through a background job so they neither block the UI
@@ -3186,21 +3342,7 @@ export const ImportWizard: React.FC<ImportWizardProps> = ({
 
     if (typeof serverImport === 'function') {
       try {
-        const res = await serverImport.call(dataSource, objectName, request);
-        const importResult: ImportResult = {
-          totalRows: res.total,
-          importedRows: res.ok,
-          skippedRows: res.skipped + res.errors,
-          createdRows: res.created,
-          updatedRows: res.updated,
-          errors: res.results
-            .filter((r) => !r.ok)
-            .map((r) => ({
-        row: r.row, field: r.field ?? '', message: r.error ?? r.code ?? 'Import failed', code: r.code,
-        ...(firstCellScope(r) ? { scope: firstCellScope(r) } : {}),
-      })),
-          serverResult: res,
-        };
+        const importResult = toResult(inFileRows(await serverImport.call(dataSource, objectName, request)));
         setProgress(100);
         setResult(importResult); setImporting(false); onComplete?.(importResult);
         return;
@@ -3231,23 +3373,21 @@ export const ImportWizard: React.FC<ImportWizardProps> = ({
     }
 
     await legacyImport();
-  }, [
-    dataSource, objectName, buildImportRequest, onComplete, rows.length, legacyImport, runAsyncImport,
-    backgroundImport, t,
-  ]);
+  };
 
   // Small-file server dry-run pre-check: validate + coerce every row without
   // persisting, so mapping / type / required errors are caught before import.
   // Large files skip this (they're validated row-by-row during the async job).
-  const handleValidate = useCallback(async () => {
+  const handleValidate = async () => {
     const serverImport = (dataSource as {
       importRecords?: (o: string, r: ImportRequestOptions) => Promise<ImportRecordsResult>;
     } | undefined)?.importRecords;
     if (typeof serverImport !== 'function') return;
+    if (sentRows.length === 0) { setDryRunResult(nothingSent(true)); return; }
     setValidating(true);
     try {
       const res = await serverImport.call(dataSource, objectName, buildImportRequest(true));
-      setDryRunResult(res);
+      setDryRunResult(inFileRows(res));
     } catch (err) {
       // [objectstack#3391] Object not open for import (405) → surface the dedicated
       // message in the dry-run summary; checked before the /import unsupported
@@ -3273,7 +3413,7 @@ export const ImportWizard: React.FC<ImportWizardProps> = ({
     } finally {
       setValidating(false);
     }
-  }, [dataSource, objectName, buildImportRequest, writeMode, rows.length, t]);
+  };
 
   // A prior dry-run becomes stale the moment the payload changes (mapping,
   // write-mode, options, or an inline cell correction) — drop it so the summary
@@ -3379,6 +3519,11 @@ export const ImportWizard: React.FC<ImportWizardProps> = ({
   // `finishedJob` is published together with the result by the background
   // path and cleared by every new run, so it is the job behind this result.
   const resultOutcome: ImportOutcome = result ? importResultOutcome(result, finishedJob?.status) : 'success';
+  // What every row carries, said once: the first fixed value, the one a person
+  // knows (a record pointer's second half only names its object).
+  const fixedNote = fixedValues.length > 0
+    ? { field: fieldLabelByName.get(fixedValues[0].field) ?? fixedValues[0].field, value: fixedValueLabel(fixedValues[0]) }
+    : null;
   const importedBadgeVariant = resultOutcome === 'failed' ? 'outline' : 'default';
 
   return (
@@ -3445,6 +3590,15 @@ export const ImportWizard: React.FC<ImportWizardProps> = ({
           <ImportHistoryPanel objectName={objectName} dataSource={dataSource} t={t} />
         ) : !result ? (
           <>
+            {fixedNote && (
+              <p
+                className="mb-3 flex items-start gap-2 rounded-md border border-border bg-muted/40 p-3 text-xs text-muted-foreground"
+                data-testid="import-fixed-value-note"
+              >
+                <Link2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                <span className="min-w-0 [overflow-wrap:anywhere]">{t('grid.import.fixedValueNote', fixedNote)}</span>
+              </p>
+            )}
             {step === 'upload' && <StepUpload onFileLoaded={handleFileLoaded} downloadTemplate={downloadTemplate} objectName={objectName} objectLabel={label} />}
             {step === 'mapping' && (
               <StepMapping
@@ -3467,6 +3621,7 @@ export const ImportWizard: React.FC<ImportWizardProps> = ({
                 writeModes={writeModes}
                 missingRequired={missingRequired}
                 missingRequiredHintId={missingRequiredHintId}
+                notCarried={notCarried}
               />
             )}
             {step === 'preview' && (
@@ -3478,7 +3633,7 @@ export const ImportWizard: React.FC<ImportWizardProps> = ({
                     named mapping is active; hide the manual panel. */}
                 {!activeMapping && (
                 <ImportOptions
-                  fields={fields}
+                  fields={fixedValues.length > 0 ? fields.filter((f) => !fixedByField.has(f.name)) : fields}
                   mapping={mapping}
                   writeMode={writeMode}
                   onWriteMode={setWriteMode}
