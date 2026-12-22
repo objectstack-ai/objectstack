@@ -28,7 +28,13 @@ import {
   sendError,
   sendServerFault,
 } from '@objectstack/types';
-import { toWellFormedText, type IPrintService, type PrintedRecordPdf, type PrintRecordRequest } from './print-service.js';
+import {
+  toWellFormedText,
+  type IPrintService,
+  type PrintEngineStatus,
+  type PrintedRecordPdf,
+  type PrintRecordRequest,
+} from './print-service.js';
 
 /**
  * The print door: `POST /api/v1/print/records`, the one HTTP route of
@@ -218,7 +224,7 @@ async function handlePrintRecord(req: IHttpRequest, res: IHttpResponse, deps: Pr
   try {
     printed = await deps.print.printRecordToPdf(request, context);
   } catch (err) {
-    relayPrintFailure(res, err, requestLocaleOf(req));
+    relayPrintFailure(res, err, requestLocaleOf(req), engineStateOf(deps.print));
     return;
   }
   sendPdf(res, printed);
@@ -357,24 +363,49 @@ function requestLocaleOf(req: IHttpRequest): string | undefined {
   return preferredLocaleFromHeader(typeof value === 'string' ? value : undefined);
 }
 
+/** The engine's state as the service reads it now, or `undefined` when the service cannot say. */
+function engineStateOf(print: IPrintService): PrintEngineStatus['state'] | undefined {
+  try {
+    return print.status().state;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * The catalog key of this door's own sentence for a 5xx whose producer declared
  * no text for its caller: the platform's operation-message catalog
  * (`BUILTIN_OPERATION_MESSAGES`, `@objectstack/spec/system`), never a second one.
+ * A `503` from a deployment where no engine was ever configured says so, and
+ * says to ask an administrator; any other `503` is an engine set up and not
+ * ready. The code and status are the same for both, so the console's
+ * browser-print fallback reads them alike.
  */
-function serverAnswerKeyFor(status: number): 'print_engine_unavailable' | 'print_timed_out' | 'print_failed' {
-  if (status === 503) return 'print_engine_unavailable';
+function serverAnswerKeyFor(
+  status: number,
+  engineState: PrintEngineStatus['state'] | undefined,
+): 'print_engine_unconfigured' | 'print_engine_unavailable' | 'print_timed_out' | 'print_failed' {
+  if (status === 503) return engineState === 'unconfigured' ? 'print_engine_unconfigured' : 'print_engine_unavailable';
   if (status === 504) return 'print_timed_out';
   return 'print_failed';
 }
 
 /** This door's own sentence for a 5xx whose producer declared no text for its caller, in the request's language. */
-function serverAnswerFor(status: number, locale: string | undefined): string {
-  return operationUserMessage(serverAnswerKeyFor(status), { locale });
+function serverAnswerFor(
+  status: number,
+  locale: string | undefined,
+  engineState: PrintEngineStatus['state'] | undefined,
+): string {
+  return operationUserMessage(serverAnswerKeyFor(status, engineState), { locale });
 }
 
 /** Relay a failed print: a declared refusal with its own `code` and `status`, anything else as a fault. */
-function relayPrintFailure(res: IHttpResponse, err: unknown, locale: string | undefined): void {
+function relayPrintFailure(
+  res: IHttpResponse,
+  err: unknown,
+  locale: string | undefined,
+  engineState?: PrintEngineStatus['state'],
+): void {
   const thrown = resolveThrownHttpError(err, 500);
   if (thrown.status < 500) {
     const declaredCode = demotedDeclaredCode(thrown);
@@ -390,7 +421,7 @@ function relayPrintFailure(res: IHttpResponse, err: unknown, locale: string | un
     sendError(res, thrown.status, thrown.code, refusal);
     return;
   }
-  sendServerFault(res, thrown.status, thrown.code, serverAnswerFor(thrown.status, locale), err, {
+  sendServerFault(res, thrown.status, thrown.code, serverAnswerFor(thrown.status, locale, engineState), err, {
     method: 'POST',
     path: PRINT_RECORDS_ROUTE,
   });
