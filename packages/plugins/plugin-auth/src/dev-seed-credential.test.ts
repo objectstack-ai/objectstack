@@ -19,6 +19,9 @@ import {
 } from './dev-seed-credential.js';
 import { BREACH_CHECK_VENDOR_DEFAULT_PATHS } from './auth-manager-plugin-list.js';
 import { ACCEPT_INVITATION_ONE_STEP_PATH } from './invitation-mailbox-proof.js';
+// The SSO discovery egress guard the source loads with a dynamic import, paid
+// during collection rather than inside a clocked case (check-test-source-alias, "The source reach").
+import '@objectstack/core/egress';
 
 const ENV_KEYS = ['NODE_ENV', 'OS_SEED_ADMIN_PASSWORD'] as const;
 const saved: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {};
