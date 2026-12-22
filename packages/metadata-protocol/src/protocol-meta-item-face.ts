@@ -1082,10 +1082,17 @@ export function withServedObjectDecorations(registry: unknown, item: unknown, na
  * the layered read's draft layer (`getMetaItemLayered` with `withDraft`). A
  * draft the strict read answers `404 NO_DRAFT` for is no pending draft on the
  * other two: the preview answers the published read, the layer is `null`.
+ *
+ * [#42824] `request.state` is `'draft'` when `item` is a pending draft. An
+ * `object` is refused by its registered name before this is asked
+ * ({@link isObjectOfDisabledPackage}), and one never published has none, so
+ * its draft is judged here by its own binding, as the list read and the draft
+ * list judge it. An active object is never judged here. A `package` is never
+ * hidden.
  */
 export async function withheldByDisable(
     host: ServedRowHost,
-    request: { type: string; name: string; packageId?: string },
+    request: { type: string; name: string; packageId?: string; state?: 'active' | 'draft' },
     item: unknown,
     face: 'served' | 'execution',
     activeRows?: PrereadActiveRows,
@@ -1133,7 +1140,7 @@ export async function withheldByDisable(
                     activeRows !== undefined && activeRows.type === request.type && activeRows.name === request.name
                         ? activeRows.rows : undefined));
     if (withheldHolder !== undefined) return { holder: withheldHolder };
-    if (request.type === 'object' || request.type === 'package') return undefined;
+    if (request.type === 'package' || (request.type === 'object' && request.state !== 'draft')) return undefined;
     return withheldAction || isItemOfDisabledPackage(host.engine?.registry, item) ? { holder: undefined } : undefined;
 }
 
@@ -1207,7 +1214,7 @@ export async function readMetaItemFace(
                     ?? await rowHeldBaseAddressOf(judgeHost, request.type, request.name, member));
     // [#42708] The preview's draft is judged as this face judges the strict
     // draft read's, for the request as its caller stated it.
-    const withholdsDraft = async (draft: unknown) => await withheldByDisable(this, request, draft, face, activeRows) !== undefined;
+    const withholdsDraft = async (draft: unknown) => await withheldByDisable(this, { ...request, state: 'draft' }, draft, face, activeRows) !== undefined;
     const answer = await this.readMetaItem(servedAddress === undefined ? request : { ...request, packageId: servedAddress }, { face, ...(activeRows !== undefined ? { activeRows } : {}), ...(environmentRow ? { environmentRow: true } : {}), ...(request.previewDrafts ? { withholdsDraft } : {}) });
     const withheld = await withheldByDisable(this, request, answer?.item, face, activeRows);
     if (withheld === undefined) {

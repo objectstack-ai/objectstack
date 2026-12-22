@@ -2590,9 +2590,9 @@ interface TemporalValueEditorProps {
  * - `date`: the widget writes `YYYY-MM-DD`, the value `<input type="date">`
  *   wrote.
  * - `datetime`: the widget writes an ISO instant (a field's stored shape);
- *   the row has always held the zoneless local wall clock
+ *   the row has always held the zoneless wall clock
  *   `<input type="datetime-local">` emits (`YYYY-MM-DDTHH:mm`). The instant is
- *   read back onto that local clock with `toDateTimeInputValue`, the adapter
+ *   read back onto the clock it was typed on with `toDateTimeInputValue`, the adapter
  *   the widget itself reads with, so the filter keeps the shape every reader
  *   of it already handles.
  *

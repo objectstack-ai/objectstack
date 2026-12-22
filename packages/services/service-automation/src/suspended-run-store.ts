@@ -1265,7 +1265,7 @@ function readActiveMs(row: any): { activeMs?: number } {
  * and covers the WHOLE run — the steps before the pause and the failed
  * attempt's after it. Only the JOURNAL copy is as of the pause: the engine
  * slices `run.steps` back to the step count at the pause when it journals a
- * strand (`SuspensionModule#journalConsumedSuspension`), and that trimmed array
+ * strand (`ConsumedSuspensionModule#journalConsumedSuspension`), and that trimmed array
  * never reaches this column — `recordTerminal` writes `record.steps`, the
  * compacted log of the whole run, and compaction keeps every FAILURE on purpose
  * while {@link serializeStepsBounded} trims the HEAD when the row is over

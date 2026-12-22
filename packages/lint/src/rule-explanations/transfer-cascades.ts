@@ -16,15 +16,17 @@ const TRANSFER_CASCADE_SHARED =
   'objects as the registry serves them, every object extension\'s fields folded in. An object this stack ' +
   'does not declare cannot be judged, on either side of the relationship, and is skipped.';
 
-/**
- * Where these ids run, and what the field parse already refuses. The runtime publish gate crossing is
- * follow-up #37397; the number stays in this comment, since an author is shown the text and it carries no
- * tracker number (`rule-explanations.test.ts`, `pnpm check:doc-authoring`).
- */
+/** Where these ids run, and what the field parse already refuses. */
 const TRANSFER_CASCADE_SCOPE =
-  'Judged by `os validate`, `os build` and `os lint`, not yet at the runtime publish gate (its objects are ' +
-  'served definitions carrying the injected owner_id, which the eligibility predicate reads; crossing ' +
-  'waits on a measurement). The field parse refuses the other shapes with their own prescription: ' +
+  'Judged by `os validate`, `os build` and `os lint`, and at the runtime publish gate on an `object` or ' +
+  '`object_extension` save (Studio, the `/meta` API, an MCP author). A save there is refused for a cascade it ' +
+  'declares, and for one a stored object declares that the save itself makes unable to run, such as turning ' +
+  'Change Owner off on its parent; the finding names that object\'s field. The save sees the ' +
+  'objects of its own package and of its declared dependencies, platform objects and objects of no package, each ' +
+  'with the fields every package\'s extensions add. So a cascade on an object of a package that depends on the ' +
+  'saved one is not judged, but one that package\'s extension adds to an object the save sees is. A cascade ' +
+  'that could not run before the save is not charged to it. The field parse refuses the other shapes with ' +
+  'their own prescription: ' +
   '`transferBehavior` off a lookup or master_detail field, `\'cascade\'` on a multi-value reference or ' +
   'on a reference to a `sys_` object; and `ObjectSchema` refuses a cascade on a field the object declares ' +
   'itself when the object cannot take one. Those are not reported again here.';

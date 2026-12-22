@@ -1,8 +1,9 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [ADR-0091 D1/D2] A new permission-set grant whose `valid_until` has already
- * passed is refused: it would confer nothing. Measured on a REAL `ObjectQL`
+ * A permission set granted to a person directly states its end date and its
+ * reason, and has not ended already ([ADR-0091 D1/D2] such a grant would confer
+ * nothing). Measured on a REAL `ObjectQL`
  * engine over a real SQL driver with the REAL `SecurityPlugin` started on it,
  * the harness `sys-user-permission-set-window-order.test.ts` uses.
  */
@@ -20,7 +21,10 @@ import { SysUserPosition } from './objects/sys-user-position.object.js';
 import { SysPermissionSet } from './__tests__/legacy-catalog-objects.testkit.js';
 import { SysPositionPermissionSet } from './__tests__/legacy-catalog-objects.testkit.js';
 import { SysUserPermissionSet } from './objects/sys-user-permission-set.object.js';
-import { GRANT_END_PASSED_COPY, grantEndPassedMessage } from './grant-exception-terms.js';
+import { markAccountCreationGrant } from '@objectstack/core';
+import {
+  GRANT_END_PASSED_COPY, GRANT_END_REQUIRED_COPY, GRANT_REASON_REQUIRED_COPY, grantEndPassedMessage,
+} from './grant-exception-terms.js';
 import { relaxTenantColumns } from './pre-18-tenant-column.testkit.js';
 import { provisionRigUsers } from './__tests__/rig-users.testkit.js';
 
@@ -102,7 +106,9 @@ async function boot() {
   vi.spyOn((engine as any).logger, 'warn').mockImplementation(() => undefined);
 
   // [ADR-0131 D3/D4] The set a grant names lives in the catalog (the registry).
-  engine.registry.registerItem('permission', { name: 'qa_alpha', label: 'qa_alpha' } as any, 'name' as any, 'qa.exception-terms');
+  for (const name of ['qa_alpha', 'qa_beta']) {
+    engine.registry.registerItem('permission', { name, label: name } as any, 'name' as any, 'qa.exception-terms');
+  }
   return { engine, driver };
 }
 
@@ -125,17 +131,155 @@ function envelopeOf(e: unknown) {
 
 const HOUR = 3_600_000;
 const at = (offsetMs: number) => new Date(Date.now() + offsetMs).toISOString();
-const row = (extra: Record<string, unknown>, user_id = 'u_1') => ({ user_id, permission_set: 'qa_alpha', ...extra });
+const REASON = 'Quarter-end close';
+/** A grant that states a reason; the end date is each case's own. */
+const row = (extra: Record<string, unknown>, user_id = 'u_1') =>
+  ({ user_id, permission_set: 'qa_alpha', reason: REASON, ...extra });
 
 async function grantsOf(h: Harness, userId = 'u_1'): Promise<any[]> {
   return (await h.engine.find(GRANTS, { where: { user_id: userId }, context: SYS })) as any[];
 }
 
-function expectEndPassed(err: unknown): void {
+function expectFaults(err: unknown, faults: Array<[string, string]>, label?: string): void {
   const env = envelopeOf(err);
-  expect([env.status, env.code]).toEqual([400, 'VALIDATION_FAILED']);
-  expect(env.fields.map((f) => [f.field, f.code])).toEqual([['valid_until', 'invalid_value']]);
+  expect([env.status, env.code], label).toEqual([400, 'VALIDATION_FAILED']);
+  expect(env.fields.map((f) => [f.field, f.code]), label).toEqual(faults);
 }
+
+const expectEndPassed = (err: unknown): void => expectFaults(err, [['valid_until', 'invalid_value']]);
+
+const NO_END: [string, string] = ['valid_until', 'required'];
+const NO_REASON: [string, string] = ['reason', 'required'];
+
+describe('a new grant that leaves its end date or its reason unsaid', () => {
+  it('is refused 400 VALIDATION_FAILED, required at each one missing; nothing is stored', async () => {
+    const h = await boot();
+    const base = { user_id: 'u_1', permission_set: 'qa_alpha' };
+    const cases: Array<[Record<string, unknown>, Array<[string, string]>]> = [
+      [{}, [NO_END, NO_REASON]],
+      [{ valid_until: null, reason: null }, [NO_END, NO_REASON]],
+      [{ reason: REASON }, [NO_END]],
+      [{ reason: REASON, valid_from: at(HOUR) }, [NO_END]],
+      [{ valid_until: at(HOUR) }, [NO_REASON]],
+      [{ valid_until: at(HOUR), reason: '   ' }, [NO_REASON]],
+      [{ valid_until: at(-HOUR) }, [NO_REASON, ['valid_until', 'invalid_value']]],
+    ];
+    for (const [terms, faults] of cases) {
+      expectFaults(
+        await refusalOf(() => h.engine.insert(GRANTS, { ...base, ...terms }, { context: ADMIN } as any)),
+        faults,
+        JSON.stringify(terms),
+      );
+    }
+    expect(await grantsOf(h)).toHaveLength(0);
+  });
+
+  it('refuses the whole array insert when one row carries it', async () => {
+    const h = await boot();
+    expectFaults(await refusalOf(() => h.engine.insert(
+      GRANTS, [row({ valid_until: at(HOUR) }), row({}, 'u_2')], { context: ADMIN } as any,
+    )), [NO_END]);
+    expect(await grantsOf(h)).toHaveLength(0);
+  });
+
+  it("answers each field in the writer's language", async () => {
+    const h = await boot();
+    const err = await refusalOf(() => h.engine.insert(
+      GRANTS, { user_id: 'u_1', permission_set: 'qa_alpha' }, { context: { ...ADMIN, locale: 'zh-CN' } } as any,
+    ));
+    expect(envelopeOf(err).fields.map((f) => f.message))
+      .toEqual([GRANT_END_REQUIRED_COPY['zh-CN'], GRANT_REASON_REQUIRED_COPY['zh-CN']]);
+  });
+
+  it('a grant naming no permission set is told that, by the engine', async () => {
+    const h = await boot();
+    const env = envelopeOf(await refusalOf(() => h.engine.insert(GRANTS, { user_id: 'u_1' }, { context: ADMIN } as any)));
+    expect(env.fields.map((f) => [f.field, f.code])).toEqual([['permission_set', 'required']]);
+  });
+});
+
+describe("the set a new account starts with (Create User, Add SSO users)", () => {
+  const starts = { user_id: 'u_1', permission_set: 'qa_alpha' };
+
+  it('is stored with no end date and no reason when the write is marked for that user', async () => {
+    const h = await boot();
+    await h.engine.insert(GRANTS, starts, { context: markAccountCreationGrant(ADMIN, 'u_1') } as any);
+    expect(await grantsOf(h)).toHaveLength(1);
+  });
+
+  it('the mark speaks for no one else, and excuses no passed end date', async () => {
+    const h = await boot();
+    const context = markAccountCreationGrant(ADMIN, 'u_1');
+    expectFaults(await refusalOf(() => h.engine.insert(GRANTS, { ...starts, user_id: 'u_2' }, { context } as any)), [NO_END, NO_REASON]);
+    expectEndPassed(await refusalOf(() => h.engine.insert(GRANTS, { ...starts, valid_until: at(-HOUR) }, { context } as any)));
+  });
+
+  it('nothing a request body can carry sets it: the same words in JSON are refused', async () => {
+    const h = await boot();
+    const context = JSON.parse(JSON.stringify({ ...ADMIN, accountCreationGrant: 'u_1', 'objectstack.core.accountCreationGrant': 'u_1' }));
+    expectFaults(await refusalOf(() => h.engine.insert(GRANTS, starts, { context } as any)), [NO_END, NO_REASON]);
+  });
+});
+
+describe('an update', () => {
+  /** An open-ended grant with no reason, as rows written before this rule are stored. */
+  const legacy = (h: Harness, id: string, user_id = 'u_1') =>
+    h.engine.insert(GRANTS, { id, user_id, permission_set: 'qa_alpha' }, { context: SYS } as any);
+  const patch = (h: Harness, id: string, data: Record<string, unknown>) =>
+    h.engine.update(GRANTS, { id, ...data }, { context: ADMIN } as any);
+
+  it('that clears an end date or a reason the row has is refused; the row is unchanged', async () => {
+    const h = await boot();
+    const until = at(HOUR);
+    await h.engine.insert(GRANTS, { id: 'g_1', ...row({ valid_until: until }) }, { context: ADMIN } as any);
+    expectFaults(await refusalOf(() => patch(h, 'g_1', { valid_until: null })), [NO_END]);
+    expectFaults(await refusalOf(() => patch(h, 'g_1', { reason: '' })), [NO_REASON]);
+    expectFaults(await refusalOf(() => patch(h, 'g_1', { valid_until: null, reason: null })), [NO_END, NO_REASON]);
+    expectFaults(await refusalOf(() => h.engine.update(
+      GRANTS, { reason: null }, { where: { permission_set: 'qa_alpha' }, multi: true, context: ADMIN } as any,
+    )), [NO_REASON], 'by predicate');
+    const [stored] = await grantsOf(h);
+    expect([new Date(stored.valid_until).toISOString(), stored.reason]).toEqual([until, REASON]);
+  });
+
+  it('of a row that has neither lands: an unrelated edit, an echo of the empty terms, and filling in one of them', async () => {
+    const h = await boot();
+    await legacy(h, 'g_1');
+    await patch(h, 'g_1', { valid_from: at(-HOUR) });
+    await patch(h, 'g_1', { user_id: 'u_1', permission_set: 'qa_alpha', valid_until: null, reason: null });
+    const until = at(HOUR);
+    await patch(h, 'g_1', { valid_until: until });
+    const [stored] = await grantsOf(h);
+    expect([new Date(stored.valid_until).toISOString(), stored.reason ?? null]).toEqual([until, null]);
+  });
+
+  it('that points a grant at another user or another set is judged as a new grant, on the row it leaves', async () => {
+    const h = await boot();
+    await legacy(h, 'g_1');
+    expectFaults(await refusalOf(() => patch(h, 'g_1', { user_id: 'u_2' })), [NO_END, NO_REASON]);
+    expectFaults(await refusalOf(() => patch(h, 'g_1', { permission_set: 'qa_beta', reason: REASON })), [NO_END]);
+    expect((await grantsOf(h))[0]).toMatchObject({ user_id: 'u_1', permission_set: 'qa_alpha' });
+
+    await patch(h, 'g_1', { user_id: 'u_2', valid_until: at(HOUR), reason: REASON });
+    expect(await grantsOf(h, 'u_2')).toHaveLength(1);
+    // Both terms are on the row by now, so naming another set needs neither again.
+    await patch(h, 'g_1', { permission_set: 'qa_beta' });
+    expect((await grantsOf(h, 'u_2'))[0]).toMatchObject({ permission_set: 'qa_beta', reason: REASON });
+  });
+
+  it('that points an ended grant at another user is refused: it would give no access', async () => {
+    const h = await boot();
+    await h.engine.insert(GRANTS, { id: 'g_1', ...row({ valid_until: at(-HOUR) }) }, { context: SYS } as any);
+    expectEndPassed(await refusalOf(() => patch(h, 'g_1', { user_id: 'u_2' })));
+  });
+
+  it("a system writer's is not judged", async () => {
+    const h = await boot();
+    await h.engine.insert(GRANTS, { id: 'g_1', ...row({ valid_until: at(HOUR) }) }, { context: SYS } as any);
+    await h.engine.update(GRANTS, { id: 'g_1', valid_until: null, reason: null }, { context: SYS } as any);
+    expect((await grantsOf(h))[0].valid_until ?? null).toBeNull();
+  });
+});
 
 describe('a new grant whose end date has already passed', () => {
   it('is refused 400 VALIDATION_FAILED at valid_until, with or without a start; nothing is stored', async () => {
@@ -205,22 +349,24 @@ describe.each(['Asia/Shanghai', 'America/New_York'])('an end date written with n
     }
   });
 
-  it('is compared with a start written with a zone by instant', async () => {
+  it('is compared by instant with a start, written with a zone or without', async () => {
     const h = await boot();
     const [valid_until] = zoneless(-HOUR);
+    for (const valid_from of [at(-2 * HOUR), ...zoneless(-2 * HOUR)]) {
+      expectEndPassed(await refusalOf(() => h.engine.insert(GRANTS, row({ valid_from, valid_until }), { context: ADMIN } as any)));
+    }
+    // The other way round: a start with no zone beside an end that has one.
     expectEndPassed(await refusalOf(() => h.engine.insert(
-      GRANTS, row({ valid_from: at(-2 * HOUR), valid_until }), { context: ADMIN } as any,
+      GRANTS, row({ valid_from: zoneless(-2 * HOUR)[0], valid_until: at(-HOUR) }), { context: ADMIN } as any,
     )));
   });
 });
 
 describe('what stays accepted, or keeps its own answer', () => {
-  it('a future end date and no end date land', async () => {
+  it('a grant with a future end date and a reason lands', async () => {
     const h = await boot();
     await h.engine.insert(GRANTS, row({ valid_until: at(HOUR) }), { context: ADMIN } as any);
-    await h.engine.insert(GRANTS, row({}, 'u_2'), { context: ADMIN } as any);
     expect(await grantsOf(h)).toHaveLength(1);
-    expect((await grantsOf(h, 'u_2'))[0].valid_until ?? null).toBeNull();
   });
 
   it('an update that ends a stored grant lands: that is how a grant is ended', async () => {
@@ -231,10 +377,12 @@ describe('what stays accepted, or keeps its own answer', () => {
     expect(new Date((await grantsOf(h))[0].valid_until).toISOString()).toBe(ended);
   });
 
-  it('a system writer stores the window it was given', async () => {
+  it('a system writer stores the window it was given, open-ended included', async () => {
     const h = await boot();
     await h.engine.insert(GRANTS, row({ valid_until: at(-HOUR) }), { context: SYS } as any);
+    await h.engine.insert(GRANTS, { user_id: 'u_2', permission_set: 'qa_alpha' }, { context: SYS } as any);
     expect(await grantsOf(h)).toHaveLength(1);
+    expect((await grantsOf(h, 'u_2'))[0].valid_until ?? null).toBeNull();
   });
 
   it('a window that ends before it starts, and a value that is no datetime, keep the answers they had', async () => {
@@ -251,6 +399,12 @@ describe('what stays accepted, or keeps its own answer', () => {
 });
 
 describe('the sentence', () => {
+  it('every refusal is written in the same languages', () => {
+    for (const copy of [GRANT_END_REQUIRED_COPY, GRANT_REASON_REQUIRED_COPY]) {
+      expect(Object.keys(copy)).toEqual(Object.keys(GRANT_END_PASSED_COPY));
+    }
+  });
+
   it('folds a regional tag to its platform locale, and falls back to English', () => {
     expect(grantEndPassedMessage('zh-TW')).toBe(GRANT_END_PASSED_COPY['zh-Hant']);
     expect(grantEndPassedMessage('xx')).toBe(GRANT_END_PASSED_COPY.en);

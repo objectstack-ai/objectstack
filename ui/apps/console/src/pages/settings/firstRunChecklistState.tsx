@@ -25,6 +25,13 @@
  *   Home, so none of its reads (settings, members, invitations, connected
  *   access, first record) go out until the administrator reopens it from the
  *   account menu's 「Initial setup」 item ({@link useFirstRunChecklistEntry});
+ * - the invite row's two questions (members, invitations) only when the active
+ *   member's role may list invitations (`canListInvitations`): the capability
+ *   above is the platform's, held in every organization, while the server
+ *   judges the list on the membership role, and refused it with a 403 to a
+ *   platform administrator who is a plain member (objectstack#41600). A role
+ *   still being read is waited for; a role that may not, or none once
+ *   membership has resolved, leaves the row out as a failed read does;
  * - each answer is stored with the identity it was read for (organization,
  *   user, capability set), so an answer read for another one is never drawn.
  *
@@ -36,6 +43,7 @@
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import {
+  canListInvitations,
   connectAssistantPath,
   resolveSetupAppPath,
   useAdapter,
@@ -98,7 +106,7 @@ export interface ChecklistReadings {
   basics: OrganizationBasics;
   /** `undefined` when this session may not write mail, or its read failed. */
   mail?: { done: boolean };
-  /** `undefined` while unread, or when members or invitations are unreadable. */
+  /** `undefined` while unread, or when members or invitations are unreadable or not this role's to list. */
   colleagues?: boolean;
   /** The built-in AI, as `readChecklistSettings` answers it. */
   ai?: ChecklistSettingsState['ai'];
@@ -194,7 +202,8 @@ export function useFirstRunChecklistEntry(): FirstRunChecklistEntry | null {
 
 /** Reads the checklist once and hands it to every place it is drawn. */
 export function FirstRunChecklistProvider({ children }: { children: ReactNode }) {
-  const { user, activeOrganization, getMembers, listInvitations, getAuthConfig } = useAuth();
+  const { user, activeOrganization, activeMember, isMembershipResolved, getMembers, listInvitations, getAuthConfig } =
+    useAuth();
   const { systemPermissions } = usePermissions();
   const { apps } = useMetadata();
   const dataSource = useAdapter();
@@ -273,15 +282,6 @@ export function FirstRunChecklistProvider({ children }: { children: ReactNode })
           return;
         }
         setLoaded({ identity, settings: found });
-        // Only an administrator's checklist asks who else is here.
-        Promise.all([getMembers(orgId), listInvitations(orgId)])
-          .then(([members, invitations]) => {
-            if (!cancelled) setInvited({ identity, colleagues: hasInvitedColleagues(members, invitations) });
-          })
-          .catch(() => {
-            // Members or invitations unreadable: the invite row is left out.
-            if (!cancelled) setInvited({ identity, colleagues: null });
-          });
       })
       .catch(() => {
         // A settings service that is absent or failing shows no checklist.
@@ -289,13 +289,44 @@ export function FirstRunChecklistProvider({ children }: { children: ReactNode })
     return () => {
       cancelled = true;
     };
-    // `getMembers` / `listInvitations` are the provider's stable callbacks;
-    // the reads re-run on who is signed in, where, and what they may do, all
+    // The reads re-run on who is signed in, where, and what they may do, all
     // of which `identity` carries, and once a quiet checklist is reopened.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [identity, quiet]);
 
   const settings = loaded && loaded.identity === identity ? loaded.settings : null;
+
+  // Whether the active member's role may list invitations; `null` while the
+  // role is being read. A row of another organization is the one a switch is
+  // leaving, never this one's answer. No row once membership has resolved is
+  // "may not": the checklist settles instead of waiting for ever.
+  const mayListInvitations =
+    activeMember && activeMember.organizationId === orgId
+      ? canListInvitations(activeMember.role)
+      : isMembershipResolved
+        ? false
+        : null;
+  // Only an administrator's checklist asks who else is here, and only for a
+  // role the server answers.
+  const askColleagues = settings !== null && mayListInvitations === true;
+  useEffect(() => {
+    if (!askColleagues || !identity || !orgId) return;
+    let cancelled = false;
+    Promise.all([getMembers(orgId), listInvitations(orgId)])
+      .then(([members, invitations]) => {
+        if (!cancelled) setInvited({ identity, colleagues: hasInvitedColleagues(members, invitations) });
+      })
+      .catch(() => {
+        // Members or invitations unreadable: the invite row is left out.
+        if (!cancelled) setInvited({ identity, colleagues: null });
+      });
+    return () => {
+      cancelled = true;
+    };
+    // `getMembers` / `listInvitations` are the provider's stable callbacks;
+    // `identity` carries the organization.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [askColleagues, identity]);
   const colleaguesRead = invited && invited.identity === identity ? invited : null;
   const colleagues = colleaguesRead?.colleagues ?? undefined;
   const dismissed = recordKey !== null && (hiddenKey === recordKey || wasDismissed(deviceStorage(), recordKey));
@@ -339,13 +370,13 @@ export function FirstRunChecklistProvider({ children }: { children: ReactNode })
   // out before every reading is in drew a count that grew in place after each
   // full page load (0/2, then 1/4) and read differently from page to page.
   // The checklist is handed out once every reading it will draw has settled:
-  // answered, or failed (a failed reading leaves its row out, as before).
+  // answered, failed, or not this role's to ask (either leaves its row out).
   // Latched per identity, so a later re-read (an assistant connected, a
   // localization save) never takes the pill away while it reads again.
   const settled =
     settings !== null &&
     profile !== null &&
-    colleaguesRead !== null &&
+    (colleaguesRead !== null || mayListInvitations === false) &&
     (!assistantPath || assistant.state !== 'loading') &&
     !launcher.pending &&
     (!profile.addedRows.includes('first_record') || firstRecordKey === null || firstRecordRead !== null);

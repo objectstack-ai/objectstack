@@ -1633,10 +1633,10 @@ export class ObjectStackProtocolImplementation implements
         name: string,
         binding: string | null,
         artifactBacked: boolean,
-        source: string,
+        source: string, actor?: string,
     ): { intent: 'override-artifact' | 'runtime-only'; deriveRestoredBody: (historyBody: unknown) => Promise<unknown> } {
         // [#29985 codemod] The body moved to `protocol-class-head.ts`; it reaches this class through `protocol-host.ts`.
-        return ProtocolClassHeadFacet.restoreWriteFor(protocolHost(this), singularType, name, binding, artifactBacked, source);
+        return ProtocolClassHeadFacet.restoreWriteFor(protocolHost(this), singularType, name, binding, artifactBacked, source, actor);
     }
 
     /**
@@ -1915,6 +1915,7 @@ export class ObjectStackProtocolImplementation implements
             credentialChannelFor: (...a) => this.credentialChannelFor(...a),
             foldStoredCollection: (...a) => this.foldStoredCollection(...a),
             getOverlayRepo: (...a) => this.getOverlayRepo(...a),
+            heldNameHost: () => protocolHost(this),
             hierarchyResolverMounted: (...a) => this.hierarchyResolverMounted(...a),
             objectNamespaceObjectNameClash: (...a) => this.objectNamespaceObjectNameClash(...a),
             objectNamespacePrefixViolation: (...a) => this.objectNamespacePrefixViolation(...a),
@@ -7912,11 +7913,11 @@ export class ObjectStackProtocolImplementation implements
      * publish and the draft discard naming none. `packageId` is that draft's
      * binding, `null` for the package-unbound draft alone.
      *
-     * An `ambiguous` address (two or more packages, refused by those doors)
-     * serves the package-unbound draft `headAt` answers there; with none
-     * (`bestEffort`), [#42621] `readMetaItem` refuses drafts two or more
-     * ENABLED packages hold (409), serves one enabled holder's beside disabled
-     * ones, and otherwise keeps ADR-0048 §3.3's first match, `version: null`.
+     * An `ambiguous` address (`bestEffort`: two or more packages) serves the
+     * package-unbound draft `headAt` answers there. With none stored, [#42621,
+     * #42667] the holders decide (`judgeAmbiguousDraftHolders`): two or more
+     * ENABLED are refused (409), one is served under its `version`, none is no
+     * pending draft. No first match is left (ADR-0048 §3.3).
      *
      * Before, the read took its content from the item's ACTIVE rows
      * ({@link packagelessReadAddress}). Over an item never published into a

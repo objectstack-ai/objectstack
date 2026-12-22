@@ -303,6 +303,18 @@ describe('pdfContentDisposition — total over every name', () => {
 });
 
 describe('the print door — the refusals card ③ pins, relayed through the door', () => {
+  it('a record the caller cannot read, asked for in Chinese: RECORD_NOT_FOUND / 404 with its userMessage in Chinese', async () => {
+    const d = door();
+    await d.ready();
+    const answer = await d.call({
+      bearer: 'alice',
+      body: { ...INVOICE, recordId: 'inv_bob' },
+      headers: { 'accept-language': 'zh-CN,zh;q=0.9' },
+    });
+    expect(envelope(answer)).toEqual(['RECORD_NOT_FOUND', 404]);
+    expect(answer.body.error.userMessage).toBe(BUILTIN_OPERATION_MESSAGES['zh-CN']!.record_not_found);
+  });
+
   it('no render driver configured: SERVICE_UNAVAILABLE / 503, reported, before anything is minted or read', async () => {
     const d = door({ placement: { state: 'unconfigured', reason: 'No print engine is configured. Set OS_PRINT_CHROMIUM_PATH.' } });
     const logged = quietFaultLog();
@@ -408,14 +420,25 @@ describe("the print door — its own 5xx sentences, in the request's language", 
     };
   }
 
-  /** The three failures the card names, each with the door setup that produces it and the catalog key it answers. */
+  /** The door's failures, each with the door setup that produces it and the catalog key it answers. */
   const FAILURES: Array<{ name: string; code: string; status: number; key: string; setup: () => DoorSetup }> = [
     {
-      name: 'no print engine ready',
+      // The deployment never set an engine up: the print service is on the
+      // always-on slate, so this is every deployment that does not print.
+      name: 'no print engine configured',
+      code: 'SERVICE_UNAVAILABLE',
+      status: 503,
+      key: 'print_engine_unconfigured',
+      setup: () => ({ placement: { state: 'unconfigured', reason: 'No print engine is configured. Set OS_PRINT_CHROMIUM_PATH.' } }),
+    },
+    {
+      name: 'an engine set up and not ready',
       code: 'SERVICE_UNAVAILABLE',
       status: 503,
       key: 'print_engine_unavailable',
-      setup: () => ({ placement: { state: 'unconfigured', reason: 'No print engine is configured. Set OS_PRINT_CHROMIUM_PATH.' } }),
+      setup: () => ({
+        placement: { state: 'misconfigured', placement: null, reason: 'Both placements are set at /srv/secret.' },
+      }),
     },
     {
       name: 'the render ran past its time',
@@ -461,7 +484,7 @@ describe("the print door — its own 5xx sentences, in the request's language", 
   }
 
   it('the English sentences are the ones the door answered before they were localized', () => {
-    expect(FAILURES.map((f) => BUILTIN_OPERATION_MESSAGES.en[f.key])).toEqual([
+    expect(FAILURES.slice(1).map((f) => BUILTIN_OPERATION_MESSAGES.en[f.key])).toEqual([
       'Records cannot be printed to a file right now: the print engine is not ready. The server log records why.',
       'The record could not be printed to a file in the time a print is allowed.',
       'The record could not be printed to a file because of an error on the server.',
@@ -469,7 +492,7 @@ describe("the print door — its own 5xx sentences, in the request's language", 
   });
 
   it('a base language reaches its regional catalog (ja → ja-JP); a language the catalog lacks answers English', async () => {
-    const [unavailable] = FAILURES;
+    const unavailable = FAILURES.find((f) => f.key === 'print_engine_unavailable');
     const ja = await printAs(unavailable!.setup(), { 'accept-language': 'ja' });
     expect(ja.body.error.message).toBe(BUILTIN_OPERATION_MESSAGES['ja-JP'].print_engine_unavailable);
     const de = await printAs(unavailable!.setup(), { 'accept-language': 'de-DE' });
