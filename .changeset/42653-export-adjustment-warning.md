@@ -5,7 +5,7 @@
 
 fix(cli): `os package export` no longer prints an install line for a package an install refuses as it is
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 `os package export` writes every package as the runtime served it, and its closing lines printed an `os package install` line for each one. A package carrying access adjustments of an installed app (usually a `.custom` pair) was listed like the rest, and installing it in another environment was then refused.
