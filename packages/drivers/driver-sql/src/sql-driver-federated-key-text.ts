@@ -24,7 +24,8 @@
  * | anything else (text, a uuid, PostgreSQL's `numeric` and MySQL's `decimal`, which are exact) | nothing |
  *
  * MySQL reads the number a text starts with, so there `'9007199254740993.5x'` is
- * judged as `'9007199254740993.5'`.
+ * judged as `'9007199254740993.5'`. Digits alone it reads exactly:
+ * `'9007199254740993x'` is row ...993, never a neighbour (#43368).
  *
  * A column whose type was not read refuses nothing, as before.
  *
@@ -155,7 +156,11 @@ async function postgresColumns(runner: Pick<Knex, 'raw'>, path: string[]): Promi
   return rows.map(({ name, type }) => [name, /^int[248]$/.test(type) ? PG_INTEGER : /^float[48]$/.test(type) ? PG_FLOAT : undefined]);
 }
 
-/** A `decimal` is left out: MySQL compares one with a text as a decimal, exactly, so `'1.00'` names the key 1.00. */
+/**
+ * A `decimal` is left out: MySQL compares one with a single text as a decimal,
+ * exactly, so `'1.00'` names the key 1.00 and `'1.004'` names none. A list of
+ * texts it compares as doubles, plain digits too (#43363).
+ */
 async function mysqlColumns(runner: Pick<Knex, 'raw'>, path: string[]): Promise<Array<[string, KeyColumn | undefined]>> {
   const [rows] = (await runner.raw(
     'SELECT COLUMN_NAME AS name, DATA_TYPE AS type FROM information_schema.COLUMNS ' +

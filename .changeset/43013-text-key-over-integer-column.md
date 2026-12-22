@@ -19,7 +19,7 @@ On an external object that declares `id` as text over an integer key, the databa
 - A filter on a lookup whose remote column is an integer follows the same rule.
 - On MySQL, which reads the number a text starts with, `"9007199254740993.5x"` is refused like `"9007199254740993.5"`.
 - Over a floating-point key column, and over a decimal one on SQLite, only a fraction or an exponent that no JavaScript number holds is refused. A SQLite decimal declared with no fraction digits follows the integer rule.
-- A decimal key on MySQL and PostgreSQL is unchanged. The database compares it exactly, so `"1.00"` names the key 1.00.
+- A decimal key on MySQL and PostgreSQL is unchanged. The database compares it with a single text exactly, so `"1.00"` names the key 1.00 and `"1.004"` names none.
 - A table whose key is really text is unchanged: `"1.0"` and `"7e22"` are ordinary keys there. So are the platform's own tables, and SQL Server and Oracle.
 
 The driver reads the column types from the database's catalog, once per table, the first time a request carries such a text.

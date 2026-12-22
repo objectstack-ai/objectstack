@@ -29,7 +29,8 @@ const EVEN = '9007199254740992';
 const ODD = '9007199254740993';
 const NEXT = '9007199254740994';
 const SMALLEST = '-9223372036854775808';
-const KEYS = [SMALLEST, '1', EVEN, ODD, NEXT];
+const LARGEST = '9223372036854775807';
+const KEYS = [SMALLEST, '1', EVEN, ODD, NEXT, LARGEST];
 /** Each names no row of `NUMBERS`, or names it in a spelling the database rounds. */
 const ROUNDED = [
   `${ODD}.0`, `${ODD}.5`, `${ODD}e0`, `${ODD}.`, '1.0', '1e0', '.1e1',
@@ -138,7 +139,7 @@ for (const cell of DIALECT_CELLS) {
         }
         expect(await driver.update(NUMBERS, ODD, { title: 'changed' }, BYPASS)).toMatchObject({ title: 'changed' });
         expect(await driver.delete(NUMBERS, EVEN, BYPASS)).toBe(true);
-        expect(await titles(NUMBERS)).toEqual([SMALLEST, '1', NEXT, 'changed'].sort());
+        expect(await titles(NUMBERS)).toEqual([SMALLEST, '1', NEXT, LARGEST, 'changed'].sort());
       });
 
       it('the same texts are whole keys in a table keyed by text', async () => {
@@ -163,6 +164,42 @@ for (const cell of DIALECT_CELLS) {
       });
 
       if (c.label.includes('mysql')) {
+        it('MySQL: a decimal column compares one text exactly, whatever its spelling', async () => {
+          const table = 'os43013_decimal';
+          const knex = driver.getKnex();
+          const cases = [
+            ['decimal(30,0)', [EVEN, ODD, NEXT], [
+              [`${EVEN}.5`, []], [`${ODD}.4`, []], [`${ODD}.0`, [ODD]], [`${ODD}e0`, [ODD]], ['9.007199254740993e15', [ODD]],
+            ]],
+            ['decimal(30,2)', [`${EVEN}.00`, `${ODD}.00`, `${ODD}.50`], [
+              [`${EVEN}.505`, []], [`${ODD}.004`, []], [`${ODD}.500`, [`${ODD}.50`]], [`${ODD}.5e0`, [`${ODD}.50`]], [ODD, [`${ODD}.00`]],
+            ]],
+          ] as const;
+          for (const [type, keys, texts] of cases) {
+            await knex.raw(`drop table if exists ${table}`);
+            // `id` is read through an index, `parent` is not.
+            await knex.raw(`create table ${table} (id ${type} primary key, parent ${type}, title varchar(50))`);
+            for (const key of keys) await knex.raw(`insert into ${table} values ('${key}', '${key}', '${key}')`);
+            driver.registerExternalObject({
+              name: table, external: { remoteName: table },
+              fields: { id: { type: 'text' }, title: { type: 'text' }, parent: { type: 'lookup', reference: table } },
+            } as never);
+            for (const [text, reached] of texts) {
+              expect(await titles(table, { id: text }), `${type} id ${text}`).toEqual(reached);
+              expect(await titles(table, { parent: text }), `${type} parent ${text}`).toEqual(reached);
+              expect(await titles(table, { parent: { $gte: text, $lte: text } }), `${type} range ${text}`).toEqual(reached);
+              const trx = await driver.beginTransaction();
+              try {
+                expect(await driver.delete(table, text, { bypassTenantAudit: true, transaction: trx } as never), `${type} delete ${text}`)
+                  .toBe(reached.length === 1);
+              } finally {
+                await driver.rollback(trx);
+              }
+            }
+          }
+          await knex.raw(`drop table ${table}`);
+        });
+
         it('MySQL: a number followed by other characters is judged by the number', async () => {
           for (const id of [`${ODD}.5x`, '1.0abc', '1e0 x']) {
             await expect(titles(NUMBERS, { id }), id).rejects.toMatchObject(refusedFilter);
