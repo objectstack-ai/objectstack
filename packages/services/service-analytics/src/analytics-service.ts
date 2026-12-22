@@ -7,7 +7,7 @@ import type {
   CubeMeta,
   DatasetSelection,
 } from '@objectstack/spec/contracts';
-import { percentScaleOf, AggregationFunction, type Cube, type FilterCondition, type FixedReadLeaf } from '@objectstack/spec/data';
+import { percentScaleOf, referenceTargetOf, AggregationFunction, type Cube, type FilterCondition, type FixedReadLeaf } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import type { Dataset } from '@objectstack/spec/ui';
 // [#6761] The ONE shared `I18nLabel → string` resolver (#6765, maintainer
@@ -906,24 +906,59 @@ function namedQueryFields(
 }
 
 /**
+ * The object a reference field declares as its target, read as the engine reads
+ * it (`relationConditionSites`): every reference type (`referenceTargetOf`, the
+ * spec's one arbiter, which also answers a `user` field), off the declaration
+ * `provider` holds. `undefined` for a field that is no reference or declares no
+ * readable target; a field's NAME is never an answer, whatever object shares it.
+ */
+function declaredReferenceTarget(provider: ObjectDeclarationProvider): HopReference {
+  return (object, field) => {
+    try {
+      return referenceTargetOf((provider(object)?.fields as Record<string, unknown> | undefined)?.[field]);
+    } catch {
+      return undefined;
+    }
+  };
+}
+
+/**
  * The fields the filters of a query name as written and {@link namedQueryFields}
  * does not judge as such: every written key (one whose empty list folds to a
  * constant binds nothing), and the related object's columns, keys and
  * `{ $field }` referents alike, inside a nested-relation condition.
  *
- * Read by the withheld-field refusal alone, whose rule is about what a request
- * NAMES. It is kept out of the object and field-level admissions on purpose:
- * the engine reads a nested relation's object as the caller and judges the
- * caller's grants on it there (#20887).
+ * Read by the withheld-field refusal and, for the objects alone, by
+ * {@link AnalyticsService.assertRelationTargetsAdmitted}. It is kept out of the
+ * field-level admission on purpose: the engine reads a nested relation's object
+ * as the caller and judges the caller's field grants on it there (#20887).
+ *
+ * A nested relation is the engine's to evaluate, so the object each one reaches
+ * is the one the engine reaches: `targetOf`, the target the field declares
+ * ({@link declaredReferenceTarget}). A field that declares none reaches
+ * nothing, and the fields under it are named on no object; the engine refuses
+ * the condition. `referenceOf` stays the resolver of a dotted filter member,
+ * which the strategies join.
  */
 function writtenFilterFields(
   query: AnalyticsQuery,
   cube: Cube,
   datasetScope: DatasetScope | undefined,
   referenceOf: HopReference | undefined,
+  targetOf: HopReference,
 ): NamedField[] {
   const baseObject = typeof cube.sql === 'string' ? cube.sql.trim() : '';
   if (!baseObject || !BARE_IDENTIFIER.test(baseObject)) return [];
+  const related = (path: readonly string[]): NamedField[] => {
+    const fields: NamedField[] = [];
+    let object: string | undefined = baseObject;
+    for (const field of path) {
+      if (object === undefined) return fields;
+      fields.push({ object, field, role: 'predicate' });
+      object = targetOf(object, field);
+    }
+    return fields;
+  };
   const columnOf = (member: string): string => {
     const entry = declaredMemberEntry(cube, member, 'any');
     return typeof entry?.sql === 'string' ? entry.sql.trim() : member;
@@ -935,16 +970,18 @@ function writtenFilterFields(
   ];
   const out: NamedField[] = [];
   for (const { relation, key, condition } of filters.flatMap(writtenConditions)) {
-    const [head, ...rest] = [...relation, key];
-    // The key of a nested relation reaches the engine as written, so its head
-    // is a field of the queried object; any other key is a filter member.
-    const path = [rest.length > 0 || isNestedRelationCondition(condition) ? head : columnOf(head), ...rest];
-    const fields = fieldsOfColumnSql(cube, baseObject, path.join('.'), 'predicate', referenceOf) ?? [];
-    out.push(...(isPresenceCondition(condition) ? markPresence(fields) : fields));
-    if (relation.length === 0 || isNestedRelationCondition(condition)) continue;
-    for (const referent of comparandReferents(condition)) {
-      out.push(...(fieldsOfColumnSql(cube, baseObject, [...path.slice(0, -1), referent].join('.'), 'predicate', referenceOf) ?? []));
+    if (relation.length === 0 && !isNestedRelationCondition(condition)) {
+      const fields = fieldsOfColumnSql(cube, baseObject, columnOf(key), 'predicate', referenceOf) ?? [];
+      out.push(...(isPresenceCondition(condition) ? markPresence(fields) : fields));
+      continue;
     }
+    // The key of a nested relation reaches the engine as written, so its head
+    // is a field of the queried object, never a cube member.
+    const depth = relation.length + key.split('.').length;
+    const fields = related([...relation, ...key.split('.')]);
+    out.push(...(fields.length === depth && isPresenceCondition(condition) ? markPresence(fields) : fields));
+    if (isNestedRelationCondition(condition)) continue;
+    for (const referent of comparandReferents(condition)) out.push(...related([...relation, ...referent.split('.')]));
   }
   return out;
 }
@@ -2734,7 +2771,7 @@ export class AnalyticsService implements IAnalyticsService {
     assertNoWithheldFieldNamed(
       [
         ...namedQueryFields(query, cube, datasetScope, this.hopReference),
-        ...writtenFilterFields(query, cube, datasetScope, this.hopReference),
+        ...writtenFilterFields(query, cube, datasetScope, this.hopReference, declaredReferenceTarget(provider)),
       ],
       provider,
       this.logger,
@@ -2743,13 +2780,13 @@ export class AnalyticsService implements IAnalyticsService {
 
   /**
    * The object half for the objects a filter reaches only inside a
-   * nested-relation condition: exposure, then the object read grant, as the
-   * data door asks them of a relation's target before it judges the target's
-   * fields. {@link queryObjects} leaves them out because no strategy here reads
+   * nested-relation condition: exposure, as the data door asks it of a
+   * relation's target, then the object read grant, which the engine asks when
+   * it reads the target as the caller. Both come before the target's fields are
+   * judged. {@link queryObjects} leaves them out because no strategy here reads
    * them (the engine does, as the caller); a refusal about one of their fields
-   * still must not come before these answers. A name the host declares no
-   * object for (a condition under a field that is no relation) is the engine's
-   * to refuse.
+   * still must not come before these answers. A condition under a field that is
+   * no relation reaches no object here and is the engine's to refuse.
    */
   private async assertRelationTargetsAdmitted(
     query: AnalyticsQuery,
@@ -2757,8 +2794,21 @@ export class AnalyticsService implements IAnalyticsService {
     datasetScope: DatasetScope | undefined,
     context: ExecutionContext | undefined,
   ): Promise<void> {
+    const targets = this.relationTargets(query, cube, datasetScope);
+    if (targets.size === 0) return;
+    this.assertQueryObjectsExposed(targets);
+    await this.assertReadAdmitted(targets, context);
+  }
+
+  /** The objects {@link assertRelationTargetsAdmitted} asks about. */
+  private relationTargets(
+    query: AnalyticsQuery,
+    cube: Cube | undefined,
+    datasetScope: DatasetScope | undefined,
+  ): Set<string> {
+    const targets = new Set<string>();
     const provider = this.objectDeclarationProvider;
-    if (!provider || !cube) return;
+    if (!provider || !cube) return targets;
     const own = typeof cube.sql === 'string' ? cube.sql.trim() : '';
     // A lookup that throws reached no answer: the object is asked about below,
     // where the same throw refuses the query fail-closed.
@@ -2769,13 +2819,10 @@ export class AnalyticsService implements IAnalyticsService {
         return true;
       }
     };
-    const targets = new Set<string>();
-    for (const { object } of writtenFilterFields(query, cube, datasetScope, this.hopReference)) {
+    for (const { object } of writtenFilterFields(query, cube, datasetScope, this.hopReference, declaredReferenceTarget(provider))) {
       if (object !== own && !targets.has(object) && declares(object)) targets.add(object);
     }
-    if (targets.size === 0) return;
-    this.assertQueryObjectsExposed(targets);
-    await this.assertReadAdmitted(targets, context);
+    return targets;
   }
 
   /**
@@ -3527,19 +3574,31 @@ export class AnalyticsService implements IAnalyticsService {
       return { admitted: false, unresolved: !isAdmissionVerdict(e) };
     }
 
-    const cube = compiled.cube;
+    // The filters keyed as a query of the dataset keys them, so a member is
+    // judged by the filter it would run with.
+    const { compiled: asked } = bindDatasetFiltersToObjectFields(compiled, {} as DatasetSelection, this.getObjectFieldNames?.(dataset.object));
+    const cube = asked.cube;
     const datasetScope: DatasetScope = {
-      filter: compiled.filter,
-      measureFilters: compiled.measureFilters,
-      measureDurations: compiled.durations,
+      filter: asked.filter,
+      measureFilters: asked.measureFilters,
+      measureDurations: asked.durations,
     };
     const dimensions = new Set<string>();
     const measures = new Set<string>();
     let withheld = false;
     let unresolved = false;
     const judge = async (member: string, query: AnalyticsQuery): Promise<boolean> => {
+      const targets = this.relationTargets(query, cube, datasetScope);
       try {
-        await this.assertRelationTargetsAdmitted(query, cube, datasetScope, context);
+        if (targets.size > 0) this.assertQueryObjectsExposed(targets);
+      } catch (e) {
+        // Not served to anyone, so an author defect and not a withholding.
+        if (isAdmissionVerdict(e)) this.reportDatasetCatalogDefect(`${dataset.name}.${member}`, e);
+        else unresolved = true;
+        return false;
+      }
+      try {
+        if (targets.size > 0) await this.assertReadAdmitted(targets, context);
       } catch (e) {
         if (isAdmissionVerdict(e)) withheld = true;
         else unresolved = true;
@@ -3722,6 +3781,19 @@ export class AnalyticsService implements IAnalyticsService {
     await this.assertSelectionMembersDeclared(dataset, compiled, selection, context);
     this.logger.debug(`[Analytics] queryDataset "${dataset.name}" (object=${dataset.object}, include=${(dataset.include ?? []).join(',') || '—'})`);
 
+    // [#30526] Tokens resolved ONCE, here, for every reader of the filters: the
+    // executor, which computes the numbers (its own resolution is then the
+    // identity), and `drillScopes` below, which states the same filters to the
+    // drill. Two resolutions could straddle a period boundary, and the drill
+    // would list another period than the number counted.
+    const resolved = resolveSelectionTokens(compiled, selection, context);
+    // [#25814] …and the dataset's filters keyed by the OBJECT fields they name,
+    // never by a member that happens to share the name: see
+    // `dataset-filter-field-binding.ts`. Bound ONCE, before the two faces part,
+    // so the draft preview and the live door — and on each of them the gates
+    // and the evaluator — read one query.
+    const bound = bindDatasetFiltersToObjectFields(resolved.compiled, resolved.selection, this.getObjectFieldNames?.(dataset.object));
+
     // ── ADR-0037 P3 — draft data preview ────────────────────────────────────
     // When the request renders the as-if-published world AND the base object
     // has a PENDING seed draft, evaluate the selection over the seed's rows in
@@ -3749,10 +3821,11 @@ export class AnalyticsService implements IAnalyticsService {
         // [#20917] …and the field-level gate, per query the executor issues,
         // over the same compiled dataset: a drafted seed row carries the same
         // fields the published ones do.
+        const previewed = bound.compiled;
         const previewScope: DatasetScope = {
-          filter: compiled.filter,
-          measureFilters: compiled.measureFilters,
-          measureDurations: compiled.durations,
+          filter: previewed.filter,
+          measureFilters: previewed.measureFilters,
+          measureDurations: previewed.durations,
         };
         const previewService = {
           query: async (q: AnalyticsQuery) => {
@@ -3771,10 +3844,10 @@ export class AnalyticsService implements IAnalyticsService {
             // now: `assertSelectionMembersDeclared` refuses it above, before
             // the branch, so the minting described above no longer serves a
             // caller-named measure on this path.
-            const minted = mintCallerMeasures(q.measures, compiled.cube, compiled.cube.name, compiled.durations);
+            const minted = mintCallerMeasures(q.measures, previewed.cube, previewed.cube.name, previewed.durations);
             const cube: Cube = Object.keys(minted).length > 0
-              ? { ...compiled.cube, measures: { ...compiled.cube.measures, ...minted } }
-              : compiled.cube;
+              ? { ...previewed.cube, measures: { ...previewed.cube.measures, ...minted } }
+              : previewed.cube;
             // The gates run in `ensureCube`'s order, then `query()`'s, so a
             // query with two mistakes is answered about the same one first on
             // every face. [#28201] …and an undeclared dimension is judged as
@@ -3785,8 +3858,8 @@ export class AnalyticsService implements IAnalyticsService {
             // [ADR-0021] An undeclared selection dimension no longer reaches
             // this branch (`assertSelectionMembersDeclared` refuses it first);
             // these gates now meet only a declared member over a stale field.
-            this.assertMeasureFields(q, cube, Object.keys(compiled.cube.measures), true, compiled.durations);
-            this.assertDimensionFields(q, cube, Object.keys(compiled.cube.dimensions), true);
+            this.assertMeasureFields(q, cube, Object.keys(previewed.cube.measures), true, previewed.durations);
+            this.assertDimensionFields(q, cube, Object.keys(previewed.cube.dimensions), true);
             // [#28257] …and the structured-JSON dimension door (#20807): a
             // grouped dimension over a `json` column is refused there, where
             // the evaluator grouped by each row's object value.
@@ -3806,9 +3879,9 @@ export class AnalyticsService implements IAnalyticsService {
             // have (a `runtimeFilter` typo) is refused `INVALID_FIELD` / 400
             // with `param: 'where'`, where the evaluator matched no row and
             // served `[]` — or, under an `$or`, served the other arm's rows.
-            this.assertWhereFields(q, cube, Object.keys(compiled.cube.dimensions));
+            this.assertWhereFields(q, cube, Object.keys(previewed.cube.dimensions));
             // [#21156] `query()` asks the caller-member gate after `ensureCube`.
-            this.assertCallerMeasuresResolvable(q, compiled.cube, compiled.cube, compiled.durations, context);
+            this.assertCallerMeasuresResolvable(q, previewed.cube, previewed.cube, previewed.durations, context);
             // [#21120] The body-column refusal rides this preview path too —
             // a drafted seed row carries the same stored body the published
             // ones do.
@@ -3823,10 +3896,10 @@ export class AnalyticsService implements IAnalyticsService {
             // not declare is refused with the live faces' one answer, where the
             // evaluator, which joins nothing, grouped every row under one
             // `null` key.
-            this.assertDimensionJoinsBacked(q, cube, compiled.allowedRelationships);
+            this.assertDimensionJoinsBacked(q, cube, previewed.allowedRelationships);
             // [#28558] …then a declared path to a column the related object
             // does not have, with the live faces' one answer.
-            this.assertRelationshipColumnsExist(q, cube, compiled.allowedRelationships);
+            this.assertRelationshipColumnsExist(q, cube, previewed.allowedRelationships);
             // [#28555] …and last, any member read through a relationship path
             // at all: the evaluator reads the base object's drafted seed rows
             // and joins nothing, so a BACKED `account.name` grouped every row
@@ -3862,6 +3935,11 @@ export class AnalyticsService implements IAnalyticsService {
               }
             };
             const rowFilters = lowerPreviewRowFilters(q, previewCube, declaredType, whereColumns, declaredShape, storedJsonClass);
+            // …and a `where` the live faces' own lowering refuses is refused here
+            // too, with that refusal, after this face's: every gate above reads
+            // a `where` through that lowering, and one filter has one answer on
+            // both faces.
+            normalizeAnalyticsFilterTree(q, NO_DATETIME_COLUMNS);
             // [#28765, #28798] …and a selection asking one column for two
             // values under one name (raw beside its own bucket, or two buckets
             // of it), with the refusal the ObjectQL strategy gives both live
@@ -3887,7 +3965,7 @@ export class AnalyticsService implements IAnalyticsService {
               previewCube,
               seedRows!,
               declaredType,
-              compiled.durations,
+              previewed.durations,
               // [#28691] …and each `where` member the live faces read from a
               // column spelled otherwise is read from that column.
               whereColumns,
@@ -3895,7 +3973,7 @@ export class AnalyticsService implements IAnalyticsService {
             );
           },
         } as IAnalyticsService;
-        const previewResult = await new DatasetExecutor(previewService).execute(compiled, selection, context);
+        const previewResult = await new DatasetExecutor(previewService).execute(previewed, bound.selection, context);
         // ADR-0021 result-column enrichment runs on this path too. Every key it
         // writes describes the dataset's OWN authored columns — a measure's
         // `label` / `format` / `currency` / `percentScale` / `builtinAggregate` /
@@ -3993,23 +4071,11 @@ export class AnalyticsService implements IAnalyticsService {
     // #5033 symptom wearing the opposite disguise — the caller's own mistake
     // reported as "no data", with no exception, no 4xx, no 5xx, just a warn and
     // a confident empty chart. See {@link hasDeclaredErrorEnvelope}.
-    // [#30526] Tokens resolved ONCE, here, for both readers of the filters: the
-    // executor, which computes the numbers (its own resolution is then the
-    // identity), and `drillScopes` below, which states the same filters to the
-    // drill. Two resolutions could straddle a period boundary, and the drill
-    // would list another period than the number counted.
-    const resolved = resolveSelectionTokens(compiled, selection, context);
     let result: AnalyticsResult;
     try {
       // [#20356] Through the call's own scope, never `this`: every query the
       // executor issues resolves `compiled`'s name to `compiled`, with no
       // registry write before, during or after admission.
-      //
-      // [#25814] …and the dataset's filters reach that cube keyed by the OBJECT
-      // fields they name, never by a dimension that happens to share the name:
-      // see `dataset-filter-field-binding.ts`. Only this face: the draft-preview
-      // branch above matches `row[key]`, which already reads the field.
-      const bound = bindDatasetFiltersToObjectFields(resolved.compiled, resolved.selection, this.getObjectFieldNames?.(dataset.object));
       const scoped = this.scopedService(this.requestScope(bound.compiled));
       const executor = new DatasetExecutor(scoped, orderLabels);
       result = options?.groupCount
@@ -6066,9 +6132,13 @@ function previewEvaluationCube(query: AnalyticsQuery, cube: Cube): Cube {
  * (`normalizeAnalyticsFilterTree` + `collectFilterLeaves`, as
  * {@link relationshipMembers} reads them), and each is resolved by
  * {@link declaredMemberEntry}'s `'any'` arm, the strategies' filter-member
- * lookup. A member that resolves to no declared entry, or to an expression or
- * a relationship path, is not listed: it is read as written, or was refused
- * before the evaluator runs.
+ * lookup. A member that resolves to no declared entry IS a column, read as
+ * written; one that resolves to a relationship path was refused before the
+ * evaluator runs ({@link AnalyticsService.assertPreviewJoinsNothing}).
+ *
+ * A member that resolves to neither (a `count` over `'*'`) reads no column of a
+ * drafted row. It is refused, never left out: the evaluator reads a member from
+ * the column listed here and from nowhere else.
  */
 function previewWhereColumns(query: AnalyticsQuery, cube: Cube): Record<string, string> {
   const out: Record<string, string> = {};
@@ -6076,8 +6146,15 @@ function previewWhereColumns(query: AnalyticsQuery, cube: Cube): Record<string, 
     if (out[member] !== undefined) continue;
     const entry = declaredMemberEntry(cube, member, 'any');
     if (!entry) continue;
-    const column = typeof entry.sql === 'string' ? entry.sql.trim() : entry.key;
-    if (column !== member && BARE_IDENTIFIER.test(column)) out[member] = column;
+    const column = typeof entry.sql === 'string' ? entry.sql.trim() : '';
+    if (!BARE_IDENTIFIER.test(column)) {
+      throw invalidMemberError(
+        `Filter member '${member}' on cube '${cube.name}' names a member that reads no single column, so the draft ` +
+          `preview has no drafted value to compare. Filter on one of the object's fields instead.`,
+        { member, param: 'where', cube: cube.name },
+      );
+    }
+    if (column !== member) out[member] = column;
   }
   return out;
 }
