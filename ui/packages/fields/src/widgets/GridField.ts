@@ -243,7 +243,17 @@ export function planLookupAutofill(
   }
   writes.push(...declaredPickWrites(declared?.pairs, record, declared?.row, declared?.previous));
   const plan = judgePickWrites(writes, currency);
-  return { patch: { [col.name]: record?.value ?? record?.id ?? record?._id, ...plan.patch }, withheld: plan.withheld, ...(plan.copied ? { copied: plan.copied } : {}) };
+  return { patch: { [col.name]: pickedId(col, record), ...plan.patch }, withheld: plan.withheld, ...(plan.copied ? { copied: plan.copied } : {}) };
+}
+
+/**
+ * The id `record` is stored under in `col`: the column's `idField` when it
+ * names one, else the record's own id. A `value` key is read last, for an
+ * authored option, which has no id: on a record it is an ordinary field and
+ * must not be stored as the reference (objectstack#43251).
+ */
+function pickedId(col: GridColumn, record: any): unknown {
+  return (col.idField ? record?.[col.idField] : undefined) ?? record?.id ?? record?._id ?? record?.value;
 }
 
 /** {@link planLookupAutofill}'s writes alone. */
