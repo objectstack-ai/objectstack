@@ -15,8 +15,8 @@ import { AiAgentBackgroundNotRunningReasonSchema } from './ai-agent-background.z
  *
  * | Method | Path | Request body | `data` on success |
  * |:--|:--|:--|:--|
- * | POST | `/api/v1/ai/agents/:agentName/batches/preview` | {@link AiAgentBatchRequestSchema} | {@link AiAgentBatchPreviewSchema} |
- * | POST | `/api/v1/ai/agents/:agentName/batches` | {@link AiAgentBatchRequestSchema} | {@link AiAgentBatchSchema} |
+ * | POST | `/api/v1/ai/agents/:agentName/batches/preview` | `AiAgentBatchRequestSchema` | {@link AiAgentBatchPreviewSchema} |
+ * | POST | `/api/v1/ai/agents/:agentName/batches` | `AiAgentBatchRequestSchema` | {@link AiAgentBatchSchema} |
  * | GET  | `/api/v1/ai/agents/:agentName/batches` | none | {@link AiAgentBatchesResponseSchema} |
  * | GET  | `/api/v1/ai/agents/:agentName/batches/:batchId` | none | {@link AiAgentBatchSchema} |
  * | POST | `/api/v1/ai/agents/:agentName/batches/:batchId/stop` | none | {@link AiAgentBatchSchema} |
