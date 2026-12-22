@@ -435,8 +435,11 @@ type ObjectFieldPatches = NonNullable<ObjectExtensionParsed['fieldPatches']>;
 /** An `extend` contributor's body: a partial object that may carry {@link ObjectFieldPatches}. */
 type ObjectExtensionBody = Partial<ServiceObject> & { fieldPatches?: ObjectFieldPatches };
 
-/** [#28835] One extension's `fields` as the fold merged them, with the package that declared them. */
-type FoldedExtensionFields = { packageId: string | undefined; fields: unknown };
+/**
+ * [#28835] One extension's `fields`, with the package that declared them and, by
+ * field, the keys the fold kept from the owner (`withOwnerFieldProtections`).
+ */
+type FoldedExtensionFields = { packageId: string | undefined; fields: unknown; kept: ReadonlyMap<string, readonly string[]> };
 
 const isPlainRecord = (v: unknown): v is Record<string, unknown> =>
   v !== null && typeof v === 'object' && !Array.isArray(v);

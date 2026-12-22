@@ -64,7 +64,7 @@ check that spelling first.
 
 | Key | Merge behaviour |
 |:---|:---|
-| `fields` | **Additive.** Merged into the target's field map. A name the target already has is **replaced**, not merged — never in a `.custom` package, whose added fields all end in `__c`. |
+| `fields` | **Additive.** Merged into the target's field map. A name the target already has is **replaced**, not merged, and keeps [what protects the owner's field](#what-stays-the-owners-when-you-replace-a-field) — never in a `.custom` package, whose added fields all end in `__c`. |
 | `fieldPatches` | **Applied, field by field.** Changes the *display* of one of the target's own fields — never one an extension adds — without replacing it — [below](#relabelling-a-vendor-field). |
 | `validations` | **Added by name.** Your rules run beside the owner's. Between two vendor packages, a later package's rule replaces an earlier rule of the same name. In a `.custom` package, the rules you add run beside the package's rules: each name ends in `__c` and may not be the name of a package's rule. Save and `os validate` refuse either mistake, and a stored rule under a package rule's name does not run: the package's rule does. |
 | `indexes` | **Concatenated.** Your indexes are added to the owner's. |
@@ -183,7 +183,8 @@ order as it was.
 ## Relabelling a vendor field
 
 Replacing a field through `fields` takes it over whole: its type, its options and its
-rules become yours, and the owner's next version no longer reaches it. To change only
+rules become yours, and the owner's next version no longer reaches it. Only what protects
+the field's value [stays the owner's](#what-stays-the-owners-when-you-replace-a-field). To change only
 what a person *reads* — "Industry" shown as "Sector", a better help text — patch the
 field instead:
 
@@ -254,6 +255,21 @@ reason.
   and is named once. If an earlier layer leaves out an option the owner declares, a patch
   of that option is admitted but has nothing to relabel, and the boot names it once.
 
+### What stays the owner's when you replace a field
+
+What protects a field's value is the owner's, on every object. A `fields` entry that names
+one of the owner's fields keeps these, whether it leaves them out or says otherwise:
+
+| The owner's field declares | What is served |
+|:---|:---|
+| `internal`, `hidden` or `readonly` set to `true` | Still `true`. |
+| `type: 'secret'` or `type: 'password'` | The owner's type. |
+| `requiredPermissions` | Every capability the owner names, and any your entry adds: a caller needs them all. Where the owner declares no `maskingRule`, one of your own is not taken. |
+| `maskingRule` | The owner's rule. Where the owner names no capability that lifts the mask, `requiredPermissions` of your own is not taken. |
+
+You may add any of these to a field whose owner declares none. The boot log line that names
+the redeclared field lists each key kept from the owner.
+
 ---
 
 ## Naming the fields you add
@@ -271,7 +287,8 @@ its owner, not to you.
 Nothing therefore stops two packages from contributing the same field name to the same
 object: the merge is last-writer-wins by `priority`, so one of the two definitions is
 not served. The same goes for an extension whose `fields` redeclares a field the owner
-declares. Neither is refused; at boot the registry names each such field once in the log,
+declares, except for [what protects that field](#what-stays-the-owners-when-you-replace-a-field).
+Neither is refused here; at boot the registry names each such field once in the log,
 with every package that declares it and the one whose definition is served. Name
 defensively — prefix added fields with something specific to your package when the
 name is at all generic.
