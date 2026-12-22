@@ -54,11 +54,11 @@
 import type { ObjectStackProtocolImplementation } from './protocol.js';
 import type { ProtocolHost } from './protocol-host.js';
 import { ConcurrentUpdateError, MalformedVersionTokenError, canonicalVersionInstant } from './protocol.js';
-import { recordNotFoundError, type UserMessageCaller } from '@objectstack/core';
+import { isFederatedObject, recordNotFoundError, type UserMessageCaller } from '@objectstack/core';
 import { collectInternalWriteResponseFields, omitInternalFieldsFromWriteResponse } from './write-response-internal-fields.js';
 import { isObjectOfDisabledPackage } from './protocol-authoring-refusals.js';
 import { isMissingTableError } from '@objectstack/metadata/errors';
-import { canServeApiOperation, referenceTargetOf, resolveSearchFieldResolution } from '@objectstack/spec/data';
+import { canServeApiOperation, referenceTargetOf, resolveSearchFieldResolution, unprovisionedInjectedColumns } from '@objectstack/spec/data';
 import type { EngineQueryOptionsParsed } from '@objectstack/spec/data';
 import type { ISecurityService } from '@objectstack/spec/contracts';
 import type { StandardErrorCode } from '@objectstack/spec/api';
@@ -275,6 +275,23 @@ type VersionedRequest = { object: string; id: string; expectedVersion?: string; 
 type VersionPreconditionHost = Pick<ProtocolHost, 'assertVersionMatch' | 'engine' | 'getServicesRegistry' | 'probeRecord'>;
 
 /**
+ * [#42745] Does the engine hold `updated_at` to be a stored column of this
+ * object? Its judge refuses an `expect` on any other name (objectql's
+ * `selectedStoredColumns`; this package sits below objectql and cannot import
+ * it). A read can still serve the value: a federated object's remote table may
+ * have an `updated_at` that no author mapped, behind the platform's injected
+ * definition or behind none.
+ */
+function storesUpdatedAt(schema: { fields?: unknown } | null | undefined): boolean {
+    const fields = schema?.fields;
+    // No checkable field map: the judge compares the name as given.
+    if (!fields || typeof fields !== 'object' || Array.isArray(fields) || Object.keys(fields).length === 0) return true;
+    const declared = (fields as Record<string, { type?: unknown } | null | undefined>).updated_at;
+    if (!declared) return !isFederatedObject(schema);
+    return declared.type !== 'formula' && !unprovisionedInjectedColumns(schema).includes('updated_at');
+}
+
+/**
  * [#42745] The data door's version check, and the condition the write itself
  * then carries.
  *
@@ -291,11 +308,13 @@ type VersionPreconditionHost = Pick<ProtocolHost, 'assertVersionMatch' | 'engine
  * be compared with.
  *
  * `undefined` leaves the write unconditional, exactly as it was, wherever the
- * check itself compares nothing (no token, no row, no `updated_at`), and in two
+ * check itself compares nothing (no token, no row, no `updated_at`), and in three
  * cases where the engine would refuse the comparison instead of making it:
  *
  *  - a stored version that names no instant on an instant column (an opaque
  *    host-stamped token);
+ *  - an `updated_at` the object does not store ({@link storesUpdatedAt}): a
+ *    remote column no author mapped, or a formula;
  *  - a caller who may not query `updated_at` (hidden or masked for them). The
  *    security layer refuses `expect` on it `403`, and this door has never
  *    refused such a caller's guarded write.
@@ -318,7 +337,9 @@ export async function versionPrecondition(
     // A mismatch still here is a row the caller cannot read, handed to the write door.
     if (!currentToken || !versionTokensAgree(currentToken, expected)) return undefined;
 
-    const declared = host.engine.registry?.getObject(object)?.fields?.updated_at;
+    const schema = host.engine.registry?.getObject(object);
+    if (!storesUpdatedAt(schema)) return undefined;
+    const declared = schema?.fields?.updated_at;
     if (declared && context !== undefined) {
         const security = host.getServicesRegistry?.().get('security') as Partial<ISecurityService> | undefined;
         const queryable = await security?.getQueryableFields?.(object, context);

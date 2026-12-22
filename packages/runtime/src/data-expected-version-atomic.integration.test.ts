@@ -27,12 +27,18 @@ import { PermissionSetSchema } from '@objectstack/spec/security';
 const NOTE = 'os42745_note';
 const ORDER = 'os42745_order';
 const LINE = 'os42745_line';
-const TABLES = [LINE, ORDER, NOTE];
+/** A federated (ADR-0015) object, and the remote table it is bound to. */
+const REMOTE = 'os42745_remote';
+const REMOTE_TABLE = 'os42745_remote_rows';
+const TABLES = [LINE, ORDER, NOTE, REMOTE_TABLE];
 
 const OBJECTS = [
   {
     name: NOTE, label: 'Note', sharingModel: 'public_read_write', tenancy: { enabled: false },
-    fields: { title: { type: 'text', label: 'Title' } },
+    fields: {
+      title: { type: 'text', label: 'Title' },
+      origin: { type: 'text', label: 'Origin', readonly: true },
+    },
   },
   {
     name: ORDER, label: 'Order', sharingModel: 'public_read_write', tenancy: { enabled: false },
@@ -230,6 +236,66 @@ for (const cell of CELLS) {
         },
       );
     }
+
+    it('a PATCH whose every key is read-only writes nothing, and a stale version on it is still refused', async () => {
+      await boot();
+      const { id, version } = await seed();
+      const caller = { userId: 'usr_1' };
+      const after = vi.fn();
+      engine.registerHook('afterUpdate', after, { object: NOTE } as never);
+      const readOnly = (expectedVersion: string) =>
+        door.updateData({ object: NOTE, id, data: { origin: 'forged' }, expectedVersion, context: caller });
+
+      await expect(readOnly(version)).resolves.toMatchObject({ record: { title: 'as read', updated_at: version } });
+      expect(after).not.toHaveBeenCalled();
+      expect(String((await stored(NOTE, id))!.updated_at), 'the version other clients hold did not move').toBe(version);
+
+      // An edit landing after the check, before the no-op answers.
+      const edit = vi.fn(async () => {
+        if (edit.mock.calls.length === 1) await engine.update(NOTE, { id, title: 'edited meanwhile' }, { context: SYSTEM } as never);
+      });
+      engine.registerHook('beforeUpdate', edit, { object: NOTE } as never);
+      await expect(readOnly(version)).rejects.toMatchObject({
+        code: 'CONCURRENT_UPDATE', status: 409, currentRecord: { title: 'edited meanwhile' },
+      });
+    });
+
+    it.each([
+      ['the platform injects updated_at', {}],
+      ['nothing declares updated_at', { systemFields: false }],
+    ])('a federated object over a remote updated_at keeps the answer it had (%s)', async (_label, extra) => {
+      await boot();
+      const knex = (driver as any).knex;
+      await knex.schema.createTable(REMOTE_TABLE, (t: any) => {
+        t.string('id').primary();
+        t.string('title');
+        t.timestamp('updated_at');
+      });
+      const at = '2026-08-30T10:19:25.000Z';
+      await knex(REMOTE_TABLE).insert({ id: 'r1', title: 'as read', updated_at: cell.label === 'SQLite' ? at : new Date(at) });
+      engine.registry.registerObject({
+        name: REMOTE, label: 'Remote', sharingModel: 'public_read_write', tenancy: { enabled: false },
+        external: { remoteName: REMOTE_TABLE, writable: true },
+        fields: { title: { type: 'text', label: 'Title' } },
+        ...extra,
+      } as never, 'com.objectstack.qa.os42745');
+      await engine.syncSchemas();
+      const version = async () => String((await stored(REMOTE, 'r1'))!.updated_at);
+
+      const seen = await version();
+      expect(Date.parse(seen), 'fixture: the read serves the remote column').toBe(Date.parse(at));
+      await expect(
+        engine.delete(REMOTE, { where: { id: 'r1' }, context: SYSTEM, expect: { updated_at: seen } } as never),
+        'control: the engine does refuse the comparison',
+      ).rejects.toThrow('no stored column to compare');
+
+      const write = (title: string, expectedVersion: string) =>
+        door.updateData({ object: REMOTE, id: 'r1', data: { title }, expectedVersion, context: SYSTEM });
+      await expect(write('stale', '2001-01-01T00:00:00.000Z')).rejects.toMatchObject({ code: 'CONCURRENT_UPDATE' });
+      await expect(write('edited', seen)).resolves.toMatchObject({ record: { title: 'edited' } });
+      await expect(remove('r1', await version(), REMOTE)).resolves.toMatchObject({ success: true });
+      expect(await stored(REMOTE, 'r1')).toBeNull();
+    });
 
     it('a caller who cannot read updated_at keeps the answer it had: 200, not 403', async () => {
       await boot();

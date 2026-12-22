@@ -343,6 +343,9 @@ export type UpdatePreconditionValue = string | number | boolean | null;
  *   `password` column, and, where the security plugin is mounted, a field the
  *   caller cannot read is refused `403` as a filter on it would be — otherwise
  *   the 409 would answer what the field holds.
+ * - **Nothing left to write.** Where the engine drops every key the caller
+ *   sent (read-only fields), nothing is written, `updated_at` included. The
+ *   values are still compared, and a stale one is still `409`.
  * - **Compare the value as read.** Pass the value an engine read of the row
  *   returned (`updated_at` as `find` / `findOne` present it: the ISO string).
  *   A caller holding a `Date` passes its `toISOString()`.
@@ -392,9 +395,9 @@ export interface UpdatePreconditionOptions {
  *   unconditionally when nothing cascades, logged once per driver. With a
  *   cascade, a driver without transactions or row locks (`supports.lockRows`),
  *   or a cascade across datasources, leaves the row unlocked during the walk,
- *   and an edit landing in that time is deleted with it.
- *   An `IDataEngine` implementation that cannot honour `expect` must refuse it,
- *   never ignore it.
+ *   and an edit landing in that time is deleted with it. Those driver limits
+ *   are the only exceptions: an `IDataEngine` implementation that does not
+ *   support `expect` must refuse it, never ignore it.
  */
 export interface DeletePreconditionOptions {
   /** The stored values the by-id delete is conditional on: `{ <field>: <value as read> }`. */

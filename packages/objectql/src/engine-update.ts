@@ -504,10 +504,12 @@ export class UpdateFacet {
       *
       * Strict mode is untouched: it refuses any drop before the driver call, so
       * this verdict never reaches a write there. An engine precondition
-      * (ADR-0142 D4) keeps its conditional write and its conflict answer.
+      * (ADR-0142 D4) keeps its conditional write and its conflict answer. The
+      * caller's own `expect` does not make a write of a no-op (#42745): it is
+      * compared by a read instead, so a stale one is still refused.
       */
      const everyCallerKeyDropped = (payload: Record<string, unknown> | null | undefined): boolean => {
-       if (opCtx.writePrecondition && Object.keys(opCtx.writePrecondition).length > 0) return false;
+       if (Object.entries(opCtx.writePrecondition ?? {}).some(([k, v]) => callerPrecondition?.[k] !== v)) return false;
        const callerKeys = Object.keys(suppliedValues).filter((k) => !(idAddressesThisRow && k === 'id'));
        if (callerKeys.length === 0 || !callerKeys.every((k) => engineDroppedKeys.has(k))) return false;
        const left = (payload ?? {}) as Record<string, unknown>;
@@ -1869,6 +1871,12 @@ export class UpdateFacet {
                    // conditional update plus a readback — see
                    // `OperationContext.writePrecondition`.
                    const precondition = opCtx.writePrecondition;
+                   // [#42745] A no-op under the caller's `expect` has no
+                   // statement to carry the compare, so a read makes it.
+                   if (noOpUpdate && callerPrecondition) {
+                     const held = await driver.findOne(object, { object, where: { ...callerPrecondition, id: hookContext.input.id }, limit: 1 } as QueryAST, driverOptions);
+                     if (!held) throw new ConcurrentUpdateError(object, String(hookContext.input.id));
+                   }
                    // [#34746] A no-op answers the current record: the prior
                    // row read above under the not-found gate, never a second
                    // fetch. Nothing reaches the driver, so no stamp lands.

@@ -618,6 +618,9 @@ await engine.update('account', { id, summary }, {
   `409 CONCURRENT_UPDATE` (`ConcurrentUpdateError`; branch on `code`), whose
   message says the record changed since it was read. Read it again and decide
   whether to retry.
+- **Nothing left to write:** when every key sent is dropped as read-only, nothing
+  is written and `updated_at` does not move. The values are still compared, and a
+  stale one is still `409`.
 - **Equality only:** each key is a stored field the object declares (or `id`,
   `created_at`, `updated_at`), each value a string, finite number, boolean or
   `null` (stored empty). Pass the value an engine read returned. An empty
