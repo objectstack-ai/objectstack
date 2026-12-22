@@ -1,7 +1,8 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * A reset of an account's password ends the account's calendar links.
+ * A reset of an account's password, or its directory's deactivation, ends the
+ * account's calendar links.
  *
  * A calendar link (`sys_calendar_feed`) reads a calendar view as its owner,
  * with no sign-in, for as long as it exists: a standing way in, revoked as an
@@ -12,7 +13,14 @@
  * organization the account belongs to: the token is never stored, so there is
  * nothing to restore, and the owner makes a new link from the view.
  *
- * A password change keeps them, as it keeps the account's keys.
+ * A directory deactivation (SCIM `active: false`, or SCIM `DELETE /Users/{id}`)
+ * ends them too, beside the account's API keys
+ * (`scim-deactivation-key-revocation.ts`): the ban it writes is the directory's
+ * to lift, and a link does not ride it, so a re-activation restores none
+ * ({@link endCalendarFeedsAtDirectoryDeactivation}).
+ *
+ * A password change keeps them, as it keeps the account's keys, and so does an
+ * administrator's ban, while which the feed door refuses them.
  *
  * Each pass deletes what the read answered; a link a pass deleted that the next
  * read still answers was not deleted, which is a failure, never a loop. A
@@ -21,6 +29,7 @@
  */
 
 import { isMissingTableError, isObjectAbsentError } from '@objectstack/types';
+import { authSystemWriteContext } from './auth-actor-attribution.js';
 
 /** The object a calendar link is a row of (`@objectstack/platform-objects`). */
 export const CALENDAR_FEED_REVOKE_OBJECT = 'sys_calendar_feed';
@@ -63,12 +72,14 @@ async function linksOf(engine: CalendarFeedRevokeStore, userId: string): Promise
  * No engine, no link to end. A link is counted (`onDeleted`) once a later read
  * no longer answers it, so a link a delete hook kept is never counted. Throws
  * when a read or a delete fails, or a link survives its delete; the links
- * deleted before that are gone all the same, and counted.
+ * deleted before that are gone all the same, and counted. `writeContext` is
+ * the context each delete is written under (the system's own by default).
  */
 export async function endCalendarFeeds(
   engine: CalendarFeedRevokeStore | undefined,
   userId: string,
   onDeleted: () => void = () => undefined,
+  writeContext: unknown = SYSTEM_CTX,
 ): Promise<number> {
   if (!engine) return 0;
   let deleted = 0;
@@ -86,8 +97,43 @@ export async function endCalendarFeeds(
     if (typeof engine.delete !== 'function') throw new Error(`the data engine cannot delete ${CALENDAR_FEED_REVOKE_OBJECT} rows`);
     pending = new Set<string>();
     for (const id of ids) {
-      await engine.delete(CALENDAR_FEED_REVOKE_OBJECT, { where: { id }, context: SYSTEM_CTX });
+      await engine.delete(CALENDAR_FEED_REVOKE_OBJECT, { where: { id }, context: writeContext });
       pending.add(id);
     }
+  }
+}
+
+/**
+ * The directory deactivation's arm (`AuthManager#reconcileScimUserLifecycle`):
+ * delete every calendar link the deactivated user owns, each delete attributed
+ * as every identity write of a SCIM request is (`authSystemWriteContext`: the
+ * SCIM connection as a service principal). It never fails the deprovision, as
+ * the deactivation's other arms do not: links that could not be ended are
+ * logged once at `error` with the remedy, and the next SCIM write that leaves
+ * the user inactive runs it again.
+ */
+export async function endCalendarFeedsAtDirectoryDeactivation(
+  engine: CalendarFeedRevokeStore,
+  userId: string,
+  logger?: {
+    error?: (msg: string, error?: Error, meta?: Record<string, any>) => void;
+    warn: (msg: string, meta?: Record<string, any>) => void;
+  },
+): Promise<void> {
+  let deleted = 0;
+  try {
+    await endCalendarFeeds(engine, userId, () => { deleted += 1; }, await authSystemWriteContext());
+  } catch (error) {
+    const message =
+      `[auth] SCIM deactivation of user '${userId}': calendar link deletion INCOMPLETE — ${deleted} link(s) deleted, `
+      + 'then a read or a delete did not land. The account is disabled and the SCIM request succeeds, so nothing looks '
+      + 'wrong, but a link that was not deleted serves again if the directory re-activates the user. Remedy: delete the '
+      + `user's remaining links (${CALENDAR_FEED_REVOKE_OBJECT} rows of user_id '${userId}') in the system context, and `
+      + `check delete access on ${CALENDAR_FEED_REVOKE_OBJECT}; the next SCIM write that leaves the user inactive runs `
+      + 'this again.';
+    const meta = { object: CALENDAR_FEED_REVOKE_OBJECT, deleted, error: String((error as Error)?.message ?? error) };
+    if (typeof logger?.error === 'function') logger.error(message, undefined, meta);
+    else if (logger) logger.warn(message, meta);
+    else console.error(message, meta);
   }
 }

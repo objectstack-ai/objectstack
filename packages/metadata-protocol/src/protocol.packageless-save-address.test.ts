@@ -2144,6 +2144,108 @@ describe('[#23715] the strict draft read naming no package serves its content fr
         disable(f, [R]);
         await refusedNaming(f, () => readDraft(f), [P, Q]);
     });
+
+    /** [#42667] The three draft doors naming no package: the preview, and the layered read with its draft layer. */
+    const preview = (f: Fixture) => f.protocol.getMetaItem({ type: 'app', name: f.name, previewDrafts: true });
+    const layeredDraft = (f: Fixture) => f.protocol.getMetaItemLayered({ type: 'app', name: f.name }, { withDraft: true });
+
+    it('[#42667] two enabled draft holders: the preview and the layered draft layer refuse naming them, as the strict read does', async () => {
+        const f = await draftsIn('u42667_two', [Q, R]);
+        await refusedNaming(f, () => readDraft(f), [Q, R]);
+        await refusedNaming(f, () => preview(f), [Q, R]);
+        await refusedNaming(f, () => layeredDraft(f), [Q, R]);
+        // Beside a disabled holder: only the enabled two are named, on every door.
+        const g = await draftsIn('u42667_two_beside_disabled', [R, P, Q]);
+        disable(g, [R]);
+        for (const read of [readDraft, preview, layeredDraft]) await refusedNaming(g, () => read(g), [P, Q]);
+    });
+
+    it('[#42667] one enabled draft holder beside a disabled one: every door serves its draft, the strict read under its version', async () => {
+        const f = await draftsIn('u42667_one_enabled', [R, Q]);
+        disable(f, [R]);
+        const read = await readDraft(f);
+        expect(read.item).toMatchObject({ label: Q, _packageId: Q });
+        expect(read.version).toBe((await readDraftAt(f, Q)).version);
+        expect((await preview(f)).item).toMatchObject({ label: Q, _draft: true });
+        expect((await layeredDraft(f)).draft).toMatchObject({ label: Q });
+    });
+
+    it('[#42667] one enabled draft holder while the registry counts a second enabled holder: served at its address on every door', async () => {
+        const f = await draftsIn('u42667_registry_second', [R, Q]);
+        disable(f, [R]);
+        Object.assign(f.engine.registry, { packageScopedHoldersOf: () => [P] });
+        const read = await readDraft(f);
+        expect(read.item).toMatchObject({ label: Q, _packageId: Q });
+        expect(read.version).toBe((await readDraftAt(f, Q)).version);
+        expect((await preview(f)).item).toMatchObject({ label: Q, _draft: true });
+        expect((await layeredDraft(f)).draft).toMatchObject({ label: Q });
+    });
+
+    it('[#42667] only disabled packages hold drafts: no pending draft on any door', async () => {
+        const f = await draftsIn('u42667_only_disabled', [Q, R]);
+        disable(f, [Q, R]);
+        const envelope = resolveThrownHttpError(await refusalOf(() => readDraft(f)));
+        expect(envelope).toMatchObject({ status: 404, code: 'NO_DRAFT' });
+        // The preview degrades to the published read (none here), and the layer holds no draft.
+        expect((await preview(f)).item).toBeUndefined();
+        expect((await layeredDraft(f)).draft).toBeNull();
+    });
+
+    it('[#42667] active rows bound to two packages, a draft in only one: every door serves that draft, the strict read under its version', async () => {
+        const f = { ...makeProtocol(), name: 'u42667_active_two_draft_one' };
+        await f.protocol.saveMetaItem({ type: 'app', name: f.name, item: app(f.name, { label: 'live P' }), packageId: P });
+        await f.protocol.saveMetaItem({ type: 'app', name: f.name, item: app(f.name, { label: 'live Q' }), packageId: Q });
+        await f.protocol.saveMetaItem({ type: 'app', name: f.name, item: app(f.name, { label: 'p' }), packageId: P, mode: 'draft' });
+        expect(drafts(f)).toEqual([`p@${P}`]);
+        const read = await readDraft(f);
+        expect(read.item).toMatchObject({ label: 'p', _packageId: P });
+        expect(read.version).toEqual(expect.any(String));
+        expect(read.version).toBe((await readDraftAt(f, P)).version);
+        expect((await preview(f)).item).toMatchObject({ label: 'p', _draft: true });
+        expect((await layeredDraft(f)).draft).toMatchObject({ label: 'p' });
+    });
+
+    /** [#42708] The strict draft read's answer to a name with no pending draft. */
+    const expectNoDraft = async (f: Fixture, packageId?: string) => {
+        const refused = await refusalOf(() => (packageId ? readDraftAt(f, packageId) : readDraft(f)));
+        expect(resolveThrownHttpError(refused), f.name).toMatchObject({ status: 404, code: 'NO_DRAFT' });
+    };
+
+    it('[#42708] the only draft is a disabled package\'s: no pending draft on any door, naming no package or naming it; enabled again, every door serves it', async () => {
+        const f = await draftsIn('u42708_lone', [R]);
+        const previewAtR = () => f.protocol.getMetaItem({ type: 'app', name: f.name, packageId: R, previewDrafts: true });
+        const layeredAtR = () => f.protocol.getMetaItemLayered({ type: 'app', name: f.name, packageId: R }, { withDraft: true });
+        disable(f, [R]);
+        await expectNoDraft(f);
+        expect((await preview(f)).item).toBeUndefined();
+        expect((await layeredDraft(f)).draft).toBeNull();
+        await expectNoDraft(f, R);
+        expect((await previewAtR()).item).toBeUndefined();
+        expect((await layeredAtR()).draft).toBeNull();
+
+        // The row stays: the same reads serve it once the package is enabled.
+        expect(drafts(f)).toEqual([`${R}@${R}`]);
+        disable(f, []);
+        expect((await readDraft(f)).item).toMatchObject({ label: R, _packageId: R });
+        for (const read of [() => preview(f), previewAtR]) expect((await read()).item).toMatchObject({ label: R, _draft: true });
+        for (const read of [() => layeredDraft(f), layeredAtR]) expect((await read()).draft).toMatchObject({ label: R });
+    });
+
+    it('[#42708] a disabled package\'s only draft beside a published row of no package: the preview serves the published item, the layers keep it, and no draft is pending', async () => {
+        const f = await draftsIn('u42708_published', [R]);
+        f.seedRow({
+            type: 'app', name: f.name, state: 'active', package_id: null,
+            metadata: JSON.stringify(app(f.name, { label: 'live' })), checksum: 'sha-live',
+        });
+        disable(f, [R]);
+        await expectNoDraft(f);
+        const previewed = (await preview(f)).item;
+        expect(previewed).toMatchObject({ label: 'live' });
+        expect(previewed).not.toHaveProperty('_draft');
+        const layers = await layeredDraft(f);
+        expect(layers.draft).toBeNull();
+        expect(layers.effective).toMatchObject({ label: 'live' });
+    });
 });
 
 /**

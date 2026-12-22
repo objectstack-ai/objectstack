@@ -264,6 +264,12 @@ export const salesRep = definePosition({
 });
 ```
 
+A direct grant may carry an end date in `valid_until`; without one it never
+expires. A new grant whose `valid_until` has already passed is refused `400`
+`VALIDATION_FAILED` at `valid_until`, since it would give no access. To end a
+grant early, update its `valid_until` to the current time: that write is
+accepted, and the row stays as history.
+
 Each name in `permissionSets` is resolved in the environment's catalog when a
 holder's grants are resolved; a name the catalog does not hold confers nothing.
 The position's definition is the only binding that grants: the retired

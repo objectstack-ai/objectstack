@@ -211,6 +211,8 @@ const zhHant = {
           intro: "請逐條檢視下列發現。確認後將按所列變更安裝此次更新。",
           refused: "本執行環境要求先確認下列訪問發現，才能繼續此次更新。請逐條檢視後再次確認。",
           refusedUnreadable: "本執行環境要求確認訪問設定覆蓋範圍的變更，但其答覆沒有列出這些變更，因此無法在控制台中確認此次更新。",
+          refusedControlPlane: "控制面要求先確認下列訪問發現，才能繼續此次更新。請逐條檢視後再次確認。",
+          refusedUnreadableControlPlane: "控制面要求確認訪問設定覆蓋範圍的變更，但其答覆沒有列出這些變更，因此無法在控制台中確認此次更新。",
           confirm: "確認發現並更新",
         },
         targetNamespace: {

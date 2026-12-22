@@ -890,6 +890,12 @@ export interface ExplainAdjustmentProvenance {
   readonly addedBy: ReadonlyMap<string, string>;
   /** The sets an adjustment took off a held position. */
   readonly removed: ReadonlyArray<{ readonly position: string; readonly permissionSet: string }>;
+  /**
+   * [ADR-0168 D4.7] Per held set served closed because its adjustment cannot
+   * be read: the pair whose row it is, and the fields the closed set keeps
+   * closed, keyed `<object>.<field>`.
+   */
+  readonly unreadable: ReadonlyMap<string, { readonly packageId: string; readonly fields: readonly string[] }>;
 }
 
 /**
@@ -906,6 +912,7 @@ export async function readExplainAdjustmentProvenance(
   addresses: ReadonlyArray<{ packageId: string | null; name: string }> = [],
 ): Promise<ExplainAdjustmentProvenance> {
   const cells = new Map<string, readonly PermissionSetCellSummary[]>();
+  const unreadable = new Map<string, { packageId: string; fields: readonly string[] }>();
   for (const name of new Set(setNames)) {
     const address = addresses.find((a) => a.name === name);
     const entry = address && address.packageId !== null
@@ -913,6 +920,10 @@ export async function readExplainAdjustmentProvenance(
       : await catalog.resolve('permission', name);
     const summary = describePermissionSetAdjustment(entry);
     if (summary.status === 'adjusted') cells.set(name, summary.cells);
+    if (entry?.adjustment?.status === 'unreadable') {
+      const { fields } = entry.definition;
+      unreadable.set(name, { packageId: entry.adjustment.packageId, fields: isRecord(fields) ? Object.keys(fields) : [] });
+    }
   }
   const addedBy = new Map<string, string>();
   const removed: Array<{ position: string; permissionSet: string }> = [];
@@ -924,7 +935,7 @@ export async function readExplainAdjustmentProvenance(
     for (const s of granted.sets) if (s.origin === 'added' && !addedBy.has(s.name)) addedBy.set(s.name, position);
     for (const name of granted.removed) removed.push({ position, permissionSet: name });
   }
-  return { cells, addedBy, removed };
+  return { cells, addedBy, removed, unreadable };
 }
 
 /** The object-permission cell an explained operation is decided by. */
@@ -994,6 +1005,24 @@ export function fieldAdjustment(
     }
   }
   return undefined;
+}
+
+/**
+ * [ADR-0168 D4.7] The held sets served closed because their adjustment cannot
+ * be read, each with the fields of `object` it keeps closed, for the `fls`
+ * layer to name as the cause. A set that closes no field of `object` is left out.
+ */
+export function fieldsClosedByUnreadableAdjustment(
+  provenance: ExplainAdjustmentProvenance,
+  sets: readonly string[],
+  object: string,
+): Array<{ set: string; packageId: string; fields: string[] }> {
+  const prefix = `${object}.`;
+  return sets.flatMap((set) => {
+    const held = provenance.unreadable.get(set);
+    const fields = (held?.fields ?? []).filter((key) => key.startsWith(prefix)).map((key) => key.slice(prefix.length));
+    return held && fields.length > 0 ? [{ set, packageId: held.packageId, fields }] : [];
+  });
 }
 
 /** The default visibilities an object declares. */

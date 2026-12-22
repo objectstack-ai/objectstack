@@ -22,6 +22,8 @@
  *    rarely-changed field on a busy record stops there and offers "Load more".
  * 7. A field whose old → new values the writer never records (history off on
  *    the field or the object, a default-off type, a credential) has no entry.
+ * 8. An AI employee's write names the agent and the run in the reader's
+ *    language, as the record's activity feed does (objectstack#42232).
  */
 
 import * as React from 'react';
@@ -43,6 +45,7 @@ vi.mock('@object-ui/permissions', async (importOriginal) => {
 });
 
 import { RecordContextProvider } from '@object-ui/react';
+import { I18nProvider } from '@object-ui/i18n';
 import {
   FieldHistoryCard,
   FIELD_HISTORY_PAGE_SIZE,
@@ -334,5 +337,71 @@ describe('the record page field\'s 「Change history」 entry (objectstack#36290
       />,
     );
     expect(triggers(container)).toEqual([]);
+  });
+});
+
+describe('FieldHistoryCard — an AI employee\'s write names the agent and the run (objectstack#42232)', () => {
+  // The row plugin-audit writes for an agent run's write-back: the run's
+  // performer keys and the agent's label as the writer read it, on `metadata`
+  // beside the field-change code.
+  const agentUpdated = (id: string, at: string, meta: Record<string, unknown>) => ({
+    id,
+    type: 'updated',
+    summary: 'stored summary',
+    timestamp: at,
+    actor_name: 'Dev Admin',
+    metadata: JSON.stringify({
+      summary_message: {
+        key: 'fieldChanges',
+        object: OBJECT,
+        changes: [{ field: 'notes', from: { text: 'First' }, to: { text: 'Second' } }],
+      },
+      ...meta,
+    }),
+  });
+  const agentCreated = (at: string) => ({
+    id: 'c0',
+    type: 'created',
+    summary: 'Created',
+    timestamp: at,
+    actor_name: 'Dev Admin',
+    metadata: JSON.stringify({ performed_by: 'ticket_summarizer', performed_by_name: '工单摘要员', agent_run_id: 'run_bg_8' }),
+  });
+  const RUN = { performed_by: 'ticket_summarizer', performed_by_name: '工单摘要员', agent_run_id: 'run_try_7' };
+
+  const mountIn = (language: string, source: ReturnType<typeof pagingSource>) =>
+    render(
+      <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false }}>
+        <FieldHistoryCard dataSource={source as any} objectName={OBJECT} recordId="rec-1" field="notes" objectSchema={SCHEMA} />
+      </I18nProvider>,
+    );
+
+  it('a zh reader reads the agent line in Chinese: 「AI 员工 工单摘要员（以 Dev Admin 身份） · 运行 run_try_7」', async () => {
+    const { container } = mountIn('zh', pagingSource([agentUpdated('u1', '2026-11-20T10:00:00.000Z', RUN)]));
+    await waitFor(() => expect(container.querySelectorAll('[data-field-history-entry]')).toHaveLength(1));
+    expect(entriesOf(container)).toEqual([
+      { actor: 'AI 员工 工单摘要员（以 Dev Admin 身份） · 运行 run_try_7', old: 'First', new: 'Second' },
+    ]);
+  });
+
+  it('an en reader reads the English line from the en pack', async () => {
+    const { container } = mountIn('en', pagingSource([agentUpdated('u1', '2026-11-20T10:00:00.000Z', RUN)]));
+    await waitFor(() => expect(container.querySelectorAll('[data-field-history-entry]')).toHaveLength(1));
+    expect(entriesOf(container)[0]?.actor).toBe('AI employee 工单摘要员 (as Dev Admin) · run run_try_7');
+  });
+
+  it('a record an agent created names the agent in the 「created by」 line, in the reader\'s language', async () => {
+    const { container } = mountIn('zh', pagingSource([agentCreated('2026-11-19T10:00:00.000Z')]));
+    await waitFor(() => expect(container.querySelector('[data-field-history-none]')).not.toBeNull());
+    expect(container.textContent).toContain('AI 员工 工单摘要员（以 Dev Admin 身份） · 运行 run_bg_8');
+  });
+
+  it('CONTROL: a person\'s own write, and an MCP client\'s (performed_by with no agent mark), read as the person', async () => {
+    const { container } = mountIn('zh', pagingSource([
+      agentUpdated('u2', '2026-11-21T10:00:00.000Z', {}),
+      agentUpdated('u1', '2026-11-20T10:00:00.000Z', { performed_by: 'oauth_client_1' }),
+    ]));
+    await waitFor(() => expect(container.querySelectorAll('[data-field-history-entry]')).toHaveLength(2));
+    expect(entriesOf(container).map((e) => e.actor)).toEqual(['Dev Admin', 'Dev Admin']);
   });
 });
