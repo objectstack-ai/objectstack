@@ -563,8 +563,9 @@ describe('[#42012] the environment\'s overlay of a shipped overlay-type item bes
  *    bring hr's item back.
  *
  * `shipped last` with hr enabled: crm registers X after hr's row is
- * registered, and the read naming crm refuses `409 RESOURCE_CONFLICT`. The
- * delete naming crm keeps its no-op there.
+ * registered. The read naming crm refused `409 RESOURCE_CONFLICT` there and
+ * the delete naming crm removed nothing, until [#43283] the read answered as
+ * it does with crm registered first; the delete follows it.
  */
 const ENV_LABEL = 'environment overlay';
 const SERVED_TYPES = ['dashboard', 'report'] as const;
@@ -620,21 +621,12 @@ describe('[#42323] a delete naming the shipping package removes the environment\
     for (const [kernel, environmentId] of KERNELS) {
       for (const order of ORDERS) {
         for (const hr of ['enabled', 'disabled', 'none'] as const) {
-          const refused = order === 'shipped last' && hr === 'enabled';
-          it(`${type} · ${kernel} · ${order} · hr ${hr}: ${refused ? 'the read refuses 409 and nothing is deleted' : 'the read serves the environment\'s row and the delete removes it'}`, async () => {
+          it(`${type} · ${kernel} · ${order} · hr ${hr}: the read serves the environment's row and the delete removes it`, async () => {
             const p = await environmentRowCell(type, order, environmentId, hr);
             const before = await p.rows();
             const read = await p.read(CRM);
             const answer = await p.del(CRM);
 
-            if (refused) {
-              expect(read, 'the read naming crm').toMatchObject({ code: 'RESOURCE_CONFLICT', status: 409 });
-              expect(answer).toMatchObject({ success: true, reset: false });
-              expect(answer.message).toContain(`its row bound to package '${HR}'`);
-              expect(answer.message).toContain('its package-less row');
-              expect(await p.rows()).toEqual(before);
-              return;
-            }
             expect(read, 'the read naming crm').toEqual({ label: ENV_LABEL, packageId: CRM });
             expect(answer).toMatchObject({ success: true, reset: true });
             expect(answer.message).toContain('The environment\'s customization');
@@ -817,9 +809,9 @@ describe('[#42323] the REST door: DELETE /api/v1/meta/:type/:name?package=', () 
     };
   }
 
-  for (const type of SERVED_TYPES) {
-    it(`${type} · environment kernel · shipped first · hr enabled: GET ?package=crm serves the environment's row, DELETE ?package=crm removes it, and GET then serves crm's`, async () => {
-      const p = await environmentRowCell(type, 'shipped first', 'env_qa', 'enabled');
+  for (const type of SERVED_TYPES) for (const order of ORDERS) {
+    it(`${type} · environment kernel · ${order} · hr enabled: GET ?package=crm serves the environment's row, DELETE ?package=crm removes it, and GET then serves crm's`, async () => {
+      const p = await environmentRowCell(type, order, 'env_qa', 'enabled');
       const call = restDoor(p);
       const label = (b: any) => (b?.item ?? b?.data?.item ?? b)?.label;
 
