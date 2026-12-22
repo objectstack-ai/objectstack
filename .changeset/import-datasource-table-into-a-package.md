@@ -5,7 +5,7 @@
 
 fix(console): "Import as Object" and "Import selected" on a datasource's Tables tab save the object
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 On an external datasource's page, importing a remote table was always refused with `422 WRITABLE_PACKAGE_REQUIRED`, and "Import selected" imported none of the selected tables. The console saved the object itself and named no package.
