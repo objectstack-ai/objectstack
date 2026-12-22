@@ -71,6 +71,7 @@
  */
 
 import { describePackageScopedHolder, type PackageScopedResolution } from '@objectstack/objectql';
+import { isUnplacedFlowCredentialRow } from './flow-credential-channel.js';
 import { isUniqueViolationError, keysetWalk } from '@objectstack/types';
 
 /** The declared type a stored reference names. */
@@ -97,6 +98,12 @@ export interface StoredReference {
      * collide with another row.
      */
     readonly identityColumns?: readonly string[];
+    /**
+     * A row this backfill leaves as it is, though it names no package and one
+     * package holds the name: whose it is was judged already, and only an
+     * operator's reviewed bind may answer it. `columns` are what it reads.
+     */
+    readonly leaves?: { readonly columns: readonly string[]; readonly judge: (row: Record<string, unknown>) => boolean };
 }
 
 /** The three stored references this service owns (ADR-0150 D8 rows R8, R9, R11). */
@@ -108,7 +115,14 @@ export const STORED_AUTOMATION_REFERENCES: readonly StoredReference[] = Object.f
         nameColumn: 'flow_name',
         packageColumn: 'flow_package',
     },
-    { row: 'R9', type: 'flow', object: 'sys_flow_credential', nameColumn: 'flow_name', packageColumn: 'flow_package' },
+    {
+        row: 'R9',
+        type: 'flow',
+        object: 'sys_flow_credential',
+        nameColumn: 'flow_name',
+        packageColumn: 'flow_package',
+        leaves: { columns: ['node_id', 'credential_key', 'position'], judge: isUnplacedFlowCredentialRow },
+    },
     {
         row: 'R11',
         type: 'connector',
@@ -223,7 +237,7 @@ export async function backfillStoredReferencePackages(
         async (query) => {
             const page = await engine.find(object, {
                 ...query,
-                fields: ['id', nameColumn, packageColumn, ...identityColumns],
+                fields: ['id', nameColumn, packageColumn, ...identityColumns, ...(reference.leaves?.columns ?? [])],
                 context: SYSTEM_CTX,
             });
             return Array.isArray(page) ? (page as Row[]) : [];
@@ -235,6 +249,7 @@ export async function backfillStoredReferencePackages(
             // Only a row with no package is a candidate; the filter is the driver's,
             // and this re-check keeps a driver that reads it loosely from moving one.
             if (row[packageColumn] !== null && row[packageColumn] !== undefined) continue;
+            if (reference.leaves?.judge(row) === true) continue;
             const id = row.id;
             const name = row[nameColumn];
             if (id === null || id === undefined || typeof name !== 'string' || name === '') continue;

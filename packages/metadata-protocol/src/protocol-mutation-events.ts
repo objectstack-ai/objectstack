@@ -43,11 +43,18 @@ export interface MetadataMutationEvent {
      * never a request's value verbatim.
      *
      * [#31698] The awaited projector's event ({@link MetadataMutationProjector})
-     * carries it for `permission` alone, the one type whose projector (the
-     * security catalog's echo) keeps a copy per `(package, name)`; every other
-     * type's projector event omits it.
+     * carries it for `permission` and `flow` alone, the types whose projector
+     * (the security catalog's echo, the flow credentials) keeps something per
+     * `(package, name)`; every other type's projector event omits it.
      */
     packageId?: string | null;
+    /**
+     * [#43080] On the awaited projector's `deleted` event of a `flow`: the
+     * lifecycle state of the row that was deleted, when it was the draft, so
+     * its projector leaves what belongs to the live flow alone. Absent
+     * everywhere else, and for a producer that cannot say.
+     */
+    deletedState?: 'draft';
 }
 
 /**

@@ -14,6 +14,7 @@
  *
  * Every value is a probe sentinel, not a credential.
  */
+import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
@@ -23,15 +24,19 @@ import type { CryptoContext, CryptoHandle, ICryptoProvider } from '@objectstack/
 
 import {
     FLOW_CREDENTIAL_OBJECT,
+    FLOW_CREDENTIAL_OWNERS_MIGRATION_ID,
     FLOW_CREDENTIAL_UNAVAILABLE_CODE,
     FLOW_CREDENTIAL_UNAVAILABLE_STATUS,
     FlowCredentialChannel,
     FlowCredentialChannelRefusal,
     FlowCredentialUnresolvableError,
+    isUnplacedFlowCredentialRow,
+    type FlowCredentialOwnership,
 } from './flow-credential-channel.js';
 import { AutomationEngine } from './engine.js';
 import type { FlowTriggerBinding } from './engine.js';
 import { redactFlowCredentials } from './flow-credential-projection.js';
+import { SysMigration } from '@objectstack/platform-objects';
 import { SysFlowCredential } from './sys-flow-credential.object.js';
 
 const HOOK = 'pin-channel-hook-7a1c';
@@ -69,7 +74,7 @@ afterEach(async () => {
     }
 });
 
-async function boot(withCrypto = true): Promise<ObjectQL> {
+async function boot(withCrypto = true, objects: unknown[] = []): Promise<ObjectQL> {
     const ql = new ObjectQL();
     engines.push(ql);
     const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
@@ -78,6 +83,7 @@ async function boot(withCrypto = true): Promise<ObjectQL> {
     await ql.init();
     (ql as any).registry.registerObject(SysSecret as never, 'test');
     (ql as any).registry.registerObject(SysFlowCredential as never, 'test');
+    for (const object of objects) (ql as any).registry.registerObject(object as never, 'test');
     await ql.syncSchemas();
     if (withCrypto) ql.setCryptoProvider(fakeCrypto());
     return ql;
@@ -286,105 +292,562 @@ describe('[#20790] a draft-to-active promotion', () => {
     });
 });
 
-describe('[ADR-0150 D8 row R9, #31696] under a flow name two packages hold, a save touches only its own rows', () => {
-    const P1 = 'com.acme.alpha';
-    const P2 = 'com.acme.beta';
-    const OTHER = 'pin-channel-other-package-61d7';
-    /** The resolver's refusal of the bare name for a writer with no package, as the engine's `flowHolder` answers it. */
-    const shared = (name: string) => ({
-        status: 'refused' as const,
-        reason: 'ambiguous-in-environment' as const,
-        type: 'flow' as const,
-        name,
-        callerPackageId: null,
-        candidates: [{ kind: 'package', packageId: P1 }, { kind: 'package', packageId: P2 }] as never,
-        message: `The flow "${name}" is held by 2 packages in this environment (package "${P1}", package "${P2}").`,
-    });
-    /** P1's row at the start node, P2's at the callout: each package's own credential. */
-    async function twoPackagesRows(ql: ObjectQL) {
-        await new FlowCredentialChannel(() => ql as never, undefined, () => P1).store({ name: 'pin_inbound', state: 'active', body: inbound({ hook: HOOK }) });
-        await new FlowCredentialChannel(() => ql as never, undefined, () => P2).store({ name: 'pin_inbound', state: 'active', body: inbound({ sign: SIGN }) });
-        const rows = await channelRows(ql);
-        expect(rows.map((r) => `${r.node_id}:${r.flow_package}`).sort()).toEqual([`begin:${P1}`, `callout:${P2}`]);
-        return rows;
-    }
-    const withoutCallout = (body: any) => ({ ...body, nodes: body.nodes.filter((n: any) => n.id !== 'callout') });
+/** Who holds the flow name, as the engine's registry answers it: nobody, one package, or two (`''`: the environment). */
+function heldBy(...packages: string[]): FlowCredentialOwnership {
+    const holder = (id: string) => (id === '' ? { kind: 'environment' as const } : { kind: 'package' as const, packageId: id });
+    return {
+        resolutionOf: (name) => {
+            if (packages.length === 0) return { status: 'not-found' };
+            if (packages.length === 1) return { status: 'resolved', item: {}, holder: holder(packages[0]) as never, via: 'unique-holder' };
+            return {
+                status: 'refused',
+                reason: 'ambiguous-in-environment',
+                type: 'flow',
+                name,
+                callerPackageId: null,
+                candidates: packages.map(holder) as never,
+                message: `The flow "${name}" is held by ${packages.length} packages in this environment (${packages.map((id) => `package "${id}"`).join(', ')}).`,
+            };
+        },
+    };
+}
 
-    it('a save whose body drops a position deletes no other package\'s row there; a publish the same', async () => {
+const P1 = 'com.acme.alpha';
+const P2 = 'com.acme.beta';
+const OTHER = 'pin-channel-other-package-61d7';
+const NAME = 'pin_inbound';
+const withoutCallout = (body: any) => ({ ...body, nodes: body.nodes.filter((n: any) => n.id !== 'callout') });
+const channelFor = (ql: ObjectQL, ...packages: string[]) => new FlowCredentialChannel(() => ql as never, heldBy(...packages));
+const conflictOf = async (attempt: Promise<unknown>) => {
+    const refused = await attempt.then(() => undefined, (e: unknown) => e);
+    expect(refused).toMatchObject({ code: 'RESOURCE_CONFLICT', status: 409 });
+    return (refused as Error).message;
+};
+
+describe('a flow credential belongs to one flow of one package', () => {
+    it('two packages that each save a flow of one name keep a credential each, at the same positions', async () => {
         const ql = await boot();
-        const before = await twoPackagesRows(ql);
-        const channel = new FlowCredentialChannel(() => ql as never, shared, () => null);
+        await channelFor(ql, P1).store({ name: NAME, packageId: P1, state: 'active', body: inbound({ hook: HOOK, sign: SIGN }) });
+        // P2's first save: only P1 holds the name while it is judged.
+        await channelFor(ql, P1).store({ name: NAME, packageId: P2, state: 'active', body: inbound({ hook: OTHER, sign: NESTED }) });
 
-        await channel.store({ name: 'pin_inbound', state: 'active', body: withoutCallout(inbound()) });
-        expect(await channelRows(ql)).toEqual(before);
+        const channel = channelFor(ql, P1, P2);
+        expect(await channel.resolve(NAME, 'begin', 'secret', P1)).toBe(HOOK);
+        expect(await channel.resolve(NAME, 'callout', 'signingSecret', P1)).toBe(SIGN);
+        expect(await channel.resolve(NAME, 'begin', 'secret', P2)).toBe(OTHER);
+        expect(await channel.resolve(NAME, 'callout', 'signingSecret', P2)).toBe(NESTED);
+        expect((await channelRows(ql)).map((r) => `${r.node_id}:${r.flow_package}`).sort())
+            .toEqual([`begin:${P1}`, `begin:${P2}`, `callout:${P1}`, `callout:${P2}`]);
 
-        await channel.promote({ name: 'pin_inbound', body: withoutCallout(inbound()) });
-        expect(await channelRows(ql)).toEqual(before);
-        // Each package's flow still reads its own credential.
-        expect(await channel.resolve('pin_inbound', 'begin', 'secret', P1)).toBe(HOOK);
-        expect(await channel.resolve('pin_inbound', 'callout', 'signingSecret', P2)).toBe(SIGN);
+        // A rotation, a clear and a dropped position reach the saving package's rows only.
+        await channel.store({ name: NAME, packageId: P2, state: 'active', body: withoutCallout(inbound({ hook: ROTATED })) });
+        expect(await channel.resolve(NAME, 'begin', 'secret', P2)).toBe(ROTATED);
+        expect(await channel.resolve(NAME, 'callout', 'signingSecret', P2)).toBeUndefined();
+        expect(await channel.resolve(NAME, 'begin', 'secret', P1)).toBe(HOOK);
+        expect(await channel.resolve(NAME, 'callout', 'signingSecret', P1)).toBe(SIGN);
+        await channel.store({ name: NAME, packageId: P2, state: 'active', body: inbound({ hook: '' }) });
+        expect(await channel.resolve(NAME, 'begin', 'secret', P2)).toBeUndefined();
+        expect(await channel.resolve(NAME, 'begin', 'secret', P1)).toBe(HOOK);
     });
 
-    it('a save that sets or clears a credential is refused, naming both holders, and writes nothing', async () => {
+    it('a draft of one package never touches the other\'s, live or draft, and its publish promotes its own', async () => {
         const ql = await boot();
-        const before = await twoPackagesRows(ql);
+        const channel = channelFor(ql, P1, P2);
+        await channel.store({ name: NAME, packageId: P1, state: 'active', body: inbound({ hook: HOOK }) });
+        await channel.store({ name: NAME, packageId: P1, state: 'draft', body: inbound({ hook: DRAFTED }) });
+        await channel.store({ name: NAME, packageId: P2, state: 'draft', body: inbound({ hook: OTHER }) });
+
+        await channel.promote({ name: NAME, packageId: P2, body: inbound() });
+        expect(await channel.resolve(NAME, 'begin', 'secret', P2)).toBe(OTHER);
+        expect(await channel.resolve(NAME, 'begin', 'secret', P1)).toBe(HOOK);
+        await channel.promote({ name: NAME, packageId: P1, body: inbound() });
+        expect(await channel.resolve(NAME, 'begin', 'secret', P1)).toBe(DRAFTED);
+        expect(await channel.resolve(NAME, 'begin', 'secret', P2)).toBe(OTHER);
+    });
+
+    it('the gate is told of the saving package\'s credential only', async () => {
+        const ql = await boot();
+        const channel = channelFor(ql, P1, P2);
+        await channel.store({ name: NAME, packageId: P1, state: 'active', body: inbound({ hook: HOOK }) });
+        expect(await channel.heldPaths({ name: NAME, packageId: P1, state: 'active', item: inbound() })).toEqual(['nodes.0.config.secret']);
+        expect(await channel.heldPaths({ name: NAME, packageId: P2, state: 'active', item: inbound() })).toEqual([]);
+        expect(await channel.heldPaths({ name: NAME, packageId: P2, state: 'draft', item: inbound() })).toEqual([]);
+    });
+
+    it('deleting one package\'s flow drops its credentials and leaves the other\'s', async () => {
+        const ql = await boot();
+        const both = channelFor(ql, P1, P2);
+        await both.store({ name: NAME, packageId: P1, state: 'active', body: inbound({ hook: HOOK }) });
+        await both.store({ name: NAME, packageId: P2, state: 'active', body: inbound({ hook: OTHER }) });
+        // P2's flow has left the registry by the time its credentials are dropped.
+        const channel = channelFor(ql, P1);
+        await channel.prune({ name: NAME, packageId: P2, liveStates: new Set() });
+        expect((await channelRows(ql)).map((r) => r.flow_package)).toEqual([P1]);
+        expect(await channel.resolve(NAME, 'begin', 'secret')).toBe(HOOK);
+    });
+
+    it('a package\'s customization of its own flow writes the package\'s credential', async () => {
+        const ql = await boot();
+        const channel = channelFor(ql, P1);
+        await channel.store({ name: NAME, packageId: `${P1}.custom`, state: 'active', body: inbound({ hook: HOOK }) });
+        expect((await channelRows(ql)).map((r) => r.flow_package)).toEqual([P1]);
+        expect(await channel.resolve(NAME, 'begin', 'secret', P1)).toBe(HOOK);
+    });
+
+    it('a save that names no package, under a name two hold, is refused when it would touch a credential, and writes nothing', async () => {
+        const ql = await boot();
+        const channel = channelFor(ql, P1, P2);
+        await channel.store({ name: NAME, packageId: P1, state: 'active', body: inbound({ hook: HOOK }) });
+        await channel.store({ name: NAME, packageId: P2, state: 'active', body: inbound({ sign: SIGN }) });
+        const before = await channelRows(ql);
         const ciphers = await ql.find('sys_secret', { context: SYSTEM } as never);
-        const channel = new FlowCredentialChannel(() => ql as never, shared, () => null);
-
         for (const body of [inbound({ hook: OTHER }), inbound({ sign: '' }), inbound({ nested: OTHER })]) {
-            const refused = await channel.store({ name: 'pin_inbound', state: 'active', body }).catch((e: unknown) => e);
-            expect(refused).toMatchObject({ code: 'RESOURCE_CONFLICT', status: 409 });
-            expect((refused as Error).message).toContain(`package "${P1}"`);
-            expect((refused as Error).message).toContain(`package "${P2}"`);
+            const message = await conflictOf(channel.store({ name: NAME, state: 'active', body }));
+            expect(message).toContain(`package "${P1}"`);
+            expect(message).toContain(`package "${P2}"`);
         }
-        // P1's credential was not overwritten with the save's value, nor P2's cleared.
+        // One that touches no row still saves, and so does its publish.
+        await channel.store({ name: NAME, state: 'active', body: inbound({ nested: '' }) });
+        await channel.store({ name: NAME, state: 'active', body: withoutCallout(inbound()) });
+        await channel.promote({ name: NAME, body: withoutCallout(inbound()) });
         expect(await channelRows(ql)).toEqual(before);
         expect(await ql.find('sys_secret', { context: SYSTEM } as never)).toEqual(ciphers);
-        expect(await channel.resolve('pin_inbound', 'begin', 'secret', P1)).toBe(HOOK);
-        expect(await channel.resolve('pin_inbound', 'callout', 'signingSecret', P2)).toBe(SIGN);
     });
 
-    it('a clear where no row of any package stands touches nothing, so it saves; one where a holder\'s row stands is refused', async () => {
-        const ql = await boot();
-        const before = await twoPackagesRows(ql);
-        const channel = new FlowCredentialChannel(() => ql as never, shared, () => null);
-        await expect(channel.store({ name: 'pin_inbound', state: 'active', body: inbound({ nested: '' }) })).resolves.toBeDefined();
-        expect(await channelRows(ql)).toEqual(before);
-        const refused = await channel.store({ name: 'pin_inbound', state: 'active', body: inbound({ hook: '' }) }).catch((e: unknown) => e);
-        expect(refused).toMatchObject({ code: 'RESOURCE_CONFLICT', status: 409 });
-        expect(await channelRows(ql)).toEqual(before);
-    });
-
-    it('[R1] a row naming no package may be any holder\'s: a save that drops it, or a publish that would consume or remove it, is refused and it stays', async () => {
-        const ql = await boot();
-        const unstamped = new FlowCredentialChannel(() => ql as never, undefined, () => null);
-        await unstamped.store({ name: 'pin_inbound', state: 'active', body: inbound({ sign: SIGN }) });
-        await unstamped.store({ name: 'pin_inbound', state: 'draft', body: inbound({ hook: HOOK }) });
-        const before = await channelRows(ql);
-        expect(before.map((r) => `${r.node_id}:${r.state}:${r.flow_package ?? ''}`).sort()).toEqual(['begin:draft:', 'callout:active:']);
-        const channel = new FlowCredentialChannel(() => ql as never, shared, () => null);
-        for (const attempt of [
-            () => channel.store({ name: 'pin_inbound', state: 'active', body: withoutCallout(inbound()) }),
-            () => channel.promote({ name: 'pin_inbound', body: inbound() }),
-            () => channel.promote({ name: 'pin_inbound', body: withoutCallout(inbound()) }),
-        ]) {
-            const refused = await attempt().catch((e: unknown) => e);
-            expect(refused).toMatchObject({ code: 'RESOURCE_CONFLICT', status: 409 });
-            expect((refused as Error).message).toContain(`package "${P2}"`);
-            expect(await channelRows(ql)).toEqual(before);
+    it('CONTROL: under a name one package holds, a save rotates, clears and drops, whether or not it names the package', async () => {
+        for (const packageId of [P1, undefined]) {
+            const ql = await boot();
+            const channel = channelFor(ql, P1);
+            await channel.store({ name: NAME, packageId, state: 'active', body: inbound({ hook: HOOK, sign: SIGN }) });
+            await channel.store({ name: NAME, packageId, state: 'active', body: withoutCallout(inbound({ hook: ROTATED })) });
+            expect(await channel.resolve(NAME, 'begin', 'secret')).toBe(ROTATED);
+            expect((await channelRows(ql)).map((r) => `${r.node_id}:${r.flow_package}`)).toEqual([`begin:${P1}`]);
         }
-        // A save that touches no row (the served form) still saves.
-        await expect(channel.store({ name: 'pin_inbound', state: 'active', body: inbound() })).resolves.toBeDefined();
+    });
+});
+
+/** A credential as an earlier release filed it: by the flow's name and the position alone. */
+async function earlier(ql: ObjectQL, flowPackage: string | null, secrets: { hook?: string; sign?: string }, state: 'active' | 'draft' = 'active') {
+    await new FlowCredentialChannel(() => ql as never).store({ name: NAME, state, body: inbound(secrets) });
+    for (const row of await channelRows(ql)) {
+        if (row.state !== state) continue;
+        const position = createHash('sha256').update(JSON.stringify([row.node_id, row.credential_key]), 'utf8').digest('hex');
+        await ql.update(FLOW_CREDENTIAL_OBJECT, { id: row.id, position, flow_package: flowPackage }, { context: SYSTEM } as never);
+    }
+}
+const always = () => true;
+
+describe('a credential stored before it belonged to one package', () => {
+    /** Refile a row as the earlier release did: by position alone, naming `flowPackage` or none. */
+
+    it('serves its flow while one package holds the name, and is refused once a second appears, until its author saves it again', async () => {
+        for (const named of [null, P1]) {
+            const ql = await boot();
+            await earlier(ql, named, { hook: HOOK });
+            const alone = channelFor(ql, P1);
+            await alone.loadIndex();
+            expect((await alone.settleStoredRows(always)).unplaced).toEqual([]);
+            expect(alone.holds(NAME, 'begin', 'secret')).toBe(true);
+            expect(await alone.resolve(NAME, 'begin', 'secret')).toBe(HOOK);
+            expect(await alone.heldPaths({ name: NAME, packageId: P1, state: 'active', item: inbound() })).toEqual(['nodes.0.config.secret']);
+            // A save that does not set it changes nothing about it.
+            await alone.store({ name: NAME, packageId: P1, state: 'active', body: inbound() });
+
+            await alone.store({ name: NAME, packageId: P2, state: 'active', body: inbound({ hook: OTHER }) });
+            const both = channelFor(ql, P1, P2);
+            await expect(both.resolve(NAME, 'begin', 'secret', P1)).rejects.toBeInstanceOf(FlowCredentialUnresolvableError);
+            expect(await both.resolve(NAME, 'begin', 'secret', P2)).toBe(OTHER);
+            await both.store({ name: NAME, packageId: P1, state: 'active', body: inbound({ hook: ROTATED }) });
+            expect(await both.resolve(NAME, 'begin', 'secret', P1)).toBe(ROTATED);
+            expect(await both.resolve(NAME, 'begin', 'secret', P2)).toBe(OTHER);
+        }
+    });
+
+    it('saved again while its flow is the only one, stays that flow\'s when a second package appears', async () => {
+        const ql = await boot();
+        await earlier(ql, null, { hook: HOOK });
+        await channelFor(ql, P1).store({ name: NAME, packageId: P1, state: 'active', body: inbound({ hook: ROTATED }) });
+        expect(await channelRows(ql)).toHaveLength(1);
+        const both = channelFor(ql, P1, P2);
+        expect(await both.resolve(NAME, 'begin', 'secret', P1)).toBe(ROTATED);
+        expect(await both.resolve(NAME, 'begin', 'secret', P2)).toBeUndefined();
+    });
+
+    it('serves nobody where two packages hold the name: every read is refused, and the boot names the flow', async () => {
+        const ql = await boot();
+        await earlier(ql, null, { hook: HOOK });
+        const channel = channelFor(ql, P1, P2);
+        await channel.loadIndex();
+        for (const placed of [false, true]) {
+            if (placed) expect((await channel.settleStoredRows(always)).unplaced).toEqual([{ name: NAME, packages: [P1, P2], keys: ['secret'] }]);
+            for (const pkg of [P1, P2]) {
+                expect(channel.holds(NAME, 'begin', 'secret', pkg)).toBe(true);
+                expect(() => channel.held(NAME, pkg)).toThrow(FlowCredentialUnresolvableError);
+                const refused = await channel.resolve(NAME, 'begin', 'secret', pkg).catch((e: unknown) => e as Error);
+                expect(refused).toBeInstanceOf(FlowCredentialUnresolvableError);
+                expect((refused as Error).message).toContain(`Flow '${NAME}' of package "${pkg}"`);
+                expect((refused as Error).message).toContain('Set it again on the flow and save');
+                expect((refused as Error).message).not.toContain(HOOK);
+            }
+        }
+        // The author who saves the flow without setting it is told the same, and nothing is written.
+        const before = await channelRows(ql);
+        const message = await conflictOf(channel.heldPaths({ name: NAME, packageId: P1, state: 'active', item: inbound() }));
+        expect(message).toContain(`Flow '${NAME}' of package "${P1}"`);
+        expect(message).toContain('Set it again on the flow and save');
         expect(await channelRows(ql)).toEqual(before);
     });
 
-    it('CONTROL: under a name one package holds, the same save rotates, clears and drops as before', async () => {
+    it('that names a package is not proof of it: refused for that package, and never another\'s', async () => {
         const ql = await boot();
-        const channel = new FlowCredentialChannel(() => ql as never, () => undefined, () => P1);
-        await channel.store({ name: 'pin_inbound', state: 'active', body: inbound({ hook: HOOK, sign: SIGN }) });
-        await channel.store({ name: 'pin_inbound', state: 'active', body: withoutCallout(inbound({ hook: ROTATED })) });
-        expect(await channel.resolve('pin_inbound', 'begin', 'secret', P1)).toBe(ROTATED);
-        expect((await channelRows(ql)).map((r) => `${r.node_id}:${r.flow_package}`)).toEqual([`begin:${P1}`]);
+        await earlier(ql, P1, { hook: HOOK });
+        const channel = channelFor(ql, P1, P2);
+        await channel.loadIndex();
+        await expect(channel.resolve(NAME, 'begin', 'secret', P1)).rejects.toBeInstanceOf(FlowCredentialUnresolvableError);
+        expect(await channel.resolve(NAME, 'begin', 'secret', P2)).toBeUndefined();
+        expect(channel.holds(NAME, 'begin', 'secret', P2)).toBe(false);
+    });
+
+    it('is replaced for a package by that package\'s next save of the credential', async () => {
+        for (const named of [null, P1]) {
+            const ql = await boot();
+            await earlier(ql, named, { hook: HOOK });
+            const channel = channelFor(ql, P1, P2);
+            await channel.store({ name: NAME, packageId: P1, state: 'active', body: inbound({ hook: ROTATED }) });
+            expect(await channel.resolve(NAME, 'begin', 'secret', P1)).toBe(ROTATED);
+            expect(await channel.heldPaths({ name: NAME, packageId: P1, state: 'active', item: inbound() })).toEqual(['nodes.0.config.secret']);
+            // P2 never saved one: still refused where the row could be its own.
+            if (named === null) await expect(channel.resolve(NAME, 'begin', 'secret', P2)).rejects.toBeInstanceOf(FlowCredentialUnresolvableError);
+            else expect(await channel.resolve(NAME, 'begin', 'secret', P2)).toBeUndefined();
+        }
+    });
+
+    it('left with no owner, stays so after the other package has gone', async () => {
+        const ql = await boot();
+        await earlier(ql, null, { hook: HOOK });
+        await channelFor(ql, P1, P2).settleStoredRows(always);
+        const alone = channelFor(ql, P1);
+        await alone.prune({ name: NAME, packageId: P2, liveStates: new Set() });
+        await expect(alone.resolve(NAME, 'begin', 'secret')).rejects.toBeInstanceOf(FlowCredentialUnresolvableError);
+        await alone.store({ name: NAME, packageId: P1, state: 'active', body: inbound({ hook: ROTATED }) });
+        expect(await alone.resolve(NAME, 'begin', 'secret')).toBe(ROTATED);
+        expect(await channelRows(ql)).toHaveLength(1);
+    });
+
+    it('is met by the delete that leaves one holder, not handed to that holder', async () => {
+        const ql = await boot();
+        await earlier(ql, null, { hook: HOOK });
+        const alone = channelFor(ql, P1);
+        await alone.prune({ name: NAME, packageId: P2, liveStates: new Set() });
+        await expect(alone.resolve(NAME, 'begin', 'secret')).rejects.toBeInstanceOf(FlowCredentialUnresolvableError);
+    });
+
+    it('goes with the stored flow it was saved on, and the package that ships the name does not get it', async () => {
+        // The stored flow names no package, or is the shipping package's own customization.
+        for (const packageId of [null, P1, `${P1}.custom`]) {
+            for (const named of [null, P1]) {
+                const ql = await boot();
+                await earlier(ql, named, { hook: HOOK, sign: SIGN });
+                const shipped = channelFor(ql, P1);
+                // One position saved again since: a row of each kind stands at the same flow.
+                await shipped.store({ name: NAME, packageId, state: 'active', body: inbound({ hook: ROTATED }) });
+                expect(await shipped.resolve(NAME, 'callout', 'signingSecret', P1)).toBe(SIGN);
+                const held = await channelRows(ql);
+                const at = `deleted ${packageId}, row names ${named}`;
+                expect(await shipped.prune({ name: NAME, packageId, liveStates: new Set() }), at).toBe(held.length);
+                expect(await channelRows(ql), at).toEqual([]);
+                expect(shipped.holds(NAME, 'begin', 'secret', P1), at).toBe(false);
+                expect(await shipped.resolve(NAME, 'begin', 'secret', P1), at).toBeUndefined();
+                expect(await shipped.resolve(NAME, 'callout', 'signingSecret', P1), at).toBeUndefined();
+            }
+        }
+    });
+
+    it('of a draft goes with that draft, and the live one stays', async () => {
+        const ql = await boot();
+        await earlier(ql, null, { hook: HOOK });
+        const live = await channelRows(ql);
+        await earlier(ql, null, { hook: DRAFTED }, 'draft');
+        const shipped = channelFor(ql, P1);
+        expect(await shipped.prune({ name: NAME, packageId: null, deletedState: 'draft', liveStates: new Set(['active']) })).toBe(1);
+        expect(await channelRows(ql)).toEqual(live);
+        expect(await shipped.resolve(NAME, 'begin', 'secret', P1)).toBe(HOOK);
+    });
+
+    it('that names a package missing now is not removed with another package\'s flow', async () => {
+        const ql = await boot();
+        await earlier(ql, P2, { hook: HOOK });
+        const alone = channelFor(ql, P1);
+        expect(await alone.prune({ name: NAME, packageId: null, liveStates: new Set() })).toBe(0);
+        expect(await channelRows(ql)).toHaveLength(1);
+        await expect(alone.resolve(NAME, 'begin', 'secret', P1)).rejects.toBeInstanceOf(FlowCredentialUnresolvableError);
+        expect(await channelFor(ql, P2).resolve(NAME, 'begin', 'secret', P2)).toBe(HOOK);
+    });
+
+    it('left with no owner, answers the package an operator binds it to', async () => {
+        const ql = await boot();
+        await earlier(ql, null, { hook: HOOK });
+        const channel = channelFor(ql, P1, P2);
+        await channel.settleStoredRows(always);
+        const [row] = await channelRows(ql);
+        expect(isUnplacedFlowCredentialRow(row)).toBe(true);
+        await ql.update(FLOW_CREDENTIAL_OBJECT, { id: row.id, flow_package: P2 }, { context: SYSTEM } as never);
+        expect(await channel.resolve(NAME, 'begin', 'secret', P2)).toBe(HOOK);
+        expect(await channel.resolve(NAME, 'begin', 'secret', P1)).toBeUndefined();
+    });
+
+    it('in a draft, is not handed to a second package\'s draft', async () => {
+        const ql = await boot();
+        await earlier(ql, null, { hook: DRAFTED }, 'draft');
+        // Neither draft is in the registry; P1's is stored.
+        const channel = new FlowCredentialChannel(() => ql as never, { ...heldBy(), storedPackagesOf: async (_n, states) => (states.includes('draft') ? [P1] : []) });
+        await channel.store({ name: NAME, packageId: P2, state: 'draft', body: inbound() });
+        await channel.promote({ name: NAME, packageId: P2, body: inbound() });
+        expect(await channelFor(ql, P1, P2).resolve(NAME, 'begin', 'secret', P2)).toBeUndefined();
+        // P1's own publish, once P2 has a draft too, is told to save it again, and still is after P2 leaves.
+        const both = new FlowCredentialChannel(() => ql as never, { ...heldBy(), storedPackagesOf: async () => [P1, P2] });
+        const publish = { name: NAME, packageId: P1, state: 'draft', item: inbound() } as const;
+        await conflictOf(both.heldPaths(publish));
+        await channel.prune({ name: NAME, packageId: P2, deletedState: 'draft', liveStates: new Set() });
+        await conflictOf(channel.heldPaths(publish));
+        await channel.store({ name: NAME, packageId: P1, state: 'draft', body: inbound({ hook: ROTATED }) });
+        expect(await both.heldPaths(publish)).toEqual(['nodes.0.config.secret']);
+        await both.promote({ name: NAME, packageId: P1, body: inbound() });
+        expect(await channelFor(ql, P1, P2).resolve(NAME, 'begin', 'secret', P1)).toBe(ROTATED);
+    });
+
+    it('in the only draft of its name, is published with it', async () => {
+        const ql = await boot();
+        await earlier(ql, null, { hook: DRAFTED }, 'draft');
+        const channel = new FlowCredentialChannel(() => ql as never, { ...heldBy(), storedPackagesOf: async (_n, states) => (states.includes('draft') ? [P1] : []) });
+        expect(await channel.heldPaths({ name: NAME, packageId: P1, state: 'draft', item: inbound() })).toEqual(['nodes.0.config.secret']);
+        await channel.promote({ name: NAME, packageId: P1, body: inbound() });
+        expect(await channelFor(ql, P1).resolve(NAME, 'begin', 'secret')).toBe(DRAFTED);
+    });
+
+    it('of a name nobody holds, is not the next package\'s to use', async () => {
+        for (const named of [null, P1]) {
+            const ql = await boot();
+            await earlier(ql, named, { hook: HOOK });
+            expect((await channelFor(ql).settleStoredRows(always)).unplaced).toEqual([]);
+            const next = channelFor(ql, P2);
+            await expect(next.resolve(NAME, 'begin', 'secret')).rejects.toBeInstanceOf(FlowCredentialUnresolvableError);
+            await conflictOf(next.heldPaths({ name: NAME, packageId: P2, state: 'active', item: inbound() }));
+            await next.store({ name: NAME, packageId: P2, state: 'active', body: inbound({ hook: OTHER }) });
+            expect(await next.resolve(NAME, 'begin', 'secret')).toBe(OTHER);
+        }
+    });
+
+    it('that names one package, is not another\'s to use, though it holds the name alone', async () => {
+        const ql = await boot();
+        await earlier(ql, P1, { hook: HOOK });
+        await expect(channelFor(ql, P2).resolve(NAME, 'begin', 'secret')).rejects.toBeInstanceOf(FlowCredentialUnresolvableError);
+        expect(await channelFor(ql, P1).resolve(NAME, 'begin', 'secret')).toBe(HOOK);
+    });
+
+    it('survives a boot its package is missing from: the stored flow still says who holds the name', async () => {
+        for (const [stored, state] of [[P1, 'active'], [`${P1}.custom`, 'active'], [P1, 'draft']] as const) {
+            const ql = await boot();
+            await earlier(ql, null, { hook: HOOK });
+            const missing = new FlowCredentialChannel(() => ql as never, {
+                ...heldBy(), storedPackagesOf: async (_name, states) => (states.includes(state) ? [stored] : []),
+            });
+            expect((await missing.settleStoredRows(always)).unplaced).toEqual([]);
+            const back = channelFor(ql, P1);
+            expect((await back.settleStoredRows(always)).unplaced).toEqual([]);
+            expect(await back.resolve(NAME, 'begin', 'secret'), `${stored} ${state}`).toBe(HOOK);
+        }
+    });
+
+    it('is marked by nothing when who holds the name could not be read', async () => {
+        const ql = await boot();
+        await earlier(ql, null, { hook: HOOK });
+        const before = await channelRows(ql);
+        const failing = new FlowCredentialChannel(() => ql as never, { ...heldBy(), storedPackagesOf: async () => { throw new Error('store down'); } });
+        await expect(failing.settleStoredRows(always)).rejects.toThrow('store down');
+        expect(await channelRows(ql)).toEqual(before);
+    });
+
+    it('is marked by nothing before every package has arrived', async () => {
+        const ql = await boot();
+        await earlier(ql, null, { hook: HOOK });
+        const before = await channelRows(ql);
+        const early = new FlowCredentialChannel(() => ql as never, { ...heldBy(P1, P2), isComplete: () => false });
+        await early.store({ name: NAME, packageId: P1, state: 'active', body: inbound() });
+        await early.settleStoredRows(always);
+        expect(await channelRows(ql)).toEqual(before);
+        expect(await channelFor(ql, P1).resolve(NAME, 'begin', 'secret')).toBe(HOOK);
+    });
+});
+
+describe('the first boot settles whose each credential saved by an earlier release is', () => {
+    const ledgerBoot = () => boot(true, [SysMigration]);
+    const read = (channel: FlowCredentialChannel, flowPackage?: string) => channel.resolve(NAME, 'begin', 'secret', flowPackage);
+    const refusedRead = async (channel: FlowCredentialChannel, flowPackage?: string) => {
+        await expect(read(channel, flowPackage)).rejects.toBeInstanceOf(FlowCredentialUnresolvableError);
+    };
+    const receipts = async (ql: ObjectQL) => (await ql.find('sys_migration', { where: { id: FLOW_CREDENTIAL_OWNERS_MIGRATION_ID }, context: SYSTEM } as never)) as unknown[];
+    const nothing = { unplaced: [], unheld: [], undecided: [] };
+
+    it('one package holds the name: the credential is its for good, whoever takes the name later', async () => {
+        for (const [named, state] of [[null, 'active'], [P1, 'active'], [null, 'draft']] as const) {
+            const ql = await ledgerBoot();
+            await earlier(ql, named, { hook: HOOK }, state);
+            expect(await channelFor(ql, P1).settleStoredRows(always)).toEqual(nothing);
+            expect((await channelRows(ql)).map((row) => row.flow_package)).toEqual([P1]);
+            const both = channelFor(ql, P1, P2);
+            if (state === 'draft') await both.promote({ name: NAME, packageId: P1, body: inbound() });
+            await both.store({ name: NAME, packageId: P2, state: 'active', body: inbound({ hook: OTHER }) });
+            expect([await read(both, P1), await read(both, P2)]).toEqual([HOOK, OTHER]);
+            // The next boot, with both, changes nothing.
+            const next = channelFor(ql, P1, P2);
+            expect(await next.settleStoredRows(always)).toEqual(nothing);
+            expect([await read(next, P1), await read(next, P2)]).toEqual([HOOK, OTHER]);
+            await next.store({ name: NAME, packageId: P1, state: 'active', body: inbound({ hook: ROTATED }) });
+            expect([await read(next, P1), await read(next, P2)]).toEqual([ROTATED, OTHER]);
+            expect(await channelRows(ql)).toHaveLength(2);
+        }
+    });
+
+    it('two packages hold it at that boot: it is given to neither, also after one of them has gone', async () => {
+        const ql = await ledgerBoot();
+        await earlier(ql, P1, { hook: HOOK });
+        const both = channelFor(ql, P1, P2);
+        expect(await both.settleStoredRows(always)).toEqual({ ...nothing, unplaced: [{ name: NAME, packages: [P1], keys: ['secret'] }] });
+        expect(await receipts(ql)).toHaveLength(1);
+        await refusedRead(both, P1);
+        expect(await read(both, P2)).toBeUndefined();
+        const alone = channelFor(ql, P1);
+        expect((await alone.settleStoredRows(always)).unplaced).toEqual([{ name: NAME, packages: [P1], keys: ['secret'] }]);
+        await refusedRead(alone);
+        await alone.store({ name: NAME, packageId: P1, state: 'active', body: inbound({ hook: ROTATED }) });
+        expect(await read(alone)).toBe(ROTATED);
+    });
+
+    it('nobody holds it: it is named once and given to no later holder', async () => {
+        const ql = await ledgerBoot();
+        await earlier(ql, null, { hook: HOOK });
+        expect(await channelFor(ql).settleStoredRows(always)).toEqual({ ...nothing, unheld: [NAME] });
+        expect(await channelFor(ql).settleStoredRows(always)).toEqual(nothing);
+        await refusedRead(channelFor(ql, P2));
+    });
+
+    it('its package is missing from that boot: the credential is left as it was, and works when the package is back', async () => {
+        const ql = await ledgerBoot();
+        await earlier(ql, null, { hook: HOOK });
+        const missing = new FlowCredentialChannel(() => ql as never, {
+            ...heldBy(), storedPackagesOf: async (_name, states) => (states.includes('active') ? [`${P1}.custom`] : []),
+        });
+        const before = await channelRows(ql);
+        expect(await missing.settleStoredRows(always)).toEqual({ ...nothing, undecided: [NAME] });
+        expect(await channelRows(ql)).toEqual(before);
+        expect(await read(channelFor(ql, P1))).toBe(HOOK);
+        await refusedRead(channelFor(ql, P1, P2), P1);
+    });
+
+    it('a second package has only a draft of it: the credential is given to nobody, and works until that draft is live', async () => {
+        const ql = await ledgerBoot();
+        await earlier(ql, null, { hook: HOOK });
+        const alone = new FlowCredentialChannel(() => ql as never, {
+            ...heldBy(P1), storedPackagesOf: async (_name, states) => (states.includes('draft') ? [P1, P2] : [P1]),
+        });
+        expect(await alone.settleStoredRows(always)).toEqual({ ...nothing, undecided: [NAME] });
+        expect(await read(alone)).toBe(HOOK);
+        // Not given later either, when the draft is gone.
+        expect(await channelFor(ql, P1).settleStoredRows(always)).toEqual(nothing);
+        await refusedRead(channelFor(ql, P1, P2), P1);
+    });
+
+    it('only a stored flow that names no package holds it: the credential is left as it was, and follows the flow to the package that ships it', async () => {
+        const ql = await ledgerBoot();
+        await earlier(ql, null, { hook: HOOK });
+        const before = await channelRows(ql);
+        const alone = channelFor(ql, '');
+        expect(await alone.settleStoredRows(always)).toEqual(nothing);
+        expect(await channelRows(ql)).toEqual(before);
+        expect(await read(alone)).toBe(HOOK);
+        expect(await receipts(ql)).toHaveLength(1);
+        // The shipping package is back: the stored flow is its customization.
+        const shipped = channelFor(ql, P1);
+        expect(await shipped.settleStoredRows(always)).toEqual(nothing);
+        expect(await read(shipped, P1)).toBe(HOOK);
+    });
+
+    it('a second package has only a draft of it: no read, judgement or draft delete changes the live credential', async () => {
+        for (const named of [null, P1]) {
+            const ql = await ledgerBoot();
+            await earlier(ql, named, { hook: HOOK });
+            // P1 is live and has a draft too; P2 has a draft.
+            const channel = new FlowCredentialChannel(() => ql as never, {
+                ...heldBy(P1), storedPackagesOf: async (_name, states) => (states.includes('draft') ? [P1, P2] : [P1]),
+            });
+            await channel.settleStoredRows(always);
+            const before = await channelRows(ql);
+            const unchanged = async (after: string) => {
+                expect(await channelRows(ql), after).toEqual(before);
+                expect(await read(channel), after).toBe(HOOK);
+            };
+            // P2's draft, read or judged, has no credential of its own to keep.
+            const judged = channel.heldPaths({ name: NAME, packageId: P2, state: 'draft', item: inbound() });
+            if (named === null) await conflictOf(judged);
+            else expect(await judged).toEqual([]);
+            await unchanged('the judgement of the other draft');
+            // P1's own draft in the served form keeps the live credential, and publishes with it.
+            expect(await channel.heldPaths({ name: NAME, packageId: P1, state: 'draft', item: inbound() })).toEqual(['nodes.0.config.secret']);
+            await channel.promote({ name: NAME, packageId: P1, body: inbound() });
+            await unchanged('the publish of its own draft');
+            const alone = channelFor(ql, P1);
+            await alone.prune({ name: NAME, packageId: P2, deletedState: 'draft', liveStates: new Set() });
+            await unchanged('the delete of the other draft');
+            // CONTROL: a package whose live flow went did hold the name.
+            await alone.prune({ name: NAME, packageId: P2, liveStates: new Set() });
+            await refusedRead(alone);
+        }
+    });
+
+    it('a save refused for want of a crypto provider leaves every stored credential as it was', async () => {
+        const ql = await ledgerBoot();
+        await earlier(ql, null, { hook: HOOK });
+        const before = await channelRows(ql);
+        (ql as unknown as { setCryptoProvider(provider: unknown): void }).setCryptoProvider(undefined);
+        await expect(channelFor(ql, P1, P2).store({ name: NAME, packageId: P1, state: 'active', body: inbound({ hook: ROTATED }) })).rejects.toMatchObject({ status: 503 });
+        expect(await channelRows(ql)).toEqual(before);
+    });
+
+    it('who holds a name cannot be read, or a package has yet to arrive: nothing is marked, and the next boot is the first', async () => {
+        const ql = await ledgerBoot();
+        await earlier(ql, null, { hook: HOOK });
+        const before = await channelRows(ql);
+        const failing = new FlowCredentialChannel(() => ql as never, { ...heldBy(P1), storedPackagesOf: async () => { throw new Error('store down'); } });
+        await expect(failing.settleStoredRows(always)).rejects.toThrow('store down');
+        const early = new FlowCredentialChannel(() => ql as never, { ...heldBy(P1), isComplete: () => false });
+        expect(await early.settleStoredRows(always)).toEqual(nothing);
+        expect([await channelRows(ql), await receipts(ql)]).toEqual([before, []]);
+        await channelFor(ql, P1).settleStoredRows(always);
+        expect(await read(channelFor(ql, P1, P2), P1)).toBe(HOOK);
+    });
+
+    it('runs once: a credential an older release writes afterwards is given to nobody', async () => {
+        const ql = await ledgerBoot();
+        await channelFor(ql, P1).settleStoredRows(always);
+        await earlier(ql, null, { hook: HOOK });
+        const alone = channelFor(ql, P1);
+        expect(await alone.settleStoredRows(always)).toEqual(nothing);
+        expect(await read(alone)).toBe(HOOK);
+        await refusedRead(channelFor(ql, P1, P2), P1);
+    });
+
+    it('two processes boot at once: they record it once, and the one that sees two holders is right', async () => {
+        for (const order of [[[P1], [P1, P2]], [[P1, P2], [P1]]]) {
+            const ql = await ledgerBoot();
+            await earlier(ql, null, { hook: HOOK });
+            await Promise.all(order.map((packages) => channelFor(ql, ...packages).settleStoredRows(always)));
+            expect(await receipts(ql)).toHaveLength(1);
+            // Both saw an open ledger: the first one's mark is judged again by the second.
+            await ql.delete('sys_migration', { where: { id: FLOW_CREDENTIAL_OWNERS_MIGRATION_ID }, context: SYSTEM } as never);
+            await channelFor(ql, P1, P2).settleStoredRows(always);
+            await refusedRead(channelFor(ql, P1, P2), P1);
+        }
     });
 });
 
