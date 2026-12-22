@@ -21,6 +21,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, AlertDescription, Button, Card, CardContent } from '@object-ui/components';
+import { formatDateTimeStamp } from '@object-ui/core';
 import { useDisplayLocale, useObjectTranslation } from '@object-ui/i18n';
 import {
   confirmSlackLink,
@@ -76,8 +77,7 @@ export function SlackLinkSection({ apiFetch }: { apiFetch: Fetch }) {
 
   const formatAt = (at: string | null) => {
     if (!at) return null;
-    const d = new Date(at);
-    return Number.isNaN(d.getTime()) ? at : d.toLocaleString(displayLocale);
+    return Number.isNaN(Date.parse(at)) ? at : formatDateTimeStamp(at, { locale: displayLocale });
   };
 
   let body;

@@ -23,12 +23,15 @@
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, cleanup, waitFor } from '@testing-library/react';
+import { render, cleanup, screen, waitFor } from '@testing-library/react';
 import { I18nProvider, LocalizationProvider } from '@object-ui/i18n';
 import { isMachineLocale, recordLocaleArgumentsAsync } from '@object-ui/test-support';
 
 /** One stored instant — 2020-03-04, a past year, so every face keeps its year. */
 const STORED = '2020-03-04T12:00:00.000Z';
+
+/** 21:04 UTC on the last day of 2026: the next day, and the next year, in Shanghai. */
+const LATE = '2026-12-31T21:04:05.000Z';
 
 const INVITATION = {
   id: 'inv-1',
@@ -97,10 +100,10 @@ import { AcceptInvitationPage } from '../manage/AcceptInvitationPage';
 
 afterEach(() => cleanup());
 
-function session(locale: string, node: React.ReactNode): React.ReactElement {
+function session(locale: string, node: React.ReactNode, timezone?: string): React.ReactElement {
   return (
     <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
-      <LocalizationProvider value={{ locale }}>{node}</LocalizationProvider>
+      <LocalizationProvider value={{ locale, timezone }}>{node}</LocalizationProvider>
     </I18nProvider>
   );
 }
@@ -110,12 +113,18 @@ interface Surface {
   node: () => React.ReactNode;
   /** A string the settled surface renders, so the read waits for the fetch. */
   settled: RegExp;
+  /** The day {@link STORED} names, as this surface writes it. */
+  de: RegExp;
+  en: RegExp;
 }
 
+/** The face a list's `date` column writes a day with (objectstack#43356). */
+const LIST_DAY = { de: /4\. März 2020/, en: /Mar 4, 2020/ };
+
 const SURFACES: Surface[] = [
-  { name: 'InvitationsPage — expiry', node: () => <InvitationsPage />, settled: /ada@example\.com/ },
-  { name: 'MembersPage — join date', node: () => <MembersPage />, settled: /Ada Lovelace/ },
-  { name: 'AcceptInvitationPage — expiry', node: () => <AcceptInvitationPage />, settled: /Acme/ },
+  { name: 'InvitationsPage — expiry', node: () => <InvitationsPage />, settled: /ada@example\.com/, ...LIST_DAY },
+  { name: 'MembersPage — join date', node: () => <MembersPage />, settled: /Ada Lovelace/, ...LIST_DAY },
+  { name: 'AcceptInvitationPage — expiry', node: () => <AcceptInvitationPage />, settled: /Acme/, de: /4\.3\.2020/, en: /3\/4\/2020/ },
 ];
 
 async function faceUnder(locale: string, surface: Surface): Promise<string> {
@@ -133,12 +142,12 @@ async function faceUnder(locale: string, surface: Surface): Promise<string> {
 describe('organization page dates follow the declared session locale (objectui#9909)', () => {
   it.each(SURFACES)('$name — says the de-DE face under a de-DE session', async (surface) => {
     const text = await faceUnder('de-DE', surface);
-    expect(text, `got: ${text}`).toMatch(/4\.3\.2020/);
+    expect(text, `got: ${text}`).toMatch(surface.de);
   });
 
   it.each(SURFACES)('$name — keeps its en face under an en session', async (surface) => {
     const text = await faceUnder('en', surface);
-    expect(text, `got: ${text}`).toMatch(/3\/4\/2020/);
+    expect(text, `got: ${text}`).toMatch(surface.en);
   });
 
   /** ⭐ THE PIN: the runner's own locale cannot satisfy it. */
@@ -152,5 +161,25 @@ describe('organization page dates follow the declared session locale (objectui#9
     });
     expect(calls.some((c) => c.locale === 'de-DE'), `saw: ${JSON.stringify(calls).slice(0, 2000)}`).toBe(true);
     expect(calls.filter(isMachineLocale), 'these call sites formatted in the machine locale').toEqual([]);
+  });
+});
+
+// The browser is in UTC, the zone the suite runs in; the workspace is in Shanghai.
+describe('organization page days in the workspace zone (objectstack#43356)', () => {
+  it.each([
+    { name: 'InvitationsPage — expiry', record: INVITATION, key: 'expiresAt', node: () => <InvitationsPage />, row: 'invitation-row-inv-1' },
+    { name: 'MembersPage — join date', record: MEMBER, key: 'createdAt', node: () => <MembersPage />, row: 'member-row-mem-1' },
+  ])('$name — moves to the workspace’s day when the zone arrives', async ({ record, key, node, row }) => {
+    const stored = record as Record<string, unknown>;
+    const before = stored[key];
+    stored[key] = LATE;
+    try {
+      const view = render(session('en-US', node()));
+      expect(await screen.findByTestId(row)).toHaveTextContent('Dec 31, 2026');
+      view.rerender(session('en-US', node(), 'Asia/Shanghai'));
+      expect(screen.getByTestId(row)).toHaveTextContent('Jan 1, 2027');
+    } finally {
+      stored[key] = before;
+    }
   });
 });

@@ -49,7 +49,7 @@ import { useDisplayLocale } from '@object-ui/i18n';
 import { useObjectTranslation, isPermissionError, classifyLoadError, notifyDataChanged } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';
 import { FilePreviewDialog, type FilePreviewCopy, type FilePreviewGenerating, type FilePreviewItem } from '@object-ui/fields';
-import { resolveAffordance, type ConfirmationHandler } from '@object-ui/core';
+import { formatDate, resolveAffordance, type ConfirmationHandler } from '@object-ui/core';
 import {
   NATIVE_FILE_MAX_BYTES,
   getNativeHost,
@@ -809,13 +809,8 @@ export const RecordAttachmentsPanel: React.FC<RecordAttachmentsPanelProps> = ({
     return by && user?.id === by ? user?.name ?? '' : '';
   };
   const whenOf = (row: AttachmentRow): string => {
-    const date = row.created_at ? new Date(row.created_at) : null;
-    if (!date || Number.isNaN(date.getTime())) return '';
-    return date.toLocaleDateString(displayLocale, {
-      month: 'short',
-      day: 'numeric',
-      ...(date.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' as const } : {}),
-    });
+    if (!row.created_at || Number.isNaN(new Date(row.created_at).getTime())) return '';
+    return formatDate(row.created_at, undefined, { locale: displayLocale });
   };
   // A drop anywhere on the panel uploads, like 「+ 上传」. While files are
   // uploading the Upload button is disabled and a drop is taken (so the browser

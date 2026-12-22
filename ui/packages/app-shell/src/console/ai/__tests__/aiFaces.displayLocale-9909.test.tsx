@@ -30,11 +30,14 @@ import { I18nProvider, LocalizationProvider } from '@object-ui/i18n';
 import { isMachineLocale, recordLocaleArgumentsAsync } from '@object-ui/test-support';
 
 /** 2020-03-04 15:30:00 UTC — far past the relative-age window; the suite runs in UTC. */
-const { STORED } = vi.hoisted(() => ({ STORED: '2020-03-04T15:30:00.000Z' }));
+const { STORED, CONVERSATIONS } = vi.hoisted(() => {
+  const STORED = '2020-03-04T15:30:00.000Z';
+  return { STORED, CONVERSATIONS: [{ id: 'conv-a', title: 'Pipeline review', preview: 'p', updatedAt: STORED }] };
+});
 
 vi.mock('../../../hooks/useConversationList', () => {
   const list = {
-    conversations: [{ id: 'conv-a', title: 'Pipeline review', preview: 'p', updatedAt: STORED }],
+    conversations: CONVERSATIONS,
     isLoading: false,
     error: undefined,
     refetch: () => {},
@@ -51,10 +54,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function session(locale: string, node: React.ReactNode): React.ReactElement {
+function session(locale: string, node: React.ReactNode, timezone?: string): React.ReactElement {
   return (
     <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
-      <LocalizationProvider value={{ locale }}>{node}</LocalizationProvider>
+      <LocalizationProvider value={{ locale, timezone }}>{node}</LocalizationProvider>
     </I18nProvider>
   );
 }
@@ -84,8 +87,9 @@ const SURFACES: Surface[] = [
       cleanup();
       return text;
     },
-    de: /4\.3\.2020/,
-    en: /3\/4\/2020/,
+    // The face a list's `date` column writes a day with (objectstack#43356).
+    de: /4\. März 2020/,
+    en: /Mar 4, 2020/,
   },
   {
     name: 'ConversationsSidebar row — the absolute-time tooltip',
@@ -104,7 +108,8 @@ const SURFACES: Surface[] = [
       cleanup();
       return titled.join(' | ');
     },
-    de: /4\.3\.2020, 15:30:00/,
+    // The shared timestamp face is on the 12-hour clock in every locale.
+    de: /4\.3\.2020, 3:30:00\sPM/,
     en: /3\/4\/2020, 3:30:00\sPM/,
   },
 ];
@@ -131,5 +136,34 @@ describe('AI console faces follow the declared session locale (objectui#9909)', 
     });
     expect(calls.some((c) => c.locale === 'de-DE'), `saw: ${JSON.stringify(calls).slice(0, 2000)}`).toBe(true);
     expect(calls.filter(isMachineLocale), 'these call sites formatted in the machine locale').toEqual([]);
+  });
+});
+
+// The browser is in UTC, the zone the suite runs in; the workspace is in Shanghai.
+describe('a conversation row’s times in the workspace zone (objectstack#43356)', () => {
+  it('the date tail and the tooltip are drawn again when the zone arrives', () => {
+    // 21:04 UTC on 4 March 2020 is 05:04 on the 5th in Shanghai.
+    const conversation = CONVERSATIONS[0];
+    conversation.updatedAt = '2020-03-04T21:04:05.000Z';
+    try {
+      const page = (timezone?: string) =>
+        session(
+          'en-US',
+          <MemoryRouter initialEntries={['/ai/conv-a']}>
+            <Routes>
+              <Route path="/ai/:conversationId" element={<ConversationsSidebar userId="u1" apiBase="/api/v1/ai" />} />
+            </Routes>
+          </MemoryRouter>,
+          timezone,
+        );
+      const view = render(page());
+      const row = () => screen.getByTestId('ai-conversation-select-conv-a');
+      expect(row()).toHaveTextContent('Mar 4, 2020');
+      view.rerender(page('Asia/Shanghai'));
+      expect(row()).toHaveTextContent('Mar 5, 2020');
+      expect(screen.getByTitle(/^3\/5\/2020, 5:04:05\sAM$/)).toBeInTheDocument();
+    } finally {
+      conversation.updatedAt = STORED;
+    }
   });
 });

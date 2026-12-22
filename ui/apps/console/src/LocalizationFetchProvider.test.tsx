@@ -43,9 +43,11 @@ const ENDPOINT = '/api/v1/auth/me/localization';
 
 /** The signed-in user, swapped per test; `null` = signed out (the default). */
 let authUser: { id: string } | null = null;
+/** The active organization, swapped per test; `null` = none known (the default). */
+let authOrganization: { id: string } | null = null;
 vi.mock('@object-ui/auth', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  useAuth: () => ({ user: authUser }),
+  useAuth: () => ({ user: authUser, activeOrganization: authOrganization }),
 }));
 
 const ok = (body: unknown) => ({
@@ -275,6 +277,34 @@ describe('LocalizationFetchProvider', () => {
       );
       await new Promise((r) => setTimeout(r, 20));
       expect(screen.getByTestId('zone')).toHaveTextContent('∅|Sep 2, 2026, 03:00 AM');
+    });
+
+    it('is read again when another organization becomes active, and not for the first one known (objectstack#43356)', async () => {
+      const fetchMock = globalThis.fetch as never as ReturnType<typeof vi.fn>;
+      fetchMock
+        .mockResolvedValueOnce(ok({ authenticated: true, currency: null, locale: 'en-US', timezone: 'UTC' }))
+        .mockResolvedValueOnce(ok({ authenticated: true, currency: null, locale: 'en-US', timezone: 'Asia/Shanghai' }));
+      const page = () => (
+        <LocalizationFetchProvider endpoint={ENDPOINT}>
+          <ZoneProbe />
+        </LocalizationFetchProvider>
+      );
+      try {
+        const view = render(page());
+        await waitFor(() => expect(screen.getByTestId('zone')).toHaveTextContent('UTC|Sep 2, 2026, 03:00 AM'));
+
+        authOrganization = { id: 'org_a' };
+        view.rerender(page());
+        await new Promise((r) => setTimeout(r, 20));
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+
+        authOrganization = { id: 'org_b' };
+        view.rerender(page());
+        await waitFor(() => expect(screen.getByTestId('zone')).toHaveTextContent('Asia/Shanghai|Sep 2, 2026, 11:00 AM'));
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+      } finally {
+        authOrganization = null;
+      }
     });
   });
 

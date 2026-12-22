@@ -13,9 +13,13 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 
 vi.mock('@object-ui/i18n', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  useObjectTranslation: () => ({ t: (key: string) => `«${key}»`, language: 'en' }),
+  useObjectTranslation: () => ({
+    t: (key: string, vars?: { at?: string }) => (vars?.at ? `«${key}» ${vars.at}` : `«${key}»`),
+    language: 'en',
+  }),
 }));
 
+import { LocalizationProvider } from '@object-ui/i18n';
 import { SlackLinkSection } from './SlackLinkSection';
 import { SLACK_LINK_URL } from './slackDoors';
 
@@ -187,5 +191,28 @@ describe('SlackLinkSection', () => {
     render(<SlackLinkSection apiFetch={fetch} />);
 
     expect(await screen.findByTestId('slack-link-load-failed')).toHaveTextContent('«slackLink.loadFailed»');
+  });
+});
+
+// The browser is in UTC, the zone the suite runs in; the workspace is in Shanghai.
+describe('the link time in the workspace zone (objectstack#43356)', () => {
+  const section = (fetch: ReturnType<typeof doors>['fetch'], timezone: string | undefined) => (
+    <LocalizationProvider value={{ locale: 'en-US', timezone }}>
+      <SlackLinkSection apiFetch={fetch} />
+    </LocalizationProvider>
+  );
+
+  it('is drawn again when the zone arrives', async () => {
+    const { fetch } = doors({ account: ACME, link: { ...LINKED, confirmedAt: '2026-12-21T21:04:05.000Z' } });
+    const view = render(section(fetch, undefined));
+    expect(await screen.findByTestId('slack-link-linked')).toHaveTextContent('12/21/2026, 9:04:05 PM');
+    view.rerender(section(fetch, 'Asia/Shanghai'));
+    expect(screen.getByTestId('slack-link-linked')).toHaveTextContent('12/22/2026, 5:04:05 AM');
+  });
+
+  it('one that is not a time is shown as it came', async () => {
+    const { fetch } = doors({ account: ACME, link: { ...LINKED, confirmedAt: 'some day' } });
+    render(section(fetch, 'Asia/Shanghai'));
+    expect(await screen.findByTestId('slack-link-linked')).toHaveTextContent('some day');
   });
 });
