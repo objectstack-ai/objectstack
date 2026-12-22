@@ -6,11 +6,11 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
+import React, { useEffect, useState, useCallback, useMemo, useRef, useSyncExternalStore } from 'react';
 import type { DataSource, TimelineSchema, ListViewTimelineConfig, ViewNavigationConfig } from '@object-ui/types';
 import { useDataScope, useNavigationOverlay, useSafeFieldLabel, useSettledSchema, useDataInvalidation, useFilterScope, useResolvedFilter, classifyLoadError } from '@object-ui/react';
 import { NavigationOverlay, DataEmptyState, LazyIcon, WithheldFieldsNotice } from '@object-ui/components';
-import { extractRecords, buildExpandFields, convertSortToQueryParams, createFieldColorResolver, recordDisplayValueAt, toDisplayDate, readWithheldFieldNames, withoutWithheldFilterFields, withoutWithheldSort, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT, viewBindingFieldRefs } from '@object-ui/core';
+import { extractRecords, buildExpandFields, convertSortToQueryParams, createFieldColorResolver, recordDisplayValueAt, fromDisplayWallClock, getDisplayTimeZone, isCalendarDay, subscribeDisplayTimeZone, toDisplayDate, toDisplayDay, toDisplayWallClock, readWithheldFieldNames, withoutWithheldFilterFields, withoutWithheldSort, withheldNamesLeftOut, NO_WITHHELD_NAMES_LEFT_OUT, viewBindingFieldRefs } from '@object-ui/core';
 import { usePermissions } from '@object-ui/permissions';
 import { firstDayOfWeek, useDisplayLocale } from '@object-ui/i18n';
 import { usePullToRefresh } from '@object-ui/mobile';
@@ -568,6 +568,10 @@ export const ObjectTimeline: React.FC<ObjectTimelineProps> = ({
   // The tag this feed's dates format with (the renderer reads the same hook),
   // and so the tag its week buckets start the week from (objectui#11675).
   const displayLocale = useDisplayLocale();
+  // The zone its days are counted in, the one the list cell and the record page
+  // show a datetime in (objectstack#43017). Subscribed, because the console
+  // learns it from a fetch and it can arrive after the feed is drawn.
+  const displayTimeZone = useSyncExternalStore(subscribeDisplayTimeZone, getDisplayTimeZone, getDisplayTimeZone);
 
   // Resolve TimelineConfig with backwards-compatible fallbacks (computed
   // outside the items-derivation block so we can also use them for
@@ -751,8 +755,9 @@ export const ObjectTimeline: React.FC<ObjectTimelineProps> = ({
     // parse read a date-only `2026-10-06` as UTC midnight, so west of UTC an
     // item due today bucketed as "Overdue" and sorted among instants at the
     // wrong hour. The shared step tells the two shapes apart by the value: a
-    // date-only string is local midnight of the day it names, and a value
-    // with a time part keeps its instant. The three must read alike: the
+    // date-only string names a calendar day, and a value with a time part is
+    // an instant, which falls on the display zone's day (`toDisplayDay`,
+    // objectstack#43017), not the browser's. The three must read alike: the
     // vertical renderer orders its groups by each group's earliest entry
     // (objectui#12104), so a sort that disagreed with the buckets would order
     // them, and the entries inside each, wrongly.
@@ -762,7 +767,11 @@ export const ObjectTimeline: React.FC<ObjectTimelineProps> = ({
     // with them under "No date".
     const sortKey = (raw: unknown): number => {
       if (!raw) return Number.POSITIVE_INFINITY;
-      const ts = toDisplayDate(raw as string).getTime();
+      const date = toDisplayDate(raw as string);
+      // A stored day sorts among instants from its midnight in the display zone.
+      const ts = isCalendarDay(date)
+        ? fromDisplayWallClock(toDisplayWallClock(date), displayTimeZone).getTime()
+        : date.getTime();
       return Number.isNaN(ts) ? Number.POSITIVE_INFINITY : ts;
     };
 
@@ -785,14 +794,15 @@ export const ObjectTimeline: React.FC<ObjectTimelineProps> = ({
     // The week is the locale's (objectui#11675): "This week" runs from the
     // first day `firstDayOfWeek` gives the display locale, so an `en-US` feed
     // starts its week on Sunday and an `en-GB` or `zh-CN` one on Monday, the
-    // day the calendar's grids start on for the same tag. Every bound is a
+    // day the calendar's grids start on for the same tag. Today is the display
+    // zone's, named by a `Date` at local midnight as every day here is
+    // (`toDisplayDay`, objectstack#43017). Every bound is a
     // local midnight stepped on the local calendar, ⛔ never a multiple of 24
     // hours from today: across a DST change, N times 24 hours from a midnight
     // is an hour off the midnight N days later, so the day after the change
     // fell out of "Tomorrow" and the first day of next week fell into "This
     // week" (the calendar-day rule of objectui#11005).
-    const now = new Date();
-    const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const now = toDisplayDay(new Date(), displayTimeZone);
     const daysFromToday = (days: number) =>
       new Date(now.getFullYear(), now.getMonth(), now.getDate() + days).getTime();
     const today = daysFromToday(0);
@@ -817,7 +827,7 @@ export const ObjectTimeline: React.FC<ObjectTimelineProps> = ({
     // spec first. Pinned in `__tests__/ObjectTimeline.pastBucket-11676.test.tsx`.
     const dateBucket = (raw: any): string => {
       if (!raw) return t('timeline.bucket.noDate');
-      const ts = startOfDay(toDisplayDate(raw));
+      const ts = toDisplayDay(toDisplayDate(raw), displayTimeZone).getTime();
       if (Number.isNaN(ts)) return t('timeline.bucket.noDate');
       if (ts < today) return t('timeline.bucket.earlier');
       if (ts === today) return t('timeline.bucket.today');
@@ -869,7 +879,7 @@ export const ObjectTimeline: React.FC<ObjectTimelineProps> = ({
     }
 
     return mapped.map((m) => ({ ...m, group: dateBucket(m.startDate) }));
-  }, [schema.items, rawData, objectDef, schema.objectName, titleField, startDateField, endDateField, descField, variantField, colorField, groupByField, t, fieldOptionLabel, displayLocale]);
+  }, [schema.items, rawData, objectDef, schema.objectName, titleField, startDateField, endDateField, descField, variantField, colorField, groupByField, t, fieldOptionLabel, displayLocale, displayTimeZone]);
 
   const handleRefresh = useCallback(async () => {
     setRefreshKey(k => k + 1);

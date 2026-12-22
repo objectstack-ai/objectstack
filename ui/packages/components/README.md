@@ -131,6 +131,33 @@ function MyComponent() {
 - `radio` - Radio button
 - `date-picker` - Date selection
 - `switch` - Toggle switch
+- `form` - Record form
+
+#### A value suggested from another field — `suggestFrom`
+
+The `form` renderer honours the spec's field key `suggestFrom`. It reads the key
+from the object field definition the host forwards as the form field's `field`:
+
+```ts
+// on the object
+const fields = {
+  label: { type: 'text', label: 'Label' },
+  name: { type: 'text', label: 'API name', suggestFrom: { field: 'label', transform: 'slugify' } },
+};
+```
+
+- **Create forms only.** Typing `Sales Order` in `label` fills `name` with
+  `sales_order`; Chinese text is romanised as pinyin first. A form the host hands
+  `previousValues` is an edit and never suggests.
+- **It stops at the person's first edit of the target**, clearing it included. A
+  value the form opened with is kept.
+- **A target the form does not draw, or draws hidden, read-only or disabled, gets
+  no suggestion.**
+- **Every layout this renderer draws honours it**: in a page, a dialog or a drawer;
+  simple, tabbed or wizard. In a wizard the source may be answered on an earlier
+  step than the target.
+- **Not honoured** by a kanban quick-add, a calendar quick create or a line-item
+  row. They create a record without this renderer, so the person types the value.
 
 ### Layout Components
 - `container` - Container wrapper

@@ -80,6 +80,7 @@ import {
 } from './protocol-package-bindings.js';
 import type { ServedOverrideRow } from './served-override.js';
 import { withServedRowChangedAt } from './served-row-changed-at.js';
+import { type ServedStoredRow, withServedStoredRow } from './served-stored-row.js';
 import { canonicalIsoInstant, holdsEnvironmentOwnAction } from './sys-metadata-repository.js';
 
 /**
@@ -1251,6 +1252,9 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
     // changed: the item's own `Last-Modified` ({@link withServedRowChangedAt}).
     // Unset for an item no stored row serves.
     let servedRowChangedAt: string | undefined;
+    // [#42323] The stored row whose content the active read adopts, for the
+    // delete at this read's address ({@link withServedStoredRow}).
+    let adoptedRow: ServedStoredRow | undefined;
     try {
         // [#28409, ADR-0146 D8 item 2] The active read serves the
         // package's name, so its declared override is the first candidate
@@ -1350,6 +1354,7 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
             } else {
                 const stamped = record as { updated_at?: unknown; created_at?: unknown };
                 servedRowChangedAt = canonicalIsoInstant(stamped.updated_at ?? stamped.created_at);
+                adoptedRow = record as ServedStoredRow;
             }
         }
     } catch (error) {
@@ -1373,7 +1378,7 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
     if (readState === 'draft') {
         if (item === undefined) throw noPendingDraftError(request.type, request.name);
         const governedDraft = host.governServedObject(request.type, item);
-        return {
+        return withServedStoredRow({
             type: request.type,
             name: request.name,
             item: servedDraftRow ? await serveDraft(governedDraft, servedDraftRow) : await serveViewLint(serveItem(governedDraft)),
@@ -1386,7 +1391,7 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
             // only when the draft row's saves recorded at least one entry
             // — ⛔ never `[]` for a row that recorded none.
             ...(draftChanges ? { draftChanges } : {}),
-        };
+        }, servedDraftRow);
     }
 
     // [#21761] The item-lock resolution's `overlay` layer, selected from
@@ -1651,8 +1656,10 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
     // slot) is that declined row: the admitted holder's own item is served,
     // as before the hydration ({@link declinedCopyReplaced}).
     if (exactAddress) {
+        const layered = item;
         item = exactQualifierItem(host, request, exactAddress,
             declinedCopyReplaced(host, request, exactAddress, item, wantedMember), member);
+        if (item !== layered) adoptedRow = undefined;
     }
 
     if (item === undefined && serviceDegraded?.degraded) {
@@ -1806,8 +1813,9 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
         : {};
     // [#31196] …and, off the record, when the stored row it serves last
     // changed ({@link withServedRowChangedAt}), for the cached read's
-    // `lastModified`.
-    return withServedRowChangedAt({
+    // `lastModified`. [#42323] …and which stored row that is, off the record
+    // too ({@link withServedStoredRow}), for the delete at this address.
+    return withServedStoredRow(withServedRowChangedAt({
         type: request.type,
         name: request.name,
         item: decorated,
@@ -1836,5 +1844,5 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
                     : null,
             }),
         ...trailers,
-    }, servedRowChangedAt);
+    }, servedRowChangedAt), adoptedRow);
 }

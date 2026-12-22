@@ -108,7 +108,9 @@ query (`$top`, default 100), and `filter` / `sort` lower to `$filter` /
 `dateFormat` is `short`, `long` or `iso`. Without a `groupByField`, entries
 group into date buckets (Earlier, Today, Tomorrow, This week, Next week, Later,
 No date), and "This week" starts on the first day of the week of the display
-locale: Sunday under `en-US`, Monday under `en-GB` or `zh-CN`. `rowLabel`, `minDate`, `maxDate` and
+locale: Sunday under `en-US`, Monday under `en-GB` or `zh-CN`. A date-time is
+printed and bucketed by the day it falls on in the display zone, the workspace's
+time zone in the console; a date-only value is its own day in every zone. `rowLabel`, `minDate`, `maxDate` and
 `timeline.scale` are read by the gantt branch only, which on this block draws
 authored `items`.
 

@@ -9,11 +9,15 @@
  * another language — used to load a second copy of its sample data beside the
  * first. The local install asks the runtime first (`earlierSampleData: 'ask'`);
  * when such rows are found the runtime loads NONE of its own and answers their
- * count and languages, and this dialog asks the installer, naming the count:
+ * count and languages, and this dialog asks the installer, naming the count
+ * and, when some of them would stay whatever is chosen because records people
+ * added depend on them (objectstack#43160), how many:
  *
  *   - keep them and load the new sample data beside them (the reseed door);
  *   - delete those records and load the new sample data (the purge door, then
- *     the reseed door) — the button names the count it deletes;
+ *     the reseed door) — the button names the count it deletes. Not offered
+ *     when every one of them would stay: it would delete nothing and then do
+ *     what the first answer does;
  *   - no sample data (nothing is called).
  *
  * Nothing is deleted or loaded until a button is pressed. Closing the dialog
@@ -74,7 +78,11 @@ export function EarlierSampleDataPrompt({
   onChoose: (choice: EarlierSampleDataChoice) => void;
 }) {
   const { t, language } = useObjectTranslation();
-  const count = earlier?.count ?? 0;
+  // objectstack#43160 — `clears` is what the purge door would delete; `kept`
+  // rows stay, and they are here too.
+  const clears = earlier?.count ?? 0;
+  const kept = earlier?.kept?.count ?? 0;
+  const count = clears + kept;
   const languages = earlier && earlier.locales.length > 0 ? languageNames(earlier.locales, language) : null;
   const spinner = (choice: EarlierSampleDataChoice) =>
     busy === choice ? <Loader2 className="h-4 w-4 mr-2 animate-spin" aria-hidden="true" /> : null;
@@ -87,6 +95,7 @@ export function EarlierSampleDataPrompt({
             {languages
               ? t('marketplace.earlierSampleData.bodyInLanguages', { count, name, languages })
               : t('marketplace.earlierSampleData.body', { count, name })}
+            {kept > 0 ? <span className="mt-2 block">{t('marketplace.detail.purgeKept', { count: kept })}</span> : null}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <div className="flex flex-col gap-2">
@@ -99,16 +108,18 @@ export function EarlierSampleDataPrompt({
             {spinner('keep')}
             {t('marketplace.earlierSampleData.keep')}
           </Button>
-          <Button
-            variant="destructive"
-            data-testid="earlier-sample-data-clear"
-            className="h-auto min-h-10 whitespace-normal text-center"
-            disabled={busy !== null}
-            onClick={() => onChoose('clear')}
-          >
-            {spinner('clear')}
-            {t('marketplace.earlierSampleData.clear', { count })}
-          </Button>
+          {clears > 0 || kept === 0 ? (
+            <Button
+              variant="destructive"
+              data-testid="earlier-sample-data-clear"
+              className="h-auto min-h-10 whitespace-normal text-center"
+              disabled={busy !== null}
+              onClick={() => onChoose('clear')}
+            >
+              {spinner('clear')}
+              {t('marketplace.earlierSampleData.clear', { count: clears })}
+            </Button>
+          ) : null}
         </div>
         <AlertDialogFooter>
           <AlertDialogCancel data-testid="earlier-sample-data-none" className="h-auto min-h-10 whitespace-normal" disabled={busy !== null}>
