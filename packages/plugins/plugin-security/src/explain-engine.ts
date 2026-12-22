@@ -92,6 +92,7 @@ import { isExternalAudienceContext, positionGrantedSets, type ReadableIdsRefusal
 import {
   deniedByAdjustment,
   fieldAdjustment,
+  fieldsClosedByUnreadableAdjustment,
   objectCellAdjustment,
   objectDefaultVisibilityProvenance,
   readExplainAdjustmentProvenance,
@@ -3700,6 +3701,16 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
       ? ` ${conditioned.length} field permission(s) carry a row condition — judged per row by the write gate, ` +
         `applied as the lock everywhere else: ${listFields(conditioned.map(describeConditioned), (f) => f)}.`
       : '';
+  // [ADR-0168 D4.7] A held set served closed because this organization's
+  // adjustment of it cannot be read keeps its fields closed: name that as the
+  // cause, for the fields the merge above did not re-open on both axes.
+  const unreadableSentence = (provenance ? fieldsClosedByUnreadableAdjustment(provenance, setNames, object) : [])
+    .map((c) => ({ ...c, fields: c.fields.filter((f) => mask[f]?.readable === false || mask[f]?.editable === false) }))
+    .filter((c) => c.fields.length > 0)
+    .map((c) => ` ${c.fields.length} field(s) are kept closed by permission set "${c.set}" because this organization's ` +
+      `adjustment of it (in '${c.packageId}') cannot be read: ${listFields(c.fields, (f) => f)}. Adjust the set again, or ` +
+      `restore the app's default, in Setup → Permission sets.`)
+    .join('');
   layers.push({
     layer: 'fls',
     verdict: maskNarrows ? 'narrows' : 'not_applicable',
@@ -3717,7 +3728,7 @@ async function explainObjectPass(deps: ExplainEngineDeps, input: ExplainInput, a
             .filter((s): s is string => s !== null)
             .join('; ') +
           (delegatorSets ? ' (intersection of agent + delegator masks, D10).' : '.')
-        : 'No field-level masking applies.') + reopenedSentence + conditionedSentence,
+        : 'No field-level masking applies.') + reopenedSentence + conditionedSentence + unreadableSentence,
     contributors: [],
     fieldChannels: provenance
       ? fieldChannels.map((e) => {

@@ -437,6 +437,17 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         confirmText: "Retomar esta conta de serviço de IA? As chaves de API dela voltam a funcionar imediatamente, com as permissões da própria conta. O responsável deve continuar sendo um membro ativo da organização.",
         successMessage: "Conta de serviço de IA retomada"
       },
+      set_service_account_owner: {
+        label: "Definir responsável",
+        description: "Defina outra pessoa como responsável por esta conta de serviço de IA. A conta mantém as próprias permissões e chaves de API. Uma conta suspensa continua suspensa até ser retomada.",
+        successMessage: "Responsável atualizado",
+        params: {
+          ownerId: {
+            label: "Responsável",
+            helpText: "Uma pessoa que seja membro ativo da organização da conta. Qualquer outra é recusada."
+          }
+        }
+      },
       update_my_profile: {
         label: "Atualizar perfil",
         successMessage: "Perfil atualizado"
@@ -2377,7 +2388,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       expires_at: {
         label: "Expira em",
-        help: "Quando a chave deixa de poder ser usada para verificar tokens"
+        help: "Quando a chave deixa de assinar novos tokens. Os tokens que ela assinou continuam verificáveis por mais 30 dias."
       }
     }
   },
@@ -2606,7 +2617,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       delete_sso_provider: {
         label: "Excluir provedor de SSO",
-        description: "Excluir este provedor de SSO? Todo usuário vinculado a ele é desvinculado, inclusive usuários sem outro método de entrada vinculado (sem senha, sem outro provedor). Toda sessão iniciada por ele termina, inclusive a sua se você entrou por ele. Usuários que ficam sem outro método de login são desconectados em todos os lugares, suas chaves de API são suspensas (o proprietário as restaura depois de entrar novamente, ou um administrador da plataforma o faz) e os apps que autorizaram perdem o acesso; suas credenciais SCIM e os aplicativos OAuth que registraram são mantidos. Os mapeamentos de grupos do IdP e os conjuntos de permissões concedidos por eles são removidos junto. Esta ação não pode ser desfeita.",
+        description: "Excluir este provedor de SSO? Todo usuário vinculado a ele é desvinculado, inclusive usuários sem outro método de entrada vinculado (sem senha, sem outro provedor). Toda sessão iniciada por ele termina, inclusive a sua se você entrou por ele. Usuários que ficam sem outro método de login são desconectados em todos os lugares, suas chaves de API são suspensas (o proprietário as restaura depois de entrar novamente, ou um administrador da plataforma o faz), seus links de calendário são excluídos e não podem ser restaurados (são mantidos os de quem ainda pode entrar com um código por SMS ou um link por e-mail), e os apps que autorizaram perdem o acesso; suas credenciais SCIM e os aplicativos OAuth que registraram são mantidos. Os mapeamentos de grupos do IdP e os conjuntos de permissões concedidos por eles são removidos junto. Esta ação não pode ser desfeita.",
         resultDialog: {
           title: "Provedor de SSO excluído",
           acknowledge: "Concluído",
@@ -2620,6 +2631,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
             linkedUsers: "Usuários desvinculados",
             usersWithoutOtherSignIn: "Usuários sem outro método de entrada vinculado",
             apiKeysSuspended: "Chaves de API suspensas",
+            calendarLinksDeleted: "Links de calendário excluídos (não podem ser restaurados)",
             authorizedAppsSuspended: "Apps autorizados cujo acesso termina"
           }
         }
@@ -2700,9 +2712,13 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Editar declaração de grupos",
         params: {
           groupsClaim: {
-            label: "Declaração de grupos",
-            helpText: "A declaração OIDC ou o atributo SAML que contém os grupos do usuário. Cada login concede os conjuntos de permissões mapeados para esses grupos. Deixe em branco para removê-la: o provedor deixa de mapear grupos.",
+            label: "Nova declaração de grupos",
+            helpText: "A declaração OIDC ou o atributo SAML que contém os grupos do usuário. Cada login concede os conjuntos de permissões mapeados para esses grupos. Deixe em branco para manter o valor armazenado.",
             placeholder: "groups"
+          },
+          removeGroupsClaim: {
+            label: "Remover a declaração de grupos",
+            helpText: "O provedor deixa de mapear grupos e, no próximo login de cada usuário, são removidos os conjuntos de permissões que o provedor concedeu a ele com base nos grupos. Deixe \"Nova declaração de grupos\" em branco ao ativar esta opção."
           }
         },
         resultDialog: {
@@ -2711,6 +2727,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           acknowledge: "Concluído",
           fields: {
             groupsClaim: "Declaração de grupos"
+          }
+        },
+        preflight: {
+          fields: {
+            groupsClaim: "Declaração de grupos armazenada"
           }
         }
       },

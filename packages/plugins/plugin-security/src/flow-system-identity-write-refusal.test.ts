@@ -58,6 +58,7 @@ import {
 import { SysUserPermissionSet, SysUserPosition } from './objects/index.js';
 import { defaultPermissionSets } from './objects/default-permission-sets.js';
 import { SysPermissionSet, SysPosition, SysPositionPermissionSet } from './__tests__/legacy-catalog-objects.testkit.js';
+import { GRANT_TERMS } from './__tests__/grant-terms.testkit.js';
 
 const pk = { name: 'id', type: 'text' as const, primaryKey: true };
 const text = (name: string) => ({ name, type: 'text' as const });
@@ -113,7 +114,7 @@ const opts = (context: Record<string, unknown>) => ({ context: { ...context } })
 /** A row of each of the four objects, insertable by the seeder. */
 const ROWS: Record<string, (id: string) => Record<string, unknown>> = {
   sys_user_position: (id) => ({ id, user_id: TARGET, position: 'qa_rep', business_unit_id: 'bu_east' }),
-  sys_user_permission_set: (id) => ({ id, user_id: TARGET, permission_set: 'qa_plain' }),
+  sys_user_permission_set: (id) => ({ id, user_id: TARGET, permission_set: 'qa_plain', ...GRANT_TERMS }),
   sys_invitation: (id) => ({ id, email: `${id}@example.test`, role: 'member', status: 'pending', inviter_id: ADMIN }),
   sys_member: (id) => ({ id, user_id: TARGET, organization_id: 'org_default', role: 'member' }),
 };

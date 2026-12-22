@@ -1881,6 +1881,95 @@ describe('[#34919] query_dataset sourceLine — the provenance as one finished l
 });
 
 /**
+ * [#42678] The caller's `runtimeFilter` is in the line. Two figures computed
+ * under two filters used to be cited by one identical sentence. The filter is
+ * read back out of the line as the JSON it is written in, so what is pinned is
+ * what the clause says, never the words around it.
+ */
+describe('[#42678] query_dataset sourceLine — the filter the figure was computed under', () => {
+  const DEALS = {
+    name: 'deals',
+    label: 'Deals',
+    object: 'crm_opportunity',
+    dimensions: [
+      { name: 'phase', label: { en: 'Sales stage', 'zh-CN': '销售阶段' }, field: 'stage', type: 'string' },
+      { name: 'close_date', label: 'Close date', field: 'close_date', type: 'date', dateGranularity: 'month' },
+      { name: 'account', label: 'Sales stage', field: 'account', type: 'string' },
+    ],
+    measures: [{ name: 'deal_count', label: 'Deal count', aggregate: 'count' }],
+  };
+  const MONTHLY = {
+    ...DEALS,
+    name: 'deals_monthly',
+    dimensions: [
+      { name: 'close_month', label: 'Close month', field: 'close_date', type: 'date', dateGranularity: 'month' },
+      { name: 'stage', label: 'Account stage', field: 'account', type: 'string' },
+    ],
+  };
+  const ask = async (runtimeFilter: Record<string, unknown> | undefined, ctx: ExecutionContext = ADMIN, datasetName = 'deals') => {
+    const { service } = await bootWired([{ deal_count: 3 }]);
+    const out = await service.datasetTools({ loadDatasets: async () => [DEALS, MONTHLY] }).queryDataset(
+      { datasetName, selection: { measures: ['deal_count'], ...(runtimeFilter ? { runtimeFilter } : {}) } },
+      ctx,
+    );
+    expect(QueryDatasetOutputSchema.safeParse(out).success).toBe(true);
+    // The structured echo stays the caller's own words, whatever the line shows.
+    expect(out.provenance.runtimeFilter).toEqual(runtimeFilter);
+    return out.sourceLine!;
+  };
+  const filterIn = (line: string): unknown => JSON.parse(line.slice(line.indexOf('{')));
+
+  it('two filters read as two sources, each field by its label, operators and date tokens as sent', async () => {
+    const quarter = await ask({ close_date: { $gte: '{current_quarter_start}', $lte: '{current_quarter_end}' } });
+    const won = await ask({ stage: 'won' });
+    expect(filterIn(quarter)).toEqual({ 'Close date': { $gte: '{current_quarter_start}', $lte: '{current_quarter_end}' } });
+    expect(filterIn(won)).toEqual({ 'Sales stage': 'won' });
+    expect(quarter).not.toBe(won);
+  });
+
+  it('without a filter, or with an empty one, the line is what it was', async () => {
+    const bare = await ask(undefined);
+    expect(bare).not.toContain('{');
+    expect(await ask({})).toBe(bare);
+    expect((await ask({ stage: 'won' })).startsWith(bare)).toBe(true);
+  });
+
+  it('labels the fields inside $and, $or and $not, and leaves the values alone', async () => {
+    const line = await ask({
+      $and: [{ stage: { $in: ['won', 'stage'] } }, { $or: [{ close_date: { $null: true } }, { $not: { amount: { $lt: 10 } } }] }],
+    });
+    expect(filterIn(line)).toEqual({
+      $and: [{ 'Sales stage': { $in: ['won', 'stage'] } }, { $or: [{ 'Close date': { $null: true } }, { $not: { amount: { $lt: 10 } } }] }],
+    });
+  });
+
+  it('says it in every language, the condition itself unchanged', async () => {
+    const lines = await Promise.all(FOUR_LOCALES.map((ctx) => ask({ close_date: { $gte: '2026-07-01' } }, ctx)));
+    for (const line of lines) expect(filterIn(line)).toEqual({ 'Close date': { $gte: '2026-07-01' } });
+    expect(new Set(lines).size).toBe(FOUR_LOCALES.length);
+    // A field's label is read in the caller's language, as a selected dimension's is.
+    expect(filterIn(await ask({ stage: 'won' }, FOUR_LOCALES[1]))).toEqual({ 销售阶段: 'won' });
+  });
+
+  it('a field keeps its own name where a dimension label would say something else', async () => {
+    // `close_month` groups the date; `stage` here is a dimension over another field.
+    expect(filterIn(await ask({ close_date: { $gte: '2026-07-01' }, stage: 'won' }, ADMIN, 'deals_monthly')))
+      .toEqual({ close_date: { $gte: '2026-07-01' }, stage: 'won' });
+    // Two fields one label would merge both keep their names.
+    expect(filterIn(await ask({ $and: [{ stage: 'won' }, { account: 'a1' }] }))).toEqual({ $and: [{ stage: 'won' }, { account: 'a1' }] });
+  });
+
+  it('a filter too long for the line is cut, visibly, and nothing else is', async () => {
+    const bare = await ask(undefined);
+    const line = await ask({ stage: { $in: Array.from({ length: 80 }, (_, i) => `阶段_${i}`) } });
+    expect(Array.from(line)).toHaveLength(280);
+    expect(line.startsWith(bare)).toBe(true);
+    expect(line).toContain('{"Sales stage":{"$in":["阶段_0"');
+    expect(line.endsWith('…')).toBe(true);
+  });
+});
+
+/**
  * [ADR-0149 D3, the grouping note of 2026-12-03] A question about a measure
  * candidate is owed only when the candidate's dataset can give the grouping
  * the question asks for. The executor sees words, not which of them is the

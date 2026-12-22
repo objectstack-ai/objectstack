@@ -383,7 +383,7 @@ import { refuseUnmintableMetaType } from './protocol-unmintable-meta-type.js';
 // [#25467 cut 33] The deployment's SDUI component manifest, and the load-time page `requires` report against it.
 import { reportPageRequiresAbsentAtLoad, resolveSduiManifest } from './protocol-sdui-manifest.js';
 // [#25467 cut 35] The environment's own `sys_metadata` rows: the family read, the one-row read, the served row and the package-less address.
-import { platformSkillHolderRows } from './protocol-agent-skill-platform-rows.js';
+import { getMetaItemsOrPlatformSkills, platformSkillHolderRows } from './protocol-agent-skill-platform-rows.js';
 import { findEnvironmentRow, findEnvironmentRows, findServedOverlayRow, packagelessAddress, packagelessContentPackage } from './protocol-environment-rows.js';
 // [#25467 cut 35] The stored rows of a collection, folded over the registered ones.
 import { foldStoredCollection, type StoredCollectionTargetFold } from './protocol-stored-collection-fold.js';
@@ -596,7 +596,6 @@ import { tenantAuthoredWriteRefusal } from './protocol-tenant-authored-write.js'
 // [#25467 E2 cut 1a] The metadata list reads, and also the audit and UI-view reads.
 import { auditMetaItem, getUiView } from './protocol-meta-audit-ui-view.js';
 import {
-    getMetaItems,
     getMetaItemsForExecution,
     getMetaItemsPerPackage,
     getServedMetaItem,
@@ -1634,10 +1633,10 @@ export class ObjectStackProtocolImplementation implements
         name: string,
         binding: string | null,
         artifactBacked: boolean,
-        source: string,
+        source: string, actor?: string,
     ): { intent: 'override-artifact' | 'runtime-only'; deriveRestoredBody: (historyBody: unknown) => Promise<unknown> } {
         // [#29985 codemod] The body moved to `protocol-class-head.ts`; it reaches this class through `protocol-host.ts`.
-        return ProtocolClassHeadFacet.restoreWriteFor(protocolHost(this), singularType, name, binding, artifactBacked, source);
+        return ProtocolClassHeadFacet.restoreWriteFor(protocolHost(this), singularType, name, binding, artifactBacked, source, actor);
     }
 
     /**
@@ -1916,6 +1915,7 @@ export class ObjectStackProtocolImplementation implements
             credentialChannelFor: (...a) => this.credentialChannelFor(...a),
             foldStoredCollection: (...a) => this.foldStoredCollection(...a),
             getOverlayRepo: (...a) => this.getOverlayRepo(...a),
+            heldNameHost: () => protocolHost(this),
             hierarchyResolverMounted: (...a) => this.hierarchyResolverMounted(...a),
             objectNamespaceObjectNameClash: (...a) => this.objectNamespaceObjectNameClash(...a),
             objectNamespacePrefixViolation: (...a) => this.objectNamespacePrefixViolation(...a),
@@ -3464,12 +3464,13 @@ export class ObjectStackProtocolImplementation implements
     /**
      * The served list of one metadata type. [#29236] `names` narrows it to the
      * items of those names (`GetMetaItemsRequestSchema.names`): a name that
-     * matches nothing is absent, and the narrowing runs before the serving
-     * decorations, so they are computed for the named items only.
+     * matches nothing is absent, and only the named items are decorated.
+     * [#41812] The `skill` list at `packageId: '_platform'` is the platform's
+     * own skills, unfolded ({@link getMetaItemsOrPlatformSkills}).
      */
     async getMetaItems(request: { type: string; packageId?: string; names?: readonly string[]; previewDrafts?: boolean }) {
         // [#25467 E1] The body moved to `protocol-meta-list-reads.ts`; it reaches this class through `protocol-host.ts`.
-        return getMetaItems(protocolHost(this), request);
+        return getMetaItemsOrPlatformSkills(protocolHost(this), request);
     }
 
     /**
@@ -7912,11 +7913,11 @@ export class ObjectStackProtocolImplementation implements
      * publish and the draft discard naming none. `packageId` is that draft's
      * binding, `null` for the package-unbound draft alone.
      *
-     * An `ambiguous` address (two or more packages, refused by those doors)
-     * serves the package-unbound draft `headAt` answers there; with none
-     * (`bestEffort`), [#42621] `readMetaItem` refuses drafts two or more
-     * ENABLED packages hold (409), serves one enabled holder's beside disabled
-     * ones, and otherwise keeps ADR-0048 §3.3's first match, `version: null`.
+     * An `ambiguous` address (`bestEffort`: two or more packages) serves the
+     * package-unbound draft `headAt` answers there. With none stored, [#42621,
+     * #42667] the holders decide (`judgeAmbiguousDraftHolders`): two or more
+     * ENABLED are refused (409), one is served under its `version`, none is no
+     * pending draft. No first match is left (ADR-0048 §3.3).
      *
      * Before, the read took its content from the item's ACTIVE rows
      * ({@link packagelessReadAddress}). Over an item never published into a

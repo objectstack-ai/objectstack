@@ -464,7 +464,27 @@ its lines, and cancels its request.
 
 **Reading the lock.** Anyone who can read the record can ask whether it is
 locked, including a member who is not on the approval and so is served no
-request row:
+request row. Ask the data layer's read, `client.data.getRecordLock(object, id)`
+or `GET /api/v1/data/:object/:id/lock`, and for a page of records
+`client.data.getRecordLocks` or `POST /api/v1/data/:object/locks`
+([Record locks](/docs/api/data-api#record-locks)). It answers for approvals and
+for closed states (`closedStates`) alike, and says which lock holds the record.
+
+<Callout type="warn">
+**Deprecated: the approvals-family lock read** described in the rest of this
+section: `GET /api/v1/approvals/records/:object/:recordId/lock`,
+`POST /api/v1/approvals/records/:object/locks`,
+`client.approvals.getRecordLock`, `client.approvals.getRecordLocks`, and the
+service members `IApprovalService.getRecordLock` and `getRecordLocks`. It
+answers as before, with a `Deprecation` header and a `Link` header that names
+the data layer's read, and is removed at the next protocol major (20).
+When you move, read `lockReason`: `"approval"` is the lock this read answers
+for, plus the hold between two steps of an approval; `"closed_state"` is a lock
+it never reported, under which a record with `lockSource: "record"` may not be
+deleted either.
+</Callout>
+
+The deprecated read, for one record:
 
 ```bash
 curl -b cookies.txt \
@@ -524,11 +544,8 @@ member `IApprovalService.getRecordLocks`, and an approvals service without it
 answers `501`. A list that edits in place reads it when a cell is first
 selected, and holds an edit asked before the answer arrives until it does.
 
-These two reads answer for approvals alone. Whether a record is locked by
-either lock, its closed state (`closedStates`) or an approval, is the data
-layer's read, `GET /api/v1/data/:object/:id/lock` and
-`POST /api/v1/data/:object/locks` ([Record locks](/docs/api/data-api#record-locks)),
-which also says which lock holds it.
+These two deprecated reads answer for approvals alone, so a page that asks only
+them offers edits on a closed record and the server refuses the save.
 
 Only `approvers` is required on the node; everything else has a default
 (`behavior: 'first_response'`, `lockRecord: true`, `maxRevisions: 3`).
@@ -1063,7 +1080,15 @@ flow's `revise` edge. The submitter reworks the record and `resubmit`s (a fresh
 round opens for all approvers) or `recall`s (abandons it). Past the node's
 `maxRevisions` budget (default 3) a send-back **auto-rejects** instead. The
 flow's approval node must declare a `revise` edge, and that edge must target an
-`approval_revise` node, for send-back to be available. A record that is in one
+`approval_revise` node, for send-back to be available. A request that is already
+waiting is judged on the flow its own run goes on in. That is the version the
+run started on, as long as that version can still be found: a published version
+is kept in the flow history, so changing and publishing the flow then decides
+only for the requests opened afterwards. A run whose version was not recorded,
+or can no longer be found, goes on in the registered flow, and its request is
+judged on that one. The usual case is a flow loaded from code, after a restart
+on changed code. When the run's flow cannot be read, send-back answers
+`409 INVALID_STATE` and records nothing. A record that is in one
 of its object's [closed states](/docs/data-modeling/closed-states) through
 another field stays closed in the revise window, and the submitter cannot rework
 it ([An approval that does not mirror onto the closing field](#an-approval-that-does-not-mirror-onto-the-closing-field)). A recall from the revise
@@ -1100,8 +1125,10 @@ so the pause it parks on declares `resumeAuthority: 'service'` and the generic
 ADR-0044 D3 originally prescribed a `wait` here; its 2026-07-28 amendment
 reversed that (#3823). A flow still carrying the old shape publishes with an
 error (`flow-approval-revise-target-not-service-owned`) and its `revise` verb is
-refused at runtime until the node's `type` is changed — approve/reject are
-unaffected.
+refused at runtime. Changing the node's `type` and publishing opens `revise` for
+the requests opened afterwards. A request already waiting keeps the refusal while
+the version its run started on can still be found; otherwise it is judged on the
+registered flow, the changed one. Approve and reject are unaffected.
 
 ### Acting on requests in the console
 
@@ -1493,7 +1520,7 @@ user directly.
 | `FORBIDDEN` | 403 | Actor can read the request but may not take this action (not a pending approver, or not the submitter for a submitter-only verb) |
 | `REQUEST_NOT_FOUND` | 404 | No such request — or one the caller may not read: every door that reads or acts on a request gives both the same answer |
 | `DUPLICATE_REQUEST` | 409 | A pending request already exists for this record |
-| `INVALID_STATE` | 409 | The request is no longer pending |
+| `INVALID_STATE` | 409 | The request is no longer pending, or its flow run does not wait on it. In the second case nothing is recorded and reloading does not help: recall the request to release the record |
 | `THROTTLED` | 429 | Rate limited |
 
 ### Best practices
@@ -1924,8 +1951,8 @@ business, the flow should not pause between two steps on such an object.
 An approval that was in flight when its object first declared `closedStates`
 left no marks, and is not held between its steps.
 
-The approvals-family lock read (`getRecordLock`, above) answers for a pending
-request only: in a passage it answers `{ "locked": false }` while an edit is
+The deprecated approvals-family lock read (`client.approvals.getRecordLock`,
+above) answers for a pending request only: in a passage it answers `{ "locked": false }` while an edit is
 refused `409 RECORD_LOCKED`. The data layer's lock read
 (`GET /api/v1/data/:object/:id/lock`, [Record locks](/docs/api/data-api#record-locks))
 answers the hold in a passage too, as `lockReason: "approval"`, beside the

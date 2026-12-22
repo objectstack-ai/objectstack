@@ -9,12 +9,9 @@ import {
   ANONYMOUS_DENY_CODE,
   ANONYMOUS_DENY_MESSAGE,
   AuthzStoreUnavailableError,
-  classifyAdmissionTenancyPosture,
-  effectiveTenancyPosture,
   isAuthzStoreUnavailableError,
   type AuthGate,
   type PluginContext,
-  type TenancyPostureSource,
 } from '@objectstack/core';
 // [ADR-0131 D3 · D12 items 7–8 · D11] The walled refusal every door that writes
 // the environment's metadata asks, the metadata save door among them.
@@ -33,6 +30,7 @@ import { sendOk, sendError, sandboxBusinessMessage } from '@objectstack/types';
 // answers as a fault.
 import { nestedRefusalEnvelope, sandboxFaultAnswer } from './error-response.js';
 import { mountDirectRoutes, type DirectMountedRoute } from './direct-mount.js';
+import { tenancyPostureInForce } from './direct-mount-tenancy-posture.js';
 import { logError } from './log.js';
 
 /**
@@ -284,34 +282,6 @@ export function registerExternalDatasourceRoutes(
   const ext = `${basePath}/datasources/:name/external`;
 
   /**
-   * [ADR-0131 D3 · D12 items 7–8 · D11] The deployment's EFFECTIVE tenancy
-   * posture, for the walled refusal {@link refuseFederationRequest} asks of a
-   * route that saves a catalog item. Read per request, off this registrar's own
-   * kernel: the one its `external-datasource` lookup reads, so the posture
-   * judged and the service that writes come from the same kernel. Through the
-   * shared classification (`classifyAdmissionTenancyPosture`): no `tenancy`
-   * service is the supported composition and answers `undefined`, inert as
-   * `single` is, while one that is registered and cannot answer raises
-   * `AuthzStoreUnavailableError`, never a permit. A host with no async
-   * accessor (`KernelBase`-shaped) supports no service factories, so "not
-   * registered" is the only fault its synchronous lookup reports, and it is
-   * read as that same composition.
-   */
-  const tenancyPostureInForce = async (): Promise<TenancyPosture | undefined> => {
-    const kernel = (typeof ctx.getKernel === 'function' ? ctx.getKernel() : undefined) as
-      | { getServiceAsync?: <T>(name: string) => Promise<T> }
-      | undefined;
-    if (kernel && typeof kernel.getServiceAsync === 'function') {
-      return classifyAdmissionTenancyPosture(() => kernel.getServiceAsync!<TenancyPostureSource>('tenancy'));
-    }
-    try {
-      return effectiveTenancyPosture(ctx.getService<TenancyPostureSource>('tenancy'));
-    } catch {
-      return undefined;
-    }
-  };
-
-  /**
    * [#9686 authentication, #9901 capability] The admission floor for this whole
    * family. Answers `401 UNAUTHENTICATED`, `403 PERMISSION_DENIED` or, for a
    * session the ADR-0069 policy holds, `403` with the gate's own code, and
@@ -501,7 +471,7 @@ export function registerExternalDatasourceRoutes(
     if (catalog.catalogWrite !== undefined) {
       let posture: TenancyPosture | undefined;
       try {
-        posture = await tenancyPostureInForce();
+        posture = await tenancyPostureInForce(ctx);
       } catch (err) {
         const outage = isAuthzStoreUnavailableError(err) ? err : new AuthzStoreUnavailableError('tenancy', err);
         sendError(res, outage.status, outage.code, outage.message);

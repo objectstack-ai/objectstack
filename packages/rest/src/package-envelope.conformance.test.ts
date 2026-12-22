@@ -77,6 +77,7 @@ function mount(svc: Svc, options: any = {}) {
   // `resolveExecutionContext` to exercise the gate itself. The gate itself is
   // pinned in the `packages authz` describe at the bottom of this file.
   registerPackageRoutes(server, () => svc as any, '/api/v1', {
+    resolveTenancyPosture: async () => undefined,
     resolveExecutionContext: async () => ({
       userId: 'u_pkg', systemPermissions: ['manage_metadata', 'studio.access', 'setup.access'],
     }),

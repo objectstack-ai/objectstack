@@ -26,6 +26,8 @@
  */
 
 import '@testing-library/jest-dom/vitest';
+// Loaded here so a case's clock does not pay for the source's dynamic import.
+import '@objectstack/spec/kernel';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, cleanup, screen, fireEvent } from '@testing-library/react';
@@ -158,14 +160,15 @@ const SURFACES: Surface[] = [
       );
       return settle(locale, <FlowRunsPanel flowName="sync" />, /2020/);
     },
-    de: DE_DATETIME,
+    // The shared timestamp face, on the 12-hour clock a `datetime` cell draws.
+    de: /4\.3\.2020, 3:30:00\sPM/,
     en: EN_DATETIME,
   },
   {
     name: 'JobPreview — next fire time',
     read: (locale) =>
       settle(locale, <JobPreview type="job" name="nightly" draft={{ name: 'nightly', at: '2030-03-06T15:30:00.000Z' }} />, /nightly/),
-    de: /06\. März, 15:30/,
+    de: /06\. März, 03:30\sPM/,
     en: /Mar 06, 03:30\sPM/,
   },
 ];

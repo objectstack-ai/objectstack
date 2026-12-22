@@ -87,7 +87,8 @@ Two things the bits do **not** override, regardless of the OWD:
   `modifyAllRecords` bypass. For a delete that is the owner and write depth
   over the owner; for an update also an `edit` share and the record's queue,
   and on a `public_read_write` object every row, for an internal member. A
-  `modifyAllRecords` holder keeps the rows they own beside the policy, and on
+  `modifyAllRecords` holder keeps the rows they own beside the policy, and may
+  hand one to someone else even where they did not create it, and on
   an update an `edit` share or a queue admits that holder as it admits any
   member: the bypass itself is not a term. The policy bounds every other row. The master check of a `controlled_by_parent`
   detail write composes its master row the same way, so whoever may edit the
@@ -335,15 +336,16 @@ default organization is bootstrapped (cloud ADR-0081 D1).
 A sharing rule's grants are **materialized** — evaluating a rule writes real
 `sys_record_share` rows with `source: 'rule'` and `source_id` set to the rule.
 Because those rows outlive the evaluation that produced them, withdrawal has to
-be an explicit act, and it happens at **five** moments:
+be an explicit act, and it happens at **six** moments:
 
 | When | What is reconciled |
 |:--|:--|
 | **The write that deactivates or edits the rule** | That rule's grants, immediately — deactivating with `active: false` (or `POST {basePath}/sharing/rules` with the same name) revokes them before the call returns |
 | **The next insert/update of a matching record** | That record's grants for every rule on the object — an inactive rule desires nothing, so its rows are revoked |
 | **A `sys_business_unit` or `sys_business_unit_member` write** | The grants of rules whose recipients read the BU graph — `unit_and_subordinates` and `business_unit`, and only those two. Recipients the rule no longer reaches are revoked **before the write returns**; the grant direction (a unit moved *into* a shared subtree) is queued and coalesced per rule (objectstack#7729) |
-| **A `sys_user_position` or `sys_team_member` write** | The grants of rules whose recipient is the position or team the row names, re-evaluated for the user the row names — inserts, deletes, and updates to the user, the recipient, the organization or the validity window. A new holder gains the rule's grants and a former holder loses them **before the write returns**; other users' grants and rules naming other recipients are not touched |
-| **Every boot** | All rules, plus a sweep of `source: 'rule'` rows whose `source_id` no longer resolves to any rule |
+| **A `sys_user_position`, `sys_member` or `sys_team_member` write** | The grants of rules whose recipient is the position or team the row names (a `sys_member` row names a position by each membership tier it holds, one or a comma-separated list, matched as stored: a rule naming `admin` reaches a member stored as `admin` or `admin,member`, and a rule naming `org_admin` or `delegated_admin` does not), re-evaluated for the user the row names — inserts, deletes, and updates to the user, the recipient, the organization or the validity window. A user who still holds the position through another row keeps the grants. A new holder gains the rule's grants and a former holder loses them **before the write returns**; other users' grants and rules naming other recipients are not touched |
+| **A position switched off or on** in the activation ledger | The grants of rules whose recipient is the position, or a queue with the position among its members, in every organization. Switching it off revokes them **before the write returns**, and a revocation that fails fails the switch. Outside a transaction the switch itself stays recorded; repeat it, and it revokes what is left. Switching it on queues the re-grant |
+| **Every boot** | Every stored rule in full. For a rule a package declares, the grants of recipients the rule does not reach now; the rule in full when its declaration changed. Plus a sweep of `source: 'rule'` rows whose `source_id` no longer resolves to any rule |
 
 Deleting a rule withdraws its grants too, whether you delete it through
 `DELETE {basePath}/sharing/rules/:idOrName` (by id **or** by name) or through
@@ -355,6 +357,9 @@ gone — not on the next time somebody happens to touch the record, and not only
 after a restart (objectstack#4433, #4434). A grant whose rule row has vanished
 entirely is retired by the boot sweep, so a database repaired by hand — or
 upgraded from a build that leaked these rows — converges on the next start.
+
+A share a person gave by hand (`source: 'manual'`) is never one of these: no
+rule withdraws it.
 
 <Callout type="info">
   Because withdrawal is materialized rather than computed at read time, the

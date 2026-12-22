@@ -74,6 +74,12 @@ import {
   type AuthoringRuleContext,
 } from './authoring-rules.js';
 import { isSystemObject } from './validate-security-posture.js';
+import { RELATED_LIST_REF_UNKNOWN, relatedListRefStableMessage } from './validate-related-list-refs.js';
+import {
+  TRANSFER_CASCADE_EXTENSION_CHILD_INELIGIBLE,
+  TRANSFER_CASCADE_PARENT_WITHOUT_CHANGE_OWNER,
+  transferCascadeStableMessage,
+} from './validate-transfer-cascades.js';
 import { membershipKeyOwnersOf } from './validate-membership-key-declarations.js';
 import type { IObjectQLEngine } from '@objectstack/spec/contracts';
 import type { StoredObjectExtension } from './object-graph.js';
@@ -857,8 +863,37 @@ export function stackKeyForType(type: string): string | null {
   return TYPE_TO_STACK_KEY[type] ?? null;
 }
 
-/** Stable identity of a finding, so two rule passes can be set-differenced. */
-const fingerprint = (f: AuthoringFinding) => `${f.rule}\u0000${f.where}\u0000${f.path}\u0000${f.message}`;
+/**
+ * Stable identity of a finding, so two rule passes can be set-differenced.
+ *
+ * [#42467] A `related-list-ref-unknown` finding is keyed without the clause
+ * that spells its parent's inbound relationships
+ * ({@link relatedListRefStableMessage}): a write that adds a relationship to
+ * that parent (an object save adding a lookup to it) respells a stored
+ * dangling name's sentence without making it this write's.
+ *
+ * [#37397] The two transfer-cascade findings that say why an object is
+ * ineligible are keyed without that reason
+ * ({@link transferCascadeStableMessage}): a parent save that swaps one reason
+ * for another respells a stored cascade that could not run before it either.
+ *
+ * Every other rule keeps its whole sentence (`lintDuplicateFieldLabels` relies
+ * on that).
+ */
+const fingerprint = (f: AuthoringFinding) => `${f.rule}\u0000${f.where}\u0000${f.path}\u0000${stableMessage(f)}`;
+
+/** The part of a finding's sentence that says what is wrong, for {@link fingerprint}. */
+function stableMessage(f: AuthoringFinding): string {
+  switch (f.rule) {
+    case RELATED_LIST_REF_UNKNOWN:
+      return relatedListRefStableMessage(f.message);
+    case TRANSFER_CASCADE_PARENT_WITHOUT_CHANGE_OWNER:
+    case TRANSFER_CASCADE_EXTENSION_CHILD_INELIGIBLE:
+      return transferCascadeStableMessage(f.message);
+    default:
+      return f.message;
+  }
+}
 
 /**
  * The snapshots the gate judges one write against, or `null` when no snapshot
@@ -1349,8 +1384,15 @@ export const SUBJECT_PASS_ENTRIES: ReadonlySet<string> = new Set(['validateRefer
  * refuse. Against the live self it is new, and a dataset already ungrouped
  * before the edit still cancels. Every other entry keeps the full fold, so a
  * draft that breaks a live sibling under another rule cancels as before.
+ *
+ * [#37397] `validateTransferCascades` has the same shape: turning Change Owner
+ * off on a parent puts the finding on the stored child that cascades to it, so
+ * "Publish all" with only the parent drafted published what a save refuses.
  */
-export const LIVE_SELF_PASS_ENTRIES: ReadonlySet<string> = new Set(['validateDatasetRecordModeMeasures']);
+export const LIVE_SELF_PASS_ENTRIES: ReadonlySet<string> = new Set([
+  'validateDatasetRecordModeMeasures',
+  'validateTransferCascades',
+]);
 
 /** [#32666] `context` with every judged-subject collection withheld. */
 function withoutSubjectCollections(context: RuntimeStackContext | undefined): RuntimeStackContext | undefined {

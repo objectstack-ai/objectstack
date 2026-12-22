@@ -28,6 +28,7 @@ import {
   writeCeremonyConnectionChannel,
   writeCeremonyDatabaseChannel,
 } from '../utils/internal-ceremony-database-channel.js';
+import { writeDefaultDatasourceChannel } from '../utils/internal-default-datasource-channel.js';
 import { applyCryptoKeyFileChannel } from '../utils/internal-crypto-key-file-channel.js';
 import { resolveStartHome } from '../utils/start-home.js';
 // The ONE port contract, shared with `dev` and with the `serve` child this
@@ -525,6 +526,9 @@ export default class Start extends Command {
     // child names it in both commands, read from the resolution above — the
     // one this boot serves — never re-resolved.
     writeCeremonyDatabaseChannel(localEnv, ceremonyDatabaseUrl(resolvedDb, { homeFlag: flags.home }));
+    // [#41907] …and whether that URL is the project's declared default
+    // datasource, whose password the child reads from its own variable.
+    writeDefaultDatasourceChannel(localEnv, resolvedDb);
     // [#31547] The driver and the token the two flags above put in the child's
     // environment only: the commands set them in front, the token by reference.
     writeCeremonyConnectionChannel(localEnv, {

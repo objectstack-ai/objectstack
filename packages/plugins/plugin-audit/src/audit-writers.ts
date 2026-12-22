@@ -117,6 +117,7 @@ import {
   installActivityStampHook,
   planActivityStamp,
 } from './activity-changed-fields.js';
+import { installAuditEntryBound } from './audit-entry-bound.js';
 // [#26167] A summary's code, and the ONE composer of its text — the stored
 // sentence here and each reader's on the read side.
 import {
@@ -367,7 +368,8 @@ const SKIP_OBJECTS = new Set<string>([
   // declared column of the deleted rows, `internal: true` ones included, which
   // the ledger leaves out of the business row's own delete. The snapshot is
   // read only through the bin's own doors, under the live object's field-level
-  // security; a purge by a person is an event-specific writer's to record.
+  // security; a purge by a person is an event-specific writer's to record
+  // (`recycle-bin-removal-audit.ts`).
   'sys_recycle_bin',             // deleted-record snapshots (reaped by TTL)
   'ai_traces',                   // LLM trace telemetry
   // [ADR-0057 §3.3] The lifecycle sweeper's own clock state (one row per
@@ -3022,6 +3024,9 @@ export function installAuditWriters(
   // [ADR-0139 E6, Q2 = b] Every `sys_activity` insert, whoever writes it, is
   // stamped by the one planner — the mirror's own rows included.
   installActivityStampHook(engine as any, packageId);
+  // Every `sys_audit_log` insert, whoever writes it, fits the column that stores
+  // it (`audit-entry-bound.ts`): an audited write leaves its row whatever its size.
+  installAuditEntryBound(engine as any, packageId);
   engine.registerHook('afterUpdate', writeAudit, { excludeObjects: AUDIT_EXCLUDED_OBJECTS, packageId });
   engine.registerHook('afterDelete', writeAudit, { excludeObjects: AUDIT_EXCLUDED_OBJECTS, packageId });
 

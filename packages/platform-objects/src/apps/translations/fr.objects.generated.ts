@@ -437,6 +437,17 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         confirmText: "Réactiver ce compte de service IA ? Ses clés d'API fonctionnent de nouveau immédiatement, avec les autorisations propres du compte. Son responsable doit toujours être un membre actif de son organisation.",
         successMessage: "Compte de service IA réactivé"
       },
+      set_service_account_owner: {
+        label: "Définir le responsable du compte",
+        description: "Désignez une autre personne comme responsable de ce compte de service IA. Le compte conserve ses propres autorisations et ses clés d'API. Un compte suspendu le reste jusqu'à sa réactivation.",
+        successMessage: "Responsable du compte mis à jour",
+        params: {
+          ownerId: {
+            label: "Responsable",
+            helpText: "Une personne qui est membre actif de l'organisation du compte. Toute autre personne est refusée."
+          }
+        }
+      },
       update_my_profile: {
         label: "Mettre à jour le profil",
         successMessage: "Profil mis à jour"
@@ -2377,7 +2388,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       expires_at: {
         label: "Expire le",
-        help: "Date à partir de laquelle la clé ne peut plus servir à vérifier des jetons"
+        help: "Date à partir de laquelle la clé ne signe plus de nouveaux jetons. Les jetons qu’elle a signés restent vérifiables pendant les 30 jours suivants."
       }
     }
   },
@@ -2606,7 +2617,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       delete_sso_provider: {
         label: "Supprimer le fournisseur SSO",
-        description: "Supprimer ce fournisseur SSO ? Chaque utilisateur qui y est lié est dissocié, y compris les utilisateurs sans autre méthode de connexion liée (ni mot de passe, ni autre fournisseur). Chaque session ouverte par son intermédiaire prend fin, y compris la vôtre si vous vous êtes connecté par lui. Les utilisateurs qui n'ont plus d'autre méthode de connexion sont déconnectés partout, leurs clés d'API sont suspendues (le propriétaire les restaure après s'être reconnecté, ou un administrateur de la plateforme le fait) et les applications qu'ils ont autorisées perdent leur accès ; leurs identifiants SCIM et les applications OAuth qu'ils ont enregistrées sont conservés. Ses mappages de groupes IdP et les ensembles d’autorisations qu’ils ont accordés sont supprimés avec lui. Cette action est irréversible.",
+        description: "Supprimer ce fournisseur SSO ? Chaque utilisateur qui y est lié est dissocié, y compris les utilisateurs sans autre méthode de connexion liée (ni mot de passe, ni autre fournisseur). Chaque session ouverte par son intermédiaire prend fin, y compris la vôtre si vous vous êtes connecté par lui. Les utilisateurs qui n'ont plus d'autre méthode de connexion sont déconnectés partout, leurs clés d'API sont suspendues (le propriétaire les restaure après s'être reconnecté, ou un administrateur de la plateforme le fait), leurs liens de calendrier sont supprimés et ne peuvent pas être restaurés (ils sont conservés pour les utilisateurs qui peuvent encore se connecter avec un code reçu par SMS ou un lien reçu par e-mail), et les applications qu'ils ont autorisées perdent leur accès ; leurs identifiants SCIM et les applications OAuth qu'ils ont enregistrées sont conservés. Ses mappages de groupes IdP et les ensembles d’autorisations qu’ils ont accordés sont supprimés avec lui. Cette action est irréversible.",
         resultDialog: {
           title: "Fournisseur SSO supprimé",
           acknowledge: "Terminé",
@@ -2620,6 +2631,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
             linkedUsers: "Utilisateurs dissociés",
             usersWithoutOtherSignIn: "Utilisateurs sans autre méthode de connexion liée",
             apiKeysSuspended: "Clés d'API suspendues",
+            calendarLinksDeleted: "Liens de calendrier supprimés (non restaurables)",
             authorizedAppsSuspended: "Applications autorisées dont l'accès prend fin"
           }
         }
@@ -2700,9 +2712,13 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Modifier la revendication des groupes",
         params: {
           groupsClaim: {
-            label: "Revendication des groupes",
-            helpText: "La revendication OIDC ou l’attribut SAML qui contient les groupes de l’utilisateur. Chaque connexion accorde les ensembles d’autorisations mappés à ces groupes. Laissez vide pour la supprimer : le fournisseur ne mappe alors aucun groupe.",
+            label: "Nouvelle revendication des groupes",
+            helpText: "La revendication OIDC ou l’attribut SAML qui contient les groupes de l’utilisateur. Chaque connexion accorde les ensembles d’autorisations mappés à ces groupes. Laissez vide pour conserver la valeur enregistrée.",
             placeholder: "groups"
+          },
+          removeGroupsClaim: {
+            label: "Supprimer la revendication des groupes",
+            helpText: "Le fournisseur ne mappe alors plus aucun groupe, et la prochaine connexion de chaque utilisateur retire les ensembles d’autorisations que ce fournisseur lui avait accordés d’après ses groupes. Laissez « Nouvelle revendication des groupes » vide lorsque cette option est activée."
           }
         },
         resultDialog: {
@@ -2711,6 +2727,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
           acknowledge: "Terminé",
           fields: {
             groupsClaim: "Revendication des groupes"
+          }
+        },
+        preflight: {
+          fields: {
+            groupsClaim: "Revendication des groupes enregistrée"
           }
         }
       },

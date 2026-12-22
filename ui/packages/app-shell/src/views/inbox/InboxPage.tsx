@@ -8,7 +8,7 @@
  * address that can be bookmarked and that the browser's Back leaves.
  *
  * The data and its rules are the bell's, unchanged: the same shared feeds,
- * the same `(topic, title)` coalescing, the same badge counts, the same
+ * the same coalescing (`groupNotifications`), the same badge counts, the same
  * mark-read writes, the requests' own declared decision actions. What the
  * page adds is room: a longer list (older notifications page in beneath the
  * shared window, and a full page of waiting requests)

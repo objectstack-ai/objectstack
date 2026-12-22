@@ -1,9 +1,11 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [ADR-0142 D4] The CALLER's by-id precondition — `expect` on `update`'s
- * option bag (`UpdatePreconditionOptions` in `@objectstack/spec/contracts`,
- * whose docblock is the contract).
+ * [ADR-0142 D4] The CALLER's by-id precondition — `expect` on `update`'s and,
+ * since #42745, `delete`'s option bag (`UpdatePreconditionOptions` and
+ * `DeletePreconditionOptions` in `@objectstack/spec/contracts`, whose docblocks
+ * are the contract). One judge, so the two verbs admit and refuse the same
+ * `expect`; each lowers the judged condition to its own driver call.
  *
  * The engine already writes a by-id update under a precondition
  * (`OperationContext.writePrecondition`: the driver's conditional `updateMany`
@@ -61,10 +63,10 @@ function isScalarPreconditionValue(value: unknown): value is UpdatePreconditionV
 }
 
 /**
- * Judge the caller's `expect` on one `update` call. Returns the precondition to
- * merge into `OperationContext.writePrecondition`, or `undefined` when the
- * call carries none; throws on every misuse, before any hook, middleware or
- * driver runs.
+ * Judge the caller's `expect` on one `update` or `delete` call. Returns the
+ * precondition to put on the by-id statement (`update` merges it into
+ * `OperationContext.writePrecondition`), or `undefined` when the call carries
+ * none; throws on every misuse, before any hook, middleware or driver runs.
  */
 export function judgeCallerUpdatePrecondition(
   object: string,
@@ -73,14 +75,15 @@ export function judgeCallerUpdatePrecondition(
   schema: unknown,
   context: { isSystem?: boolean } | undefined,
   schemaOf: (name: string) => unknown,
+  verb: 'update' | 'delete' = 'update',
 ): CallerUpdatePrecondition | undefined {
   if (expect === undefined || expect === null) return undefined;
   const refuse = (why: string): never => {
-    throw new Error(`update('${object}') option 'expect' ${why}`);
+    throw new Error(`${verb}('${object}') option 'expect' ${why}`);
   };
   if (!byId) {
     refuse(
-      'is a by-id precondition, and this update addresses rows by a predicate: '
+      `is a by-id precondition, and this ${verb} addresses rows by a predicate: `
         + 'state the condition in `where` instead, or address one record by id.',
     );
   }
@@ -122,7 +125,7 @@ export function judgeCallerUpdatePrecondition(
     );
   }
   try {
-    rejectCredentialEvaluation(object, 'update', { where: expect as Record<string, unknown> }, context, schemaOf);
+    rejectCredentialEvaluation(object, verb, { where: expect as Record<string, unknown> }, context, schemaOf);
   } catch (e) {
     // The guard locates its refusal at `where`; this condition was written in `expect`.
     const err = e as Error & { param?: string };

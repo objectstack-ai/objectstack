@@ -695,14 +695,26 @@ export interface ApprovalRequestRow {
    *   pending request when the current step sets `excludeSubmitter: true`, or
    *   when the caller may reassign only through the administrator override
    *   (`can_override` and not `can_act`) — the two rules by which the door
-   *   refuses a reassign to the submitter. The Reassign action's picker
-   *   filters `id ne` this value (`{ $record: 'viewer.reassign_refused_user_id' }`),
-   *   so a `null` leaves every user offered. A user id is all a person picker
+   *   refuses a reassign to the submitter. A user id is all a person picker
    *   can offer, so this is all it covers: the door also refuses a position
    *   only the submitter holds, the submitter's email, and — when the override
    *   actor IS the submitter — any position they hold, and none of those is a
    *   person the picker lists. Optional only because a server that predates
    *   it does not send it.
+   * - `reassign_refused_user_ids` — every user id the reassign door refuses as
+   *   this caller's target right now by a rule about the REQUEST, each once:
+   *   `reassign_refused_user_id` when it names someone, and the people already
+   *   on the pending slate, whom the door refuses as "already a pending
+   *   approver" (the caller's own id included while they hold a slot by it).
+   *   Always a list: empty when it refuses no one, and on a request that is no
+   *   longer pending. The Reassign action's picker filters `id notIn` it
+   *   (`{ $record: 'viewer.reassign_refused_user_ids' }`), so an empty list
+   *   leaves every user offered. A slate entry that is not a user id (an
+   *   email, a `position:<name>`) is not in it: the picker lists people by id,
+   *   and the door compares the target with the slate as written. It does not
+   *   cover the door's directory refusals (an unknown user, or one who belongs
+   *   to other organizations only). The door judges every reassign again.
+   *   Optional only because a server that predates it does not send it.
    * - `superseded` — true on a `returned` request when the newest request on
    *   its flow run by `created_at` is another one (the next round a resubmit
    *   opened, or a later step's request); `false` on every other row, of any
@@ -721,6 +733,7 @@ export interface ApprovalRequestRow {
     can_override: boolean;
     can_override_approve?: boolean;
     reassign_refused_user_id?: string | null;
+    reassign_refused_user_ids?: string[];
     superseded?: boolean;
   };
 }
@@ -1702,6 +1715,11 @@ export interface IApprovalService {
    * @param recordId - The target record's id
    * @returns `{ locked, lockSource }` for a locked record, `{ locked: false }`
    *   for an unlocked one, or `null` when the caller cannot read that record
+   * @deprecated Read the data layer's lock instead: `client.data.getRecordLock`,
+   *   `GET /api/v1/data/{object}/{id}/lock`. It answers for closed states and
+   *   approvals alike and says which in `lockReason`; this member answers for a
+   *   pending request only. It answers as published until the next protocol
+   *   major (20) removes it.
    */
   getRecordLock?(
     object: string,
@@ -1746,6 +1764,11 @@ export interface IApprovalService {
    * @param object - The target object's name
    * @param recordIds - The target records' ids, at least one
    * @returns One entry per id, in order
+   * @deprecated Read the data layer's locks instead:
+   *   `client.data.getRecordLocks`, `POST /api/v1/data/{object}/locks`. Entry
+   *   `i` answers for closed states and approvals alike and says which in
+   *   `lockReason`; this member answers for pending requests only. It answers
+   *   as published until the next protocol major (20) removes it.
    */
   getRecordLocks?(
     object: string,

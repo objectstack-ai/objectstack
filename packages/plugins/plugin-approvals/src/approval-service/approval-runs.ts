@@ -58,6 +58,11 @@ import {
 import { type StrandedContinuationSignal, TERMINAL_RUN_STATUSES } from './run-liveness.js';
 import { bodyHoldsNode } from './between-steps.js';
 import { VOIDED_RUN_CHAIN_MAX_HOPS } from './limits.js';
+import { REQUEST_ID_PREFIX } from './request-transition.js';
+
+/** Ends the two flow refusals of send-back: an edit of the flow does not reach the request it was refused for. */
+const WAITING_REQUEST_KEEPS_ITS_FLOW =
+  'A request that is already waiting keeps the flow its run started on, so a change of the flow serves requests opened after it.';
 
 /** What `ApprovalService` hands its one {@link ApprovalRuns}. */
 export interface ApprovalRunsDeps {
@@ -80,6 +85,8 @@ export class ApprovalRuns {
   private readonly automationSlot: () => ApprovalResumeSurface | undefined;
   private readonly logger?: ApprovalServiceOptions['logger'];
   private readonly journalStrandedContinuation: ApprovalRunsDeps['journalStrandedContinuation'];
+  /** Has {@link resumedFlow} said that the attached engine cannot name the body a run goes on in? Said once per service. */
+  private saidEngineLacksRunFlow = false;
 
   constructor(deps: ApprovalRunsDeps) {
     this.automationSlot = deps.automation;
@@ -144,7 +151,8 @@ export class ApprovalRuns {
    * one slot filed under that key. `undefined` when the engine cannot say,
    * or nothing names exactly one slot: the bare name is all a reader has,
    * and the bare read refuses a name two packages hold, naming every holder.
-   * ⛔ Never a pick between holders.
+   * ⛔ Never a pick between holders. The run is read only where its key can
+   * change the answer ({@link lonePackagelessSlot}).
    *
    * [ADR-0150 D8 row R7, #32647] A request stamped with a package belongs to
    * that package's flow and to no other: when the stamped package holds no
@@ -169,12 +177,40 @@ export class ApprovalRuns {
     }
     let key = request.runKey;
     if (key === undefined && typeof request.runId === 'string' && request.runId !== '') {
+      const lone = await this.lonePackagelessSlot(name, slots);
+      if (lone) return lone;
       try {
         key = (await automation.suspensionOf?.(request.runId))?.flowName ?? (await automation.getRun?.(request.runId))?.flowName;
       } catch { /* unread: the bare name decides */ }
     }
     const filed = slots.filter((slot) => slot.key === key);
     return filed.length === 1 ? filed[0] : undefined;
+  }
+
+  /**
+   * [#42344] The one slot of `name` when no run's key can change the answer,
+   * so a request that names no package needs no run read (a list read asks
+   * per row): the name has one slot, no package holds it, and the bare read of
+   * the name serves that slot's own body. The slot is then keyed by the bare
+   * name, so whatever the run's key says, {@link requestFlowSlot}'s callers
+   * read the same body under the same key, by the slot or by the bare name.
+   * `undefined` otherwise, and the run is read: two slots, a package's slot, or
+   * a name the bare read refuses or answers differently (the registry holds it
+   * under two packages while the engine holds only this slot).
+   */
+  private async lonePackagelessSlot(
+    name: string,
+    slots: ReadonlyArray<{ packageId: string | null; key: string }>,
+  ): Promise<{ packageId: string | null; key: string } | undefined> {
+    const automation = this.automation;
+    if (slots.length !== 1 || slots[0].packageId !== null || slots[0].key !== name) return undefined;
+    if (typeof automation?.getFlow !== 'function' || typeof automation.getFlowSlot !== 'function') return undefined;
+    try {
+      const body = automation.getFlowSlot(null, name);
+      return body && body === (await automation.getFlow(name)) ? slots[0] : undefined;
+    } catch {
+      return undefined; // The bare read refuses the name: the run's key decides.
+    }
   }
 
   /**
@@ -196,6 +232,48 @@ export class ApprovalRuns {
     }
     if (slot && typeof this.automation?.getFlowSlot === 'function') return this.automation.getFlowSlot(slot.packageId, name);
     return this.automation!.getFlow!(name);
+  }
+
+  /**
+   * The flow body the run of the request `raw` goes on in: while that run
+   * waits, the body its resume runs on, as the engine resolves it
+   * ({@link ApprovalResumeSurface.suspendedRunFlow}). What a door is about to
+   * resume is judged on this body, never on another version of the flow.
+   *
+   * {@link requestFlow} is asked first, so its refusals of a withdrawn or
+   * twice-held name stand; its body answers when nothing waits that the engine
+   * could resume (no run on the request, none suspended under its id, or one
+   * that can never resume, which {@link assertRunResumable} refuses), and for
+   * an engine without the read, which is logged once per service.
+   *
+   * FAIL-CLOSED: a run whose body cannot be read is refused, `409
+   * INVALID_STATE`, before its caller has written anything.
+   */
+  private async resumedFlow(raw: any, name: string): Promise<any | null> {
+    const named = await this.requestFlow(raw, name);
+    const runId = raw?.flow_run_id;
+    if (typeof runId !== 'string' || runId === '' || !this.automation) return named;
+    if (typeof this.automation.suspendedRunFlow !== 'function') {
+      if (!this.saidEngineLacksRunFlow) {
+        this.saidEngineLacksRunFlow = true;
+        this.logger?.warn?.(
+          '[approvals] the automation engine has no `suspendedRunFlow`, so send-back is judged on the registered flow. ' +
+          'Use the same release of @objectstack/service-automation and @objectstack/plugin-approvals.',
+        );
+      }
+      return named;
+    }
+    try {
+      return (await this.automation.suspendedRunFlow(runId)) ?? named;
+    } catch (err: any) {
+      this.logger?.warn?.('[approvals] the flow a waiting run resumes on could not be read, so send-back and resubmit are not open for its request', {
+        request: raw?.id, run: runId, error: err?.message ?? String(err),
+      });
+      throw new Error(
+        `INVALID_STATE: the flow that run '${runId}' behind request ${raw?.id} resumes on could not be read. ` +
+        'Nothing was recorded. Try again once the run store and the flow history can be read.',
+      );
+    }
   }
 
   /**
@@ -296,10 +374,9 @@ export class ApprovalRuns {
   }
 
   /**
-   * ADR-0044 guard: the flow's approval node must declare a `revise`
-   * out-edge before send-back is allowed — the engine's branch-label fallback
-   * (no matching label ⇒ ALL out-edges) must never be reachable from a user
-   * action.
+   * ADR-0044 guard: the approval node must declare a `revise` out-edge before
+   * send-back is allowed, in the flow body the request's run goes on in
+   * ({@link resumedFlow}): that is the branch the send-back moves it down.
    *
    * Since #3823 it also checks WHAT that edge targets: the revise window must
    * be an `approval_revise` node, the pause this service owns. ADR-0044 D3
@@ -327,14 +404,14 @@ export class ApprovalRuns {
     if (!flowName || !nodeId || typeof this.automation?.getFlow !== 'function') {
       throw new Error('VALIDATION_FAILED: send-back requires the owning flow definition (automation engine unavailable)');
     }
-    const flow: any = await this.requestFlow(raw, flowName);
+    const flow: any = await this.resumedFlow(raw, flowName);
     const reviseEdges = Array.isArray(flow?.edges)
       ? flow.edges.filter((e: any) => e?.source === nodeId && e?.label === APPROVAL_BRANCH_LABELS.revise)
       : [];
     if (reviseEdges.length === 0) {
       throw sendBackRefused(
         `VALIDATION_FAILED: approval node '${nodeId}' has no '${APPROVAL_BRANCH_LABELS.revise}' out-edge — ` +
-        'the flow does not support send-back for revision',
+        `the flow does not support send-back for revision. ${WAITING_REQUEST_KEEPS_ITS_FLOW}`,
         render,
       );
     }
@@ -354,7 +431,7 @@ export class ApprovalRuns {
         `, but the revise window must be an '${APPROVAL_REVISE_NODE_TYPE}' node — that pause continues only ` +
         'through this service (submitter-only, audited, and refusing a colliding pending request), and any ' +
         `other node type there is resumable by anyone with the run id (amended ADR-0044). Fix the flow: ` +
-        `set node '${target || '<revise target>'}' to type '${APPROVAL_REVISE_NODE_TYPE}'.`,
+        `set node '${target || '<revise target>'}' to type '${APPROVAL_REVISE_NODE_TYPE}'. ${WAITING_REQUEST_KEEPS_ITS_FLOW}`,
         render,
       );
     }
@@ -387,8 +464,7 @@ export class ApprovalRuns {
    * — a `revise` out-edge of this request's node into a node the flow declares
    * as `{@link APPROVAL_REVISE_NODE_TYPE}`, which is the pause only this service
    * can continue. No engine, no flow, no such edge, or more than one candidate
-   * ⇒ refuse. It needs no automation surface `assertReviseEdge` did not already
-   * use (`getFlow`), and no engine change.
+   * ⇒ refuse. Both read the flow through {@link resumedFlow}.
    *
    * ⚠️ It does not widen what guard 3 admits beyond that one signal: for every
    * other decision the answer is byte-identical to the row's own node.
@@ -436,7 +512,7 @@ export class ApprovalRuns {
         `advances a step nobody decided`,
       );
     }
-    const flow: any = await this.requestFlow(raw, flowName);
+    const flow: any = await this.resumedFlow(raw, flowName);
     const nodeTypeById = new Map<string, string>(
       (Array.isArray(flow?.nodes) ? flow.nodes : [])
         .filter((n: any) => typeof n?.id === 'string')
@@ -615,6 +691,59 @@ export class ApprovalRuns {
   }
 
   /**
+   * [#42744] A request acts only on a run that waits on it. What the run waits
+   * on when that is not `requestId`, else `undefined`, also where it cannot be
+   * told.
+   */
+  private async otherRequestWaitedOn(
+    runId: string, requestId: string, decision?: string,
+  ): Promise<string | undefined> {
+    if (typeof this.automation?.suspensionOf !== 'function') return undefined;
+    let correlation: string | undefined;
+    try {
+      correlation = (await this.automation.suspensionOf(runId))?.correlation;
+    } catch (err: any) {
+      this.logger?.warn?.('[approvals] could not read which request the flow run waits on — proceeding', {
+        request: requestId, run: runId, error: err?.message ?? String(err),
+      });
+      return undefined;
+    }
+    if (!correlation || correlation === requestId) return undefined;
+    // The revise window's own pause names no request.
+    if (decision !== 'resubmit') return correlation;
+    return correlation.startsWith(`${REQUEST_ID_PREFIX}_`) ? correlation : undefined;
+  }
+
+  /**
+   * [#42744] A request acts only on a run that waits on it: refuses with 409
+   * `INVALID_STATE`, before anything is written.
+   */
+  async assertRunWaitsOn(runId: string | null | undefined, requestId: string, decision?: string): Promise<void> {
+    if (!runId) return;
+    const other = await this.otherRequestWaitedOn(runId, requestId, decision);
+    if (other === undefined) return;
+    throw new Error(
+      `INVALID_STATE: the flow run '${runId}' does not wait on this request (${requestId}). `
+      + `Nothing was recorded. An administrator can recall the request to release the record.`,
+    );
+  }
+
+  /**
+   * [#42744] A request acts only on a run that waits on it: asked where the
+   * outcome is already recorded, so it answers why the run is not resumed, and
+   * tells it at `error`.
+   */
+  async waitsElsewhere(runId: string, requestId: string, what: string, decision?: string): Promise<string | undefined> {
+    const other = await this.otherRequestWaitedOn(runId, requestId, decision);
+    if (other === undefined) return undefined;
+    this.logger?.error?.('[approvals] the flow run does not wait on this request — it was not resumed', undefined, {
+      request: requestId, run: runId, outcome: what, waitsOn: other,
+    });
+    return `resume of run '${runId}' failed [RESUME_FAILED]: ${what} was recorded on request ${requestId}, but the `
+      + `run does not wait on this request, so it was not resumed`;
+  }
+
+  /**
    * The run named by a recorded outcome cannot be advanced at all, because no
    * automation engine in THIS process implements the capability it needs
    * (#4420). Returns the reason, or `undefined` when the capability is there
@@ -737,6 +866,11 @@ export class ApprovalRuns {
   ): Promise<{ resumed: boolean; resumeError?: string; resumeFailure?: ResumeFailureReport }> {
     const missing = this.missingRunCapability(runId, requestId, what, 'resume');
     if (missing) return { resumed: false, resumeError: missing };
+    const elsewhere = await this.waitsElsewhere(runId, requestId, what, decision);
+    if (elsewhere) {
+      // No suspension was consumed, so there is none to put back.
+      throw strandedDecisionFailure(`RESUME_FAILED: ${elsewhere}`, { finalized: true, decision, runId, repairable: false });
+    }
     try {
       const bubbleStrand = await this.serviceResume(runId, signal);
       if (bubbleStrand) {

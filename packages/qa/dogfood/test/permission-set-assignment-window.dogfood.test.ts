@@ -171,7 +171,7 @@ describe('a permission-set assignment grants only inside its validity window (AD
 
     const at = Date.now() + DAY;
     const res = await stack.apiAs(adminTok, 'POST', `/data/${GRANTS}`, {
-      user_id: uid.bare, permission_set: SET, valid_from: iso(at), valid_until: iso(at - HOUR),
+      user_id: uid.bare, permission_set: SET, valid_from: iso(at), valid_until: iso(at - HOUR), reason: 'QA fixture grant',
     });
     const body = (await res.json()) as any;
     expect([res.status, body?.code]).toEqual([400, 'VALIDATION_FAILED']);
@@ -185,7 +185,7 @@ describe('a permission-set assignment grants only inside its validity window (AD
 
     // The control: the same door takes a window whose end IS after its start.
     const ok = await stack.apiAs(adminTok, 'POST', `/data/${GRANTS}`, {
-      user_id: uid.bare, permission_set: SET, valid_from: iso(at), valid_until: iso(at + HOUR),
+      user_id: uid.bare, permission_set: SET, valid_from: iso(at), valid_until: iso(at + HOUR), reason: 'QA fixture grant',
     });
     expect(ok.status, await ok.clone().text()).toBe(201);
   });

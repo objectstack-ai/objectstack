@@ -242,8 +242,9 @@ tableColumns: ['product', 'amount'],  // read columns, by name
 amountField: 'amount',  // the column the form totals, never derived
 ```
 
-The child's field takes none (`inlineEdit`, `inlineColumns`, `inlineAmountField`,
-`inlineTitle`, `relatedListTitle`: refused, 19.1); `os migrate meta --from 18`
+The child's field refuses `inlineEdit`, `inlineColumns`, `inlineAmountField`,
+`inlineTitle`, `relatedListTitle` and `relatedListColumns` (now the parent's
+`relatedLists[].columns`) since 19.1; `os migrate meta --from 18`
 moves them to the parent (stored rows: `--stored --apply`).
 
 **Modeling a `'grid'` line item for the full editor:**
@@ -278,7 +279,7 @@ amount:   Field.currency({ expression: 'record.quantity * record.unit_price' }),
   `stored-expression-volatile-input`): a `formula` keeps them current (the
   clock: a scheduled flow too).
 - **Catalog auto-fill** — a `lookup` line field + sibling columns whose names
-  match fields on the referenced record (e.g. `unit_price`, `description`) →
+  match fields on the referenced record →
   picking a record fills those cells (a `currency` amount only in the same
   currency: field-types.md → `lookupAutofill`).
 - **Sort field** — a numeric `position` / `sort_order` / `sequence` field is
@@ -291,14 +292,12 @@ On the parent's record page every child relationship is a **related list**,
 
 ```typescript
 // PARENT `project`
-relatedLists: [{ list: 'task', label: 'Tasks' }, '*'],
-// CHILD FKs (`false`: never listed)
-project: {
-  type: 'master_detail',
-  reference: 'project',
-  relatedListColumns: ['title', 'status', 'priority', 'due_date'],
-},
-audit_ref: { type: 'master_detail', reference: 'invoice', relatedList: false },
+relatedLists: [
+  { list: 'task', label: 'Tasks', columns: ['title', 'due_date'] },
+  '*',
+],
+// CHILD FK: never listed
+audit_ref: { type: 'master_detail', reference: 'project', relatedList: false },
 ```
 
 - A tab's **Add** (pick existing records, where offered) and bulk delete are
@@ -327,10 +326,10 @@ audit_ref: { type: 'master_detail', reference: 'invoice', relatedList: false },
   pointer `child.field`. No field group places one (never a body table;
   `related-list-group-not-body`): remove the group's `relatedList`, name it in `relatedLists`.
 
-`relatedListColumns` overrides the derived columns (the child's
-`highlightFields`); an entry's `columns` wins. Audit FKs
-(`created_by`/`updated_by`/`owner_id`) never become related lists. A child that
-references the parent through several FKs yields **one related list per FK**; a self-referential FK
+An entry's `columns` (child field names) replace the derived ones (the
+child's `highlightFields`; none: a field walk). Audit FKs
+(`created_by`/`updated_by`/`owner_id`) are never related lists. A child
+referencing the parent via several FKs yields **one related list per FK**; a self-referential FK
 surfaces a "children" list.
 
 ## Incorrect vs Correct

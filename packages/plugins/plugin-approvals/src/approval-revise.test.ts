@@ -13,7 +13,7 @@
  * sorts by created_at) and a ticking clock (rounds must not share timestamps).
  */
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { AutomationEngine, registerScreenNodes } from '@objectstack/service-automation';
 import { APPROVAL_REVISE_NODE_TYPE } from '@objectstack/spec/automation';
 import { BUILTIN_OPERATION_MESSAGES } from '@objectstack/spec/system';
@@ -685,6 +685,133 @@ describe('Send back for revision (ADR-0044)', () => {
     expect((await service.resubmit(b.id, { actorId: 'submitter' }, asUser('submitter'))).resumed).toBe(true);
   });
 
+  /**
+   * [#42184] A flow stored before the fan-out refusal (`flow-concurrent-pause.ts`)
+   * is armed `at-rest`, so one node may still lead to two approval steps. `a` is
+   * sent back before the slower branch reaches `b`: `b` opens on the same run,
+   * newer, while the run stands in `a`'s revise window. The engine closes `b`
+   * (it cannot park there); before the fix both doors then refused `a` as
+   * superseded for good, with the run parked and nothing able to move it.
+   */
+  describe('a parallel sibling does not supersede a returned request (#42184)', () => {
+    const approval = (id: string) => ({ id, type: 'approval', label: id, config: { approvers: [{ type: 'user', value: 'u1' }] } });
+    const edge = (source: string, target: string, label?: string, type?: string) =>
+      ({ id: `${source}_${target}_${label ?? ''}`, source, target, ...(label ? { label } : {}), ...(type ? { type } : {}) });
+    const submitter = asUser('submitter');
+
+    /** `a` returned with its run in the window, and the slower branch's `b` opened after it. */
+    async function returnedBesideSibling() {
+      let open!: () => void;
+      const gate = new Promise<void>((resolve) => { open = resolve; });
+      automation.registerNodeExecutor({
+        type: 'gate', async execute() { await gate; return { success: true }; },
+      });
+      const flow = {
+        name: 'stored_fan_out', label: 'Stored fan-out', type: 'autolaunched',
+        nodes: [
+          { id: 'start', type: 'start', label: 'Start' }, approval('a'), approval('b'),
+          { id: 'slow', type: 'gate', label: 'Slow' },
+          { id: 'window', type: APPROVAL_REVISE_NODE_TYPE, label: 'Window' },
+          { id: 'end', type: 'end', label: 'End' },
+        ],
+        edges: [
+          edge('start', 'a'), edge('start', 'slow'), edge('slow', 'b'),
+          edge('a', 'end', 'approve'), edge('a', 'end', 'reject'), edge('a', 'window', 'revise'),
+          edge('window', 'a', 'resubmit', 'back'),
+          edge('b', 'end', 'approve'), edge('b', 'end', 'reject'),
+        ],
+      };
+      // No new flow of this shape is accepted; a stored one arms with a finding.
+      expect(() => automation.registerFlow(flow.name, flow)).toThrow(/fans out to concurrent branches/);
+      automation.registerFlow(flow.name, flow, undefined, { posture: 'at-rest' });
+
+      const paused = await automation.execute(flow.name, {
+        object: 'fin_expense', record: { id: 'x1', amount: 900 }, userId: 'submitter',
+      });
+      expect(paused.status).toBe('paused');
+      const a = await pendingReq();
+      expect(a.flow_node_id).toBe('a');
+      await service.sendBack(a.id, { actorId: 'u1' }, asUser('u1'));
+      open();
+      const siblings = () => fake.find('sys_approval_request', { where: { flow_run_id: a.flow_run_id, flow_node_id: 'b' } });
+      await vi.waitFor(async () => { expect((await siblings()).map((r: any) => r.status)).toEqual(['recalled']); });
+      const [b] = await siblings();
+      expect(automation.listSuspendedRuns()).toMatchObject([{ runId: a.flow_run_id, nodeId: 'window' }]);
+      return { a, b, runId: a.flow_run_id as string };
+    }
+
+    /** What the get and the list serve for `id`. */
+    const served = async (id: string) => [
+      ((await service.getRequest(id, submitter)) as any).viewer.superseded,
+      ((await service.listRequests({}, submitter)).find((r) => r.id === id) as any).viewer.superseded,
+    ];
+
+    it('the returned request, older than its sibling, is resubmitted into its next round', async () => {
+      const { a, b, runId } = await returnedBesideSibling();
+      expect(String(b.created_at) > String(a.created_at), 'the sibling is the newer row').toBe(true);
+      expect(await served(a.id)).toEqual([false, false]);
+
+      expect((await service.resubmit(a.id, { actorId: 'submitter' }, submitter)).resumed).toBe(true);
+      expect(await pendingReq()).toMatchObject({ flow_run_id: runId, flow_node_id: 'a' });
+      // Its own next round does supersede it, on both doors and both reads.
+      expect(await served(a.id)).toEqual([true, true]);
+      await expect(service.resubmit(a.id, { actorId: 'submitter' }, submitter)).rejects.toThrow(/supersedes/);
+      await expect(service.recall(a.id, { actorId: 'submitter' }, submitter)).rejects.toThrow(/supersedes/);
+    });
+
+    it('and is recalled from its revise window, which ends the run', async () => {
+      const { a, runId } = await returnedBesideSibling();
+      const out = await service.recall(a.id, { actorId: 'submitter' }, submitter);
+      expect(out.request.status).toBe('recalled');
+      expect((await automation.getRun(runId))?.status).toBe('cancelled');
+    });
+
+    it.each([['before', 'areq_0'], ['after', 'areq_z']])(
+      'the two stamped the same instant, the returned id sorting %s: still live', async (_side, id) => {
+        const { a, b } = await returnedBesideSibling();
+        const stored = fake.tables.get('sys_approval_request')!;
+        Object.assign(stored.find((r) => r.id === a.id)!, { id, created_at: b.created_at });
+        expect(await served(id)).toEqual([false, false]);
+        expect((await service.resubmit(id, { actorId: 'submitter' }, submitter)).resumed).toBe(true);
+      });
+
+    it('CONTROL: a later step still supersedes, whether past the next round or before it', async () => {
+      // `second` sends its record back to `first`: the resubmit of `second`'s
+      // request opens a round of ANOTHER step.
+      automation.registerFlow('back_to_first', {
+        name: 'back_to_first', label: 'Back to first', type: 'autolaunched',
+        nodes: [
+          { id: 'start', type: 'start', label: 'Start' }, approval('first'), approval('second'),
+          { id: 'window', type: APPROVAL_REVISE_NODE_TYPE, label: 'Window' },
+          { id: 'end', type: 'end', label: 'End' },
+        ],
+        edges: [
+          edge('start', 'first'), edge('first', 'second', 'approve'), edge('first', 'end', 'reject'),
+          edge('first', 'window', 'revise'), edge('second', 'window', 'revise'),
+          edge('second', 'end', 'approve'), edge('second', 'end', 'reject'),
+          edge('window', 'first', 'resubmit', 'back'),
+        ],
+      });
+      await automation.execute('back_to_first', {
+        object: 'fin_expense', record: { id: 'x1', amount: 900 }, userId: 'submitter',
+      });
+      const first1 = await pendingReq();
+      await service.sendBack(first1.id, { actorId: 'u1' }, asUser('u1'));
+      await service.resubmit(first1.id, { actorId: 'submitter' }, submitter);
+      await service.decide((await pendingReq()).id, { decision: 'approve', actorId: 'u1' }, asUser('u1'));
+      const second = await pendingReq();
+      expect(second.flow_node_id).toBe('second');
+      expect(await served(first1.id), 'round 1 of `first`, the run now at `second`').toEqual([true, true]);
+
+      await service.sendBack(second.id, { actorId: 'u1' }, asUser('u1'));
+      expect(await served(second.id), 'the live returned request').toEqual([false, false]);
+      await service.resubmit(second.id, { actorId: 'submitter' }, submitter);
+      expect((await pendingReq()).flow_node_id).toBe('first');
+      expect(await served(second.id), 'the run went on at `first`').toEqual([true, true]);
+      await expect(service.recall(second.id, { actorId: 'submitter' }, submitter)).rejects.toThrow(/supersedes/);
+    });
+  });
+
   it('enforces the actor matrix: only pending approvers send back, only the submitter resubmits', async () => {
     registerReviseFlow();
     const { req } = await startFlow();
@@ -1077,6 +1204,294 @@ describe('Send back for revision (ADR-0044)', () => {
           resubmitWindow: { ok: 'wait_revision' }, sendBack: { ok: 'returned' }, status: 'returned',
         });
       }
+    });
+  });
+
+  // `viewer.can_send_back` asks the send-back door's flow check once per row
+  // the caller may decide, so what that check reads is paid per row of an inbox.
+  describe('[#42344] an inbox page reads no run to learn which flow a request belongs to, unless the run decides it', () => {
+    const P1 = 'com.acme.alpha';
+    const P2 = 'com.acme.beta';
+    const FLOW = 'expense_approval';
+    /** A flow of the name with no `revise` edge: reading it answers `can_send_back: false`, where the revise flow answers `true`. */
+    const registerPlainFlow = (packageId?: string) => automation.registerFlow(FLOW, {
+      name: FLOW, label: 'Plain Expense', type: 'autolaunched',
+      nodes: [
+        { id: 'start', type: 'start', label: 'Start' },
+        { id: 'manager_review', type: 'approval', label: 'Plain Review', config: { approvers: [{ type: 'user', value: 'u1' }] } },
+        { id: 'end', type: 'end', label: 'End' },
+      ],
+      edges: [
+        { id: 'e1', source: 'start', target: 'manager_review' },
+        { id: 'e2', source: 'manager_review', target: 'end', label: 'approve' },
+        { id: 'e3', source: 'manager_review', target: 'end', label: 'reject' },
+      ],
+    }, ...(packageId ? [{ source: 'package' as const, packageId, holder: packageId }] : []));
+    const open = async (recordId: string, packageId?: string) => {
+      const ctx = { object: 'fin_expense', record: { id: recordId }, userId: 'submitter' };
+      const paused = packageId ? await automation.executeSlot(packageId, FLOW, ctx) : await automation.execute(FLOW, ctx);
+      expect(paused.status).toBe('paused');
+      return (await fake.find('sys_approval_request', { where: { record_id: recordId } }))[0];
+    };
+    /** A request opened before the package stamp existed names no package. */
+    const unstamp = (id: string) => fake.update('sys_approval_request', { id, process_package: null });
+    /** One inbox read by the approver: each row's `can_send_back`, and the runs it read. */
+    const inbox = async () => {
+      const suspension = vi.spyOn(automation, 'suspensionOf');
+      const run = vi.spyOn(automation, 'getRun');
+      try {
+        const rows = await service.listRequests({ object: 'fin_expense' }, asUser('u1'));
+        expect(rows.every((r) => r.viewer?.can_act === true)).toBe(true);
+        return {
+          canSendBack: Object.fromEntries(rows.map((r) => [r.record_id, r.viewer?.can_send_back])),
+          runReads: suspension.mock.calls.length + run.mock.calls.length,
+        };
+      } finally {
+        suspension.mockRestore();
+        run.mockRestore();
+      }
+    };
+
+    it('a flow authored in the deployment: a page of 12 decidable requests reads no run, and every row is answered', async () => {
+      registerReviseFlow();
+      for (let i = 0; i < 12; i += 1) await open(`x${i}`);
+      const page = await inbox();
+      expect(Object.values(page.canSendBack)).toEqual(Array(12).fill(true));
+      expect(page.runReads).toBe(0);
+    });
+
+    it('a run filed under a withdrawn package\'s key, the name since authored in the deployment: the deployment\'s flow answers, with no run read', async () => {
+      registerReviseFlow({ packageId: P1 });
+      registerPlainFlow(P2);
+      const req = await open('x1', P1);
+      await unstamp(req.id);
+      expect((await automation.suspensionOf(req.flow_run_id))?.flowName).toBe(`${P1}/${FLOW}`);
+      automation.withdrawFlowSlot(P1, FLOW);
+      automation.withdrawFlowSlot(P2, FLOW);
+      registerReviseFlow();
+      expect(automation.getFlowSlots(FLOW)).toEqual([{ packageId: null, name: FLOW }]);
+      expect(await inbox()).toEqual({ canSendBack: { x1: true }, runReads: 0 });
+    });
+
+    it('CONTROL: two packages hold the name: a request naming no package is still answered by its own run\'s flow, one read each', async () => {
+      registerReviseFlow({ packageId: P1 });
+      registerPlainFlow(P2);
+      for (const [id, pkg] of [['x1', P1], ['x2', P2]]) await unstamp((await open(id, pkg)).id);
+      expect(await inbox()).toEqual({ canSendBack: { x1: true, x2: false }, runReads: 2 });
+    });
+
+    it('CONTROL: one package holds the name: a request naming no package still reads its run', async () => {
+      registerReviseFlow({ packageId: P1 });
+      await unstamp((await open('x1')).id);
+      expect(await inbox()).toEqual({ canSendBack: { x1: true }, runReads: 1 });
+    });
+
+    it('CONTROL: the stamped package withdrew: not offered, whoever holds the name now, and no run is read', async () => {
+      registerReviseFlow({ packageId: P1 });
+      expect((await open('x1')).process_package).toBe(P1);
+      automation.withdrawFlowSlot(P1, FLOW);
+      registerReviseFlow();
+      expect(await inbox()).toEqual({ canSendBack: { x1: false }, runReads: 0 });
+    });
+
+    it('CONTROL: the bare read refuses the name of the one package-less slot: the run still decides, row by row', async () => {
+      registerReviseFlow();
+      const [, unread] = [await open('x1'), await open('x2')];
+      await fake.update('sys_approval_request', { id: unread.id, flow_run_id: 'run_nobody' });
+      // The registry holds the name under two packages, neither of them armed here.
+      const refused = {
+        status: 'refused' as const, reason: 'ambiguous-in-environment' as const, type: 'flow' as const, name: FLOW, callerPackageId: null,
+        candidates: [{ kind: 'package' as const, packageId: P1 }, { kind: 'package' as const, packageId: P2 }], message: `${P1} and ${P2} hold it`,
+      };
+      automation.setFlowNameResolver(() => refused);
+      await expect(automation.getFlow(FLOW)).rejects.toThrow(P1);
+      const page = await inbox();
+      expect(page.canSendBack).toEqual({ x1: true, x2: false });
+      expect(page.runReads).toBeGreaterThan(0);
+    });
+  });
+
+  // A send-back moves the waiting run down a branch of the flow body that run
+  // goes on in, so that body is the one the door judges, serves
+  // `viewer.can_send_back` from, and identifies the revise window by, whichever
+  // version of the flow is registered now.
+  describe('send-back is judged on the flow body the waiting run goes on in', () => {
+    const FLOW = 'expense_approval';
+    /** The flow with or without its revise window, and with or without a second approval after `approve`. */
+    const register = (shape: { revise: boolean; second?: boolean; window?: string }) => {
+      const window = shape.window ?? 'wait_revision';
+      const approval = (id: string, user: string) =>
+        ({ id, type: 'approval', label: id, config: { approvers: [{ type: 'user', value: user }] } });
+      automation.registerFlow(FLOW, {
+        name: FLOW, label: 'Expense Approval', type: 'autolaunched',
+        nodes: [
+          { id: 'start', type: 'start', label: 'Start' },
+          approval('review', 'u1'),
+          { id: 'on_approved', type: 'mark', label: 'Approved' },
+          { id: 'on_rejected', type: 'mark', label: 'Rejected' },
+          ...(shape.second ? [approval('second_review', 'u2')] : []),
+          ...(shape.revise ? [{ id: window, type: APPROVAL_REVISE_NODE_TYPE, label: 'Awaiting Revision' }] : []),
+          { id: 'end', type: 'end', label: 'End' },
+        ],
+        edges: [
+          { id: 'e1', source: 'start', target: 'review' },
+          { id: 'e2', source: 'review', target: 'on_approved', label: 'approve' },
+          { id: 'e3', source: 'review', target: 'on_rejected', label: 'reject' },
+          ...(shape.second
+            ? [
+              { id: 'e4', source: 'on_approved', target: 'second_review' },
+              { id: 'e5', source: 'second_review', target: 'end', label: 'approve' },
+              { id: 'e6', source: 'second_review', target: 'end', label: 'reject' },
+            ]
+            : [{ id: 'e4', source: 'on_approved', target: 'end' }]),
+          { id: 'e7', source: 'on_rejected', target: 'end' },
+          ...(shape.revise
+            ? [
+              { id: 'e8', source: 'review', target: window, label: 'revise' },
+              { id: 'e9', source: window, target: 'review', label: 'resubmit', type: 'back' },
+            ]
+            : []),
+        ],
+      });
+    };
+    /** What the approver is served: by the single read, and by the list. */
+    const offered = async (id: string) => [
+      (await service.getRequest(id, asUser('u1')))?.viewer?.can_send_back,
+      (await service.listRequests({ object: 'fin_expense' }, asUser('u1'))).find((r) => r.id === id)?.viewer?.can_send_back,
+    ];
+    /** Nothing was recorded and nothing ran: the request, its trail and the run stand as they stood. */
+    const expectUntouched = async (id: string, runId: string) => {
+      expect((await fake.find('sys_approval_request', { where: {} })).map((r: any) => [r.id, r.status])).toEqual([[id, 'pending']]);
+      expect(await actionsOf(id)).toEqual(['submit']);
+      expect(marks).toEqual([]);
+      expect(await automation.hasSuspendedRun(runId)).toBe(true);
+    };
+    /** Send back, resubmit, and find round two waiting on the same step. */
+    const expectRoundTrip = async (id: string, runId: string) => {
+      const sent = await service.sendBack(id, { actorId: 'u1', comment: 'rework' }, asUser('u1'));
+      expect([sent.request.status, sent.resumed]).toEqual(['returned', true]);
+      expect(marks).toEqual([]);
+      expect((await automation.suspensionOf(runId))?.nodeId).toBe('wait_revision');
+      expect((await service.resubmit(id, { actorId: 'submitter' }, asUser('submitter'))).resumed).toBe(true);
+      expect(await pendingReq()).toMatchObject({ flow_node_id: 'review', flow_run_id: runId });
+      expect(marks).toEqual([]);
+    };
+
+    for (const second of [false, true]) {
+      const where = second ? 'a step that leads to a second approval' : 'a single approval';
+      it(`the run's body has no revise branch (${where}): not offered, refused, nothing recorded, and the approver still decides`, async () => {
+        register({ revise: false, second });
+        const { runId, req } = await startFlow();
+        register({ revise: true, second });
+
+        expect(await offered(req.id)).toEqual([false, false]);
+        await expect(service.sendBack(req.id, { actorId: 'u1', comment: 'rework' }, asUser('u1')))
+          .rejects.toThrow(/no 'revise' out-edge.* serves requests opened after it\./);
+        await expectUntouched(req.id, runId);
+
+        expect((await service.decide(req.id, { decision: 'approve', actorId: 'u1' }, asUser('u1'))).resumed).toBe(true);
+        expect(marks).toEqual(['on_approved']);
+      });
+    }
+
+    it('the run\'s body has a revise branch: offered, taken, and resubmitted into round two', async () => {
+      register({ revise: true });
+      const { runId, req } = await startFlow();
+      register({ revise: false });
+      expect(await offered(req.id)).toEqual([true, true]);
+      await expectRoundTrip(req.id, runId);
+    });
+
+    it('CONTROL: one version with a revise branch: offered, taken, and resubmitted into round two', async () => {
+      register({ revise: true });
+      const { runId, req } = await startFlow();
+      expect(await offered(req.id)).toEqual([true, true]);
+      await expectRoundTrip(req.id, runId);
+    });
+
+    it('CONTROL: one version without a revise branch: not offered, refused, nothing recorded', async () => {
+      register({ revise: false });
+      const { runId, req } = await startFlow();
+      expect(await offered(req.id)).toEqual([false, false]);
+      await expect(service.sendBack(req.id, { actorId: 'u1', comment: 'rework' }, asUser('u1')))
+        .rejects.toThrow(/no 'revise' out-edge/);
+      await expectUntouched(req.id, runId);
+    });
+
+    it('a run whose flow body cannot be read: not offered, refused INVALID_STATE, nothing recorded, and taken once it reads', async () => {
+      register({ revise: true });
+      const { runId, req } = await startFlow();
+      const unread = vi.spyOn(automation, 'suspendedRunFlow').mockRejectedValue(new Error('store down'));
+      try {
+        expect(await offered(req.id)).toEqual([false, false]);
+        const refusal = await service.sendBack(req.id, { actorId: 'u1', comment: 'rework' }, asUser('u1'))
+          .then(() => null, (e: Error) => e.message);
+        expect(refusal).toMatch(/^INVALID_STATE: .*could not be read\. Nothing was recorded\./);
+        expect(refusal, 'the store\'s own words stay in the log').not.toContain('store down');
+        await expectUntouched(req.id, runId);
+      } finally {
+        unread.mockRestore();
+      }
+      await expectRoundTrip(req.id, runId);
+    });
+
+    it('an engine without the read: judged on the registered flow, and said once per service', async () => {
+      const warned = vi.spyOn(noopLogger, 'warn');
+      Object.defineProperty(automation, 'suspendedRunFlow', { value: undefined, configurable: true });
+      try {
+        register({ revise: true });
+        const { req } = await startFlow();
+        expect(await offered(req.id)).toEqual([true, true]);
+        expect(await offered(req.id)).toEqual([true, true]);
+        expect((warned.mock.calls as unknown[][]).filter(([message]) => /has no `suspendedRunFlow`/.test(String(message)))).toHaveLength(1);
+      } finally {
+        delete (automation as { suspendedRunFlow?: unknown }).suspendedRunFlow;
+        warned.mockRestore();
+      }
+    });
+
+    describe('continuing a restored resubmit names the window of the same body', () => {
+      /** A returned request whose resubmit stranded, its pause put back at the revise window. */
+      const restoredResubmit = async (now: Parameters<typeof register>[0]) => {
+        register({ revise: true });
+        const { runId, req } = await startFlow();
+        await service.sendBack(req.id, { actorId: 'u1', comment: 'rework' }, asUser('u1'));
+        const insert = fake.insert.bind(fake);
+        const failing = vi.spyOn(fake, 'insert').mockImplementation(async (object: string, data: any) => {
+          if (object === 'sys_approval_request') throw new Error('injected insert failure');
+          return insert(object, data);
+        });
+        await expect(service.resubmit(req.id, { actorId: 'submitter' }, asUser('submitter'))).rejects.toThrow(/^RESUME_FAILED/);
+        failing.mockRestore();
+        register(now);
+        expect((await automation.restoreConsumedSuspension(runId, { requestedBy: 'ops' })).restored).toBe(true);
+        return { runId, id: req.id };
+      };
+
+      for (const [name, now] of [
+        ['CONTROL: the same version', { revise: true }],
+        ['a version without the window', { revise: false }],
+        ['a version that names the window otherwise', { revise: true, window: 'rework' }],
+      ] as const) {
+        it(`${name} is registered: continued, and round two opens`, async () => {
+          const { runId, id } = await restoredResubmit(now);
+          expect(await service.continueRestoredRun(id)).toMatchObject({ resumed: true, runId, decision: 'resubmit' });
+          expect(await pendingReq()).toMatchObject({ flow_node_id: 'review', flow_run_id: runId });
+          expect(marks).toEqual([]);
+        });
+      }
+
+      it('a run whose flow body cannot be read: refused INVALID_STATE, and the run stays parked at its window', async () => {
+        const { runId, id } = await restoredResubmit({ revise: true });
+        const unread = vi.spyOn(automation, 'suspendedRunFlow').mockRejectedValue(new Error('store down'));
+        try {
+          await expect(service.continueRestoredRun(id)).rejects.toThrow(/^INVALID_STATE: .*could not be read/);
+        } finally {
+          unread.mockRestore();
+        }
+        expect((await automation.suspensionOf(runId))?.nodeId).toBe('wait_revision');
+        expect(await pendingReq()).toBeUndefined();
+      });
     });
   });
 });

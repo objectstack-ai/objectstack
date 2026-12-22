@@ -437,6 +437,17 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         confirmText: "¿Reanudar esta cuenta de servicio de IA? Sus claves de API vuelven a funcionar de inmediato, con los permisos propios de la cuenta. Su responsable debe seguir siendo un miembro activo de su organización.",
         successMessage: "Cuenta de servicio de IA reanudada"
       },
+      set_service_account_owner: {
+        label: "Establecer responsable",
+        description: "Designa a otra persona como responsable de esta cuenta de servicio de IA. La cuenta conserva sus propios permisos y claves de API. Una cuenta suspendida sigue suspendida hasta que se reanude.",
+        successMessage: "Responsable actualizado",
+        params: {
+          ownerId: {
+            label: "Responsable",
+            helpText: "Una persona que sea miembro activo de la organización de la cuenta. Se rechaza a cualquier otra."
+          }
+        }
+      },
       update_my_profile: {
         label: "Actualizar perfil",
         successMessage: "Perfil actualizado"
@@ -2377,7 +2388,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       expires_at: {
         label: "Caduca el",
-        help: "Momento en que la clave ya no podrá utilizarse para verificar tokens."
+        help: "Momento en que la clave deja de firmar tokens nuevos. Los tokens que ya firmó siguen siendo verificables durante los 30 días siguientes."
       }
     }
   },
@@ -2606,7 +2617,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       delete_sso_provider: {
         label: "Eliminar proveedor SSO",
-        description: "¿Eliminar este proveedor SSO? Todos los usuarios vinculados a él quedan desvinculados, incluidos los usuarios sin otro método de inicio de sesión vinculado (sin contraseña ni otro proveedor). Termina cada sesión iniciada a través de él, incluida la tuya si iniciaste sesión a través de él. Los usuarios que quedan sin otro método de inicio de sesión se desconectan en todas partes, sus claves de API se suspenden (el propietario las restaura después de volver a iniciar sesión, o lo hace un administrador de la plataforma) y las aplicaciones que autorizaron pierden el acceso; sus credenciales SCIM y las aplicaciones OAuth que registraron se mantienen. Sus asignaciones de grupos del IdP y los conjuntos de permisos que otorgaron se eliminan con él. Esta acción no se puede deshacer.",
+        description: "¿Eliminar este proveedor SSO? Todos los usuarios vinculados a él quedan desvinculados, incluidos los usuarios sin otro método de inicio de sesión vinculado (sin contraseña ni otro proveedor). Termina cada sesión iniciada a través de él, incluida la tuya si iniciaste sesión a través de él. Los usuarios que quedan sin otro método de inicio de sesión se desconectan en todas partes, sus claves de API se suspenden (el propietario las restaura después de volver a iniciar sesión, o lo hace un administrador de la plataforma), sus enlaces de calendario se eliminan y no se pueden restaurar (se conservan los de quienes aún pueden iniciar sesión con un código por SMS o un enlace por correo), y las aplicaciones que autorizaron pierden el acceso; sus credenciales SCIM y las aplicaciones OAuth que registraron se mantienen. Sus asignaciones de grupos del IdP y los conjuntos de permisos que otorgaron se eliminan con él. Esta acción no se puede deshacer.",
         resultDialog: {
           title: "Proveedor SSO eliminado",
           acknowledge: "Hecho",
@@ -2620,6 +2631,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
             linkedUsers: "Usuarios desvinculados",
             usersWithoutOtherSignIn: "Usuarios sin otro método de inicio de sesión vinculado",
             apiKeysSuspended: "Claves de API suspendidas",
+            calendarLinksDeleted: "Enlaces de calendario eliminados (no se pueden restaurar)",
             authorizedAppsSuspended: "Aplicaciones autorizadas cuyo acceso termina"
           }
         }
@@ -2700,9 +2712,13 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Editar reclamo de grupos",
         params: {
           groupsClaim: {
-            label: "Reclamo de grupos",
-            helpText: "El reclamo OIDC o el atributo SAML que contiene los grupos del usuario. Cada inicio de sesión concede los conjuntos de permisos asignados a esos grupos. Déjelo en blanco para eliminarlo: el proveedor dejará de asignar grupos.",
+            label: "Nuevo reclamo de grupos",
+            helpText: "El reclamo OIDC o el atributo SAML que contiene los grupos del usuario. Cada inicio de sesión concede los conjuntos de permisos asignados a esos grupos. Déjelo en blanco para conservar el valor guardado.",
             placeholder: "groups"
+          },
+          removeGroupsClaim: {
+            label: "Eliminar el reclamo de grupos",
+            helpText: "El proveedor deja de asignar grupos y, en el siguiente inicio de sesión de cada usuario, se retiran los conjuntos de permisos que el proveedor le concedió por sus grupos. Deje «Nuevo reclamo de grupos» en blanco si activa esta opción."
           }
         },
         resultDialog: {
@@ -2711,6 +2727,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           acknowledge: "Hecho",
           fields: {
             groupsClaim: "Reclamo de grupos"
+          }
+        },
+        preflight: {
+          fields: {
+            groupsClaim: "Reclamo de grupos guardado"
           }
         }
       },

@@ -49,6 +49,7 @@ import type {
   GetPresignedUrlRequest,
   PresignedUrlResponse,
   CompleteUploadRequest,
+  FilePreviewUrlResponse,
   FileUploadResponse,
   InitiateChunkedUploadRequest,
   InitiateChunkedUploadResponse,
@@ -6252,17 +6253,24 @@ export class ObjectStackClient {
     },
 
     /**
-     * Get a short-lived URL of the PDF preview of an Office file (docx, xlsx,
-     * pptx, doc, xls, ppt). Gated exactly as {@link getDownloadUrl}; the server
-     * converts the file on the first request. A deployment with no preview
-     * converter answers `PREVIEW_NOT_CONFIGURED` (404) — the file is then
-     * download-only — and other `PREVIEW_*` codes say why a file has no preview.
+     * Get the PDF preview of an Office file (docx, xlsx, pptx, doc, xls, ppt).
+     * Gated exactly as {@link getDownloadUrl}. The server converts the file in
+     * the background and never holds the request, so the answer is one of two:
+     *
+     *  - `{ status: 'ready', url }` — the PDF copy's short-lived URL, with
+     *    `truncation` when it holds only a workbook's first rows;
+     *  - `{ status: 'generating', retryAfterSeconds, giveUpAfterSeconds }` —
+     *    call again after `retryAfterSeconds`, and stop `giveUpAfterSeconds`
+     *    after the first call.
+     *
+     * A deployment with no preview converter answers `PREVIEW_NOT_CONFIGURED`
+     * (404) — the file is then download-only — and other `PREVIEW_*` codes say
+     * why a file has no preview.
      */
-    getPreviewUrl: async (fileId: string): Promise<string> => {
+    getPreviewUrl: async (fileId: string): Promise<FilePreviewUrlResponse['data']> => {
         const route = this.getRoute('storage');
         const res = await this.fetch(`${this.baseUrl}${route}/files/${encodeURIComponent(fileId)}/preview/url`);
-        const { url } = await this.unwrapResponse<{ url: string }>(res);
-        return url;
+        return this.unwrapResponse<FilePreviewUrlResponse['data']>(res);
     },
 
     /**
@@ -7341,6 +7349,11 @@ export class ObjectStackClient {
      * or not they take part in the approval (`IApprovalService.getRecordLock`).
      * A record the caller cannot read answers 404, exactly as a record id that
      * does not exist; a deployment without the read answers 501.
+     *
+     * @deprecated Use `client.data.getRecordLock(object, id)`: it answers for
+     * closed states and approvals alike and says which in `lockReason`, where
+     * this answers for a pending approval request only. This method answers as
+     * published until the next protocol major (20) removes it.
      */
     getRecordLock: async (
       object: string,
@@ -7360,6 +7373,11 @@ export class ObjectStackClient {
      * id, a record the caller cannot read (or that does not exist) as
      * `locked: null`. At most `APPROVAL_RECORD_LOCKS_MAX_RECORD_IDS` ids per
      * call, else 400; a deployment without the read answers 501.
+     *
+     * @deprecated Use `client.data.getRecordLocks(object, recordIds)`: each
+     * entry answers for closed states and approvals alike and says which in
+     * `lockReason`, where this answers for pending approval requests only. This
+     * method answers as published until the next protocol major (20) removes it.
      */
     getRecordLocks: async (
       object: string,
@@ -7637,6 +7655,11 @@ export class ObjectStackClient {
     /**
      * Grant a principal access to a record. 400 [VALIDATION_FAILED] on a
      * bad recipient/level combination.
+     *
+     * A share granted here is always a manual share, so `source` is `'manual'`
+     * or absent and there is no `sourceId` option. The server refuses anything
+     * else with 400 [VALIDATION_FAILED]; to share by rule, use
+     * `shares.rules.save`.
      */
     grant: async (
         object: string,
@@ -7645,8 +7668,7 @@ export class ObjectStackClient {
             recipientType: string;
             recipientId: string;
             accessLevel: string;
-            source?: string;
-            sourceId?: string;
+            source?: 'manual';
             reason?: string;
         },
     ): Promise<RecordShare> => {

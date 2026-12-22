@@ -46,6 +46,8 @@ import { Hono } from 'hono';
 import { betterAuth } from 'better-auth';
 import { memoryAdapter } from 'better-auth/adapters/memory';
 import { sso } from '@better-auth/sso';
+// The egress guard the SSO discovery reaches is loaded at module top, never inside a clocked case.
+import '@objectstack/core/egress';
 import { AuthPlugin } from './auth-plugin';
 import type { PluginContext } from '@objectstack/core';
 
@@ -117,6 +119,11 @@ async function mountBridges(deps: {
     }),
     isSsoDomainVerificationEnabled: () => true,
     getDataEngine: deps.getDataEngine ?? (() => undefined),
+    // No sign-in without a linked account here (`unlinked-sign-in.ts`, asked by the delete-impact read).
+    isPhoneNumberEnabled: () => false,
+    isPhoneOtpDeliverable: () => false,
+    isMagicLinkEnabled: () => false,
+    isEmailDeliveryLive: () => false,
   };
   (plugin as any).registerAuthRoutes({ getRawApp: () => app, getPort: () => 0 }, ctx);
   return app;
@@ -439,7 +446,7 @@ describe('the groups-claim and attribute-mapping bridges run the same platform-a
   }
 });
 
-describe('[#32085] the provider edit and the delete-impact read run the same platform-admin gate, before they read or write the provider', () => {
+describe('[#32085] the provider edit, the delete-impact read and the groups-claim read run the same platform-admin gate, before they read or write the provider', () => {
   const SESSIONS: Record<string, unknown> = {
     member: { user: { id: 'usr_member', positions: ['user'], role: 'user' } },
     'org-admin': { user: { id: 'usr_orgadmin', positions: ['user', 'org_admin', 'org_owner'], role: 'user' } },
@@ -454,6 +461,8 @@ describe('[#32085] the provider edit and the delete-impact read run the same pla
   const DOORS: Array<{ name: string; method: 'GET' | 'POST'; path: string; body?: Record<string, unknown> }> = [
     { name: 'POST /admin/sso/update-provider', method: 'POST', path: `${BASE}/admin/sso/update-provider`, body: { providerId: 'acme', clientSecret: 'rotated' } },
     { name: 'GET /admin/sso/delete-impact', method: 'GET', path: `${BASE}/admin/sso/delete-impact?providerId=acme` },
+    // [#42821] The groups-claim edit dialog's preflight.
+    { name: 'GET /admin/sso/groups-claim', method: 'GET', path: `${BASE}/admin/sso/groups-claim?providerId=acme` },
   ];
 
   let app: Hono;

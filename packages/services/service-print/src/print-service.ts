@@ -7,8 +7,9 @@ import { resolveDisplayField, type DisplayNameObjectMeta } from '@objectstack/sp
 import type { EngineSchemaRegistryView, IDataEngine, IPrintDoorService } from '@objectstack/spec/contracts';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { defaultRecordPageObject } from '@objectstack/spec/ui';
+import type { PrintLocale } from './caller-locale.js';
 import type { ChromiumDriver } from './chromium-driver.js';
-import type { PrintPlacement, PrintPlacementResolution } from './config.js';
+import { describeEndpoint, type PrintPlacement, type PrintPlacementResolution } from './config.js';
 import type { PrincipalSessionMinter, PrintSession } from './principal-session.js';
 
 /**
@@ -36,7 +37,9 @@ import type { PrincipalSessionMinter, PrintSession } from './principal-session.j
  *     that failed its last probe, with everything else composed, is probed
  *     once more AFTER step 4 — so even that probe never starts a browser
  *     before every other refusal has had its say.
- *  3. **The page.** The request names the page it expects; it must exist
+ *  3. **The page.** The request names the page it expects. Where two installed
+ *     apps each ship a page of that name, it is the page of the request's own
+ *     app ({@link requestedPage}). It must exist
  *     (`RESOURCE_NOT_FOUND` / `404`), be a record page of the record's object,
  *     and declare `print` (`VALIDATION_ERROR` / `400` for each). Any print page
  *     of the object prints, the default record page or another one: the
@@ -51,8 +54,9 @@ import type { PrincipalSessionMinter, PrintSession } from './principal-session.j
  *     ({@link defaultPrintFilename}), so the name never shows a value the
  *     caller may not read.
  *
- * Then the session is minted for the caller's own principal, the page is
- * rendered with it, and the session is revoked in a `finally` — after a failed
+ * Then the caller's language and time zone are read (`caller-locale.ts`; a
+ * failed read never refuses the print), the session is minted for the caller's
+ * own principal, the page is rendered with both, and the session is revoked in a `finally` — after a failed
  * render as much as after a success. A revoke that itself fails never replaces
  * the print's outcome: it is logged at `error` by a fingerprint of the session
  * (never its token), and the session's 60 s TTL ends it. The rendered bytes go
@@ -142,6 +146,11 @@ export interface PrintServiceDeps {
   driver: ChromiumDriver | null;
   getEngine(): PrintEngine | undefined;
   getMinter(): PrincipalSessionMinter | undefined;
+  /**
+   * The language and time zone the caller's page is opened in
+   * (`resolvePrintLocale`), read per print. Absent: the browser's own.
+   */
+  resolveLocale?(context: ExecutionContext): Promise<PrintLocale>;
   /** Where a failed revoke is reported. */
   logger?: { error(message: string): void };
   /**
@@ -229,6 +238,45 @@ function nonEmptyString(value: unknown): value is string {
  */
 function isRecordPageOf(page: Record<string, unknown>, object: string): boolean {
   return page.type === 'record' && page.object === object;
+}
+
+/** The package a registered item belongs to (`_packageId`), when it names one. */
+function packageOf(item: unknown): string | undefined {
+  const id = (item as { _packageId?: unknown } | null | undefined)?._packageId;
+  return nonEmptyString(id) ? id : undefined;
+}
+
+/**
+ * The page the request names, as its app has it. Page names are unique within
+ * a package, not across packages, so a read by bare name answers the page of
+ * the app installed first.
+ *
+ * `req.app` is a package id or an app name (the console's `matchAppBySegment`
+ * takes both). An app's name is read from the registry, whose item states the
+ * package it belongs to; a segment that names no app is taken as a package id.
+ *
+ * The console draws a named page from the pages bound to the record's object,
+ * so a page of that name on another object never stands in its way. Hence the
+ * first of these that is a record page of the object:
+ *
+ *  1. the app's own page. This read answers the environment's page, or the
+ *     app's customized one, before the shipped one, and another package's when
+ *     the app's package holds none of the name;
+ *  2. the page of the package that ships the object, for an app that opens
+ *     another app's records;
+ *  3. the page read by bare name.
+ *
+ * With none, the first answer is returned for the caller to refuse. A record
+ * page of the object that declares no `print` is an answer, not a miss: the
+ * app's page is refused rather than another app's printed in its place.
+ */
+function requestedPage(registry: PrintEngine['registry'], req: ValidRequest): Record<string, unknown> | undefined {
+  const read = (packageId?: string) => registry.getItem<Record<string, unknown>>('page', req.page, packageId);
+  const own = read(packageOf(registry.getItem('app', req.app)) ?? req.app);
+  for (const page of [own, read(packageOf(registry.getObject(req.object))), read()]) {
+    if (page && typeof page === 'object' && isRecordPageOf(page, req.object)) return page;
+  }
+  return own;
 }
 
 /**
@@ -336,7 +384,28 @@ export class PrintService implements IPrintService, IPrintDoorService {
         const { version } = await driver.probe(PRINT_PROBE_TIMEOUT_MS);
         this.lastProbe = { ok: true, version };
       } catch (err) {
-        this.lastProbe = { ok: false, reason: String((err as Error)?.message ?? err) };
+        // The driver redacts its own errors; this is the second line, so the
+        // reason `status()` answers can never carry the endpoint or the token.
+        const { placement } = this.deps;
+        // A local executable's path is no secret, and the driver names it on
+        // purpose. A remote endpoint is secret only beyond its scheme and host:
+        // the driver's own prefix names it by exactly that, so an endpoint that
+        // IS scheme and host (`ws://chrome:9222`) is left in place, or the
+        // reason would lose the one fact an operator needs.
+        const secrets =
+          placement.state === 'configured' && placement.resolved.placement === 'remote'
+            ? [
+                placement.resolved.target === describeEndpoint(placement.resolved.target)
+                  ? undefined
+                  : placement.resolved.target,
+                placement.resolved.token,
+              ]
+            : [];
+        const reason = secrets.reduce<string>(
+          (text, secret) => (secret ? text.split(secret).join('[redacted]') : text),
+          String((err as Error)?.message ?? err),
+        );
+        this.lastProbe = { ok: false, reason };
       }
     }
     return this.status();
@@ -412,9 +481,10 @@ export class PrintService implements IPrintService, IPrintDoorService {
     const filename =
       req.filename ?? defaultPrintFilename(engine.registry.getObject(req.object) as DisplayNameObjectMeta | undefined, row, req);
     const url = printPageUrl(placement.resolved.consoleUrl, req, page);
+    const locale = (await this.deps.resolveLocale?.(context)) ?? {};
     const session: PrintSession = await minter.mint(context, PRINT_SESSION_TTL_SECONDS);
     try {
-      const pdf = await driver.renderPdf({ url, cookie: session.cookie, timeoutMs: PRINT_RENDER_TIMEOUT_MS });
+      const pdf = await driver.renderPdf({ url, cookie: session.cookie, ...locale, timeoutMs: PRINT_RENDER_TIMEOUT_MS });
       return { pdf, size: pdf.byteLength, filename, contentType: PDF_MIME_TYPE };
     } finally {
       await this.revokeQuietly(session, context);
@@ -456,7 +526,7 @@ export class PrintService implements IPrintService, IPrintDoorService {
   }
 
   private refuseUnlessPrintPage(engine: PrintEngine, req: ValidRequest): Record<string, unknown> {
-    const page = engine.registry.getItem<Record<string, unknown>>('page', req.page);
+    const page = requestedPage(engine.registry, req);
     if (!page || typeof page !== 'object') {
       printRefusal('RESOURCE_NOT_FOUND', 404, `There is no page named '${req.page}'.`);
     }

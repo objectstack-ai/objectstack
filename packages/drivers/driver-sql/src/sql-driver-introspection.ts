@@ -90,6 +90,7 @@ import type {
   UniqueConstraintMember,
 } from './sql-driver.js';
 import { postgresTableNameCollisionError, singleColumnUniqueColumns } from './sql-driver.js';
+import { postgresRelationSpellings, quoteSqliteIdentifier, tableIntrospectionError } from './sql-driver-introspection-table.js';
 import { introspectOracleSchema } from './sql-driver-oracle-introspection.js';
 import {
   applyIndexKeyParts,
@@ -172,8 +173,7 @@ export async function introspectColumnOrder(this: Pick<IntrospectionHost, 'isMss
     return result[0].map((row: any) => row.column_name);
   }
   if (this.isSqlite) {
-    const safeTableName = tableName.replace(/[^a-zA-Z0-9_]/g, '');
-    const result = await this.knex.raw(`PRAGMA table_info(${safeTableName})`);
+    const result = await this.knex.raw(`PRAGMA table_info(${quoteSqliteIdentifier(tableName)})`);
     return (result as { name: string; cid: number }[])
       .slice()
       .sort((a, b) => a.cid - b.cid)
@@ -466,8 +466,7 @@ export async function introspectForeignKeys(
         return foreignKeys;
       }
 
-      const safeTableName = tableName.replace(/[^a-zA-Z0-9_]/g, '');
-      const result = await this.knex.raw(`PRAGMA foreign_key_list(${safeTableName})`);
+      const result = await this.knex.raw(`PRAGMA foreign_key_list(${quoteSqliteIdentifier(tableName)})`);
 
       for (const row of result) {
         foreignKeys.push({
@@ -534,6 +533,10 @@ export async function introspectPrimaryKeys(
       // same addressing reasons as above. `indnkeyatts` exists on PG 11+;
       // this driver already requires 9.4+ syntax (`WITH ORDINALITY`) and CI
       // runs 16.
+      //
+      // The name is bound quoted, as the catalog spells it — see
+      // `postgresRelationSpellings`. The second arm is the THROWING cast, so a
+      // relation that does not exist is still an error here, not "no key".
       const result = await this.knex.raw(
         `
           SELECT a.attname as column_name
@@ -542,12 +545,12 @@ export async function introspectPrimaryKeys(
           JOIN pg_attribute a
             ON a.attrelid = i.indrelid
             AND a.attnum = k.attnum
-          WHERE i.indrelid = ?::regclass
+          WHERE i.indrelid = COALESCE(to_regclass(?), (?::text)::regclass)
             AND i.indisprimary
             AND k.ord <= i.indnkeyatts
           ORDER BY k.ord
         `,
-        [tableName],
+        postgresRelationSpellings(tableName),
       );
 
       for (const row of result.rows) {
@@ -577,16 +580,14 @@ export async function introspectPrimaryKeys(
         primaryKeys.push(row.column_name);
       }
     } else if (this.isSqlite) {
-      const safeTableName = tableName.replace(/[^a-zA-Z0-9_]/g, '');
-
       const tablesResult = await this.knex.raw("SELECT name FROM sqlite_master WHERE type = 'table'");
       const tableNames = Array.isArray(tablesResult) ? tablesResult.map((row: any) => row.name) : [];
 
-      if (!tableNames.includes(safeTableName)) {
+      if (!tableNames.includes(tableName)) {
         return primaryKeys;
       }
 
-      const result = await this.knex.raw(`PRAGMA table_info(${safeTableName})`);
+      const result = await this.knex.raw(`PRAGMA table_info(${quoteSqliteIdentifier(tableName)})`);
 
       // `PRAGMA table_info` does not report `pk` as a boolean. It reports the
       // column's 1-based position WITHIN the primary key — `0` for "not part
@@ -703,16 +704,14 @@ export async function introspectUniqueConstraints(
         });
       }
     } else if (this.isSqlite) {
-      const safeTableName = tableName.replace(/[^a-zA-Z0-9_]/g, '');
-
       const tablesResult = await this.knex.raw("SELECT name FROM sqlite_master WHERE type = 'table'");
       const tableNames = Array.isArray(tablesResult) ? tablesResult.map((row: any) => row.name) : [];
 
-      if (!tableNames.includes(safeTableName)) {
+      if (!tableNames.includes(tableName)) {
         return [];
       }
 
-      const indexes = await this.knex.raw(`PRAGMA index_list(${safeTableName})`);
+      const indexes = await this.knex.raw(`PRAGMA index_list(${quoteSqliteIdentifier(tableName)})`);
 
       for (const idx of indexes) {
         // `origin: 'pk'` is the auto-index SQLite materialises for a
@@ -750,7 +749,7 @@ export async function introspectUniqueConstraints(
           // rather than manufacture one. Previously the row's `name` was
           // pushed unconditionally, so a one-term expression index put a
           // literal `null` into a `string[]`.
-          const info = await this.knex.raw(`PRAGMA index_info(${idx.name})`);
+          const info = await this.knex.raw(`PRAGMA index_info(${quoteSqliteIdentifier(idx.name)})`);
           for (const entry of info) {
             members.push({ constraint: [String(idx.name)], column: entry.name ?? null });
           }
@@ -851,17 +850,26 @@ export async function introspectSchema(this: Pick<IntrospectionHost, 'dialectNam
     // caller cannot correct a short read, and `introspectColumns` has never
     // swallowed — so a partially-readable database fails the whole-schema
     // introspection loudly instead of emitting tables whose keys silently
-    // read as absent (#11161). Every in-tree caller of `introspectSchema`
+    // read as absent (#11161), and the failure names the table it stopped at
+    // — see `tableIntrospectionError`. Every in-tree caller of `introspectSchema`
     // already handles a throw (the datasource health check reports
     // `{ ok: false }`, the REST/CLI seams surface the error).
     // On PostgreSQL the columns are read in the table's OWN schema (#24707);
     // the three key reads below already scope to `current_schemas(false)`
     // or resolve along `search_path`, which the refusal above makes
     // unambiguous among base tables.
-    const columns = await this.introspectColumns(tableName, schemaByTable.get(tableName));
-    const foreignKeys = await this.introspectForeignKeys(tableName);
-    const primaryKeys = await this.introspectPrimaryKeys(tableName);
-    const uniqueConstraints = await this.introspectUniqueConstraints(tableName);
+    let columns: IntrospectedColumn[];
+    let foreignKeys: IntrospectedForeignKey[];
+    let primaryKeys: string[];
+    let uniqueConstraints: string[];
+    try {
+      columns = await this.introspectColumns(tableName, schemaByTable.get(tableName));
+      foreignKeys = await this.introspectForeignKeys(tableName);
+      primaryKeys = await this.introspectPrimaryKeys(tableName);
+      uniqueConstraints = await this.introspectUniqueConstraints(tableName);
+    } catch (e) {
+      throw tableIntrospectionError(tableName, e);
+    }
 
     for (const col of columns) {
       if (primaryKeys.includes(col.name)) col.primaryKey = true;
@@ -904,7 +912,6 @@ export async function introspectIndexes(
   try {
     if (this.isMssql) return await mssqlIndexes(this.knex, mssqlTableName(tableName));
     if (this.isSqlite) {
-      const safe = tableName.replace(/[^a-zA-Z0-9_]/g, '');
       // `sqlite_master.sql` is the only place an expression key or a WHERE
       // predicate survives; it is NULL for the indexes SQLite auto-creates
       // for a UNIQUE/PK constraint, which are plain by construction.
@@ -916,7 +923,7 @@ export async function introspectIndexes(
       for (const r of Array.isArray(master) ? master : (master?.rows ?? [])) {
         if (typeof r?.sql === 'string' && r.sql) ddlByName.set(r.name, r.sql);
       }
-      const list: any = await this.knex.raw(`PRAGMA index_list(${safe})`);
+      const list: any = await this.knex.raw(`PRAGMA index_list(${quoteSqliteIdentifier(tableName)})`);
       for (const r of list) {
         const entry = upsert(r.name, r.unique === 1 || r.unique === true, r.origin === 'pk');
         const parsed = parseIndexDdl(ddlByName.get(r.name) ?? '');
@@ -924,7 +931,7 @@ export async function introspectIndexes(
           applyIndexKeyParts(entry, parsed.keyParts);
           if (parsed.partial) entry.partial = true;
         } else {
-          const info: any = await this.knex.raw(`PRAGMA index_info(${JSON.stringify(r.name)})`);
+          const info: any = await this.knex.raw(`PRAGMA index_info(${quoteSqliteIdentifier(r.name)})`);
           for (const c of info) if (c.name != null) entry.columns.push(c.name);
         }
         // `PRAGMA index_list` reports partiality directly (SQLite ≥ 3.8.9);
@@ -944,16 +951,17 @@ export async function introspectIndexes(
       // turns into a refusal — a silent fail-open on the identity check.
       // Resolving by OID also removes the ambiguity a schema list would add:
       // two schemas on the path can hold the same table name, and only one of
-      // them is the one a query would hit.
+      // them is the one a query would hit. The name is bound quoted, as the
+      // catalog spells it — see `postgresRelationSpellings`.
       const res: any = await this.knex.raw(
         `SELECT i.relname AS index_name, ix.indisunique AS is_unique, ix.indisprimary AS is_primary,
                   (ix.indpred IS NOT NULL) AS is_partial,
                   pg_get_indexdef(ix.indexrelid) AS indexdef
              FROM pg_index ix
              JOIN pg_class i ON i.oid = ix.indexrelid
-            WHERE ix.indrelid = to_regclass(?)
+            WHERE ix.indrelid = COALESCE(to_regclass(?), to_regclass(?))
             ORDER BY i.relname`,
-        [tableName],
+        postgresRelationSpellings(tableName),
       );
       for (const r of res.rows) {
         const entry = upsert(r.index_name, r.is_unique === true, r.is_primary === true);

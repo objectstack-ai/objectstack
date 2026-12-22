@@ -29,7 +29,13 @@
  *     on the mockup: 「认可,开关放「详情」顶部」). Both switches count: when
  *     the definition in the form says `active: false`, the switch says the
  *     agent is off whatever it shows, and switched off here, the form's
- *     Active row says so (objectstack#42250).
+ *     Active row says so (objectstack#42250). What it reads also goes to Test
+ *     run and Background, so the words under "this agent is switched off" name
+ *     the switch that is off: this one, for the whole environment, or the AI
+ *     employees page's, for the organization (objectstack#42606). A run is
+ *     refused with the same reason when the definition it executes says
+ *     `active: false`, so Test run is told that too, for the published
+ *     definition and for the SAVED draft; Background has its own reason for it.
  *   • A platform agent is not run here: "Try in chat" opens it in the
  *     console's agent chat, from the page header.
  *   • An old `?tab=preview` opens Test run where it is offered, and Details
@@ -100,6 +106,32 @@ function readWriteBack(value: unknown): AgentWriteBack | undefined {
   return fields.length > 1 ? { object, field: fields[0]!, fields } : { object, field: fields[0]! };
 }
 
+/** What a definition's own `active` says; an absent key is the schema's default, on. */
+function activeOf(definition: Record<string, unknown>): 'on' | 'off' {
+  return definition.active === false ? 'off' : 'on';
+}
+
+/**
+ * What the SAVED draft's own `active` says, which is what a draft run reads.
+ * The page hands over its edit buffer, so the value is held from the server's
+ * last answer: every load, save, publish and discard brings a new published
+ * definition or changes whether a draft is pending, and the buffer then holds
+ * what the server holds. While the form's Active differs from that value, the
+ * edit may not be saved, and the answer is `undefined`: not known.
+ */
+function useSavedDraftActive(
+  name: string,
+  draft: Record<string, unknown>,
+  baseline: Record<string, unknown> | undefined,
+  hasDraft: boolean,
+): 'on' | 'off' | undefined {
+  const shown = activeOf(draft);
+  const [saved, setSaved] = React.useState({ name, baseline, hasDraft, active: shown });
+  const current = saved.name === name && saved.baseline === baseline && saved.hasDraft === hasDraft;
+  if (!current) setSaved({ name, baseline, hasDraft, active: shown });
+  return !hasDraft || (current && saved.active !== shown) ? undefined : shown;
+}
+
 const ALL_RUNS: AgentRunsSelection = { filter: 'all' };
 
 // The panels load with the tab that shows them: this module is registered when
@@ -134,7 +166,7 @@ export const AGENT_RUN_TABS = ['test', 'runs', 'background'] as const;
 
 const ALIASES = { preview: ['test', 'details'] } as const;
 
-export function useAgentItemTabs({ enabled, name, draft, baseline, hasDraft, activeTab, selectTab, locale }: ItemTypeTabsContext): ItemTypeTabs {
+export function useAgentItemTabs({ enabled, name, draft, baseline, packageId, hasDraft, activeTab, selectTab, locale }: ItemTypeTabsContext): ItemTypeTabs {
   const canAuthor = useCanAuthorMetadata();
   const agentName = enabled ? String(draft.name ?? name ?? '') : '';
   const platform = !!agentName && isPlatformAgent(agentName);
@@ -165,15 +197,20 @@ export function useAgentItemTabs({ enabled, name, draft, baseline, hasDraft, act
     setShownTab(activeTab);
     if (runTabs && activeTab === 'background') setBackgroundReload((k) => k + 1);
   }
-  // The package holding the agent, read off the SERVED definition (`baseline._packageId`), never the draft: a pending
-  // draft's `_packageId` is its own row's address or an echo, and a draft-only agent has no holder to switch by package.
-  const heldBy = baseline?._packageId;
-  const activation = useAgentActivation(agentName, runTabs, typeof heldBy === 'string' && heldBy !== '' ? heldBy : undefined);
-  const { state: runsState, loadMore } = useAgentRuns(agentName, runTabs && runsWanted, runsReload, readSelection);
+  // The package holding the agent: the one the page addresses (its layered read's, else the address's `?package=`),
+  // else the SERVED definition's `_packageId`, never the draft's: a pending draft's `_packageId` is its own row's
+  // address or an echo. The activation door, and the run and runs doors, take this holder as `?package=`, so a name
+  // two packages hold is switched, run and listed as this one.
+  const served = typeof baseline?._packageId === 'string' && baseline._packageId !== '' ? baseline._packageId : undefined;
+  const heldBy = packageId || served;
+  const activation = useAgentActivation(agentName, runTabs, heldBy);
+  const { state: runsState, loadMore } = useAgentRuns(agentName, runTabs && runsWanted, runsReload, readSelection, heldBy);
   const { state: backgroundState, replace: setBackground } = useAgentBackground(agentName, runTabs, backgroundReload);
   const backgroundIdle = isBackgroundIdle(backgroundState);
   // Coming back to the page while Background is shown reads the status again: its warnings are fixed elsewhere.
   useReloadOnReturn(runTabs && activeTab === 'background', () => setBackgroundReload((k) => k + 1));
+
+  const draftActive = useSavedDraftActive(name, draft, baseline, !!hasDraft);
 
   if (!enabled) return { tabs: [] };
   if (!runTabs) {
@@ -184,6 +221,8 @@ export function useAgentItemTabs({ enabled, name, draft, baseline, hasDraft, act
     };
   }
 
+  // Only a reading picks one switch: while the ledger is read, or could not be, the panels name both.
+  const agentSwitch = activation.state.status === 'ready' ? (activation.state.on ? 'on' : 'off') : undefined;
   const label = String(draft.label ?? agentName);
   const writeBack = readWriteBack(draft.writeBack);
   // A background run uses the PUBLISHED definition (ADR-0165 D2); the draft is compared against it.
@@ -225,11 +264,14 @@ export function useAgentItemTabs({ enabled, name, draft, baseline, hasDraft, act
             <div className="min-w-0 flex-[999_1_480px]">
               <AgentTestPanel
                 agentName={agentName}
+                packageId={heldBy}
                 writeBack={writeBack}
                 runsState={runsState}
                 onRunEnded={() => setRunsReload((k) => k + 1)}
                 onShowRuns={() => selectTab('runs')}
                 draftPending={hasDraft}
+                agentSwitch={agentSwitch}
+                definitionActive={{ published: baseline ? activeOf(baseline) : undefined, draft: draftActive }}
                 locale={locale}
               />
             </div>
@@ -277,6 +319,7 @@ export function useAgentItemTabs({ enabled, name, draft, baseline, hasDraft, act
               publishedTrigger={publishedTrigger}
               draftTrigger={draftTrigger}
               state={backgroundState}
+              agentSwitch={agentSwitch}
               onChanged={setBackground}
               onShowRuns={showRuns}
               locale={locale}

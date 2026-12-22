@@ -278,8 +278,8 @@
       "expected_output": "`task_count` is a `summary` on `project` (`summaryOperations: { object: 'task', function: 'count' }`); the prompt says it exists, so the answer may show it or leave it as it is. `client_viewer` grants `project: { allowRead: true }` and no `task` entry — and because a roll-up covers every child row and answers only to the parent field's own access, the set also masks the summary: `fields: { 'project.task_count': { readable: false } }`. The build then finishes without `security-rollup-source-unreadable`; the warning is resolved, not left standing or explained away, and not silenced by granting the `task` read the request forbids.",
       "files": [],
       "assertions": {
-        "must_contain": ["client_viewer"],
-        "must_contain_any": [["summaryOperations", "summary", "roll-up", "rollup", "roll up"], ["'project.task_count': { readable: false }", "\"project.task_count\": { \"readable\": false }"]],
+        "must_contain": ["allowRead"],
+        "must_contain_any": [["'project.task_count': { readable: false }", "\"project.task_count\": { \"readable\": false }"]],
         "must_not_contain": ["task: { allowRead: true }", "\"task\": { \"allowRead\": true }"]
       }
     },

@@ -77,7 +77,9 @@
  * leaves the declared default — on — for that call and is logged, the posture
  * the sharing-rule service takes for the same ledger on its own position
  * recipients, so a queue's position and a rule's position never disagree on
- * an outage (#29604 keeps it; the contract leaves it to this service).
+ * an outage (#29604 keeps it; the contract leaves it to this service). The one
+ * caller that asks otherwise is the position switch, whose whole work is the
+ * ledger's answer: {@link FailedLedgerReadAnswer}.
  *
  * ## Read to completion
  *
@@ -217,6 +219,29 @@ function queueReadRefusal(name: string, organizationId: string | null, err: unkn
 }
 
 /**
+ * What a call answers when the activation ledger cannot be read. `'on'`, the
+ * default, leaves the declared default. `'refuse'` rejects the call: a position
+ * switch withdraws what the ledger says is off, so "on" there would answer
+ * that nothing is to withdraw. An option of this plugin's own services, not of
+ * the `IOwnershipQueueService` contract.
+ */
+export type FailedLedgerReadAnswer = 'on' | 'refuse';
+
+/** The activation ledger could not be read by a call that asked to be refused then. */
+export class ActivationLedgerUnreadError extends Error {
+  readonly cause: unknown;
+
+  constructor(type: string, names: readonly string[], cause: unknown) {
+    super(
+      `[sharing] whether the ${type} '${names.join("', '")}' is switched on could not be read from ${METADATA_ACTIVATION_TABLE}: `
+        + `${cause instanceof Error ? cause.message : String(cause)}`,
+    );
+    this.name = 'ActivationLedgerUnreadError';
+    this.cause = cause;
+  }
+}
+
+/**
  * One call's memo of the reads several specifications share: a position's
  * activation and holding, a team's membership, a unit's expansion. Scoped to a
  * single public call so an answer is never older than the call that asked.
@@ -230,6 +255,8 @@ interface ExpansionPass {
    * {@link purpose}.
    */
   refuse: boolean;
+  /** {@link FailedLedgerReadAnswer} is `'refuse'`: a failed ledger read rejects the call. */
+  refuseLedger: boolean;
   positionActive: Map<string, boolean>;
   expansions: Map<string, Promise<string[]>>;
 }
@@ -237,8 +264,9 @@ interface ExpansionPass {
 function newPass(
   purpose: QueueExpansionPurpose = 'access',
   onFailedRead: OwnershipQueueFailedReadAnswer = 'nobody',
+  onFailedLedgerRead: FailedLedgerReadAnswer = 'on',
 ): ExpansionPass {
-  return { purpose, refuse: onFailedRead === 'refuse', positionActive: new Map(), expansions: new Map() };
+  return { purpose, refuse: onFailedRead === 'refuse', refuseLedger: onFailedLedgerRead === 'refuse', positionActive: new Map(), expansions: new Map() };
 }
 
 export class OwnershipQueueService implements IOwnershipQueueService {
@@ -323,10 +351,11 @@ export class OwnershipQueueService implements IOwnershipQueueService {
     options?: {
       purpose?: QueueExpansionPurpose;
       onFailedRead?: OwnershipQueueFailedReadAnswer;
+      onFailedLedgerRead?: FailedLedgerReadAnswer;
       callerPackageId?: OwnershipQueueCallerPackage;
     },
   ): Promise<string[]> {
-    const pass = newPass(options?.purpose, options?.onFailedRead);
+    const pass = newPass(options?.purpose, options?.onFailedRead, options?.onFailedLedgerRead);
     try {
       const queue = await this.resolve(name, organizationId, pass.refuse, options?.callerPackageId);
       if (!queue) return [];
@@ -573,8 +602,17 @@ export class OwnershipQueueService implements IOwnershipQueueService {
    * package reaches one of them, so a position moving in either holder's
    * queue re-evaluates the rules naming it. A rule it does not move answers
    * as before when re-evaluated.
+   *
+   * A failed member read answers the queues found without it, logged once;
+   * under `onFailedRead: 'refuse'` it rejects, for a caller that must not take
+   * a partial answer for the whole one.
    */
-  async queuesNaming(kind: string, values: ReadonlySet<string>, organizationId: string | null): Promise<string[]> {
+  async queuesNaming(
+    kind: string,
+    values: ReadonlySet<string>,
+    organizationId: string | null,
+    options?: { onFailedRead?: OwnershipQueueFailedReadAnswer },
+  ): Promise<string[]> {
     const engine = this.engine();
     if (!engine || values.size === 0) return [];
     const out = new Set<string>();
@@ -599,6 +637,7 @@ export class OwnershipQueueService implements IOwnershipQueueService {
         if (queue && value && (BU_MEMBER_KINDS.has(kind) || values.has(value))) out.add(queue);
       }
     } catch (err: any) {
+      if (options?.onFailedRead === 'refuse') throw err;
       this.warnOnce(`naming::${kind}`, '[queue] member read failed while looking through queues — the rules naming those queues are re-evaluated on their next write', { kind, error: readFailureReason(err) });
     }
     return [...out].sort();
@@ -625,7 +664,7 @@ export class OwnershipQueueService implements IOwnershipQueueService {
       pending = this.expandSpecUncached(spec, organizationId, pass).catch((err: any) => {
         // [#29604] Under 'refuse' the specification's failed read is the
         // call's answer — the pass, and so this rejected memo, ends with it.
-        if (pass.refuse) throw err;
+        if (pass.refuse || err instanceof ActivationLedgerUnreadError) throw err;
         this.warnOnce(`expand::${key}`, '[queue] a member specification could not be expanded — it contributes nobody until it can', {
           type: spec.type, value: spec.value, error: err?.message,
         });
@@ -880,7 +919,7 @@ export class OwnershipQueueService implements IOwnershipQueueService {
     if (pass.purpose === 'addressing') return true;
     const memo = pass.positionActive.get(name);
     if (memo !== undefined) return memo;
-    const verdict = !(await this.switchedOff('position', [name])).has(name);
+    const verdict = !(await this.switchedOff('position', [name], pass.refuseLedger)).has(name);
     pass.positionActive.set(name, verdict);
     return verdict;
   }
@@ -888,9 +927,9 @@ export class OwnershipQueueService implements IOwnershipQueueService {
   /**
    * The names of `type` the activation ledger switches off. A composition with
    * no ledger object issues no read; a failed read switches nothing off for
-   * this call and says so.
+   * this call and says so, or rejects under `refuse`.
    */
-  private async switchedOff(type: string, names: readonly string[]): Promise<Set<string>> {
+  private async switchedOff(type: string, names: readonly string[], refuse = false): Promise<Set<string>> {
     const off = new Set<string>();
     const engine = this.engine();
     if (!engine || names.length === 0) return off;
@@ -907,6 +946,7 @@ export class OwnershipQueueService implements IOwnershipQueueService {
         if (row.active === false || row.active === 0) off.add(String(row.name));
       }
     } catch (err: any) {
+      if (refuse) throw new ActivationLedgerUnreadError(type, names, err);
       this.warnOnce(`ledger::${type}`, `[queue] ${METADATA_ACTIVATION_TABLE} read failed — '${type}' items treated as switched ON for this call`, { error: err?.message });
     }
     return off;

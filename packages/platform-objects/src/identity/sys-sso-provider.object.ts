@@ -302,13 +302,15 @@ export const SysSsoProvider = ObjectSchema.create({
       //
       // Users the delete leaves with no other sign-in method are signed out
       // everywhere, their API keys are suspended (restored by the owner after
-      // signing in again, or by a platform administrator) and the apps they
-      // authorized lose their access; their SCIM credentials and registered
+      // signing in again, or by a platform administrator), their calendar
+      // links are deleted for good (counted apart from the keys: a link cannot
+      // be restored) unless they can still sign in with a texted code or an
+      // emailed link (plugin-auth `unlinked-sign-in.ts`), and the apps they authorized lose their access; their SCIM credentials and registered
       // OAuth applications are left (plugin-auth `sso-provider-lifecycle.ts`,
       // `suspendStrandedUsers`). The sessions signed in through the provider
       // end, the deleting administrator's own included.
       description:
-        'Delete this SSO provider? Every user linked to it is unlinked, including users with no other sign-in method linked (no password, no other provider). Every session signed in through it ends, your own included if you signed in through it. Users left with no other sign-in method are signed out everywhere, their API keys are suspended (the owner restores them after signing in again, or a platform administrator does) and the apps they authorized lose access; their SCIM credentials and registered OAuth applications are left. Its IdP group mappings and the permission-set grants they gave are removed with it. This cannot be undone.',
+        'Delete this SSO provider? Every user linked to it is unlinked, including users with no other sign-in method linked (no password, no other provider). Every session signed in through it ends, your own included if you signed in through it. Users left with no other sign-in method are signed out everywhere, their API keys are suspended (the owner restores them after signing in again, or a platform administrator does), their calendar links are deleted and cannot be restored (kept for users who can still sign in with a texted code or an emailed link), and the apps they authorized lose access; their SCIM credentials and registered OAuth applications are left. Its IdP group mappings and the permission-set grants they gave are removed with it. This cannot be undone.',
       refreshAfter: true,
       params: [
         { name: 'providerId', field: 'provider_id', defaultFromRow: true, required: true },
@@ -321,6 +323,7 @@ export const SysSsoProvider = ObjectSchema.create({
           { path: 'linkedUsers', label: 'Users unlinked', format: 'text' },
           { path: 'usersWithoutOtherSignIn', label: 'Users with no other sign-in method linked', format: 'text' },
           { path: 'apiKeysSuspended', label: 'API keys suspended', format: 'text' },
+          { path: 'calendarLinksDeleted', label: 'Calendar links deleted (cannot be restored)', format: 'text' },
           { path: 'authorizedAppsSuspended', label: 'Authorized apps whose access ends', format: 'text' },
         ],
       },
@@ -336,7 +339,7 @@ export const SysSsoProvider = ObjectSchema.create({
       ai: {
         exposed: true,
         description:
-          'Delete an SSO provider (the record; param: its providerId). It unlinks every user who signed in through it, including users with no other sign-in method linked (no password, no other provider); every session signed in through it ends, the caller\'s own included if signed in through it; users left with no other sign-in method are signed out everywhere, their API keys are suspended (restorable by the owner after signing in again, or a platform administrator) and the apps they authorized lose access, while their SCIM credentials and registered OAuth applications are left; its IdP group mappings and the grants they gave are removed. Ask the human to confirm before calling, naming those counts.',
+          'Delete an SSO provider (the record; param: its providerId). It unlinks every user who signed in through it, including users with no other sign-in method linked (no password, no other provider); every session signed in through it ends, the caller\'s own included if signed in through it; users left with no other sign-in method are signed out everywhere, their API keys are suspended (restorable by the owner after signing in again, or a platform administrator), their calendar links are deleted and cannot be restored (kept for users who can still sign in with a texted code or an emailed link), and the apps they authorized lose access, while their SCIM credentials and registered OAuth applications are left; its IdP group mappings and the grants they gave are removed. Ask the human to confirm before calling, naming those counts.',
         requiresConfirmation: true,
       },
     },
@@ -445,7 +448,12 @@ export const SysSsoProvider = ObjectSchema.create({
     // configuration, the one place it lives. That configuration is `internal`
     // and the vendor answers no mapping, so no field of this record can carry
     // the claim; both actions go through plugin-auth bridges that read the
-    // stored configuration and answer only the claim name. Platform-admin
+    // stored configuration and answer only the claim name. The edit dialog
+    // shows the stored claim through its preflight read. It cannot open with
+    // the claim typed into the field: a param is prefilled from the record
+    // (`defaultFromRow`) or from a literal, and a preflight `seed` is
+    // read-only. So an empty field keeps the stored claim, and removing it is
+    // its own switch, off by default and always posted. Platform-admin
     // standing, as for the register actions (ADR-0068 D4). No `ai` block on the
     // edit: it changes what a sign-in grants, so it stays human-only (ADR-0011
     // bucket H's test, as for "Edit Sign-In Options").
@@ -487,8 +495,16 @@ export const SysSsoProvider = ObjectSchema.create({
       refreshAfter: true,
       params: [
         { name: 'providerId', field: 'provider_id', defaultFromRow: true, required: true },
-        { name: 'groupsClaim', label: 'Groups claim', type: 'text', required: false, placeholder: 'groups', helpText: 'The OIDC claim or SAML attribute that carries the user’s groups. Each sign-in grants the permission sets mapped to those groups. Leave blank to remove it: the provider then maps no groups.' },
+        { name: 'groupsClaim', label: 'New groups claim', type: 'text', required: false, placeholder: 'groups', helpText: 'The OIDC claim or SAML attribute that carries the user’s groups. Each sign-in grants the permission sets mapped to those groups. Leave blank to keep the stored one.' },
+        { name: 'removeGroupsClaim', label: 'Remove the groups claim', type: 'boolean', required: false, defaultValue: false, helpText: 'The provider then maps no groups, and each user’s next sign-in removes the permission sets it granted them from groups. Leave “New groups claim” blank with this on.' },
       ],
+      preflight: {
+        read: { url: '/api/v1/auth/admin/sso/groups-claim?providerId=${ctx.record.provider_id}' },
+        path: 'data',
+        fields: [
+          { path: 'groupsClaim', label: 'Stored groups claim', format: 'text' },
+        ],
+      },
       resultDialog: {
         title: 'Groups claim saved',
         description: 'The groups claim this provider now reads at each sign-in. Empty means it maps no groups.',

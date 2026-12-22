@@ -85,7 +85,7 @@ import { boundPackageOf, withRowBinding } from './protocol-package-bindings.js';
 import type { RowlessExpandedView } from './protocol-stored-overlay-types.js';
 import { type ServedOverrideRow, isServedOverrideRowOf } from './served-override.js';
 import { installedManifestsOfEngine } from './installed-manifests.js';
-import { declaredMemberOverrideAddressOf, isAnotherHoldersCopy, ownItemHoldersRefusal, rowHeldBaseAddressOf, servedAddressJudgment } from './protocol-meta-item-face.js';
+import { declaredMemberOverrideAddressOf, isAnotherHoldersCopy, ownItemHoldersRefusal, rowHeldBaseAddressOf, servedAddressJudgment, withheldByDisable } from './protocol-meta-item-face.js';
 import { servesEnvironmentRowBesideShippers } from './protocol-environment-row-beside-shippers.js';
 import { packagelessAddressAmbiguityRefusal } from './sys-metadata-repository.js';
 import { withLayeredReadAdvisories } from './metadata-read-advisor.js';
@@ -299,6 +299,7 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
         : await declaredMemberOverrideAddressOf(host, request.type, request.name, resolveBundleMemberSelector(request.type, request.member))
             ?? await rowHeldBaseAddressOf(host, request.type, request.name, resolveBundleMemberSelector(request.type, request.member));
     const draftPackageId = request.packageId;
+    const callerPackageId = servedAddress === undefined ? request.packageId : undefined;
     if (declaredOverrideAt !== undefined) request = { ...request, packageId: declaredOverrideAt };
     // [#26699] Ruling 6116165299 (Q2 i), extended to this read by the
     // option-A ruling on #26649: ONE member of a bundled type, the
@@ -880,12 +881,21 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
                 // no draft here. The layer itself stays the draft as stored.
                 // [#32849] A draft read at the address the strict draft read
                 // takes is no exact address's.
+                const stamped = withRowBinding(draft, (draftRow as { package_id?: unknown }).package_id);
                 if (exactAddress && draftPackageId) {
-                    const stamped = withRowBinding(draft, (draftRow as { package_id?: unknown }).package_id);
                     if ((isPackageLessRow(draftRow) && declinesPackageLessRowAt(host, request.type, request.name, draftRow as ServedOverrideRow))
                         || exactQualifierItem(host, request, exactAddress, stamped, member) !== stamped) {
                         draft = null;
                     }
+                }
+                // [#42708] A draft a disable withholds is no pending draft, as
+                // the strict draft read answers it ({@link withheldByDisable}),
+                // judged for the package the caller named, if any.
+                if (draft !== null && await withheldByDisable(host, {
+                    type: request.type, name: request.name, state: 'draft',
+                    ...(callerPackageId ? { packageId: callerPackageId } : {}),
+                }, stamped, 'served') !== undefined) {
+                    draft = null;
                 }
             }
         } catch (error) {

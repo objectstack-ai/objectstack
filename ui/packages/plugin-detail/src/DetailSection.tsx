@@ -58,7 +58,7 @@ import {
   ReferenceChipContext,
 } from '@object-ui/fields';
 import type { DetailViewSection as DetailViewSectionType, DetailViewField, FieldMetadata } from '@object-ui/types';
-import { applyDetailAutoLayout, isWideDetailField } from './autoLayout';
+import { applyDetailAutoLayout, inferDetailColumns, isWideDetailField, isWideFieldType } from './autoLayout';
 import { RecordFormOpenerContext } from './recordFormOpener';
 import { useDetailTranslation } from './useDetailTranslation';
 import { useSafeFieldLabel } from '@object-ui/react';
@@ -503,13 +503,13 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
   const AUTO_HIDE_MIN_FIELDS = isMobile ? 3 : 4;
   const AUTO_HIDE_RATIO = isMobile ? 0.2 : 0.25;
   const filledCount = section.fields.length - emptyCount;
-  const shouldAutoHideEmpty =
+  const autoHidesEmpty = (empty: number) =>
     !foldsIntoList &&
     !isPrintPage &&
-    !isEditing &&
     section.fields.length >= AUTO_HIDE_MIN_FIELDS &&
-    emptyCount / section.fields.length >= AUTO_HIDE_RATIO &&
-    filledCount > 0;
+    empty / section.fields.length >= AUTO_HIDE_RATIO &&
+    empty < section.fields.length;
+  const shouldAutoHideEmpty = !isEditing && autoHidesEmpty(emptyCount);
 
   // The authored `record:details` section key, restored under objectui#8603
   // (director seat batch #137 item 3, maintainer 2026-09-15) after
@@ -589,17 +589,64 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
   // `hideEmpty` on or off (objectstack#36593).
   useReportEmptyFields(foldsIntoList && !isEditing ? emptyCount : 0);
 
+  // objectstack#42944 — the edit state draws every field, the read state only
+  // the filled ones, so authored order alone would push each filled field to
+  // another cell the moment Edit is pressed. The edit state therefore draws
+  // the fields the read state drew first, in their order and in the read
+  // state's column count, and the empty ones it did not draw after them, in
+  // authored order. The DOM is in that order too, so Tab follows the page.
+  //
+  // Which fields those are is taken once, when the edit starts, and held until
+  // it ends: a value typed or cleared moves nothing. It is read from the SAVED
+  // row, so a section mounted again mid-edit, with a draft in `data`, answers
+  // the same. `null` when the read state drew every field: authored order.
+  const [heldFields, setHeldFields] = React.useState<{ drawn: ReadonlySet<string> | null } | null>(null);
+  if (isEditing && heldFields === null) {
+    const savedRow = recordCtx?.data && recordCtx.objectName === objectName ? recordCtx.data : data;
+    const filled = section.fields.filter(
+      (field) => provisionalPending(provisionalRow, field.name) || hasCellValue(savedRow?.[field.name] ?? field.value),
+    );
+    const empty = section.fields.length - filled.length;
+    const readHidesEmpty =
+      empty > 0 && !isPrintPage && !readerShowsEmpty && (foldsIntoList || filled.length === 0 || autoHidesEmpty(empty));
+    setHeldFields({ drawn: readHidesEmpty ? new Set(filled.map((field) => field.name)) : null });
+  } else if (!isEditing && heldFields !== null) {
+    setHeldFields(null);
+  }
+  const drawnInRead = isEditing ? heldFields?.drawn ?? null : null;
+
   // Filter out empty fields when the auto-hide heuristic kicked in, when an
   // all-empty section is folded, or when one is hiding itself (its early
   // return is below every hook).
   const visibleFields = hideEmptyEffective
     ? section.fields.filter((field) => !isEmptyValue(field))
-    : section.fields;
+    : drawnInRead
+      ? [
+          ...section.fields.filter((field) => drawnInRead.has(field.name)),
+          ...section.fields
+            .filter((field) => !drawnInRead.has(field.name))
+            // Laid out by the held rows' column count, so their width is set
+            // here: a long text the whole row (4 is the widest grid), an empty
+            // multi-file field, which has no names to list, one cell.
+            .map((field) =>
+              field.span === undefined && isWideDetailField(field, objectSchema?.fields)
+                ? { ...field, span: isWideFieldType(field.type ?? '') ? 4 : 1 }
+                : field,
+            ),
+        ]
+      : section.fields;
+  // The count the columns are chosen by: the read state's, so its rows keep
+  // their cells. A lone read row is the first cell at any count, and does not
+  // hold the empty fields after it to one column.
+  const heldFieldCount = drawnInRead
+    ? section.fields.filter((field) => drawnInRead.has(field.name)).length
+    : 0;
+  const layoutFieldCount = heldFieldCount > 1 ? heldFieldCount : visibleFields.length;
 
   // Apply auto-layout: infer columns and auto-span wide fields
   const { fields: layoutFields, columns: rawColumns } = applyDetailAutoLayout(
     visibleFields,
-    section.columns,
+    section.columns ?? (heldFieldCount > 1 ? inferDetailColumns(heldFieldCount) : undefined),
     undefined,
     objectSchema?.fields,
   );
@@ -622,10 +669,10 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
   // column of the two-column tier (objectstack#27524).
   // #39711 — a field group's declared count (`fieldGroups[].columns`) decides
   // in place of the cap and the field count.
-  const framelessColumns = framelessSectionColumns(visibleFields.length, framelessColumnCap, section.fieldGroupColumns);
+  const framelessColumns = framelessSectionColumns(layoutFieldCount, framelessColumnCap, section.fieldGroupColumns);
   const effectiveColumns = frameless
     ? framelessColumns
-    : Math.min(rawColumns, Math.max(1, visibleFields.length));
+    : Math.min(rawColumns, Math.max(1, layoutFieldCount));
 
   const renderField = (field: DetailViewField) => {
     const value = data?.[field.name] ?? field.value;
@@ -1006,9 +1053,9 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
 
     // iOS-style grouped-inset row (mobile, read mode): label left, value right,
     // hairline-separated rows inside the section card. The native-feeling
-    // settings/detail form for the mobile target. Editing falls back to the
-    // stacked layout below so inputs have room.
-    if (isMobile && !frameless && !(isEditing && fieldEditable)) {
+    // settings/detail form for the mobile target. The edit state takes the
+    // stacked layout below for every row, so inputs have room.
+    if (isMobile && !frameless && !isEditing) {
       return (
         <div
           key={field.name}
@@ -1044,25 +1091,29 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
     // instead, and the value takes the column's whole width rather than what a
     // 112 px label column leaves of it. The row keeps its attributes and its
     // click target; only its direction moves.
+    // objectstack#42944 — in the edit state every row draws its label above,
+    // the read-only ones too: an input takes the column's whole width, with
+    // the record form's gap between a label and its input.
     const labelOnTop =
-      frameless && isWideDetailField(enrichedField as DetailViewField, objectSchema?.fields);
+      frameless && (isEditing || isWideDetailField(enrichedField as DetailViewField, objectSchema?.fields));
     return (
       <div
         key={field.name}
         className={cn(
           frameless
             ? labelOnTop
-              ? 'group flex min-w-0 flex-col'
+              ? cn('group flex min-w-0 flex-col', isEditing && 'gap-2')
               : 'group flex min-w-0 items-start gap-3'
             : 'space-y-1.5 group min-w-0',
           frameless ? framelessSpanClass(field.span, framelessColumns) : spanClass,
           // The field list (objectstack#36147): one row under the other, a
-          // hairline between them.
-          listFace && 'border-b border-border/50 py-1.5 last:border-b-0',
+          // hairline between them. The edit state separates rows by the
+          // grid's gap instead.
+          listFace && !isEditing && 'border-b border-border/50 py-1.5 last:border-b-0',
           // #39711 — a two-column field list (a group declaring `columns: 2`)
           // ends on a row of two cells: the left one drops its hairline too,
           // where the container is wide enough to draw two.
-          listFace && framelessColumns === 2 && '@xl:[&:nth-last-child(2):nth-child(odd)]:border-b-0',
+          listFace && !isEditing && framelessColumns === 2 && '@xl:[&:nth-last-child(2):nth-child(odd)]:border-b-0',
         )}
         data-detail-field-row={frameless ? '' : undefined}
         // The field this row draws: how a page finds a field's place, e.g. to
@@ -1076,7 +1127,7 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
           className={
             frameless
               ? labelOnTop
-                ? 'truncate pt-1 text-xs leading-6 text-muted-foreground'
+                ? cn('truncate text-xs text-muted-foreground', !isEditing && 'pt-1 leading-6')
                 : 'w-28 shrink-0 truncate py-1 text-xs leading-6 text-muted-foreground'
               : 'text-xs font-medium text-muted-foreground'
           }
@@ -1100,6 +1151,7 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
               // inline draft, so a parent edited in this session re-scopes the
               // child before anything is saved.
               dependentValues={data}
+              compact
             />
             {/* The SERVER's reason for refusing this field, in place
                 (objectui#6868). Published by `<InlineEditSaveBar>` onto the
@@ -1325,7 +1377,7 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
 
   const content = (
     <>
-      {renderedFields.length === 0 ? null : isMobile && !frameless ? (
+      {renderedFields.length === 0 ? null : isMobile && !frameless && !isEditing ? (
         <div className="flex flex-col divide-y divide-border/60">
           {renderedFields.map(renderField)}
         </div>
@@ -1337,7 +1389,9 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
             // label-left row, so it opens at 36rem (two) and 56rem (three):
             // two beside the right column, three without it, one in a narrow
             // drawer.
-            'grid gap-x-6 gap-y-0',
+            // The edit state spaces its rows as the record form does
+            // (objectstack#42944).
+            isEditing ? 'grid gap-x-6 gap-y-4' : 'grid gap-x-6 gap-y-0',
             FRAMELESS_GRID_COLUMNS[framelessColumns]
           ) : cn(
             "grid gap-3 sm:gap-4",

@@ -437,6 +437,17 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         confirmText: "이 AI 서비스 계정을 재개할까요? API 키가 즉시 다시 작동하며 계정 자체의 권한으로 동작합니다. 책임자는 여전히 소속 조직의 활성 구성원이어야 합니다.",
         successMessage: "AI 서비스 계정이 재개되었습니다"
       },
+      set_service_account_owner: {
+        label: "책임자 지정",
+        description: "이 AI 서비스 계정의 책임자로 다른 사람을 지정합니다. 계정 자체의 권한과 API 키는 그대로 유지됩니다. 일시 중지된 계정은 재개할 때까지 일시 중지 상태로 유지됩니다.",
+        successMessage: "책임자가 업데이트되었습니다",
+        params: {
+          ownerId: {
+            label: "책임자",
+            helpText: "계정이 속한 조직의 활성 구성원이어야 합니다. 그 외의 사람은 거부됩니다."
+          }
+        }
+      },
       update_my_profile: {
         label: "프로필 업데이트",
         successMessage: "프로필 업데이트됨"
@@ -2377,7 +2388,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       expires_at: {
         label: "만료 시각",
-        help: "이 키를 더 이상 토큰 검증에 사용할 수 없게 되는 시각"
+        help: "이 키가 새 토큰에 서명하지 않게 되는 시각입니다. 이미 서명한 토큰은 그 후 30일 동안 계속 검증됩니다."
       }
     }
   },
@@ -2606,7 +2617,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       delete_sso_provider: {
         label: "SSO 공급자 삭제",
-        description: "이 SSO 공급자를 삭제하시겠습니까? 연결된 모든 사용자의 연결이 해제되며, 여기에는 다른 로그인 방법이 연결되지 않은 사용자(비밀번호도, 다른 공급자도 없음)도 포함됩니다. 이 공급자를 통해 로그인한 모든 세션이 종료되며, 이 공급자로 로그인했다면 본인의 세션도 포함됩니다. 다른 로그인 방법이 남지 않은 사용자는 모든 곳에서 로그아웃되고, 그 API 키는 일시 중지되며(소유자가 다시 로그인한 후 복원하거나 플랫폼 관리자가 복원할 수 있음), 그 사용자가 승인한 앱은 접근 권한을 잃습니다. SCIM 자격 증명과 등록한 OAuth 애플리케이션은 그대로 남습니다. IdP 그룹 매핑과 이를 통해 부여된 권한 집합도 함께 제거됩니다. 이 작업은 되돌릴 수 없습니다.",
+        description: "이 SSO 공급자를 삭제하시겠습니까? 연결된 모든 사용자의 연결이 해제되며, 여기에는 다른 로그인 방법이 연결되지 않은 사용자(비밀번호도, 다른 공급자도 없음)도 포함됩니다. 이 공급자를 통해 로그인한 모든 세션이 종료되며, 이 공급자로 로그인했다면 본인의 세션도 포함됩니다. 다른 로그인 방법이 남지 않은 사용자는 모든 곳에서 로그아웃되고, 그 API 키는 일시 중지되며(소유자가 다시 로그인한 후 복원하거나 플랫폼 관리자가 복원할 수 있음), 캘린더 링크는 삭제되어 복원할 수 없으며(문자 코드나 이메일 링크로 계속 로그인할 수 있는 사용자의 링크는 유지됨), 그 사용자가 승인한 앱은 접근 권한을 잃습니다. SCIM 자격 증명과 등록한 OAuth 애플리케이션은 그대로 남습니다. IdP 그룹 매핑과 이를 통해 부여된 권한 집합도 함께 제거됩니다. 이 작업은 되돌릴 수 없습니다.",
         resultDialog: {
           title: "SSO 공급자 삭제됨",
           acknowledge: "완료",
@@ -2620,6 +2631,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
             linkedUsers: "연결이 해제되는 사용자",
             usersWithoutOtherSignIn: "다른 로그인 방법이 연결되지 않은 사용자",
             apiKeysSuspended: "일시 중지되는 API 키",
+            calendarLinksDeleted: "삭제되는 캘린더 링크(복원 불가)",
             authorizedAppsSuspended: "접근이 종료되는 승인된 앱"
           }
         }
@@ -2700,9 +2712,13 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "그룹 클레임 편집",
         params: {
           groupsClaim: {
-            label: "그룹 클레임",
-            helpText: "사용자의 그룹을 담는 OIDC 클레임 또는 SAML 속성입니다. 로그인할 때마다 해당 그룹에 매핑된 권한 집합이 부여됩니다. 비워 두면 제거되며, 이 공급자는 더 이상 그룹을 매핑하지 않습니다.",
+            label: "새 그룹 클레임",
+            helpText: "사용자의 그룹을 담는 OIDC 클레임 또는 SAML 속성입니다. 로그인할 때마다 해당 그룹에 매핑된 권한 집합이 부여됩니다. 비워 두면 저장된 값을 유지합니다.",
             placeholder: "groups"
+          },
+          removeGroupsClaim: {
+            label: "그룹 클레임 제거",
+            helpText: "이 공급자는 더 이상 그룹을 매핑하지 않으며, 각 사용자가 다음에 로그인할 때 이 공급자가 그룹에 따라 부여한 권한 집합이 제거됩니다. 이 옵션을 켤 때는 \"새 그룹 클레임\"을 비워 두세요."
           }
         },
         resultDialog: {
@@ -2711,6 +2727,11 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
           acknowledge: "완료",
           fields: {
             groupsClaim: "그룹 클레임"
+          }
+        },
+        preflight: {
+          fields: {
+            groupsClaim: "저장된 그룹 클레임"
           }
         }
       },

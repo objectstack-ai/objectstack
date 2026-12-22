@@ -1191,7 +1191,7 @@ describe('RecordAttachmentsPanel — the name opens the in-page preview (objects
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input);
       if (url.includes('/preview/url')) {
-        return new Response(JSON.stringify({ success: true, data: { url: '/api/v1/storage/_local/raw/copy-f3' } }), {
+        return new Response(JSON.stringify({ success: true, data: { status: 'ready', url: '/api/v1/storage/_local/raw/copy-f3' } }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         });
@@ -1206,6 +1206,60 @@ describe('RecordAttachmentsPanel — the name opens the in-page preview (objects
     await user.click(within(dialog).getAllByRole('button', { name: 'Download' })[0]!);
     await waitFor(() => expect(openSpy).toHaveBeenCalledWith(expect.stringContaining('tok-f3'), '_blank', 'noopener,noreferrer'));
     expect(openSpy).not.toHaveBeenCalledWith(expect.stringContaining('copy-f3'), expect.anything(), expect.anything());
+  });
+
+  it('while the preview door makes the copy, the panel asks again and then frames it (objectstack#42570)', async () => {
+    let asked = 0;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (!String(input).includes('/preview/url')) return signed('f3');
+      asked += 1;
+      return asked === 1
+        ? new Response(
+            JSON.stringify({ success: true, data: { status: 'generating', retryAfterSeconds: 0.05, giveUpAfterSeconds: 40 } }),
+            { status: 202, headers: { 'Content-Type': 'application/json' } },
+          )
+        : new Response(
+            JSON.stringify({ success: true, data: { status: 'ready', url: '/api/v1/storage/_local/raw/copy-f3' } }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+    });
+    setup(makeDataSource({ find: vi.fn(async () => ROWS) }));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'memo.docx' }));
+    const dialog = await screen.findByTestId('file-preview-dialog');
+    await waitFor(() => expect(dialog.querySelector('iframe')?.getAttribute('src')).toContain('/api/v1/storage/_local/raw/copy-f3'));
+    expect(asked).toBe(2);
+  });
+
+  it('a workbook the preview door cut to its first rows says so above the copy (objectstack#42573)', async () => {
+    const book = {
+      ...ROW,
+      id: 'a4',
+      file_id: 'f4',
+      file_name: 'ledger.xlsx',
+      mime_type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    };
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/preview/url')) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            data: { status: 'ready', url: '/api/v1/storage/_local/raw/copy-f4', truncation: { maxSheetRows: 1000, maxWorkbookRows: 10000 } },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return signed(url.match(/files\/(\w+)\/url/)![1]!);
+    });
+    setup(makeDataSource({ find: vi.fn(async () => [...ROWS, book]) }));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'ledger.xlsx' }));
+    const dialog = await screen.findByTestId('file-preview-dialog');
+    await waitFor(() => expect(dialog.querySelector('iframe')?.getAttribute('src')).toContain('/api/v1/storage/_local/raw/copy-f4'));
+    expect(
+      within(dialog).getByText('Showing the first 1000 rows of each sheet. Download the file for the full content.'),
+    ).toBeInTheDocument();
   });
 
   it('a reader the download refuses is refused by the Office preview, with the download\'s copy', async () => {

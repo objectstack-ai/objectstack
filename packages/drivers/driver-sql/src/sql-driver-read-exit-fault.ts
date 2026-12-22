@@ -74,6 +74,8 @@ import {
   type SqlDriver,
   unsupportedFilterError,
 } from './sql-driver.js';
+import { federationUnresolvableColumnOf } from './sql-driver-top-level.js';
+import { predicateValueRefusal } from './sql-driver-value-refusal.js';
 
 /**
  * The `SqlDriver` members the functions below read — every one of them, and
@@ -119,6 +121,9 @@ export interface ReadExitFaultHost {
  * `[]` for every dialect message this function has not been taught.
  */
 export function unresolvableColumnNameOf(error: unknown): string | null {
+  // Oracle and SQL Server, read off the error's number [#42785]
+  const federated = federationUnresolvableColumnOf(error);
+  if (federated !== undefined) return federated;
   const message = (error as { message?: unknown } | null | undefined)?.message;
   if (typeof message !== 'string') return null;
   // SQLite: `… - no such column: title.x`
@@ -425,6 +430,10 @@ export function backendStatementFault(this: Pick<ReadExitFaultHost, 'deferredDdl
   // recognizer for a dialect condition.
   const declared = (error as { status?: unknown } | null | undefined)?.status;
   if (typeof declared === 'number') return error as Error;
+  // [#42834] The database itself said a value it was compared with is unreadable,
+  // so naming that is not the guess refused above.
+  const refused = predicateValueRefusal(error);
+  if (refused) return refused;
 
   const detail = (error as { message?: unknown } | null | undefined)?.message;
   const code = (error as { code?: unknown } | null | undefined)?.code;

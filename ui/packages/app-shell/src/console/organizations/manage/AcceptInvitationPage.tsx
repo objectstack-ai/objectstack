@@ -28,6 +28,7 @@ import { toast } from 'sonner';
 import { resolveOrgRoleLabel } from '../orgRoleLabel.js';
 import {
   isAcceptNeedsVerifiedEmail,
+  isNotTheInvitationRecipient,
   readInvitationAlreadyAccepted,
   resolveInvitationLookupMessage,
   resolveOrgErrorMessage,
@@ -132,6 +133,7 @@ function AcceptInvitationPageBody() {
     acceptInvitationOneStep,
     rejectInvitation,
     switchOrganization,
+    signOut,
   } = useAuth();
 
   const [invitation, setInvitation] = useState<InvitationWithOrg | null>(null);
@@ -167,6 +169,11 @@ function AcceptInvitationPageBody() {
   // page offers the way in instead of the not-found sentence.
   const [alreadyJoined, setAlreadyJoined] = useState<JoinedOrganization | null>(null);
   const [isOpening, setIsOpening] = useState(false);
+  // The lookup refused this account as not the invitation's recipient: the
+  // error state offers to sign out and continue as the invited address
+  // (objectstack#42701).
+  const [notRecipient, setNotRecipient] = useState(false);
+  const [isSigningOut, setIsSigningOut] = useState(false);
 
   // The proof leaves the address bar as soon as it has been read.
   useEffect(() => {
@@ -231,20 +238,25 @@ function AcceptInvitationPageBody() {
   // [#40303 item 8] The inviter by name: `get-invitation` carries only the
   // inviter's address, the public invitation preview carries the name. The
   // address stays the fallback (no name set, or the preview not answered).
+  // The not-the-recipient refusal reads the preview too, for the invited
+  // address it carries, masked by the server, to name in the hint.
   const [inviterName, setInviterName] = useState<string | null>(null);
+  const [invitedEmail, setInvitedEmail] = useState<string | null>(null);
   useEffect(() => {
-    if (!invitationId || !invitation) return;
+    if (!invitationId || (!invitation && !notRecipient)) return;
     let cancelled = false;
     Promise.resolve()
       .then(() => getInvitationPreview(invitationId))
       .then((answer) => {
-        if (!cancelled) setInviterName(answer?.inviterName?.trim() || null);
+        if (cancelled) return;
+        setInviterName(answer?.inviterName?.trim() || null);
+        setInvitedEmail(answer?.email?.trim() || null);
       })
       .catch(() => null);
     return () => {
       cancelled = true;
     };
-  }, [invitationId, invitation, getInvitationPreview]);
+  }, [invitationId, invitation, notRecipient, getInvitationPreview]);
 
   // Fetch invitation details
   useEffect(() => {
@@ -253,6 +265,7 @@ function AcceptInvitationPageBody() {
     setIsLoading(true);
     setError(null);
     setAlreadyJoined(null);
+    setNotRecipient(false);
     getInvitation(invitationId)
       .then((inv) => {
         if (!cancelled) setInvitation(inv);
@@ -266,6 +279,7 @@ function AcceptInvitationPageBody() {
           setAlreadyJoined(joinedOrg);
           return;
         }
+        setNotRecipient(isNotTheInvitationRecipient(err));
         // objectstack#33650 — the lookup's own not-found answer carries no
         // code; read by route, status and the missing code, never the text.
         setError(resolveInvitationLookupMessage(err, t));
@@ -359,6 +373,21 @@ function AcceptInvitationPageBody() {
     setIsOpening(true);
     await switchOrganization(alreadyJoined.organizationId).catch(() => null);
     handleContinue();
+  };
+
+  // Sign out of the account the invitation was not sent to. Signed out, the
+  // page's own redirect above sends the visitor to sign-in with this
+  // invitation as the return path (sign-up is offered there too), or, when
+  // the link carried the mailbox proof, shows the one-step form here.
+  const handleSignOutToSwitch = async () => {
+    if (isSigningOut) return;
+    setIsSigningOut(true);
+    try {
+      await signOut();
+    } finally {
+      // A sign-out that did not end the session leaves the button usable.
+      setIsSigningOut(false);
+    }
   };
 
   const handleDecline = async () => {
@@ -499,7 +528,41 @@ function AcceptInvitationPageBody() {
               {t('organization.accept.errorTitle', { defaultValue: 'Invitation unavailable' })}
             </h1>
             <p className="text-sm text-muted-foreground">{error}</p>
-            <Button variant="outline" onClick={() => navigate('/organizations')}>
+            {notRecipient && (
+              <>
+                {user?.email && (
+                  <p className="text-sm text-muted-foreground break-words" data-testid="accept-invitation-wrong-account">
+                    {invitedEmail
+                      ? t('organization.accept.wrongAccountInvitedDescription', {
+                          defaultValue:
+                            'This invitation was sent to {{invitedEmail}}, and you are signed in as {{currentEmail}}. Sign out, then sign in or sign up with that address to accept it.',
+                          invitedEmail,
+                          currentEmail: user.email,
+                        })
+                      : t('organization.accept.wrongAccountDescription', {
+                          defaultValue:
+                            'You are signed in as {{currentEmail}}. Sign out, then sign in or sign up with the invited address to accept this invitation.',
+                          currentEmail: user.email,
+                        })}
+                  </p>
+                )}
+                <Button
+                  className="w-full"
+                  onClick={handleSignOutToSwitch}
+                  disabled={isSigningOut}
+                  data-testid="accept-invitation-sign-out"
+                  autoFocus
+                >
+                  {isSigningOut && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                  {t('organization.accept.signOutToSwitch', { defaultValue: 'Sign out and switch account' })}
+                </Button>
+              </>
+            )}
+            <Button
+              variant="outline"
+              className={notRecipient ? 'w-full' : undefined}
+              onClick={() => navigate('/organizations')}
+            >
               {t('organization.accept.goToOrgs', { defaultValue: 'Go to organizations' })}
             </Button>
           </div>
