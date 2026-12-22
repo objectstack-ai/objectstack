@@ -43,7 +43,10 @@ vi.mock('@object-ui/permissions', async (importOriginal) => {
 
 // The source loads these lazily; pay that load at collection, not inside a
 // case's clocked window.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { PagePreview } from './PagePreview';
 
 const OBJECT = 'showcase_account';
