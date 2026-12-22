@@ -1,5 +1,6 @@
 ---
 '@objectstack/plugin-auth': patch
+'@objectstack/platform-objects': patch
 ---
 
 feat(auth): JWT signing keys rotate every 90 days
