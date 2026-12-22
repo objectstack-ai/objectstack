@@ -104,7 +104,12 @@ const writes: Array<[string, boolean, Write]> = [
   ['a transaction begun and committed in separate calls, as a sandboxed body does', true, async (ql, object) => {
     const api = ql.createContext(execution as never);
     const unit = await api.beginTransaction();
-    await unit!.ctx.object(object).insert({ title: 'x' });
+    try {
+      await unit!.ctx.object(object).insert({ title: 'x' });
+    } catch (err) {
+      await api.rollbackTransaction(unit!.handle);
+      throw err;
+    }
     await api.commitTransaction(unit!.handle);
   }],
 ];
@@ -119,10 +124,13 @@ describe('a run started after the commit is still a link of the chain of the run
       expect(ran).toEqual(['on_task', 'on_other', 'on_task', 'on_other']);
       expect(refusals).toHaveLength(1);
       expect(refusals[0]).toContain('on_task → on_other → on_task → on_other → on_task');
-      const refused = (await engine.listRuns('on_task')).filter((r) => r.status === 'failed');
-      expect(refused).toHaveLength(1);
+      // The write past the limit is refused: its row is not stored, its unit does
+      // not commit, and the failed run is the one that wrote.
+      expect(await ql.find('task', { ...(sys as object) } as never)).toHaveLength(2);
+      expect((await engine.listRuns('on_task')).filter((r) => r.status === 'failed')).toHaveLength(0);
+      expect((await engine.listRuns('on_other')).filter((r) => r.status === 'failed')).toHaveLength(1);
       // Each run starts from the queue: the unit of the write before it has committed.
-      if (hooks) expect(log).toEqual(['commit', 'on_task', 'commit', 'on_other', 'commit', 'on_task', 'commit', 'on_other', 'commit']);
+      if (hooks) expect(log).toEqual(['commit', 'on_task', 'commit', 'on_other', 'commit', 'on_task', 'commit', 'on_other']);
     });
   }
 
