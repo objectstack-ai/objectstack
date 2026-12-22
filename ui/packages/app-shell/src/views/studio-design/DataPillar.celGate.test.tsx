@@ -111,9 +111,12 @@ import { DataPillar } from './StudioDesignSurface';
 import { StudioSaveHarness, pressStudioSave } from './__tests__/studioSaveHarness';
 import { createEmptyDataSource, failOnAbsorbedFetchError } from './__tests__/emptyDataSource';
 import { registerBuiltinInspectors } from '../metadata-admin/inspectors';
-// The source under test reaches a dynamic import of `@objectstack/lint`: its first
-// load is paid here, at collection, never inside a case's clock (`check:test-source-alias`).
+// The source under test reaches these through dynamic imports: their first load is
+// paid here, at collection, never inside a case's clock (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import '@object-ui/plugin-detail';
 import { __setCelFormulaLoader } from '../metadata-admin/celAuthoring';
 
