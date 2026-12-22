@@ -52,6 +52,14 @@ const SEEDED = ['crm_account', 'crm_contact', 'crm_opportunity', 'crm_lead', 'cr
 const SEED_TOTAL = 28;
 const DEAL = 'Acme — Q3 Platform Renewal';
 
+/**
+ * The limit of each case that reloads, uninstalls, installs or purges the app
+ * through its real door. Vitest's default is 5000 ms, and one such case ran for
+ * 2911 to 5521 ms over 19 merge-queue builds (3 timed out, #43456). It is a
+ * ceiling for a loaded machine, not a claim about how fast the doors are.
+ */
+const APP_DOORS_LIMIT_MS = 60_000;
+
 describe('dogfood: a purge keeps the records people added under a sample record', () => {
   let stack: VerifyStack;
   let storageDir: string;
@@ -106,7 +114,7 @@ describe('dogfood: a purge keeps the records people added under a sample record'
 
     // The lead carried only a comment: it went, the comment is there.
     expect(await rows('sys_comment', { body: 'my comment' })).toHaveLength(1);
-  });
+  }, APP_DOORS_LIMIT_MS);
 
   it('the listing still says sample data is here, and the ledger still records the purge', async () => {
     const { data } = await call('GET', '/marketplace/install-local');
@@ -122,7 +130,7 @@ describe('dogfood: a purge keeps the records people added under a sample record'
       manifestId: CRM, deleted: 2, skipped: SEED_TOTAL - 2, errors: 0, withSampleData: false,
     });
     expect(await sampleRowsLeft()).toBe(0);
-  });
+  }, APP_DOORS_LIMIT_MS);
 
   describe('an install that asks about an earlier install\'s sample rows', () => {
     const DELETABLE = SEED_TOTAL - 2;
@@ -151,13 +159,13 @@ describe('dogfood: a purge keeps the records people added under a sample record'
         deleted: earlierSampleData.count, errors: 0, kept: KEPT,
       });
       expect((await rows('crm_opportunity_line_item')).map((r) => [r.product, r.opportunity])).toEqual([['Mine too', deal.id]]);
-    });
+    }, APP_DOORS_LIMIT_MS);
 
     it('with nothing left that could be deleted, it still asks: count 0 and the rows that stay', async () => {
       const { reason, earlierSampleData } = await reinstallAsking();
       expect(reason).toBe('earlier-sample-data');
       expect(earlierSampleData).toMatchObject({ count: 0, kept: KEPT });
       expect(await sampleRowsLeft()).toBe(2);
-    });
+    }, APP_DOORS_LIMIT_MS);
   });
 });
