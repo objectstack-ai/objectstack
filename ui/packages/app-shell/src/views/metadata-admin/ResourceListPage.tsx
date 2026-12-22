@@ -142,7 +142,7 @@ import { formatChangedAt, useListChangedAt } from './listChangedAt.js';
 import { useListDraftMarks } from './listDraftMarks.js';
 import { ListChangedCell } from './ListChangedCell.js';
 import { StudioListHeader } from './StudioListHeader.js';
-import { agentPlanSentence, isTypeWithheldByPlan, PaidFeatureChip, UpgradePlanButton } from './AgentPlanUpgrade.js';
+import { agentPlanListSentence, isTypeWithheldByPlan, PaidFeatureChip, UpgradePlanButton } from './AgentPlanUpgrade.js';
 // [cloud ADR-0118 D5] Each app's ask skill text against the cap, on the Skills list.
 import { SkillTextCapTotals } from './SkillTextCapTotals.js';
 import { STUDIO_MENU_TYPE_ICONS } from '../studio-design/StudioMenu.js';
@@ -1024,7 +1024,7 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
   // package is writable. While its apps are read it says nothing yet; on a
   // phone it says where a dashboard is made; with no app, why there is no New.
   const emptyHint: string | null = planWithheld
-    ? agentPlanSentence(locale)
+    ? agentPlanListSentence(locale)
     : (config.emptyStateHint ??
       (canCreate
         ? tFormat('engine.list.createHint', locale, { type: typeLabel })
@@ -1090,7 +1090,8 @@ function DefaultMetadataList({ type, appName }: { type: string; appName?: string
   ) : (
     studioNewButton
   );
-  const createButton = (canCreate && newButton) || (planWithheld && canCreateHere && (
+  const createButton = (canCreate && newButton) || (planWithheld && canCreateHere && scopedItems.length > 0 && (
+    // On an empty list the one entry is the empty state's.
     <UpgradePlanButton locale={locale} />
   )) || (dashboardNew === 'no-app' && (
     <span role="note" className="max-w-xs text-xs text-muted-foreground" data-testid="metadata-list-create-unavailable">

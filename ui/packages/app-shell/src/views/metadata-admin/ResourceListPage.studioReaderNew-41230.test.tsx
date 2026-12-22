@@ -185,10 +185,11 @@ describe('the agent list where the plan has no customer agents (objectstack#4314
     await serve({ features: { customerAgents: false }, upgradeUrl: UPGRADE });
     mount('agent', HOLDER);
     await emptyState('agent');
-    expect(screen.getByTestId('metadata-list-empty-hint')).toHaveTextContent(t('engine.agentSave.refused.freePlan', 'en-US'));
+    expect(screen.getByTestId('metadata-list-empty-hint')).toHaveTextContent(t('engine.agentPlan.listHint', 'en-US'));
     expect(newControls('agent')).toHaveLength(0);
-    // The header's and the empty state's, as New had.
-    expect(upgrades()).toHaveLength(2);
+    // One entry, the empty state's.
+    expect(upgrades()).toHaveLength(1);
+    expect(screen.getByTestId('studio-list-header')).not.toContainElement(upgrades()[0]!);
   });
 
   it('a host that serves no upgrade address: the chip, and no button', async () => {

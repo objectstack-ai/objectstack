@@ -1898,7 +1898,7 @@ A host whose plan has no customer agents serves `features.customerAgents: false`
 in its runtime config. The console then says so before the form is filled in:
 
 - The agent list draws a 「Paid feature」 chip, and an 「Upgrade plan」 button
-  where New would be. The button opens the served `upgradeUrl` in a new tab; a
+  where New would be; an empty list draws it once, under its hint. The button opens the served `upgradeUrl` in a new tab; a
   host that serves none gets no button. Existing agents still open.
 - The create address, opened directly, shows the same above the form and holds
   Save.

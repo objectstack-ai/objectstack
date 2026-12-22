@@ -4,8 +4,9 @@
  * What the agent pages say where the environment's plan has no customer agents
  * (objectstack#43141): the "Paid feature" chip and the way to the upgrade, in
  * place of New on the list and above the form on the create address. The
- * sentence beside them is the one a refused save already shows
- * (`agentSaveRefusal.ts`).
+ * create address says the sentence a refused save shows
+ * (`agentSaveRefusal.ts`); the empty list has its own, which names no agent
+ * and no plan.
  */
 
 import * as React from 'react';
@@ -19,7 +20,12 @@ export function isTypeWithheldByPlan(type: string): boolean {
   return type === 'agent' && isCustomerAgentsWithheld();
 }
 
-/** Why, in the reader's language. */
+/** Why the empty list has no New, in the reader's language. */
+export function agentPlanListSentence(locale: string): string {
+  return t('engine.agentPlan.listHint', locale);
+}
+
+/** Why a new agent cannot be saved, in the reader's language. */
 export function agentPlanSentence(locale: string): string {
   return t('engine.agentSave.refused.freePlan', locale);
 }
