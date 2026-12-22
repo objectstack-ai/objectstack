@@ -3,7 +3,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { load } = vi.hoisted(() => ({ load: vi.fn<() => Promise<unknown>>() }));
-vi.mock('@object-ui/react', () => ({ loadSpecUiRenderSchemas: load }));
+vi.mock('@object-ui/react', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@object-ui/react')>()),
+  loadSpecUiRenderSchemas: load,
+}));
 
 import { startSpecUiRenderSchemas } from './start-spec-ui-render-schemas';
 
