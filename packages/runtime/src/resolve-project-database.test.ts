@@ -13,6 +13,8 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+// Loaded here, outside the clocked bodies (the clocked-window rule of `check-test-source-alias.mjs`).
+import '@objectstack/metadata';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import { join } from 'node:path';

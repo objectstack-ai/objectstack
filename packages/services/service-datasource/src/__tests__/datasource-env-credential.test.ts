@@ -24,6 +24,8 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+// Loaded here, outside the clocked bodies (the clocked-window rule of `check-test-source-alias.mjs`).
+import '@objectstack/driver-sql';
 import { CODE_DEFINED_CREDENTIAL_ROUTE } from '@objectstack/spec/data';
 import {
   DatasourceConnectionService,
