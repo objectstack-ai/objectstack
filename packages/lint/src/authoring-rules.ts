@@ -163,6 +163,7 @@ import {
 import { validateRuleCompilability } from './validate-rule-compilability.js';
 import { validateActionBodyCompiles } from './validate-action-body-compiles.js';
 import { validateActionBodyCapabilities } from './validate-action-body-capabilities.js';
+import { validateBodyUpdateOptions } from './validate-body-update-options.js';
 import { validateSeedRecordKeys } from './validate-seed-record-keys.js';
 import { validateSeedRepeatedKeys } from './validate-seed-repeated-keys.js';
 import { validateHookAndJobBodyCompiles } from './validate-hook-body-compiles.js';
@@ -3680,6 +3681,22 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     // carries a hook.
     runtimeTypes: ['action', 'object', 'hook'],
     run: (stack) => validateActionBodyCapabilities(stack),
+  },
+  // An L2 action or hook body whose `ctx.api` `update` carries the fields as its
+  // second argument, `update(id, { … })` (`body-update-fields-as-options`): the
+  // engine reads that argument as options and refuses the call. Gating: a call is
+  // reported when no run can make it write (the rule's header). Read, never parsed, through the
+  // capability rule's own reading of a `ctx.api` write, so it crosses the
+  // runtime publish gate for the same three types that rule does.
+  {
+    name: 'validateBodyUpdateOptions',
+    tier: 'gating',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-body-update-options.ts',
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['action', 'object', 'hook'],
+    run: (stack) => validateBodyUpdateOptions(stack),
   },
   // The same compile check over an L2 hook body and an L2 job body, in the
   // wrapper the runtime runs both in (`(async (ctx) => { SOURCE })`, built from
