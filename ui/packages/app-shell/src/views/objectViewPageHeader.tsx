@@ -107,7 +107,7 @@ export interface ObjectViewBarEnd {
  *
  * objectstack#36113 — at the view bar's end (`barEnd`), Import and the list's
  * export are one 「Import / Export」 menu before the rest, folded into ⋮ More
- * on a narrow bar; on the page bar Import stays in ⋮ More.
+ * where the bar has no room for it; on the page bar Import stays in ⋮ More.
  */
 export function ObjectViewPageBarActions({
     objectDef,
