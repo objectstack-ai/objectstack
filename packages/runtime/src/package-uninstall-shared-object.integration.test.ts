@@ -400,8 +400,8 @@ describe('[#43339] DELETE /packages/:id removes each row at its own bundle membe
 
   it('the customization pair: its second locale goes with it, and the base keeps its own row', async () => {
     const h = await boot();
-    await h.install(P);
-    await h.install(PAIR);
+    await h.protocol.installPackage({ manifest: { id: P, name: P, version: '1.0.0', type: 'app', namespace: 'probe' } } as any);
+    await (h.protocol as any).ensureCustomizationPackage({ basePackageId: P });
     await seed(h, { type: 'email_template', name: MAIL, packageId: P, member: 'fr-FR', body: template('fr-FR') });
     await seed(h, { type: 'email_template', name: MAIL, packageId: PAIR, member: 'fr-FR', body: template('fr-FR') });
 
