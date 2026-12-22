@@ -58,7 +58,7 @@ import { SCHEDULED_WORK_ENV } from '@objectstack/types';
 import { PROTOCOL_MAJOR } from '@objectstack/spec/kernel';
 import { composeStacks, defineStack } from '@objectstack/spec';
 import { MarketplaceInstallLocalPlugin } from './marketplace-install-local-plugin.js';
-import { installerAuthService, withInstallerGrants } from './install-local-principal.fixtures.js';
+import { declareInstallerPlatformOwner, installerAuthService, withInstallerGrants } from './install-local-principal.fixtures.js';
 import { LocalManifestSource } from './local-manifest-source.js';
 
 const APP_ID = 'com.example.jobsapp';
@@ -642,8 +642,13 @@ describe('[ADR-0153 D8] under a walled posture install-local refuses a pull job 
     });
 
     let priorPosture: string | undefined;
-    beforeEach(() => { priorPosture = process.env.OS_TENANCY_POSTURE; });
+    let restoreOwner: () => void;
+    beforeEach(() => {
+        priorPosture = process.env.OS_TENANCY_POSTURE;
+        restoreOwner = declareInstallerPlatformOwner();
+    });
     afterEach(() => {
+        restoreOwner();
         if (priorPosture === undefined) delete process.env.OS_TENANCY_POSTURE;
         else process.env.OS_TENANCY_POSTURE = priorPosture;
     });
