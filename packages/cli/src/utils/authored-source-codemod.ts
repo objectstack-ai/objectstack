@@ -40,7 +40,8 @@
  *    `@objectstack/spec` `define*` helpers and `.create` factories, which the
  *    authored-source load hands their argument through, and the `Field.*`
  *    helpers that spread their config over what they add
- *    ({@link FIELD_CONFIG_ARGUMENT});
+ *    (`authored-source-field-helpers.ts`), save the removal of a key such a
+ *    helper writes itself;
  *  - through `composeStacks([…])`, only into an artifact package body:
  *    `packages[i].manifest.<key>` is read from input i the way composition
  *    assembles the body (see {@link packageBodyKeys}), and only when every
@@ -53,8 +54,8 @@
  *    walk's own, so the edit cannot change a second use of the same literal.
  *    One reference is not a second use: the object handed to `defineSeed` of
  *    `@objectstack/spec`, which reads a known few of its keys and keeps none of
- *    it. An edit at a key it does read ({@link SEED_HELPER_READS}) is still
- *    refused.
+ *    it. An edit at a key it does read (`authored-source-seed-helper.ts`) is
+ *    still refused.
  *
  * Anything else — a computed value, a spread, a call to any other helper, a
  * shared binding, a file under `node_modules` or outside the project, a key
@@ -111,6 +112,9 @@ import { syntacticDiagnostics } from './emitted-source-parses.js';
 import { forwardingWrapper } from './authored-source-wrappers.js';
 import { SiteFinder, type FoundSite } from './authored-source-site-finder.js';
 import { entryKey, heldPairs, type HeldPair } from './authored-source-write-units.js';
+import { FIELD_CONFIG_ARGUMENT, FIELD_HELPER_KEYS } from './authored-source-field-helpers.js';
+import { SEED_HELPER, seedHelperReads } from './authored-source-seed-helper.js';
+import { moveSource, readPathText, resolvePathSteps } from './authored-source-move-paths.js';
 
 type Ts = typeof TS;
 
@@ -124,7 +128,11 @@ export type Segment = string | number;
 export type CodemodRefusalKind =
   /** The value or its container is produced by an expression, not written as a literal. */
   | 'computed'
-  /** Built by a call that is not an `@objectstack/spec` `define*` helper or `.create` factory. */
+  /**
+   * Built by a call that is not an `@objectstack/spec` `define*` helper or
+   * `.create` factory, nor a `Field.*` helper the walk follows; or removed from
+   * the config of one that writes the same key itself.
+   */
   | 'helper'
   /** A spread supplies the key (or the array element), or may override it. */
   | 'spread'
@@ -574,79 +582,6 @@ export function moveDestination(
   return path === null || deepEqual(valueAtPath(normalized, path), valueAtPath(migrated, path)) ? null : path;
 }
 
-/**
- * Where an entry that MOVES content to another place of the stack took it from,
- * read from its `from` (the concrete path in the stack the chain started from),
- * or `null`. The mirror of {@link moveDestination}, for the entries reported at
- * their destination: `objects[0].relatedLists` with a `from` of
- * `objects[11].fields.account.relatedListTitle: "Invoices"`.
- *
- * No path rule ties the source's removal to such an entry, and a change no
- * entry explains is never written. So the destination used to be written while
- * the source stayed: the content stood in both places, the re-run converted
- * the source again under a path no written entry carries, and the command
- * restored every file (#42736).
- *
- * `from` names a source only when it is spelled `PATH: VALUE`, PATH an ABSOLUTE
- * path of at least two steps (the spelling {@link moveDestination} reads) that
- * leads to a value in the stack the chain started from which the chain changed.
- * Anything else names none; as there, a wrong reading can only join two edits
- * into one unit.
- */
-export function moveSource(
-  application: Pick<MigrationApplication, 'path' | 'from'>,
-  normalized: unknown,
-  migrated: unknown,
-): Segment[] | null {
-  const read = readPathText(application.from);
-  if (!read || !application.from.startsWith(': ', read.end)) return null;
-  const path = resolvePathSteps(application, read.steps, normalized);
-  return path === null || deepEqual(valueAtPath(normalized, path), valueAtPath(migrated, path)) ? null : path;
-}
-
-type PathStep = string | number | { name: string };
-
-/** The longest path `text` starts with, and the offset it ends at; `null` when it is not an absolute path of two steps. */
-function readPathText(text: string): { steps: PathStep[]; end: number } | null {
-  const steps: PathStep[] = [];
-  const token = /\[(\d+)\]|\['([^']*)'\]|\["([^"]*)"\]|\[name=([^\]]+)\]|(^|\.)([A-Za-z_$][\w$-]*)/y;
-  let at = 0;
-  while (at < text.length) {
-    token.lastIndex = at;
-    const m = token.exec(text);
-    if (!m) break;
-    if (m[1] !== undefined) steps.push(Number(m[1]));
-    else if (m[2] !== undefined || m[3] !== undefined) steps.push((m[2] ?? m[3])!);
-    else if (m[4] !== undefined) steps.push({ name: m[4] });
-    else steps.push(m[6]!);
-    at = token.lastIndex;
-  }
-  return steps.length < 2 || typeof steps[0] !== 'string' ? null : { steps, end: at };
-}
-
-/** The concrete path `steps` lead to in `stack`, from the body the entry belongs to; `null` where they lead nowhere. */
-function resolvePathSteps(
-  application: Pick<MigrationApplication, 'path'>,
-  steps: readonly PathStep[],
-  stack: unknown,
-): Segment[] | null {
-  const body = /^packages\[(\d+)\]\.manifest(?:\.|$)/.exec(application.path);
-  const path: Segment[] = body ? ['packages', Number(body[1]), 'manifest'] : [];
-  let node = valueAtPath(stack, path);
-  for (const step of steps) {
-    if (typeof step === 'object') {
-      const index = Array.isArray(node) ? node.findIndex((el) => isPlainObject(el) && el.name === step.name) : -1;
-      if (index < 0) return null;
-      path.push(index);
-    } else {
-      path.push(step);
-    }
-    node = valueAtPath(node, [path[path.length - 1]!]);
-    if (node === undefined) return null;
-  }
-  return path;
-}
-
 function valueAtPath(root: unknown, path: readonly Segment[]): unknown {
   let node = root;
   for (const seg of path) {
@@ -667,7 +602,11 @@ interface SourceFileRec {
 
 /** What the walk knows about a value, read from the source rather than run. */
 type SNode =
-  | { k: 'object'; file: SourceFileRec; node: TS.ObjectLiteralExpression }
+  /**
+   * `helperKeys`: for the config of a followed `Field.*` call, each key that
+   * call writes ahead of the spread, by the call as the source spells it.
+   */
+  | { k: 'object'; file: SourceFileRec; node: TS.ObjectLiteralExpression; helperKeys?: ReadonlyMap<string, string> }
   | { k: 'array'; file: SourceFileRec; node: TS.ArrayLiteralExpression }
   /** A sequence the authored code assembles (`Object.values(ns)`, an array with spreads). */
   | { k: 'list'; items: Array<(trail: Trail) => SNode>; describe: string }
@@ -720,48 +659,6 @@ class Trail {
  */
 const SPEC_SPECIFIER_RE = /^@objectstack\/spec(?:\/[\w./-]+)?$/;
 const DEFINE_HELPER_RE = /^define[A-Z]/;
-/**
- * The `Field.*` helpers of `@objectstack/spec` that return
- * `{ type, …, ...config }`, by the index of their `config` argument. The config
- * is spread last, so each of its keys is that key of the built field and the
- * walk may follow it, held to the loaded value like any literal. The helpers
- * that write a key over the config (`autonumber`, `user`) or rebuild its
- * options (`select`) are not here and stay a `helper`.
- * `authored-source-codemod-42736.test.ts` holds the table to the installed
- * `Field` in both directions.
- */
-export const FIELD_CONFIG_ARGUMENT: ReadonlyMap<string, number> = new Map([
-  ...['text', 'textarea', 'number', 'boolean', 'date', 'datetime', 'time', 'currency', 'percent', 'url', 'email',
-    'phone', 'image', 'file', 'avatar', 'formula', 'summary', 'markdown', 'html', 'password', 'secret', 'location',
-    'address', 'richtext', 'color', 'signature', 'slider', 'qrcode', 'json'].map((name) => [name, 0] as const),
-  ...['lookup', 'masterDetail', 'code', 'rating', 'vector'].map((name) => [name, 1] as const),
-]);
-/** The seed helper: it reads the object it is handed and keeps none of it ({@link SEED_HELPER_READS}). */
-const SEED_HELPER = 'defineSeed';
-
-/**
- * Everything `defineSeed(object, …)` reads off the object, at run time and in
- * its parameter type (`*` is any key). Its result carries the object's name and
- * nothing else of it, so an edit at any other path changes nothing there: an
- * object handed to it is not a second use of such an edit. An edit AT one of
- * these is, and stays refused. `authored-source-codemod-42736.test.ts` records
- * the reads of the installed `defineSeed` and holds them to this list.
- */
-export const SEED_HELPER_READS: readonly (readonly string[])[] = [
-  ['name'],
-  ['fields', '*', 'type'],
-  ['fields', '*', 'multiple'],
-  ['systemFields', '*'],
-  ['managedBy'],
-  ['ownership'],
-  ['tenancy', 'enabled'],
-];
-
-/** Whether `defineSeed` reads what an edit at `path` (relative to the object) changes. */
-function seedHelperReads(path: readonly Segment[]): boolean {
-  return SEED_HELPER_READS.some((read) =>
-    path.every((seg, i) => i >= read.length || read[i] === '*' || read[i] === seg));
-}
 
 /** The stack composer, followed into the package bodies it assembles and nowhere else. */
 const STACK_COMPOSER = 'composeStacks';
@@ -1049,7 +946,13 @@ class SourceGraph {
         || (target.k === 'specMember' && target.member === 'create'));
     if (target?.k === 'specMember' && target.owner === 'Field') {
       const config = args[FIELD_CONFIG_ARGUMENT.get(target.member) ?? args.length];
-      if (config && !args.some((a) => ts.isSpreadElement(a))) return this.resolveExpr(file, config, trail);
+      if (config && !args.some((a) => ts.isSpreadElement(a))) {
+        const built = this.resolveExpr(file, config, trail);
+        if (built.k !== 'object') return built;
+        const call = `${this.snippet(file, callee)}(…)`;
+        const own = (FIELD_HELPER_KEYS.get(target.member) ?? []).map((k) => [k, call] as const);
+        return { ...built, helperKeys: new Map([...own, ...(built.helperKeys ?? [])]) };
+      }
     }
     if (!transparent) {
       const builder = `${this.snippet(file, callee)}(…)`;
@@ -1957,6 +1860,11 @@ class Planner {
       return { change, component, container, member, line: this.lineOf(file, node.node.getStart(file.sf)) };
     }
     const prop = g.findProp(node, member);
+    // A key taken out, on its own or as the old key of a rename.
+    const helper = change.op === 'delete' ? node.helperKeys?.get(member) : undefined;
+    if (helper !== undefined) {
+      refuse('helper', `\`${helper}\` writes \`${member}\` itself, so removing it from the config at ${g.at(file, prop)} would bring the helper's own value back`);
+    }
     if (change.op === 'set') {
       if (!ts.isPropertyAssignment(prop)) refuse('computed', `\`${member}\` is written as the binding \`${g.snippet(file, prop)}\`, not a literal`);
       this.provenLiteral(file, prop.initializer, rtObject[member]);
@@ -2278,7 +2186,8 @@ export async function planAuthoredSourceWrite(input: AuthoredSourceWriteInput): 
   const changes = diffStacks(input.normalized, migrated);
   const appliedPaths = applied.map((a) => parsePath(a.path));
   const destinations = applied.map((a) => moveDestination(a, input.normalized, migrated));
-  const sources = applied.map((a) => moveSource(a, input.normalized, migrated));
+  const sources = applied.map((a) => moveSource(a, input.normalized,
+    (path) => !deepEqual(valueAtPath(input.normalized, path), valueAtPath(migrated, path))));
   const moveEnds = applied.map((_, i) => [destinations[i], sources[i]].filter((end): end is Segment[] => !!end));
   const entriesOf = changes.map((c) => explainingEntries(appliedPaths, c.path, moveEnds));
 

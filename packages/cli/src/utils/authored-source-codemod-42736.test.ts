@@ -13,8 +13,10 @@
  *     second use still refuse `[shared]`; so does an edit at a key the helper
  *     reads. `SEED_HELPER_READS` is held to what the installed helper reads.
  *  2. A field built by a `Field.*` helper that spreads its config last is
- *     written in that config; the helpers that rewrite it are not followed.
- *     `FIELD_CONFIG_ARGUMENT` is held to the installed `Field`.
+ *     written in that config; the helpers that rewrite it are not followed. A
+ *     key the helper writes itself is never removed from it: the helper's own
+ *     value would come back. `FIELD_CONFIG_ARGUMENT` and `FIELD_HELPER_KEYS`
+ *     are held to the installed `Field`.
  *  3. A change reported at the place content moved TO is one unit with the
  *     removal at the place it came FROM, read from the entry's `from`.
  *  4. Elements a conversion adds after the ones an array had are written after
@@ -28,9 +30,13 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { Field, defineSeed, seedFile } from '@objectstack/spec/data';
 import type { MigrationApplication } from '@objectstack/spec/migrations';
-import { diffStacks, FIELD_CONFIG_ARGUMENT, moveSource, planAuthoredSourceWrite, SEED_HELPER_READS } from './authored-source-codemod.js';
+import { diffStacks, planAuthoredSourceWrite, type Segment } from './authored-source-codemod.js';
+import { FIELD_CONFIG_ARGUMENT, FIELD_HELPER_KEYS } from './authored-source-field-helpers.js';
+import { moveSource } from './authored-source-move-paths.js';
+import { SEED_HELPER_READS } from './authored-source-seed-helper.js';
 
 const root = mkdtempSync(join(tmpdir(), 'os-codemod-42736-'));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -190,10 +196,9 @@ export const companies = build(() => ({ object: 'company', records: [{ name: 'Ac
 
 describe('a field built by a `Field.*` helper is written in the config it spreads', () => {
   const LOOKUP = edit(COMPANY, "name: Field.text({ label: 'Name' }),", "parent: Field.lookup('company', { label: 'Parent', title: 'Units' }),");
-  const loaded = {
-    objects: [{ name: 'company', label: 'Company', fields: { parent: { type: 'lookup', reference: 'company', label: 'Parent', title: 'Units' } } }],
-  };
-  const run = (source: string, field: Record<string, unknown>, path: string) => planAuthoredSourceWrite({
+  const PARENT = { type: 'lookup', reference: 'company', label: 'Parent', title: 'Units' };
+  const stackOf = (parent: Record<string, unknown>) => ({ objects: [{ name: 'company', label: 'Company', fields: { parent } }] });
+  const run = (source: string, field: Record<string, unknown>, path: string, loaded = stackOf(PARENT)) => planAuthoredSourceWrite({
     configPath: writeProject({
       'objectstack.config.ts': "import * as objects from './src/objects';\n\nexport default { objects: Object.values(objects) };\n",
       'src/objects/index.ts': "export { Company } from './company.object';\n",
@@ -202,7 +207,7 @@ describe('a field built by a `Field.*` helper is written in the config it spread
     config: loaded,
     namedExports: [],
     normalized: loaded,
-    migrated: { objects: [{ ...loaded.objects[0], fields: { parent: field } }] },
+    migrated: stackOf(field),
     applied: [entry(path)],
   });
 
@@ -213,7 +218,7 @@ describe('a field built by a `Field.*` helper is written in the config it spread
   });
 
   it('refuses a key the helper supplied, not the config', async () => {
-    const p = await run(LOOKUP, { ...loaded.objects[0]!.fields.parent, reference: 'firm' }, 'objects[0].fields.parent.reference');
+    const p = await run(LOOKUP, { ...PARENT, reference: 'firm' }, 'objects[0].fields.parent.reference');
     expect(p.manual.map((m) => m.refusal.kind)).toEqual(['injected']);
   });
 
@@ -225,6 +230,45 @@ describe('a field built by a `Field.*` helper is written in the config it spread
       const p = await run(source, without, 'objects[0].fields.parent.title');
       expect(p.manual.map((m) => m.refusal.kind)).toEqual(['helper']);
     }
+  });
+
+  /** The file with `call` as its one field. */
+  const withField = (call: string) => edit(COMPANY, "name: Field.text({ label: 'Name' }),", `parent: ${call},`);
+  /** Plan the field `call` builds from `before` to `after`, reported at `key` of the field. */
+  const change = (call: string, before: Record<string, unknown>, after: Record<string, unknown>, key: string) =>
+    run(withField(call), after, `objects[0].fields.parent.${key}`, stackOf(before));
+
+  it.each([
+    ['max of Field.rating', "Field.rating(5, { label: 'R', max: 10 })",
+      { type: 'rating', max: 10, label: 'R' }, { type: 'rating', label: 'R' }, 'max', 'Field.rating(…)'],
+    ['reference of Field.lookup', "Field.lookup('company', { label: 'R', reference: 'firm' })",
+      { type: 'lookup', reference: 'firm', label: 'R' }, { type: 'lookup', label: 'R' }, 'reference', 'Field.lookup(…)'],
+    ['type of Field.text', "Field.text({ label: 'R', type: 'textarea' })",
+      { type: 'textarea', label: 'R' }, { label: 'R' }, 'type', 'Field.text(…)'],
+    ['the old key of a rename', "Field.rating(5, { label: 'R', max: 10 })",
+      { type: 'rating', max: 10, label: 'R' }, { type: 'rating', limit: 10, label: 'R' }, 'max', 'Field.rating(…)'],
+    ['the old key of a rename that also changes the value', "Field.rating(5, { label: 'R', max: 10 })",
+      { type: 'rating', max: 10, label: 'R' }, { type: 'rating', limit: 20, label: 'R' }, 'max', 'Field.rating(…)'],
+    ['a key of a helper inside another one\'s config', "Field.text(Field.lookup('company', { label: 'R', reference: 'firm' }))",
+      { type: 'lookup', reference: 'firm', label: 'R' }, { type: 'lookup', label: 'R' }, 'reference', 'Field.lookup(…)'],
+  ])('refuses to remove a key the helper writes itself: %s', async (_name, call, before, after, key, helper) => {
+    const p = await change(call, before, after, key);
+    expect(p.manual.map((m) => m.refusal.kind)).toEqual(['helper']);
+    expect(p.manual[0]!.refusal.reason).toContain(`\`${helper}\` writes \`${key}\` itself`);
+    expect(p.rewrites).toEqual([]);
+  });
+
+  it.each([
+    ['a new value for it', "Field.rating(5, { label: 'R', max: 10 })", "Field.rating(5, { label: 'R', max: 8 })",
+      { type: 'rating', max: 10, label: 'R' }, { type: 'rating', max: 8, label: 'R' }, 'max'],
+    ['a key taken out of its value', "Field.rating(5, { max: { of: 10, by: 2 } })", 'Field.rating(5, { max: { of: 10 } })',
+      { type: 'rating', max: { of: 10, by: 2 } }, { type: 'rating', max: { of: 10 } }, 'max.by'],
+    ['an element taken out of its value', "Field.rating(5, { max: [10] })", 'Field.rating(5, { max: [] })',
+      { type: 'rating', max: [10] }, { type: 'rating', max: [] }, 'max[0]'],
+  ])('writes an edit the config still wins over the helper with: %s', async (_name, call, edited, before, after, key) => {
+    const p = await change(call, before, after, key);
+    expect(p.manual).toEqual([]);
+    expect(p.rewrites[0]!.after).toBe(withField(edited));
   });
 
   it('`FIELD_CONFIG_ARGUMENT` is every installed helper that spreads its config last, at its index', () => {
@@ -245,6 +289,13 @@ describe('a field built by a `Field.*` helper is written in the config it spread
     expect(Object.fromEntries(FIELD_CONFIG_ARGUMENT)).toEqual(Object.fromEntries(found));
     for (const rewriting of ['user', 'autonumber', 'select']) expect(FIELD_CONFIG_ARGUMENT.has(rewriting)).toBe(false);
   });
+
+  it('`FIELD_HELPER_KEYS` is what each installed helper writes beside its config', () => {
+    const helpers = Field as unknown as Record<string, (...args: unknown[]) => Record<string, unknown>>;
+    const written = [...FIELD_CONFIG_ARGUMENT].map(([name, index]) =>
+      [name, Object.keys(helpers[name]!(...(index === 0 ? [{}] : ['probe', {}])))]);
+    expect(Object.fromEntries(FIELD_HELPER_KEYS)).toEqual(Object.fromEntries(written));
+  });
 });
 
 describe('content reported where it moved TO is one unit with its removal where it came FROM', () => {
@@ -252,16 +303,19 @@ describe('content reported where it moved TO is one unit with its removal where 
   const migrated = { objects: [{ name: 'a', lists: ['b'] }, { name: 'b', fields: { a: { kind: 'x' } } }] };
 
   it('reads the source from `PATH: VALUE`, and from nothing else', () => {
-    const at = (from: string, path = 'objects[0].lists') => moveSource({ from, path }, normalized, migrated);
+    const valueAt = (stack: unknown, path: readonly Segment[]) =>
+      path.reduce<unknown>((node, seg) => (node as Record<Segment, unknown> | undefined)?.[seg], stack);
+    const source = (from: string, path: string, before: unknown, after: unknown) => moveSource(
+      { from, path }, before, (at) => !isDeepStrictEqual(valueAt(before, at), valueAt(after, at)));
+    const at = (from: string) => source(from, 'objects[0].lists', normalized, migrated);
     expect(at('objects[1].fields.a.title: "Bs"')).toEqual(['objects', 1, 'fields', 'a', 'title']);
     expect(at('objects[1].fields.a.title')).toBeNull();
     expect(at('objects[1].fields.a.kind: "x"')).toBeNull(); // the chain left it as it was
     expect(at('objects[7].fields.a.title: "Bs"')).toBeNull();
     expect(at('"Bs"')).toBeNull();
     const inPackage = (stack: unknown) => ({ packages: [{ manifest: stack }] });
-    expect(moveSource(
-      { from: 'objects[1].fields.a.title: "Bs"', path: 'packages[0].manifest.objects[0].lists' },
-      inPackage(normalized), inPackage(migrated),
+    expect(source(
+      'objects[1].fields.a.title: "Bs"', 'packages[0].manifest.objects[0].lists', inPackage(normalized), inPackage(migrated),
     )).toEqual(['packages', 0, 'manifest', 'objects', 1, 'fields', 'a', 'title']);
   });
 
