@@ -195,6 +195,7 @@ const pt = {
     undone: 'Alteração desfeita',
     undoneOperation: 'Desfazer: {{description}}',
     redoneOperation: 'Refazer: {{description}}',
+    undoConflict: 'Este registro foi alterado depois dessa ação, por isso os valores mais recentes foram mantidos.',
   },
   validation: {
     required: "{{field}} é obrigatório",

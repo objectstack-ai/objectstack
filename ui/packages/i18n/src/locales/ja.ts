@@ -193,6 +193,7 @@ const ja = {
     undone: '変更を元に戻しました',
     undoneOperation: '元に戻す: {{description}}',
     redoneOperation: 'やり直す: {{description}}',
+    undoConflict: 'この操作の後にレコードが変更されたため、最新の内容を維持しました。',
   },
   validation: {
     required: "{{field}}は必須です",

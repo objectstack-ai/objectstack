@@ -207,6 +207,7 @@ const ar = {
     undone: 'تم التراجع عن التغيير',
     undoneOperation: 'تراجع: {{description}}',
     redoneOperation: 'إعادة: {{description}}',
+    undoConflict: 'تم تغيير هذا السجل بعد ذلك الإجراء، لذا تم الاحتفاظ بأحدث قيمه.',
   },
   validation: {
     required: "{{field}} مطلوب",

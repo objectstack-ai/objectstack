@@ -257,6 +257,9 @@ const en = {
     // the word order around it.
     undoneOperation: 'Undo: {{description}}',
     redoneOperation: 'Redo: {{description}}',
+    // The body of the "Save conflict" toast when an Undo or Redo is refused
+    // because the record changed after the operation (objectstack#42809).
+    undoConflict: 'This record was changed after that action, so its latest values were kept.',
   },
   validation: {
     required: '{{field}} is required',

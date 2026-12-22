@@ -139,6 +139,22 @@ describe('element:metadata_viewer', () => {
       expect(codes).not.toContain('stage');
     });
 
+    it('titles a rule that has no label by its lifecycle, never by the rule name', async () => {
+      const object = {
+        name: 'crm_case',
+        label: '工单',
+        fields: { status: { type: 'select', label: '状态', options: [{ value: 'new', label: '新建', default: true }] } },
+        validations: [{ type: 'state_machine', name: 'case_status_progression', field: 'status', transitions: { new: [] } }],
+      };
+      const getItem = vi.fn(async (type: string) => (type === 'object' ? object : null));
+      const { container } = render(<Viewer getItem={getItem} properties={{ type: 'state_machine', object: 'crm_case', name: 'case_status_progression' }} />);
+      await waitFor(() => expect(container.textContent).toContain('Lifecycle of 工单'));
+      expect(container.textContent).toContain('field 状态');
+      expect(container.textContent).not.toContain('case_status_progression');
+      // Said once, as the title: the subtitle keeps only the field.
+      expect(container.textContent!.split('Lifecycle of').length).toBe(2);
+    });
+
     it('falls back to the API name as a code chip when the object or field carries no label', async () => {
       const object = {
         name: 'ticket',

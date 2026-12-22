@@ -202,6 +202,7 @@ const zh = {
     undone: '已撤销更改',
     undoneOperation: '撤销：{{description}}',
     redoneOperation: '重做：{{description}}',
+    undoConflict: '此记录在该操作之后又被修改，已保留最新的内容。',
   },
   validation: {
     required: '{{field}}不能为空',

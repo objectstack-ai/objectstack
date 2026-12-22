@@ -95,6 +95,11 @@ instead and keeps the bar's elapsed length. On release `ObjectGantt` issues an
 optimistic local patch and a `dataSource.update(objectName, recordId, { [startDateField]: …,
 [endDateField]: … })`. If the request fails the local state is reverted.
 
+`ObjectGantt` draws date-times in the display zone, the workspace's time zone in
+the console, so a bar starts on the day the record page shows, and a drag writes
+back the moment that calendar reads. A view's `timeZone` moves one chart onto
+another zone's calendar. A date-only value stays on its own day in every zone.
+
 When you embed the lower-level `<GanttView>` directly, pass `onTaskUpdate`
 to opt in:
 
