@@ -1208,6 +1208,37 @@ describe('RecordAttachmentsPanel — the name opens the in-page preview (objects
     expect(openSpy).not.toHaveBeenCalledWith(expect.stringContaining('copy-f3'), expect.anything(), expect.anything());
   });
 
+  it('a workbook the preview door cut to its first rows says so above the copy (objectstack#42573)', async () => {
+    const book = {
+      ...ROW,
+      id: 'a4',
+      file_id: 'f4',
+      file_name: 'ledger.xlsx',
+      mime_type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    };
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/preview/url')) {
+        return new Response(
+          JSON.stringify({
+            success: true,
+            data: { url: '/api/v1/storage/_local/raw/copy-f4', truncation: { maxSheetRows: 1000, maxWorkbookRows: 10000 } },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return signed(url.match(/files\/(\w+)\/url/)![1]!);
+    });
+    setup(makeDataSource({ find: vi.fn(async () => [...ROWS, book]) }));
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'ledger.xlsx' }));
+    const dialog = await screen.findByTestId('file-preview-dialog');
+    await waitFor(() => expect(dialog.querySelector('iframe')?.getAttribute('src')).toContain('/api/v1/storage/_local/raw/copy-f4'));
+    expect(
+      within(dialog).getByText('Showing the first 1000 rows of each sheet. Download the file for the full content.'),
+    ).toBeInTheDocument();
+  });
+
   it('a reader the download refuses is refused by the Office preview, with the download\'s copy', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => refusal(403, 'ATTACHMENT_DOWNLOAD_DENIED'));
     setup(makeDataSource({ find: vi.fn(async () => ROWS) }));

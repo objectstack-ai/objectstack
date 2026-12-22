@@ -63,6 +63,7 @@
 import * as React from 'react';
 import { AlertTriangle, Ban, CheckCircle2, ChevronsUpDown, CircleHelp, Globe, Loader2, Lock, Play, ServerOff, XCircle } from 'lucide-react';
 import { Button, Input, Switch, cn } from '@object-ui/components';
+import { formatDateTimeStamp } from '@object-ui/core';
 import { RecordPickerDialog } from '@object-ui/fields';
 import { useAdapter } from '@object-ui/react';
 import { useDisplayLocale } from '@object-ui/i18n';
@@ -761,17 +762,16 @@ export function allowanceSpentUntil(error: AgentRunRefusal, now = Date.now()): n
 }
 
 /**
- * `resetsAt` as a date and time in the panel's locale, else the display locale
- * (`useDisplayLocale()`): never the machine's locale, which `undefined` would be.
+ * `resetsAt` in the display zone, on the face the Runs panels draw, in the
+ * panel's locale, else the display locale (`useDisplayLocale()`): never the
+ * machine's locale, which `undefined` would be.
  */
 export function formatAllowanceResetsAt(resetsAt: string, locale: string | undefined, displayLocale: string): string {
-  const at = new Date(resetsAt);
-  const options: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle: 'short' };
   try {
-    return at.toLocaleString(locale || displayLocale, options);
+    return formatDateTimeStamp(resetsAt, { locale: locale || displayLocale });
   } catch {
     // A malformed panel locale tag: the display locale answers instead.
-    return at.toLocaleString(displayLocale, options);
+    return formatDateTimeStamp(resetsAt, { locale: displayLocale });
   }
 }
 

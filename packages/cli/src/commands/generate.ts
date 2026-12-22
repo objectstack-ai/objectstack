@@ -1430,6 +1430,14 @@ function tsString(value: string): string {
   return `'${value.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\r/g, '\\r').replace(/\n/g, '\\n')}'`;
 }
 
+/**
+ * `value` as the text of a block comment. A label is free text, so the one
+ * sequence that would end the comment is written with an escaping backslash.
+ */
+function blockCommentText(value: unknown): string {
+  return String(value).replace(/\*\//g, '*\\/');
+}
+
 /** The title field's `label`, when the stack declares one as a plain string. */
 function displayFieldLabelOf(item: Record<string, unknown>, field: string): { displayFieldLabel?: string } {
   const declared = (item.fields as Record<string, unknown>)[field];
@@ -1933,7 +1941,7 @@ export function generateTypesFromConfig(config: Record<string, unknown>): string
       .join('');
     const fields = (obj.fields ?? {}) as Record<string, Record<string, unknown>>;
 
-    lines.push(`/** ${String(obj.label || typeName)} record type */`);
+    lines.push(`/** ${blockCommentText(obj.label || typeName)} record type */`);
     lines.push(`export interface ${typeName}Record {`);
     lines.push('  id: string;');
 
@@ -1944,7 +1952,7 @@ export function generateTypesFromConfig(config: Record<string, unknown>): string
       const tsType = fieldTypeToTs(fType, declaredMultiValued(fType, fieldDef));
       const required = fieldDef.required ? '' : '?';
       if (fieldDef.label) {
-        lines.push(`  /** ${fieldDef.label} */`);
+        lines.push(`  /** ${blockCommentText(fieldDef.label)} */`);
       }
       lines.push(`  ${fieldName}${required}: ${tsType};`);
     }

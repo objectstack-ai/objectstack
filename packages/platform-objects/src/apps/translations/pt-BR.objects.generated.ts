@@ -2388,7 +2388,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       expires_at: {
         label: "Expira em",
-        help: "Quando a chave deixa de poder ser usada para verificar tokens"
+        help: "Quando a chave deixa de assinar novos tokens. Os tokens que ela assinou continuam verificáveis por mais 30 dias."
       }
     }
   },

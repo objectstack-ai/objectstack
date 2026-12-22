@@ -133,12 +133,12 @@ export interface HomeInboxData {
    * so nine unread messages read as "9" on the bell and "5" on the card two
    * hundred pixels below — one page, one question, two numbers.
    *
-   * Deliberately the bell's own fold (`groupNotifications`, by `(topic,
-   * title)`) over the bell's own rows, rather than the pre-slice length of the
-   * list above: that length is title-folded and drops blank titles, so it
-   * agrees with the bell on ordinary data and disagrees when two topics share a
-   * title. "Agrees usually" between two derivations of one number is exactly
-   * what #4316 was; one fold, applied twice, cannot drift.
+   * Deliberately the bell's own fold (`groupNotifications`, by topic, title
+   * and linked record) over the bell's own rows, rather than the pre-slice
+   * length of the list above: that length is title-folded and drops blank titles, so it
+   * agrees with the bell on ordinary data and disagrees when two topics, or
+   * two records of one topic, share a title. "Agrees usually" between two
+   * derivations of one number is exactly what #4316 was; one fold, applied twice, cannot drift.
    */
   unreadTopicCount: number;
   /** Whether `notifications` is an answer — see {@link HomeInboxStatus}. */

@@ -753,6 +753,20 @@ export function createTempAppWithRouting(tmpDir: string, routes: RouteInfo[], ap
   writeGeneratedFiles(tmpDir, buildRoutedAppFiles(routes, appConfig, currentContext()));
 }
 
+/** `value` as the text of an HTML element. */
+function escapeHtmlText(value: unknown): string {
+  return String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+/**
+ * `value` as a JSX attribute value. A quoted attribute has no escape for its
+ * own quote and decodes entities, so a value holding either is written as an
+ * expression; any other keeps the quoted form.
+ */
+function jsxAttributeValue(value: string): string {
+  return /["&\r\n]/.test(value) ? `{${JSON.stringify(value)}}` : `"${value}"`;
+}
+
 /**
  * Every file `createTempAppWithRouting` writes, as `relative path -> contents`.
  *
@@ -776,7 +790,7 @@ export function buildRoutedAppFiles(
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>${(appConfig as any)?.title || 'Object UI App'}</title>
+    <title>${escapeHtmlText((appConfig as any)?.title || 'Object UI App')}</title>
   </head>
   <body>
     <div id="root"></div>
@@ -800,7 +814,7 @@ export function buildRoutedAppFiles(
     schemaImports.push(`import ${schemaVarName} from './schemas/${schemaFileName}';`);
 
     // Add route component
-    routeComponents.push(`        <Route path="${route.path}" element={<SchemaRenderer schema={${schemaVarName}} />} />`);
+    routeComponents.push(`        <Route path=${jsxAttributeValue(route.path)} element={<SchemaRenderer schema={${schemaVarName}} />} />`);
   });
 
   // Create theme-provider.tsx
