@@ -119,6 +119,17 @@ describe('cutXlsxForPreview (objectstack#42573)', () => {
       expect(out.bytes).toBe(source);
     });
 
+    it('a sheet whose kept part passes the kept-bytes cap (a huge tail after the rows)', async () => {
+      // 1,100 rows, so the sheet is cut, then a <mergeCells> tail of 17 MiB that would all be kept.
+      const head = sheetXml(1100).toString('utf8').split('</sheetData>')[0];
+      const merge = '<mergeCell ref="A1:B2"/>'.repeat(Math.ceil((17 * 1024 * 1024) / 24));
+      const sheet = Buffer.from(`${head}</sheetData><mergeCells>${merge}</mergeCells></worksheet>`, 'utf8');
+      const source = workbook([sheet]);
+      const out = await cutXlsxForPreview(source, { maxSheetRows: 1000, maxWorkbookRows: 10_000 });
+      expect(out).toMatchObject({ cut: false, fallback: 'the kept-bytes cap' });
+      expect(out.bytes).toBe(source);
+    });
+
     it('an entry whose deflate stream is corrupt', async () => {
       const source = workbook([sheetXml(3000)]);
       const entries = unzip(source);

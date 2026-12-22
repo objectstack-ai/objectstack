@@ -26,10 +26,10 @@
  * It reads no XML: a byte scan for the `sheetData` and `row` tags is the
  * whole parse, so there is no entity handling to abuse. It inflates at most
  * `maxInflatedBytes` per workbook, in chunks, yielding to the event loop
- * between them. Anything it does not understand (not a zip, a zip64 or
+ * between them, and keeps at most `maxKeptBytes` of any one sheet. Anything it does not understand (not a zip, a zip64 or
  * encrypted entry, a compression method other than stored or deflated, a
  * sheet without an unprefixed `<sheetData>`, an entry that fails to inflate,
- * the inflate cap) answers the original bytes with the reason, and the
+ * the inflate cap, the kept-bytes cap) answers the original bytes with the reason, and the
  * conversion goes ahead on them as it did before this cut existed. It never
  * throws.
  */
@@ -42,8 +42,14 @@ export interface XlsxCutLimits {
   maxWorkbookRows: number;
   /** Sheets that together inflate to at most this are not looked into. @default 2 MiB */
   smallSheetBytes?: number;
-  /** The most bytes inflated for one workbook; past it the original is sent. @default 1 GiB */
+  /** The most bytes inflated for one workbook; past it the original is sent. @default 512 MiB */
   maxInflatedBytes?: number;
+  /**
+   * The most bytes one sheet's copy may keep (its kept rows plus everything
+   * outside `<sheetData>`); past it the original is sent. It bounds what is
+   * held in memory and deflated in one go. @default 16 MiB
+   */
+  maxKeptBytes?: number;
 }
 
 export interface XlsxCutResult {
@@ -58,7 +64,8 @@ export interface XlsxCutResult {
 }
 
 export const DEFAULT_SMALL_SHEET_BYTES = 2 * 1024 * 1024;
-export const DEFAULT_MAX_INFLATED_BYTES = 1024 * 1024 * 1024;
+export const DEFAULT_MAX_INFLATED_BYTES = 512 * 1024 * 1024;
+export const DEFAULT_MAX_KEPT_BYTES = 16 * 1024 * 1024;
 
 const SIG_LOCAL = 0x04034b50;
 const SIG_CENTRAL = 0x02014b50;
@@ -186,13 +193,20 @@ class SheetScan {
   /** The last byte of the `<sheetData` start tag seen so far (to tell `/>`). */
   private lastTagByte = '';
   private readonly kept: Buffer[] = [];
+  private keptBytes = 0;
   rows = 0;
   cut = false;
 
-  constructor(private readonly allowance: number) {}
+  constructor(
+    private readonly allowance: number,
+    private readonly maxKeptBytes: number,
+  ) {}
 
   private keep(s: string): void {
-    if (s.length > 0) this.kept.push(Buffer.from(s, 'latin1'));
+    if (s.length === 0) return;
+    this.keptBytes += s.length;
+    if (this.keptBytes > this.maxKeptBytes) throw new NotUnderstood('the kept-bytes cap');
+    this.kept.push(Buffer.from(s, 'latin1'));
   }
 
   push(chunk: Buffer, final = false): void {
@@ -422,7 +436,7 @@ export async function cutXlsxForPreview(source: Buffer, limits: XlsxCutLimits): 
     const replaced = new Map<CentralEntry, Replacement>();
     for (const sheet of sheets) {
       const allowance = Math.max(0, Math.min(limits.maxSheetRows, workbookLeft));
-      const scan = new SheetScan(allowance);
+      const scan = new SheetScan(allowance, limits.maxKeptBytes ?? DEFAULT_MAX_KEPT_BYTES);
       await scanEntry(source, sheet, scan, budget);
       const kept = scan.finish();
       workbookLeft -= Math.min(scan.rows, allowance);
