@@ -22,11 +22,12 @@ The draft reads withhold a disabled package's draft, but these writes still reac
   - the discard is refused `409 RESOURCE_CONFLICT` and removes nothing.
 
   Types read by package (`app`, `page`, `dashboard` and others) already refused both.
-- **With the environment's own published row beside the disabled package's own**, every type, those read by package included (`skill`, `permission`, `email_template`, `webhook` and others): the draft save and the discard are refused `409 RESOURCE_CONFLICT`, the save also where the package has no draft yet.
+- **With the environment's own published row beside the disabled package's own**, every type, those read by package included (`skill`, `permission`, `email_template`, `webhook` and others): the draft save and the discard are refused `409 RESOURCE_CONFLICT`, the save also where the package has no draft yet. The reads serve the environment's item there, but no write naming no package can draft it until the package is enabled; before, that save wrote the package's hidden draft instead.
+- **With a draft of no package beside the disabled package's own published row**, for a type not read by package: the draft save is refused `409 RESOURCE_CONFLICT`, where it moved that draft into the disabled package. The draft read still serves the draft and the discard still removes it.
 - **Where an enabled package holds the name with no stored row**:
   - the discard is refused `409 RESOURCE_CONFLICT` for `position` and `form` shipped in code;
   - the draft save is refused `409 RESOURCE_CONFLICT` for the types read by package whose save was accepted there (`dashboard`, `report`, `email_template`), where the item is not a managed package's. A managed package's item was already refused `403 NOT_OVERRIDABLE`.
 
-Unchanged: every draft of an enabled package, and every write that names its package. The per-item publish naming no package still makes a disabled package's lone draft live in two cases (#43328): for a type not read by package, with no published item or only that package's own; and for an `app`, `page` or `action` whose name an enabled package ships in code.
+Unchanged: every draft of an enabled package, and every write that names its package. The per-item publish naming no package still makes a disabled package's lone draft live in two cases (#43328): for a type not read by package, with no published item or only that package's own; and for an `app`, `page` or `action` whose name an enabled package ships in code. It also still promotes a draft of no package into a disabled package's published row, for a type not read by package (#43328).
 
 To write the disabled package's draft, name the package (`?package=` on the REST door, `packageId` in process) or enable it.

@@ -789,8 +789,9 @@ export function draftsWithheldBesideEnvironmentItem(
   name: string,
   activeRows: ReadonlyArray<{ metadata?: unknown }>,
 ): ((packageId: string) => boolean) | undefined {
-  if (typeof registry?.isPackageDisabled !== 'function') return undefined;
   const singular = pluralToSingular(type);
+  // A disable never hides a `package` item from the reads.
+  if (typeof registry?.isPackageDisabled !== 'function' || singular === 'package') return undefined;
   const bodyOf = (metadata: unknown): unknown => {
     if (typeof metadata !== 'string') return metadata;
     try { return JSON.parse(metadata); } catch { return undefined; }

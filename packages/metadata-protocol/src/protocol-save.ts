@@ -4120,6 +4120,11 @@ export function packagelessHolderRefusal(
  *    that holder's address and never asks this, `soleEnabledRowHolder`; an
  *    item a managed package ships is refused earlier, `NOT_OVERRIDABLE`.)
  *
+ * A package-unbound draft beside the disabled package's published row is
+ * served by the draft read, but the save adopts it into that package, so the
+ * save is refused by where the draft would be stored, and says so. A `package`
+ * item is exempt, as the reads never hide one (`withheldByDisable`).
+ *
  * The same family (`409 RESOURCE_CONFLICT`, the `?package=` remedy), and like
  * it names no disabled package. FROM (`main` a9696c4d): wherever this now
  * answers, the save wrote the disabled package's draft and the discard
@@ -4133,12 +4138,13 @@ export function disabledDraftAddressRefusal(
     packageId: string | null,
 ): (Error & { code: 'RESOURCE_CONFLICT'; status: 409 }) | undefined {
     const registry = host.engine?.registry as HolderRegistry | undefined;
-    if (packageId === null || registry?.isPackageDisabled?.(packageId) !== true) return undefined;
-    const nothing = verb === 'save' ? 'Nothing was written.' : 'Nothing was deleted.';
+    if (packageId === null || pluralToSingular(shownType) === 'package' || registry?.isPackageDisabled?.(packageId) !== true) return undefined;
+    const outcome = verb === 'save'
+        ? `Nothing was written. A save naming no package would store the draft of ${shownType} '${name}' in a disabled package, where no read shows it until that package is enabled.`
+        : `Nothing was deleted. The draft of ${shownType} '${name}' that a delete naming no package reaches belongs to a disabled package, and no read shows it until that package is enabled.`;
     const err = new Error(
         `Name the package this ${verb} is for, then send it again: on the REST door add ?package= with the package id, `
-        + `in process pass packageId. ${nothing} The draft of ${shownType} '${name}' that a ${verb} naming no package `
-        + `reaches belongs to a disabled package, and no read shows it until that package is enabled.`,
+        + `in process pass packageId. ${outcome}`,
     ) as Error & { code: 'RESOURCE_CONFLICT'; status: 409 };
     err.code = 'RESOURCE_CONFLICT';
     err.status = 409;

@@ -120,6 +120,7 @@ const BODIES: Record<string, (label: string) => Row> = {
     position: (label) => ({ name: NAME, label }),
     doc: (label) => ({ name: NAME, label, content: label }),
     skill: (label) => ({ name: NAME, label, description: label, instructions: label, tools: [] }),
+    package: (label) => ({ name: NAME, label }),
     dashboard: (label) => ({ name: NAME, label, widgets: [] }),
     form: (label) => ({ name: NAME, label, object: 'acmeoff_task', type: 'simple', sections: [{ label: 'S', fields: [{ field: 'name' }] }] }),
 };
@@ -240,12 +241,13 @@ describe('[#42826] with no other holder, the draft save and the discard of a dis
 });
 
 describe('[#42826] beside another holder or row, a draft address that is still a disabled package\'s is refused, of every type', () => {
-    async function expectNamePackageRefusal(write: () => Promise<unknown>): Promise<void> {
+    async function expectNamePackageRefusal(write: () => Promise<unknown>): Promise<{ message: string }> {
         const error = await refused(write);
         expect(error).toMatchObject({ status: 409, code: 'RESOURCE_CONFLICT' });
         expect(error.message).toContain('Name the package');
         expect(error.message).toContain('?package=');
         expect(error.message).not.toContain(OFF);
+        return error;
     }
 
     // `skill` is read by package: `packagelessHolderRefusal` finds the
@@ -293,9 +295,20 @@ describe('[#42826] beside another holder or row, a draft address that is still a
         const d = await arrange(type, [['liveOff', 'active', OFF], ['orphan', 'draft', null]]);
         const before = d.stored();
         expect((await d.readDraft()).item).toMatchObject({ label: 'orphan' });
-        await expectNamePackageRefusal(() => d.save());
+        // The message is about where the save would store it: the reads do show this draft.
+        expect((await expectNamePackageRefusal(() => d.save())).message).toContain('would store the draft');
         expect(d.stored()).toEqual(before);
         await d.discard();
         expect(d.stored()).toEqual([`active:liveOff@${OFF}`]);
+    });
+
+    it.each<readonly [string, readonly Seed[]]>([
+        ['no published row', []],
+        ['the environment\'s own published row', [['live', 'active', null]]],
+    ])('CONTROL: package, %s: a disable hides no `package` item, so its draft is read and stays the address', async (_cell, beside) => {
+        const d = await arrange('package', [...beside, HIDDEN]);
+        expect((await d.readDraft()).item).toMatchObject({ label: 'hidden' });
+        await d.discard();
+        expect(d.stored()).toEqual(beside.map(([label, state]) => `${state}:${label}@null`));
     });
 });
