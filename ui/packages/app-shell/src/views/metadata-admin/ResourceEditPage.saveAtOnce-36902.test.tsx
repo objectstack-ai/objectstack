@@ -32,6 +32,9 @@ import '@testing-library/jest-dom/vitest';
 import '@objectstack/lint';
 // The source under test reaches a dynamic import of this module too (`ToolBindingFields`): its first load is paid here, at collection, never inside a case's clock.
 import '@objectstack/metadata-core';
+// …and of these two (`formula-return`, and `evalPermissionsLoader`), the same way.
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 import * as React from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
