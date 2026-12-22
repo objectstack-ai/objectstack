@@ -310,7 +310,10 @@ export const ImportRequestSchema = lazySchema(() => z.object({
       'never created, on a dry run as on the import. So does a row matched by a number field whose value ' +
       'the field cannot hold exactly (an integer past 2^53, or a decimal with more digits than a ' +
       'double carries), with `INEXACT_MATCH_KEY`: rounded, it would match another record, so keep numbers ' +
-      'that long in a text field. In `update` / `upsert`, a key (this field, or the ' +
+      'that long in a text field. So does a row matched by any other field sent a JSON number past 2^53. A ' +
+      'decimal sent as a JSON number, or a number cell of an xlsx file matched by a text field, has lost ' +
+      'those digits before it is read, so it is matched as the number it reads as: send long numbers as ' +
+      'strings, or in text cells. In `update` / `upsert`, a key (this field, or the ' +
       'named mapping\'s `upsertKey` it falls back to) naming a field that holds a list or a structured ' +
       'value — a `multiple: true` select, radio, lookup, user, file or image field, a `multiselect`, ' +
       '`checkboxes` or `tags` field, or a `json`, `composite`, `repeater`, `record`, `location`, ' +

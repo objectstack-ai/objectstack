@@ -444,7 +444,8 @@ function numberCellLiteral(raw: unknown): { literal: string; negative: boolean }
  * than a double carries. As an amount that is a rounding. As a match key it is
  * another record's key: a file holding `9007199254740993` updated the record
  * keyed `9007199254740992` and reported success. `false` for a cell that is no
- * number at all, which is that cell's own error.
+ * number at all, which is that cell's own error, and for a decimal handed over
+ * as a JavaScript number, whose lost digits nothing here can see.
  */
 export function isInexactNumberCell(raw: unknown): boolean {
   if (typeof raw === 'number') return isInexactInteger(raw);
@@ -1161,10 +1162,12 @@ export async function coerceRow(
    */
   keptOptionValues: Record<string, string[]>;
   /**
-   * [#42994] The number fields whose cell the coerced number does not name
-   * exactly ({@link isInexactNumberCell}). The value is stored rounded as any
-   * other number is; the import runner refuses the row only when it is matched
-   * by one of them.
+   * [#42994] The fields whose stored value does not name the cell's own: a
+   * number field's cell the number it reads as does not spell back
+   * ({@link isInexactNumberCell}), and, on a field of any type, a JavaScript
+   * number past 2^53, whose digits were lost when its JSON was parsed. The
+   * value is stored as it is; the import runner refuses the row only when it
+   * is matched by one of them.
    */
   inexactNumbers: string[];
 }> {
@@ -1224,7 +1227,7 @@ export async function coerceRow(
     }
     if (res.value !== undefined) data[key] = res.value;
     if (res.keptOptionValues && res.keptOptionValues.length > 0) keptOptionValues[key] = res.keptOptionValues;
-    if (res.inexact) inexactNumbers.push(key);
+    if (res.inexact || isInexactInteger(rawRow[key])) inexactNumbers.push(key);
   }
   return { data, errors, keptOptionValues, inexactNumbers };
 }

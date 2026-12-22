@@ -3,6 +3,7 @@
 import { isMultiValueField, NUMERIC_VALUE_TYPES, STRUCTURED_JSON_TYPES } from '@objectstack/spec/data';
 import { isMatchKeySets } from '@objectstack/spec/api';
 import { isFederatedObject, resolveTenantFieldName } from '../security/tenant-field.js';
+import { isInexactInteger } from './exact-number.js';
 import { isInexactNumberCell } from './import-coerce.js';
 
 /**
@@ -36,12 +37,14 @@ import { isInexactNumberCell } from './import-coerce.js';
  * lookup, is no key for {@link rowsSharingKey}, and each door refuses it with
  * its own row code, `NON_SCALAR_MATCH_KEY`: it never matches and never creates.
  *
- * ⛔ A key value a number field cannot hold exactly names no record (#42994).
- * An integer past 2^53, or a decimal with more digits than a double carries,
- * reads as a number other values read as too, so the lookup found another
- * record and overwrote it. The key set a row is matched by is judged, not the
- * others; the row is answered `'inexact'` before any lookup, is no key for
- * {@link rowsSharingKey}, and each door refuses it with `INEXACT_MATCH_KEY`.
+ * ⛔ A key value whose digits a number does not hold names no record (#42994).
+ * In a number field, an integer past 2^53, or a decimal with more digits than a
+ * double carries, reads as a number other values read as too; and a value that
+ * arrives as a JavaScript number past 2^53 already is one, whatever the field's
+ * type. The lookup found another record and overwrote it. The key set a row is
+ * matched by is judged, not the others; the row is answered `'inexact'` before
+ * any lookup, is no key for {@link rowsSharingKey}, and each door refuses it
+ * with `INEXACT_MATCH_KEY`.
  */
 
 /** The ordered key sets a `matchFields` value names: one set is the one-element case. */
@@ -84,10 +87,12 @@ function nonScalarMatchKeyFields(
 }
 
 /**
- * [#42994] The number fields of any key set whose value on this row its field
- * cannot hold exactly (`isInexactNumberCell`), for a door that reads its rows'
- * `data` as sent. The import asks its cell coercion instead
- * (`coerceRow`'s `inexactNumbers`), which has read the cell already.
+ * [#42994] The fields of any key set whose value on this row no longer names
+ * one record: a number field whose value it cannot hold exactly
+ * (`isInexactNumberCell`), or a field of any type sent a JavaScript number past
+ * 2^53. For a door that reads its rows' `data` as sent. The import asks its
+ * cell coercion instead (`coerceRow`'s `inexactNumbers`), which has read the
+ * cell already.
  */
 export function inexactKeyFields(
   keySets: readonly string[][],
@@ -95,7 +100,24 @@ export function inexactKeyFields(
   fields: Readonly<Record<string, { type?: string } | undefined>>,
 ): string[] {
   return [...new Set(keySets.flat())].filter((f) =>
-    NUMERIC_VALUE_TYPES.has(fields[f]?.type ?? '') && isInexactNumberCell(data[f]));
+    isInexactInteger(data[f]) || (NUMERIC_VALUE_TYPES.has(fields[f]?.type ?? '') && isInexactNumberCell(data[f])));
+}
+
+/**
+ * [#42994] The sentence an `'inexact'` row is refused with, and the fields it
+ * names. A number field cannot keep the value, so the way out is a text field
+ * (`import_inexact_match_key`). Any other field could, and was sent a number:
+ * the way out is to send the digits as a string
+ * (`import_inexact_match_key_sent_as_number`), said first where a key has both.
+ */
+export function inexactKeyRefusal(
+  inexactFields: readonly string[],
+  typeOf: (field: string) => string | undefined,
+): { messageKey: string; fields: readonly string[] } {
+  const sentAsNumber = inexactFields.filter((f) => !NUMERIC_VALUE_TYPES.has(typeOf(f) ?? ''));
+  return sentAsNumber.length > 0
+    ? { messageKey: 'import_inexact_match_key_sent_as_number', fields: sentAsNumber }
+    : { messageKey: 'import_inexact_match_key', fields: inexactFields };
 }
 
 /**
@@ -172,7 +194,7 @@ export async function findExisting(args: {
   keySets: readonly string[][];
   data: Readonly<Record<string, unknown>>;
   scope: { field: string; organization: string } | null;
-  /** The row's number fields whose value the field cannot hold exactly (#42994). */
+  /** The row's fields whose value no longer names one record (#42994, {@link inexactKeyFields}). */
   inexactFields?: readonly string[];
   read: (where: Record<string, unknown>, limit: number) => Promise<readonly Record<string, any>[]>;
 }): Promise<{ match: MatchVerdict; keySet: string[]; nonScalarFields?: string[]; inexactFields?: string[] }> {
@@ -210,9 +232,9 @@ export async function findExisting(args: {
  * key columns failed coercion) or blank on every key set has no key here; its
  * own row report answers for it, and so does a row with a key value that is an
  * object or an array (`nonScalarMatchKeyFields`), which is refused as
- * such and not as a duplicate. So does a row whose key a number field cannot
- * hold exactly (`inexactFieldsPerRow`, index-aligned): two such rows look
- * alike only after the rounding.
+ * such and not as a duplicate. So does a row whose key lost its digits to a
+ * number (`inexactFieldsPerRow`, index-aligned): two such rows look alike only
+ * after the rounding.
  */
 export function rowsSharingKey(
   keyedRows: ReadonlyArray<Readonly<Record<string, unknown>> | undefined>,

@@ -115,6 +115,9 @@
  * field cannot hold exactly (`INEXACT_MATCH_KEY`, #42994): an integer past
  * 2^53, or a decimal with more digits than a double carries. Rounded, it would
  * match another record. Same two names, same two doors.
+ * `import_inexact_match_key_sent_as_number` is the same refusal on a field that
+ * could keep the digits but was sent a JSON number past 2^53: its way out is to
+ * send a string, not to change the field.
  *
  * `public_form_file_refused` is the public form submit door's sentence for a
  * value in a file field (`POST /forms/:slug/submit`, wire code
@@ -243,6 +246,7 @@ export const BUILTIN_VALIDATION_MESSAGES: Record<string, Record<string, string>>
     import_ambiguous_match: 'The match key ({{label}}) matches more than one record, so the row was not written: match on fields whose values identify one record',
     import_non_scalar_match_key: 'The row\'s value for {{label}} is a list or an object, so it cannot be a match key and the row was not written: give each match key field one plain value (a code, a number, a date)',
     import_inexact_match_key: 'The row\'s value for {{label}} has more digits than a number field holds exactly, so it could match another record and the row was not written: keep numbers this long in a text field and match on that field',
+    import_inexact_match_key_sent_as_number: 'The row\'s value for {{label}} was sent as a number too long to keep all its digits, so it could match another record and the row was not written: send it as a string of its digits',
     public_form_file_refused: '{{label}} cannot take a file here: an anonymous public-form submission carries no file. Leave it empty, or sign in and provide the file from your account.',
     anonymous_write_file_refused: '{{label}} cannot take a file here: an anonymous write carries no file. Leave it empty, or sign in and provide the file from your account.',
   },
@@ -303,6 +307,7 @@ export const BUILTIN_VALIDATION_MESSAGES: Record<string, Record<string, string>>
     import_ambiguous_match: '匹配键({{label}})匹配到多条记录,因此该行未写入:请改用取值能唯一确定一条记录的字段匹配',
     import_non_scalar_match_key: '该行{{label}}的值是列表或对象,不能作为匹配键,因此该行未写入:每个匹配键字段请只提供一个普通值(如编码、数字、日期)',
     import_inexact_match_key: '该行{{label}}的值位数过多,数字字段无法精确保存,可能匹配到另一条记录,因此该行未写入:这么长的号码请用文本字段保存,并以该字段匹配',
+    import_inexact_match_key_sent_as_number: '该行{{label}}的值以数字形式发送,位数过多,末尾几位已丢失,可能匹配到另一条记录,因此该行未写入:请以数字字符串的形式发送',
     public_form_file_refused: '{{label}}不能在这里上传文件:匿名提交的公开表单不携带文件。请留空,或登录后从你的账户提供该文件。',
     anonymous_write_file_refused: '{{label}}不能在这里上传文件:匿名写入不携带文件。请留空,或登录后从你的账户提供该文件。',
   },
@@ -360,6 +365,7 @@ export const BUILTIN_VALIDATION_MESSAGES: Record<string, Record<string, string>>
     import_ambiguous_match: '一致キー({{label}})に一致するレコードが複数あるため、この行は書き込まれませんでした。値で 1 件のレコードを特定できる項目で照合してください',
     import_non_scalar_match_key: 'この行の {{label}} の値はリストまたはオブジェクトのため一致キーに使えず、この行は書き込まれませんでした。一致キーの各項目には単一の値(コード、数値、日付など)を指定してください',
     import_inexact_match_key: 'この行の {{label}} の値は桁数が多く、数値項目では正確に保持できません。別のレコードに一致するおそれがあるため、この行は書き込まれませんでした。このような長い番号はテキスト項目に保存し、その項目で照合してください',
+    import_inexact_match_key_sent_as_number: 'この行の {{label}} の値は数値として送信されましたが、桁数が多く、すべての桁を保持できていません。別のレコードに一致するおそれがあるため、この行は書き込まれませんでした。数字の文字列として送信してください',
     public_form_file_refused: '{{label}}にはここでファイルを指定できません。匿名の公開フォーム送信はファイルを送れません。空欄のままにするか、サインインしてアカウントからファイルを指定してください。',
     anonymous_write_file_refused: '{{label}}にはここでファイルを指定できません。匿名の書き込みはファイルを送れません。空欄のままにするか、サインインしてアカウントからファイルを指定してください。',
   },
@@ -417,6 +423,7 @@ export const BUILTIN_VALIDATION_MESSAGES: Record<string, Record<string, string>>
     import_ambiguous_match: 'La clave de coincidencia ({{label}}) coincide con más de un registro, así que la fila no se escribió: use campos cuyos valores identifiquen un solo registro',
     import_non_scalar_match_key: 'El valor de {{label}} en la fila es una lista o un objeto, así que no puede ser una clave de coincidencia y la fila no se escribió: dé a cada campo de la clave un único valor simple (un código, un número, una fecha)',
     import_inexact_match_key: 'El valor de {{label}} en la fila tiene más dígitos de los que un campo numérico guarda con exactitud, así que podría coincidir con otro registro y la fila no se escribió: guarde los números tan largos en un campo de texto y use ese campo como clave',
+    import_inexact_match_key_sent_as_number: 'El valor de {{label}} en la fila se envió como un número demasiado largo para conservar todos sus dígitos, así que podría coincidir con otro registro y la fila no se escribió: envíelo como una cadena con sus dígitos',
     public_form_file_refused: '{{label}} no puede recibir un archivo aquí: un envío anónimo de un formulario público no lleva archivos. Déjelo vacío, o inicie sesión y proporcione el archivo desde su cuenta.',
     anonymous_write_file_refused: '{{label}} no puede recibir un archivo aquí: una escritura anónima no lleva archivos. Déjelo vacío, o inicie sesión y proporcione el archivo desde su cuenta.',
   },

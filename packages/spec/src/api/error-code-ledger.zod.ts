@@ -1434,8 +1434,9 @@ export const ERROR_CODE_LEDGER = {
     'DUPLICATE_MATCH_KEY',        // [#26133] a row shares its match key with another row of the same import or batch request; none of them is written; 400 on a batch row
     // [#42994] A row matched by a number field whose value the field cannot
     // hold exactly (an integer past 2^53, or a decimal with more digits than a
-    // double carries): rounded, it names another record, so it is refused at
-    // both doors (400 on a batch row), never matched and never created.
+    // double carries), or by any field sent a JSON number past 2^53: rounded,
+    // it names another record, so it is refused at both doors (400 on a batch
+    // row), never matched and never created.
     'INEXACT_MATCH_KEY',
     'NO_MATCH',                   // import upsert found no record for the match key
     // [#39764 R-c, ruling 7792937708] A row whose value for a match key field

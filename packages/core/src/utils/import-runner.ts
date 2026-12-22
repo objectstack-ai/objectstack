@@ -13,7 +13,7 @@ import type { CreateDataRequest, FindDataRequest, GetMetaItemRequest, UpdateData
 import { isMatchKeySets } from '@objectstack/spec/api';
 import { bulkWrite, withTransientRetry, defaultIsTransientError, type BulkWriteRowResult } from './bulk-write.js';
 import {
-  findExisting as findExistingRecord, keySetOf as keySetOfRow, matchKeySetsOf, matchScopeOf,
+  findExisting as findExistingRecord, inexactKeyRefusal, keySetOf as keySetOfRow, matchKeySetsOf, matchScopeOf,
   multiValueMatchKeyRefusal, rowsSharingKey as rowsSharingKeyOf, type MatchVerdict,
 } from './match-key.js';
 
@@ -1109,13 +1109,13 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
       { locale: coerceCtx.locale, translate: coerceCtx.translate },
     );
   /**
-   * [#42994] The ROW refusal for a row whose match key a number field cannot
-   * hold exactly (`INEXACT_MATCH_KEY`), read and filled as its sibling above:
-   * `validation.field.import_inexact_match_key`.
+   * [#42994] The ROW refusal for a row whose match key lost its digits to a
+   * number (`INEXACT_MATCH_KEY`), read and filled as its sibling above. Which
+   * of the two sentences, and the fields it names, is {@link inexactKeyRefusal}'s.
    */
-  const inexactMatchKeyMessage = (fields: readonly string[]): string =>
+  const inexactMatchKeyMessage = ({ messageKey, fields }: ReturnType<typeof inexactKeyRefusal>): string =>
     renderValidationMessage(
-      { messageKey: 'import_inexact_match_key', label: fields.map(fieldLabel).join(', '), field: fields.join(', ') },
+      { messageKey, label: fields.map(fieldLabel).join(', '), field: fields.join(', ') },
       { locale: coerceCtx.locale, translate: coerceCtx.translate },
     );
   /**
@@ -1654,15 +1654,16 @@ export function runImport(opts: RunImportOptions): Promise<ImportRunSummary> {
             if (existing === 'non_scalar' || existing === 'inexact') {
               // [#39764 R-c] A key value that is an object or an array: never
               // matched (it would read as a filter) and never created.
-              // [#42994] Nor is one a number field rounds: it would match the
-              // record keyed by the rounded number.
-              const fields = nonScalarFields ?? inexactFields ?? [];
+              // [#42994] Nor is one whose digits a number lost: it would match
+              // the record keyed by the rounded number.
+              const inexact = inexactKeyRefusal(inexactFields ?? [], (f) => metaMap.get(f)?.type);
+              const fields = nonScalarFields ?? inexact.fields;
               errCount++;
               results[i] = {
                 row: rowNo, ok: false, action: 'failed',
                 code: existing === 'inexact' ? 'INEXACT_MATCH_KEY' : 'NON_SCALAR_MATCH_KEY',
                 ...(fields[0] !== undefined ? { field: fields[0] } : {}),
-                error: existing === 'inexact' ? inexactMatchKeyMessage(fields) : nonScalarMatchKeyMessage(fields),
+                error: existing === 'inexact' ? inexactMatchKeyMessage(inexact) : nonScalarMatchKeyMessage(fields),
               };
               handled = true;
             } else if (existing === 'ambiguous') {

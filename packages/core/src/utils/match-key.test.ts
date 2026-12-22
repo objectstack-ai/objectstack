@@ -16,7 +16,7 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
-import { findExisting, inexactKeyFields, rowsSharingKey } from './match-key.js';
+import { findExisting, inexactKeyFields, inexactKeyRefusal, rowsSharingKey } from './match-key.js';
 
 const KEY = [['erp_ref']];
 
@@ -86,6 +86,16 @@ describe('[#42994] findExisting: a key value its number field cannot hold exactl
   it('rowsSharingKey: two such rows are each their own refusal, never one shared key', () => {
     const rows = [{ order_no: 2 ** 53, line: 1 }, { order_no: 2 ** 53, line: 1 }, { code: 'A' }, { code: 'A' }];
     expect([...rowsSharingKey(rows, SETS, [['order_no'], ['order_no'], [], undefined]).keys()]).toEqual([2, 3]);
+  });
+
+  it('inexactKeyFields: a JavaScript number past 2^53 on a field of any type, even an undeclared one', () => {
+    expect(inexactKeyFields(SETS, { code: 2 ** 53, order_no: 2 ** 53, line: 2 ** 53 - 1 }, { code: { type: 'text' } })).toEqual(['code', 'order_no']);
+  });
+
+  it('inexactKeyRefusal: a field that could keep the digits is told to be sent a string, before a number field', () => {
+    const typeOf = (f: string) => (f === 'code' ? 'text' : 'number');
+    expect(inexactKeyRefusal(['order_no'], typeOf)).toEqual({ messageKey: 'import_inexact_match_key', fields: ['order_no'] });
+    expect(inexactKeyRefusal(['order_no', 'code'], typeOf)).toEqual({ messageKey: 'import_inexact_match_key_sent_as_number', fields: ['code'] });
   });
 
   it('inexactKeyFields: number fields of a key set only, in the value as sent', () => {

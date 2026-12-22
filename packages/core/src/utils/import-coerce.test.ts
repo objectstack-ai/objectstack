@@ -60,6 +60,13 @@ describe('[#42994] a number cell no JavaScript number holds exactly', () => {
       .toEqual({ data: { qty: 2 ** 53, id: 7 }, errors: [], inexactNumbers: ['qty'] });
   });
 
+  it('coerceRow names a text field sent a number past 2^53, and not one sent its digits', async () => {
+    const text = new Map<string, ExportFieldMeta>([['code', { name: 'code', type: 'text' }]]);
+    expect((await coerceRow({ code: 2 ** 53 }, text, {})).inexactNumbers).toEqual(['code']);
+    expect((await coerceRow({ code: '9007199254740993' }, text, {})).inexactNumbers).toEqual([]);
+    expect((await coerceRow({ code: 2 ** 53 - 1 }, text, {})).inexactNumbers).toEqual([]);
+  });
+
   it.each([
     ['9007199254740993', '9007199254740993'], ['+009,007,199,254,740,993', '9007199254740993'], ['(9,007,199,254,740,993)', '-9007199254740993'],
     ['-0009007199254740993', '-9007199254740993'], ['(-9007199254740993)', '9007199254740993'],

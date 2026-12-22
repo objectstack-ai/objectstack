@@ -7,7 +7,8 @@
  * `9007199254740993` reads as the JavaScript number `9007199254740992`. An
  * import keyed by a number field holding order numbers of that length found the
  * record keyed by the other number, overwrote it and reported success, and so
- * did a batch upsert by `matchFields`. Through the real routes over a real
+ * did a batch upsert by `matchFields`. A text field sent the bare JSON number
+ * had the same end, and is refused with the advice to send a string. Through the real routes over a real
  * `SqlDriver`, on SQLite and on the live servers CI provides.
  */
 
@@ -29,7 +30,7 @@ const ORDER = {
   fields: {
     id: { name: 'id', type: 'text' as const, primaryKey: true },
     order_no: { name: 'order_no', type: 'number' as const, label: 'Order no.', unique: true },
-    code: { name: 'code', type: 'text' as const, label: 'Code' },
+    code: { name: 'code', type: 'text' as const, label: 'Code', unique: true },
     note: { name: 'note', type: 'text' as const, label: 'Note' },
   },
 };
@@ -132,6 +133,21 @@ for (const { label, config } of CELLS) {
       const lines = ['9007199254740991,B,largest', '0.1,C,tenth', '1234567890123456.8,D,long'];
       expect(await importCsv(lines)).toMatchObject({ created: 3, errors: 0 });
       expect(await importCsv(lines)).toMatchObject({ updated: 3, errors: 0 });
+    });
+
+    it('a text field sent the bare number is refused at both doors and told to send a string; its digits match', async () => {
+      await engine.insert(T, { id: 'coded', code: EVEN, note: 'coded' });
+      const sentence = 'The row\'s value for Code was sent as a number too long to keep all its digits, so it could match another record '
+        + 'and the row was not written: send it as a string of its digits';
+      const json = await post('import', { format: 'json', writeMode: 'upsert', matchFields: ['code'], rows: [{ code: ROUNDED, note: 'overwrote' }] });
+      expect(json.body.results).toEqual([{ row: 1, ok: false, action: 'failed', code: 'INEXACT_MATCH_KEY', field: 'code', error: sentence }]);
+      const batch = await post('batch', { operation: 'upsert', matchFields: ['code'], records: [{ data: { code: ROUNDED, note: 'overwrote' } }] });
+      expect(batch.body.results[0].errors[0]).toMatchObject({ code: 'INEXACT_MATCH_KEY', httpStatus: 400, message: sentence });
+      expect(await notes()).toEqual(['coded', 'untouched']);
+
+      await post('import', { format: 'json', writeMode: 'upsert', matchFields: ['code'], rows: [{ code: ODD, note: 'its own' }] });
+      await post('batch', { operation: 'upsert', matchFields: ['code'], records: [{ data: { code: EVEN, note: 'updated' } }] });
+      expect(await notes()).toEqual(['its own', 'untouched', 'updated']);
     });
 
     it('only the key a row is matched by is judged: another key set, and a plain number column, still round', async () => {
