@@ -24,6 +24,7 @@ import {
 } from './useServerGrouping';
 import { useLookupTargetDefs } from './lookupGroupTargets';
 import { normalizeColumns } from './objectGridColumns';
+import { withGroupingLevelText, type GroupingLevelText } from './objectGridGroupingText';
 import { honestGroupAggregations, honestGroupAggregationsByDepth } from './recordCurrencyAggregates';
 import type { useGridTranslation } from './objectGridTranslations';
 import type { useObjectGridQueryInputs } from './objectGridQueryInputs';
@@ -298,6 +299,28 @@ export function useObjectGridGrouping({
       })),
     [serverGroupingKey],
   );
+  // The authored presentation text of each level (`label`, `nullLabel`), by
+  // field name, kept OUT of `serverGroupingKey`: neither enters the header
+  // query, so an edited heading must re-ask the server nothing. Put back onto
+  // the server levels for the grouping hook only, which draws the empty
+  // group's word from the level it groups by; the two fetch hooks keep the
+  // bare levels. Looked up by name, so a dropped level shifts nothing.
+  const groupingTextKey = JSON.stringify(
+    usableGroupingFields(schema.grouping?.fields)
+      .filter((gf) => gf.label !== undefined || gf.nullLabel !== undefined)
+      .map((gf) => [gf.field, gf.label ?? null, gf.nullLabel ?? null]),
+  );
+  const serverGroupingLevels = React.useMemo(() => {
+    const text = new Map<string, GroupingLevelText>();
+    for (const [field, label, nullLabel] of JSON.parse(groupingTextKey) as Array<[string, GroupingLevelText['label'] | null, GroupingLevelText['nullLabel'] | null]>) {
+      if (text.has(field)) continue;
+      text.set(field, {
+        ...(label !== null ? { label } : {}),
+        ...(nullLabel !== null ? { nullLabel } : {}),
+      });
+    }
+    return text.size > 0 ? withGroupingLevelText(serverGroupingFields, text) : serverGroupingFields;
+  }, [serverGroupingFields, groupingTextKey]);
   // The view's composed filter as ONE `FilterCondition` — what both compiled
   // queries take, so the header numbers and the rows they head answer the
   // same question. Lowered from the AST the flat fetch would have sent; a
@@ -409,7 +432,7 @@ export function useObjectGridGrouping({
 
   const { groups, isGrouped, toggleGroup } = useGroupedDataInOptionOrder(
     serverGroupedFetch
-      ? (schema.grouping ? { ...schema.grouping, fields: serverGroupingFields } : undefined)
+      ? (schema.grouping ? { ...schema.grouping, fields: serverGroupingLevels } : undefined)
       : groupingForRender,
     data,
     groupAggregations,
