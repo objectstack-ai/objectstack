@@ -2246,6 +2246,138 @@ describe('[#23715] the strict draft read naming no package serves its content fr
         expect(layers.draft).toBeNull();
         expect(layers.effective).toMatchObject({ label: 'live' });
     });
+
+    it('[#42824] a disabled package\'s only draft beside its own published row: no draft is pending, and the preview withholds the published item with the package', async () => {
+        const f = { ...makeProtocol(), name: 'u42824_own_published' };
+        await f.protocol.saveMetaItem({ type: 'app', name: f.name, item: app(f.name, { label: 'live' }), packageId: R });
+        await f.protocol.saveMetaItem({ type: 'app', name: f.name, item: app(f.name, { label: 'pending' }), packageId: R, mode: 'draft' });
+        disable(f, []);
+        expect((await layeredDraft(f)).draft).toMatchObject({ label: 'pending' });
+        disable(f, [R]);
+        await expectNoDraft(f);
+        expect((await preview(f)).item).toBeUndefined();
+        expect((await layeredDraft(f)).draft).toBeNull();
+    });
+
+    it('[#42824] a package-unbound draft of a name only disabled packages hold: no draft is pending on any door; served while a holder is enabled', async () => {
+        const f = { ...makeProtocol(), name: 'u42824_unbound' };
+        unboundDraft(f, 'unbound');
+        let off: readonly string[] = [R];
+        Object.assign(f.engine.registry, {
+            isPackageDisabled: (id: string) => off.includes(id),
+            packageScopedHoldersOf: (_type: string, _name: string, _caller: unknown, options?: { includeDisabledPackages?: boolean }) =>
+                (options?.includeDisabledPackages ? [R] : [R].filter((id) => !off.includes(id))),
+            overlayRowBinding: () => R,
+        });
+        await expectNoDraft(f);
+        expect((await preview(f)).item).toBeUndefined();
+        expect((await layeredDraft(f)).draft).toBeNull();
+        off = [];
+        expect((await readDraft(f)).item).toMatchObject({ label: 'unbound' });
+        expect((await preview(f)).item).toMatchObject({ label: 'unbound', _draft: true });
+        expect((await layeredDraft(f)).draft).toMatchObject({ label: 'unbound' });
+    });
+
+    it('[#42824] a never-published object drafted in a disabled package: no pending draft on any door, as the lists leave it out; enabled again, every door serves it', async () => {
+        const f = { ...makeProtocol(), name: 'u42824_object' };
+        const at = { type: 'object', name: f.name };
+        f.seedRow({
+            ...at, state: 'draft', package_id: R, checksum: 'sha-object',
+            metadata: JSON.stringify({ name: f.name, label: 'drafted', fields: { name: { type: 'text', label: 'Name' } } }),
+        });
+        const listed = async () => (await f.protocol.getMetaItems({ type: 'object', previewDrafts: true })).items
+            .filter((item: { name?: string }) => item.name === f.name);
+        const pending = async () => (await f.protocol.listDrafts({ type: 'object' })).drafts.map((draft: { name: string }) => draft.name);
+        f.engine.registry.isPackageDisabled = (id: string) => id === R;
+        for (const address of [at, { ...at, packageId: R }]) {
+            for (const read of [
+                () => f.protocol.getMetaItem({ ...address, state: 'draft' }),
+                () => f.protocol.getMetaItemForExecution({ ...address, state: 'draft' }),
+            ]) expect(resolveThrownHttpError(await refusalOf(read))).toMatchObject({ status: 404, code: 'NO_DRAFT' });
+            expect((await f.protocol.getMetaItem({ ...address, previewDrafts: true })).item).toBeUndefined();
+            expect((await f.protocol.getMetaItemLayered(address, { withDraft: true })).draft).toBeNull();
+        }
+        expect(await listed()).toEqual([]);
+        expect(await pending()).toEqual([]);
+
+        f.engine.registry.isPackageDisabled = () => false;
+        for (const address of [at, { ...at, packageId: R }]) {
+            expect((await f.protocol.getMetaItem({ ...address, state: 'draft' })).item).toMatchObject({ label: 'drafted' });
+            expect((await f.protocol.getMetaItem({ ...address, previewDrafts: true })).item).toMatchObject({ label: 'drafted', _draft: true });
+            expect((await f.protocol.getMetaItemLayered(address, { withDraft: true })).draft).toMatchObject({ label: 'drafted' });
+        }
+        expect(await listed()).toHaveLength(1);
+        expect(await pending()).toEqual([f.name]);
+    });
+
+    it('[#42707] one enabled draft holder beside a disabled one: the bare publish promotes its draft, as the bare save and discard act there', async () => {
+        const s = await draftsIn('u42707_one_enabled_save', [R, Q]);
+        disable(s, [R]);
+        const saved = await s.protocol.saveMetaItem({ type: 'app', name: s.name, item: app(s.name, { label: 'edited' }), mode: 'draft' });
+        expect(saved.success).toBe(true);
+        expect(drafts(s).sort()).toEqual([`${R}@${R}`, `edited@${Q}`].sort());
+        await s.protocol.deleteMetaItem({ type: 'app', name: s.name, state: 'draft' } as any);
+        expect(drafts(s)).toEqual([`${R}@${R}`]);
+        // The publish, at the same holder: Q's draft becomes Q's active row, and R's draft stays.
+        const f = await draftsIn('u42707_one_enabled_publish', [R, Q]);
+        disable(f, [R]);
+        const published = await f.protocol.publishMetaItem({ type: 'app', name: f.name });
+        expect(published.success).toBe(true);
+        expect(f.rows('app', f.name, 'active').map((r) => `${JSON.parse(r.metadata).label}@${r.package_id}`)).toEqual([`${Q}@${Q}`]);
+        expect(drafts(f)).toEqual([`${R}@${R}`]);
+    });
+
+    it('[#42707] drafts in an enabled package and in a disabled holder\'s customization pair: the bare publish promotes the enabled draft, as the bare save and discard act there', async () => {
+        const PAIR = `${CODE_PACKAGE}.custom`;
+        const arrange = async (name: string) => {
+            const f = { ...makeProtocol(), name };
+            await f.protocol.saveMetaItem({ type: 'app', name, item: app(name, { label: Q }), packageId: Q, mode: 'draft' });
+            f.seedRow({
+                type: 'app', name, state: 'draft', package_id: PAIR,
+                metadata: JSON.stringify(app(name, { label: 'pair' })), checksum: 'sha-pair',
+            });
+            const registry = f.engine.registry;
+            const getPackage = registry.getPackage;
+            disable(f, [CODE_PACKAGE]);
+            Object.assign(registry, {
+                packageScopedHoldersOf: (_t: string, _n: string, _c: unknown, opts?: { includeDisabledPackages?: boolean }) =>
+                    (opts?.includeDisabledPackages ? [CODE_PACKAGE] : []),
+                getPackage: (id: string) => (id === PAIR ? { manifest: { id } } : getPackage(id)),
+            });
+            expect(drafts(f).sort()).toEqual([`pair@${PAIR}`, `${Q}@${Q}`].sort());
+            return f;
+        };
+        const s = await arrange('u42707_pair_save');
+        expect((await s.protocol.saveMetaItem({ type: 'app', name: s.name, item: app(s.name, { label: 'edited' }), mode: 'draft' })).success).toBe(true);
+        expect(drafts(s).sort()).toEqual([`pair@${PAIR}`, `edited@${Q}`].sort());
+        await s.protocol.deleteMetaItem({ type: 'app', name: s.name, state: 'draft' } as any);
+        expect(drafts(s)).toEqual([`pair@${PAIR}`]);
+        const f = await arrange('u42707_pair_publish');
+        expect((await f.protocol.publishMetaItem({ type: 'app', name: f.name })).success).toBe(true);
+        expect(f.rows('app', f.name, 'active').map((r) => `${JSON.parse(r.metadata).label}@${r.package_id}`)).toEqual([`${Q}@${Q}`]);
+        expect(drafts(f)).toEqual([`pair@${PAIR}`]);
+    });
+
+    it('[#42707] two enabled draft holders beside a disabled one: the bare publish refuses naming only the enabled two, as the bare save and discard do', async () => {
+        const f = await draftsIn('u42707_two_enabled', [R, P, Q]);
+        disable(f, [R]);
+        const doors = {
+            publish: () => f.protocol.publishMetaItem({ type: 'app', name: f.name }),
+            save: () => f.protocol.saveMetaItem({ type: 'app', name: f.name, item: app(f.name, { label: 'x' }), mode: 'draft' }),
+            discard: () => f.protocol.deleteMetaItem({ type: 'app', name: f.name, state: 'draft' } as any),
+        };
+        for (const [door, run] of Object.entries(doors)) {
+            const refused = await refusalOf(run);
+            const envelope = resolveThrownHttpError(refused);
+            expect(envelope.status, door).toBe(409);
+            expect(envelope.code, door).toBe('RESOURCE_CONFLICT');
+            expect(refused.message, door).toContain(P);
+            expect(refused.message, door).toContain(Q);
+            expect(refused.message, door).not.toContain(R);
+        }
+        expect(f.rows('app', f.name, 'active')).toEqual([]);
+        expect(drafts(f).sort()).toEqual([`${P}@${P}`, `${Q}@${Q}`, `${R}@${R}`].sort());
+    });
 });
 
 /**

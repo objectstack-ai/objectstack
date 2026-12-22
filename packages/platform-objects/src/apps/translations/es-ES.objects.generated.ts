@@ -2388,7 +2388,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       expires_at: {
         label: "Caduca el",
-        help: "Momento en que la clave ya no podrá utilizarse para verificar tokens."
+        help: "Momento en que la clave deja de firmar tokens nuevos. Los tokens que ya firmó siguen siendo verificables durante los 30 días siguientes."
       }
     }
   },
@@ -2712,9 +2712,13 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Editar reclamo de grupos",
         params: {
           groupsClaim: {
-            label: "Reclamo de grupos",
-            helpText: "El reclamo OIDC o el atributo SAML que contiene los grupos del usuario. Cada inicio de sesión concede los conjuntos de permisos asignados a esos grupos. Déjelo en blanco para eliminarlo: el proveedor dejará de asignar grupos.",
+            label: "Nuevo reclamo de grupos",
+            helpText: "El reclamo OIDC o el atributo SAML que contiene los grupos del usuario. Cada inicio de sesión concede los conjuntos de permisos asignados a esos grupos. Déjelo en blanco para conservar el valor guardado.",
             placeholder: "groups"
+          },
+          removeGroupsClaim: {
+            label: "Eliminar el reclamo de grupos",
+            helpText: "El proveedor deja de asignar grupos y, en el siguiente inicio de sesión de cada usuario, se retiran los conjuntos de permisos que el proveedor le concedió por sus grupos. Deje «Nuevo reclamo de grupos» en blanco si activa esta opción."
           }
         },
         resultDialog: {
@@ -2723,6 +2727,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           acknowledge: "Hecho",
           fields: {
             groupsClaim: "Reclamo de grupos"
+          }
+        },
+        preflight: {
+          fields: {
+            groupsClaim: "Reclamo de grupos guardado"
           }
         }
       },

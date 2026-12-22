@@ -20,7 +20,12 @@
 
 import React from 'react';
 import { useRecordContext } from '@object-ui/react';
-import { HistoryTimeline, type HistoryActionField, type HistoryEntry } from '../HistoryTimeline';
+import {
+  HistoryTimeline,
+  type AgentMarkedHistoryEntry,
+  type HistoryActionField,
+  type HistoryEntry,
+} from '../HistoryTimeline';
 import {
   activityActorLine,
   activityActorName,
@@ -233,11 +238,12 @@ export const RecordHistoryRenderer: React.FC<RecordHistoryRendererProps> = ({
         // so no producer emits it at this `DataSource.find()` seam and the arm
         // was dead. Pinned by `record-history.contractEnvelope-6726.test.tsx`.
         const rows: any[] = res?.data ?? [];
-        const mapped: HistoryEntry[] = rows
+        const mapped: AgentMarkedHistoryEntry[] = rows
           .filter((r) => HISTORY_TYPES.has(r?.type))
           .map((r) => {
             let when = r.timestamp;
             if (!when || when === 'NOW()' || Number.isNaN(Date.parse(when))) when = r.created_at;
+            const byAgent = activityAgentPerformer(r) !== null;
             return {
               id: r.id,
               created_at: when,
@@ -253,7 +259,7 @@ export const RecordHistoryRenderer: React.FC<RecordHistoryRendererProps> = ({
                 // 身份） · 运行 run_7」, the one line the activity feed shows.
                 // A subject it cannot name reads as the timeline's own face
                 // for that row: System with no actor id, else Unknown.
-                if (activityAgentPerformer(r)) {
+                if (byAgent) {
                   return activityActorLine(
                     r,
                     activityActorId(r) == null ? systemActorLabel : unknownUserLabel,
@@ -269,10 +275,13 @@ export const RecordHistoryRenderer: React.FC<RecordHistoryRendererProps> = ({
                   : name;
               })(),
               user_avatar: r.actor_avatar_url ?? null,
+              // The AI mark stands for the agent: the composed line above is
+              // not a name the timeline can take initials from.
+              ...(byAgent ? { agentActor: true } : {}),
               summary: r.summary ?? null,
               // A row served without its recorded details says so.
               ...(activityRowDetailsWithheld(r) ? { detailsWithheld: true } : {}),
-            } as HistoryEntry;
+            } as AgentMarkedHistoryEntry;
           });
         setFetched(mapped);
       })

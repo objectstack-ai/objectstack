@@ -333,7 +333,7 @@ export class AutomationEngine implements IAutomationService {
     }
 
     constructor(logger: Logger, store?: SuspendedRunStore, options?: AutomationEngineOptions) {
-        this.collaborators = new EngineCollaborators(logger, this);
+        this.collaborators = new EngineCollaborators(logger, this, options);
         this.slots = new FlowSlotsModule(
             this.collaborators,
             () => this.flows,
@@ -408,6 +408,7 @@ export class AutomationEngine implements IAutomationService {
             (...a) => this.slots.isPackagedFlow(...a),
             (...a) => this.armedFlowPackage(...a),
             (...a) => this.slots.resolveFlowKey(...a),
+            (...a) => this.slots.resolveFlowCall(...a),
             (...a) => this.slots.servedBareFlowKey(...a),
             (...a) => this.slots.flowSlotName(...a),
             (...a) => this.slots.flowSlotKeysOf(...a),
@@ -452,8 +453,7 @@ export class AutomationEngine implements IAutomationService {
             () => this.suspension.readConsumedSuspensions(),
             (...a) => this.cancelRun(...a),
             (...a) => this.listRunsPage(...a),
-            (...a) => this.slots.resolveFlowKey(...a),
-            (...a) => this.flowCallerPackage(...a),
+            (...a) => this.slots.resolveFlowCallOfRun(...a),
             (...a) => this.slots.flowSlotPackage(...a),
             (...a) => this.slots.flowKeyNow(...a),
             (...a) => this.enablement.isFlowEnabled(...a),
@@ -2061,7 +2061,7 @@ export class AutomationEngine implements IAutomationService {
      * the service contract's off-switch (`IAutomationService.toggleFlow`), so
      * a caller that reaches it any other way must get the same durable
      * semantics. A route-side write would leave every non-HTTP caller on the
-     * retired in-process-only behaviour.
+     * retired in-process-only behaviour. Switches take turns (`./flow-switch-order.ts`).
      *
      * ## Where the AUTHORITY gate is, and why it is not here
      *
@@ -2251,7 +2251,7 @@ export class AutomationEngine implements IAutomationService {
      * which advances past the in-flight item — so a run whose item child is
      * still suspended answers a coded refusal naming that child's run id, and
      * nothing moves. Resuming the child is the door; the map continues when it
-     * completes. See `SuspensionModule#refuseGatedResume`.
+     * completes. See `ResumeAdmissionModule#refuseGatedResume`.
      *
      * **A cancelled item is recorded, never skipped (#27971).** When the item's
      * run was cancelled (`cancelRun`, which leaves the parent parked), resuming
@@ -2379,7 +2379,7 @@ export class AutomationEngine implements IAutomationService {
 
     /**
      * [#15556] Read — and clear — the {@link SubflowParentStrand}
-     * `SuspensionModule#bubbleToParent` recorded for `childRunId`'s most recent
+     * `SubflowBubbleModule#bubbleToParent` recorded for `childRunId`'s most recent
      * completion, if any. `undefined` on every other outcome: no parent, a
      * parent that resumed cleanly, or a parent bubble that hit the tolerated
      * `RESUME_IN_PROGRESS` / `STORE_UNAVAILABLE` arms (#15556's ruling leaves
@@ -2418,7 +2418,7 @@ export class AutomationEngine implements IAutomationService {
      * [#14332] WHERE THE RUN IS READ FROM: `SuspensionModule#loadSuspendedRunStrict` —
      * the same store-authoritative read `resumeInternal` takes, and the STRICT
      * loader by deliberate choice rather than the degrading
-     * `SuspensionModule#loadSuspendedRun`. NOT FOUND (the store answered and holds no row
+     * `SuspendedRunsModule#loadSuspendedRun`. NOT FOUND (the store answered and holds no row
      * for this id) reads as "already terminal / unknown" and returns `false`,
      * exactly as before; a store that cannot be READ throws out of the loader
      * into the catch below, which keeps this site's own #4632 DURABILITY record
@@ -2500,7 +2500,7 @@ export class AutomationEngine implements IAutomationService {
      * A suspension is keyed by run id, so a restore cannot produce two
      * resumable pauses however many operators ask: the second call finds one
      * live and answers `RUN_SUSPENDED`. That holds across processes and across
-     * a restart, because the paused row is durable. `SuspensionModule#restoring` adds the
+     * a restart, because the paused row is durable. `ConsumedSuspensionModule#restoring` adds the
      * in-process half — two callers racing in one process get one
      * `restored: true` and one `RESTORE_IN_PROGRESS`, rather than two calls
      * both claiming the restore.
@@ -2550,7 +2550,7 @@ export class AutomationEngine implements IAutomationService {
      * [#15358] **Read-only**: would {@link restoreConsumedSuspension} have a
      * consumed suspension to put back for `runId`? Answers from the SAME two
      * witnesses that verb reads — this process's hot journal and the durable
-     * terminal row, reconciled by `SuspensionModule#resolveConsumedSuspensionWitnesses`
+     * terminal row, reconciled by `ConsumedSuspensionModule#resolveConsumedSuspensionWitnesses`
      * — and re-arms nothing and writes nothing. The one incidental mutation is
      * the strict suspension read's own: `SuspensionModule#loadSuspendedRunStrict` may
      * evict a phantom `suspendedRuns` entry the store has already answered
@@ -2634,7 +2634,7 @@ export class AutomationEngine implements IAutomationService {
      * UI flow-runner re-fetch the form after a refresh.
      *
      * Durable (#4515): the hot cache is the fast path, and a miss falls through
-     * to the {@link SuspendedRunStore} via the same `SuspensionModule#loadSuspendedRun`
+     * to the {@link SuspendedRunStore} via the same `SuspendedRunsModule#loadSuspendedRun`
      * that {@link resume} rehydrates from — one loader, two callers. Without
      * that fallback a screen run that survived a restart could be *resumed* but
      * not *rendered*, which is precisely when a refresh-safe re-fetch matters.

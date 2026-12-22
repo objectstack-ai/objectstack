@@ -2388,7 +2388,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       expires_at: {
         label: "过期时间",
-        help: "该密钥不再用于验证令牌的时间"
+        help: "该密钥停止签发新令牌的时间。它已签发的令牌在此后 30 天内仍可通过验证。"
       }
     }
   },
@@ -2712,9 +2712,13 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "编辑组 claim",
         params: {
           groupsClaim: {
-            label: "组 claim",
-            helpText: "携带用户所属组的 OIDC claim 或 SAML 属性。每次登录都会授予映射到这些组的权限集。留空即移除：该提供方将不再映射任何组。",
+            label: "新的组 claim",
+            helpText: "携带用户所属组的 OIDC claim 或 SAML 属性。每次登录都会授予映射到这些组的权限集。留空则保留已存储的值。",
             placeholder: "groups"
+          },
+          removeGroupsClaim: {
+            label: "移除组 claim",
+            helpText: "该提供方随后不再映射任何组，每个用户下次登录时，会移除该提供方此前依据组授予的权限集。启用此项时，请将“新的组 claim”留空。"
           }
         },
         resultDialog: {
@@ -2723,6 +2727,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
           acknowledge: "完成",
           fields: {
             groupsClaim: "组 claim"
+          }
+        },
+        preflight: {
+          fields: {
+            groupsClaim: "已存储的组 claim"
           }
         }
       },

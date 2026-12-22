@@ -158,6 +158,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:publish-refuses-seeds-and-actions-that-save-and-do-not-work': ['data', 'flows', 'actions', 'objects'],
   '19:publish-refuses-views-and-dashboards-that-save-and-do-not-work':
     ['views', 'viewItems', 'objects', 'dashboards', 'apps'],
+  '19:pull-job-organization-required-under-walled-posture': ['jobs'],
   '19:record-site-date-number-ordering-refused':
     ['objects', 'objectExtensions', 'actions', 'pages', 'hooks', 'sharingRules', 'permissions', 'flows'],
   '19:refusal-reasons-list-literal-judged': ['hooks', 'actions', 'objects'],
@@ -180,11 +181,15 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:injected-lookup-hop-judged': ['objects', 'objectExtensions'],
   '19:object-extension-field-rules-judged': ['objectExtensions'],
   '19:object-extension-placing-group-judged-at-save': ['objectExtensions'],
+  '19:object-extension-placing-group-not-body-refused': ['objectExtensions'],
   '19:transfer-cascade-never-offered-refused': ['objects', 'objectExtensions'],
+  '19:transfer-cascade-publish-door-refused': ['objects', 'objectExtensions'],
   '19:translation-form-tails-move-to-forms': ['translations'],
   '19:translation-related-list-key-under-arrangement-refused': ['translations'],
   '19:ui-action-type-ask-ai-retired': ['actions', 'objects', 'pages', 'dashboards'],
   '19:ui-dashboard-date-filter-field-not-date-refused': ['dashboards'],
+  '19:ui-dashboard-number-filter-field-not-numeric-refused': ['dashboards'],
+  '19:ui-dashboard-text-filter-field-holds-no-text-refused': ['dashboards'],
   '19:ui-dashboard-widget-duplicate-id-refused': ['dashboards'],
   '19:ui-form-sharing-password-domains-retired': ['views', 'viewItems', 'forms'],
   '19:ui-form-view-modal-size-retired': ['views', 'viewItems', 'forms'],

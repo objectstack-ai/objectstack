@@ -45,11 +45,12 @@ import { isUnbackedConflictTargetError } from '@objectstack/types';
 import { GLOBAL_TENANT } from './schema-drift.js';
 import type { PhysicalIndex } from './schema-drift.js';
 import { withUpsertConflictClause } from './upsert-conflict-clause.js';
+import { orValueRefusal, writeValueRefusal } from './sql-driver-value-refusal.js';
 import { applyExactTextCollation, resolveExactTextCollation } from './mysql-text-collation.js';
 import type { Knex } from 'knex';
-import { nanoid } from 'nanoid';
+import { assignInsertKey, insertKeySource, insertLearningKeys } from './sql-driver-federated-key.js';
 import {
-  AUDIT_TIMESTAMP_COLUMNS, AUTONUMBER_COLLISION_RETRIES, DEFAULT_ID_LENGTH, LIKE_ESCAPE_CHARACTER,
+  AUDIT_TIMESTAMP_COLUMNS, AUTONUMBER_COLLISION_RETRIES, LIKE_ESCAPE_CHARACTER,
   MYSQL_DATETIME_PRECISION, SEQUENCES_TABLE, isUpsertFenceRefusal, refuseCrossRowIdentityMerge,
   refuseUnbackedConflictTarget, refuseUpsertConflictOutsideWrittenOrganization,
 } from './sql-driver-top-level.js';
@@ -82,6 +83,7 @@ export interface SequenceSemanticsHost {
   getBuilder: SqlDriver['getBuilder'];
   injectTenantOnInsert: SqlDriver['injectTenantOnInsert'];
   insertOnlyUpsertColumns: SqlDriver['insertOnlyUpsertColumns'];
+  readonly isMssql: SqlDriver['isMssql'];
   readonly isMysql: SqlDriver['isMysql'];
   readonly isOracle: SqlDriver['isOracle'];
   readonly isPostgres: SqlDriver['isPostgres'];
@@ -114,6 +116,7 @@ export interface SequenceSemanticsHost {
   updatedAtStamp: SqlDriver['updatedAtStamp'];
   updatedAtStampIsPresumed: SqlDriver['updatedAtStampIsPresumed'];
   upsertTenantGuard: SqlDriver['upsertTenantGuard'];
+  readonly valueShapeFields: SqlDriver['valueShapeFields'];
 }
 
 /** The bodies of the "The sequence semantics a second face shares, stated once" section of `SqlDriver`: a stateless facet, called by the class's stubs. */
@@ -285,7 +288,7 @@ export class SequenceSemanticsFacet {
   }
 
   /** The body of `SqlDriver#update`; the method's docblock there is its contract. */
-  static async update(this: Pick<SequenceSemanticsHost, 'applyTenantScope' | 'applyWriteColumnMap' | 'auditMissingTenant' | 'formatInput' | 'formatOutput' | 'getBuilder' | 'isOracle' | 'keepSuppliedUpdatedAt' | 'oracleUuidBinding' | 'primeOracleRawUuidColumns' | 'remoteColumn' | 'rotatedUpdateById' | 'rotationShardsOf' | 'stampsUpdatedAt' | 'updateWithPresumedTimestamp' | 'updatedAtStamp' | 'updatedAtStampIsPresumed'>, object: string, id: string | number, data: Record<string, any>, options?: DriverOptions): Promise<Record<string, unknown> | null> {
+  static async update(this: Pick<SequenceSemanticsHost, 'applyTenantScope' | 'applyWriteColumnMap' | 'auditMissingTenant' | 'formatInput' | 'formatOutput' | 'getBuilder' | 'isOracle' | 'keepSuppliedUpdatedAt' | 'oracleUuidBinding' | 'primeOracleRawUuidColumns' | 'remoteColumn' | 'rotatedUpdateById' | 'rotationShardsOf' | 'stampsUpdatedAt' | 'updateWithPresumedTimestamp' | 'updatedAtStamp' | 'updatedAtStampIsPresumed' | 'valueShapeFields'>, object: string, id: string | number, data: Record<string, any>, options?: DriverOptions): Promise<Record<string, unknown> | null> {
     // [#31390] On Oracle a federated object's RAW(16) uuid columns are read from
     // the remote catalog before a comparand or a written value is bound.
     if (this.isOracle) await this.primeOracleRawUuidColumns(object);
@@ -305,7 +308,7 @@ export class SequenceSemanticsFacet {
     const issue = (payload: Record<string, any>, issueOptions?: DriverOptions): Promise<number> => {
       const builder = this.getBuilder(object, issueOptions).where(idColumn, idComparand as any);
       this.applyTenantScope(builder, object, issueOptions);
-      return builder.update(payload) as unknown as Promise<number>;
+      return orValueRefusal(this, object, [payload], builder.update(payload) as unknown as Promise<number>);
     };
 
     if (this.stampsUpdatedAt(object) && !this.keepSuppliedUpdatedAt(formatted, options)) {
@@ -560,7 +563,7 @@ export class SequenceSemanticsFacet {
   }
 
   /** The body of `SqlDriver#upsert`; the method's docblock there is its contract. */
-  static async upsert(this: Pick<SequenceSemanticsHost, 'applyTenantScope' | 'applyWriteColumnMap' | 'assertConflictTargetBackedWithoutClause' | 'assertConflictTargetHonoured' | 'assertMergeLandedInWrittenOrganization' | 'assertMergeLandedOnSuppliedIdentity' | 'auditMissingTenant' | 'collidingAutoNumberReservations' | 'fillAutoNumberFields' | 'formatInput' | 'formatOutput' | 'getBuilder' | 'injectTenantOnInsert' | 'insertOnlyUpsertColumns' | 'isMysql' | 'isOracle' | 'knex' | 'mergeLandsInWrittenOrganization' | 'resolveTenantField' | 'resyncSequenceToDataMax' | 'remoteColumn' | 'rotationWriteTarget' | 'stampInsertTimestamps' | 'stampUpsertUpdatedAt' | 'upsertTenantGuard'>, object: string, data: Record<string, any>, conflictKeys?: string[], options?: DriverOptions): Promise<Record<string, unknown>> {
+  static async upsert(this: Pick<SequenceSemanticsHost, 'applyTenantScope' | 'applyWriteColumnMap' | 'assertConflictTargetBackedWithoutClause' | 'assertConflictTargetHonoured' | 'assertMergeLandedInWrittenOrganization' | 'assertMergeLandedOnSuppliedIdentity' | 'auditMissingTenant' | 'collidingAutoNumberReservations' | 'fillAutoNumberFields' | 'formatInput' | 'formatOutput' | 'getBuilder' | 'injectTenantOnInsert' | 'insertOnlyUpsertColumns' | 'isMssql' | 'isMysql' | 'isOracle' | 'knex' | 'mergeLandsInWrittenOrganization' | 'physicalTableByObject' | 'remoteColumn' | 'resolveTenantField' | 'resyncSequenceToDataMax' | 'rotationWriteTarget' | 'stampInsertTimestamps' | 'stampUpsertUpdatedAt' | 'upsertTenantGuard' | 'valueShapeFields'>, object: string, data: Record<string, any>, conflictKeys?: string[], options?: DriverOptions): Promise<Record<string, unknown>> {
     if (this.isOracle) throw oracleUpsertUnsupportedError(object);
     const { _id, ...rest } = data;
     const toUpsert = { ...rest };
@@ -568,7 +571,10 @@ export class SequenceSemanticsFacet {
     if (_id !== undefined && toUpsert.id === undefined) {
       toUpsert.id = _id;
     } else if (toUpsert.id === undefined) {
-      toUpsert.id = nanoid(DEFAULT_ID_LENGTH);
+      // [#43023] In the form the key column holds, as in `create`. Not on SQL
+      // Server, where knex refuses the conflict clause of every upsert (#43049):
+      // a key left to the database would go out below as a plain INSERT instead.
+      assignInsertKey(toUpsert, this.isMssql ? 'nanoid' : await insertKeySource(this, object, options));
     }
 
     this.auditMissingTenant(object, 'upsert', options);
@@ -754,10 +760,18 @@ export class SequenceSemanticsFacet {
       // `insert ignore`, which swallows unrelated errors and drops the conflict
       // target. See {@link withUpsertConflictClause}.
       const noopMergeColumns = Object.keys(formatted).filter((c) => conflictColumns.includes(c));
+      // [#43023] A row whose key the database makes, and whose conflict target it
+      // leaves empty (the default `['id']`, or a business key with no value),
+      // matches no stored row, so it is a plain INSERT too: with a merge leg, a
+      // number the database hands out twice would overwrite the row that
+      // already has it. The INSERT answers the key it made, for the read-back.
+      const databaseKeyed = toUpsert.id === undefined;
+      const insertsOnly = databaseKeyed && conflictColumns.some((c) => formatted[c] === undefined || formatted[c] === null);
       const columnsToMerge = mergeColumns.length > 0 ? mergeColumns : noopMergeColumns;
       // …and that plain INSERT still refuses a conflict target nothing backs,
-      // as every dialect does when there is something to merge.
-      if (columnsToMerge.length === 0) await this.assertConflictTargetBackedWithoutClause(object, writeTable, conflictColumns);
+      // as every dialect does when there is something to merge. A target that is
+      // the database's own key is not asked about: SQLite's has no index to list.
+      if (insertsOnly ? !conflictColumns.includes(idColumn) : columnsToMerge.length === 0) await this.assertConflictTargetBackedWithoutClause(object, writeTable, conflictColumns);
 
       // [#21185] The fence for THIS attempt: the tenant column, and the value
       // the row is written under in storage form (what the statement sends).
@@ -780,6 +794,10 @@ export class SequenceSemanticsFacet {
         // is `injectTenantOnInsert`'s job (called above), which is exactly why
         // this one is deliberately not scoped.
         const builder = this.getBuilder(writeTable, writeOptions);
+        if (insertsOnly) {
+          await insertLearningKeys(builder, idColumn, [toUpsert], [formatted]);
+          return;
+        }
         const insertion = builder.insert(formatted);
         const { statement, merges } = withUpsertConflictClause(insertion, conflictColumns, columnsToMerge);
         // [#21185] SQLite and PostgreSQL: the fence is a predicate INSIDE the
@@ -891,6 +909,9 @@ export class SequenceSemanticsFacet {
         // it is the only placement that envelopes BOTH exits below: a refusal
         // recognised after the branch would still escape raw whenever
         // `mayRetry` is false.
+        // [#42834] A value the database would not store is the caller's to fix.
+        const refused = writeValueRefusal(this, object, [sent], error);
+        if (refused) throw refused;
         if (isUnbackedConflictTargetError(error)) throw refuseUnbackedConflictTarget(object, mergeKeys, error);
         if (!mayRetry || attempt >= AUTONUMBER_COLLISION_RETRIES) throw error;
         const colliding = await this.collidingAutoNumberReservations(error, reservations, options);
@@ -911,15 +932,17 @@ export class SequenceSemanticsFacet {
     // MATCHED on: the conflict-key values. Reading it back by `toUpsert.id`
     // answers the wrong row on exactly the call #8622 protects: a merge on a
     // business key keeps the stored row's `id`, so the payload's `id` (or the
-    // nanoid minted above) names no row, the read finds nothing, and the
+    // key minted above) names no row, the read finds nothing, and the
     // fallback below answered the PAYLOAD. Measured on SQLite and live
     // Postgres 16: the row stored as `row-a` answered `id: 'row-NEW'`, an id
     // no stored row has. The conflict-key values name the landed row on both
     // legs: the inserted row carries them, and the merged row is the one that
     // matched them. A conflict key the row leaves empty cannot have matched
     // (NULL never conflicts), so the statement inserted and the row carries
-    // `toUpsert.id`. On the default `['id']` target the two readings are the
-    // same query. The tenant scope is applied to either, as before.
+    // `toUpsert.id`, which the INSERT answered where the database made it. On
+    // the default `['id']` target the two readings are the same query, unless
+    // the row came without an id. The tenant scope is applied to either, as
+    // before.
     const matchedOn = conflictColumns.every((c) => sent[c] !== undefined && sent[c] !== null);
     const readback = this.getBuilder(object, options);
     if (matchedOn) for (const c of conflictColumns) readback.where(c, sent[c]);
@@ -948,7 +971,7 @@ export class SequenceSemanticsFacet {
   }
 
   /** The body of `SqlDriver#delete`; the method's docblock there is its contract. */
-  static async delete(this: Pick<SequenceSemanticsHost, 'applyTenantScope' | 'auditMissingTenant' | 'getBuilder' | 'isOracle' | 'oracleUuidBinding' | 'primeOracleRawUuidColumns' | 'remoteColumn' | 'rotationShardsOf'>, object: string, id: string | number, options?: DriverOptions): Promise<boolean> {
+  static async delete(this: Pick<SequenceSemanticsHost, 'applyTenantScope' | 'auditMissingTenant' | 'getBuilder' | 'isOracle' | 'oracleUuidBinding' | 'primeOracleRawUuidColumns' | 'remoteColumn' | 'rotationShardsOf' | 'valueShapeFields'>, object: string, id: string | number, options?: DriverOptions): Promise<boolean> {
     // [#31390] On Oracle a federated object's RAW(16) uuid columns are read from
     // the remote catalog before a comparand or a written value is bound.
     if (this.isOracle) await this.primeOracleRawUuidColumns(object);
@@ -959,7 +982,7 @@ export class SequenceSemanticsFacet {
       for (const shard of rotationShards) {
         const builder = this.getBuilder(shard, options).where('id', id);
         this.applyTenantScope(builder, object, options);
-        const count = await builder.delete();
+        const count = await orValueRefusal(this, object, [], builder.delete());
         if (count > 0) return true;
       }
       return false;
@@ -972,7 +995,7 @@ export class SequenceSemanticsFacet {
       this.oracleUuidBinding(object, 'id', id, 'comparand') as any,
     );
     this.applyTenantScope(builder, object, options);
-    const count = await builder.delete();
+    const count = await orValueRefusal(this, object, [], builder.delete());
     return count > 0;
   }
 }

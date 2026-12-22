@@ -37,6 +37,7 @@ import {
 import { migrateLegacyWebhookSecrets } from './migrate-webhook-secrets.js';
 import { censusWebhookEgressTargets, type WebhookEgressCensus } from './webhook-egress-census.js';
 import { createWebhookRedeliverGuard } from './redeliver-guard.js';
+import { bindWebhookTargetGate, unbindWebhookTargetGate } from './webhook-target-gate.js';
 import { bindWebhookProvenanceStamp, unbindWebhookProvenanceStamp } from './webhook-provenance.js';
 import {
     bindWebhookHeadersShapeGate,
@@ -290,6 +291,8 @@ export class WebhookOutboxPlugin implements Plugin {
     private autoEnqueuer: AutoEnqueuer | undefined;
     /** Engine the provenance hook was bound to, so `dispose()` can unbind it. */
     private boundEngine: any;
+    /** Engine the target gate was bound to: at init when it is there by then, else at `kernel:ready`. */
+    private targetGateEngine: any;
     /** [ADR-0131 D2/D6] The declared-webhook reader, bound once the data engine is known. */
     private declaredSource: DeclaredWebhookSource | undefined;
 
@@ -342,6 +345,12 @@ export class WebhookOutboxPlugin implements Plugin {
                 '[webhook-outbox] manifest service unavailable — sys_webhook will NOT appear in REST or Studio nav. Register MetadataService before WebhookOutboxPlugin.',
             );
         }
+
+        // The target gate binds here, not with the other write gates at
+        // `kernel:ready`: an app's seed writes `sys_webhook` rows while plugins
+        // start, before that hook. The engine is registered by then on every
+        // composition that loads it as a dependency of messaging.
+        this.bindTargetGate(ctx);
 
         // ADR-0029 D8 — contribute object translations once i18n is up.
         if (typeof (ctx as any).hook === 'function') {
@@ -405,6 +414,10 @@ export class WebhookOutboxPlugin implements Plugin {
      */
     async destroy(): Promise<void> {
         await this.autoEnqueuer?.stop();
+        if (this.targetGateEngine) {
+            try { unbindWebhookTargetGate(this.targetGateEngine); } catch { /* best effort */ }
+            this.targetGateEngine = undefined;
+        }
         if (this.boundEngine) {
             try { unbindWebhookProvenanceStamp(this.boundEngine); } catch { /* best effort */ }
             try { unbindWebhookHeadersShapeGate(this.boundEngine); } catch { /* best effort */ }
@@ -422,6 +435,15 @@ export class WebhookOutboxPlugin implements Plugin {
      */
     async dispose(): Promise<void> {
         await this.destroy();
+    }
+
+    /** Bind the target gate once, to the data engine, when there is one. */
+    private bindTargetGate(ctx: PluginContext): void {
+        if (this.targetGateEngine) return;
+        const engine = this.tryGetService<IDataEngine>(ctx, ['objectql', 'data']);
+        if (!engine) return;
+        this.targetGateEngine = engine;
+        bindWebhookTargetGate(engine as any, ctx.logger as any);
     }
 
     private getMessaging(ctx: PluginContext): MessagingHttpSurface | undefined {
@@ -473,6 +495,8 @@ export class WebhookOutboxPlugin implements Plugin {
         // recorded: the ownership ceremony keeps an edited copy as a clone
         // rather than deleting it (`webhook-provenance.ts`).
         this.boundEngine = engine;
+        // A host that registers its engine after init gets the target gate here.
+        this.bindTargetGate(ctx);
         bindWebhookProvenanceStamp(engine as any, ctx.logger as any);
         // [#8566] And the headers_secret shape gate, BEFORE the sweep below
         // runs its first write — a validation door that arms after the first

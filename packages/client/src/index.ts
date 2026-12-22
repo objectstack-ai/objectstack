@@ -49,6 +49,7 @@ import type {
   GetPresignedUrlRequest,
   PresignedUrlResponse,
   CompleteUploadRequest,
+  FilePreviewUrlResponse,
   FileUploadResponse,
   InitiateChunkedUploadRequest,
   InitiateChunkedUploadResponse,
@@ -4335,11 +4336,65 @@ export class ObjectStackClient {
         return this.unwrapResponse<{ id: string; success: boolean }>(res);
       },
 
-      /** Upgrade an installed package to a newer version. */
-      upgrade: async (envId: string, pkgId: string, targetVersion?: string) => {
+      /**
+       * Upgrade an installed package to a newer version (the one the control
+       * plane's registry holds when `targetVersion` is omitted).
+       *
+       * **An upgrade that would rename or retype stored fields without carrying
+       * their values has to be confirmed.** A rename the package declares
+       * (`renamedFrom`) is carried and asks for nothing. Without a confirmation
+       * the call rejects before anything is written, with `err.httpStatus` `409`
+       * and `err.code` `SCHEMA_UPGRADE_CONFIRMATION_REQUIRED`:
+       *
+       * - `err.details.findings`: what has to be confirmed, each entry with a
+       *   one-line `describe` to show to a person.
+       * - `err.details.findingSet`: the token that confirms exactly those
+       *   findings.
+       *
+       * Show the findings to the person who decides. Once they accept them, call
+       * again with the token as `confirmSchemaUpgrade`, naming the same
+       * `targetVersion`. ⛔ Do not send the token on without that step: it
+       * accepts each finding as listed, stored values included.
+       *
+       * The token stands for the findings, not for the upgrade. When they have
+       * changed since (another target version, another version installed in
+       * between), the call rejects again, with the new findings and their token.
+       *
+       * @example
+       * <!-- os:check -->
+       * ```ts
+       * import type { ObjectStackClient } from '@objectstack/client';
+       *
+       * declare const client: ObjectStackClient;
+       * declare function personAccepts(changes: string[]): Promise<boolean>;
+       *
+       * const { packages } = client.environments;
+       * try {
+       *   await packages.upgrade('env_1', 'com.acme.crm', '2.0.0');
+       * } catch (err) {
+       *   const { code, details } = err as {
+       *     code?: string;
+       *     details: { findings: Array<{ describe: string }>; findingSet: string };
+       *   };
+       *   if (code !== 'SCHEMA_UPGRADE_CONFIRMATION_REQUIRED') throw err;
+       *   if (await personAccepts(details.findings.map((f) => f.describe))) {
+       *     await packages.upgrade('env_1', 'com.acme.crm', '2.0.0', { confirmSchemaUpgrade: details.findingSet });
+       *   }
+       * }
+       * ```
+       */
+      upgrade: async (envId: string, pkgId: string, targetVersion?: string, opts?: {
+        /**
+         * The `findingSet` token of the `SCHEMA_UPGRADE_CONFIRMATION_REQUIRED`
+         * refusal this call answers, copied from `err.details.findingSet`. Omit
+         * it unless an upgrade was refused for want of it.
+         */
+        confirmSchemaUpgrade?: string;
+      }) => {
         const res = await this.fetch(`${this.baseUrl}/api/v1/cloud/environments/${encodeURIComponent(envId)}/packages/${encodeURIComponent(pkgId)}/upgrade`, {
           method: 'POST',
-          body: JSON.stringify({ targetVersion }),
+          // An absent confirmation is `undefined`, which JSON drops: the body is then `{ targetVersion }` alone.
+          body: JSON.stringify({ targetVersion, confirm_schema_upgrade: opts?.confirmSchemaUpgrade }),
         });
         return this.unwrapResponse<{ package: any }>(res);
       },
@@ -6252,17 +6307,24 @@ export class ObjectStackClient {
     },
 
     /**
-     * Get a short-lived URL of the PDF preview of an Office file (docx, xlsx,
-     * pptx, doc, xls, ppt). Gated exactly as {@link getDownloadUrl}; the server
-     * converts the file on the first request. A deployment with no preview
-     * converter answers `PREVIEW_NOT_CONFIGURED` (404) — the file is then
-     * download-only — and other `PREVIEW_*` codes say why a file has no preview.
+     * Get the PDF preview of an Office file (docx, xlsx, pptx, doc, xls, ppt).
+     * Gated exactly as {@link getDownloadUrl}. The server converts the file in
+     * the background and never holds the request, so the answer is one of two:
+     *
+     *  - `{ status: 'ready', url }` — the PDF copy's short-lived URL, with
+     *    `truncation` when it holds only a workbook's first rows;
+     *  - `{ status: 'generating', retryAfterSeconds, giveUpAfterSeconds }` —
+     *    call again after `retryAfterSeconds`, and stop `giveUpAfterSeconds`
+     *    after the first call.
+     *
+     * A deployment with no preview converter answers `PREVIEW_NOT_CONFIGURED`
+     * (404) — the file is then download-only — and other `PREVIEW_*` codes say
+     * why a file has no preview.
      */
-    getPreviewUrl: async (fileId: string): Promise<string> => {
+    getPreviewUrl: async (fileId: string): Promise<FilePreviewUrlResponse['data']> => {
         const route = this.getRoute('storage');
         const res = await this.fetch(`${this.baseUrl}${route}/files/${encodeURIComponent(fileId)}/preview/url`);
-        const { url } = await this.unwrapResponse<{ url: string }>(res);
-        return url;
+        return this.unwrapResponse<FilePreviewUrlResponse['data']>(res);
     },
 
     /**
@@ -7647,6 +7709,11 @@ export class ObjectStackClient {
     /**
      * Grant a principal access to a record. 400 [VALIDATION_FAILED] on a
      * bad recipient/level combination.
+     *
+     * A share granted here is always a manual share, so `source` is `'manual'`
+     * or absent and there is no `sourceId` option. The server refuses anything
+     * else with 400 [VALIDATION_FAILED]; to share by rule, use
+     * `shares.rules.save`.
      */
     grant: async (
         object: string,
@@ -7655,8 +7722,7 @@ export class ObjectStackClient {
             recipientType: string;
             recipientId: string;
             accessLevel: string;
-            source?: string;
-            sourceId?: string;
+            source?: 'manual';
             reason?: string;
         },
     ): Promise<RecordShare> => {

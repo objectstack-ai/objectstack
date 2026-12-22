@@ -193,7 +193,7 @@ export async function sendOnce(
             retriable,
             httpStatus: res.status,
             responseBody: responseText,
-            error: `HTTP ${res.status}`,
+            error: failedStatusText(res.status, delivery.url, (res as { url?: unknown }).url),
             durationMs,
         };
     } catch (err: unknown) {
@@ -206,6 +206,23 @@ export async function sendOnce(
         const error = e?.name === 'AbortError' ? `timeout after ${timeoutMs}ms` : e?.message ?? String(err);
         return { success: false, retriable: true, error, durationMs };
     }
+}
+
+/**
+ * The error of an attempt the receiver answered with a failure status. When a
+ * redirect took the delivery to another origin, it names both origins and what
+ * the redirect left behind (the guard's rule), because the status alone reads
+ * as the receiver rejecting the configured headers or the signature. Only
+ * origins are named: a path or a query can hold a key.
+ */
+function failedStatusText(status: number, requested: string, answered: unknown): string {
+    const text = `HTTP ${status}`;
+    if (typeof answered !== 'string' || !URL.canParse(answered) || !URL.canParse(requested)) return text;
+    const from = new URL(requested).origin;
+    const to = new URL(answered).origin;
+    if (from === to) return text;
+    return `${text} from ${to}, reached by a redirect from ${from}. A redirect to another origin is not sent the `
+        + `configured headers, the signature or the X-Objectstack-* headers: set the url to the final address.`;
 }
 
 async function safeReadBody(res: { text(): Promise<string> }): Promise<string | undefined> {

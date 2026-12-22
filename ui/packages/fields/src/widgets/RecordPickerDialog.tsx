@@ -240,6 +240,12 @@ function lookupFilterCondition(f: LookupFilterEntry): unknown {
   }
 }
 
+/** A condition as a `{ $op: comparand }` map; `undefined` for an `eq` whose comparand is no plain scalar. */
+function toOperatorMap(condition: unknown, operator: string): Record<string, unknown> | undefined {
+  if (operator !== 'eq') return condition as Record<string, unknown>;
+  return ['string', 'number', 'boolean'].includes(typeof condition) ? { $eq: condition } : undefined;
+}
+
 /**
  * Convert `lookupFilters` entries to a Record<string, any> compatible with
  * QueryParams.$filter.  Supports operator mapping for eq/ne/gt/lt/gte/lte/
@@ -249,6 +255,13 @@ function lookupFilterCondition(f: LookupFilterEntry): unknown {
  * it is sent as `{ $or: [condition, { column: { $null: true } }] }`, one member
  * of a `$and` list, so two such entries — or one beside a plain entry on the
  * same column — each keep their own alternative.
+ *
+ * Every entry applies, so plain entries on ONE column share its key as one
+ * operator map (`{ $gte, $lte }`; an `eq` beside another entry is `$eq`), and
+ * whatever overwrites the column by key (a cascaded value) still replaces them
+ * together. An entry the map cannot hold, a second one with the same operator
+ * above all, is one more member of the `$and` list, and an overwrite of the
+ * column leaves it in force.
  *
  * ⛔ A `{ $record }` comparand is the picker's to replace with a value of the
  * record being edited (`resolveLookupFilters`, which LookupField runs before
@@ -260,18 +273,33 @@ export function lookupFiltersToRecord(
   filters: readonly LookupFilterEntry[],
 ): Record<string, any> {
   const result: Record<string, any> = {};
-  const orEmpty: Record<string, any>[] = [];
+  const and: Record<string, any>[] = [];
+  /** Per column, the operator map its key holds, or would hold. */
+  const maps = new Map<string, Record<string, unknown> | undefined>();
   for (const f of filters) {
     if (isRecordReference(f.value)) continue;
     const condition = lookupFilterCondition(f);
     if (condition === NO_CONDITION) continue;
     if (f.orEmpty === true && OR_EMPTY_OPERATORS.has(f.operator)) {
-      orEmpty.push({ $or: [{ [f.field]: condition }, { [f.field]: { $null: true } }] });
-    } else {
+      and.push({ $or: [{ [f.field]: condition }, { [f.field]: { $null: true } }] });
+      continue;
+    }
+    const map = toOperatorMap(condition, f.operator);
+    if (!maps.has(f.field)) {
+      maps.set(f.field, map);
       result[f.field] = condition;
+      continue;
+    }
+    const held = maps.get(f.field);
+    if (held && map && !Object.keys(map).some((op) => op in held)) {
+      const merged = { ...held, ...map };
+      maps.set(f.field, merged);
+      result[f.field] = merged;
+    } else {
+      and.push({ [f.field]: condition });
     }
   }
-  if (orEmpty.length > 0) result.$and = orEmpty;
+  if (and.length > 0) result.$and = and;
   return result;
 }
 
@@ -424,7 +452,8 @@ export interface RecordPickerDialogProps {
   /**
    * Base filters applied to every query.
    * Converted from LookupFieldMetadata.lookupFilters.
-   * Restricts which records are selectable (e.g. only active records).
+   * Restricts which records are selectable (e.g. only active records); a
+   * value entered in the filter bar narrows the restriction, never replaces it.
    * `{ $record }` values arrive already resolved (LookupField); one that did
    * not is left out of the query by `lookupFiltersToRecord`.
    */
@@ -707,12 +736,19 @@ export function RecordPickerDialog({
   }, [resolvedColumns, perms, objectName, idField]);
 
   // Auto-generate filter columns from lookupFilters when no explicit filterColumns given.
-  // Each LookupFilterDef becomes a filterable field with inferred type.
+  // Each COLUMN the entries name becomes one filterable field with inferred type: the
+  // panel holds one value per column, so a from/to range is one control. An `in` list
+  // decides the control when there is one, because its members are the only values that
+  // can match; otherwise the column's first entry does.
   const baseFilterColumns = useMemo<RecordPickerFilterColumn[] | undefined>(() => {
     if (filterColumns && filterColumns.length > 0) return filterColumns;
-    // Auto-derive from lookupFilters: each filter entry becomes a filterable field
     if (lookupFilters && lookupFilters.length > 0) {
-      return lookupFilters.map(f => {
+      const byColumn = new Map<string, LookupFilterEntry>();
+      for (const f of lookupFilters) {
+        const held = byColumn.get(f.field);
+        if (!held || (f.operator === 'in' && held.operator !== 'in')) byColumn.set(f.field, f);
+      }
+      return [...byColumn.values()].map(f => {
         // Infer filter input type from value type first, then fall back to operator
         let type: RecordPickerFilterColumn['type'] = 'text';
         if (typeof f.value === 'boolean') {
@@ -730,8 +766,9 @@ export function RecordPickerDialog({
           field: f.field,
           label: fieldToLabel(f.field),
           type,
-          // For array values (in/notIn), derive selectable options
-          ...(Array.isArray(f.value) ? {
+          // An array value gives the selectable options. A `notIn` list does not: it
+          // names the values the limit leaves out, so none of them can match.
+          ...(Array.isArray(f.value) && f.operator !== 'notIn' ? {
             options: (f.value as any[]).map(v => {
               if (v != null && typeof v === 'object') {
                 const obj = v as Record<string, unknown>;
@@ -770,12 +807,15 @@ export function RecordPickerDialog({
 
   // Merge base lookupFilters with user filter bar values, then apply the hard
   // `baseFilter` constraint BY SHAPE (see the prop's own doc for why the two
-  // shapes exist):
+  // shapes exist).
   //
-  //   record form → spread LAST, exactly as this merge has always done, so
-  //                 user filter-bar input can never widen it back out and a
-  //                 cascaded parent value replaces a stale same-field
-  //                 `lookupFilters` entry (#2215).
+  // A filter bar value NARROWS the author's limit: on a column `lookupFilters`
+  // already keys, it is one more member of the `$and` list, never an overwrite
+  // of the key, so a value outside the limit matches no record.
+  //
+  //   record form → spread LAST, so a cascaded parent value replaces a stale
+  //                 same-field `lookupFilters` entry (#2215). A filter bar value
+  //                 on that column is left out: the cascaded one stands alone.
   //   rule array  → its OWN `and` child via `mergeFilterNodes`, the shared
   //                 sink, so a spec `ViewFilterRule[]` lowers losslessly
   //                 (#3831) instead of being spread into `{0: rule}`.
@@ -802,7 +842,17 @@ export function RecordPickerDialog({
     const recordBase = rules
       ? undefined
       : (baseFilter as Record<string, any> | undefined);
-    const combined = { ...lookupBase, ...userFilter, ...(recordBase ?? {}) };
+    const combined: Record<string, any> = { ...lookupBase };
+    const and: unknown[] = [...(lookupBase.$and ?? [])];
+    for (const [column, condition] of Object.entries(userFilter)) {
+      if (recordBase && column in recordBase) continue;
+      if (column in lookupBase) and.push({ [column]: condition });
+      else combined[column] = condition;
+    }
+    Object.assign(combined, recordBase);
+    // `$and` is a list of conditions, not a column: every side's members apply.
+    const baseAnd = recordBase?.$and ?? [];
+    if (and.length > 0 && Array.isArray(baseAnd)) combined.$and = [...and, ...baseAnd];
     const record = Object.keys(combined).length > 0 ? combined : undefined;
     if (!rules) return { ok: true, node: record };
     const recordNode = toFilterNodeSafely(record);

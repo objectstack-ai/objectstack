@@ -237,6 +237,7 @@
     "api/FieldSortability",
     "api/FieldStillShownBy",
     "api/FileDownloadUrlResponse",
+    "api/FilePreviewUrlResponse",
     "api/FileTypeValidation",
     "api/FileUploadResponse",
     "api/FindDataRequest",

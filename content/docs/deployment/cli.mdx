@@ -1279,11 +1279,17 @@ your data.
 
 #### Runtime-owned indexes apply builds
 
-`os migrate apply` also builds two indexes of its own once that DDL is done:
-the permission-set grant's package-less guard, which keeps one grant per user,
-permission set and organization among the grants that name no package, and the
-connector connection's, which keeps one connection per organization and
-connector instance among the connections that name no package.
+`os migrate apply` also builds five unique indexes of its own once that DDL is
+done. Index metadata cannot spell them:
+
+| Table | What the index keeps to one |
+| :--- | :--- |
+| `sys_user_permission_set` | A grant per user, permission set and organization, among the grants that name no package |
+| `sys_connector_connection` | A connection per organization and connector instance, among the connections that name no package |
+| `sys_setting` | A row per setting on the tenant and global layers, where `user_id` is empty. Replaces the declared index of the same name |
+| `sys_notification_preference` | A default for all users per organization, topic and channel. Replaces the declared index of the same name |
+| `sys_metadata_activation` | A switch per metadata item, among the rows that name no package |
+
 `os migrate plan` lists them in a section after the held-back work and before
 the drift, the order `apply` performs them in:
 
@@ -1291,16 +1297,31 @@ the drift, the order `apply` performs them in:
   Runtime-owned indexes (built when you apply, after the work above)
     + sys_user_permission_set.uniq_sys_user_permission_set_packageless [unique (user_id, permission_set, organization_id) WHERE permission_set_package IS NULL]
     + sys_connector_connection.uniq_sys_connector_connection_packageless [unique (organization_id, connector_name) WHERE connector_package IS NULL]
+    + sys_setting.uniq_sys_setting_organization_id_namespace_key_scope_user_id [unique (organization_id, namespace, key, scope, COALESCE(user_id, '')), replacing the declared index of that name]
 ```
 
 The plan lists each only where `apply` would build it. An index that already
-stands is not listed, because `apply` sends it no DDL. Nor is it listed when the
-plan has nothing else to apply, because `apply` then changes nothing at all; a
-serving boot that runs schema sync builds it instead. Rows that would collide
+stands is not listed, because `apply` leaves it as it is. Rows that would collide
 under an index make its line read as refused, with how many: `apply` leaves
 those rows as they are, applies the rest, and `os migrate duplicates` lists them.
 
-Once a guard stands, the next safe sync (or `os migrate apply`) retires the key
+A server that runs as a database user without DDL rights cannot build these
+indexes, so `apply` has to. When one of the last three is missing, that alone is
+work for `apply`: it asks for confirmation and builds it, also on a database that
+an earlier version migrated and that needs nothing else. The first two are built
+beside other work, or by a serving boot that runs schema sync and may create
+indexes. With `--json`, `apply` reports the listed indexes as `schemaSyncIndexes`
+and the names of those it built as `builtIndexes`. When nothing is left to apply
+but one of them is refused, could not be read or cannot be built by this server,
+its `message` is `in_sync_partial`.
+
+MariaDB, and MySQL before 8.0.13, cannot build the indexes on `sys_setting` and
+`sys_notification_preference`, which need a functional key part. There the plan
+says so on their lines, with the server's version, and they are no work for
+`apply`. The declared index stays, and it lets rows with an empty `user_id`
+repeat; `os migrate duplicates` lists such rows.
+
+Once the grant's or the connection's guard stands, the next safe sync (or `os migrate apply`) retires the key
 it stands beside — the grant's `(user_id, permission_set, organization_id)`, the
 connection's `(organization_id, connector_name)` — as one `replace_unique_index`
 categorized safe, created before it is dropped. Until then that key stays and
@@ -1310,8 +1331,8 @@ so an upgraded MySQL database retires both old keys the same way. A database
 created fresh on MySQL never has the old keys.
 
 Under `--json` the section is the `schemaSyncIndexes` array, whose entries carry
-`table`, `index`, `keyParts`, `rowScope` and a `status` of `build`, `blocked` or
-`unreadable`.
+`table`, `index`, `keyParts`, `rowScope` and a `status` of `build`, `blocked`,
+`unreadable` or `unsupported`; the last two carry the reason as `detail`.
 
 The other runtime-owned indexes are built by the serving boot, not by `apply`,
 so the plan does not list them; `os migrate duplicates` reports the rows that
@@ -2853,30 +2874,36 @@ that could not be probed is listed under `skipped` with its reason, because
 a driver with no raw SQL seam (memory, MongoDB) fails the whole run with
 `error: "no_sql_seam"` rather than returning an empty inventory.
 
-##### The `kernel:ready` index pre-flight
+##### The runtime index pre-flight
 
 The report carries a second section, `runtimeIndexPreflight`, answering a
-different question: **will the next server start be able to finish tightening
-the platform's own unique indexes?**
+different question: **will the next server start, or `os migrate apply`, be able
+to finish tightening the platform's own unique indexes?**
 
-Two migrations run at `kernel:ready` on a serving boot (`os dev`, `os serve`,
-`os start`) and replace a declared UNIQUE index with the NULL-safe — and
+Three migrations replace a declared UNIQUE index with the NULL-safe — and
 sometimes state-scoped — form it was always meant to have:
 
 | Table | Index | What the tightening adds |
 | :--- | :--- | :--- |
 | `sys_metadata` | overlay `active` and `draft` | package-less overlays stop being NULL-distinct |
 | `sys_setting` | the declared row identity | tenant- and global-scope rows stop being NULL-distinct on `user_id` |
+| `sys_notification_preference` | the declared key | the defaults for all users stop being NULL-distinct on `user_id` |
+
+A serving boot (`os dev`, `os serve`, `os start`) builds all of them, and
+`os migrate apply` builds the last two. The report also covers the three
+package-less guards that [`apply` adds](#runtime-owned-indexes-apply-builds)
+beside a declared key.
 
 Each is a **tightening**, so rows an installation already holds can block it.
 When that happens the migration refuses — the previous index stays in place, no
 row is touched, and the server keeps running — and reports it at `error` in the
-boot log. Until this section existed that log line was the only channel: these
-indexes are invisible to `os migrate plan` by construction, because the drift
-reconciler deliberately excludes runtime-managed indexes (otherwise the next
-boot would propose rebuilding away the guarantee it just created), and because
-each migration reuses the *declared* index's name, so the reconciler's slot for
-it reads as correctly filled whichever form is physically there.
+log. None of them is drift: the drift reconciler deliberately excludes
+runtime-managed indexes (otherwise the next boot would propose rebuilding away
+the guarantee it just created), and each migration reuses the *declared* index's
+name, so the reconciler's slot for it reads as correctly filled whichever form is
+physically there. `os migrate plan` lists the ones `apply` builds in a section of
+their own, with a count of the rows in the way. It never mentions the
+`sys_metadata` ones.
 
 So the pre-flight lives here instead, on the command that already boots
 read-only and repairs nothing. It runs the migrations' own duplicate-listing
@@ -2885,7 +2912,7 @@ index:
 
 | `status` | Meaning |
 | :--- | :--- |
-| `blocked` | Rows collide under the tightened key. `groups` lists each colliding key and how many rows hold it. The next serving boot will refuse this index |
+| `blocked` | Rows collide under the tightened key. `groups` lists each colliding key and how many rows hold it. The next serving boot or `os migrate apply` will refuse this index |
 | `clear` | The probe ran and nothing collides |
 | `table-absent` | The table is not installed here. `sys_setting`, for instance, arrives with the optional settings service |
 | `unreadable` | The probe could not run; `detail` carries the driver's message |
@@ -3034,6 +3061,7 @@ os g picklist industry                        # Generate a shared option list se
 os g permission sales_user --object customer  # Generate a permission set that grants Customer
 os g dataset customer_metrics --object customer  # Generate a dataset dashboard widgets bind to
 os g form contact_us --object customer        # Generate a form that creates a Customer record, private until shared
+os g form contact_us --object customer --notify  # Also write the flow that tells the owner of each new Customer
 
 os g action escalate --object customer --flow customer_changed_flow  # Name the flow when there are several
 os g object task -d lib/                      # Override target directory
@@ -3054,7 +3082,7 @@ os g object task --dry-run                    # Preview without writing
 | `picklist` | `src/picklists/` | `NAME.picklist.ts` | `picklists` | Shared option list that select fields reference by name |
 | `permission` | `src/security/` | `NAME.permission.ts` | `permissions` | Permission set: what a signed-in user may do with an object |
 | `dataset` | `src/datasets/` | `NAME.dataset.ts` | `datasets` | Analytics dataset: the dimensions and measures dashboard widgets bind to |
-| `form` | `src/forms/` | `NAME.form.ts` | `forms` | Data-entry form that creates a record of one object; its name is `OBJECT.NAME`, and its public link is off until you switch `sharing` on |
+| `form` | `src/forms/` | `NAME.form.ts` | `forms` | Data-entry form that creates a record of one object; its name is `OBJECT.NAME`, and its public link is off until you switch `sharing` on. With `--notify`, also `src/flows/NAME_notify.flow.ts` (collected as `flows`) |
 
 <Callout type="info" title="Why generated files carry a type infix">
 Every scaffold is written as `NAME.TYPE.ts`, and the infix is read from the
@@ -3112,6 +3140,7 @@ the rules a JSON Schema can express and names the rest under
 - `--dry-run` — Preview without writing files
 - `--object <object>` — The object a `flow`, `action`, `app`, `permission`, `dataset` or `form` binds; default: the stack's only object
 - `--flow <flow>` — The flow an `action` runs; default: the stack's only flow
+- `--notify` — `form` only (refused on any other type): also writes a flow that starts on `record-after-create` of the form's object and puts one inbox message in front of the record's owner, or the organization's owners while it has none; a record its own creator owns tells nobody. It writes no assignment rule and names no user: who owns a submission is chosen in Setup > Assignment Rules, which the command's next-step line names. The flow needs `requires: ['automation', 'triggers']`, like any `os g flow`
 
 **What it does:**
 1. For a type that names an object (`object`, `view`, `action`, `flow`, `app`, `permission`, `dataset`, `form`), reads `manifest.namespace` from the project config (`objectstack.config.ts`, `.js` or `.mjs`) and prefixes the object name with it, and resolves every object or flow the scaffold binds against the stack that config loads (see above)

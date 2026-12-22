@@ -14,7 +14,7 @@ import {
   EngineCountOptions,
   type DroppedFieldsEvent,
 } from '@objectstack/spec/data';
-import type { UpdatePreconditionOptions, WriteObservabilityOptions } from '@objectstack/spec/contracts';
+import type { DeletePreconditionOptions, UpdatePreconditionOptions, WriteObservabilityOptions } from '@objectstack/spec/contracts';
 // The validate-only result IS the protocol's response shape (commit 18189983d): the
 // engine is what `metadata-protocol.validateData` returns, so letting the two
 // drift would put a translation layer between a verdict and its contract.
@@ -248,7 +248,7 @@ import { stripReadonlyFields, staticReadonlyInsertSubject } from './validation/r
 // reason the explanation cannot be composed any further downstream.
 import { UnscopedHookApi, SEED_USER_GRANTS, APP_AUTHORED_HOOK_API, type HookRunAs, type HookRunAsRef, type RunAsDerivableApi } from './hook-run-as.js';
 import { PLATFORM_SYSTEM_API } from './platform-system-api.js';
-import { DETACHED_HOOK_RUN, runAfterOpenUnitsCommit, runOutsideOpenUnits, runWhenOpenUnitSettles, type UNIT_ROLLED_BACK, type UnitCommitQueue, type UnitSettlement } from './unit-detach.js';
+import { DETACHED_HOOK_RUN, runAfterOpenUnitsCommit, runAwaitedAfterOpenUnitsCommit, runOutsideOpenUnits, runWhenOpenUnitSettles, type UNIT_ROLLED_BACK, type UnitCommitQueue, type UnitSettlement } from './unit-detach.js';
 // [#6457] The master-detail header a `parent`-scoped predicate reads is made
 // total over the MASTER's declared fields before it leaves this engine — the
 // same helper every other server seam materialises with (#1871/#4649/#4953).
@@ -5298,7 +5298,7 @@ export class ObjectQL implements IObjectQLEngine {
     return CascadePlanningFacet.organizationOwnedRowCounts.call(cascadePlanningHost.of(this), organizationId, options);
   }
 
-  delete(object: string, options?: EngineDeleteOptions & RecycleBinDeleteObservability): Promise<boolean | number> {
+  delete(object: string, options?: EngineDeleteOptions & RecycleBinDeleteObservability & DeletePreconditionOptions): Promise<boolean | number> {
     // [#29986 codemod] The body moved to `engine-delete-and-aggregate.ts` (see `DeleteAndAggregateHost`).
     return DeleteAndAggregateFacet.delete.call(deleteAndAggregateHost.of(this), object, options);
   }
@@ -5439,7 +5439,7 @@ export class ObjectQL implements IObjectQLEngine {
   }
 
   /** [#37705] Run work the caller does not await outside every open unit; contract: `runOutsideOpenUnits`, `unit-detach.ts`. */ runOutsideOpenUnits<T>(body: () => T): T { return runOutsideOpenUnits(this.txStore, undefined, body); }
-  /** [#37705] Run a signal about a row the open unit just wrote once that unit commits; contract: `runAfterOpenUnitsCommit`, `unit-detach.ts`. */ runAfterOpenUnitsCommit(body: () => void): void { runAfterOpenUnitsCommit(this.txStore, body); } /** [#42430] Report how the unit of work a write just ran in ended — committed, rolled back, or `unknown` for a handle this engine never opened; contract: `runWhenOpenUnitSettles`, `unit-detach.ts`. */ runWhenOpenUnitSettles(settled: (outcome: UnitSettlement) => void, transaction?: unknown): void { runWhenOpenUnitSettles(this.txStore, this.openedUnits, transaction, settled); }
+  /** [#37705] Run a signal about a row the open unit just wrote once that unit commits; contract: `runAfterOpenUnitsCommit`, `unit-detach.ts`. */ runAfterOpenUnitsCommit(body: () => void): void { runAfterOpenUnitsCommit(this.txStore, body); } /** [#42804] Run work the open unit's owner awaits once that unit has committed, in place when no unit is open; contract: `runAwaitedAfterOpenUnitsCommit`, `unit-detach.ts`. */ runAwaitedAfterOpenUnitsCommit(body: () => Promise<void>): Promise<void> { return runAwaitedAfterOpenUnitsCommit(this.txStore, body); } /** [#42430] Report how the unit of work a write just ran in ended — committed, rolled back, or `unknown` for a handle this engine never opened; contract: `runWhenOpenUnitSettles`, `unit-detach.ts`. */ runWhenOpenUnitSettles(settled: (outcome: UnitSettlement) => void, transaction?: unknown): void { runWhenOpenUnitSettles(this.txStore, this.openedUnits, transaction, settled); }
   private runOpenedUnit<T>(trx: unknown, owner: IDataDriver, body: () => Promise<T>, commitQueue?: UnitCommitQueue): Promise<T> {
     // [#29986 codemod] The body moved to `engine-transactions-section.ts`, its docblock with it (see `TransactionsSectionHost`).
     return (TransactionsSectionFacet.runOpenedUnit<T>).call(transactionsSectionHost.of(this), trx, owner, body, commitQueue);

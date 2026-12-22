@@ -75,6 +75,11 @@ import {
 } from './authoring-rules.js';
 import { isSystemObject } from './validate-security-posture.js';
 import { RELATED_LIST_REF_UNKNOWN, relatedListRefStableMessage } from './validate-related-list-refs.js';
+import {
+  TRANSFER_CASCADE_EXTENSION_CHILD_INELIGIBLE,
+  TRANSFER_CASCADE_PARENT_WITHOUT_CHANGE_OWNER,
+  transferCascadeStableMessage,
+} from './validate-transfer-cascades.js';
 import { membershipKeyOwnersOf } from './validate-membership-key-declarations.js';
 import type { IObjectQLEngine } from '@objectstack/spec/contracts';
 import type { StoredObjectExtension } from './object-graph.js';
@@ -865,13 +870,30 @@ export function stackKeyForType(type: string): string | null {
  * that spells its parent's inbound relationships
  * ({@link relatedListRefStableMessage}): a write that adds a relationship to
  * that parent (an object save adding a lookup to it) respells a stored
- * dangling name's sentence without making it this write's. Every other rule
- * keeps its whole sentence (`lintDuplicateFieldLabels` relies on that).
+ * dangling name's sentence without making it this write's.
+ *
+ * [#37397] The two transfer-cascade findings that say why an object is
+ * ineligible are keyed without that reason
+ * ({@link transferCascadeStableMessage}): a parent save that swaps one reason
+ * for another respells a stored cascade that could not run before it either.
+ *
+ * Every other rule keeps its whole sentence (`lintDuplicateFieldLabels` relies
+ * on that).
  */
-const fingerprint = (f: AuthoringFinding) =>
-  `${f.rule}\u0000${f.where}\u0000${f.path}\u0000${
-    f.rule === RELATED_LIST_REF_UNKNOWN ? relatedListRefStableMessage(f.message) : f.message
-  }`;
+const fingerprint = (f: AuthoringFinding) => `${f.rule}\u0000${f.where}\u0000${f.path}\u0000${stableMessage(f)}`;
+
+/** The part of a finding's sentence that says what is wrong, for {@link fingerprint}. */
+function stableMessage(f: AuthoringFinding): string {
+  switch (f.rule) {
+    case RELATED_LIST_REF_UNKNOWN:
+      return relatedListRefStableMessage(f.message);
+    case TRANSFER_CASCADE_PARENT_WITHOUT_CHANGE_OWNER:
+    case TRANSFER_CASCADE_EXTENSION_CHILD_INELIGIBLE:
+      return transferCascadeStableMessage(f.message);
+    default:
+      return f.message;
+  }
+}
 
 /**
  * The snapshots the gate judges one write against, or `null` when no snapshot
@@ -1362,8 +1384,20 @@ export const SUBJECT_PASS_ENTRIES: ReadonlySet<string> = new Set(['validateRefer
  * refuse. Against the live self it is new, and a dataset already ungrouped
  * before the edit still cancels. Every other entry keeps the full fold, so a
  * draft that breaks a live sibling under another rule cancels as before.
+ *
+ * [#37397] `validateTransferCascades` has the same shape: turning Change Owner
+ * off on a parent puts the finding on the stored child that cascades to it, so
+ * "Publish all" with only the parent drafted published what a save refuses.
+ *
+ * [#42541] On an `object_extension` write the live self is the package's
+ * published extension (`liveObjectExtension`): the door hands the target
+ * WITHOUT it, so without a stored pass every re-save of an extension under an
+ * already ungrouped dataset read as the write that ungrouped it.
  */
-export const LIVE_SELF_PASS_ENTRIES: ReadonlySet<string> = new Set(['validateDatasetRecordModeMeasures']);
+export const LIVE_SELF_PASS_ENTRIES: ReadonlySet<string> = new Set([
+  'validateDatasetRecordModeMeasures',
+  'validateTransferCascades',
+]);
 
 /** [#32666] `context` with every judged-subject collection withheld. */
 function withoutSubjectCollections(context: RuntimeStackContext | undefined): RuntimeStackContext | undefined {
@@ -1543,6 +1577,17 @@ export function runRuntimeAuthoringRules(args: {
    */
   storedObjectExtensions?: readonly StoredObjectExtension[];
   /**
+   * [#42541] On an `object_extension` write: the written package's own
+   * published extension of the target, which the write replaces and which
+   * `context.objects` therefore leaves out. The {@link LIVE_SELF_PASS_ENTRIES}
+   * judge the stored universe with it put back in the written entry's place,
+   * so a finding on another entry that already stands is not charged to this
+   * write. No other entry reads it. Omitted for a first extension, or by a
+   * host that cannot answer: those entries then judge against the baseline
+   * alone. Ignored on every other write type.
+   */
+  liveObjectExtension?: StoredObjectExtension;
+  /**
    * The node types the host's automation engine runs, stated only once the host
    * has SEALED that vocabulary (`AutomationEngine.getSealedNodeTypeVocabulary()`).
    * Handed to the rules as `AuthoringRuleContext.flowNodeTypeVocabulary`, the
@@ -1710,8 +1755,10 @@ export function runRuntimeAuthoringRules(args: {
   // [ADR-0144 "At build"] On an object write the host states `subjectObjects`
   // for, the LIVE_SELF_PASS_ENTRIES judge on their own differential below and
   // are withheld from this one, so each finding is charged once.
+  // [#42541] So on an extension write the host states `liveObjectExtension` for.
   const liveSelfObjects = args.type === 'object' ? args.subjectObjects : undefined;
-  const liveSelfRules = liveSelfObjects !== undefined
+  const liveSelfExtension = args.type === 'object_extension' ? args.liveObjectExtension : undefined;
+  const liveSelfRules = liveSelfObjects !== undefined || liveSelfExtension !== undefined
     ? rules.filter((r) => LIVE_SELF_PASS_ENTRIES.has(r.name))
     : [];
   const ordinaryRules = liveSelfRules.length > 0 ? rules.filter((r) => !LIVE_SELF_PASS_ENTRIES.has(r.name)) : rules;
@@ -1735,6 +1782,17 @@ export function runRuntimeAuthoringRules(args: {
       const { restoredCredentialPaths: _spelledForOrdinary, ...liveSelfCtx } = ctx;
       added.push(...addedFindings(liveSelfRules, liveSelfSnapshots, liveSelfCtx, args.type, args.item));
     }
+  }
+
+  // [#42541] …and on an extension write, over the ordinary baseline and
+  // candidate, with the live extension as the stored self at the written
+  // entry's slot.
+  if (liveSelfExtension !== undefined && liveSelfRules.length > 0) {
+    const liveSelfSnapshots = {
+      ...snapshots,
+      stored: { ...snapshots.baseline, [stackKeyForType(args.type)!]: [liveSelfExtension] },
+    };
+    added.push(...addedFindings(liveSelfRules, liveSelfSnapshots, ctx, args.type, args.item));
   }
 
   // [#32666] The SUBJECT differential: the carried subjects, judged by only

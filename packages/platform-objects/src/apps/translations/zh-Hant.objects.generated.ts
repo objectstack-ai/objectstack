@@ -2388,7 +2388,7 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
       },
       expires_at: {
         label: "到期時間",
-        help: "該金鑰不再用於驗證權杖的時間"
+        help: "該金鑰停止簽發新權杖的時間。它已簽發的權杖在此後 30 天內仍可通過驗證。"
       }
     }
   },
@@ -2712,9 +2712,13 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "編輯群組 claim",
         params: {
           groupsClaim: {
-            label: "群組 claim",
-            helpText: "攜帶使用者所屬群組的 OIDC claim 或 SAML 屬性。每次登入都會授予對應到這些群組的權限集。留空即移除：此提供者將不再對應任何群組。",
+            label: "新的群組 claim",
+            helpText: "攜帶使用者所屬群組的 OIDC claim 或 SAML 屬性。每次登入都會授予對應到這些群組的權限集。留空則保留已儲存的值。",
             placeholder: "groups"
+          },
+          removeGroupsClaim: {
+            label: "移除群組 claim",
+            helpText: "此提供者隨後不再對應任何群組，每位使用者下次登入時，會移除此提供者先前依據群組授予的權限集。啟用此項時，請將「新的群組 claim」留空。"
           }
         },
         resultDialog: {
@@ -2723,6 +2727,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           acknowledge: "完成",
           fields: {
             groupsClaim: "群組 claim"
+          }
+        },
+        preflight: {
+          fields: {
+            groupsClaim: "已儲存的群組 claim"
           }
         }
       },

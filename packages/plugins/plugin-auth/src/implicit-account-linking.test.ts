@@ -34,6 +34,7 @@ import {
 } from './implicit-account-linking';
 import { EMAIL_DOMAIN_NOT_ALLOWED } from './audience-posture.js';
 import { refuseSsoAccountOutsideProvenDomain, type SsoAccountDomainRuleDeps } from './sso-account-at-proven-domain.js';
+import { SCIM_DEACTIVATION_BAN_REASON } from './user-ban-write.js';
 // [#23184] better-auth's first module load is paid HERE, at module load, and
 // not inside the first clocked case: clocked windows measure behaviour, never
 // loading (AGENTS.md, Build & Test). `AuthManager` reaches these vendor modules
@@ -1086,5 +1087,32 @@ describe('direct sign-in: start → identity provider → callback', () => {
     const location = new URL(landed.headers.get('location')!);
     expect(`${location.origin}${location.pathname}`).toBe(`${BASE}/_console/login`);
     expect(location.searchParams.get('error')).toBeTruthy();
+  });
+});
+
+describe('a banned account linked to the provider (#42879)', () => {
+  // The Console's sign-in page maps this `error` to the account-disabled
+  // sentence (`ssoCallbackRefusal.ts`), so the code is pinned where it lands.
+  it.each([
+    ["an administrator's ban", 'Left the company'],
+    ['a SCIM deactivation', SCIM_DEACTIVATION_BAN_REASON],
+  ])('is sent to the sign-in page with BANNED_USER, and gets no session (%s)', async (_label, banReason) => {
+    const engine = createMemoryEngine();
+    const manager = makeManager(engine);
+    const email = 'banned@example.test';
+    idpProfile[EXTERNAL] = { sub: 'ext-banned-1', email, email_verified: true };
+
+    // Linked, and signing in with the provider, before the ban.
+    expect((await oauthRoundTrip(manager, EXTERNAL, 'sign-in/social')).href).toBe(AFTER);
+    const user = userRow(engine, email);
+    expect(accountsOf(engine, user.id, EXTERNAL)).toHaveLength(1);
+    const sessionsBefore = (engine.tables.get('sys_session') ?? []).length;
+
+    Object.assign(user, { banned: true, ban_reason: banReason, ban_expires: null });
+    const landed = await oauthRoundTrip(manager, EXTERNAL, 'sign-in/social');
+
+    expect(`${landed.origin}${landed.pathname}`).toBe(`${BASE}/_console/login`);
+    expect(landed.searchParams.getAll('error')).toEqual(['BANNED_USER']);
+    expect(engine.tables.get('sys_session') ?? []).toHaveLength(sessionsBefore);
   });
 });

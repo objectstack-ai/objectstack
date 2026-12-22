@@ -78,7 +78,8 @@ import { declaredColumnSet, rowsWithDeclaredColumnsOnly, selectedStoredColumns, 
 import { externalPredicateWriteRefusal, isExternalDriverFloor } from './external-driver-floor.js';
 import { ENGINE_UPDATE_REJECT_MESSAGE, engineUpdateDispatchRejectError, resolveEngineUpdateDispatch, scalarUpdateId } from './engine-update-dispatch.js';
 import type { EngineUpdateDispatchData, EngineUpdateDispatchInput } from './engine-update-dispatch.js';
-import { withPayloadIdAsWhereReadsIt, withoutAddressOnFederatedWrite } from './engine-update-payload-id.js';
+import { holdsOnlyFederatedAddress, withPayloadIdAsWhereReadsIt, withoutAddressOnFederatedWrite } from './engine-update-payload-id.js';
+import { inexactPayloadIdRefusal } from './exact-key-comparand.js';
 import {
   ENGINE_UPDATE_OPTION_KEYS, ENGINE_WHERE_SLOTS, WRITE_PRECONDITION_OPTION, applyFormulaPlan, applyStoredExpressionsToPatch,
   computeStoredExpressions, declaredDatetimeLowering, foldEngineOptionAliases, formulaValuesFor, hydrateWriteFormulas,
@@ -260,6 +261,8 @@ export class UpdateFacet {
      // the `where` doors gave that one, so the engine's own rewrite is never
      // read below as two different rows.
      data = withPayloadIdAsWhereReadsIt(data, whereIdAsWritten, scalarUpdateId(options as EngineUpdateDispatchInput | undefined));
+     const inexactId = inexactPayloadIdRefusal('update', object, this._registry.getObject(object), data);
+     if (inexactId) throw inexactId;
 
      // 1. Extract ID from data or where if it's a single update by ID.
      //    Only a SCALAR `where.id` means "update one row by primary key". An
@@ -512,10 +515,12 @@ export class UpdateFacet {
       *
       * Strict mode is untouched: it refuses any drop before the driver call, so
       * this verdict never reaches a write there. An engine precondition
-      * (ADR-0142 D4) keeps its conditional write and its conflict answer.
+      * (ADR-0142 D4) keeps its conditional write and its conflict answer. The
+      * caller's own `expect` does not make a write of a no-op (#42745): it is
+      * compared by a read instead, so a stale one is still refused.
       */
      const everyCallerKeyDropped = (payload: Record<string, unknown> | null | undefined): boolean => {
-       if (opCtx.writePrecondition && Object.keys(opCtx.writePrecondition).length > 0) return false;
+       if (Object.entries(opCtx.writePrecondition ?? {}).some(([k, v]) => callerPrecondition?.[k] !== v)) return false;
        const callerKeys = Object.keys(suppliedValues).filter((k) => !(idAddressesThisRow && k === 'id'));
        if (callerKeys.length === 0 || !callerKeys.every((k) => engineDroppedKeys.has(k))) return false;
        const left = (payload ?? {}) as Record<string, unknown>;
@@ -1693,7 +1698,11 @@ export class UpdateFacet {
                }
                // [#34746] Both strips are done: did they take everything the
                // caller sent? Asked here, before any later pass adds a key.
-               noOpUpdate = everyCallerKeyDropped(hookContext.input.data as Record<string, unknown>);
+               // So is an external row's payload that holds its number key alone:
+               // no column is left to write, and the key may refuse a `SET`.
+               noOpUpdate = everyCallerKeyDropped(hookContext.input.data as Record<string, unknown>)
+                 || (Object.keys(opCtx.writePrecondition ?? {}).length === 0
+                   && holdsOnlyFederatedAddress(updateSchema, hookContext.input.data as Record<string, unknown>, hookContext.input.id));
                // Both strips are done: wrap and judge what is left.
                judgeStrippedPayload(hookContext.input.data as Record<string, unknown>);
                // [#5126] Both strip passes are done; refuse now if the caller
@@ -1880,6 +1889,12 @@ export class UpdateFacet {
                    // conditional update plus a readback — see
                    // `OperationContext.writePrecondition`.
                    const precondition = opCtx.writePrecondition;
+                   // [#42745] A no-op under the caller's `expect` has no
+                   // statement to carry the compare, so a read makes it.
+                   if (noOpUpdate && callerPrecondition) {
+                     const held = await driver.findOne(object, { object, where: { ...callerPrecondition, id: hookContext.input.id }, limit: 1 } as QueryAST, driverOptions);
+                     if (!held) throw new ConcurrentUpdateError(object, String(hookContext.input.id));
+                   }
                    const columns = withoutAddressOnFederatedWrite(updateSchema, hookContext.input.data as Record<string, unknown>, hookContext.input.id);
                    // [#34746] A no-op answers the current record: the prior
                    // row read above under the not-found gate, never a second

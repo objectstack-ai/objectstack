@@ -38,6 +38,7 @@ import {
 } from './temporal-storage-form.js';
 import { isUninterpretableTemporalComparand } from './temporal-comparand.js';
 import { zonedWallClockToUtcMs, type WallClockParts } from './datetime.js';
+import { exactNumberOf, isInexactInteger } from './exact-number.js';
 import type { ExportFieldMeta } from './import-field-meta.js';
 import {
   SINGLE_OPTION_TYPES as OPTION_TYPES,
@@ -414,6 +415,15 @@ const THOUSANDS_GROUPED_INTEGER = /^[+-]?\d{1,3}(?:,\d{3})+(?![\d,])[^,]*$/;
  */
 export function parseNumberCell(raw: unknown): number | undefined {
   if (typeof raw === 'number') return Number.isFinite(raw) ? raw : undefined;
+  const cell = numberCellLiteral(raw);
+  if (cell === undefined) return undefined;
+  const n = Number(cell.literal);
+  if (!Number.isFinite(n)) return undefined;
+  return cell.negative ? -n : n;
+}
+
+/** The decimal literal a number cell's text spells, and whether accounting parentheses negate it. */
+function numberCellLiteral(raw: unknown): { literal: string; negative: boolean } | undefined {
   let s = String(raw).trim();
   if (s === '') return undefined;
   let negative = false;
@@ -425,9 +435,38 @@ export function parseNumberCell(raw: unknown): number | undefined {
     s = s.replace(/,/g, '');            // a well-formed thousands grouping
   }
   if (s === '' || !/^[+-]?\d*\.?\d+(e[+-]?\d+)?$/i.test(s)) return undefined;
-  const n = Number(s);
-  if (!Number.isFinite(n)) return undefined;
-  return negative ? -n : n;
+  return { literal: s, negative };
+}
+
+/**
+ * [#42994] Whether {@link parseNumberCell} reads this cell as a number that
+ * other cells read as too: an integer past 2^53, or a decimal with more digits
+ * than a double carries. As an amount that is a rounding. As a match key it is
+ * another record's key: a file holding `9007199254740993` updated the record
+ * keyed `9007199254740992` and reported success. `false` for a cell that is no
+ * number at all, which is that cell's own error, and for a decimal handed over
+ * as a JavaScript number, whose lost digits nothing here can see.
+ */
+export function isInexactNumberCell(raw: unknown): boolean {
+  if (typeof raw === 'number') return isInexactInteger(raw);
+  const literal = numberCellLiteral(raw)?.literal;
+  if (literal === undefined) return false;
+  // `exactNumberOf` reads the spelling a client or JSON writes: no `+`, and a digit before the point.
+  return exactNumberOf(literal.replace(/^\+/, '').replace(/^-?(?=\.)/, (sign) => `${sign}0`)) === undefined;
+}
+
+/**
+ * [#42994] The digits of an integer cell, for an `id` no number names exactly.
+ * A record key past 2^53 travels as its digits in both directions (#42913), so
+ * the imported row keeps the key its file states. `undefined` for a cell with a
+ * fraction or an exponent, which stays the number it reads as and is refused
+ * where a key is judged.
+ */
+function integerCellDigits(raw: unknown): string | undefined {
+  const cell = typeof raw === 'number' ? undefined : numberCellLiteral(raw);
+  const parts = cell && /^([+-]?)0*(\d+)$/.exec(cell.literal);
+  if (!parts) return undefined;
+  return (parts[1] === '-') !== cell.negative ? `-${parts[2]}` : parts[2];
 }
 
 // ── dates ──────────────────────────────────────────────────────────
@@ -868,7 +907,7 @@ export async function coerceFieldValue(
   meta: ExportFieldMeta | undefined,
   ctx: CoerceContext,
   scope?: Readonly<Record<string, unknown>>,
-): Promise<{ value?: unknown; keptOptionValues?: string[] } | { error: FieldCoerceError }> {
+): Promise<{ value?: unknown; keptOptionValues?: string[]; inexact?: boolean } | { error: FieldCoerceError }> {
   return coerceCell(raw, meta, ctx, scope);
 }
 
@@ -882,7 +921,7 @@ async function coerceCell(
   ctx: CoerceContext,
   scope?: Readonly<Record<string, unknown>>,
   scopedBy?: readonly ScopedBy[],
-): Promise<{ value?: unknown; keptOptionValues?: string[] } | { error: FieldCoerceError }> {
+): Promise<{ value?: unknown; keptOptionValues?: string[]; inexact?: boolean } | { error: FieldCoerceError }> {
   const trim = ctx.trimWhitespace !== false;
   const field = meta?.name ?? '';
 
@@ -901,7 +940,9 @@ async function coerceCell(
   if (NUMBER_TYPES.has(t)) {
     const n = parseNumberCell(raw);
     if (n === undefined) return coerceError(meta, field, 'invalid_number', 'import_invalid_number', raw, ctx);
-    return { value: n };
+    if (!isInexactNumberCell(raw)) return { value: n };
+    const digits = field === 'id' ? integerCellDigits(raw) : undefined;
+    return digits !== undefined ? { value: digits } : { value: n, inexact: true };
   }
 
   if (t === 'date' || t === 'datetime' || t === 'time') {
@@ -1120,6 +1161,15 @@ export async function coerceRow(
    * `ExecutionContext.keptOptionValues`.
    */
   keptOptionValues: Record<string, string[]>;
+  /**
+   * [#42994] The fields whose stored value does not name the cell's own: a
+   * number field's cell the number it reads as does not spell back
+   * ({@link isInexactNumberCell}), and, on a field of any type, a JavaScript
+   * number past 2^53, whose digits were lost when its JSON was parsed. The
+   * value is stored as it is; the import runner refuses the row only when it
+   * is matched by one of them.
+   */
+  inexactNumbers: string[];
 }> {
   const outcomes = new Map<string, CoerceOutcome>();
   const scoped = new Map<string, ReferenceScopeSource[]>();
@@ -1167,6 +1217,7 @@ export async function coerceRow(
   const data: Record<string, unknown> = {};
   const errors: FieldCoerceError[] = [];
   const keptOptionValues: Record<string, string[]> = {};
+  const inexactNumbers: string[] = [];
   for (const key of Object.keys(rawRow)) {
     const res = outcomes.get(key)!;
     if ('error' in res) {
@@ -1176,6 +1227,7 @@ export async function coerceRow(
     }
     if (res.value !== undefined) data[key] = res.value;
     if (res.keptOptionValues && res.keptOptionValues.length > 0) keptOptionValues[key] = res.keptOptionValues;
+    if (res.inexact || isInexactInteger(rawRow[key])) inexactNumbers.push(key);
   }
-  return { data, errors, keptOptionValues };
+  return { data, errors, keptOptionValues, inexactNumbers };
 }

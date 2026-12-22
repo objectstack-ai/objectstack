@@ -12,9 +12,16 @@ import {
   DEV_SEED_CREDENTIAL_FIELD,
   devSeedCredentialDigest,
   isDevSeedPassword,
+  PASSWORD_SETTING_PATHS,
+  refuseDevSeedPasswordChoice,
   refuseDevSeedPasswordSignIn,
   withDevSeedPasswordRefusal,
 } from './dev-seed-credential.js';
+import { BREACH_CHECK_VENDOR_DEFAULT_PATHS } from './auth-manager-plugin-list.js';
+import { ACCEPT_INVITATION_ONE_STEP_PATH } from './invitation-mailbox-proof.js';
+// The SSO discovery egress guard the source loads with a dynamic import, paid
+// during collection rather than inside a clocked case (check-test-source-alias, "The source reach").
+import '@objectstack/core/egress';
 
 const ENV_KEYS = ['NODE_ENV', 'OS_SEED_ADMIN_PASSWORD'] as const;
 const saved: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {};
@@ -83,6 +90,38 @@ describe('a password sign-in that submits the seed password is refused before an
   });
 });
 
+describe('a request that sets the seed password is refused before the endpoint runs', () => {
+  const refusal = (path: string, body: Record<string, unknown>) =>
+    refuseDevSeedPasswordChoice({ path, body }).then(
+      () => undefined,
+      (e: any) => ({ status: e?.statusCode, code: e?.body?.code }),
+    );
+  const REFUSED = { status: 400, code: 'PASSWORD_POLICY_VIOLATION' };
+
+  it('covers every door the breached-password check covers', () => {
+    expect([...PASSWORD_SETTING_PATHS].sort()).toEqual(
+      [...BREACH_CHECK_VENDOR_DEFAULT_PATHS, ACCEPT_INVITATION_ONE_STEP_PATH].sort(),
+    );
+  });
+
+  it('on every door that sets a password, in either body field', async () => {
+    for (const path of PASSWORD_SETTING_PATHS) {
+      expect(await refusal(path, { password: 'admin123' }), path).toEqual(REFUSED);
+      expect(await refusal(path, { newPassword: 'admin123' }), path).toEqual(REFUSED);
+    }
+    process.env.OS_SEED_ADMIN_PASSWORD = 'Custom!Seed-1';
+    expect(await refusal('/sign-up/email', { password: 'Custom!Seed-1' })).toEqual(REFUSED);
+  });
+
+  it('not on another password, a current password, another door, or in development mode', async () => {
+    expect(await refusal('/sign-up/email', { password: 'S3cure!Passw0rd' })).toBeUndefined();
+    expect(await refusal('/change-password', { currentPassword: 'admin123', newPassword: 'S3cure!Passw0rd' })).toBeUndefined();
+    expect(await refusal('/sign-in/email', { password: 'admin123' })).toBeUndefined();
+    process.env.NODE_ENV = 'development';
+    expect(await refusal('/sign-up/email', { password: 'admin123' })).toBeUndefined();
+  });
+});
+
 describe('the verifier never accepts a seed credential outside development mode', () => {
   it('answers no match for the seed password after running the real verification', async () => {
     const base = plainHasher();
@@ -99,14 +138,19 @@ describe('the verifier never accepts a seed credential outside development mode'
     expect(warn.mock.calls[0]?.[0]).toContain('os user set-password');
   });
 
-  it('answers a match for any other password, and no match when the stamp cannot be read', async () => {
+  it('answers a match for any other password; when the stamp cannot be read, a match is a 503 and a wrong password is still no match', async () => {
     const verifier = withDevSeedPasswordRefusal(plainHasher(), { engine: () => engineWithStamps({}) });
     expect(await verifier.verify({ hash: 'S3cure!Passw0rd', password: 'S3cure!Passw0rd' })).toBe(true);
     expect(await verifier.verify({ hash: 'S3cure!Passw0rd', password: 'other' })).toBe(false);
     const failing = withDevSeedPasswordRefusal(plainHasher(), {
       engine: () => ({ find: async () => { throw new Error('store down'); } }),
     });
-    expect(await failing.verify({ hash: 'S3cure!Passw0rd', password: 'S3cure!Passw0rd' })).toBe(false);
+    await expect(failing.verify({ hash: 'S3cure!Passw0rd', password: 'S3cure!Passw0rd' })).rejects.toMatchObject({
+      status: 'SERVICE_UNAVAILABLE',
+      body: { code: 'SERVICE_UNAVAILABLE' },
+      cause: { message: 'store down' },
+    });
+    expect(await failing.verify({ hash: 'S3cure!Passw0rd', password: 'other' })).toBe(false);
   });
 
   it('answers what the underlying verifier answers in development mode', async () => {

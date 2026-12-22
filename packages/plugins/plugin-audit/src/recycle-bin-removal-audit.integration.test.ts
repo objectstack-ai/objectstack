@@ -123,6 +123,31 @@ describe('a recycle-bin removal is on the ledger, naming the person', () => {
     expect(await purgeRows()).toHaveLength(before.length + 1);
   });
 
+  it('emptying across the caller\'s organizations, under `group`, writes one row in each with its own count', async () => {
+    const orgs = ['org_north', 'org_south'];
+    for (const id of orgs) await engine.insert('sys_organization', { id, name: id }, SYS);
+    engine.setTenancyPostureProvider(() => 'group');
+    try {
+      const memberIn = (tenantId: string) => ({ context: { userId: 'usr_dana', tenantId, accessible_org_ids: orgs } }) as const;
+      for (const org of ['org_north', 'org_north', 'org_south']) {
+        const deal = (await engine.insert(DEAL, { name: `${SECRET} ${org}` }, memberIn(org))) as Row;
+        await engine.delete(DEAL, { where: { id: deal.id }, ...memberIn(org) });
+      }
+      const before = await purgeRows();
+
+      await expect(engine.empty(DEAL, memberIn('org_north'))).resolves.toBe(3);
+
+      const added = (await purgeRows()).filter((r) => !before.some((b) => b.id === r.id));
+      expect(added.map((r) => [r.tenant_id, r.user_id, JSON.parse(r.metadata)]).sort()).toEqual([
+        ['org_north', 'usr_dana', { event: 'recycle_bin.empty', removed: 2 }],
+        ['org_south', 'usr_dana', { event: 'recycle_bin.empty', removed: 1 }],
+      ]);
+      expect(JSON.stringify(added)).not.toContain(SECRET);
+    } finally {
+      engine.setTenancyPostureProvider(() => 'single');
+    }
+  });
+
   it('control: a permanent delete keeps its one `delete` row naming the person, and gains no `purge` row', async () => {
     const deal = (await engine.insert(DEAL, { name: 'skips the bin' }, DANA)) as Row;
     const before = await purgeRows();
