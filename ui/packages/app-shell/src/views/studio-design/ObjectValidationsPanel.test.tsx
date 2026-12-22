@@ -17,6 +17,7 @@ import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 // The rule editor's CEL authoring loads these lazily; paid here at collection,
 // never inside a clocked case.
 import { validateInertObjectDeclarations } from '@objectstack/lint';
+import '@objectstack/formula/formula-return';
 import '@object-ui/core';
 
 const draft = {
