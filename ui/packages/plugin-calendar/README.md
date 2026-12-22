@@ -27,6 +27,15 @@ Calendar view plugins for Object UI - includes both ObjectQL-integrated and stan
 - **Responsive** - Mobile-friendly calendar layouts
 - **Customizable** - Tailwind CSS styling support
 
+## Time zone
+
+Every view draws, drags and creates on the page's display zone, the workspace's
+time zone in the Console, whatever zone the browser is in: an event sits at the
+time its list cell and detail page show, and "today" is that zone's today. A
+date-only field is a calendar day and takes no zone. `currentDate`,
+`onDateClick` and `onNavigate` carry a day as a `Date` at local midnight;
+`onEventDrop` and `onTimeRangeSelect` hand out the instants to store.
+
 ## Drag-and-Drop
 
 ### Month view
