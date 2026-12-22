@@ -65,6 +65,9 @@ import {
 } from '@objectstack/metadata-core';
 import { PackageServicePlugin } from '@objectstack/service-package';
 import { HttpDispatcher } from './http-dispatcher.js';
+// Paid during collection, not inside a case's clock: the state store's
+// `standalone-stack.ts` loads it lazily.
+import '@objectstack/metadata';
 
 const P = 'com.probe.p';
 const Q = 'com.probe.q';
