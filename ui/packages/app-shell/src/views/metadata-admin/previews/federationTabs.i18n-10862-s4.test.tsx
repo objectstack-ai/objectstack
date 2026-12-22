@@ -62,9 +62,9 @@ vi.mock('../external/api', async (importOriginal) => {
       if (state.draft instanceof Error) throw state.draft;
       return state.draft;
     },
-    importObjectDraft: async () => {
+    importRemoteTable: async () => {
       if (state.importing === 'never') return never();
-      return undefined;
+      return { name: 'orders', definition: {}, review: [] };
     },
     refreshCatalog: async () => ({ datasource: 'warehouse', snapshotAt: '2020-03-04T15:30:00.000Z', tables: [] }),
   };
@@ -440,6 +440,7 @@ describe('ImportObjectDialog reads the designer locale (objectui#10862, slice 4)
       expectSites(lang, [
         { key: 'engine.externalDatasource.import.title', count: 2 },
         { key: 'engine.externalDatasource.import.objectName' },
+        { key: 'engine.externalDatasource.import.landing' },
         { key: 'engine.externalDatasource.import.reviewOther', vars: { count: 2 } },
         { key: 'engine.externalDatasource.import.source' },
         { key: 'engine.cancel', in: 'button' },
