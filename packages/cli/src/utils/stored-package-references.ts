@@ -586,6 +586,10 @@ export interface BindRequest {
   readonly table: string;
   readonly id: string;
   readonly packageId: string;
+  /** Who runs the command, for the audit row's `actor`. */
+  readonly actor?: string;
+  /** Asked last, with the item's name, when every check has passed: `false` writes nothing. Absent: confirmed already. */
+  readonly confirm?: (what: { readonly table: string; readonly id: string; readonly type: string; readonly name: string; readonly packageId: string }) => Promise<boolean>;
 }
 
 /** Why a bind wrote nothing. */
@@ -596,6 +600,7 @@ export type BindRefusal =
 /** What one bind did. */
 export type BindOutcome =
   | { readonly outcome: 'bound'; readonly d8: StoredPackageReference['d8']; readonly table: string; readonly id: string; readonly packageColumn: string; readonly name: string; readonly packageId: string }
+  | { readonly outcome: 'declined' }
   | { readonly outcome: 'refused'; readonly reason: BindRefusal; readonly message: string; readonly candidates?: readonly ReferenceCandidate[] };
 
 /** The rows a guarded multi-row update wrote: the engine answers a count (or the rows). */
@@ -674,6 +679,8 @@ export async function bindStoredPackageReference(
     return refuse('not-a-candidate', `"${request.packageId}" is not one of the holders the rule names for "${name}" now `
       + '(the report may be stale). Re-run the report and choose one of the candidates. Nothing written.', candidates);
   }
+  const what = { table: reference.table, id: request.id, type: reference.type, name, packageId: request.packageId };
+  if (request.confirm && !(await request.confirm(what))) return { outcome: 'declined' };
   // The write is guarded on the column still being null, so a write that
   // landed between the re-ask above and this one (another bind, a boot's
   // backfill) wins: this one updates 0 rows and refuses, naming what is stored.
@@ -683,7 +690,7 @@ export async function bindStoredPackageReference(
     written = await engine.update(reference.table, { [packageColumn]: request.packageId }, {
       where: { id: { $eq: row.id }, [packageColumn]: { $null: true } },
       multi: true,
-      context: SYSTEM_CTX,
+      context: request.actor ? { ...SYSTEM_CTX, actor: request.actor } : SYSTEM_CTX,
     });
   } catch (e: unknown) {
     // [#31699] A table whose unique key carries the package column (R1's

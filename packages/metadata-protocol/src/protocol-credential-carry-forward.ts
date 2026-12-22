@@ -222,6 +222,7 @@ export async function restoredCredentialPathsFor(
         name: args.name,
         state: 'active',
         item: args.item,
+        packageId: args.packageId,
     });
     return held && held.length > 0 ? [...new Set([...carried, ...held])] : carried;
 }

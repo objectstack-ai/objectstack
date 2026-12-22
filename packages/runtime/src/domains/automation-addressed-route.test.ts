@@ -12,7 +12,9 @@
  * the address, and that a bare name the resolver refuses answers `409` naming
  * every candidate. [ADR-0150 D4/D9, #31696] A flow name two packages hold is
  * held by the engine in one slot per holder: each holder's address is served
- * from its own slot, and the definition writes keep their `409`.
+ * from its own slot, and the definition writes (`PUT`, `DELETE`) keep their
+ * `409`. The clone's source is read from the slot its address names
+ * (`automation-clone-by-address.test.ts`).
  *
  * Driven through the real `HttpDispatcher`, with an automation slot double and
  * an ObjectQL registry double answering the holder table the resolver reads.
@@ -205,7 +207,6 @@ describe('[ADR-0150 D4/D9, #31696] a flow name two namespaces\' packages hold: e
         for (const [path, method, body] of [
             ['/crm/send_digest', 'PUT', { name: 'send_digest', type: 'autolaunched' }],
             ['/crm/send_digest', 'DELETE', {}],
-            ['/crm/send_digest/clone', 'POST', { name: 'send_digest_copy' }],
         ] as const) {
             const answer = await call(path, method, ADMIN, body);
             expect([path, method, answer.status, codeOf(answer)], JSON.stringify(answer.body)).toEqual([path, method, 409, 'RESOURCE_CONFLICT']);
@@ -594,7 +595,7 @@ describe('[#33386] the by-name doors judge the served holders of a name two pack
             expect(automation.getConnectorConnection).toHaveBeenCalledTimes(2);
         });
 
-        it('the definition writes (PUT, DELETE, clone) under a disable: an address naming CRM, `_env` or a third namespace is refused naming HR only (FROM: naming both); HR\'s address still names both; both disabled, an address answers 404 (FROM: 409)', async () => {
+        it('the definition writes (PUT, DELETE) and the clone under a disable: an address naming CRM, `_env` or a third namespace is refused naming HR only (FROM: naming both); HR\'s address still names both for the writes, and clones HR\'s flow; both disabled, an address answers 404 (FROM: 409)', async () => {
             const writes = (prefix: string) => [
                 [`${prefix}/convert`, 'PUT', { name: 'convert', type: 'autolaunched' }],
                 [`${prefix}/convert`, 'DELETE', {}],
@@ -607,12 +608,10 @@ describe('[#33386] the by-name doors judge the served holders of a name two pack
                     expect([path, method, answer.status, codeOf(answer), packagesOf(answer)]).toEqual([path, method, 409, 'RESOURCE_CONFLICT', [HR]]);
                 }
             }
-            // Not moved: HR's own address keeps the 409 naming every holder.
-            for (const prefix of ['/hr']) {
-                for (const [path, method, body] of writes(prefix)) {
-                    const answer = await oneOff.call(path, method, body);
-                    expect([path, method, answer.status, packagesOf(answer).sort()]).toEqual([path, method, 409, [CRM, HR].sort()]);
-                }
+            // Not moved: a write at HR's own address keeps the 409 naming every holder.
+            for (const [path, method, body] of writes('/hr').filter(([path]) => !path.endsWith('/clone'))) {
+                const answer = await oneOff.call(path, method, body);
+                expect([path, method, answer.status, packagesOf(answer).sort()]).toEqual([path, method, 409, [CRM, HR].sort()]);
             }
             const bothOff = dispatcherOver(registryOf(order, [CRM, HR]));
             for (const prefix of ['/crm', '/hr']) {

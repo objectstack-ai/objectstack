@@ -281,12 +281,13 @@ export type FlowHistorySource = (name: string, checksum: string) => Promise<unkn
  */
 export interface FlowCredentialSource {
     /**
-     * [ADR-0150 D8 row R9, #31696] `flowPackage`, when given, is the package
-     * whose flow `flowName` names — `sys_flow_credential.flow_package` — and
-     * only that package's rows answer; a row naming no package fails closed
-     * (`holds` true, `held` / `resolve` throw), since whose it is cannot be
-     * told. The engine gives it for a flow of a name two packages hold, and
-     * only then; absent, every row of the name answers, as before.
+     * [ADR-0150 D8 row R9, #31696] A flow credential belongs to one flow of
+     * one package. `flowPackage`, when given, is the package whose flow
+     * `flowName` names (`''`: the environment's own), and only that flow's
+     * credential answers. Where the only row at a position is one whose owner
+     * cannot be told, the read fails closed (`holds` true, `held` / `resolve`
+     * throw) until the flow is saved with its credential again. Absent, the
+     * flow is the name's one holder's.
      */
     holds(flowName: string, nodeId: string, key: string, flowPackage?: string): boolean;
     held(flowName: string, flowPackage?: string): Array<{ nodeId: string; key: string }>;

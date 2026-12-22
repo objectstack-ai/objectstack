@@ -54,7 +54,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
+import { tmpdir, userInfo } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { IDataEngine } from '@objectstack/spec/contracts';
@@ -388,6 +388,8 @@ describe('os migrate stored-references bind', () => {
     expect((await rowsOf(db, 'sys_audit_log')).length).toBe(auditBefore + 1);
     expect(audit).toHaveLength(1);
     expect(JSON.parse(String(audit[0].new_value))).toEqual({ package_id: B });
+    // Who ran it: the operating-system account, since the command has no signed-in user.
+    expect(audit[0]).toMatchObject({ user_id: null, actor: `cli:${userInfo().username}` });
 
     const after = await report(db);
     expect(after.payload.stored.map((f: any) => f.d8)).toEqual(['R3']);
@@ -454,6 +456,29 @@ describe('os migrate stored-references bind', () => {
       await stack.shutdown();
     }
     expect((await shareRow(db)).package_id).toBe(A);
+  }, CASE_TIMEOUT_MS);
+
+  it('the confirmation names the item and the package, comes only after every check, and a no writes nothing', async () => {
+    const db = caseDb();
+    const share = await shareRow(db);
+    const stack = await bootSchemaStack({
+      jsonOutput: true, databaseUrl: `file:${db}`, projectRoot: dir,
+      composeHostStack: true, composeServedPlatform: true, composeAuthGatedSecurity: true,
+    });
+    try {
+      const engine = stack.kernel.getService('objectql') as StoredReferenceEngine & { registry: any };
+      const asked: Array<Record<string, unknown>> = [];
+      const no = async (what: object) => { asked.push({ ...what }); return false; };
+      const request = { table: 'sys_sharing_rule', id: String(share.id) };
+      const stranger = await bindStoredPackageReference(engine, engine.registry, { ...request, packageId: 'com.example.stranger', confirm: no });
+      expect(stranger).toMatchObject({ outcome: 'refused', reason: 'not-a-candidate' });
+      expect(asked).toEqual([]);
+      expect(await bindStoredPackageReference(engine, engine.registry, { ...request, packageId: B, confirm: no })).toEqual({ outcome: 'declined' });
+      expect(asked).toEqual([{ ...request, type: expect.any(String), name: expect.stringMatching(/./), packageId: B }]);
+    } finally {
+      await stack.shutdown();
+    }
+    expect((await shareRow(db)).package_id ?? null).toBeNull();
   }, CASE_TIMEOUT_MS);
 
   // [#31699] A table whose unique key carries the package column (R1's grant,

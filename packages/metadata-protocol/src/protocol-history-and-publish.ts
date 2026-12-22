@@ -1550,6 +1550,7 @@ export class ProtocolHistoryAndPublishFacet {
                             name: request.name,
                             state: 'draft',
                             item: draftForGate.body,
+                            packageId: promoteInto,
                         }),
                     }
                     : {}),

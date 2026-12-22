@@ -308,7 +308,7 @@ export async function refuseRestoredBodyTheSaveDoorRefuses(
         source,
         packageId: binding,
         ...(channel
-            ? { restoredCredentialPaths: () => channel.heldPaths({ name, state: 'active', item: body }) }
+            ? { restoredCredentialPaths: () => channel.heldPaths({ name, state: 'active', item: body, packageId: binding }) }
             : {}),
     });
     if (this.authoringChannel !== 'package-author') {
@@ -1250,7 +1250,7 @@ export async function draftPublishJudgement(
         packageId: draft.packageId,
         ...(pending !== undefined ? { pending } : {}),
         ...(channel
-            ? { restoredCredentialPaths: () => channel.heldPaths({ name: draft.name, state: 'draft', item: body }) }
+            ? { restoredCredentialPaths: () => channel.heldPaths({ name: draft.name, state: 'draft', item: body, packageId: draft.packageId }) }
             : {}),
         ...(draft.userTextLocales !== undefined ? { userTextLocales: draft.userTextLocales } : {}),
     });
