@@ -46,7 +46,9 @@
  *     every session of the user ends, its API keys are revoked with reason
  *     {@link SSO_PROVIDER_DELETED_REVOKE_REASON} (its owner restores one after
  *     signing in again, or a platform administrator does), its calendar links
- *     are deleted for good (`sys_calendar_feed`; the owner makes new ones), and
+ *     are deleted for good (`sys_calendar_feed`; the owner makes new ones)
+ *     unless it can still sign in with no linked account, by a texted code or
+ *     an emailed link (`unlinked-sign-in.ts`), and
  *     the apps it authorized lose their grants, so the next connect asks
  *     again; its SCIM credentials and the OAuth applications it registered are
  *     left as they are, and so is everything of a user who keeps another sign-in method;
@@ -123,6 +125,7 @@ import type { IDataEngine } from '@objectstack/core';
 import { isMissingTableError, isObjectAbsentError } from '@objectstack/types';
 import { CALENDAR_FEED_REVOKE_OBJECT } from './calendar-feed-revocation.js';
 import { withSystemContext } from './objectql-adapter.js';
+import { usersWithUnlinkedSignIn, type UnlinkedSignInWays } from './unlinked-sign-in.js';
 import {
   IDP_GROUP_MAPPING_OBJECT,
   SSO_GROUP_PROJECTION_REASON_PREFIX,
@@ -420,8 +423,10 @@ export interface SsoProviderDeleteImpact {
    */
   apiKeysSuspended: number;
   /**
-   * The calendar links of those users, in every organization: the delete
-   * deletes each one, and unlike a key it cannot be restored.
+   * The calendar links, in every organization, of those of these users who
+   * cannot sign in by a texted code or an emailed link either
+   * (`unlinked-sign-in.ts`): the delete deletes each one, and unlike a key it
+   * cannot be restored.
    */
   calendarLinksDeleted: number;
   /** The apps those users authorized (stored OAuth consents): the delete ends each, and the next connect asks again. */
@@ -482,43 +487,70 @@ async function countCalendarLinks(reader: IDataEngine, engine: IDataEngine, ids:
   }
 }
 
+/** A count of a provider delete that could not be read; `what` names it, for the refusal. */
+class SsoProviderDeleteUncounted extends Error {
+  constructor(readonly what: string, cause: unknown) {
+    super(`${what} could not be counted: ${(cause as Error)?.message ?? String(cause)}`);
+  }
+}
+
+/** Run one count, naming `what` it counts when it fails. */
+async function counting<T>(what: string, read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch (error) {
+    throw new SsoProviderDeleteUncounted(what, error);
+  }
+}
+
 /**
  * Count what deleting `providerId` removes, and name the users it leaves with
- * no sign-in method. Throws when a read fails: the caller decides what an
- * unreadable count means.
+ * no sign-in method. `ways` is what the deployment serves a user with no
+ * linked account: a user who can use one keeps its calendar links, which are
+ * not counted, as {@link suspendStrandedUsers} does not delete them. Throws
+ * when a read fails, naming the count that failed
+ * ({@link SsoProviderDeleteUncounted}): the caller decides what an unreadable
+ * count means.
  */
-export async function countSsoProviderDelete(engine: IDataEngine, providerId: string): Promise<SsoProviderDeleteCount> {
+export async function countSsoProviderDelete(
+  engine: IDataEngine,
+  providerId: string,
+  ways: UnlinkedSignInWays,
+): Promise<SsoProviderDeleteCount> {
   const reader: IDataEngine = withSystemContext(engine);
   const linked = new Set<string>();
-  if (registered(engine, ACCOUNT_OBJECT)) {
+  const withOther = new Set<string>();
+  await counting('the users linked to it', async () => {
+    if (!registered(engine, ACCOUNT_OBJECT)) return;
     for (const row of rowsOf(await reader.find(ACCOUNT_OBJECT, { where: { provider_id: providerId }, fields: ['user_id'] } as never))) {
       const userId = text(row.user_id);
       if (userId) linked.add(userId);
     }
-  }
-  const withOther = new Set<string>();
-  if (linked.size > 0) {
+    if (linked.size === 0) return;
     const accounts = rowsOf(
       await reader.find(ACCOUNT_OBJECT, { where: { user_id: { $in: [...linked] } }, fields: ['user_id', 'provider_id'] } as never),
     );
     for (const row of accounts) {
       if (text(row.provider_id) !== providerId) withOther.add(text(row.user_id));
     }
-  }
+  });
   const strandedUserIds = [...linked].filter((id) => !withOther.has(id));
-  const groupMappings = registered(engine, IDP_GROUP_MAPPING_OBJECT)
+  const groupMappings = await counting('its IdP group mappings', async () => (registered(engine, IDP_GROUP_MAPPING_OBJECT)
     ? rowsOf(
       await reader.find(IDP_GROUP_MAPPING_OBJECT, { where: { source_kind: SSO_MAPPING_SOURCE_KIND, source_id: providerId }, fields: ['id'] } as never),
     ).length
-    : 0;
-  const projectedGrants = registered(engine, GRANT_OBJECT)
+    : 0));
+  const projectedGrants = await counting('the permission-set grants it gave', async () => (registered(engine, GRANT_OBJECT)
     ? rowsOf(await reader.find(GRANT_OBJECT, { where: { reason: ssoGroupProjectionReason(providerId) }, fields: ['id'] } as never)).length
-    : 0;
-  const apiKeysSuspended = await countFor(reader, engine, API_KEY_OBJECT, 'user_id', strandedUserIds, {
-    $or: [{ revoked: false }, { revoked: null }],
+    : 0));
+  const apiKeysSuspended = await counting('the API keys of the users linked to it', () =>
+    countFor(reader, engine, API_KEY_OBJECT, 'user_id', strandedUserIds, { $or: [{ revoked: false }, { revoked: null }] }));
+  const calendarLinksDeleted = await counting('the calendar links of the users linked to it', async () => {
+    const able = await usersWithUnlinkedSignIn(reader, strandedUserIds, ways);
+    return countCalendarLinks(reader, engine, strandedUserIds.filter((id) => !able.has(id)));
   });
-  const calendarLinksDeleted = await countCalendarLinks(reader, engine, strandedUserIds);
-  const authorizedAppsSuspended = await countFor(reader, engine, OAUTH_CONSENT_OBJECT, 'user_id', strandedUserIds);
+  const authorizedAppsSuspended = await counting('the authorized apps of the users linked to it', () =>
+    countFor(reader, engine, OAUTH_CONSENT_OBJECT, 'user_id', strandedUserIds));
   return {
     impact: {
       providerId,
@@ -535,8 +567,12 @@ export async function countSsoProviderDelete(engine: IDataEngine, providerId: st
 }
 
 /** Count what deleting `providerId` removes ({@link countSsoProviderDelete}, without the users' ids). Throws when a read fails. */
-export async function readSsoProviderDeleteImpact(engine: IDataEngine, providerId: string): Promise<SsoProviderDeleteImpact> {
-  return (await countSsoProviderDelete(engine, providerId)).impact;
+export async function readSsoProviderDeleteImpact(
+  engine: IDataEngine,
+  providerId: string,
+  ways: UnlinkedSignInWays,
+): Promise<SsoProviderDeleteImpact> {
+  return (await countSsoProviderDelete(engine, providerId, ways)).impact;
 }
 
 const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
@@ -616,24 +652,27 @@ export interface SsoProviderDeleteImpactUnreadable {
  * users it leaves with no sign-in method, and leave both on `ctx.context` for
  * {@link settleSsoProviderDelete}. With no data engine
  * there is nothing to count and nothing to clean, and nothing is staged. A
- * failed read is answered with the refusal to throw: the delete is not run.
+ * failed read is answered with the refusal to throw, naming the count that
+ * failed: the delete is not run.
  */
 export async function stageSsoProviderDeleteImpact(
   ctx: any,
   engine: IDataEngine | undefined,
   providerId: string,
+  ways: UnlinkedSignInWays,
 ): Promise<SsoProviderDeleteImpactUnreadable | undefined> {
   if (!engine || !ctx?.context) return undefined;
   try {
-    ctx.context[SSO_PROVIDER_DELETE_IMPACT_STASH] = await countSsoProviderDelete(engine, providerId);
+    ctx.context[SSO_PROVIDER_DELETE_IMPACT_STASH] = await countSsoProviderDelete(engine, providerId, ways);
     return undefined;
-  } catch {
+  } catch (error) {
+    const what = error instanceof SsoProviderDeleteUncounted ? error.what : 'what it removes';
     return {
       status: 'SERVICE_UNAVAILABLE',
       code: 'SERVICE_UNAVAILABLE',
       message:
-        `SSO provider '${providerId}' was not deleted: the users linked to it could not be counted, and deleting it `
-        + 'unlinks every one of them. Nothing was changed; try again.',
+        `SSO provider '${providerId}' was not deleted: ${what} could not be counted, and a delete `
+        + 'cannot be undone. Nothing was changed; try again.',
     };
   }
 }
@@ -856,7 +895,8 @@ export interface StrandedUsersSuspended {
  * signed in again, or by a platform administrator: `api-key-restore-guard.ts`),
  * its OAuth grants are ended (consents, refresh tokens and stored access
  * tokens, so the next connect authorizes again), its calendar links are
- * deleted for good, and every session of it is ended, through the forced reset's own revocation
+ * deleted for good unless it can still sign in by one of `ways`
+ * (`unlinked-sign-in.ts`, asked again here as the count asked it), and every session of it is ended, through the forced reset's own revocation
  * (`forced-reset-revocation.ts`, `accessOnly`). Its linked sign-in accounts,
  * the OAuth applications it registered and the SCIM credentials it minted are
  * left as they are.
@@ -866,12 +906,14 @@ export interface StrandedUsersSuspended {
  * user with no way to sign in. An account of the deleted provider
  * (`providerId`) is not such a way, whether or not its unlink landed. Never throws: a user whose suspension did not
  * complete is named in `incomplete`, and the read of its accounts failing
- * counts as incomplete too.
+ * counts as incomplete too. So does a failed read of whether it can still sign
+ * in: its links are kept then, since a deleted one could not be given back.
  */
 export async function suspendStrandedUsers(
   engine: IDataEngine,
   providerId: string,
   userIds: readonly string[],
+  ways: UnlinkedSignInWays,
 ): Promise<StrandedUsersSuspended> {
   const suspended: StrandedUsersSuspended = { users: 0, sessions: 0, apiKeys: 0, calendarLinks: 0, authorizedApps: 0, incomplete: [] };
   const reader: IDataEngine = withSystemContext(engine);
@@ -887,16 +929,24 @@ export async function suspendStrandedUsers(
       suspended.incomplete.push(userId);
       continue;
     }
+    let keepCalendarLinks = true;
+    let unread = false;
+    try {
+      keepCalendarLinks = (await usersWithUnlinkedSignIn(reader, [userId], ways)).has(userId);
+    } catch {
+      unread = true;
+    }
     const outcome = await revokeSessionsAndApiKeys(engine as never, userId, {
       reason: SSO_PROVIDER_DELETED_REVOKE_REASON,
       accessOnly: true,
+      keepCalendarLinks,
     });
     suspended.users += 1;
     suspended.sessions += outcome.sessions;
     suspended.apiKeys += outcome.apiKeys;
     suspended.calendarLinks += outcome.calendarLinks;
     suspended.authorizedApps += outcome.authorizedApps;
-    if (!outcome.complete) suspended.incomplete.push(userId);
+    if (!outcome.complete || unread) suspended.incomplete.push(userId);
   }
   return suspended;
 }
@@ -949,6 +999,7 @@ function isVendorError(returned: unknown): boolean {
 export async function settleSsoProviderDelete(
   ctx: any,
   engine: IDataEngine | undefined,
+  ways: UnlinkedSignInWays,
   logError: (message: string) => void,
 ): Promise<void> {
   const staged = ctx?.context?.[SSO_PROVIDER_DELETE_IMPACT_STASH] as SsoProviderDeleteCount | undefined;
@@ -982,7 +1033,7 @@ export async function settleSsoProviderDelete(
   // ends, their keys are suspended, their calendar links are deleted and their
   // apps' access ends. Run whether or
   // not the removal above landed: it is a separate way in.
-  const suspended = await suspendStrandedUsers(engine, impact.providerId, staged.strandedUserIds);
+  const suspended = await suspendStrandedUsers(engine, impact.providerId, staged.strandedUserIds, ways);
   if (suspended.incomplete.length > 0) {
     logError(
       `[auth] SSO provider '${impact.providerId}' was DELETED, but suspending the access of ${plural(suspended.incomplete.length, 'user')} `

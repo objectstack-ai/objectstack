@@ -122,6 +122,7 @@ import { SYS_USER_PROFILE_EDIT_FIELDS } from './sys-user-writable-fields.js';
 import { backfillScimProvisionedIdentitySource } from './scim-identity-source.js';
 import { MANAGED_EXTENSION_EDITABLE_FIELDS } from './managed-extension-fields.js';
 import { runSetInitialPassword } from './set-initial-password.js';
+import { unlinkedSignInWays } from './unlinked-sign-in.js';
 import { createEngineSsoProviderConfigReader, runRegisterSsoProviderFromForm, runRegisterSamlProviderFromForm, runRequestDomainVerification, runSetSsoAttributeMapping, runSetSsoGroupsClaim, runShowSsoAttributeMapping, runShowSsoGroupsClaim, runSsoProviderDeleteImpact, runUpdateSsoProviderFromForm, runVerifyDomain, type AuthRequestHandler, type SsoProviderConfigEngine } from './register-sso-provider.js';
 import { runResendVerificationEmail } from './send-verification-email.js';
 import { runSysSessionRevoke, sysSessionRevokeDepsFor } from './sys-session-revoke.js';
@@ -6085,6 +6086,7 @@ export class AuthPlugin implements Plugin {
           (c.req.queries() ?? {}) as Record<string, string[]>,
           readSsoProviderConfigs,
           engine,
+          unlinkedSignInWays(this.authManager!),
         );
         return c.json(body, status as any);
       } catch (error) {

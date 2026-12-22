@@ -117,6 +117,11 @@ async function mountBridges(deps: {
     }),
     isSsoDomainVerificationEnabled: () => true,
     getDataEngine: deps.getDataEngine ?? (() => undefined),
+    // No sign-in without a linked account here (`unlinked-sign-in.ts`, asked by the delete-impact read).
+    isPhoneNumberEnabled: () => false,
+    isPhoneOtpDeliverable: () => false,
+    isMagicLinkEnabled: () => false,
+    isEmailDeliveryLive: () => false,
   };
   (plugin as any).registerAuthRoutes({ getRawApp: () => app, getPort: () => 0 }, ctx);
   return app;

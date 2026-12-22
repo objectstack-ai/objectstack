@@ -273,7 +273,8 @@ async function endRegistrations(
  * `failed` instead. The links deleted before the failure are counted all the
  * same. A link reads the user's calendar with no sign-in, as a key does, so it
  * ends on every revocation, a deleted SSO provider's suspension (`accessOnly`)
- * included. There a link is treated more strictly than a key, by the
+ * included, unless the user can still sign in with no linked account
+ * (`keepCalendarLinks`). There a link is treated more strictly than a key, by the
  * maintainer's ruling: the key is suspended and its owner restores it after
  * signing in again, while a link has no suspended state and its token is never
  * stored, so it is deleted for good and the owner makes a new one. The delete's
@@ -663,6 +664,13 @@ export async function revokeSessionsAndApiKeys(
      * without touching what it set up for others.
      */
     accessOnly?: boolean;
+    /**
+     * Leave the user's calendar links as they are: a deleted SSO provider's
+     * suspension of a user who can still sign in with no linked account
+     * (`unlinked-sign-in.ts`). Its keys are suspended all the same, since a
+     * key can be restored and a link cannot.
+     */
+    keepCalendarLinks?: boolean;
   } = {},
 ): Promise<ForcedResetRevocationOutcome> {
   const reason = opts.reason ?? FORCED_RESET_REVOKE_REASON;
@@ -723,8 +731,8 @@ export async function revokeSessionsAndApiKeys(
   if (!opts.accessOnly) await endRegistrations(outcome, engine as Parameters<typeof endRegistrations>[1], userId, opts);
 
   // ── Calendar links: a read with no sign-in, ended as a key is ──────────
-  // A suspension (`accessOnly`) ends them too: see endCalendarLinks.
-  await endCalendarLinks(outcome, engine as Parameters<typeof endCalendarLinks>[1], userId);
+  // A suspension (`accessOnly`) ends them too, unless told to keep them: see endCalendarLinks.
+  if (!opts.keepCalendarLinks) await endCalendarLinks(outcome, engine as Parameters<typeof endCalendarLinks>[1], userId);
 
   outcome.complete = !incomplete && outcome.failed === 0;
   if (!outcome.complete) {

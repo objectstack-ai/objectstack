@@ -30,6 +30,7 @@ import { SSO_GROUPS_USER_INFO_KEY } from './sso-group-projection.js';
 import { standardErrorCodeForHttpStatus } from '@objectstack/spec/api';
 import { repeatedQueryParamMessage, unknownQueryParamRefusalMessage } from '@objectstack/rest';
 import type { IDataEngine } from '@objectstack/core';
+import type { UnlinkedSignInWays } from './unlinked-sign-in.js';
 import { readSsoProviderDeleteImpact, ssoProviderDeleteSummary, type SsoProviderDeleteImpact } from './sso-provider-lifecycle.js';
 import { samlLogoutServiceOf } from './sso-sign-out-of-idp.js';
 import { mappingWithAccountKeyAttribute } from './sso-saml-account-key.js';
@@ -1240,7 +1241,8 @@ function impactRefusal(status: number, code: string, message: string): SsoProvid
  * would remove, for the delete action's confirmation (its preflight read):
  * the users it unlinks, those of them with no other sign-in method linked,
  * and the group mappings and projected grants that go with it
- * (`sso-provider-lifecycle.ts`). Reads only; the delete door counts again
+ * (`sso-provider-lifecycle.ts`). `ways` is what the deployment serves a user
+ * with no linked account (`unlinked-sign-in.ts`). Reads only; the delete door counts again
  * when it runs. The caller has passed the platform-admin gate.
  *
  * `queries` is the request's parsed query, every value a list: an unknown
@@ -1251,6 +1253,7 @@ export async function runSsoProviderDeleteImpact(
   queries: Record<string, readonly string[]>,
   read: SsoProviderConfigReader,
   engine: IDataEngine,
+  ways: UnlinkedSignInWays,
 ): Promise<SsoProviderDeleteImpactResult> {
   const unknown = unknownQueryParamRefusalMessage(queries, SSO_PROVIDER_DELETE_IMPACT_QUERY_PARAMS);
   if (unknown !== undefined) return impactRefusal(400, 'VALIDATION_ERROR', unknown);
@@ -1261,7 +1264,7 @@ export async function runSsoProviderDeleteImpact(
     return impactRefusal(400, 'VALIDATION_ERROR', 'The "providerId" query parameter is required: the provider whose delete is being confirmed.');
   }
   if (!(await read(providerId))) return impactRefusal(404, 'RESOURCE_NOT_FOUND', `SSO provider "${providerId}" was not found.`);
-  const impact = await readSsoProviderDeleteImpact(engine, providerId);
+  const impact = await readSsoProviderDeleteImpact(engine, providerId, ways);
   return { status: 200, body: { success: true, data: { ...impact, summary: ssoProviderDeleteSummary(impact, false) } } };
 }
 

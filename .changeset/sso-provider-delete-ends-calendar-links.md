@@ -13,4 +13,6 @@ GHSA-2mc8-pmvm-pwcx. Deleting an SSO provider (Setup's **Delete SSO Provider**, 
 - The confirmation counts the links apart from the keys (`calendarLinksDeleted` on `GET /api/v1/auth/admin/sso/delete-impact`) and says they cannot be restored. Links that cannot be counted refuse the delete `503`, as every other count there does.
 - The delete's answer adds `deletedCalendarLinks`. A link that could not be deleted is reported as a suspension that did not complete (`dependentsRemoved: false`, and once at `error`).
 
-A user who keeps a password or another linked provider keeps their links.
+- When a count cannot be read, the `503` that refuses the delete names which one.
+
+A user who keeps a password or another linked provider keeps their links. So does one who can still sign in with no linked account: with a verified phone number where texted sign-in codes are on and deliverable, or with an email address of their own where emailed sign-in links are on and mail is delivered. That user's API keys are suspended as before, since a key can be restored.

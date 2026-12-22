@@ -2,7 +2,7 @@
 
 /**
  * A reset of an account's password, its directory's deactivation, or the
- * deletion of the SSO provider that was its only way to sign in, ends the
+ * deletion of an SSO provider that leaves it no way to sign in, ends the
  * account's calendar links.
  *
  * A calendar link (`sys_calendar_feed`) reads a calendar view as its owner,
@@ -20,10 +20,12 @@
  * to lift, and a link does not ride it, so a re-activation restores none
  * ({@link endCalendarFeedsAtDirectoryDeactivation}).
  *
- * A deleted SSO provider ends the links of every user it leaves with no other
- * sign-in method, in the step that suspends the user's API keys
- * (`sso-provider-lifecycle.ts` `suspendStrandedUsers`). The keys can be restored;
- * the links cannot. A user who keeps another sign-in method keeps its links.
+ * A deleted SSO provider ends the links of every user it leaves with no way to
+ * sign in, in the step that suspends the user's API keys
+ * (`sso-provider-lifecycle.ts` `suspendStrandedUsers`). A user with a password
+ * or another linked provider keeps both. One who can still sign in by a texted
+ * code or an emailed link (`unlinked-sign-in.ts`) keeps the links, which could
+ * not be restored, while the keys, which can, are suspended.
  *
  * A password change keeps them, as it keeps the account's keys, and so does an
  * administrator's ban, while which the feed door refuses them.

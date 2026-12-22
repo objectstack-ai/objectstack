@@ -59,6 +59,7 @@ import { createTenancyService } from './tenancy-service.js';
 import { inviteForAudienceGate } from './audience-gate-test-support';
 import { bindTestSecurityCatalog } from './__tests__/security-catalog.testkit';
 import { relaxTenantColumns } from './pre-18-tenant-column.testkit.js';
+import { PLACEHOLDER_EMAIL_DOMAIN } from './placeholder-email.js';
 import { ssoGroupProjectionReason } from './scim-group-projection.js';
 import { createEngineSsoProviderConfigReader } from './register-sso-provider.js';
 import { providerDomains, reportSsoProviderAccessSweep, sweepDeletedSsoProviderAccess } from './sso-provider-lifecycle.js';
@@ -501,6 +502,7 @@ describe('deleting an SSO provider names what it removes, and removes what the p
     const body = (await res.json()) as any;
     expect(res.status, JSON.stringify(body)).toBe(503);
     expect(body.code).toBe('SERVICE_UNAVAILABLE');
+    expect(body.message).toContain('its IdP group mappings could not be counted');
     vi.restoreAllMocks();
     expect(await rows(s, 'sys_sso_provider', { provider_id: PROVIDER })).toHaveLength(1);
     expect(await rows(s, 'sys_account', { provider_id: PROVIDER })).toHaveLength(2);
@@ -565,8 +567,8 @@ describe('deleting an SSO provider suspends the access of every user it leaves w
    * also registered an OAuth application and minted a SCIM credential, and
    * holds a key revoked earlier for another reason.
    */
-  async function arrange() {
-    const s = await stage();
+  async function arrange(config: Record<string, unknown> = {}) {
+    const s = await stage(config);
     await storeProvider(s, { providerId: PROVIDER, domain: 'acme.example' });
     const mia = await ssoOnlyUser(s, 'mia@acme.example');
     await s.signUp('ann@acme.example');
@@ -665,11 +667,90 @@ describe('deleting an SSO provider suspends the access of every user it leaves w
     try {
       const res = await postJson(s, '/sso/delete-provider', { providerId: PROVIDER });
       expect(res.status, await res.clone().text()).toBe(503);
+      expect(((await res.json()) as any).message).toContain('the calendar links of the users linked to it could not be counted');
     } finally {
       for (const spy of spies) spy.mockRestore();
     }
     expect(await rows(s, 'sys_sso_provider', { provider_id: PROVIDER })).toHaveLength(1);
     expect(await calendarLinks(s)).toEqual(['cal_ann', 'cal_mia_acme', 'cal_mia_globex']);
+  }, 30_000);
+
+  /** `sys_user` columns written beneath the engine, on the row of `userId`. */
+  const setUser = (s: Stage, userId: string, data: Record<string, unknown>) =>
+    (s.engine as any).getDriver('sys_user').update('sys_user', userId, data);
+
+  /**
+   * {@link arrange} on a deployment that serves texted codes and emailed links
+   * (`delivers`: whether mail and texts leave it), with two more users who
+   * sign in only through the provider, each with a key and a calendar link.
+   * Mia has an address of her own; Pia a placeholder address and a verified
+   * phone number; Uma a placeholder address and an unverified one.
+   */
+  async function arrangeUnlinked(delivers: boolean) {
+    const { s, mia } = await arrange({ plugins: { organization: true, sso: true, phoneNumber: true, magicLink: true } });
+    s.manager.setEmailService({ isConfigured: () => delivers, sendTemplate: vi.fn() } as never);
+    if (delivers) s.manager.setSmsService({ isConfigured: () => true, send: vi.fn() } as never);
+    const pia = await ssoOnlyUser(s, `pia@${PLACEHOLDER_EMAIL_DOMAIN}`);
+    const uma = await ssoOnlyUser(s, `uma@${PLACEHOLDER_EMAIL_DOMAIN}`);
+    await setUser(s, pia, { phone_number: '+15550100001', phone_number_verified: true });
+    await setUser(s, uma, { phone_number: '+15550100002', phone_number_verified: false });
+    for (const [who, id] of [[pia, 'pia'], [uma, 'uma']] as const) {
+      await link(s, who, PROVIDER, `idp-sub-${id}`);
+      await residue(s.engine, 'sys_api_key', { id: `key_${id}`, name: `${id} key`, user_id: who, key: `hash_${id}`, revoked: false });
+      await calendarLink(s, `cal_${id}`, who, ORG);
+    }
+    return { s, mia };
+  }
+
+  it('a user who can still sign in by a texted code or an emailed link keeps its calendar links; its keys are suspended all the same', async () => {
+    const { s } = await arrangeUnlinked(true);
+    const preflight = (await (await bridge(s, 'GET', `/admin/sso/delete-impact?providerId=${PROVIDER}`)).json()) as any;
+    expect(preflight.data).toMatchObject({ usersWithoutOtherSignIn: 3, apiKeysSuspended: 3, calendarLinksDeleted: 1 });
+
+    const res = await postJson(s, '/sso/delete-provider', { providerId: PROVIDER });
+    const body = (await res.json()) as any;
+    expect(res.status, JSON.stringify(body)).toBe(200);
+    expect(body.data).toMatchObject({ suspendedUsers: 3, suspendedApiKeys: 3, deletedCalendarLinks: 1, dependentsRemoved: true });
+    // Uma alone has no way left: her number is not verified and her address is a placeholder.
+    expect(await calendarLinks(s)).toEqual(['cal_ann', 'cal_mia_acme', 'cal_mia_globex', 'cal_pia']);
+  }, 30_000);
+
+  it('CONTROL: codes and links switched on but not deliverable are no way in, and every stranded user loses its links', async () => {
+    const { s } = await arrangeUnlinked(false);
+    const preflight = (await (await bridge(s, 'GET', `/admin/sso/delete-impact?providerId=${PROVIDER}`)).json()) as any;
+    expect(preflight.data).toMatchObject({ calendarLinksDeleted: 4 });
+    const res = await postJson(s, '/sso/delete-provider', { providerId: PROVIDER });
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(((await res.json()) as any).data).toMatchObject({ deletedCalendarLinks: 4 });
+    expect(await calendarLinks(s)).toEqual(['cal_ann']);
+  }, 30_000);
+
+  it('when whether a user can still sign in cannot be read once the provider is gone, its links are kept and the answer says so', async () => {
+    const { s } = await arrangeUnlinked(true);
+    const engine = s.engine as any;
+    const find = engine.find.bind(engine);
+    let gone = false;
+    const del = engine.delete.bind(engine);
+    const spies = [
+      vi.spyOn(engine, 'delete').mockImplementation(async (object: unknown, ...rest: unknown[]) => {
+        const out = await del(object, ...rest);
+        if (object === 'sys_account') gone = true;
+        return out;
+      }),
+      vi.spyOn(engine, 'find').mockImplementation(async (object: unknown, ...rest: unknown[]) => {
+        if (gone && object === 'sys_user' && (rest[0] as any)?.fields?.includes('phone_number_verified')) throw new Error('user table unreachable');
+        return find(object, ...rest);
+      }),
+    ];
+    try {
+      const res = await postJson(s, '/sso/delete-provider', { providerId: PROVIDER });
+      const body = (await res.json()) as any;
+      expect(res.status, JSON.stringify(body)).toBe(200);
+      expect(body.data).toMatchObject({ suspendedApiKeys: 3, deletedCalendarLinks: 0, dependentsRemoved: false });
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+    expect(await calendarLinks(s)).toEqual(['cal_ann', 'cal_mia_acme', 'cal_mia_globex', 'cal_pia', 'cal_uma']);
   }, 30_000);
 
   it('a database that never created the calendar link table still deletes the provider, counting no link', async () => {
