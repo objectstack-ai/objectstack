@@ -51,6 +51,8 @@ const LABELS: Record<string, string> = {
   crm_opportunity: '商机',
   crm_lead: '线索',
   showcase_contact: '联系人',
+  showcase_task: '任务',
+  showcase_contributor: 'Showcase Contributor',
   crm_sales_user: 'CRM 销售用户',
   crm_readonly: 'CRM 只读',
   crm_finance_approver: '财务审批人',
@@ -264,7 +266,34 @@ describe('[#41802] the linkage notices, one sentence per code', () => {
       ['external_member_holders', '这个岗位有 1 位外部成员。外部成员只能看到自己负责的或明确共享给他们的记录，默认可见范围对他们不放开。'],
       ['added_set_not_found', '要添加的权限集「Showcase Contributor」找不到，它不会给任何人权限。'],
     ]);
-    expect(screen.getByTestId('access-impact-row-level')).toHaveTextContent('权限集「Showcase Operations」带有行级规则，这里没有计算它们的影响。');
+    expect(screen.getByTestId('access-impact-row-level')).toHaveTextContent('权限集「Showcase Operations」带有行级规则，这里没有计算它们会匹配哪些记录。');
+  });
+
+  // The set gives this holder nothing new: the row-level rule it carries is the whole change.
+  const ruled = (side: 'lost' | 'gained', object = 'showcase_task') => answer({
+    total: 1,
+    counts: { holders: 1, unchanged: 0, unchangedStillAllowed: 0, changedStillAllowed: 0 },
+    people: [person({ userId: 'u_li', name: '李娜', [side]: { ...empty, recordRules: [{ object, permissionSets: ['showcase_contributor'] }] } })],
+    notices: [notice(side === 'lost' ? 'record_rule_limits_records' : 'record_rule_lifted', { object, permissionSets: ['showcase_contributor'], people: 1 })],
+  });
+
+  it.each([
+    ['zh-CN', 'lost', '权限集「Showcase Contributor」限定了能看到哪些任务记录。有 1 人现在不受这种限定，保存后能看到的记录可能变少。', '李娜 —— 能看到的任务记录可能变少。'],
+    ['zh-CN', 'gained', '保存后有 1 人能看到的任务记录可能变多：权限集「Showcase Contributor」的限定不再对他们起作用。', '李娜 —— 能看到的任务记录可能变多。'],
+    ['en', 'lost', 'Permission set "Showcase Contributor" limits which records of 任务 people can see. 1 people have no such limit today and may see fewer records after you save.', '李娜 — may see fewer records of 任务.'],
+    ['en', 'gained', '1 people may see more records of 任务 after you save: the limit from permission set "Showcase Contributor" no longer applies to them.', '李娜 — may see more records of 任务.'],
+  ] as const)('a row-level rule that starts or stops limiting an object is said before the save (%s, %s)', async (locale, side, sentence, line) => {
+    held.locale = locale;
+    await draw(ruled(side));
+    expect(screen.getByTestId('access-impact-notice')).toHaveTextContent(sentence);
+    expect(screen.getByTestId('access-impact-person')).toHaveTextContent(line);
+    // Losing sight of records is drawn as a warning; seeing more is not.
+    expect(screen.getByTestId('access-impact-notice').className.includes('warning')).toBe(side === 'lost');
+  });
+
+  it('a rule written for every object names no object', async () => {
+    await draw(ruled('lost', '*'));
+    expect(screen.getByTestId('access-impact-person')).toHaveTextContent('李娜 —— 能看到的各对象记录可能变少。');
   });
 
   it('a notice the host already says in its own words is left out', async () => {

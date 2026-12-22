@@ -15,8 +15,9 @@
  *    the next page, and a page that is not the whole list says so;
  *  - the linkage notices, one sentence per code (S26 sharing rule, S28 app
  *    still shown, S37 delegated list, S39 external members, a set to add that
- *    resolves nothing), and the changed sets whose row-level rules the answer
- *    does not evaluate.
+ *    resolves nothing, a row-level rule that starts or stops limiting what
+ *    people see of an object), and the changed sets whose row-level rules the
+ *    answer does not evaluate.
  *
  * Every sentence is read from the door's fields; the panel decides nothing
  * and derives no provenance of its own (risk R1). An answer that does not
@@ -156,6 +157,9 @@ function objectParts(objects: ReadonlyArray<{ object: string; cells: readonly st
   return [...groups].map(([verbs, list]) => c('impact.objects', { verbs, objects: list.join(c('impact.sep')) }));
 }
 
+/** An object a row-level rule is written for; `*` is a rule written for every object. */
+const ruledObject = (name: string, c: Copy, l: ImpactLabels) => (name === '*' ? c('impact.everyObject') : l.object(name));
+
 const quoted = (names: readonly string[], c: Copy) => names.map((name) => c('impact.quoted', { name })).join(c('impact.sep'));
 
 /** What a delta (or a remaining source) gives, as the parts after 「将不能」/「将能」/「仍能」. */
@@ -228,6 +232,10 @@ export function personImpactDetail(
       }),
     );
   }
+  // A row-level rule starts (lost) or stops (gained) limiting an object they read: which records is not known.
+  const ruled = (rules: AccessImpactDeltaParsed['recordRules']) => (rules ?? []).map((r) => ruledObject(r.object, c, l)).join(c('impact.sep'));
+  if (person.lost.recordRules?.length) clauses.push(c('impact.seeFewer', { objects: ruled(person.lost.recordRules) }));
+  if (person.gained.recordRules?.length) clauses.push(c('impact.seeMore', { objects: ruled(person.gained.recordRules) }));
   const removed = new Set(change.permissionSetsRemoved ?? []);
   for (const r of person.remaining) {
     // Unchanged because another position carries the very set taken off (S23 张伟).
@@ -285,8 +293,18 @@ export function noticeSentence(
     }
     case 'added_set_not_found':
       return c('impact.notice.added_set_not_found', { set: l.set(str(p.permissionSet)) });
+    case 'record_rule_limits_records':
+    case 'record_rule_lifted':
+      return c(`impact.notice.${notice.code}`, {
+        sets: quoted(strings(p.permissionSets).map(l.set), c),
+        object: ruledObject(str(p.object), c, l),
+        people: num(p.people),
+      });
   }
 }
+
+/** The notices drawn as a warning: they say whom the change shows less than the administrator may expect. */
+const WARNING_NOTICES: ReadonlySet<AccessImpactNoticeCode> = new Set(['external_member_holders', 'record_rule_limits_records']);
 
 type PanelState =
   | { state: 'loading' }
@@ -432,7 +450,7 @@ export function AccessImpactPanel({ change, labels, omitNotices, read = readAcce
         <p
           key={`${notice.code}:${i}`}
           className={
-            notice.code === 'external_member_holders'
+            WARNING_NOTICES.has(notice.code)
               ? 'rounded-md border border-warning/30 bg-warning-subtle px-3 py-2 font-medium text-warning-subtle-foreground'
               : undefined
           }
