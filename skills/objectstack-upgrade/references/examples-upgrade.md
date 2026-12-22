@@ -200,11 +200,11 @@ The chain deletes the key (`field-mapping-transform-removed`), then all of
 `fieldMappings` (`connector-sync-keys-removed`), whose tombstone *is* the
 prescription: **nothing ever ran any connector field mapping**.
 
-The prescription names one live target; the rest is the business decision:
+The prescription names one live target; the rest is a business decision:
 
 | If the intent was… | The v17 home is… |
 |:--|:--|
-| per-row value shaping on an import | **Import mapping** `mapping.fieldMapping[].transform` — a string enum, settings in `params`; the REST import path runs `none`/`constant`/`map`/`split`/`join`, passes `lookup` to reference resolution, rejects `javascript` (400). |
+| per-row value shaping on import | **Import mapping** `mapping.fieldMapping[].transform`: string enum, settings in `params`; REST import runs `none`/`constant`/`map`/`split`/`join`/`trim`/`uppercase`/`lowercase`, resolves `lookup` references, rejects `javascript` (400). |
 | multi-source, multi-stage transformation | **nothing** — the L2 ETL layer retired at 17, unexecuted. Do it where it runs: warehouse ELT, a `flow`, a job. |
 | nothing — the value was already correct | delete the key and record that the transformation never ran. |
 
