@@ -143,7 +143,7 @@ for (const cell of [...DIALECT_CELLS, MSSQL_FEDERATION_CELL, ORACLE_CELL]) {
         const total = async (o: DriverOptions) => {
           const [row] = await driver.aggregate(
             'ext_order',
-            { aggregations: [{ function: 'sum', field: 'amount', alias: 'total' }, { function: 'count', alias: 'n' }] } as any,
+            { aggregations: [{ function: 'sum', field: 'amount', alias: 'total' }, { function: 'count', alias: 'n' }] },
             o,
           );
           return { total: Number((row as any).total), n: Number((row as any).n) };
@@ -151,7 +151,7 @@ for (const cell of [...DIALECT_CELLS, MSSQL_FEDERATION_CELL, ORACLE_CELL]) {
         expect(await total(A)).toEqual({ total: 30, n: 2 });
         expect(await total(B)).toEqual({ total: 600, n: 3 });
         const grouped = await driver.aggregate(
-          'ext_order', { groupBy: ['organization_id'], aggregations: [{ function: 'count', alias: 'n' }] } as any, A,
+          'ext_order', { groupBy: ['organization_id'], aggregations: [{ function: 'count', alias: 'n' }] }, A,
         );
         expect(grouped.map((r: any) => ({ ...r, n: Number(r.n) }))).toEqual([{ organization_id: 'org_a', n: 2 }]);
         expect((await driver.distinct('ext_order', 'label', undefined, A)).sort()).toEqual(['a-one', 'a-two']);
@@ -159,7 +159,7 @@ for (const cell of [...DIALECT_CELLS, MSSQL_FEDERATION_CELL, ORACLE_CELL]) {
       });
 
       it('the window-function read, latest-per-group and explain carry the same scope', async () => {
-        expect(idsOf(await driver.findWithWindowFunctions('ext_order', {} as any, A))).toEqual(['a1', 'a2']);
+        expect(idsOf(await driver.findWithWindowFunctions('ext_order', {}, A))).toEqual(['a1', 'a2']);
         const newest = {
           [LATEST_PER_DIRECTIVE]: { by: ['organization_id'], orderBy: [{ field: 'amount', order: 'desc' }] },
         } as any;
@@ -171,8 +171,8 @@ for (const cell of [...DIALECT_CELLS, MSSQL_FEDERATION_CELL, ORACLE_CELL]) {
       });
 
       it('a readable-parent leaf reads only parents of the caller’s tenant', async () => {
-        const leaf = ReadableIds.compose(ReadableIds.of('ext_order'), undefined as any);
-        const where = { id: { $in: leaf } } as any;
+        const leaf = ReadableIds.compose(ReadableIds.of('ext_order'), undefined);
+        const where = { id: { $in: leaf } };
         expect(idsOf(await driver.find('ext_plain', { where }, A))).toEqual(['a1', 'a2']);
       });
 
@@ -239,9 +239,9 @@ for (const cell of [...DIALECT_CELLS, MSSQL_FEDERATION_CELL, ORACLE_CELL]) {
           ]) {
             expect(await refusalOf(read)).toMatchObject({ code: 'INVALID_FILTER', status: 400 });
           }
-          await refusalOf(() => driver.aggregate('ext_lost', { aggregations: [{ function: 'count', alias: 'n' }] } as any, A));
+          await refusalOf(() => driver.aggregate('ext_lost', { aggregations: [{ function: 'count', alias: 'n' }] }, A));
           await refusalOf(() => driver.distinct('ext_lost', 'label', undefined, A));
-          await refusalOf(() => driver.findWithWindowFunctions('ext_lost', {} as any, A));
+          await refusalOf(() => driver.findWithWindowFunctions('ext_lost', {}, A));
           await refusalOf(() => driver.update('ext_lost', 'b1', { amount: 0 }, A));
           await refusalOf(() => driver.updateMany('ext_lost', {}, { amount: 0 }, A));
           await refusalOf(() => driver.delete('ext_lost', 'b1', A));
