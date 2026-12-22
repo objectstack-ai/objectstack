@@ -24,6 +24,7 @@ import {
     WebhookLegacyCleartextError,
     type LegacyDefinitionCredentialKey,
 } from './webhook-legacy-cleartext.js';
+import { UNDELIVERED_OBJECT_NAMES, undeliveredObjectReason } from './webhook-target-gate.js';
 import {
     declaredWebhookActivationPath,
     declaredWebhookRefId,
@@ -310,6 +311,10 @@ export interface AutoEnqueuerOptions {
  *      enqueue itself is a single INSERT, which runs *after* the user's
  *      request has already returned.
  *
+ * An event on `sys_http_delivery` or on the subscriptions object stops before
+ * step 1: a delivery never triggers another delivery
+ * (`webhook-target-gate.ts`, whose write gate refuses such a webhook at save).
+ *
  * Net cost on the write path: one synchronous Map lookup (~microseconds)
  * plus one string comparison per candidate subscription.
  *
@@ -393,6 +398,12 @@ export class AutoEnqueuer {
      * again. Pruned on refresh with the two ledgers above.
      */
     private readonly retiredMethodReported = new Set<string>();
+    /**
+     * Webhook ids already reported for an object whose events are never
+     * delivered ({@link reportUndelivered}): said once per subscription, never
+     * per event or per refresh. Pruned on refresh with the ledgers above.
+     */
+    private readonly undeliveredReported = new Set<string>();
     /** [ADR-0131 D2/D6] The declared-webhook reader, when the host binds one. */
     private readonly declared?: DeclaredWebhookReader;
     /** Self-heal subscription on the activation ledger — bound only with {@link declared}. */
@@ -597,6 +608,14 @@ export class AutoEnqueuer {
             if (!sub) continue;
             // [#40712] A stored row: its deliveries link back to it.
             sub.webhookId = sub.id;
+            // Stored on an object whose events are never delivered (a row saved
+            // before the write gate): it can match nothing, so it is reported
+            // and left out, before a credential is resolved for it.
+            if (this.undeliveredReason(sub.objectName)) {
+                this.reportUndelivered(sub, sub.objectName!);
+                continue;
+            }
+            this.forgetUndelivered(sub);
             // A row parked for its retired method (see `parseRow`) is never
             // sent, so neither credential is resolved for it: a parked row
             // carries no secret and no header map (the #8069 park rule), and a
@@ -620,7 +639,10 @@ export class AutoEnqueuer {
             await this.attachCredentials(sub, row);
             add(sub);
         }
-        for (const sub of declared.subscriptions) add(sub);
+        for (const sub of declared.subscriptions) {
+            if (this.undeliveredReason(sub.objectName)) this.reportUndelivered(sub, sub.objectName!);
+            else add(sub);
+        }
 
         this.subscriptions.clear();
         for (const [k, v] of next) this.subscriptions.set(k, v);
@@ -633,6 +655,7 @@ export class AutoEnqueuer {
             this.droppedForSecret.size > 0
             || this.organizationRefusalReported.size > 0
             || this.retiredMethodReported.size > 0
+            || this.undeliveredReported.size > 0
         ) {
             const live = new Set(rows.map((r) => String(r?.id)));
             for (const sub of declared.subscriptions) live.add(sub.id);
@@ -645,6 +668,9 @@ export class AutoEnqueuer {
             }
             for (const id of this.retiredMethodReported) {
                 if (!live.has(id)) this.retiredMethodReported.delete(id);
+            }
+            for (const id of this.undeliveredReported) {
+                if (!live.has(id)) this.undeliveredReported.delete(id);
             }
         }
 
@@ -1198,6 +1224,48 @@ export class AutoEnqueuer {
         }
     }
 
+    /** Why events on `objectName` are never delivered, or `undefined` for an object that can be subscribed to. */
+    private undeliveredReason(objectName: string | undefined): string | undefined {
+        return undeliveredObjectReason(objectName)
+            ?? (objectName === this.subscriptionsObject ? 'it holds the webhooks themselves' : undefined);
+    }
+
+    /**
+     * Say, once per subscription ({@link undeliveredReported}), that events on
+     * `objectName` are not delivered to it. A subscription NAMING the object
+     * reads active in Setup and can never send anything, so it is a `warn` with
+     * the fix; one on any object only misses these objects, as documented, so
+     * it is an `info`.
+     */
+    private reportUndelivered(sub: CachedSubscription, objectName: string): void {
+        if (this.undeliveredReported.has(sub.id)) return;
+        this.undeliveredReported.add(sub.id);
+        const meta = { id: sub.id, webhook: sub.name, object: objectName };
+        const reason = this.undeliveredReason(objectName);
+        if (sub.objectName === objectName) {
+            this.logger?.warn?.(
+                `[webhook-auto-enqueuer] webhook '${sub.name}' is on '${objectName}' and will never send anything: `
+                    + `${reason}. Put it on another object, or delete it. Said once per webhook.`,
+                meta,
+            );
+            return;
+        }
+        this.logger?.info?.(
+            `[webhook-auto-enqueuer] webhook '${sub.name}' is on any object and receives every change except those `
+                + `on ${UNDELIVERED_OBJECT_NAMES.join(' and ')}, which are never delivered. Said once per webhook.`,
+            meta,
+        );
+    }
+
+    /**
+     * A subscription read on an object it can deliver for: one moved off an
+     * undelivered object is reported again if it is moved back. A subscription
+     * on any object keeps its mark, since the same row would earn it again.
+     */
+    private forgetUndelivered(sub: CachedSubscription): void {
+        if (sub.objectName !== undefined && sub.objectName !== '*') this.undeliveredReported.delete(sub.id);
+    }
+
     private parseRow(row: any): CachedSubscription | null {
         if (!row?.id || !row?.url) return null;
         // `triggers` is now authored as a multi-select (stored as an array), but
@@ -1318,7 +1386,15 @@ export class AutoEnqueuer {
      */
     private handleEvent(event: RealtimeEventPayload): void {
         if (!event.object) return;
-        if (event.object === this.subscriptionsObject) return; // self-heal handles its own
+        // A delivery never triggers another delivery, and a change to the
+        // subscriptions is the self-heal handler's: whatever is subscribed, an
+        // event on either object is matched against nothing, bulk events included.
+        if (this.undeliveredReason(event.object)) {
+            // Only a subscription to any object can be waiting for one; a
+            // subscription naming the object never enters the cache.
+            for (const sub of this.subscriptions.get('*') ?? []) this.reportUndelivered(sub, event.object);
+            return;
+        }
 
         // [#4639] A predicate write publishes the aggregate `data.records.*`
         // instead, which has no record to describe — separate path, separate

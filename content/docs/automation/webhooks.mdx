@@ -170,7 +170,7 @@ returned in full by `GET /api/v1/data/sys_webhook`.
 | `id`              | text      | Primary key.                                                                       |
 | `name`            | text      | snake_case name, unique **per organization** ([#8554](https://github.com/objectstack-ai/objectstack/issues/8554)) — referenced in logs and audit. |
 | `label`           | text      | Optional display label.                                                            |
-| `object_name`     | text      | Short object name whose record events fire this webhook.                           |
+| `object_name`     | text      | Short object name whose record events fire this webhook; empty means any object. `sys_http_delivery` and `sys_webhook` are refused ([see below](#objects-a-webhook-cannot-subscribe-to)). |
 | `triggers`        | select    | Multi-select of `create` / `update` / `delete` plus the opt-in bulk pair `bulk_update` / `bulk_delete` ([see below](#bulk-writes-bulk_update-and-bulk_delete)), stored as an array (the enqueuer also accepts a legacy comma-separated string). |
 | `url`             | text      | External endpoint that receives each delivery, sent with the row's `method`.       |
 | `method`          | select    | HTTP method — one of `POST` / `PUT` / `PATCH` / `DELETE`. Default `POST`. No `GET`: every delivery carries the event as its body ([see below](#stored-get-webhooks-are-parked)). |
@@ -237,6 +237,24 @@ row, or move the values into their encrypted columns yourself. Never type a toke
 `definition_json`: it is returned in full by the generic data API, and nothing
 ages it out.
 </Callout>
+
+### Objects a webhook cannot subscribe to
+
+A delivery never triggers another delivery. Record events on two objects are
+never delivered, whatever subscription is stored:
+
+- `sys_http_delivery`, where deliveries are written;
+- `sys_webhook`, the subscriptions themselves.
+
+Saving a webhook whose `object_name` is one of them is refused
+(`VALIDATION_ERROR` / `400`) on create, update, import and seed. Choose another
+object, or leave `object_name` empty to receive the changes of every other
+object.
+
+A row already stored on one of them, or a declared webhook on one of them, sends
+nothing, and one `warn` line in the server log names it. You can still switch such a
+row off, delete it, or move it to another object. To alert on failed deliveries,
+filter the delivery list by `status` (§3.2) instead of subscribing to it.
 
 ### Stored GET webhooks are parked
 
@@ -460,7 +478,9 @@ For each incoming event the subscriber:
 
 1. Loads `sys_webhook` rows where `active = true`, and the declared
    webhooks switched on (§3.0), whose `object_name` matches the event's
-   object AND whose `triggers` include the event's action.
+   object AND whose `triggers` include the event's action. An event on
+   `sys_http_delivery` or `sys_webhook` matches nothing
+   ([see above](#objects-a-webhook-cannot-subscribe-to)).
 2. For each match, builds the payload (§5).
 3. Enqueues a `sys_http_delivery` row (`source = 'webhook'`).
 
