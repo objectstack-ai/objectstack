@@ -1,7 +1,14 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
+import * as React from 'react';
 import { describe, it, expect, afterEach } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
+import { act, render, screen, cleanup } from '@testing-library/react';
+import { ComponentRegistry } from '@object-ui/core';
+// Module scope: the canvas reaches these by dynamic import, and a first load
+// belongs to collection, not to a clocked case.
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { PageBlockCanvas, toCanvasSchema } from './PageBlockCanvas';
 
 afterEach(cleanup);
@@ -67,5 +74,41 @@ describe('toCanvasSchema — overlay form coercion', () => {
     const schema = toCanvasSchema({ type: 'element:text', properties: { content: 'hi' } }) as any;
     expect(schema.type).toBe('element:text');
     expect(schema.properties.content).toBe('hi');
+  });
+});
+
+/**
+ * A block that waits for its own code (a form's lazily loaded field editors)
+ * suspends. That wait stays inside the block's card: were it to reach the
+ * host's `Suspense`, the whole editor would be hidden while the code loads, and
+ * a press on "Add block" released during it would open no picker.
+ */
+describe('PageBlockCanvas — a block whose code is still loading', () => {
+  it('keeps the canvas on screen and swaps the block in when the code arrives', async () => {
+    let arrive!: (mod: { default: React.ComponentType }) => void;
+    const LateEditor = React.lazy(
+      () => new Promise<{ default: React.ComponentType }>((resolve) => { arrive = resolve; }),
+    );
+    const type = 'test-late-block';
+    ComponentRegistry.register(type, () => <LateEditor />);
+    try {
+      render(
+        <React.Suspense fallback={<div data-testid="host-fallback" />}>
+          <PageBlockCanvas
+            draft={{ name: 'late', type: 'app', regions: [{ name: 'main', components: [{ type }] }] }}
+            onPatch={() => {}}
+          />
+        </React.Suspense>,
+      );
+      expect(screen.queryByTestId('host-fallback')).not.toBeInTheDocument();
+      const addBlock = screen.getByRole('button', { name: /Add block/i });
+      expect(addBlock).toBeVisible();
+
+      await act(async () => { arrive({ default: () => <div data-testid="late-editor" /> }); });
+      expect(screen.getByTestId('late-editor')).toBeVisible();
+      expect(screen.getByRole('button', { name: /Add block/i })).toBe(addBlock);
+    } finally {
+      ComponentRegistry.unregister(type);
+    }
   });
 });
