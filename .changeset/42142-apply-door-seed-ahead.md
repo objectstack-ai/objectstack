@@ -20,4 +20,4 @@ This closes the gap the #42086 note lists as not yet done: the package-apply doo
 - **A body served without a package stamp** is loaded as the published package's, so the refusal names it.
 - **`os explain seed-record-key-repeated`** (`@objectstack/lint`) no longer says that the package-apply door does not refuse the clash yet; every door does.
 
-Fix: one of the two packages stops setting the column on that record, sets the same value, or makes its dataset `ignore`.
+Fix: one of the two packages stops setting the column on that record, sets the same value (not for a masked column), or makes its dataset `ignore`.

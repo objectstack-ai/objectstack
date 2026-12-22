@@ -26,4 +26,4 @@ Known limits, left as they are: a record of a package ahead holds its key even w
 
 Stored rows are not rewritten by this change: a row two packages wrote in turn keeps the value the last load gave it until the next load writes the earlier package's value once.
 
-Fix: one of the two packages stops setting the column on that record, sets the same value, or makes its dataset `ignore`.
+Fix: one of the two packages stops setting the column on that record, sets the same value (not for a masked column), or makes its dataset `ignore`.
