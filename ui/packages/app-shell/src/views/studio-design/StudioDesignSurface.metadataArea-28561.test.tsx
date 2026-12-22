@@ -13,6 +13,11 @@
  * do with the host is pinned beside them (`metadataAreaHost.*-28561.test.tsx`).
  */
 
+// The source under test reaches these through a dynamic `import()`: pay their load at
+// collection, never inside a case's clocked window (`check:test-source-alias`).
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -121,10 +126,13 @@ import '@object-ui/plugin-detail';
 
 const answer = (body: unknown) => ({ headers: new Headers(), ok: true, status: 200, json: async () => body });
 
+/** The two reads of the package list: the surface's full one and the palette's summary (objectstack#42688). */
+const PACKAGE_READS = ['/api/v1/packages', '/api/v1/packages/summary'];
+
 /** The package list as the server serves it: one writable app package and one kernel package. */
 function servePackages() {
   const fetchMock = vi.fn(async (input: unknown) => {
-    if (String(input) !== '/api/v1/packages') return answer([]);
+    if (!PACKAGE_READS.includes(String(input))) return answer([]);
     return answer({
       success: true,
       data: {
@@ -143,7 +151,7 @@ function servePackages() {
 const BASE_ID = 'com.vendor.hotcrm';
 function serveWithBase() {
   const fetchMock = vi.fn(async (input: unknown) => {
-    if (String(input) !== '/api/v1/packages') return answer([]);
+    if (!PACKAGE_READS.includes(String(input))) return answer([]);
     return answer({
       success: true,
       data: {
