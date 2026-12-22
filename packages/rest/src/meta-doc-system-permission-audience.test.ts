@@ -211,6 +211,29 @@ describe('fail closed, and no wider than it needs', () => {
         expect(resolvePermissionSetNames).not.toHaveBeenCalled();
     });
 
+    it('an audience shape this gate does not know is judged, not skipped: its page is refused, on every docs door', async () => {
+        // Stored rows are served as stored, so a book may carry a shape no
+        // current save accepts.
+        for (const audience of [{ role: 'setup_admin' }, { permissionSet: 7 }, {}, [], 'admins', '']) {
+            const { rest } = setup({ systemPermissions: ['setup.access'], books: [{ ...SETUP_MANUAL, audience }, HELP_CENTER] });
+            const shape = JSON.stringify(audience);
+            expect(envelope(await readDoc(rest, 'setup_overview')), shape).toEqual({ status: 403, code: 'PERMISSION_DENIED' });
+            const withContent = await listDocs(rest, { include: 'content' });
+            expect(listed(withContent.body), shape).toEqual(['crm_intro']);
+            expect(JSON.stringify(withContent.body), shape).not.toContain(SETUP_BODY);
+            expect(listed((await listBooks(rest)).body), shape).toEqual(['help_center']);
+            // The other manual's page still opens.
+            expect((await readDoc(rest, 'crm_intro')).statusCode, shape).toBe(200);
+        }
+    });
+
+    it('control: an absent, `org` or `public` audience keeps the fast path', async () => {
+        for (const audience of [undefined, null, 'org', 'public']) {
+            const { rest } = setup({ systemPermissions: [], books: [{ ...SETUP_MANUAL, audience }, HELP_CENTER] });
+            expect(listed((await listDocs(rest)).body), String(audience)).toEqual(['crm_intro', 'setup_overview']);
+        }
+    });
+
     it('control: with no gated book anywhere, every authenticated caller reads every doc (the fast path)', async () => {
         const { rest } = setup({ systemPermissions: [], books: [HELP_CENTER] });
         expect(listed((await listDocs(rest)).body)).toEqual(['crm_intro', 'setup_overview']);
