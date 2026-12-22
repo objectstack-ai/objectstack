@@ -248,8 +248,10 @@
  * read, with `basis: 'standing'` and the account that made this entry beside
  * it, so the log says which click it rode on. The reading is
  * `standingEnqueueFromTimeline`, composed with the entry reading by
- * `enqueueVerdictFromTimeline`; `enqueuerFromTimeline` keeps its meaning (who
- * made THIS entry), which `check-handover.mjs` and the post-merge audit read.
+ * `enqueueVerdictFromTimeline`, which the post-merge audit reads too (its cut
+ * keeps `reviewed` events by `submitted_at`, so the void is seen there);
+ * `enqueuerFromTimeline` keeps its meaning (who made THIS entry), which
+ * `check-handover.mjs` reads.
  * ⚖️ The accepted cost is the one the 2026-09-04 ruling already accepted: a
  * push after the click is not re-reviewed by this guard, and the seat lands it
  * from there — 「席位落地 … 踢出/变基同法」. The normative half is unchanged: ⛔
