@@ -57,6 +57,7 @@ import { t as tr, tFormat } from '../i18n.js';
 import { isZhLocale } from '../schema-field-label.js';
 import {
   AGENT_BATCH_MAX_RECORDS,
+  batchNotStarted,
   isBatchLive,
   previewAgentBatch,
   startAgentBatch,
@@ -654,8 +655,8 @@ function CurrentBatch({
     { key: 'engine.agentBatch.count.running', value: batch.running, shown: isBatchLive(batch) },
     {
       key: running ? 'engine.agentBatch.count.remaining' : 'engine.agentBatch.count.neverRun',
-      value: batch.remaining,
-      shown: running || batch.remaining > 0,
+      value: batchNotStarted(batch),
+      shown: running || batchNotStarted(batch) > 0,
     },
   ].filter((c) => c.shown);
   const share = (n: number) => ({ width: `${batch.total > 0 ? (n / batch.total) * 100 : 0}%` });
@@ -776,11 +777,11 @@ function EarlierBatches({ batches, locale }: { batches: readonly AgentBatchSumma
               </td>
               <td className={cn(TD, wide, 'text-right tabular-nums')}>{b.total.toLocaleString(displayLocale)}</td>
               <td className={cn(TD, 'text-muted-foreground')}>
-                {tFormat(b.remaining > 0 ? 'engine.agentBatch.outcomeNeverRun' : 'engine.agentBatch.outcome', locale, {
+                {tFormat(batchNotStarted(b) > 0 ? 'engine.agentBatch.outcomeNeverRun' : 'engine.agentBatch.outcome', locale, {
                   done: b.done,
                   failed: b.failed,
                   skipped: b.skipped,
-                  remaining: b.remaining,
+                  remaining: batchNotStarted(b),
                 })}
               </td>
             </tr>

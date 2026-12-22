@@ -141,6 +141,11 @@ export function isBatchLive(batch: AgentBatchSummary): boolean {
   return batch.status === 'running' || batch.running > 0;
 }
 
+/** The records no run was started for. The contract counts the running one in `remaining` too. */
+export function batchNotStarted(batch: AgentBatchSummary): number {
+  return Math.max(0, batch.remaining - batch.running);
+}
+
 /** Install one batch's newest reading over the list's row of it, or as its first row. */
 function withBatch(state: AgentBatchesState, batch: AiAgentBatch): AgentBatchesState {
   const { problems: _problems, ...summary } = batch;

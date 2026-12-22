@@ -82,7 +82,8 @@ const batch = (over: Partial<AiAgentBatch> = {}): AiAgentBatch => ({
   done: 0,
   failed: 0,
   skipped: 0,
-  remaining: 2,
+  // The running record is one of the remaining ones, as the contract counts them.
+  remaining: 3,
   running: 1,
   ...over,
 });
@@ -194,7 +195,7 @@ describe('#42990 AgentBatchPanel', () => {
     expect(dialog.textContent).not.toMatch(/credit|4\.2/i);
 
     host.start = () => ok(AiAgentBatchSchema, batch());
-    host.one = () => ok(AiAgentBatchSchema, batch({ done: 1, remaining: 1 }));
+    host.one = () => ok(AiAgentBatchSchema, batch({ done: 1, remaining: 2 }));
     fireEvent.click(screen.getByTestId('agent-batch-start'));
     await screen.findByTestId('agent-batch-stop');
     expect(calls.at(-1)).toEqual({ method: 'POST', tail: '', body: { object: 'support_ticket', recordIds: ['T-1', 'T-2', 'T-3'] } });
@@ -202,11 +203,11 @@ describe('#42990 AgentBatchPanel', () => {
     expect(screen.queryByTestId('agent-batch-pick')).toBeNull();
 
     await act(async () => void (await vi.advanceTimersByTimeAsync(3000)));
-    await waitFor(() => expect(counts().Done).toBe('1'));
+    await waitFor(() => expect(counts()).toEqual({ Done: '1', Failed: '0', Skipped: '0', 'Running now': '1', 'Not run yet': '1' }));
     expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('1');
 
     // Stopped with one record still in flight: read on until it ends.
-    host.stop = () => ok(AiAgentBatchSchema, batch({ status: 'stopped', done: 1, remaining: 1, stoppedBy: { id: 'usr_2', name: 'Lee' } }));
+    host.stop = () => ok(AiAgentBatchSchema, batch({ status: 'stopped', done: 1, remaining: 2, stoppedBy: { id: 'usr_2', name: 'Lee' } }));
     fireEvent.click(screen.getByTestId('agent-batch-stop'));
     await waitFor(() => expect(screen.getByTestId('agent-batch-ended').textContent).toBe(
       'Stopped by Lee. The record that was running when the batch stopped may still be written.',
@@ -284,7 +285,7 @@ describe('#42990 AgentBatchPanel', () => {
   });
 
   it('says why the host ended a batch, and nothing for a word it does not know', async () => {
-    const ended = (endReason: string) => batch({ status: 'stopped', running: 0, endReason });
+    const ended = (endReason: string) => batch({ status: 'completed', skipped: 3, remaining: 0, running: 0, endReason });
     host.list = listed(ended('budget_exhausted'));
     host.one = () => ok(AiAgentBatchSchema, ended('budget_exhausted'));
     open();
