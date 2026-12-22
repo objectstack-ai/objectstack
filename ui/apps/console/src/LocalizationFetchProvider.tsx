@@ -61,8 +61,9 @@
  *
  * The answer is the active organization's. An organization's management pages
  * make the one they show active with no page load, so its currency and zone are
- * read again then. The first organization a boot learns of is the one its read
- * already answered for, and asks nothing more.
+ * read again then. That includes the first one of a session that held none: its
+ * read was answered for no organization. An organization the session already
+ * named is the one the read answered for, and asks nothing more.
  *
  * ## State the device's chosen language (objectstack#27625)
  *
@@ -169,13 +170,21 @@ export function LocalizationFetchProvider({
   children: React.ReactNode;
 }) {
   const [value, setValue] = useState<LocalizationValue>({});
-  const { user, activeOrganization } = useAuth();
+  const { user, session, activeOrganization, isMembershipResolved } = useAuth();
   const userId = user?.id ? String(user.id) : undefined;
-  // Counts the changes from one organization to another, not the first one known.
+  // Counts the changes away from the organization the first read answers for:
+  // the active one, else the one the session names (`null` = it holds none). A
+  // sign-in response names neither; once the membership has been read, no active
+  // one means none, and before that the first one known is the server's own.
   const organizationId = activeOrganization?.id;
-  const [organization, setOrganization] = useState({ id: organizationId, changes: 0 });
+  const [organization, setOrganization] = useState<{ id: string | null | undefined; changes: number }>(() => ({
+    id: organizationId ?? (session?.activeOrganizationId === undefined && isMembershipResolved
+      ? null
+      : session?.activeOrganizationId),
+    changes: 0,
+  }));
   if (organizationId && organizationId !== organization.id) {
-    setOrganization({ id: organizationId, changes: organization.changes + (organization.id ? 1 : 0) });
+    setOrganization({ id: organizationId, changes: organization.changes + (organization.id === undefined ? 0 : 1) });
   }
   const organizationChanges = organization.changes;
   // Bumps on every write to the signed-in user's own row (objectstack#27498).
