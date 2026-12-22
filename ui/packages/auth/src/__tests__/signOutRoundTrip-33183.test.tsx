@@ -303,7 +303,7 @@ describe('the note carries a return path (#42893)', () => {
     ['a relative path', 'accept-invitation/inv-1'],
     ['an empty string', ''],
     ['too long a path', `/${'a'.repeat(2048)}`],
-    ['no string', { toString: () => '/x' }],
+    ['no string', { path: '/x' }],
     ['nothing', undefined],
   ])('inAppPath drops %s', (_label, value) => {
     expect(inAppPath(value)).toBeUndefined();
