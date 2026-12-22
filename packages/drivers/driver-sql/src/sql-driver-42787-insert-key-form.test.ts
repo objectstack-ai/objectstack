@@ -261,15 +261,17 @@ function declareLiveKeys(cell: LiveCell): void {
     },
   );
 
-  it('[#43139] a trigger that may set the key leaves the create to the database, until it is disabled', async () => {
+  it('[#43139] a trigger that may set the key leaves the create to the database, a disabled one does not', async () => {
     const name = object('none_decimal_qualified'), on = table('none_decimal_qualified');
     await knex.raw(cell.oracle
       ? `CREATE TRIGGER ${on}_T BEFORE INSERT ON ${on} FOR EACH ROW BEGIN :NEW.KEY_COL := OS42787_SEQ.NEXTVAL; END;`
       : `CREATE TRIGGER ${on}_T ON ${on} INSTEAD OF INSERT AS INSERT INTO ${on} SELECT NEXT VALUE FOR os42787_seq, TITLE FROM inserted`);
+    await knex.raw(cell.oracle ? `ALTER TRIGGER ${on}_T DISABLE` : `DISABLE TRIGGER ${on}_T ON ${on}`);
+    await expect(driver.create(name, { title: 'triggered' }, BYPASS)).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+    await knex.raw(cell.oracle ? `ALTER TRIGGER ${on}_T ENABLE` : `ENABLE TRIGGER ${on}_T ON ${on}`);
     await driver.create(name, { title: 'triggered' }, BYPASS);
     const [stored] = await driver.find(name, { where: { title: 'triggered' } } as never, BYPASS);
     expectForm('identity', stored!.id);
-    await knex.raw(cell.oracle ? `ALTER TRIGGER ${on}_T DISABLE` : `DISABLE TRIGGER ${on}_T ON ${on}`);
   });
 
   it('[#43139] a default given to the column later is used without a reconnect', async () => {
