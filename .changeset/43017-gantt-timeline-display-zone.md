@@ -19,7 +19,7 @@ A date-time is an instant, and the console shows it in the workspace's time zone
 
 For a host that renders the gantt itself:
 
-- `ObjectGantt` now hands `onBeforeTaskUpdate` dates in the workspace's zone also on a chart with no `timeZone`, as it already did in the chart's own zone on one that sets it: read with local getters, they give the day and hour the chart shows. They were in the browser's zone.
+- `ObjectGantt` now hands `onBeforeTaskUpdate` dates in the chart's zone also on a chart with no `timeZone`, wherever the page declares a workspace zone. Read with local getters, they give the day and hour the chart shows, as they already did on a chart that sets `timeZone`. They were real instants, so a guard that stores them, or compares them with an instant, is now off by the difference between the two zones.
 - `makeTzShift`, which the package does not export from its entry point, now returns `identity: boolean` in place of `delta: number`, and its result has the type `TzShift`. Code that read `delta === 0` reads `identity`.
 
 A renderer mounted without a localization provider keeps the browser's zone. To keep a gantt view on another calendar, set its `timeZone`.
