@@ -46,6 +46,8 @@ const SHAPE = {
 const band = (n: number) => Array.from({ length: n }, (_, i) => `TK-${String(i + 1).padStart(4, '0')}`);
 
 /** A server-shaped MySQL deadlock: the two fields `rollsBackWholeTransaction` reads. */
+/** [#42843] What a lost lock surfaces as: the retryable conflict, over the server's own error. */
+const lost = (code: string) => ({ code: 'LOCK_CONFLICT', status: 409, cause: { code } });
 const deadlock = () => Object.assign(new Error('Deadlock found when trying to get lock; try restarting transaction'), { code: 'ER_LOCK_DEADLOCK', errno: 1213 });
 
 async function makeCold(driver: SqlDriver): Promise<void> {
@@ -111,7 +113,7 @@ declareDialectCell(MYSQL_CELL, 'autonumber cold concurrent race (#31608)', (cell
       await burst((i) => drivers[i % 2], true);
     });
 
-    it('refuses with the server deadlock, and writes nothing, when a deadlock rolls back the caller transaction', async () => {
+    it('refuses with the conflict, and writes nothing, when a deadlock rolls back the caller transaction', async () => {
       // A REAL deadlock, built deterministically: the caller holds a lock the
       // other transaction wants, while the other holds the counter row the
       // caller's issue wants. The other transaction is made the heavier one
@@ -146,10 +148,10 @@ declareDialectCell(MYSQL_CELL, 'autonumber cold concurrent race (#31608)', (cell
           // nothing stops an issue that went on regardless from completing.
           expect(await closing).toBe('granted');
           await other.rollback();
-          // The server's own error reaches the caller. Unfixed, the issue went
+          // The conflict reaches the caller. Unfixed, the issue went
           // on in autocommit instead and the create SUCCEEDED, outside the
           // caller's rolled-back transaction.
-          await expect(issuing).rejects.toMatchObject({ code: 'ER_LOCK_DEADLOCK' });
+          await expect(issuing).rejects.toMatchObject(lost('ER_LOCK_DEADLOCK'));
         } finally {
           await other.rollback().catch(() => {});
           await caller?.rollback().catch(() => {});
@@ -199,26 +201,26 @@ describe('sql-driver — autonumber issue after a whole-transaction rollback (sq
     expect(await counterOf(driver)).toEqual([1]);
   });
 
-  it('gives up with the server error after a bounded number of whole-issue attempts', async () => {
+  it('gives up with the conflict after a bounded number of whole-issue attempts', async () => {
     const spy = failScan(Infinity, deadlock);
-    await expect(driver.create(TABLE, { organization_id: 'os31608_org', name: 'a' })).rejects.toMatchObject({ code: 'ER_LOCK_DEADLOCK' });
+    await expect(driver.create(TABLE, { organization_id: 'os31608_org', name: 'a' })).rejects.toMatchObject(lost('ER_LOCK_DEADLOCK'));
     expect(spy).toHaveBeenCalledTimes(5);
     expect(await counterOf(driver)).toEqual([]);
   });
 
-  it('never retries inside a caller transaction: the caller gets the server error, once', async () => {
+  it('never retries inside a caller transaction: the caller gets the conflict, once', async () => {
     const spy = failScan(1, deadlock);
     const knex = (driver as any).knex;
     await expect(
       knex.transaction((trx: any) => driver.create(TABLE, { organization_id: 'os31608_org', name: 'a' }, { transaction: trx } as any)),
-    ).rejects.toMatchObject({ code: 'ER_LOCK_DEADLOCK' });
+    ).rejects.toMatchObject(lost('ER_LOCK_DEADLOCK'));
     expect(spy).toHaveBeenCalledTimes(1);
     expect(await counterOf(driver)).toEqual([]);
   });
 
   it('does not retry an error that leaves the transaction alive', async () => {
     const spy = failScan(1, () => Object.assign(new Error('Lock wait timeout exceeded'), { code: 'ER_LOCK_WAIT_TIMEOUT', errno: 1205 }));
-    await expect(driver.create(TABLE, { organization_id: 'os31608_org', name: 'a' })).rejects.toMatchObject({ code: 'ER_LOCK_WAIT_TIMEOUT' });
+    await expect(driver.create(TABLE, { organization_id: 'os31608_org', name: 'a' })).rejects.toMatchObject(lost('ER_LOCK_WAIT_TIMEOUT'));
     expect(spy).toHaveBeenCalledTimes(1);
   });
 });
