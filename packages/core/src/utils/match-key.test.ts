@@ -16,7 +16,7 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
-import { findExisting, rowsSharingKey } from './match-key.js';
+import { findExisting, inexactKeyFields, rowsSharingKey } from './match-key.js';
 
 const KEY = [['erp_ref']];
 
@@ -61,5 +61,37 @@ describe('[#39764 R-c] findExisting: an object that is not a Date is no key valu
   it('rowsSharingKey: two rows holding a Map are each their own refusal, never one shared key', () => {
     const rows = [{ erp_ref: new Map() }, { erp_ref: new Map() }, { erp_ref: 'ERP-1' }, { erp_ref: 'ERP-1' }];
     expect([...rowsSharingKey(rows, KEY).keys()]).toEqual([2, 3]);
+  });
+});
+
+describe('[#42994] findExisting: a key value its number field cannot hold exactly', () => {
+  const SETS = [['code'], ['order_no', 'line']];
+  const find = async (data: Record<string, unknown>) => {
+    const read = vi.fn(async () => [] as Record<string, any>[]);
+    return { verdict: await findExisting({ keySets: SETS, data, scope: null, inexactFields: ['order_no'], read }), read };
+  };
+
+  it('is inexact when the row is matched by it, and nothing is read', async () => {
+    const { verdict, read } = await find({ order_no: 2 ** 53, line: 1 });
+    expect(verdict).toEqual({ match: 'inexact', keySet: ['order_no', 'line'], inexactFields: ['order_no'] });
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('control: a row matched by another key set is looked up', async () => {
+    const { verdict, read } = await find({ code: 'A', order_no: 2 ** 53, line: 1 });
+    expect(verdict).toEqual({ match: 'none', keySet: ['code'] });
+    expect(read).toHaveBeenCalledWith({ code: 'A' }, 2);
+  });
+
+  it('rowsSharingKey: two such rows are each their own refusal, never one shared key', () => {
+    const rows = [{ order_no: 2 ** 53, line: 1 }, { order_no: 2 ** 53, line: 1 }, { code: 'A' }, { code: 'A' }];
+    expect([...rowsSharingKey(rows, SETS, [['order_no'], ['order_no'], [], undefined]).keys()]).toEqual([2, 3]);
+  });
+
+  it('inexactKeyFields: number fields of a key set only, in the value as sent', () => {
+    const fields = { code: { type: 'text' }, order_no: { type: 'number' }, line: { type: 'currency' }, qty: { type: 'number' } };
+    const long = '9007199254740993';
+    expect(inexactKeyFields(SETS, { code: long, order_no: long, line: 9007199254740993n, qty: long }, fields)).toEqual(['order_no', 'line']);
+    expect(inexactKeyFields(SETS, { order_no: '12', line: { $gt: 1 } }, fields)).toEqual([]);
   });
 });

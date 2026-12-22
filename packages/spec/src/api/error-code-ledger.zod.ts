@@ -1412,8 +1412,9 @@ export const ERROR_CODE_LEDGER = {
     // reports each row's `code` in its results, and the connector sync
     // executor in `@objectstack/service-automation` returns the same report.
     //
-    // Four of the match-key row codes below (`AMBIGUOUS_MATCH`,
-    // `BLANK_MATCH_KEY`, `DUPLICATE_MATCH_KEY`, `NON_SCALAR_MATCH_KEY`; not
+    // Five of the match-key row codes below (`AMBIGUOUS_MATCH`,
+    // `BLANK_MATCH_KEY`, `DUPLICATE_MATCH_KEY`, `INEXACT_MATCH_KEY`,
+    // `NON_SCALAR_MATCH_KEY`; not
     // `NO_MATCH`, since the batch creates an unmatched row) are also the
     // batch upsert's (`POST /data/:object/batch`, `operation: 'upsert'` with
     // `matchFields`, ruling 7777750322 on #41614): both doors match through
@@ -1431,6 +1432,11 @@ export const ERROR_CODE_LEDGER = {
     // (`ok: true`) under this same code.
     'BLANK_MATCH_KEY',
     'DUPLICATE_MATCH_KEY',        // [#26133] a row shares its match key with another row of the same import or batch request; none of them is written; 400 on a batch row
+    // [#42994] A row matched by a number field whose value the field cannot
+    // hold exactly (an integer past 2^53, or a decimal with more digits than a
+    // double carries): rounded, it names another record, so it is refused at
+    // both doors (400 on a batch row), never matched and never created.
+    'INEXACT_MATCH_KEY',
     'NO_MATCH',                   // import upsert found no record for the match key
     // [#39764 R-c, ruling 7792937708] A row whose value for a match key field
     // is an object or an array: it would reach the lookup as a filter

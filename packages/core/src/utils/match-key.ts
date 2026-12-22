@@ -1,8 +1,9 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { isMultiValueField, STRUCTURED_JSON_TYPES } from '@objectstack/spec/data';
+import { isMultiValueField, NUMERIC_VALUE_TYPES, STRUCTURED_JSON_TYPES } from '@objectstack/spec/data';
 import { isMatchKeySets } from '@objectstack/spec/api';
 import { isFederatedObject, resolveTenantFieldName } from '../security/tenant-field.js';
+import { isInexactNumberCell } from './import-coerce.js';
 
 /**
  * match-key — how a write that names its record by FIELD VALUES finds it.
@@ -34,6 +35,13 @@ import { isFederatedObject, resolveTenantFieldName } from '../security/tenant-fi
  * (`isNonScalarMatchValue`). Such a row is answered `'non_scalar'` before any
  * lookup, is no key for {@link rowsSharingKey}, and each door refuses it with
  * its own row code, `NON_SCALAR_MATCH_KEY`: it never matches and never creates.
+ *
+ * ⛔ A key value a number field cannot hold exactly names no record (#42994).
+ * An integer past 2^53, or a decimal with more digits than a double carries,
+ * reads as a number other values read as too, so the lookup found another
+ * record and overwrote it. The key set a row is matched by is judged, not the
+ * others; the row is answered `'inexact'` before any lookup, is no key for
+ * {@link rowsSharingKey}, and each door refuses it with `INEXACT_MATCH_KEY`.
  */
 
 /** The ordered key sets a `matchFields` value names: one set is the one-element case. */
@@ -73,6 +81,21 @@ function nonScalarMatchKeyFields(
     if (Object.prototype.hasOwnProperty.call(data, f) && isNonScalarMatchValue(data[f])) fields.push(f);
   }
   return fields;
+}
+
+/**
+ * [#42994] The number fields of any key set whose value on this row its field
+ * cannot hold exactly (`isInexactNumberCell`), for a door that reads its rows'
+ * `data` as sent. The import asks its cell coercion instead
+ * (`coerceRow`'s `inexactNumbers`), which has read the cell already.
+ */
+export function inexactKeyFields(
+  keySets: readonly string[][],
+  data: Readonly<Record<string, unknown>>,
+  fields: Readonly<Record<string, { type?: string } | undefined>>,
+): string[] {
+  return [...new Set(keySets.flat())].filter((f) =>
+    NUMERIC_VALUE_TYPES.has(fields[f]?.type ?? '') && isInexactNumberCell(data[f]));
 }
 
 /**
@@ -126,7 +149,7 @@ export function matchScopeOf(
 }
 
 /** What {@link findExisting} answers for one row. */
-export type MatchVerdict = Record<string, any> | 'blank' | 'none' | 'ambiguous' | 'non_scalar';
+export type MatchVerdict = Record<string, any> | 'blank' | 'none' | 'ambiguous' | 'non_scalar' | 'inexact';
 
 /**
  * Locate the existing record a row names by its key: the row's key set
@@ -135,10 +158,12 @@ export type MatchVerdict = Record<string, any> | 'blank' | 'none' | 'ambiguous' 
  * records are asked for. Answers the record, or a sentinel: `'non_scalar'`
  * (a key field holds an object or an array, `nonScalarMatchKeyFields`;
  * judged first, and nothing is read), `'blank'` (every key set has a blank
- * field), `'none'` (no record the caller can read matches), `'ambiguous'`
+ * field), `'inexact'` (the row's key set names one of `inexactFields`; nothing
+ * is read), `'none'` (no record the caller can read matches), `'ambiguous'`
  * (more than one does — too risky to update); and the key set the row was
  * matched by (`[]` when blank or non-scalar). `nonScalarFields` names the
- * fields for a `'non_scalar'` answer and is absent otherwise.
+ * fields for a `'non_scalar'` answer, `inexactFields` those for an
+ * `'inexact'` one; each is absent otherwise.
  *
  * `read` is the door's own read, run as the caller (see the module header):
  * it receives the filter and the limit and answers the records it found.
@@ -147,13 +172,17 @@ export async function findExisting(args: {
   keySets: readonly string[][];
   data: Readonly<Record<string, unknown>>;
   scope: { field: string; organization: string } | null;
+  /** The row's number fields whose value the field cannot hold exactly (#42994). */
+  inexactFields?: readonly string[];
   read: (where: Record<string, unknown>, limit: number) => Promise<readonly Record<string, any>[]>;
-}): Promise<{ match: MatchVerdict; keySet: string[]; nonScalarFields?: string[] }> {
-  const { keySets, data, scope, read } = args;
+}): Promise<{ match: MatchVerdict; keySet: string[]; nonScalarFields?: string[]; inexactFields?: string[] }> {
+  const { keySets, data, scope, inexactFields = [], read } = args;
   const nonScalarFields = nonScalarMatchKeyFields(keySets, data);
   if (nonScalarFields.length > 0) return { match: 'non_scalar', keySet: [], nonScalarFields };
   const keySet = keySetOf(keySets, data);
   if (!keySet) return { match: 'blank', keySet: [] };
+  const inexact = keySet.filter((f) => inexactFields.includes(f));
+  if (inexact.length > 0) return { match: 'inexact', keySet, inexactFields: inexact };
   const filter: Record<string, unknown> = {};
   if (scope && !keySet.includes(scope.field)) filter[scope.field] = scope.organization;
   for (const f of keySet) filter[f] = data[f];
@@ -181,11 +210,14 @@ export async function findExisting(args: {
  * key columns failed coercion) or blank on every key set has no key here; its
  * own row report answers for it, and so does a row with a key value that is an
  * object or an array (`nonScalarMatchKeyFields`), which is refused as
- * such and not as a duplicate.
+ * such and not as a duplicate. So does a row whose key a number field cannot
+ * hold exactly (`inexactFieldsPerRow`, index-aligned): two such rows look
+ * alike only after the rounding.
  */
 export function rowsSharingKey(
   keyedRows: ReadonlyArray<Readonly<Record<string, unknown>> | undefined>,
   keySets: readonly string[][],
+  inexactFieldsPerRow: ReadonlyArray<readonly string[] | undefined> = [],
 ): Map<number, { rowNos: number[]; keySet: string[] }> {
   const shared = new Map<number, { rowNos: number[]; keySet: string[] }>();
   const byKey = new Map<string, { at: number[]; keySet: string[] }>();
@@ -193,7 +225,7 @@ export function rowsSharingKey(
     const data = keyedRows[i];
     if (!data || nonScalarMatchKeyFields(keySets, data).length > 0) continue;
     const keySet = keySetOf(keySets, data);
-    if (!keySet) continue;
+    if (!keySet || keySet.some((f) => inexactFieldsPerRow[i]?.includes(f))) continue;
     const key = JSON.stringify([keySets.indexOf(keySet), keySet.map((f) => data[f])]);
     const group = byKey.get(key);
     if (group) group.at.push(i); else byKey.set(key, { at: [i], keySet });
@@ -267,19 +299,20 @@ export function multiValueMatchKeyRefusal(
 }
 
 /** The row refusals a match-keyed write answers, as the import's row codes spell them. */
-export type MatchRowRefusalCode = 'AMBIGUOUS_MATCH' | 'BLANK_MATCH_KEY' | 'DUPLICATE_MATCH_KEY' | 'NON_SCALAR_MATCH_KEY';
+export type MatchRowRefusalCode =
+  | 'AMBIGUOUS_MATCH' | 'BLANK_MATCH_KEY' | 'DUPLICATE_MATCH_KEY' | 'INEXACT_MATCH_KEY' | 'NON_SCALAR_MATCH_KEY';
 
 /**
  * A row refusal of a match-keyed write as a thrown error: the import's row
  * code (`AMBIGUOUS_MATCH`, `BLANK_MATCH_KEY`, `DUPLICATE_MATCH_KEY`,
- * `NON_SCALAR_MATCH_KEY`, registered
+ * `INEXACT_MATCH_KEY`, `NON_SCALAR_MATCH_KEY`, registered
  * for this package in the ADR-0112 ledger) with an HTTP status, for a door
  * whose per-row report is built from a thrown error (the batch upsert's row
  * builder). Nothing was written for the row. The import reports the same
  * codes on its own row shape and does not throw them.
  *
  * Status: `409` for a key that matches more than one record (the stored data
- * conflicts with the request), `400` for the three that are facts about the
+ * conflicts with the request), `400` for the four that are facts about the
  * request alone.
  */
 export function matchRowRefusal(code: MatchRowRefusalCode, message: string): Error & { code: MatchRowRefusalCode; status: number } {
@@ -292,6 +325,8 @@ export function matchRowRefusal(code: MatchRowRefusalCode, message: string): Err
       return Object.assign(new Error(message), { code: 'BLANK_MATCH_KEY' as const, status: 400 });
     case 'DUPLICATE_MATCH_KEY':
       return Object.assign(new Error(message), { code: 'DUPLICATE_MATCH_KEY' as const, status: 400 });
+    case 'INEXACT_MATCH_KEY':
+      return Object.assign(new Error(message), { code: 'INEXACT_MATCH_KEY' as const, status: 400 });
     case 'NON_SCALAR_MATCH_KEY':
       return Object.assign(new Error(message), { code: 'NON_SCALAR_MATCH_KEY' as const, status: 400 });
   }
