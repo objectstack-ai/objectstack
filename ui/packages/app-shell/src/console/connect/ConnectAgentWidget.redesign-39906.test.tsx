@@ -7,8 +7,8 @@
  *
  *  - §1 that the assistant (or key) acts as the person is said exactly once on
  *    the page, under the rail's title, read in the real en and zh-Hans words;
- *  - §2 the rail sits beside the steps at desktop width and under them at
- *    phone width, where a jump bar on top counts what is connected;
+ *  - §2 the rail sits beside the steps when the page is wide and under them
+ *    when it is narrow, where a jump bar on top counts what is connected;
  *  - §3 the footer's New API key opens the rail's key form;
  *  - §4 with connecting turned off (no `routes.mcp`), the steps give way to the
  *    disabled note but the rail stays, so access granted earlier can still be
@@ -149,7 +149,8 @@ describe('§2 the rail beside the steps, and the phone jump bar', () => {
     await renderPage();
     const rail = screen.getByTestId('connected-rail');
     const grid = rail.closest('aside')?.parentElement;
-    expect(grid?.className).toMatch(/lg:grid-cols-/);
+    // objectstack#42693: by the page's own width (container query), not the window's.
+    expect(grid?.className).toMatch(/@4xl:grid-cols-/);
     expect(grid?.firstElementChild).toContainElement(screen.getByTestId('connect-step-1'));
   });
 
@@ -157,7 +158,7 @@ describe('§2 the rail beside the steps, and the phone jump bar', () => {
     await renderPage();
     const bar = await screen.findByTestId('connected-jump');
     expect(bar).toHaveTextContent('Connected2·View and revoke');
-    expect(bar.className).toContain('lg:hidden');
+    expect(bar.className).toContain('@4xl:hidden');
     // Above the steps: it is the first thing at phone width.
     expect(bar.compareDocumentPosition(screen.getByTestId('connect-step-1')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });

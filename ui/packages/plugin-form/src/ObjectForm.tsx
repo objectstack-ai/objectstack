@@ -72,7 +72,7 @@ import {
   isCreateFormMode,
   isRequiredInForm,
 } from './schemaDefaults';
-import { useOccSave } from './occSave';
+import { OCC_SAVE_KEPT_EDITING, useOccSave } from './occSave';
 import {
   NO_LOAD_FAILURES,
   RecordNotFoundError,
@@ -1350,6 +1350,9 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
         // + children into one atomic transaction). The form just validates and
         // hands over the values; it does NOT create/update itself.
         result = await schema.submitHandler(writePayload);
+        // The host's own conflict dialog ended in "Keep editing"
+        // (objectstack#42729): nothing was written, so this is not a save.
+        if (result === OCC_SAVE_KEPT_EDITING) return;
       } else if (!dataSource) {
         // No route left: no host seam and no adapter. Refuse instead of
         // reporting success — the `catch` below hands this to `schema.onError`

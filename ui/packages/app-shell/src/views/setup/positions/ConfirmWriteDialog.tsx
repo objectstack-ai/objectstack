@@ -21,6 +21,10 @@
  * lists who the change really reaches under its summary. The read never
  * blocks the write: a failed or slow read says the list could not be
  * computed, and the summary and the buttons stay as they are.
+ *
+ * (objectstack#43096) The dialog is at most 90vh tall. The title and the
+ * buttons always stay on screen, and everything between them is one scrolling
+ * region, so no amount of content can push Save out of reach.
  */
 
 import * as React from 'react';
@@ -141,6 +145,9 @@ export function DelegateReachWarning({ losses }: { losses: readonly DelegateReac
   );
 }
 
+/** Brings a refusal into view as it appears: it is the last thing in the scrolling region. */
+const showRefusal = (node: HTMLParagraphElement | null) => node?.scrollIntoView?.({ block: 'nearest' });
+
 export function ConfirmWriteDialog({
   title,
   body,
@@ -163,40 +170,56 @@ export function ConfirmWriteDialog({
   const quoted = (labels: readonly string[]) => labels.map((set) => c('adjust.quoted', { set })).join(c('ops.sep'));
   return (
     <AlertDialog open onOpenChange={(open) => !open && !busy && onClose()}>
-      <AlertDialogContent data-testid={testId ?? 'position-confirm'}>
+      {/* The bound of the action and flow dialogs: a flex column at most 90vh
+          tall, in which only the region below gives up height and scrolls. */}
+      <AlertDialogContent className="flex max-h-[90vh] flex-col" data-testid={testId ?? 'position-confirm'}>
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
-          <AlertDialogDescription>{body}</AlertDialogDescription>
         </AlertDialogHeader>
-        {changes && (changes.added.length > 0 || changes.removed.length > 0) && (
-          <ul className="space-y-0.5 rounded-md border bg-muted/40 px-3 py-2 text-sm" data-testid="position-save-changes">
-            {changes.added.length > 0 && <li data-testid="position-save-added">{c('save.add', { sets: quoted(changes.added) })}</li>}
-            {changes.removed.length > 0 && (
-              <li data-testid="position-save-removed">{c('save.remove', { sets: quoted(changes.removed) })}</li>
-            )}
-          </ul>
-        )}
-        {delegateLosses && <DelegateReachWarning losses={delegateLosses} />}
-        {impact && impact.length > 0 && (
-          <section className="space-y-0.5 text-sm" data-testid="position-save-impact">
-            <h3 className="text-xs font-medium text-muted-foreground">{c('impact.title')}</h3>
-            <ul>
-              {impact.map((row) => (
-                <li key={row.person}>
-                  {row.person}
-                  <span className="text-muted-foreground"> · {row.detail}</span>
-                </li>
-              ))}
+        {/* The ONE scrolling region, focusable so the keyboard can scroll it.
+            The description is in it: a delete names every position it touches.
+            `-mx-6 px-6` runs it to the dialog's edges; the vertical margins keep
+            the description 8px under the title and a focus ring unclipped. */}
+        <div
+          className="-mx-6 -mb-1 -mt-3 grid min-h-0 flex-1 gap-4 overflow-y-auto px-6 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&>*]:min-w-0"
+          role="region"
+          aria-label={title}
+          tabIndex={0}
+          data-testid="position-confirm-body"
+        >
+          <AlertDialogDescription className="text-center sm:text-left">{body}</AlertDialogDescription>
+          {changes && (changes.added.length > 0 || changes.removed.length > 0) && (
+            <ul className="space-y-0.5 rounded-md border bg-muted/40 px-3 py-2 text-sm" data-testid="position-save-changes">
+              {changes.added.length > 0 && <li data-testid="position-save-added">{c('save.add', { sets: quoted(changes.added) })}</li>}
+              {changes.removed.length > 0 && (
+                <li data-testid="position-save-removed">{c('save.remove', { sets: quoted(changes.removed) })}</li>
+              )}
             </ul>
-          </section>
-        )}
-        {impactChange && <AccessImpactPanel change={impactChange} labels={impactLabels} omitNotices={impactOmitNotices} />}
-        {children}
-        {error && (
-          <p className="text-sm text-destructive" role="alert" data-testid="position-confirm-error">
-            {error}
-          </p>
-        )}
+          )}
+          {delegateLosses && <DelegateReachWarning losses={delegateLosses} />}
+          {impact && impact.length > 0 && (
+            <section className="space-y-0.5 text-sm" data-testid="position-save-impact">
+              <h3 className="text-xs font-medium text-muted-foreground">{c('impact.title')}</h3>
+              <ul>
+                {impact.map((row) => (
+                  <li key={row.person}>
+                    {row.person}
+                    <span className="text-muted-foreground"> · {row.detail}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {impactChange && (
+            <AccessImpactPanel change={impactChange} labels={impactLabels} omitNotices={impactOmitNotices} bounded={false} />
+          )}
+          {children}
+          {error && (
+            <p ref={showRefusal} className="text-sm text-destructive" role="alert" data-testid="position-confirm-error">
+              {error}
+            </p>
+          )}
+        </div>
         <AlertDialogFooter>
           <AlertDialogCancel disabled={busy}>{c('form.cancel')}</AlertDialogCancel>
           <Button

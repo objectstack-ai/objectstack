@@ -137,7 +137,8 @@ export interface VerifyCapabilityAdvisory {
  *          for every `controlled_by_parent` object, a persona's edit, delete
  *          or create of a detail, written through the engine as the persona,
  *          is admitted exactly when it holds that verb on the detail's object
- *          and can edit the master
+ *          and can edit the master (read it, for a detail that declares
+ *          `writeRequiresMasterRead`)
  *        - dashboard date windows (--dashboard-windows): every widget a
  *          dashboard's `dateRange` binds counts, under each preset of the
  *          picker, the fixture rows that window selects, asked of the dataset
@@ -196,7 +197,7 @@ export default class Verify extends Command {
       default: false,
     }),
     'parent-write-reach': Flags.boolean({
-      description: "Also prove, for every controlled_by_parent object, that a persona's edit, delete or create of a detail is admitted exactly when it holds that verb on the detail's object and can edit the master, written through the engine as verifier personas and one persona per declared position (ADR-0055 master-detail write reach)",
+      description: "Also prove, for every controlled_by_parent object, that a persona's edit, delete or create of a detail is admitted exactly when it holds that verb on the detail's object and can edit the master (read it, for a detail that declares writeRequiresMasterRead), written through the engine as verifier personas and one persona per declared position (ADR-0055 master-detail write reach)",
       default: false,
     }),
     flow: Flags.string({

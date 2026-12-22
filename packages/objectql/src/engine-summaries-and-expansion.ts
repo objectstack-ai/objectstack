@@ -853,7 +853,7 @@ export class SummariesAndExpansionFacet {
    * @param depth - Current recursion depth (0-based)
    * @returns Records with expanded lookup fields (IDs replaced by full objects)
    */
-  static async expandRelatedRecords(this: Pick<SummariesAndExpansionHost, '_registry' | 'expandRelatedRecords' | 'find' | 'logger' | 'serveReferenceNames'>, objectName: string, records: any[], expand: Record<string, QueryAST>, depth: number = 0, execCtx?: ExecutionContext): Promise<any[]> {
+  static async expandRelatedRecords(this: Pick<SummariesAndExpansionHost, '_registry' | 'expandRelatedRecords' | 'find' | 'isClosedUnitHandle' | 'logger' | 'serveReferenceNames' | 'txStore'>, objectName: string, records: any[], expand: Record<string, QueryAST>, depth: number = 0, execCtx?: ExecutionContext): Promise<any[]> {
     if (!records || records.length === 0) return records;
     if (depth >= ObjectQL.MAX_EXPAND_DEPTH) return records;
 
@@ -861,6 +861,16 @@ export class SummariesAndExpansionFacet {
     // If no schema registered, skip expand — return raw data
     if (!objectSchema || !objectSchema.fields) return records;
 
+    // [objectstack#42686] Two passes. The first judges every requested field —
+    // the wire-spelling refusal, the reference gate, the target, the ids each
+    // carries — in the caller's order, before anything is read, so a refused
+    // spelling still refuses the whole call. The second reads. A record page's
+    // follow-up asks a dozen of these per related list, and the second pass used
+    // to await one full `find` per field in series; it now runs the reads
+    // concurrently (in series inside a transaction, see below) and reads a
+    // target ONCE for every field that asks it the same question (see
+    // `expansionReadKey`).
+    const plans: Array<{ fieldName: string; fieldDef: any; referenceObject: string; nestedAST: QueryAST; uniqueIds: any[] }> = [];
     for (const [fieldName, nestedAST] of Object.entries(expand)) {
       // [#4371] The nested AST is caller-authored too: a wire spelling inside
       // `expand: { rel: { sort } }` used to be silently dropped exactly like
@@ -938,7 +948,39 @@ export class SummariesAndExpansionFacet {
       // De-duplicate IDs
       const uniqueIds = [...new Set(allIds)];
       if (uniqueIds.length === 0) continue;
+      plans.push({ fieldName, fieldDef, referenceObject, nestedAST, uniqueIds });
+    }
 
+    // [objectstack#42686] Fields that point at the same target with the same
+    // sub-read (filter, projection, order and nested expand) share ONE read over
+    // the union of their ids. Nothing about the read changes but the id list:
+    // the same `this.find`, the same `__expandRead` context, the same
+    // projection — so the referenced object's CRUD gate, RLS and FLS judge the
+    // merged batch row by row exactly as they judged each field's own batch, and
+    // a row one field may not see is not one another field may. A field whose
+    // sub-read differs in any of those keys keeps a read of its own.
+    const groups = new Map<string, { referenceObject: string; nestedAST: QueryAST; members: typeof plans }>();
+    for (const plan of plans) {
+      const key = expansionReadKey(plan.referenceObject, plan.nestedAST);
+      const group = groups.get(key);
+      if (group) group.members.push(plan);
+      else groups.set(key, { referenceObject: plan.referenceObject, nestedAST: plan.nestedAST, members: [plan] });
+    }
+
+    // [objectstack#42686] Concurrent only outside a transaction. Every group's
+    // `find` runs on the caller's context, so inside a unit of work each one
+    // carries the same transaction handle to the driver — and a driver may not
+    // take two operations on one handle at once (MongoDB refuses parallel
+    // operations inside one transaction's ClientSession). Each group catches
+    // its own failure below, so that refusal would not surface: the expansion
+    // would silently fall back to bare ids. Inside a transaction the groups are
+    // read one after another, as before #42686; outside one they overlap. The
+    // transaction is read the way `buildDriverOptions` reads it
+    // (`writeTransactionOf`): the context's own open handle, else the ambient one.
+    const readGroup = async ({ referenceObject, nestedAST, members }: { referenceObject: string; nestedAST: QueryAST; members: typeof plans }): Promise<void> => {
+      const uniqueIds = members.length === 1
+        ? members[0].uniqueIds
+        : [...new Set(members.flatMap((member) => member.uniqueIds))];
       // Batch-load related records using $in query
       try {
         // Constrain the batch to the collected FK ids. When the nested expand
@@ -1063,26 +1105,31 @@ export class SummariesAndExpansionFacet {
           }
         }
 
-        // Inject expanded records back into the original result set
-        for (const record of records) {
-          const val = record[fieldName];
-          if (val == null) continue;
+        // Inject expanded records back into the original result set, for
+        // every field of the group.
+        for (const { fieldName } of members) {
+          for (const record of records) {
+            const val = record[fieldName];
+            if (val == null) continue;
 
-          if (Array.isArray(val)) {
-            record[fieldName] = val.map((id: any) => recordMap.get(String(id)) ?? id);
-          } else if (typeof val !== 'object') {
-            record[fieldName] = recordMap.get(String(val)) ?? val;
+            if (Array.isArray(val)) {
+              record[fieldName] = val.map((id: any) => recordMap.get(String(id)) ?? id);
+            } else if (typeof val !== 'object') {
+              record[fieldName] = recordMap.get(String(val)) ?? val;
+            }
+            // If val is already an object, leave it as-is
           }
-          // If val is already an object, leave it as-is
         }
       } catch (e) {
         // Graceful degradation: if expand fails, keep original IDs
-        this.logger.warn('Failed to expand relationship field; retaining foreign key IDs', {
-          object: objectName,
-          field: fieldName,
-          reference: referenceObject,
-          error: (e as Error).message,
-        });
+        for (const { fieldName } of members) {
+          this.logger.warn('Failed to expand relationship field; retaining foreign key IDs', {
+            object: objectName,
+            field: fieldName,
+            reference: referenceObject,
+            error: (e as Error).message,
+          });
+        }
       }
 
       // [#29460] `referenceNameVisible` (ruling 6574398310, letter B): the ids
@@ -1090,11 +1137,39 @@ export class SummariesAndExpansionFacet {
       // caller was REFUSED them, and a refused target is served by its name
       // and id only. Every other value keeps the answer the loop gave it. See
       // {@link serveReferenceNames}.
-      if ((fieldDef as { referenceNameVisible?: unknown }).referenceNameVisible === true) {
-        await this.serveReferenceNames(objectName, records, fieldName, referenceObject, execCtx);
+      for (const { fieldName, fieldDef } of members) {
+        if ((fieldDef as { referenceNameVisible?: unknown }).referenceNameVisible === true) {
+          await this.serveReferenceNames(objectName, records, fieldName, referenceObject, execCtx);
+        }
       }
+    };
+
+    const groupList = Array.from(groups.values());
+    if (writeTransactionOf(this, execCtx) !== undefined) {
+      for (const group of groupList) await readGroup(group);
+    } else {
+      await Promise.all(groupList.map(readGroup));
     }
 
     return records;
   }
+}
+
+/**
+ * [objectstack#42686] What makes two expansion sub-reads the SAME read: the
+ * target object and every key of the nested AST that `expandRelatedRecords`
+ * forwards to, or reads after, its `find` — the filter, the projection, the
+ * order and the nested expand. The id list is not part of it (that is what
+ * merging unions); `object`, which names the field the AST came from, is not
+ * either, since the sub-read never reads it.
+ */
+function expansionReadKey(referenceObject: string, nestedAST: QueryAST): string {
+  const ast = (nestedAST ?? {}) as Partial<QueryAST>;
+  return JSON.stringify([
+    referenceObject,
+    ast.where ?? null,
+    ast.fields ?? null,
+    ast.orderBy ?? null,
+    ast.expand ?? null,
+  ]);
 }

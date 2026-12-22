@@ -96,6 +96,15 @@ export interface RuntimeFeatures {
    * {@link isStorageUsageServed}.
    */
   storageUsage?: boolean;
+  /**
+   * This environment's plan includes customer agents: they can be saved,
+   * published and run (objectstack#43141). Served by the cloud from the
+   * predicate its write doors refuse by. No key means no plan governs
+   * (self-hosted, licensed Enterprise, an older cloud), so unlike
+   * `customDomain` absent stays absent, and only `false` withholds. Read it
+   * through {@link isCustomerAgentsWithheld}.
+   */
+  customerAgents?: boolean;
 }
 
 /**
@@ -572,6 +581,10 @@ export async function initRuntimeConfig(baseUrl: string = ''): Promise<void> {
           // the same reason: an unknown/older runtime is exactly the one that
           // does not serve the endpoint, and asking it is a 404 per page load.
           storageUsage: body.features.storageUsage === true,
+          // Absent stays absent: no key says that no plan governs. Written
+          // even then, so a later payload without the key withdraws it.
+          customerAgents:
+            typeof body.features.customerAgents === 'boolean' ? body.features.customerAgents : undefined,
         }
         : current.features,
       // Read off the RAW body, not off `body.telemetry`: the mirrored reader
@@ -856,6 +869,18 @@ export function isDeploymentNoticeServed(): boolean {
  */
 export function isStorageUsageServed(): boolean {
   return current.features?.storageUsage === true;
+}
+
+/**
+ * Does this environment's plan withhold customer agents? (objectstack#43141,
+ * {@link RuntimeFeatures.customerAgents})
+ *
+ * True only where the server said `false`. A runtime that serves no key has no
+ * plan to ask, and its agent pages keep New and Save; the write doors decide
+ * either way.
+ */
+export function isCustomerAgentsWithheld(): boolean {
+  return current.features?.customerAgents === false;
 }
 
 /**

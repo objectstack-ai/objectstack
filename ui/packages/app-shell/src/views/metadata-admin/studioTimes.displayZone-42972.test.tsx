@@ -4,7 +4,8 @@
  * objectstack#42972 — four Studio times name a moment by the workspace's clock,
  * not the browser's: a protection-audit entry, an external datasource's catalog
  * snapshot, when a listed metadata item changed, and when the permission matrix
- * was last saved.
+ * was last saved. objectstack#43098 — so does an entry of the History tab
+ * beside the audit log.
  *
  * The browser here is in UTC, the zone the suite runs in; the workspace is in
  * Shanghai, where {@link INSTANT} falls on the next day.
@@ -58,6 +59,7 @@ vi.mock('./useMetadata', async (importOriginal) => ({
 vi.mock('./AssignedUsersSection', () => ({ AssignedUsersSection: () => null }));
 
 import { AuditPanel } from '../item-tools/AuditPanel';
+import { HistoryPanel } from '../item-tools/ResourceHistoryPage';
 import { ExternalDatasourcePanel } from './external/ExternalDatasourcePanel';
 import { ListChangedCell } from './ListChangedCell';
 import { PermissionMatrixEditPage } from './PermissionMatrixEditor';
@@ -112,6 +114,26 @@ describe('Studio times in the workspace zone (objectstack#42972)', () => {
     expect(timeOf('actor_0')).toBe('12/22/2026, 5:04:05 AM');
     expect(timeOf('actor_1')).toBe('');
     expect(timeOf('actor_2')).toBe('some day');
+  });
+
+  it('a History entry reads as the audit entry beside it; one with no time has none, one that is not a time is shown as it came', async () => {
+    const stamps = [INSTANT, Date.parse(INSTANT), undefined, 'some day'];
+    const client = {
+      history: async () => ({
+        events: stamps.map((ts, i) => ({ seq: 10 - i, op: 'save', message: `note_${i}`, version: 10 - i, ts })),
+      }),
+    } as never;
+    const panel = <HistoryPanel type="object" name="a" client={client} />;
+    const view = render(session(undefined, panel));
+    const timeOf = (note: string) => norm(screen.getByText(note).parentElement!.querySelector('span.ml-auto'));
+    await screen.findByText('note_0');
+    // Drawn before the served zone arrived, then again in it.
+    expect(timeOf('note_0')).toBe('12/21/2026, 9:04:05 PM');
+    view.rerender(session(EAST, panel));
+    expect(timeOf('note_0')).toBe('12/22/2026, 5:04:05 AM');
+    expect(timeOf('note_1')).toBe('12/22/2026, 5:04:05 AM');
+    expect(timeOf('note_2')).toBe('');
+    expect(timeOf('note_3')).toBe('some day');
   });
 
   it.each([

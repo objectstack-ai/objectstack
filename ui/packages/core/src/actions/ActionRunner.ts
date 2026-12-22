@@ -1496,6 +1496,32 @@ export function captureUpdateUndoData(
   return Object.fromEntries(writtenFields.map((field) => [field, stored[field]]));
 }
 
+/**
+ * The two versions an `update` Undo snapshot carries (objectstack#42809): the
+ * record's `updated_at` before the write, off the row it ran on, and after it,
+ * off the record the write answered with. Undo sends the second as `If-Match`,
+ * so a change made to the record since is refused and not overwritten.
+ *
+ * Anything but a non-empty string is no version (an object without timestamps,
+ * a row read without the column), and the member is left out: the undo then
+ * goes out unguarded. Exported beside {@link captureUpdateUndoData} for the
+ * surfaces that build the snapshot themselves.
+ */
+export function captureUpdateUndoVersions(
+  rowRecord: unknown,
+  writtenRecord: unknown,
+): { version?: string; priorVersion?: string } {
+  const version = readRecordVersion(writtenRecord);
+  const priorVersion = readRecordVersion(rowRecord);
+  return { ...(version ? { version } : {}), ...(priorVersion ? { priorVersion } : {}) };
+}
+
+/** A record's concurrency token, the `updated_at` every guarded save sends. */
+function readRecordVersion(record: unknown): string | undefined {
+  const version = (record as { updated_at?: unknown } | null | undefined)?.updated_at;
+  return typeof version === 'string' && version !== '' ? version : undefined;
+}
+
 /** Whether the row CARRIES `field`: an own key whose value is not `undefined`. */
 function rowCarries(rowRecord: Record<string, unknown>, field: string): boolean {
   return Object.prototype.hasOwnProperty.call(rowRecord, field) && rowRecord[field] !== undefined;
@@ -2805,6 +2831,11 @@ export class ActionRunner {
             description: action.label || objectName,
             undoData,
             redoData: Object.fromEntries(writtenFields.map((k) => [k, written[k]])),
+            // The route answers the row after its write as `record`.
+            ...captureUpdateUndoVersions(
+              rowRecord,
+              (readActionPayload(result.data) as { record?: unknown } | null | undefined)?.record,
+            ),
           };
         } else {
           // The success toast then carries no Undo button, which is how the

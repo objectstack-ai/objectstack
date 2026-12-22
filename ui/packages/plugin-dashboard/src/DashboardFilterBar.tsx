@@ -30,6 +30,7 @@ import {
   SelectItem,
   SelectTrigger,
   SelectValue,
+  Skeleton,
   useIsMobile,
 } from '@object-ui/components';
 import { CalendarIcon, Plus, RotateCcw } from 'lucide-react';
@@ -124,6 +125,12 @@ const PHONE_TARGET = 'min-h-11 sm:min-h-0';
 export interface DashboardFilterBarProps {
   defs: DashboardFilterDef[];
   values: Record<string, any>;
+  /**
+   * Names of the filters whose control is not known yet: a filter that
+   * declares no `type`, while its bound field's definition is being read. A
+   * control-sized skeleton stands in the filter's place.
+   */
+  settling?: ReadonlySet<string>;
   onChange: (name: string, value: any) => void;
   onReset?: () => void;
   dataSource?: any;
@@ -601,7 +608,7 @@ function TextFilter({ def, value, onChange }: { def: DashboardFilterDef; value: 
   );
 }
 
-export function DashboardFilterBar({ defs, values, onChange, onReset, dataSource, className, onAddFilter }: DashboardFilterBarProps) {
+export function DashboardFilterBar({ defs, values, settling, onChange, onReset, dataSource, className, onAddFilter }: DashboardFilterBarProps) {
   const tt = useSafeTranslate();
   if (defs.length === 0 && !onAddFilter) return null;
 
@@ -626,6 +633,9 @@ export function DashboardFilterBar({ defs, values, onChange, onReset, dataSource
       {defs.map((def) => {
         const value = values[def.name];
         const set = (v: any) => onChange(def.name, v);
+        if (settling?.has(def.name)) {
+          return <Skeleton key={def.name} className="h-11 w-36 sm:h-8" data-testid={`dashboard-filter-${def.name}-pending`} />;
+        }
         if (def.type === 'dateRange' || def.type === 'date') {
           return <DateRangeFilter key={def.name} def={def} value={value} onChange={set} />;
         }

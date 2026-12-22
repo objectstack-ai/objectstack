@@ -676,6 +676,94 @@ describe('a tracked object’s record route asks sys_audit_log (objectstack#2987
 });
 
 /**
+ * A record page an author declared: its feed blocks (`record:discussion`)
+ * offer Field Changes only when the objects the record view is handed hold
+ * `sys_audit_log`, as the synthesized page's stream does. The declared page's
+ * read asked the objects the page binds and their lookup targets alone, so the
+ * filter was never offered and the audit rows never read. The route now asks
+ * the audit log for a tracked object there too, in the lookup targets' one
+ * presence read.
+ */
+describe('a tracked object’s DECLARED record page asks sys_audit_log too', () => {
+  const AUDIT: Doc = { name: 'sys_audit_log', _packageId: 'com.objectstack.audit', fields: { actor: { type: 'text' } } };
+  const TRACKED: Doc[] = [
+    ...OBJECTS.map((o) => (o.name === 'crm_account' ? { ...o, enable: { trackHistory: true } } : o)),
+    AUDIT,
+  ];
+  const discussionPage = (object: string): Doc => ({
+    name: `${object}_detail`,
+    type: 'record',
+    object,
+    kind: 'full',
+    regions: [{ name: 'main', components: [{ type: 'record:details' }, { type: 'record:discussion' }] }],
+  });
+  const drawnObjects = () => (screen.getByTestId('record-view').textContent ?? '').split(',');
+  const asked = () => objectCalls().filter((c) => c.includes('sys_audit_log'));
+
+  beforeEach(() => {
+    server.objects = TRACKED;
+    server.pages = [discussionPage('crm_account'), discussionPage('crm_contact')];
+  });
+
+  it.each([
+    ['a packaged app', CRM_APP, '/apps/crm/crm_account/record/r1'],
+    ['a package-less app', OPS_APP, '/apps/ops/crm_account/record/r1'],
+  ])('%s: the view is handed sys_audit_log, from the one presence read, nothing by name', async (_label, app, url) => {
+    server.peek = { status: 'ready', items: serverBundle(app) };
+    boot(url);
+    await waitFor(() => expect(drawnObjects()).toContain('sys_audit_log'));
+    await settle();
+
+    expect(asked()).toHaveLength(1);
+    expect(asked()[0]).toMatch(/^object\?names=/);
+    expect(objectCalls().filter((c) => c.startsWith('object?names='))).toHaveLength(1);
+    expect(objectCalls()).not.toContain('object');
+  });
+
+  it('with no app bundle: asked beside the lookup targets once the record object lands', async () => {
+    server.peek = null;
+    boot('/apps/crm/crm_account/record/r1');
+    await waitFor(() => expect(drawnObjects()).toContain('sys_audit_log'));
+    await settle();
+
+    expect(sorted(objectCalls())).toEqual(sorted(['object/crm_account', 'object?names=sys_user,sys_audit_log']));
+  });
+
+  it('CONTROL: an object without trackHistory asks no audit log', async () => {
+    server.peek = { status: 'ready', items: serverBundle(CRM_APP) };
+    boot('/apps/crm/crm_contact/record/c1');
+    await waitFor(() => expect(drawnObjects()).toContain('crm_contact'));
+    await settle();
+
+    expect(asked()).toEqual([]);
+    expect(drawnObjects()).not.toContain('sys_audit_log');
+  });
+
+  it('a caller who may not read the history: the page is drawn without it, and it is never asked by name', async () => {
+    server.refuse = { sys_audit_log: { httpStatus: 403, code: 'PERMISSION_DENIED' } };
+    server.peek = { status: 'ready', items: serverBundle(CRM_APP) };
+    boot('/apps/crm/crm_account/record/r1');
+    await waitFor(() => expect(drawnObjects()).toContain('sys_user'));
+    await settle();
+
+    expect(objectCalls()).not.toContain('object/sys_audit_log');
+    expect(drawnObjects()).not.toContain('sys_audit_log');
+  });
+
+  it('the page does not wait for that answer', async () => {
+    let release!: () => void;
+    server.holdNames = new Promise<void>((resolve) => (release = resolve));
+    server.peek = { status: 'ready', items: serverBundle(CRM_APP) };
+    boot('/apps/crm/crm_account/record/r1');
+    await waitFor(() => expect(drawnObjects()).toContain('crm_account'));
+    expect(drawnObjects()).not.toContain('sys_audit_log');
+
+    act(() => release());
+    await waitFor(() => expect(drawnObjects()).toContain('sys_audit_log'));
+  });
+});
+
+/**
  * objectstack#33112 — a drawer open over a record PAGE draws its level's own
  * related lists. The page's scope holds the objects that point at the page's
  * object (#29552, #29681): the child the drawer opens, never the objects that

@@ -1,38 +1,31 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the MIT license.
 
 /**
- * objectui#13408 — a permission set's Assigned Users: Remove asks first, and
- * the picker offers the organization's members only. The same shape as the
- * positions page (objectui#13337, `PositionHoldersSection.confirmAndMembers-13337.test.tsx`).
+ * objectui#13408 — a permission set's Assigned Users: Remove asks first. The
+ * same shape as the positions page (objectui#13337,
+ * `PositionHoldersSection.confirmAndMembers-13337.test.tsx`).
  *
  *  - Remove on a direct grant opens a confirm that names the person and sends
- *    nothing; Cancel writes nothing; only the confirm deletes the grant row;
- *  - Add reads the active organization's `sys_member` rows (every page) and
- *    hands the picker their user ids as its hard filter, so a user removed
- *    from the organization (no membership row) is not offered;
- *  - a refused membership read is said in the server's words and the picker
- *    stays shut; an organization with no members says so;
- *  - where the server judges no membership — no active organization, or no
- *    `sys_member` registered — the picker opens unfiltered and nothing is read.
+ *    nothing; Cancel writes nothing; only the confirm deletes the grant row.
+ *
+ * objectstack#43085 — the section offers no Add. Since objectstack#42648 a new
+ * grant needs an end date and a reason, which only Setup's Usage tab asks
+ * for, so the section links that tab instead:
+ *
+ *  - no Add button, no picker, no membership read and no grant written;
+ *  - inside a router, the Setup link names the set's Usage tab, with the
+ *    holder's package where the host passes a holding;
+ *  - CONTROL: with no router there is nothing to open, and no link is drawn.
+ *
+ * The picker cases this file held for objectui#13408 (members only) went with
+ * the Add.
  */
 import * as React from 'react';
 import '@testing-library/jest-dom/vitest';
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, cleanup, within } from '@testing-library/react';
-
-interface PickerProps {
-  open: boolean;
-  baseFilter?: unknown;
-  onSelectRecords: (records: any[]) => void;
-}
-let picker: PickerProps | null = null;
-vi.mock('@object-ui/fields', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@object-ui/fields')>()),
-  RecordPickerDialog: (props: PickerProps) => {
-    picker = props;
-    return null;
-  },
-}));
+import { MemoryRouter } from 'react-router-dom';
+import { permissionSetUsageAddress } from '../setup/peopleAssignments';
 
 const auth = { activeOrganization: { id: 'org_1' } as { id: string } | null };
 vi.mock('@object-ui/auth', async (importOriginal) => ({
@@ -82,7 +75,6 @@ async function mount() {
 }
 
 beforeEach(() => {
-  picker = null;
   auth.activeOrganization = { id: 'org_1' };
   registered.objects = [{ name: 'sys_user_permission_set' }, { name: 'sys_member' }];
   membershipRead = null;
@@ -122,63 +114,45 @@ describe('Remove on a direct grant confirms first and names the person (objectui
   });
 });
 
-describe("the add picker offers the organization's members only (objectui#13408)", () => {
-  it("reads the active organization's membership and hands the picker those users", async () => {
+describe('no Add: a new holder is added in Setup (objectstack#43085)', () => {
+  it('offers no Add, reads no membership and writes no grant', async () => {
     await mount();
+    expect(screen.queryByRole('button', { name: 'Add user' })).toBeNull();
+    expect(screen.queryByText(/Click "Add user"/)).toBeNull();
     expect(memberReads()).toHaveLength(0);
-    fireEvent.click(screen.getByRole('button', { name: 'Add user' }));
-    await waitFor(() => expect(picker?.open).toBe(true));
-    expect(memberReads()).toEqual([
-      ['sys_member', { $filter: { organization_id: 'org_1' }, $top: 500, $skip: 0 }],
-    ]);
-    // `u_1` already holds the set, so it is left out (objectstack#39439).
-    expect(picker!.baseFilter).toEqual({ id: { $in: ['u_3'] } });
+    expect(adapter.create).not.toHaveBeenCalled();
+    // The list and its Remove stay.
+    expect(screen.getByRole('button', { name: 'Remove' })).toBeInTheDocument();
   });
 
-  it('reads every page of the membership', async () => {
-    members = Array.from({ length: 501 }, (_, i) => ({ id: `m_${i}`, user_id: `u_${i}`, organization_id: 'org_1' }));
-    await mount();
-    fireEvent.click(screen.getByRole('button', { name: 'Add user' }));
-    await waitFor(() => expect(picker?.open).toBe(true));
-    expect(memberReads().map(([, q]) => (q as { $skip: number }).$skip)).toEqual([0, 500]);
-    // Every member but the holder `u_1` (objectstack#39439).
-    expect((picker!.baseFilter as { id: { $in: string[] } }).id.$in).toHaveLength(500);
+  it("inside a router, links the set's Usage tab in Setup", async () => {
+    render(
+      <MemoryRouter>
+        <AssignedUsersSection permissionSetName="crm_sales_user" />
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(screen.getByText('Dana Direct')).toBeInTheDocument());
+    const link = within(screen.getByTestId('setup-assignments-link-permission')).getByRole('link');
+    expect(link.getAttribute('href')).toBe(permissionSetUsageAddress('crm_sales_user'));
   });
 
-  it("a refused membership read is said in the server's words and the picker stays shut", async () => {
-    const sentence = 'Permission denied: sys_member.';
-    membershipRead = () => {
-      throw new Error(sentence);
-    };
-    await mount();
-    fireEvent.click(screen.getByRole('button', { name: 'Add user' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(sentence);
-    expect(picker?.open).toBe(false);
+  it("names the holder's package where the host passes a holding", async () => {
+    render(
+      <MemoryRouter>
+        <AssignedUsersSection
+          permissionSetName="crm_sales_user"
+          holding={{ packageId: 'com.acme.crm', holders: ['com.acme.crm', 'com.acme.sales'] }}
+        />
+      </MemoryRouter>,
+    );
+    const block = await screen.findByTestId('setup-assignments-link-permission');
+    const href = within(block).getByRole('link').getAttribute('href');
+    expect(href).toBe(permissionSetUsageAddress('crm_sales_user', 'com.acme.crm'));
+    expect(href).toContain('com.acme.crm');
   });
 
-  it('an organization with no members says so and opens no picker', async () => {
-    members = [];
+  it('CONTROL: with no router, no link is drawn', async () => {
     await mount();
-    fireEvent.click(screen.getByRole('button', { name: 'Add user' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('This organization has no members to assign yet.');
-    expect(picker?.open).toBe(false);
-  });
-
-  it('with no active organization the picker leaves out only the holders and reads no membership', async () => {
-    auth.activeOrganization = null;
-    await mount();
-    fireEvent.click(screen.getByRole('button', { name: 'Add user' }));
-    await waitFor(() => expect(picker?.open).toBe(true));
-    expect(picker!.baseFilter).toEqual({ id: { $nin: ['u_1'] } });
-    expect(memberReads()).toHaveLength(0);
-  });
-
-  it('with no `sys_member` registered the picker leaves out only the holders and reads no membership', async () => {
-    registered.objects = [{ name: 'sys_user_permission_set' }];
-    await mount();
-    fireEvent.click(screen.getByRole('button', { name: 'Add user' }));
-    await waitFor(() => expect(picker?.open).toBe(true));
-    expect(picker!.baseFilter).toEqual({ id: { $nin: ['u_1'] } });
-    expect(memberReads()).toHaveLength(0);
+    expect(screen.queryByTestId('setup-assignments-link-permission')).toBeNull();
   });
 });

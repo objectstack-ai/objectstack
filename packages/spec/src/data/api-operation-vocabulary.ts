@@ -1,9 +1,9 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * The API operation vocabulary as plain arrays; the authored `apiMethods` enum
- * and the operation schema built from these are in `./object.zod.ts`, which
- * re-exports both arrays.
+ * The API operation vocabulary as plain arrays. The operation schema built from
+ * them is in `./api-operation.zod.ts`, the authored `apiMethods` enum in
+ * `./object.zod.ts`.
  *
  * Zod-free, so a browser reads the derivation over them (`./api-derivation`)
  * without the schema graph (`@objectstack/spec/browser-safe`, #40029).

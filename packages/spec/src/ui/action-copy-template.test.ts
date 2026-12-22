@@ -26,7 +26,7 @@ import {
   actionConfirmTemplateRoots,
 } from './index';
 import { ActionSchema, InlineActionSchema } from './action.zod';
-import { ActionButtonPropsSchema, ActionGroupPropsSchema, ActionIconPropsSchema } from './component.zod';
+import { ActionButtonPropsSchema, ActionGroupPropsSchema, ActionIconPropsSchema, ActionMenuPropsSchema } from './component.zod';
 
 const KEYS = ['confirmText', 'successMessage', 'errorMessage'] as const;
 
@@ -59,7 +59,13 @@ describe('the page action rows\' copy keys are template slots', () => {
       });
 
       it(`${surface} ${key}: a foreign dialect and a non-string are refused with the key's own sentence`, () => {
-        for (const value of [{ dialect: 'cel', source: 'record.name' }, 42, { en: 'Done' }]) {
+        // A container member takes the inline locale map (#41390), as a
+        // registered action's copy does; the `action:button` / `action:icon`
+        // rows do not.
+        const refused: unknown[] = surface === 'action:group member'
+          ? [{ dialect: 'cel', source: 'record.name' }, 42]
+          : [{ dialect: 'cel', source: 'record.name' }, 42, { en: 'Done' }];
+        for (const value of refused) {
           const r = parse({ [key]: value });
           expect(r.success, JSON.stringify(value)).toBe(false);
           if (r.success) continue;
@@ -68,6 +74,19 @@ describe('the page action rows\' copy keys are template slots', () => {
         }
       });
     }
+  }
+});
+
+describe('an action:group / action:menu member\'s copy keys take the inline locale map (#41390)', () => {
+  for (const key of KEYS) {
+    it(`${key}: a locale map is kept as written on both containers`, () => {
+      const map = { en: 'Done', 'zh-CN': '完成' };
+      for (const schema of [ActionGroupPropsSchema, ActionMenuPropsSchema]) {
+        const r = schema.safeParse({ actions: [{ name: 'run', type: 'script', target: 'run', [key]: map }] });
+        if (!r.success) throw new Error(r.error.issues.map((i) => i.message).join('\n'));
+        expect((r.data as { actions: Record<string, unknown>[] }).actions[0]![key]).toEqual(map);
+      }
+    });
   }
 });
 
