@@ -66,6 +66,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import crmStack from '@objectstack/example-crm';
 import { bootStack, type VerifyStack } from '@objectstack/verify';
 import { MarketplaceInstallLocalPlugin } from '@objectstack/cloud-connection';
+import type { IObjectQLEngine } from '@objectstack/spec/contracts';
 import { bootShowcase } from './showcase-boot.js';
 
 const ORG = 'com.objectstack.organization-customization';
@@ -220,7 +221,7 @@ describe('dogfood: the organization customization package\'s export installs int
       appAbsentAgain = await call(appAbsent, token, 'POST', ROUTE, { manifest });
       appAbsentReads = await readStatuses(appAbsent, token, ALL_ITEMS);
 
-      const ql = appAbsent.kernel.getService<any>('objectql');
+      const ql = appAbsent.kernel.getService<IObjectQLEngine>('objectql');
       const system = { context: { isSystem: true } };
       const [user] = await ql.find('sys_user', { limit: 1, ...system });
       await ql.insert('sys_user_position', { user_id: user.id, position: HELD_POSITION }, system);
