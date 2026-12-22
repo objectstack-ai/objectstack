@@ -135,13 +135,11 @@ export const Account = ObjectSchema.create({
 
   // The record page's tabs: the Invoices and Projects lists name their
   // columns, which serve both the tab and the table the group above places
-  // (the account's layout, objectstack#41415). The lists drawn before them in
-  // registration order are named ahead, and `'*'` keeps every other list
-  // after them, so no tab moved when the columns left the child lookups.
+  // (the account's layout, objectstack#41415). A list a field group places is
+  // drawn first, so they lead, as they did before the columns left the child
+  // lookups (objectstack#43059), and `'*'` keeps every other list after them,
+  // in registration order, so no tab moved.
   relatedLists: [
-    'showcase_contact',
-    'showcase_field_zoo.f_lookup',
-    'showcase_field_zoo.f_lookups',
     { list: 'showcase_invoice', columns: ['name', 'status', 'total', 'issued_on'] },
     { list: 'showcase_project', columns: ['name', 'status', 'health', 'budget', 'end_date'] },
     '*',
