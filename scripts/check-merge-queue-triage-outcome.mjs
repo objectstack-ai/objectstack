@@ -60,8 +60,9 @@
 //     base chain reaches its head: A19 holds that such a sighting is never a
 //     stack source, A20 that the same pull's real ejection still is, and A21
 //     that the lines the retry prints for a second Playwright failure give this
-//     job the key the retry's own record used. The marker and those lines come
-//     from the shipped `scripts/ci/queue-flake-retry.mjs`, never from a copy.
+//     job the key the retry's own record used. The marker and those lines are
+//     spelled here as the retry script writes them, and that script's self-test
+//     reads this workflow's patterns to hold its side of both spellings.
 //
 // So the subject here is the shipped bytes, driven twice where it matters, with
 // real logs on the input side and a full call ledger on the output side.
@@ -160,7 +161,6 @@ import { join } from 'node:path';
 import { requireDependency } from './import-prerequisite.mjs';
 const { isMap, isSeq, parseDocument } = await requireDependency('yaml', () => import('yaml'), import.meta.url);
 import { isEntrypoint } from './invoked-as.mjs';
-import { failLines, sightingMarker } from './ci/queue-flake-retry.mjs';
 
 // ── The self-test's own battery roster and floor (#13489) ──────────────────
 //
@@ -601,8 +601,9 @@ const shardJob = (id, name = 'Test Core (3/3)') => ({
 const sightingComment = (key, pr, runId) =>
   `### merge queue build failed\n<!-- merge-queue-triage:${runId} -->\n<!-- queue-signature:${key}|pr=${pr}|run=${runId} -->`;
 
-/** The comment a pass on retry left on the file's anchor (limb (5)), with the marker the retry script writes. */
-const retriedComment = (key, pr, runId) => `Passed on retry\n${sightingMarker(key, pr, runId)}`;
+/** The comment a pass on retry left on the file's anchor (limb (5)), as the ledger reads it. */
+const retriedComment = (key, pr, runId) =>
+  `Passed on retry\n<!-- queue-signature:${key}|pr=${pr}|run=${runId}|retried -->`;
 
 /**
  * A merge_group run as `listWorkflowRunsForRepo` returns it.
@@ -1299,7 +1300,8 @@ function scenarios(root) {
         logs: {
           111: asJobLog([
             '  \u2718  1 [chromium] \u203a studio-editor.spec.ts:91:5 \u203a studio \u203a publishes (31.0s)',
-            ...failLines([{ file: LIVE_KEY, error: null, tests: [{ name: 'studio > publishes', state: 'failed', reason: 'TimeoutError: locator.click: Timeout 30000ms exceeded.' }] }]),
+            ` FAIL  ${LIVE_KEY} > studio > publishes`,
+            'Error: TimeoutError: locator.click: Timeout 30000ms exceeded.',
           ].join('\n')),
         },
         repoComments: [retriedComment(LIVE_KEY, 101, 1)],

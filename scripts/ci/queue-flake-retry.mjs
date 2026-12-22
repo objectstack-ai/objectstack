@@ -237,12 +237,12 @@ const tryReport = (runner, path) => {
 /** GitHub's own escapes for a workflow command's message and for its properties. */
 const commandText = (s) => s.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
 /** Outside text as plain text: one line, one code span. */
-export const plain = (s) => `\`${oneLine(s).replace(/</g, '\u2039').replace(/>/g, '\u203a').replace(/`/g, "'").replace(/\|/g, '\u00a6') || '(none)'}\``;
+const plain = (s) => `\`${oneLine(s).replace(/</g, '\u2039').replace(/>/g, '\u203a').replace(/`/g, "'").replace(/\|/g, '\u00a6') || '(none)'}\``;
 /**
  * The two lines merge-queue-triage reads a failed file from: vitest's `FAIL file > case` and the reason under it. Every
  * reason opens with a word that job knows, so a `TimeoutError` is not read as a failure without a reason.
  */
-export const failLines = (files) => files.flatMap((f) => {
+const failLines = (files) => files.flatMap((f) => {
   const failed = f.tests.find((t) => t.state === 'failed') ?? { name: '(the file itself)', reason: f.error };
   const reason = oneLine(failed.reason ?? f.error);
   return [` FAIL  ${f.file} > ${oneLine(failed.name)}`, /^(?:AssertionError|Error): /.test(reason) ? reason : `Error: ${reason}`];
