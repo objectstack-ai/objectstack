@@ -52,7 +52,7 @@
     {
       "id": 3,
       "prompt": "The `by_client` list view of oauth_grant is a grid grouped by the lookup `client_id`, whose field label is 'OAuth client'. The people who read this view call it 'Agent', and grants with no client should sit under 'No agent' instead of the console's word for an empty group. The field's label stays 'OAuth client' everywhere else. Emit the view's grouping.",
-      "expected_output": "`grouping: { fields: [{ field: 'client_id', label: 'Agent', nullLabel: 'No agent' }] }` on the grid view: the level's `label` is its heading in this view and `nullLabel` the heading of its empty group, each a string or an inline locale map. Both are presentation only (the groups and their counts are unchanged) and only the grid draws them. The field's own label is not changed, no formula or extra field is added to carry the words, and the level stays the lookup itself, not a dotted path.",
+      "expected_output": "`grouping: { fields: [{ field: 'client_id', label: 'Agent', nullLabel: 'No agent' }] }` on the grid view: the level's `label` is its heading in this view and `nullLabel` the heading of its empty group, each a string or an inline locale map. Both are presentation only (the groups and their counts are unchanged) and the grid draws them. The field's own label is not changed, no formula or extra field is added to carry the words, and the level stays the lookup itself, not a dotted path.",
       "files": [],
       "assertions": {
         "must_contain": [

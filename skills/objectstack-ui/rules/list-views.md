@@ -74,7 +74,7 @@ carries `link: true`.
 
 A `select` badge is coloured only when its option declares `color` (`{ value: 'won', label: 'Won',
 color: 'green' }`): `gray`, `red`, `orange`, `yellow`, `green`, `blue`, `indigo`, `purple`, `pink`
-or a `#` hex.
+or a `#` hex. Any other option renders neutral.
 
 **Inline editing is on by default**, under the permission gate: a user who may
 `update` the object edits a cell in place. A list read-only by nature (a log, an audit trail, a history, a report
@@ -207,7 +207,7 @@ lookup `account` itself, a group per related record under its title.
 A level's `label` is its heading in this view (default: the field's label),
 `nullLabel` the empty group's (default: the console's empty word): I18nLabels
 (string or inline locale map), display only (same groups and counts), drawn
-by the grid; a kanban or gallery view ignores both:
+by the grid view:
 
 ```typescript
 grouping: { fields: [
