@@ -28,11 +28,14 @@ export function useStudioSurfaceRightSlot({
   aiSlot,
   packageId,
   pkgMissing,
+  section,
   locale,
 }: {
   aiSlot: React.ReactNode;
   packageId: string | null;
   pkgMissing: boolean;
+  /** The open section page, or the area. */
+  section: string;
   locale: SupportedLocale;
 }) {
   // objectui#12725 — the Studio grid is `[left: nav/tree] [center: canvas]
@@ -56,6 +59,15 @@ export function useStudioSurfaceRightSlot({
     readStoredDockExpanded(DOCK_STUDIO_EXPANDED_STORAGE_KEY, true),
   );
   const [slotOpenMobile, setSlotOpenMobile] = React.useState(false);
+  // objectstack#43258 — and it closes when the section changes: the surface
+  // stays mounted, and an item must not open under a panel left open on the
+  // last one. During render, so a selection the new page makes on arrival
+  // still opens it.
+  const [slotSection, setSlotSection] = React.useState(section);
+  if (slotSection !== section) {
+    setSlotSection(section);
+    setSlotOpenMobile(false);
+  }
   const slotOpen = isMobile ? slotOpenMobile : slotOpenStored;
   const setSlotOpen = React.useCallback(
     (next: boolean) => {
