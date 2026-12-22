@@ -1442,8 +1442,8 @@ to run if you want it gone:
 
 ```text
 ℹ 1 UNIQUE index(es) in the database are declared by no metadata. Each one refuses rows that repeat its columns:
-        • sys_user [qa_ix_role] UNIQUE (role)
-            ALTER TABLE "sys_user" DROP CONSTRAINT "qa_ix_role";
+        • crm_account [crm_account_vat_unique] UNIQUE (vat_number)
+            ALTER TABLE "crm_account" DROP CONSTRAINT "crm_account_vat_unique";
       ObjectStack cannot tell who created them, so this plan proposes no change for them. If you made one, leave it. If an app you removed or changed declared it, drop it by hand with the statement under it.
 ```
 
