@@ -109,6 +109,7 @@ import { draftChangedPaths, mergeDraftChanges, storedDraftChanges, type DraftCha
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
 import { legacyOrganizationRowsRead } from './protocol-legacy-organization-rows.js';
 import { lockMetadataName, lockMetadataNames } from './sys-metadata-name-lock.js';
+import { lockEventLogAndReadNewestSeq } from './sys-metadata-event-seq-lock.js';
 
 /**
  * Canonicalise a driver-materialised timestamp into the ISO-8601 string the
@@ -3257,8 +3258,12 @@ export class SysMetadataRepository implements MetadataRepository {
    * `supports.transactionsUnsupported`, ADR-0119 D1) two concurrent writers
    * read the same MAX and derive the same number. The unique `(event_seq)`
    * index refuses the second insert, and {@link appendHistoryRow} answers that
-   * refusal by calling this again (#38984). Inside a real transaction the
-   * same race ends with the refused transaction rolled back whole.
+   * refusal by calling this again (#38984). Inside a real transaction on
+   * PostgreSQL or MySQL the race cannot start: the number is read under the
+   * event log's lock, held to commit (#42731,
+   * `sys-metadata-event-seq-lock.ts`). Anywhere else inside a transaction
+   * (SQLite serializes its writers) a refusal still rolls the transaction
+   * back whole.
    *
    * #4867 (same shape as #4825 on the legacy `DatabaseLoader` path; rule from
    * #4632) — discriminate by error TYPE. This used to `catch { return 1 }`
@@ -3284,6 +3289,17 @@ export class SysMetadataRepository implements MetadataRepository {
    */
   private async nextEventSeq(ctx: any): Promise<number> {
     try {
+      // [#42731] Inside a transaction on PostgreSQL or MySQL the number is
+      // taken under the event log's lock, held to commit, and read from what
+      // committed before it (`sys-metadata-event-seq-lock.ts`): two
+      // transactions can no longer derive the same next number, so a save of
+      // one item never refuses a save of another. `undefined` where no lock is
+      // taken: the read below, as before.
+      const newest = await lockEventLogAndReadNewestSeq(this.engine, this.historyTable, ctx);
+      if (newest !== undefined) {
+        this.noteHistoryReadable();
+        return newest + 1;
+      }
       const rows = await this.engine.find(this.historyTable, {
         where: {},
         context: { ...ctx, isSystem: true },
