@@ -30,6 +30,9 @@ import { MemoryRouter } from 'react-router-dom';
 // The switch column waits on `audienceAnchorsOf`'s dynamic import of this exact
 // specifier. Loaded here, its cost lands in the import phase rather than inside
 // a `findBy` window (AGENTS.md, test discipline).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import '@objectstack/spec/identity';
 // The page reaches `celAuthoring`'s dynamic `@objectstack/lint` import; its
 // first load is paid here, at collection, never inside a case's clock

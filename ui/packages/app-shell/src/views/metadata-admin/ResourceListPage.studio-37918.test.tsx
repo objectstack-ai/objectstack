@@ -22,6 +22,8 @@
  */
 
 // Paid at collection, not inside a case's clock (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 import '@objectstack/metadata-core';
 import '@testing-library/jest-dom/vitest';

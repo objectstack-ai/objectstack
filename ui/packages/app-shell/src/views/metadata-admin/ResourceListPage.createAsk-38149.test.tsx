@@ -27,6 +27,9 @@ import * as React from 'react';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 // The page reaches `celAuthoring`'s dynamic `@objectstack/lint` import; its
 // first load is paid here, at collection (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import '@objectstack/lint';
 import '@objectstack/spec/identity';
 

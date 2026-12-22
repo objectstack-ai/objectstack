@@ -20,6 +20,9 @@
  */
 
 // Paid at collection, not inside a case's clock (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import '@objectstack/lint';
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';

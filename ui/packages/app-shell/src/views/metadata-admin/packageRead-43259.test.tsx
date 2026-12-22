@@ -26,6 +26,9 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-rou
 // The list reaches `celAuthoring`'s dynamic `@objectstack/lint` import, and the
 // switch column `@objectstack/spec/identity`; their first load is paid here, at
 // collection (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import '@objectstack/lint';
 import '@objectstack/spec/identity';
 

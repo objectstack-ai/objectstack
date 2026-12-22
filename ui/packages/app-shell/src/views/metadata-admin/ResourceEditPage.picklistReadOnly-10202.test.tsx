@@ -22,6 +22,8 @@
 
 import '@testing-library/jest-dom/vitest';
 // Paid at collection: the source under test reaches a dynamic import of it (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 // And `ToolBindingFields`' lazy `@objectstack/metadata-core` load: same reason.
 import '@objectstack/metadata-core';

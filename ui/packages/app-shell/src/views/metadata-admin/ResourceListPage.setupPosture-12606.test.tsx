@@ -15,6 +15,10 @@ import * as React from 'react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 // The activation column waits on `audienceAnchorsOf`'s dynamic import of this
 // exact specifier; loaded here so its cost lands in the import phase.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import '@objectstack/spec/identity';
 
 const TYPE = 'position';
