@@ -22,10 +22,10 @@ Metadata-protocol: none
 - Rollback, history and diff accept `?package=<id>` (in process, `packageId`), where they answered `400 VALIDATION_ERROR`. They address that package's versions, as for a `flow`. The console's history panel names the package an item is opened under.
 - Named bare, all three answer `409` naming every holder while two rows are stored under the name: two packages', or a package's beside the environment's. Before, history and diff mixed both holders' versions, and a rollback could write one package's body into the other's row.
 - Named bare, the history of a name only disabled packages hold answers `404 RESOURCE_NOT_FOUND`, as the by-name read does, until the package is enabled.
-- Each version saved from now on records the package that wrote it. A version saved before records none and is not back-filled: it is restorable while one stored row holds the name, and answers `404 VERSION_NOT_FOUND` while two do.
+- Each version saved through the `/meta` doors from now on records the package that wrote it. A version saved before records none and is not back-filled: it is restorable while one stored row holds the name, and answers `404 VERSION_NOT_FOUND` while two do.
 
 The fix for a caller: name the package whose item is meant, `POST /api/v1/meta/:type/:name/rollback?package=<id>`, and the same on `/history` and `/diff`.
 
-Unchanged for a request naming no package: a name one enabled package alone holds is read and rolled back, and a locked item answers `403 ITEM_LOCKED`.
+Unchanged for a request naming no package: a name one enabled package alone holds is read and rolled back, a locked item answers `403 ITEM_LOCKED`, and the history and the diff of those seven types still answer where one row is stored under a name another package ships in code.
 
 `@objectstack/spec` exports `PACKAGE_ADDRESSED_HISTORY_META_TYPES` and `isPackageAddressedHistoryMetaType` (also from `@objectstack/spec/browser-safe`): the types whose history, diff and rollback doors take `?package=`. `PACKAGE_SLOTTED_METADATA_TYPES` and `isPackageSlottedMetaType` keep their values.

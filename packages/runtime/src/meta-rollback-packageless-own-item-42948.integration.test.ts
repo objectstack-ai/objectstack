@@ -288,6 +288,33 @@ describe('a per-item rollback naming no package beside another package\'s own it
     }, 60_000);
   }
 
+  // The ruling refuses the rollback there, not the two doors that only read: on
+  // a kernel with no environment the registry's judgment would refuse them too.
+  for (const type of NAME_KEPT) for (const [kernel, environmentId] of KERNELS) for (const order of ORDERS) {
+    it(`${type} · ${kernel} · ${order}: the history and the diff naming no package still answer hr's versions beside crm's shipped item`, async () => {
+      const p = await composition(type, order, environmentId, hrTwice(type));
+      expect(await historyOf(p, type)).toBe(2);
+      const diff = await (p.protocol as any).diffMetaItem({ type, name: X, fromVersion: 1, toVersion: 2 });
+      expect(JSON.stringify(diff)).toContain('hr v2');
+      expectRefusedNamingBoth(await rollback(p, { type }));
+    }, 60_000);
+  }
+
+  for (const type of ['dashboard', 'report']) for (const [kernel, environmentId] of KERNELS) {
+    it(`${type} · ${kernel}: the environment's overlay of a name two packages ship: the read serves it, and every door naming no package answers it`, async () => {
+      const p = await composition(type, 'shipped first', environmentId, []);
+      for (const label of ['overlay v1', 'overlay v2']) await (p.protocol as any).saveMetaItem({ type, name: X, item: bodyOf(type, label) });
+      p.engine.registry.registerItem(type as any, bodyOf(type, 'Shipped by hr') as any, 'name' as any, HR);
+      expect((await (p.protocol as any).getMetaItem({ type, name: X })).item.label).toBe('overlay v2');
+      expect(await historyOf(p, type)).toBe(2);
+      const diff = await (p.protocol as any).diffMetaItem({ type, name: X, fromVersion: 1, toVersion: 2 });
+      expect(JSON.stringify(diff)).toContain('overlay v2');
+      const answer = await rollback(p, { type });
+      expect(answer.success, JSON.stringify(answer)).toBe(true);
+      expect(await rowsOfX(p)).toEqual([':active:overlay v1']);
+    }, 60_000);
+  }
+
   for (const type of NAME_KEPT) for (const [kernel, environmentId] of KERNELS) {
     describe(`${type} · ${kernel}: the doors address a package (ruling 7951138762)`, () => {
       it('two packages\' stored rows nobody ships: refused naming both at every door; each package reads and restores its own versions', async () => {

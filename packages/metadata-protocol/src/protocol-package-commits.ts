@@ -2307,7 +2307,7 @@ export class ProtocolPackageCommitsFacet {
             err.status = 403;
             throw err;
         }
-        // [ADR-0150 D3/D4, #32905] For a type stored per `(package, name)`,
+        // [ADR-0150 D3/D4, #32905] For a type this door addresses by package,
         // the row slot this rollback writes ({@link historySlotOf}): a name
         // two holders' rows hold is refused naming both when no package is
         // named, before anything is read or written; `?package=` names the

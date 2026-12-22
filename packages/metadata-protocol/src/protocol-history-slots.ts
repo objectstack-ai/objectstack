@@ -23,7 +23,8 @@
  *    picks one (ADR-0150 D3, epic red line 2), except where the bare read
  *    serves the row-held base (#34441 cell 2): there the door addresses the
  *    base's slot, as naming the base does (#34681,
- *    `packagelessRowHeldBaseAddress`). So is a name the bare plain
+ *    `packagelessRowHeldBaseAddress`). So is, for a type stored per
+ *    `(package, name)`, a name the bare plain
  *    read refuses (ADR-0150 D5: a holder in code counts, so two packages
  *    shipping the name are two holders while only one has saved a row): the
  *    registry's resolver (`resolveItem`, the one the plain read asks) throws
@@ -78,6 +79,13 @@
  * attributed to none: the sole-slot rule above decides those, with no
  * back-fill (ruling 7517889498).
  *
+ * Named bare, those seven ask their row slots and never the registry's
+ * resolver: a package that ships the name in code is a holder to their
+ * rollback alone, beside another package's own item (above). The history and
+ * the diff of one stored row beside a shipper are read as before, and so are
+ * all three doors of an environment's overlay of a name two packages ship,
+ * which the bare read serves. The ruling refuses neither.
+ *
  * Every other type is not addressed by package on these doors: `?package=` is
  * refused `400 VALIDATION_ERROR` there, as `?member=` is on a type with no
  * members, never accepted and dropped (route rule 5).
@@ -90,7 +98,7 @@ import {
     type PackageScopedRefusal,
     type PackageScopedResolvableType,
 } from '@objectstack/core';
-import { PACKAGE_ADDRESSED_HISTORY_META_TYPES } from '@objectstack/spec/api';
+import { PACKAGE_ADDRESSED_HISTORY_META_TYPES, PACKAGE_SLOTTED_METADATA_TYPES } from '@objectstack/spec/api';
 import { ownItemHoldersRefusal } from './protocol-meta-item-face.js';
 import { packageScopedRefusalOf } from './protocol-meta-item-reads.js';
 import type { ProtocolHost } from './protocol-host.js';
@@ -102,6 +110,9 @@ import { metadataItemNotFoundError } from './protocol-client-failures.js';
 
 /** The types these doors address by package; `type` here is always the canonical key. */
 const ADDRESSED_TYPES: ReadonlySet<string> = new Set(PACKAGE_ADDRESSED_HISTORY_META_TYPES);
+
+/** Of those, the types whose bare request asks the registry's own judgment too ({@link refuseWhereBareReadRefuses}). */
+const REGISTRY_JUDGED_TYPES: ReadonlySet<string> = new Set(PACKAGE_SLOTTED_METADATA_TYPES);
 
 /** What {@link historySlotOf} answers for a door of a by-package type. */
 export interface HistorySlot {
@@ -149,7 +160,9 @@ function slotRefusal(
 }
 
 /**
- * `?package=` on a type these doors do not address by package: refused, as
+ * `?package=` on a type these doors do not address by package
+ * (`PACKAGE_ADDRESSED_HISTORY_META_TYPES`, wider than the types stored per
+ * `(package, name)`): refused, as
  * `?member=` is on a type with no members, never accepted and dropped. Asked
  * by both doors before any other gate, so the answer does not depend on
  * which of their early returns the type meets first.
@@ -251,7 +264,8 @@ export async function refuseRollbackBesideOwnItemHolders(
  *   any refusal below.
  * @throws {PackageScopedNameRefusedError} `ambiguous-in-environment` for a
  *   bare request of a name two or more row slots hold (other than a row-held
- *   base's, above), or the bare plain read's own refusal; `not-held-by-qualifier` for a package that neither
+ *   base's, above), or, for a type stored per `(package, name)`, the bare
+ *   plain read's own refusal; `not-held-by-qualifier` for a package that neither
  *   holds a row of the name nor ships it, while any slot holds one (the
  *   package-less row included, which such a package never addresses).
  */
@@ -282,7 +296,7 @@ export async function historySlotOf(
             if (base !== undefined) return historySlotOf(host, { ...request, packageId: base });
             throw slotRefusal(type, name, 'ambiguous-in-environment', null, slots);
         }
-        refuseWhereBareReadRefuses(host, type, name, member);
+        if (REGISTRY_JUDGED_TYPES.has(type)) refuseWhereBareReadRefuses(host, type, name, member);
         if (slots.length === 0) return undefined;
         return { owner: { packageId: slots[0] ?? null, sole: true }, addressed: false, held: true };
     }
