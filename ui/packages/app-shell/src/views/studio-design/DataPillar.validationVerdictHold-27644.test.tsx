@@ -23,7 +23,10 @@ import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-li
 import { MemoryRouter } from 'react-router-dom';
 // The CEL authoring code loads `@objectstack/lint` lazily; warmed here so its
 // first load is paid at import, not inside a test's clock.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import '@object-ui/plugin-detail';
 
 const REFUSED = 'record.amount > 100';
