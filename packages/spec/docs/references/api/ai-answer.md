@@ -249,6 +249,7 @@ const result = AiAnswerArtifactDraftSchema.parse(data);
 | **related** | `string[]` | optional | The lookup paths read in the same call, dotted from the object (for example `client.relationship_manager`) |
 | **latestPer** | `{ groupBy: string; orderField: string }` | optional | Present when the answer keeps only the latest row per group |
 | **records** | `integer` | optional | How many records the figures cover — a count, never a list: the match total for a page read, the summed group counts for an aggregate or a chart. Absent when unknown, never guessed |
+| **nonMetricReading** | `true` | optional | Present, and always `true`, when the figures are a non-metric reading: the answer fell back to an object query and is not a governed dataset metric. The producer sets it on the same answers whose `line` carries the non-metric label, and a reader labels the block from this key, never from the words of `line`. Absent on every other read, and absent when the producer does not judge it, so absence does not claim a governed metric |
 | **line** | `string` | ✅ | The finished one-line citation, in the request language. The producer keeps it to at most 280 characters; a reader does not refuse a longer one |
 
 

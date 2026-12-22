@@ -5247,6 +5247,7 @@ const ru = {
       dataset: 'Набор данных',
       metrics: 'Метрики',
       noAddedFilter: 'Без фильтров сверх определения набора данных',
+      nonMetricReading: 'Не по определённой метрике',
     },
     recordCitations: {
       title: 'Цитаты из записей',

@@ -351,3 +351,45 @@ describe('objectstack#39751 — a reference comparand reads as its record`s name
     expect(screen.queryByTestId('answer-source-filter-record')).toBeNull();
   });
 });
+
+describe('objectstack#33752 — an answer that fell back from a metric says so', () => {
+  const sourceTurn = (toolCallId: string, source: Record<string, unknown>) =>
+    toolPart(toolCallId, 'aggregate_data', wrapped({ rows: [], source }));
+  // The producer's own line says it in words too; the block must not read them.
+  const LINE = 'Source: Opportunities · sum(amount) (non-metric reading)';
+
+  it('draws the label when the source carries the marker', () => {
+    renderTurn([sourceTurn('t1', { ...SOURCE, line: LINE, nonMetricReading: true })]);
+    openBlock();
+    expect(screen.getByTestId('answer-source-non-metric')).toHaveTextContent(/^Non-metric reading$/);
+  });
+
+  it('CONTROL: a source without the marker draws no label, whatever its line says', () => {
+    renderTurn([sourceTurn('t1', { ...SOURCE, line: LINE })]);
+    openBlock();
+    expect(screen.getByTestId('answer-source-section')).toHaveTextContent('Opportunities');
+    expect(screen.queryByTestId('answer-source-non-metric')).toBeNull();
+    expect(screen.queryByText(/non-metric reading/i)).toBeNull();
+  });
+
+  it('labels only the fallback section when the turn also made a plain read', () => {
+    renderTurn([
+      sourceTurn('t1', { ...REQUIRED, object: 'crm_account' }),
+      sourceTurn('t2', { ...SOURCE, nonMetricReading: true }),
+    ]);
+    openBlock();
+    const [plain, fallback] = screen.getAllByTestId('answer-source-section');
+    expect(within(plain).queryByTestId('answer-source-non-metric')).toBeNull();
+    expect(within(fallback).getByTestId('answer-source-non-metric')).toBeInTheDocument();
+  });
+
+  it('reads in Chinese as the producer words it', async () => {
+    render(
+      <I18nProvider config={{ defaultLanguage: 'zh', detectBrowserLanguage: false }}>
+        <ChatbotEnhanced messages={[question, turn([sourceTurn('t1', { ...SOURCE, nonMetricReading: true })])]} />
+      </I18nProvider>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: '计算方式' }));
+    expect(screen.getByTestId('answer-source-non-metric')).toHaveTextContent(/^非指标口径$/);
+  });
+});

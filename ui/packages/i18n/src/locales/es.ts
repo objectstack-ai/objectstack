@@ -5136,6 +5136,7 @@ const es = {
       dataset: 'Conjunto de datos',
       metrics: 'Métricas',
       noAddedFilter: 'Sin filtro añadido a la definición del conjunto de datos',
+      nonMetricReading: 'No es una métrica definida',
     },
     recordCitations: {
       title: 'Citado de registros',

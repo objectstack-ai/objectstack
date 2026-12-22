@@ -5440,6 +5440,7 @@ const ar = {
       dataset: 'مجموعة البيانات',
       metrics: 'المقاييس',
       noAddedFilter: 'لا يوجد عامل تصفية مضاف إلى تعريف مجموعة البيانات',
+      nonMetricReading: 'ليست من مقياس معرّف',
     },
     recordCitations: {
       title: 'مقتبس من السجلات',

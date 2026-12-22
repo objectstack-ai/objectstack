@@ -6037,6 +6037,7 @@ const en = {
       dataset: 'Dataset',
       metrics: 'Metrics',
       noAddedFilter: 'No filter added to the dataset definition',
+      nonMetricReading: 'Non-metric reading',
     },
     recordCitations: {
       title: 'Cited from records',

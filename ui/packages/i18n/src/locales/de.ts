@@ -5034,6 +5034,7 @@ const de = {
       dataset: 'Datenset',
       metrics: 'Kennzahlen',
       noAddedFilter: 'Kein zusätzlicher Filter zur Datenset-Definition',
+      nonMetricReading: 'Keine definierte Kennzahl',
     },
     recordCitations: {
       title: 'Zitiert aus Datensätzen',

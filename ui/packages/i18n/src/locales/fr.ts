@@ -5132,6 +5132,7 @@ const fr = {
       dataset: 'Jeu de données',
       metrics: 'Indicateurs',
       noAddedFilter: 'Aucun filtre ajouté à la définition du jeu de données',
+      nonMetricReading: 'Hors métrique définie',
     },
     recordCitations: {
       title: 'Cité depuis les enregistrements',
