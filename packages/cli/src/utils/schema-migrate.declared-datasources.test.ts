@@ -16,7 +16,7 @@
  *    resolved from — two connections to one file — once.
  */
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { resolve } from 'node:path';
 import {
   DeclaredDatasourceConnectionPlugin,
@@ -59,6 +59,41 @@ describe('DeclaredDatasourceConnectionPlugin', () => {
       { context: { origin: 'code', trigger: 'declared-auto' } },
     );
     expect(result.status).toBe(status);
+  });
+});
+
+describe('the credential slot on a migration boot (#41907)', () => {
+  const SWITCH = 'OS_DATASOURCE_ENV_CREDENTIALS';
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  /** Why the connect of a code-declared datasource with no password failed. */
+  async function refusal(codeNames: string[]): Promise<string | undefined> {
+    vi.stubEnv('OS_DATASOURCE_QA_MAIN_PASSWORD', undefined as never);
+    const services = new Map<string, unknown>([
+      ['data', { registerDriver: () => {} }],
+      ['code-datasource-names', new Set(codeNames)],
+    ]);
+    const ctx = {
+      registerService: (name: string, service: unknown) => { services.set(name, service); },
+      getService: (name: string) => services.get(name),
+      logger: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} },
+    };
+    await new DeclaredDatasourceConnectionPlugin().init(ctx);
+    const service = services.get('datasource-connection') as { connect: (r: unknown, o: unknown) => Promise<{ reason?: string }> };
+    // Port 1 refuses at once: the slot's trailing note is what says it was wired.
+    const result = await service.connect(
+      { name: 'qa_main', driver: 'postgres', config: { url: 'postgres://app@127.0.0.1:1/x' } },
+      { context: { origin: 'code', trigger: 'declared-auto' } },
+    );
+    return result.reason;
+  }
+
+  it('is read only while the operator set the switch, and only for a name the host registers from code', async () => {
+    vi.stubEnv(SWITCH, undefined as never);
+    expect(await refusal(['qa_main'])).not.toContain('OS_DATASOURCE_QA_MAIN_PASSWORD');
+    vi.stubEnv(SWITCH, 'on');
+    expect(await refusal(['qa_main'])).toContain('OS_DATASOURCE_QA_MAIN_PASSWORD');
+    expect(await refusal([])).not.toContain('OS_DATASOURCE_QA_MAIN_PASSWORD');
   });
 });
 
