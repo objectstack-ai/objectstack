@@ -69,6 +69,8 @@ vi.mock('../../RecordDetailView', () => ({
   ),
 }));
 
+// Load the source's dynamic imports during collection, not inside a clocked case.
+import '@objectstack/formula/eval-permissions';
 import { InboxPage } from '../InboxPage';
 import { ShellPageActionsSlotContext } from '../../../layout/shellPageActionsSlot';
 import { postInboxReadReceipts } from '../../../hooks/useInboxBell';

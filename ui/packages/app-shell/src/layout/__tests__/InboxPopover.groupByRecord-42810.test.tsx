@@ -64,6 +64,8 @@ vi.mock('lucide-react', async (importOriginal) => ({
   ChevronRight: () => <span />,
 }));
 
+// Load the source's dynamic imports during collection, not inside a clocked case.
+import '@objectstack/formula/eval-permissions';
 import { InboxPopover } from '../InboxPopover';
 import { groupNotifications, type InboxNotification } from '../inboxGrouping';
 
