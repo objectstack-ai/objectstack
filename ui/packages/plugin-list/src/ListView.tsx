@@ -4132,7 +4132,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
    * objectui#7189 adds the second surface that draws rows it queried itself: a
    * grouped grid grouping on the server (`gridOwnsGroupedFetch`). Its group
    * headers carry the true counts and every group pages its own rows, so this
-   * bar's "N records · Showing first N" would describe a window it never drew.
+   * bar's "N records · Showing first N" would describe a window it never
+   * fetched (objectstack#42687).
    * objectui#10881 adds the refused grouped grid (`groupingNeedsHeaderQuery`),
    * which draws no rows at all. objectui#12619 adds the board that pages its
    * own lanes (`kanbanLanesPaged`); the footer shows the view's total for it
@@ -5085,6 +5086,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         if (requestId === fetchRequestIdRef.current) {
           console.error("ListView data fetch error:", err);
           setData([]);
+          // No query to export with: the one refused here was never sent.
+          if (gridOwnsGroupedFetch) setLastFindParams(null);
           showLoadFailure(err);
         }
       } finally {
@@ -6855,14 +6858,13 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       }
       setShowExport(false);
     };
-    if (!gridOwnsGroupedFetch) {
-      writeClientFile(data);
-      return;
-    }
     // objectstack#42687 — a grouped grid asks for its own rows and this list
     // holds none, so the window the file is written from is read here, with
     // the query the list would have sent for it.
-    if (!dataSource || !schema.objectName || !lastFindParams) return;
+    if (!gridOwnsGroupedFetch || !dataSource || !schema.objectName || !lastFindParams) {
+      writeClientFile(data);
+      return;
+    }
     const objectName = schema.objectName;
     setExportError(null);
     setExportBusy(true);

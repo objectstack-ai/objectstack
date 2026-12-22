@@ -20,11 +20,15 @@
  * drawn on an object with `enable.feeds: false`; a refused read draws no dot
  * and no error. The wrapper's own halves (a board's cards are never read, the
  * dot composes with the host's other row node) are pinned on the module.
+ *
+ * objectstack#42687 adds the requests a GROUPED list sends: no flat row query,
+ * and one comment read per page of groups however far apart the groups answer.
  */
 
 // Paid at collection, not inside a case's clock (check:test-source-alias):
 // ObjectView reaches `import('@objectstack/lint')` through the CEL editor.
 import '@objectstack/lint';
+import '@object-ui/plugin-grid';
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, cleanup, screen, waitFor, act, within } from '@testing-library/react';
@@ -222,6 +226,151 @@ describe('objectstack#39082 — the grid row dot for a record with open comment 
     expect(screen.queryByTestId('list-error-state')).toBeNull();
     expect(screen.getByText('Review the plan')).toBeTruthy();
     expect(vi.mocked(toast.error)).not.toHaveBeenCalled();
+  });
+});
+
+/** Five groups of two products, each group's page answering later than the one before. */
+const CATEGORIES = ['c1', 'c2', 'c3', 'c4', 'c5'];
+const PRODUCTS = CATEGORIES.flatMap((category) =>
+  [1, 2].map((n) => ({ id: `${category}-${n}`, title: `Product ${category}-${n}`, category })));
+const PRODUCT_FIELDS = {
+  id: { type: 'text', label: 'Id' },
+  title: { type: 'text', label: 'Title' },
+  category: { type: 'text', label: 'Category' },
+};
+/** How far apart two groups answer: several rounds of a comment read. */
+const GROUP_GAP_MS = 40;
+
+/** A products list through the real `ObjectView`, every request it sends recorded in order. */
+function mountProducts({ grouped }: { grouped: boolean }) {
+  const object = {
+    name: 'shop_product',
+    label: 'Product',
+    pluralLabel: 'Products',
+    fields: PRODUCT_FIELDS,
+    listViews: {
+      all: {
+        name: 'all', label: 'All', type: 'grid', columns: ['title'],
+        ...(grouped ? { grouping: { fields: [{ field: 'category', order: 'asc' }] } } : {}),
+      },
+    },
+  };
+  const requests: string[] = [];
+  const commentIds: string[][] = [];
+  let commentAnswer: unknown[] = [{ record_id: 'c1-1', count: 1 }];
+  const dataSource = {
+    find: vi.fn(async (resource: string, params: { $filter?: unknown }) => {
+      // The reader's own view settings are read here too: no rows of the list.
+      if (resource !== 'shop_product') return { data: [], total: 0 };
+      const category = /"\$eq":"(c\d)"/.exec(JSON.stringify(params?.$filter ?? null))?.[1];
+      requests.push(category ? `rows of ${category}` : 'flat rows');
+      const at = category ? CATEGORIES.indexOf(category) : 0;
+      await new Promise((resolve) => setTimeout(resolve, at * GROUP_GAP_MS));
+      const data = category ? PRODUCTS.filter((row) => row.category === category) : PRODUCTS;
+      return { data, total: data.length };
+    }),
+    queryGroupHeaders: vi.fn(async (resource: string, query: { where?: { record_id?: { $in?: string[] } } }) => {
+      if (resource !== 'sys_comment') {
+        requests.push('groups');
+        return CATEGORIES.map((category) => ({ category, count: 2 }));
+      }
+      requests.push('comment counts');
+      commentIds.push([...(query.where?.record_id?.$in ?? [])].sort());
+      return commentAnswer;
+    }),
+    findOne: vi.fn(async () => null),
+    create: vi.fn(async () => ({})),
+    update: vi.fn(async () => ({})),
+    delete: vi.fn(async () => ({})),
+    getObjectSchema: vi.fn(async () => ({ name: 'shop_product', label: 'Product', fields: PRODUCT_FIELDS })),
+  } as never;
+  const i18n = createI18n({ defaultLanguage: 'en', detectBrowserLanguage: false });
+  const tree = (served: typeof object) => (
+    <I18nProvider instance={i18n}>
+      <ExpressionProvider user={{ id: 'u1', name: 'Ada', positions: ['org_admin'] }} features={{}}>
+        <MemoryRouter initialEntries={['/apps/app.shop/shop_product/view/all']}>
+          <Routes>
+            <Route
+              path="/apps/:appName/:objectName/view/:viewId"
+              element={<ObjectView dataSource={dataSource} objects={[served]} onEdit={() => {}} />}
+            />
+          </Routes>
+        </MemoryRouter>
+      </ExpressionProvider>
+    </I18nProvider>
+  );
+  const view = render(tree(object));
+  return {
+    requests,
+    commentIds,
+    answerComments: (next: unknown[]) => { commentAnswer = next; },
+    /** The host serves the same definition again: equal content, new identities. */
+    serveAgain: () => view.rerender(tree(JSON.parse(JSON.stringify(object)))),
+  };
+}
+
+const everyProductDrawn = () =>
+  waitFor(() => expect(screen.getAllByText(/^Product c\d-\d$/)).toHaveLength(PRODUCTS.length), { timeout: 5000 });
+
+/** Past the last group's answer and the reads it could start. */
+const settleRequests = () => act(async () => {
+  await new Promise((resolve) => setTimeout(resolve, CATEGORIES.length * GROUP_GAP_MS + 100));
+});
+
+const ALL_PRODUCT_IDS = PRODUCTS.map((row) => row.id).sort();
+const GROUPED_OPENING = ['groups', ...CATEGORIES.map((category) => `rows of ${category}`), 'comment counts'];
+
+describe('objectstack#42687 — what opening a grouped list asks the server', () => {
+  it('sends no flat row query, and one comment read over every group though each answers at a different time', async () => {
+    const { requests, commentIds } = mountProducts({ grouped: true });
+    await everyProductDrawn();
+    await screen.findByTestId('grid-row-comment-dot', undefined, { timeout: 5000 });
+    await settleRequests();
+
+    expect(requests).toEqual(GROUPED_OPENING);
+    expect(commentIds).toEqual([ALL_PRODUCT_IDS]);
+    expect(within(rowOf('Product c1-1')).getByTestId('grid-row-comment-dot')).toBeTruthy();
+  });
+
+  it('reads the counts of every group once more after a comment write, and moves the dot', async () => {
+    const { requests, commentIds, answerComments } = mountProducts({ grouped: true });
+    await everyProductDrawn();
+    await screen.findByTestId('grid-row-comment-dot', undefined, { timeout: 5000 });
+    await settleRequests();
+
+    answerComments([{ record_id: 'c5-2', count: 3 }]);
+    act(() => notifyDataChanged({ objectName: 'sys_comment' }));
+    await waitFor(
+      () => expect(within(rowOf('Product c5-2')).getByTestId('grid-row-comment-dot')).toBeTruthy(),
+      { timeout: 5000 },
+    );
+    await settleRequests();
+
+    expect(screen.getAllByTestId('grid-row-comment-dot')).toHaveLength(1);
+    expect(requests).toEqual([...GROUPED_OPENING, 'comment counts']);
+    expect(commentIds).toEqual([ALL_PRODUCT_IDS, ALL_PRODUCT_IDS]);
+  });
+
+  it('asks nothing again when the object definition is served again with equal content', async () => {
+    const { requests, serveAgain } = mountProducts({ grouped: true });
+    await everyProductDrawn();
+    await settleRequests();
+
+    serveAgain();
+    await settleRequests();
+
+    expect(requests).toEqual(GROUPED_OPENING);
+  });
+
+  it('CONTROL — an ungrouped list still sends its one row query and one comment read', async () => {
+    const { requests, commentIds, serveAgain } = mountProducts({ grouped: false });
+    await everyProductDrawn();
+    await settleRequests();
+    serveAgain();
+    await settleRequests();
+
+    expect(requests).toEqual(['flat rows', 'comment counts']);
+    expect(commentIds).toEqual([ALL_PRODUCT_IDS]);
   });
 });
 

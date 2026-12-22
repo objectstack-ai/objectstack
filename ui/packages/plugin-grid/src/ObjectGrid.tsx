@@ -353,11 +353,11 @@ export interface ObjectGridComponentProps extends ObjectGridExternalPaginationPr
    * heading and the rows drawn under it (a server-grouped group's current
    * page). A collapsed group draws no rows and is left out, and so is an open
    * group with none. Reported once every open group's page has answered, never
-   * one group at a time (objectstack#42687). An ungrouped grid reports nothing; a grouped one that
-   * stops drawing its groups reports none. Reported on a change of CONTENT —
-   * the keys, headings and row ids — never of identity. `ListView` passes it
-   * so a record pane opened from a row steps within that row's group. A
-   * RUNTIME prop, never authored metadata.
+   * one group at a time (objectstack#42687). An ungrouped grid reports nothing;
+   * a grouped one that stops drawing its groups reports none. Reported on a
+   * change of CONTENT — the keys, headings and row ids — never of identity.
+   * `ListView` passes it so a record pane opened from a row steps within that
+   * row's group. A RUNTIME prop, never authored metadata.
    */
   onRowGroupsChange?: (groups: readonly ObjectGridRowGroup[]) => void;
   /**
