@@ -83,7 +83,8 @@ import { AlertCircle, Info, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { useDelegableScope } from '../../../metadata-admin/AssignedUsersSection.js';
 import { membershipOrganization } from '../../../metadata-admin/organization-members.js';
-import { isAssignedPosition } from '../positionsModel.js';
+import { setCarriesAdministratorCapability } from '../../permission-sets/permissionSetAdjustment.js';
+import { isAssignedPosition, listedSetsOf } from '../positionsModel.js';
 import { usePositionsContext } from '../positionsUi.js';
 import { AddMembersDialog, type AddMembersChoice } from './AddMembersDialog.js';
 import { MemberSettingsDialog, MoveMemberDialog } from './MemberSettingsDialogs.js';
@@ -450,6 +451,16 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
     [adapter, c, name, zone, label, refusalOf, reloadAfterWrite],
   );
 
+  // Giving a person this position makes them an administrator when one of its sets carries that capability.
+  const administratorSets = React.useMemo(
+    () => new Set(positions.sets.filter(setCarriesAdministratorCapability).map((s) => s.name)),
+    [positions.sets],
+  );
+  const givesAdministrator = React.useCallback(
+    (target: string) =>
+      positions.positions.some((p) => p.name === target && listedSetsOf(p).some((set) => administratorSets.has(set))),
+    [positions.positions, administratorSets],
+  );
   /**
    * The positions a person may be moved to: every other position the
    * organization assigns, so never an audience anchor or a built-in identity
@@ -463,8 +474,9 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
           name: p.name,
           label: typeof p.label === 'string' && p.label.trim() ? p.label : p.name,
           outsideScope: outsideDelegatedPositionScope(delegable, p.name),
+          administrator: givesAdministrator(p.name),
         })),
-    [positions.positions, name, delegable],
+    [positions.positions, name, delegable, givesAdministrator],
   );
 
   const holding = React.useMemo(
@@ -678,6 +690,7 @@ export function MembersTab({ position }: MembersTabProps): React.ReactElement {
           zone={zone}
           nowMs={nowMs}
           organizationMembersOnly={memberOrganization !== null}
+          administrator={givesAdministrator(name)}
           loadCandidates={() => readCandidates(adapter, { organizationId: memberOrganization, holding, unitsRegistered })}
           loadUnits={unitsRegistered ? () => readAnchorUnits(adapter, placeable) : undefined}
           unitRequired={placeable !== null}
