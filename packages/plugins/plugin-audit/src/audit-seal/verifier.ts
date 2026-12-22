@@ -163,14 +163,17 @@ export interface AuditUncoveredRows {
 }
 
 /**
- * A count of one object's {@link AuditUncoveredRows} that could not finish: the
- * rows from `from` on are not counted, `message` says why. The verdict on the
- * sealed rows stands without it.
+ * A stretch of one object's hours whose rows no checkpoint covers and this run
+ * neither counted ({@link AuditUncoveredRows}) nor judged: `message` says why,
+ * and names the row where one is the cause. The verdict on the rows the
+ * checkpoints list stands without it.
  */
 export interface AuditUncoveredStop {
   readonly object: string;
-  /** The start of the first window not counted; `null` where the count stopped at the object's first row. */
+  /** The start of its first window; `null` where it starts at the object's first row. */
   readonly from: string | null;
+  /** The start of the window it ends before; `null` where it runs to the end of the run's range. */
+  readonly to: string | null;
   readonly message: string;
 }
 
@@ -197,7 +200,7 @@ export interface AuditVerifyReport {
    * check: a proof bundle does not carry them.
    */
   readonly uncovered: readonly AuditUncoveredRows[] | null;
-  /** The objects whose {@link uncovered} count could not finish, so it is a lower bound there. */
+  /** What {@link uncovered} leaves out, by object: it is a lower bound there. */
   readonly uncovered_incomplete: readonly AuditUncoveredStop[];
 }
 
@@ -300,7 +303,11 @@ const iso = (ms: number): string => new Date(ms).toISOString();
 const windowOf = (ms: number): number => Math.floor(ms / AUDIT_SEAL_WINDOW_MS) * AUDIT_SEAL_WINDOW_MS;
 const zero = (): AuditVerdictCounts => ({ unmodified: 0, modified: 0, missing: 0, late: 0, redacted: 0, expired: 0, unsealed: 0 });
 /** The refusal of a row its store orders in another hour than the one it names (`window-walk.ts`). */
-const orderedElsewhere = (id: string) => new CanonicalFormError(`${id}.created_at: its store orders it in another hour than the one it names`);
+class OrderedElsewhereError extends CanonicalFormError {
+  constructor(id: string) {
+    super(`${id}.created_at: its store orders it in another hour than the one it names`);
+  }
+}
 const messageOf = (err: unknown): string => String((err as Error)?.message ?? err);
 
 /** @internal A checkpoint as the link pass keeps it: its signed coordinates, not its row lists. */
@@ -548,9 +555,10 @@ class LedgerCheck extends VerdictLedger {
     else this.uncovered.set(key, { object, chain, rows: 1, oldest: start });
   }
 
-  /** The count of `object`'s uncovered rows stopped before window `from`. */
-  stopUncovered(object: string, from: number, err: unknown): void {
-    this.uncoveredStops.push({ object, from: Number.isFinite(from) ? iso(from) : null, message: messageOf(err) });
+  /** The rows of `object` in `[from, to)` that no checkpoint covers are not counted, because of `err`. */
+  stopUncovered(object: string, from: number, to: number, err: unknown): void {
+    const bound = (ms: number) => (Number.isFinite(ms) ? iso(ms) : null);
+    this.uncoveredStops.push({ object, from: bound(from), to: bound(to), message: messageOf(err) });
   }
 
   get engine(): AuditVerifierEngine {
@@ -1083,7 +1091,7 @@ class ObjectCheck extends ChainCheck<LedgerCheck> {
       if (!row) continue;
       let at = Date.parse(canonicalDatetime(row.created_at, `${rowIdOf(row)}.created_at`));
       if (await isOrderedElsewhere(start, at, windowOf(at), async (lo, hi) => (await firstOf(store, lo, hi)) !== undefined)) {
-        if (!steps || start === null) throw orderedElsewhere(rowIdOf(row));
+        if (!steps || start === null) throw new OrderedElsewhereError(rowIdOf(row));
         at = start;
       }
       if (first === null || at < first) first = at;
@@ -1131,9 +1139,13 @@ class ObjectCheck extends ChainCheck<LedgerCheck> {
       .map((h) => h.windowStart))].sort((a, b) => a - b);
     // Rows are judged up to the last window sealed; a row after it has no verdict (`countUncovered`).
     let sealedEnd = this.watermark;
-    for (const start of this.sealedWindows) sealedEnd = Math.max(sealedEnd, start + AUDIT_SEAL_WINDOW_MS);
+    let firstSealed = inScopeWindows[0] ?? Number.POSITIVE_INFINITY;
+    for (const start of this.sealedWindows) {
+      sealedEnd = Math.max(sealedEnd, start + AUDIT_SEAL_WINDOW_MS);
+      firstSealed = Math.min(firstSealed, start);
+    }
     const rowsTo = Math.min(sealedEnd, this.check.rowRangeHi);
-    let cursor = this.check.rowRangeLo;
+    let cursor = await this.firstWindowToJudge(rowsTo, firstSealed);
     let w = 0;
     for (;;) {
       while (w < inScopeWindows.length && inScopeWindows[w] < cursor) w += 1;
@@ -1154,6 +1166,26 @@ class ObjectCheck extends ChainCheck<LedgerCheck> {
   }
 
   /**
+   * Where the judging starts: the start of the run's range. A run with none
+   * starts at the object's first row, unless its store orders that row in
+   * another hour than the one it names, which hides the hour of the first row.
+   * It then starts at `firstSealed`, the first window a checkpoint names, and
+   * the report says that the rows before it are left out, and for which row.
+   */
+  private async firstWindowToJudge(rowsTo: number, firstSealed: number): Promise<number> {
+    const lo = this.check.rowRangeLo;
+    if (Number.isFinite(lo) || !Number.isFinite(rowsTo) || !Number.isFinite(firstSealed)) return lo;
+    try {
+      await this.firstRowAt(lo, rowsTo, true);
+      return lo;
+    } catch (err) {
+      if (!(err instanceof OrderedElsewhereError)) throw err;
+      this.check.stopUncovered(this.name, lo, firstSealed, err);
+      return firstSealed;
+    }
+  }
+
+  /**
    * The rows after the last window sealed whose own window is overdue: sealing
    * is behind, or stopped. A row of a window still settling, or of a pass that
    * is simply due, is not counted.
@@ -1171,14 +1203,14 @@ class ObjectCheck extends ChainCheck<LedgerCheck> {
         const next = await this.firstRowAt(cursor, to, false);
         if (next === null) return;
         const start = windowOf(next);
-        for (const [id, row] of await this.windowRows(start, (id) => { throw orderedElsewhere(id); })) {
+        for (const [id, row] of await this.windowRows(start, (id) => { throw new OrderedElsewhereError(id); })) {
           const chain = chainKeyOf(chainValueOf(row, this.chainField));
           if (this.check.inScope(chain) && !this.held.has(id) && !this.unheld.has(id)) this.check.leaveUncovered(this.name, chain, start);
         }
         cursor = start + AUDIT_SEAL_WINDOW_MS;
       }
     } catch (err) {
-      this.check.stopUncovered(this.name, cursor, err);
+      this.check.stopUncovered(this.name, cursor, Number.POSITIVE_INFINITY, err);
     }
   }
 

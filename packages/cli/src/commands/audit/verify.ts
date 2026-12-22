@@ -485,8 +485,8 @@ export default class AuditVerify extends Command {
     for (const stop of report.uncovered_incomplete) {
       console.log('');
       printWarning(
-        `The count of ${stop.object} rows waiting to be sealed could not finish: rows ${stop.from === null ? '' : `from ${stop.from} on `}` +
-          `are not counted (${stop.message}). The verdict on the sealed rows is complete without it.`,
+        `This check left out the rows of ${stop.object}${stop.from === null ? '' : ` from ${stop.from} on`}${stop.to === null ? '' : ` before ${stop.to}`} ` +
+          `that no checkpoint lists (${stop.message}). The verdict on the rows the checkpoints list is complete without them.`,
       );
     }
     console.log('');

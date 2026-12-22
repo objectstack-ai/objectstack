@@ -273,7 +273,7 @@ describe('rows sealing is behind on: counted per chain, with no verdict', () => 
     const report = await s.verifyNow();
     expect(report).toMatchObject({ ok: true, faults: [], rows: [], totals: { unmodified: 5 } });
     expect(report.uncovered).toEqual([{ object: 'ledger_probe', chain: 'org:org_a', rows: 1, oldest_window: at(12, 0) }]);
-    expect(report.uncovered_incomplete).toEqual([{ object: 'ledger_probe', from: at(13, 0), message: expect.stringContaining('w2.created_at') }]);
+    expect(report.uncovered_incomplete).toEqual([{ object: 'ledger_probe', from: at(13, 0), to: null, message: expect.stringContaining('w2.created_at') }]);
 
     s.ledger.find((r) => r.id === 'r1')!.payload = '{"v":"changed"}';
     expect(verdicts(await s.verifyNow())).toEqual({ r1: 'modified' });
@@ -291,7 +291,7 @@ describe('rows sealing is behind on: counted per chain, with no verdict', () => 
     const report = await s.verifyNow();
     expect(report).toMatchObject({ ok: true, faults: [], rows: [], totals: { unmodified: 5 } });
     expect(report.uncovered).toEqual([{ object: 'ledger_probe', chain: 'org:org_a', rows: 1, oldest_window: at(12, 0) }]);
-    expect(report.uncovered_incomplete).toEqual([{ object: 'ledger_probe', from: at(13, 0), message: expect.stringContaining('w2.created_at') }]);
+    expect(report.uncovered_incomplete).toEqual([{ object: 'ledger_probe', from: at(13, 0), to: null, message: expect.stringContaining('w2.created_at') }]);
   });
 
   it('answers null offline: a proof bundle does not carry them', async () => {
@@ -317,11 +317,34 @@ describe('every window up to the last sealed one is judged, once and in order', 
     expect(report.totals.unmodified).toBe(5);
   });
 
-  it('gives no verdict where the first row of all is ordered in another hour: the first window is not known', async () => {
+  it.each([
+    // The walk starts at the earlier hour and reaches every window from there: nothing is left out.
+    ['an earlier hour', '2026-11-10T03:10:00.000Z', []],
+    ['a later hour', '2026-11-10T09:10:00.000Z', [{ object: 'ledger_probe', from: null, to: at(8, 0), message: expect.stringContaining('x0.created_at') }]],
+  ])('judges every window a checkpoint names where the first row of all is ordered in another hour than the one it names, and says what it left out: %s', async (_hour, text, leftOut) => {
     const s = await sealedLedger();
+    s.ledger.push(row('x0', at(5, 10)), row('x1', at(9, 10)));
+    readAs(s, 'x0', text);
+    const report = await s.verifyNow();
+    expect(verdicts(report)).toEqual({ x1: 'late!' });
+    expect(report.totals.unmodified).toBe(5);
+    expect(report.uncovered).toEqual([]);
+    expect(report.uncovered_incomplete).toEqual(leftOut);
+
+    s.ledger.splice(s.ledger.findIndex((r) => r.id === 'x1'), 1);
+    expect((await s.verifyNow()).ok).toBe(true);
+    s.ledger.find((r) => r.id === 'r1')!.payload = '{"v":"changed"}';
+    expect(verdicts(await s.verifyNow())).toEqual({ r1: 'modified' });
+  });
+
+  it('says so where nothing is sealed and the first row of all is ordered in another hour: no row is counted', async () => {
+    const s = await sealedLedger();
+    s.hot.table('sys_audit_checkpoint').splice(0);
     s.ledger.push(row('x0', at(5, 10)));
     readAs(s, 'x0', '2026-11-10T09:10:00.000Z');
-    await expect(s.verifyNow()).rejects.toThrow(/x0\.created_at/);
+    const report = await s.verifyNow();
+    expect(report.uncovered).toEqual([]);
+    expect(report.uncovered_incomplete).toEqual([{ object: 'ledger_probe', from: null, to: null, message: expect.stringContaining('x0.created_at') }]);
   });
 });
 
