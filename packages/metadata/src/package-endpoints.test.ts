@@ -11,6 +11,8 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Logger } from '@objectstack/spec/contracts';
+// `MetadataPlugin` imports this inside a function; loading it here keeps that load out of a case's time limit.
+import '@objectstack/metadata-fs';
 import { EndpointMatcher, endpointIndexKey } from './endpoint-matcher.js';
 import { endpointPackageRegistryOf, handOverEndpointPackageRegistry, type EndpointPackageRegistry } from './package-endpoints.js';
 import { MetadataManager } from './metadata-manager.js';
