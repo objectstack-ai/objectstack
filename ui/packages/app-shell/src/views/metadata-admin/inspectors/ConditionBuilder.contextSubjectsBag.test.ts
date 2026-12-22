@@ -20,6 +20,7 @@
 import { describe, it, expect } from 'vitest';
 // Reached through dynamic imports by the builder: their first load is paid here,
 // at collection, never inside a case's clock (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 

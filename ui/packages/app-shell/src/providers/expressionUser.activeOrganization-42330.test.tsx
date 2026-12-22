@@ -28,8 +28,10 @@ import type { AuthClient, AuthOrganization } from '@object-ui/auth';
 import { I18nProvider } from '@object-ui/i18n';
 // Reached through dynamic imports by the shells under test: their first load is
 // paid here, at collection, never inside a case's clock (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import '@object-ui/plugin-detail';
 
 /** What a declared `visible` under this mount reads. */
