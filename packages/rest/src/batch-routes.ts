@@ -43,6 +43,8 @@
 
 import type {
     CreateDataRequest,
+    UpdateDataRequest,
+    DeleteDataRequest,
     BatchDataRequest,
     CreateManyDataRequest,
     UpdateManyDataRequest,
@@ -73,6 +75,7 @@ const PACKAGE_SCOPED_CANDIDATES: RouteErrorOptions = { packageScopedCandidates: 
 import type { ServerScopedDataRequest } from './data-action-routes.js';
 import {
     apiAccessDenialFromEnable,
+    versionTokenRefusal,
     wiredEngineOrLoud,
     type RestServer,
 } from './rest-server.js';
@@ -119,6 +122,12 @@ type CrossObjectBatchOp = {
     action: 'create' | 'update' | 'delete';
     id?: string;
     data?: Record<string, any>;
+    /**
+     * The single-record door's optimistic lock, per operation (update and
+     * delete only; the spec refuses it on a create). See
+     * {@link runVersionedWrite}.
+     */
+    expectedVersion?: string;
 };
 
 /**
@@ -233,6 +242,51 @@ function namingFailedOperation(res: any, failedOperation: FailedBatchOperation |
         body && typeof body === 'object' && !Array.isArray(body) ? { ...body, failedOperation } : body,
     );
     return named;
+}
+
+/**
+ * Run one update or delete of the cross-object batch that carries an
+ * `expectedVersion`, through the single-record door's own write:
+ * `updateData` / `deleteData` of the protocol, the methods
+ * `PATCH` / `DELETE /data/:object/:id` call with the `If-Match` token. They
+ * compare the token with the record's current version before anything is
+ * written, and a stale one throws the protocol's `ConcurrentUpdateError`,
+ * which the route's catch answers `409 CONCURRENT_UPDATE` with
+ * `currentVersion` / `currentRecord` (the error door's structured arm) and
+ * `failedOperation`. The throw leaves the transaction, so every earlier op of
+ * the batch rolls back: one version check, one 409 body, on both doors.
+ *
+ * `trxCtx` carries the caller's context and the open transaction, as for the
+ * create arm; the version probe reads through the ambient transaction store,
+ * so it sees this batch's own uncommitted writes.
+ *
+ * What the echo is: an update echoes the record as the protocol answers it
+ * (its write-response rules applied there), and its `droppedFields` ride the
+ * batch's list with this op's index; a delete echoes the protocol's
+ * `success`. An op WITHOUT a token keeps the direct engine arms below.
+ */
+async function runVersionedWrite(
+    p: any,
+    op: CrossObjectBatchOp,
+    data: Record<string, any> | undefined,
+    index: number,
+    trxCtx: any,
+    dropped: Array<DroppedFieldsEvent & { index: number }>,
+): Promise<unknown> {
+    const id = String(batchOpRowAddress(op, data));
+    if (op.action === 'update') {
+        const request: ServerScopedDataRequest<UpdateDataRequest> = {
+            object: op.object, id, data: data ?? {}, expectedVersion: op.expectedVersion, context: trxCtx,
+        };
+        const answer: any = await p.updateData(request);
+        for (const e of (answer?.droppedFields ?? []) as DroppedFieldsEvent[]) dropped.push({ ...e, index });
+        return answer?.record;
+    }
+    const request: ServerScopedDataRequest<DeleteDataRequest> = {
+        object: op.object, id, expectedVersion: op.expectedVersion, context: trxCtx,
+    };
+    const answer: any = await p.deleteData(request);
+    return answer?.success;
 }
 
 /**
@@ -390,6 +444,23 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                     }
                 }
 
+                // An `expectedVersion` that can never carry a version (empty or
+                // blank) is refused as the single-record door refuses it
+                // (`versionTokenRefusal`), before the transaction opens. The
+                // spec has already refused a non-string and a token on a create.
+                for (const [index, op] of ops.entries()) {
+                    const refusal = versionTokenRefusal(op.expectedVersion, `Operation ${index}'s \`expectedVersion\``);
+                    if (refusal) {
+                        res.status(400).json({
+                            error: refusal,
+                            code: 'VALIDATION_FAILED',
+                            fields: [],
+                            failedOperation: { index, object: op.object } satisfies FailedBatchOperation,
+                        });
+                        return;
+                    }
+                }
+
                 // Enforce object-level API exposure (enable.apiEnabled /
                 // apiMethods) for EVERY op BEFORE opening the transaction — the
                 // batch write surface must honour the same per-object gate as the
@@ -527,6 +598,11 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                                 dropped.push({ ...e, index });
                             }
                             out.push(created?.record);
+                        } else if (op.expectedVersion !== undefined) {
+                            // A versioned update or delete runs through the
+                            // single-record door's own write, which asks the
+                            // version first (see `runVersionedWrite`).
+                            out.push(await runVersionedWrite(p, op, data, index, trxCtx, dropped));
                         } else if (op.action === 'update') {
                             // Update needs no ingress detour for the WRITE half:
                             // the engine enforces both static `readonly` (#2948)
