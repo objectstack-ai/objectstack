@@ -209,7 +209,7 @@ describe('[#39536] a writable pair saves and publishes an extension of the base\
         expect(versions.length, 'one stored version carrying trade_show__c').toBeGreaterThanOrEqual(1);
 
         // No `package` selector: like its twin `object_extension`, the type is
-        // not stored per (package, name) for history (`PACKAGE_SLOTTED_METADATA_TYPES`),
+        // not addressed by package there (`PACKAGE_ADDRESSED_HISTORY_META_TYPES`),
         // so the door refuses one; the rollback restores the row the read serves.
         await rig.protocol.rollbackMetaItem({ type: TYPE, name: LIST, toVersion: Math.min(...versions) });
         expect((await rig.values()).registry).toEqual([...VENDOR, 'trade_show__c']);

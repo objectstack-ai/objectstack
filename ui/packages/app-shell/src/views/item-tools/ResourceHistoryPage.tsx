@@ -37,7 +37,7 @@ import {
 import { t, tFormat, translateConsoleValue, useMetadataLocale } from '../metadata-admin/i18n.js';
 import { useHistoryActorNames, type HistoryActorName } from './historyActors.js';
 import { PageShell } from '../metadata-admin/PageShell.js';
-import { isPackageSlottedMetaType } from '@objectstack/spec/browser-safe';
+import { isPackageAddressedHistoryMetaType } from '@objectstack/spec/browser-safe';
 import { useMetadataAreaHost } from '../metadata-admin/metadataAreaHost.js';
 import {
   useMetadataClient,
@@ -194,10 +194,11 @@ export function HistoryPanel({
    * versions to list and restore into, sent as `?package=` on both doors.
    * Omitted, a name two holders hold is refused 409 naming both, and the
    * refusal shows as the timeline's error; one holder reads as before.
-   * Sent only for a type stored per `(package, name)`
-   * (`isPackageSlottedMetaType`): the doors refuse `?package=` `400` on every
-   * other type, whose log is the name's alone, so an object, view or page
-   * opened under a package reads and restores bare, as before.
+   * Sent only for a type the doors address by package
+   * (`isPackageAddressedHistoryMetaType`, a page, dashboard, report or app
+   * included since objectstack#42948): they refuse `?package=` `400` on every
+   * other type, whose log is the name's alone, so an object or view opened
+   * under a package reads and restores bare, as before.
    */
   packageId?: string;
   refreshKey?: number;
@@ -224,8 +225,8 @@ export function HistoryPanel({
   // the in-app AlertDialog below rather than the browser's native `confirm()`.
   const [confirmVersion, setConfirmVersion] = React.useState<number | null>(null);
   const [localRefresh, setLocalRefresh] = React.useState(0);
-  // objectstack#32905 — the package the doors address, for a by-package type only.
-  const addressedPackage = packageId && isPackageSlottedMetaType(type) ? packageId : undefined;
+  // objectstack#32905 — the package the doors address, for a type they address by package only.
+  const addressedPackage = packageId && isPackageAddressedHistoryMetaType(type) ? packageId : undefined;
   // ADR-0146 D1 — the timeline names people, not ids.
   const actorNames = useHistoryActorNames(
     React.useMemo(

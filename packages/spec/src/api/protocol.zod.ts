@@ -2857,7 +2857,8 @@ export const AuditMetaItemResponseSchema = lazySchema(() => z.object({
  */
 const HISTORY_PACKAGE_SELECTOR_DESCRIPTION =
   'Optional package ID (`?package=` on the REST door, the `/layers` spelling) — '
-  + 'for a type stored per (package, name), the holder whose versions to address: '
+  + 'for a type these doors address by package (every type stored per (package, name), and '
+  + 'dashboard, report, app, page, hook, book and analytics_cube), the holder whose versions to address: '
   + 'the slot of the row a read naming the package serves (its own row, its `.custom` '
   + 'pair\'s declared override, or the package-less row that read falls back to), '
   + 'else the package\'s own empty slot when it ships the name; a package that neither '
@@ -2870,11 +2871,16 @@ const HISTORY_PACKAGE_SELECTOR_DESCRIPTION =
   + 'with no package-unbound row beside them): there the base\'s slot is addressed, as '
   + 'naming the base addresses it. Two '
   + 'packages neither of which declares the other are still refused. Refused with 400 `VALIDATION_ERROR` '
-  + 'on a type not stored per (package, name).';
+  + 'on any other type.';
 
 // [#40029] Declared in the zod-free `./package-slotted-meta-types`, so a browser's first load reads
 // them without this schema module; served from here as before.
-export { PACKAGE_SLOTTED_METADATA_TYPES, isPackageSlottedMetaType } from './package-slotted-meta-types';
+export {
+  PACKAGE_ADDRESSED_HISTORY_META_TYPES,
+  PACKAGE_SLOTTED_METADATA_TYPES,
+  isPackageAddressedHistoryMetaType,
+  isPackageSlottedMetaType,
+} from './package-slotted-meta-types';
 
 /**
  * History Metadata Item Request

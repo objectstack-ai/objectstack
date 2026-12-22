@@ -116,7 +116,12 @@ export const SysMetadataHistoryObject = ObjectSchema.create({
      * (stored one row per writing package under the target's name, versions
      * numbered across them) carries the row's package too, written by
      * `SysMetadataRepository` since that change; such a row is always bound to
-     * a package, so it never carries the mark. NULL means "not attributed",
+     * a package, so it never carries the mark. [#42948] A snapshot of a
+     * `dashboard`, `report`, `app`, `page`, `hook`, `book` or `analytics_cube`
+     * row written by `SysMetadataRepository` since that change carries the
+     * row's package, or the mark, as a by-package type's does
+     * (`PACKAGE_ADDRESSED_HISTORY_META_TYPES`, `@objectstack/spec/api`). NULL
+     * means "not attributed",
      * never the environment: every other type's row, and such a type's row
      * written before the column existed, or before [#32905]
      * `SysMetadataRepository` (the `/meta` doors) recorded it as

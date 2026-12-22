@@ -49,7 +49,12 @@
 // ── api ─────────────────────────────────────────────────────────────────────
 export { BULK_DATA_EVENT_TYPES, DATA_EVENT_TYPES } from '../api/data-event-types';
 export { DATASET_QUERY_BATCH_MAX_QUERIES } from '../api/dataset-query-batch-limit';
-export { PACKAGE_SLOTTED_METADATA_TYPES, isPackageSlottedMetaType } from '../api/package-slotted-meta-types';
+export {
+  PACKAGE_ADDRESSED_HISTORY_META_TYPES,
+  PACKAGE_SLOTTED_METADATA_TYPES,
+  isPackageAddressedHistoryMetaType,
+  isPackageSlottedMetaType,
+} from '../api/package-slotted-meta-types';
 export { RECORD_LOCKS_MAX_RECORD_IDS } from '../api/record-lock-limit';
 export { RECORD_TIMELINE_FOLDED_ACTIVITY_TYPES, RECORD_TIMELINE_UPDATE_ACTIVITY_TYPE } from '../api/record-timeline-folded-activity-types';
 export { RECORD_TIMELINE_UNDRAWN_ACTIVITY_TYPES } from '../api/record-timeline-undrawn-activity-types';

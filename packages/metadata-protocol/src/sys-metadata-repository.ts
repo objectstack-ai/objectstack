@@ -68,7 +68,7 @@ import { boundObjectOf } from '@objectstack/metadata/stored-item-package';
 // [ruling 6677709817 (c)] The snapshot body both history writers store: the
 // written body without what the type's redactor marks not carried forward.
 import { historySnapshotBody } from '@objectstack/metadata/history-snapshot';
-import { ENVIRONMENT_HISTORY_MARK, PACKAGE_SLOTTED_STORE_TYPES, historyRowAttribution, refusePlatformRecordRestore } from '@objectstack/metadata';
+import { ENVIRONMENT_HISTORY_MARK, historyRowAttribution, refusePlatformRecordRestore } from '@objectstack/metadata';
 import { EXTENSION_WRITER_RECORDED_TYPES } from './protocol-extension-rollback-refusal.js';
 import { POSITION_EXTENSION_TYPE } from './protocol-position-extension-item.js';
 import { PERMISSION_EXTENSION_TYPE } from './protocol-permission-extension-item.js';
@@ -102,6 +102,7 @@ import { isOriginGatedType, managedItemSealedSentence, packagedBaseRegimePrescri
 // its value from a selector or a body — owned by the migration that keys the
 // overlay index on it, so the key and the write head cannot disagree.
 import { OVERLAY_MEMBER_COLUMN, overlayMemberOfBody, overlayMemberValue } from './migrations/overlay-index.js';
+import { PACKAGE_ADDRESSED_HISTORY_META_TYPES } from '@objectstack/spec/api';
 import type { MetadataAuthoringClient, MetadataAuthoringSurface } from '@objectstack/spec/api';
 // [#24395] The draft save's per-key provenance — the diff, the keep rule and
 // the stored form, one module the strict draft read reads it back through.
@@ -572,11 +573,14 @@ export function versionNotFoundError(
 
 /**
  * [ADR-0150 D3/D4, #32905] The `sys_metadata_history.package_id` a snapshot of
- * a row bound to `binding` is recorded with, for a type stored per
- * `(package, name)` (`PACKAGE_SLOTTED_STORE_TYPES`): the row's package, or the
- * environment's mark for the package-less row — the column `DatabaseLoader`
- * writes for the same table, so one rule ({@link historyRowAttribution}) says
- * whose version a row is whichever writer recorded it.
+ * a row bound to `binding` is recorded with, for a type whose history doors
+ * address a package (`PACKAGE_ADDRESSED_HISTORY_META_TYPES`): the row's
+ * package, or the environment's mark for the package-less row — the column
+ * `DatabaseLoader` writes for the types stored per `(package, name)` in the
+ * same table, so one rule ({@link historyRowAttribution}) says whose version a
+ * row is whichever writer recorded it. [#42948 ruling 7951138762] `dashboard`,
+ * `report`, `app`, `page`, `hook`, `book` and `analytics_cube` record it since
+ * that change; their earlier versions name no writer and are not back-filled.
  *
  * [#40349, ruling 7517889498 A] And for the two extension types stored one row
  * per writing package (`EXTENSION_WRITER_RECORDED_TYPES`: `object_extension`,
@@ -596,7 +600,7 @@ function historySnapshotPackageColumn(
   if (EXTENSION_WRITER_RECORDED_TYPES.has(type) || type === POSITION_EXTENSION_TYPE || type === PERMISSION_EXTENSION_TYPE) {
     return bound ? { package_id: binding } : {};
   }
-  if (!PACKAGE_SLOTTED_STORE_TYPES.has(type)) return {};
+  if (!PACKAGE_ADDRESSED_HISTORY_META_TYPES.includes(type)) return {};
   return { package_id: bound ? binding : ENVIRONMENT_HISTORY_MARK };
 }
 

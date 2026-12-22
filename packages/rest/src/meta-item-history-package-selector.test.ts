@@ -156,6 +156,17 @@ describe('the history and rollback doors take `?package=`, the `/layers` spellin
             expect(answer.body?.code, JSON.stringify(answer.body)).toBe('VALIDATION_ERROR');
             expect(answer.body?.error, JSON.stringify(answer.body)).toContain('"package" selector');
         });
+
+        // [#42948] The selector's gate runs before any store read, so past it
+        // this engine-less protocol answers some other way: never that 400.
+        it(`${door}: PRESERVATION — a page and a dashboard take \`?package=\` (#42948)`, async () => {
+            for (const type of ['page', 'dashboard']) {
+                const { drive } = boot({ real: true });
+                const answer = await drive(method, path, { package: 'com.acme.alpha' }, body, { type, name: 'shared_item' });
+                expect(JSON.stringify(answer.body), type).not.toContain('"package\\" selector');
+                expect(answer.status, `${type}: ${JSON.stringify(answer.body)}`).not.toBe(400);
+            }
+        });
     }
 });
 

@@ -7,9 +7,11 @@
  * routed page sends the item page's `?package=` to `history()` and
  * `rollback()`, as the item page's own layered read does. `all` and the empty
  * spelling name no package, as on the server's doors; no `?package=`, no
- * `packageId` (CONTROL — a name one holder holds reads as before). A type
- * not stored per package (an object, a view, a page) is read and restored
- * bare even under `?package=`: the doors refuse the selector `400` there.
+ * `packageId` (CONTROL — a name one holder holds reads as before).
+ * [objectstack#42948] A page, dashboard, report, app, hook, book or analytics
+ * cube is addressed the same way. A type the doors do not address by package
+ * (an object, a view) is read and restored bare even under `?package=`: the
+ * doors refuse the selector `400` there.
  *
  * Real: the page, `HistoryPanel` and React Router. Stubbed: the metadata client and types.
  */
@@ -76,7 +78,20 @@ describe('History item tool — the item page\'s `?package=` names the holder (o
     await waitFor(() => expect(client.rollback).toHaveBeenCalledWith('flow', 'solo_flow', 1));
   });
 
-  it('a type not stored per package reads and restores bare under `?package=` (the doors refuse it 400 there)', async () => {
+  it.each(['dashboard', 'report', 'app', 'page', 'hook', 'book', 'analytics_cube'])('%s: `?package=` reaches history() and rollback() (objectstack#42948)', async (type) => {
+    renderAt(`/metadata/${type}/shared_item/history?package=com.acme.alpha`);
+    await waitFor(() =>
+      expect(client.history).toHaveBeenCalledWith(type, 'shared_item', { limit: 100, packageId: 'com.acme.alpha' }),
+    );
+    const [button] = await screen.findAllByTitle('Rollback to this version');
+    fireEvent.click(button!);
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByTestId('history-rollback-confirm-action'));
+    await waitFor(() =>
+      expect(client.rollback).toHaveBeenCalledWith(type, 'shared_item', 1, { packageId: 'com.acme.alpha' }),
+    );
+  });
+
+  it('a type not addressed by package reads and restores bare under `?package=` (the doors refuse it 400 there)', async () => {
     renderAt('/metadata/object/showcase_account/history?package=com.acme.alpha');
     await waitFor(() => expect(client.history).toHaveBeenCalledWith('object', 'showcase_account', { limit: 100 }));
     const [button] = await screen.findAllByTitle('Rollback to this version');

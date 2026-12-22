@@ -14,8 +14,15 @@ import { describe, expect, it } from 'vitest';
 // The source reaches `@objectstack/lint` lazily; pay that load at collection, never in a clocked case.
 import '@objectstack/lint';
 import { PackageScopedNameRefusedError, packageScopedRefusalMessage } from '@objectstack/core';
-import { PACKAGE_SLOTTED_METADATA_TYPES, isPackageSlottedMetaType } from '@objectstack/spec/api';
+import {
+    PACKAGE_ADDRESSED_HISTORY_META_TYPES,
+    PACKAGE_SLOTTED_METADATA_TYPES,
+    isPackageAddressedHistoryMetaType,
+    isPackageSlottedMetaType,
+} from '@objectstack/spec/api';
+import { PACKAGE_SCOPED_TYPES } from '@objectstack/metadata-core';
 import { historySlotOf, refusePackageSelectorOutsideSlottedTypes } from './protocol-history-slots.js';
+import { isNameHolderType } from './protocol-own-package-item.js';
 
 interface FakeOptions {
     candidates?: string[];
@@ -173,7 +180,7 @@ describe('historySlotOf: naming no package', () => {
     });
 });
 
-describe('historySlotOf: a type not stored per package', () => {
+describe('historySlotOf: a type these doors do not address by package', () => {
     it('?package= is refused 400 VALIDATION_ERROR on param "package"', async () => {
         const refused = await historySlotOf(fakeHost({}), { type: 'view', name: 'n', packageId: 'com.a' })
             .catch((error) => error);
@@ -185,25 +192,41 @@ describe('historySlotOf: a type not stored per package', () => {
     });
 });
 
-describe('the doors and the console read one list of by-package types', () => {
+describe('the doors and the console read one list of types addressed by package', () => {
     // The console names a package on the history and rollback doors only where
-    // `isPackageSlottedMetaType` answers true; the doors refuse `?package=`
+    // `isPackageAddressedHistoryMetaType` answers true; the doors refuse `?package=`
     // everywhere else. Pinned together so the two cannot disagree: a type the
     // console would name a package for is never refused here, and a type it
     // would not is.
     it('every type the console names a package for is accepted by the doors', () => {
-        expect(PACKAGE_SLOTTED_METADATA_TYPES.length).toBeGreaterThan(0);
-        for (const type of PACKAGE_SLOTTED_METADATA_TYPES) {
-            expect(isPackageSlottedMetaType(type), type).toBe(true);
+        expect(PACKAGE_ADDRESSED_HISTORY_META_TYPES.length).toBeGreaterThan(0);
+        for (const type of PACKAGE_ADDRESSED_HISTORY_META_TYPES) {
+            expect(isPackageAddressedHistoryMetaType(type), type).toBe(true);
             expect(() => refusePackageSelectorOutsideSlottedTypes(type, 'com.a'), type).not.toThrow();
         }
     });
 
     it('every type the console reads bare is refused the selector by the doors', () => {
-        for (const type of ['object', 'view', 'page', 'dashboard', 'report', 'app']) {
-            expect(isPackageSlottedMetaType(type), type).toBe(false);
+        for (const type of ['object', 'view', 'position', 'object_extension', 'picklist_extension']) {
+            expect(isPackageAddressedHistoryMetaType(type), type).toBe(false);
             expect(() => refusePackageSelectorOutsideSlottedTypes(type, 'com.a'), type).toThrow(/not stored per package/);
         }
+    });
+
+    it('[#42948] seven types are addressed by package here and still kept by name in the metadata service', () => {
+        const added = PACKAGE_ADDRESSED_HISTORY_META_TYPES.filter((type) => !isPackageSlottedMetaType(type));
+        expect([...added].sort()).toEqual(['analytics_cube', 'app', 'book', 'dashboard', 'hook', 'page', 'report']);
+        expect(PACKAGE_SLOTTED_METADATA_TYPES.filter((type) => !isPackageAddressedHistoryMetaType(type))).toEqual([]);
+        // Any `/meta/:type` spelling folds, as the item doors fold it.
+        expect(isPackageAddressedHistoryMetaType('dashboards')).toBe(true);
+    });
+
+    // The bare rollback is refused beside another package's own item of every
+    // type the read judges by holder; its remedy is `?package=` at this door.
+    it('[#42948] every type whose bare rollback counts name holders is addressed by package', () => {
+        const judged = PACKAGE_SCOPED_TYPES.filter((type) => isNameHolderType(type));
+        expect(judged.length).toBeGreaterThanOrEqual(20);
+        expect(judged.filter((type) => !isPackageAddressedHistoryMetaType(type))).toEqual([]);
     });
 });
 
