@@ -236,7 +236,7 @@ import { ApproverResolver } from './approval-service/approver-resolver.js';
 import { ApprovalRuns } from './approval-service/approval-runs.js';
 import { ApprovalDisplay } from './approval-service/approval-display.js';
 import { ApprovalNotifier } from './approval-service/approval-notifier.js';
-import { abandonedAmong, approvalKeyOf, isOfAnotherApproval, isOpen } from './approval-service/overlapping-approvals.js';
+import { abandonedAmong, approvalKeyOf, hasOpenRequest, isOfAnotherApproval } from './approval-service/overlapping-approvals.js';
 import {
   restoreFieldsOfOutcome,
   restoreOutcomeNarrowedTo,
@@ -7697,7 +7697,8 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // The newest request of each approval says how that approval stands.
     const latest = new Map<string, any>();
     for (const r of others) if (!latest.has(approvalKeyOf(r))) latest.set(approvalKeyOf(r), r);
-    const open = [...latest.values()].some((r: any) => isOpen(r));
+    const open = [...latest.values()].some((r: any) =>
+      hasOpenRequest(others.filter((o: any) => approvalKeyOf(o) === approvalKeyOf(r)), r));
     if (raw.status !== 'returned') return { open, statusFields: [] };
     const abandoned = await abandonedAmong({ engine: this.engine, systemContext: SYSTEM_CTX }, [...latest.values()]);
     const openedAt = new Date(raw.created_at).getTime();

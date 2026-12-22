@@ -396,8 +396,8 @@ function markedAsOwnWrite(context: ExecutionContext, requestId: string, ownFlow:
 /**
  * Restore the record of `at.request` (see the header). Answers the outcome,
  * or `undefined` where the transition restores nothing: the node switches the
- * restore off, the request holds no prior values or an empty set, or a
- * `restore` row is already on its trail.
+ * restore off, or the request holds no prior values or an empty set, and no
+ * other approval left it a field; or a `restore` row is already on its trail.
  */
 export async function restorePriorValues(
   host: PriorValuesRestoreHost,
@@ -408,22 +408,28 @@ export async function restorePriorValues(
   const object = String(request.object_name ?? '');
   const recordId = String(request.record_id ?? '');
   const log = { request: requestId, object, record: recordId };
-  if (!requestId || !object || !recordId || restoreSwitchedOff(request)) return undefined;
+  if (!requestId || !object || !recordId) return undefined;
 
   let prior: Record<string, unknown> | null | undefined;
   let overlap: OverlappingApprovals | undefined;
+  /** The answer where the approval's own set is not recorded and nothing else is put back. */
+  let unrecorded: ApprovalRestoreOutcome | undefined;
   try {
     if (await hasRestoreRow(host, requestId)) return undefined;
-    const carry = carriedPriorValues(await approvalRequests(host, request));
-    if (!carry || carry.carried === undefined) {
-      const notRecorded = carry?.unrecorded ?? 'opened_before_recording';
-      host.logger?.warn?.('[approvals] the request ended without its approval and its prior values are not recorded: the record was not put back', {
-        ...log, reason: notRecorded,
-      });
-      return { status: 'not_recorded', restored: [], skipped: [], notRecorded };
-    }
-    prior = carry.carried;
     overlap = await overlappingApprovals(host, request);
+    // The switch is the node's own (R6): the fields of an approval that left
+    // them to this one are put back all the same.
+    if (!restoreSwitchedOff(request)) {
+      const carry = carriedPriorValues(await approvalRequests(host, request));
+      if (!carry || carry.carried === undefined) {
+        const notRecorded = carry?.unrecorded ?? 'opened_before_recording';
+        host.logger?.warn?.('[approvals] the request ended without its approval and its prior values are not recorded: its own changes were not put back', {
+          ...log, reason: notRecorded,
+        });
+        unrecorded = { status: 'not_recorded', restored: [], skipped: [], notRecorded };
+      }
+      prior = carry?.carried;
+    }
   } catch (err: any) {
     host.logger?.warn?.('[approvals] the request ended without its approval and its prior values could not be read: the record was not put back', {
       ...log, error: err?.message ?? String(err),
@@ -431,7 +437,7 @@ export async function restorePriorValues(
     return { status: 'not_recorded', restored: [], skipped: [], notRecorded: 'unreadable' };
   }
   if (!isPlainObject(prior)) {
-    if (!overlap) return undefined;
+    if (!overlap) return unrecorded;
     prior = {};
   }
 
@@ -483,7 +489,7 @@ export async function restorePriorValues(
       }
       // [R5] An empty set (the save changed only the status mirror field or
       // stamped fields) restores nothing: no row, no outcome.
-      if (Object.keys(set).length === 0) return undefined;
+      if (Object.keys(set).length === 0) return unrecorded;
       const decided = decide(set, live, held.opening_reading, at.movedTest, types, closed);
       fields = decided.fields;
       if (Object.keys(decided.write).length === 0) break;

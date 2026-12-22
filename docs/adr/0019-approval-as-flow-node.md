@@ -686,15 +686,23 @@ around the window.
 >    a prior value of the triggering save was read as the approval opened, one that joined the set
 >    in a revise window as the request was sent back.
 > 4. **What an approval changed** is what R2 and this section say: the fields of its triggering
->    save, and those that changed in one of its revise windows, whoever changed them. A window
->    during which another approval was approved counts from the approved values, and only once the
->    request was submitted again: until then nothing in it was put to an approver, and it stays.
+>    save, and those that hold another value as one of its revise windows closes than as it opened,
+>    whoever changed them. A window during which another approval was approved counts from the
+>    approved values, and only once the request was submitted again: until then nothing in it was
+>    put to an approver, and it stays.
 > 5. **Nothing more is stored.** The restore reads the readings that every request on the record
 >    already holds, each with its time. The set of a request never changes for another approval's
 >    sake, and the approver's view shows what that approval's own save replaced, as before.
->    [R4](#r4--the-restore-write)'s moved-value test and [R7](#r7--beside-adr-0162-a-restore-never-writes-a-closed-value)'s closed values
->    apply to the request that ends last.
-> 6. **The status field.** A `returned` request that is closed writes it only where no approval
+>    [R4](#r4--the-restore-write)'s moved-value test and the closed values of
+>    [R7](#r7--beside-adr-0162-a-restore-never-writes-a-closed-value) apply to the request that
+>    ends last.
+> 6. **The switch and the unrecorded set are an approval's own.** A node that switches the restore
+>    off ([R6](#r6--the-node-key-and-what-validate-says)) keeps the changes of its own approval on
+>    the record, and an approval whose set is not recorded has none to put back. Where such an
+>    approval ends last, the fields that others left are put back all the same. The answer and the
+>    trail row then name those fields; that the approval's own set is not recorded is in the server
+>    log. Where no other approval left a field, both stay as R5 and R6 say.
+> 7. **The status field.** A `returned` request that is closed writes it only where no approval
 >    opened after it mirrors onto the same field, an abandoned one not counted. A `pending`
 >    request writes its own. No restore puts back a field that one of the overlapping approvals
 >    mirrors onto.

@@ -23,6 +23,10 @@
  * counts from the approved values, and only once its request was submitted
  * again: until then nothing in it was put to an approver.
  *
+ * An approval whose node switches the restore off, or whose set is not
+ * recorded, keeps its own changes. Where it ends last, the fields the others
+ * left are put back all the same.
+ *
  * A leaf module: it imports nothing from `../approval-service.ts`.
  */
 
@@ -59,9 +63,9 @@ export function isOfAnotherApproval(other: Row, request: Row): boolean {
     : String(other.flow_run_id ?? '') !== String(request.flow_run_id ?? '');
 }
 
-/** Whether an approval whose newest request is `latest` still has a request open. */
-export function isOpen(latest: Row): boolean {
-  return latest.status === 'pending' || latest.status === 'returned';
+/** Whether the approval of `requests` has one open: any `pending` one, or its newest, sent back. */
+export function hasOpenRequest(requests: readonly Row[], newest: Row): boolean {
+  return newest.status === 'returned' || requests.some((r) => r.status === 'pending');
 }
 
 /**
@@ -164,7 +168,7 @@ export async function overlappingApprovals(host: OverlapHost, request: Row): Pro
 
 function asApproval(requests: Row[], abandonedAt?: number): Approval {
   const last = requests[requests.length - 1];
-  const open = isOpen(last);
+  const open = hasOpenRequest(requests, last);
   const endedAt = open ? undefined
     : last.status === 'rejected' || last.status === 'recalled' ? timeOf(last.completed_at) : abandonedAt;
   const config = parseJson<Values>(last.node_config_json, {});
@@ -237,19 +241,19 @@ function changesOf(approval: Approval, readings: readonly Reading[], live: Value
     const joined = isValues(held.prior_values) ? Object.entries(held.prior_values).filter(([f, v]) =>
       f in held.send_back_reading! && sameHeldValue(held.send_back_reading![f], v)) : [];
     out.push({ at: sentBackAt, values: Object.fromEntries(joined) });
-    // And those that joined it earlier and changed again: any later reading
-    // taken in the window that differs from the one it opened on.
+    // And those that joined it earlier and changed again.
     const next = requests.slice(i + 1).find((one) => timeOf(one.created_at) > sentBackAt);
     const closedAt = next ? timeOf(next.created_at) : approval.endedAt ?? Infinity;
     const spans = sentBackAt < since.at && since.at < closedAt;
     if (spans && !next) continue;
     const from: Reading | undefined = spans ? (since.values && { at: since.at, values: since.values }) : { at: sentBackAt, values: held.send_back_reading };
     if (!from) continue;
-    const later = readings.filter((one) => one.at > from.at && one.at <= closedAt).map((one) => one.values);
-    if (closedAt === Infinity) later.push(live);
+    // The last value read in the window: one that changed and came back did not change (R8).
+    const last: Values = Object.assign({}, ...readings.filter((one) => one.at > from.at && one.at <= closedAt).map((one) => one.values),
+      closedAt === Infinity ? live : {});
     out.push({
       at: from.at,
-      values: Object.fromEntries(Object.entries(from.values).filter(([f, v]) => later.some((one) => f in one && !sameHeldValue(one[f], v)))),
+      values: Object.fromEntries(Object.entries(from.values).filter(([f, v]) => f in last && !sameHeldValue(last[f], v))),
     });
   }
   return out.filter((one) => one.at >= since.at);

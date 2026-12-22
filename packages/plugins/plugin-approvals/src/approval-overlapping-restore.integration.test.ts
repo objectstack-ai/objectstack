@@ -7,8 +7,9 @@
  * value somebody else changed meanwhile stays, and while another approval that
  * opened since is still open, nothing moves.
  *
- * `the rule` runs seeded random orders of up to three approvals and checks the
- * record against a model of that rule. `OVERLAP_SEQUENCES` and `OVERLAP_SEED`
+ * `the rule` runs seeded random orders of up to three approvals, some with the
+ * restore switched off on their nodes and some opened before requests recorded
+ * what they read, and checks the record against a model of that rule. `OVERLAP_SEQUENCES` and `OVERLAP_SEED`
  * run more, or others; a failure names its sequence.
  *
  * The real kernel, engine, automation service, approval nodes and record lock,
@@ -62,9 +63,9 @@ const INVOICE = { ...MEMO, name: 'crm_invoice', label: 'Invoice', closedStates: 
 
 const edge = (source: string, target: string, label?: string, type?: string) =>
   ({ id: `${source}_${target}`, source, target, ...(label ? { label } : {}), ...(type ? { type } : {}) });
-const step = (id: string, approvalStatusField?: string) => ({
+const step = (id: string, approvalStatusField?: string, restorePriorValues = true) => ({
   id, type: 'approval', label: id,
-  config: { approvers: [{ type: 'user', value: 'ann' }], behavior: 'first_response', maxRevisions: 50, ...(approvalStatusField ? { approvalStatusField } : {}) },
+  config: { approvers: [{ type: 'user', value: 'ann' }], behavior: 'first_response', maxRevisions: 50, restorePriorValues, ...(approvalStatusField ? { approvalStatusField } : {}) },
 });
 const flow = (name: string, nodes: unknown[], edges: unknown[]) => ({
   name, label: name, type: 'autolaunched',
@@ -76,19 +77,20 @@ const FLOWS = [
     edge('start', 'first'), edge('first', 'boom', 'approve'), { ...edge('first', 'end', 'reject'), id: 'first_reject' }, edge('boom', 'second'),
     edge('second', 'end', 'approve'), { ...edge('second', 'end', 'reject'), id: 'second_reject' },
   ]),
-  ...[['one_step', 'approval_status'], ['one_step_no_field', undefined]].map(([name, field]) => flow(name!, [step('only', field), { id: 'revise', type: 'approval_revise', label: 'Revise' }], [
+  ...([['one_step', true], ['one_step_keep', false]] as const).map(([name, restores]) => flow(name, [step('only', 'approval_status', restores), { id: 'revise', type: 'approval_revise', label: 'Revise' }], [
     edge('start', 'only'), edge('only', 'end', 'approve'), { ...edge('only', 'end', 'reject'), id: 'only_reject' },
     edge('only', 'revise', 'revise'), edge('revise', 'only', 'resubmit', 'back'),
   ])),
-  flow('two_wait', [
-    step('first', 'approval_status'), { id: 'hold', type: 'hold', label: 'Hold' }, step('second', 'approval_status'),
+  // `_keep`: the restore is switched off on every step.
+  ...([['two_wait', true], ['two_wait_keep', false]] as const).map(([name, restores]) => flow(name, [
+    step('first', 'approval_status', restores), { id: 'hold', type: 'hold', label: 'Hold' }, step('second', 'approval_status', restores),
     { id: 'revise_first', type: 'approval_revise', label: 'Revise' }, { id: 'revise_second', type: 'approval_revise', label: 'Revise' },
   ], [
     edge('start', 'first'), edge('first', 'hold', 'approve'), { ...edge('first', 'end', 'reject'), id: 'first_reject' }, edge('hold', 'second'),
     edge('second', 'end', 'approve'), { ...edge('second', 'end', 'reject'), id: 'second_reject' },
     edge('first', 'revise_first', 'revise'), edge('revise_first', 'first', 'resubmit', 'back'),
     edge('second', 'revise_second', 'revise'), edge('revise_second', 'second', 'resubmit', 'back'),
-  ]),
+  ])),
 ];
 
 let dir: string;
@@ -202,20 +204,48 @@ const DOORS = [
   },
 ];
 
+type Values = Record<string, unknown>;
+
 /** One approval of a random sequence. */
-interface Running { flow: 'one_step' | 'two_wait'; state: 'pending' | 'returned' | 'waiting' | 'ended'; request: string; run: string; spansAnApproval?: boolean }
+interface Running {
+  twoSteps: boolean;
+  state: 'pending' | 'returned' | 'waiting' | 'ended';
+  request: string;
+  run: string;
+  /** Its end puts its changes back: not where its nodes switch the restore off, or it opened before its readings were recorded. */
+  restores: boolean;
+  /** The moves at which its requests opened. */
+  opened: number[];
+  /** What the record held as its open revise window began, or as another approval was approved in it. */
+  window?: { values: Values; since: number };
+  /** Another approval was approved in its open revise window. */
+  spansAnApproval?: boolean;
+}
+
+/** One field changed, by an approval's own save, and in the open revise windows of others. */
+interface Change { field: string; before: unknown; by?: Running; windows: Set<Running>; notSubmitted: Set<Running> }
+
 type Move = [what: string, approval?: Running];
 
 /** A random sequence of approvals on one record, beside a model of what the rule leaves there. */
 class Sequence {
   readonly log: string[] = [];
   private readonly approvals: Running[] = [];
-  private readonly base: Record<string, unknown> = { amount: 100, note: 'old', stage: 's0' };
+  private changes: Change[] = [];
+  /** The approvals that ended and left their changes to one still open. */
+  private left: Running[] = [];
   private value = 100;
+  private at = 0;
   private seed: number;
   private id = '';
+  /** Up to this move, requests hold no readings, as before they were recorded. */
+  private readonly recordedFrom: number;
 
-  constructor(seed: number) { this.seed = seed; for (let i = 0; i < 5; i++) this.pick(1); }
+  constructor(seed: number) {
+    this.seed = seed;
+    for (let i = 0; i < 5; i++) this.pick(1);
+    this.recordedFrom = this.pick(4) ? 0 : 1 + this.pick(5);
+  }
 
   private pick(n: number): number {
     this.seed = (this.seed * 1664525 + 1013904223) % 4294967296;
@@ -223,12 +253,12 @@ class Sequence {
   }
 
   /** New values of the amount, the note, or both. */
-  private values(): Record<string, unknown> {
+  private values(): Values {
     const amount = (this.value += 100);
     return [{ amount }, { note: `n${amount}` }, { amount, note: `n${amount}` }][this.pick(3)];
   }
 
-  private async held(): Promise<Record<string, unknown>> {
+  private async held(): Promise<Values> {
     const { amount, note, stage } = await recordOf('crm_memo', this.id);
     return { amount, note, stage };
   }
@@ -245,7 +275,7 @@ class Sequence {
       const alone = open.length === 1 && !last;
       add(alone ? 0 : 1, 'recall', pending);
       add(alone ? 0 : 1, 'reject', pending);
-      add(alone && pending.flow === 'one_step' ? 0 : 1, 'approve', pending);
+      add(alone && !pending.twoSteps ? 0 : 1, 'approve', pending);
       add(last ? 0 : 4, 'sendBack', pending);
       return out;
     }
@@ -253,61 +283,114 @@ class Sequence {
     if (last) return out;
     add(this.approvals.length < 3 ? 5 : 0, 'open');
     for (const a of returned) { add(1, 'resubmit', a); add(2, 'editAndResubmit', a); }
-    // An edit in a revise window that is not submitted again stays where another approval was approved in the window.
-    if (returned.length > 0 && !returned.some((a) => a.spansAnApproval)) add(1, 'edit');
-    // A change in a revise window is the approval's own (ADR-0019 R8), so somebody else's is made outside one.
-    if (returned.length === 0 && open.length > 0) add(1, 'somebodyElse');
+    if (returned.length > 0) add(1, 'edit');
+    else if (open.length > 0) add(1, 'somebodyElse');
     return out;
   }
 
   async run(): Promise<void> {
     this.id = await record();
     const length = 6 + this.pick(8);
-    for (let i = 0; ; i++) {
-      const moves = this.moves(i >= length);
+    for (this.at = 0; ; this.at++) {
+      const moves = this.moves(this.at >= length);
       if (moves.length === 0) return;
       await this.make(moves[this.pick(moves.length)]);
     }
   }
 
+  /** What a save changed: the approval's that made it, and that of every approval in a revise window (ADR-0019 R8). */
+  private changed(before: Values, after: Values, by?: Running): void {
+    const windows = this.approvals.filter((a) => a.state === 'returned');
+    for (const field of Object.keys(before)) {
+      if (before[field] === after[field]) continue;
+      this.changes.push({
+        field, before: before[field], by, windows: new Set(windows), notSubmitted: new Set(windows.filter((a) => a.spansAnApproval)),
+      });
+    }
+  }
+
+  /** The window of `a` closes on `now`: a field that is back at its first value there did not change in it. */
+  private closeWindow(a: Running, now: Values): void {
+    for (const c of a.window ? this.changes.slice(a.window.since) : []) if (now[c.field] === a.window!.values[c.field]) c.windows.delete(a);
+    a.window = undefined;
+    a.spansAnApproval = false;
+  }
+
+  /** The rule: the record as `a` ends without approving, once no approval is open. */
+  private afterTheLast(a: Running, now: Values): Values {
+    const ending = new Set([...this.left, a].filter((one) => one.restores));
+    const out = { ...now };
+    for (const field of Object.keys(now)) {
+      const first = this.changes.find((c) => c.field === field
+        && ((c.by && ending.has(c.by)) || [...c.windows].some((one) => ending.has(one) && !c.notSubmitted.has(one))));
+      if (first) out[field] = first.before;
+    }
+    return out;
+  }
+
   private async make([what, a]: Move): Promise<void> {
     const before = await this.held();
     const pendingRequest = async () => (await requestsOn(this.id)).find((r) => r.status === 'pending');
+    const save = async (values: Values) => {
+      await ql.update('crm_memo', { id: this.id, ...values }, { context: SYS });
+      this.changed(before, { ...before, ...values });
+    };
+    const opened = async (one: Running) => {
+      Object.assign(one, { request: (await pendingRequest()).id, state: 'pending' });
+      one.opened.push(this.at);
+    };
     let ended = false;
     if (what === 'open') {
-      const flowName = this.pick(2) ? 'one_step' : 'two_wait';
-      const request = await submit('crm_memo', this.id, this.values(), flowName);
-      this.approvals.push({ flow: flowName, state: 'pending', request, run: (await pendingRequest()).flow_run_id });
+      const [twoSteps, keep] = [this.pick(2) === 1, this.pick(4) === 0];
+      const values = this.values();
+      const request = await submit('crm_memo', this.id, values, `${twoSteps ? 'two_wait' : 'one_step'}${keep ? '_keep' : ''}`);
+      const one: Running = {
+        twoSteps, state: 'pending', request, run: (await pendingRequest()).flow_run_id,
+        restores: !keep && this.at >= this.recordedFrom, opened: [this.at],
+      };
+      this.changed(before, { ...before, ...values }, one);
+      this.approvals.push(one);
+      a = one;
     } else if (what === 'edit') {
-      await ql.update('crm_memo', { id: this.id, ...this.values() }, { context: SYS });
+      await save(this.values());
     } else if (what === 'somebodyElse') {
-      this.base.stage = `s${(this.value += 100)}`;
-      await ql.update('crm_memo', { id: this.id, stage: this.base.stage }, { context: SYS });
+      await save({ stage: `s${(this.value += 100)}` });
     } else if (what === 'resubmit' || what === 'editAndResubmit') {
-      if (what === 'editAndResubmit') await ql.update('crm_memo', { id: this.id, ...this.values() }, { context: SYS });
+      if (what === 'editAndResubmit') await save(this.values());
       await svc.resubmit(a!.request, { actorId: 'owner' } as any, as('owner'));
-      Object.assign(a!, { request: (await pendingRequest()).id, state: 'pending' });
+      for (const c of this.changes) c.notSubmitted.delete(a!);
+      this.closeWindow(a!, await this.held());
+      await opened(a!);
     } else if (what === 'continue') {
       await automation.resume(a!.run, {} as any);
-      Object.assign(a!, { request: (await pendingRequest()).id, state: 'pending' });
+      await opened(a!);
     } else {
       const first = (await requestsOn(this.id)).find((r) => r.id === a!.request).flow_node_id === 'first';
       await act(a!.request, what as Ends);
+      if (a!.state === 'returned') this.closeWindow(a!, before);
+      if (what === 'sendBack') a!.window = { values: before, since: this.changes.length };
       a!.state = what === 'sendBack' ? 'returned' : what === 'approve' && first ? 'waiting' : 'ended';
-      a!.spansAnApproval = false;
       if (a!.state === 'ended' && what === 'approve') {
-        Object.assign(this.base, before);
-        for (const one of this.approvals) one.spansAnApproval = one.state === 'returned';
+        this.changes = [];
+        for (const one of this.approvals) if (one.state === 'returned') Object.assign(one, { spansAnApproval: true, window: { values: before, since: 0 } });
+      } else {
+        ended = a!.state === 'ended';
       }
-      ended = a!.state === 'ended';
+    }
+    if (this.at < this.recordedFrom) {
+      for (const r of await requestsOn(this.id)) await ql.update('sys_approval_request', { id: r.id, prior_values_json: null }, { context: SYS });
     }
     await new Promise((r) => setTimeout(r, 3));
     const after = await this.held();
-    this.log.push(`${what}${a ? ` ${this.approvals.indexOf(a) + 1}` : ''} -> ${Object.values(after).join('/')}`);
+    this.log.push(`${what}${a ? ` ${this.approvals.indexOf(a) + 1}${a.restores ? '' : ' (keeps)'}` : ''} -> ${Object.values(after).join('/')}`);
     if (!ended) return;
+
     const open = this.approvals.filter((one) => one.state !== 'ended');
-    if (open.length === 0) expect(after, this.log.join(' | ')).toEqual(this.base);
+    if (open.length === 0) expect(after, this.log.join(' | ')).toEqual(this.afterTheLast(a!, before));
     else if (open.some((one) => one.state === 'pending')) expect(after, this.log.join(' | ')).toEqual(before);
+    // It put back what it could, or left its changes to one that opened since and is still open.
+    const waits = (one: Running) => open.some((o) => o.opened.some((at) => at > one.opened[0]));
+    this.left = waits(a!) ? [...this.left, a!] : this.left.filter(waits);
   }
 }
 
@@ -446,6 +529,41 @@ describe('two approvals on one record', () => {
 
     expect(own).toMatchObject({ amount: 500 });
     expect(await priorOf(second)).toEqual(own);
+  });
+});
+
+describe('an approval that ends last and puts none of its own changes back', () => {
+  /** The first at 500, open again after the second, which changed both fields and left them to it. */
+  async function last(flowName: string, before?: (id: string) => Promise<void>): Promise<{ id: string; round: string }> {
+    const id = await record();
+    const first = await submit('crm_memo', id, { amount: 500 }, flowName);
+    await before?.(id);
+    await act(first, 'sendBack');
+    await before?.(id);
+    const second = await submit('crm_memo', id, { amount: 900, note: 'new' });
+    await act(second, 'sendBack');
+    await svc.resubmit(first, { actorId: 'owner' } as any, as('owner'));
+    const round = (await requestsOn(id)).find((r) => r.status === 'pending').id;
+    await act(second, 'recall');
+    return { id, round };
+  }
+
+  it.each(['reject', 'recall'] as const)('its node switches the restore off, and it ends by a %s: the other one\'s fields go back', async (how) => {
+    const { id, round } = await last('one_step_keep');
+
+    await act(round, how);
+
+    expect(await recordOf('crm_memo', id)).toMatchObject({ amount: 500, note: 'old' });
+  });
+
+  it('it opened before requests recorded what they read: the other one\'s fields go back', async () => {
+    const { id, round } = await last('one_step', async (memo) => {
+      for (const r of await requestsOn(memo)) await ql.update('sys_approval_request', { id: r.id, prior_values_json: null }, { context: SYS });
+    });
+
+    await act(round, 'reject');
+
+    expect(await recordOf('crm_memo', id)).toMatchObject({ amount: 500, note: 'old' });
   });
 });
 

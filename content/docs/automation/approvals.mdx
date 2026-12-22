@@ -1784,9 +1784,10 @@ record before the first one ends. When one of them ends without its approval, by
 any of these writers or by a rejection, each field it changed goes back to the
 value of the last approval that was approved, or, where none was, to the earliest
 value. While another approval that opened since is still open, nothing is put
-back: the one that ends last puts back the fields of all of them. A change made
-in a revise window during which another approval was approved stays, unless the
-request was submitted again. A returned request that is closed writes its mirror
+back: the one that ends last puts back the fields of all of them. Where its own
+node switches the restore off, its own changes stay and the others' still go
+back. A change made in a revise window during which another approval was approved
+stays, unless the request was submitted again. A returned request that is closed writes its mirror
 field, as above, only where no newer approval mirrors onto the same field; a
 pending one always writes its own.
 
