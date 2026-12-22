@@ -56,6 +56,9 @@ import { MetadataResourceListPage } from './ResourceListPage';
 import { registerDefaultMetadataSchemas } from './default-schemas';
 import { t, tFormat, translateMetadataType } from './i18n';
 import { initRuntimeConfig, resetRuntimeConfigForTesting } from '../../runtime-config';
+import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
+
+await loadStudioCatalogue('zh');
 
 registerDefaultMetadataSchemas();
 
@@ -164,7 +167,7 @@ describe('the agent list where the plan has no customer agents (objectstack#4314
     localeFixture.current = 'zh-CN';
     await serve({ features: { customerAgents: false }, upgradeUrl: UPGRADE });
     mount('agent', HOLDER);
-    const link = (await row()).querySelector('a') ?? screen.getByRole('link', { name: /One agent/ });
+    const link = await screen.findByRole('link', { name: 'One agent' }, { timeout: 8000 });
     expect(link).toHaveAttribute('href', expect.stringContaining('fs_agent_one'));
     expect(screen.getByTestId('paid-feature-chip')).toHaveTextContent('付费功能');
     expect(createButtons()).toHaveLength(0);
