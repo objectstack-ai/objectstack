@@ -34,6 +34,7 @@
  */
 
 import '@testing-library/jest-dom/vitest';
+import '@objectstack/formula/eval-permissions';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, render, screen, cleanup, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
