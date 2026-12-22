@@ -274,6 +274,11 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
             // [#35726] The op being run when a throw left the transaction; see
             // {@link FailedBatchOperation}.
             let failedOperation: FailedBatchOperation | undefined;
+            // [#42729] Set only while the version phase runs: its refusal is
+            // the single-record door's, so it is answered for the op's object
+            // as `PATCH` / `DELETE /data/:object/:id` answer it (`object` in
+            // the 409 body), plus `failedOperation`.
+            let versionPhaseObject: string | undefined;
             try {
                 const environmentId = isScoped ? req.params?.environmentId : undefined;
                 const context = await this.resolveExecCtx(environmentId, req);
@@ -544,6 +549,7 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                     for (const [index, op] of ops.entries()) {
                         if (op.expectedVersion === undefined) continue;
                         failedOperation = { index, object: op.object };
+                        versionPhaseObject = op.object;
                         await p.assertRecordVersion!({
                             object: op.object,
                             id: String(batchOpRowAddress(op, op.data)),
@@ -551,6 +557,7 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                             context: trxCtx,
                         });
                     }
+                    versionPhaseObject = undefined;
                     const out: any[] = [];
                     for (const [index, op] of ops.entries()) {
                         failedOperation = { index, object: op.object };
@@ -657,7 +664,7 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                 // [#32250] A package-scoped refusal names its candidates
                 // (`details.candidates`), as on every `/data` door.
                 // [#35726] An op's own failure names that op (`failedOperation`).
-                handleRouteError(namingFailedOperation(res, failedOperation), error, undefined, PACKAGE_SCOPED_CANDIDATES);
+                handleRouteError(namingFailedOperation(res, failedOperation), error, versionPhaseObject, PACKAGE_SCOPED_CANDIDATES);
             }
         },
         metadata: {
