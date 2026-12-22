@@ -186,3 +186,17 @@ describe('emulateBatchTransaction — MutationEvents fire exactly once per op', 
     expect(stored).toMatchObject({ project: 'p1' });
   });
 });
+
+describe('emulateBatchTransaction — an operation\'s version token (objectstack#42729)', () => {
+  it('forwards expectedVersion as the single write\'s ifMatch on update and delete, and sends none when absent', async () => {
+    const ds = makeRecordingDataSource();
+    await emulateBatchTransaction(ds, [
+      { object: 'invoice', action: 'update', id: 'i1', data: { memo: 'x' }, expectedVersion: '2026-01-01T00:00:00.000Z' },
+      { object: 'invoice_line', action: 'delete', id: 'l1', expectedVersion: '2026-01-02T00:00:00.000Z' },
+      { object: 'invoice_line', action: 'update', id: 'l2', data: { qty: 2 } },
+    ]);
+    expect(ds.update).toHaveBeenNthCalledWith(1, 'invoice', 'i1', { memo: 'x' }, { ifMatch: '2026-01-01T00:00:00.000Z' });
+    expect(ds.delete).toHaveBeenCalledWith('invoice_line', 'l1', { ifMatch: '2026-01-02T00:00:00.000Z' });
+    expect((ds.update as any).mock.calls[1]).toEqual(['invoice_line', 'l2', { qty: 2 }]);
+  });
+});

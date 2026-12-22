@@ -76,7 +76,10 @@
  *    the parse; nothing is dropped, so there is nothing to report.
  *  - **unions** → the union of the members' declared keys (an author may
  *    legally write any member's key); lintable only if at least one member
- *    strips and none passes unknowns through.
+ *    strips and none passes unknowns through. A union that also has a record
+ *    member (a locale map beside a `template` envelope) is linted only when
+ *    the authored value carries a key an object member declares; a value with
+ *    none is the record's, whose author-chosen keys survive the parse.
  */
 
 import {
@@ -184,6 +187,22 @@ function keyPosture(schema: unknown, depth = 0): KeyPosture | null {
 }
 
 /**
+ * Does the record member of `unionDef` keep `raw` whole? True when the union
+ * has a direct record member (an inline locale map `{ en, "zh-CN" }` beside a
+ * `template` envelope, #41390) and `raw` carries none of the keys its object
+ * members declare: no object member is what the author wrote, and the record's
+ * keys are author-chosen names that survive the parse. One declared key
+ * (`dialect`, `source`) and the value is an object member's, which strips.
+ */
+function recordMemberKeeps(unionDef: any, declared: ReadonlySet<string>, raw: Record<string, unknown>): boolean {
+  if (Object.keys(raw).some((key) => declared.has(key))) return false;
+  return (unionDef.options ?? []).some((option: unknown) => {
+    const u = unwrap(option);
+    return (u?.def ?? u?._def)?.type === 'record';
+  });
+}
+
+/**
  * The schema the parse applies to ONE ENTRY of `collection`, read off the stack
  * schema's own shape — see the `#10039` section of the module docblock for why
  * this and not `getMetadataTypeSchema(type)`.
@@ -279,7 +298,9 @@ const NESTED_SURFACES: Readonly<
  * the parse already rejects:
  *   - `strict`      → silent, the parse is loud on its own.
  *   - `passthrough` → silent, the key legally survives.
- *   - `strip`       → reported, and the descent continues through it.
+ *   - `strip`       → reported, and the descent continues through it. The one
+ *     exception is a record a union's record member keeps
+ *     ({@link recordMemberKeeps}): silent, its keys legally survive.
  *
  * Unions descend only when the authored value picks a branch unambiguously (a
  * discriminated union whose discriminator the author actually wrote). Otherwise
@@ -318,7 +339,8 @@ function descend(
       return;
     }
     const merged = keyPosture(u);
-    if (merged?.mode === 'strip' && merged.keys.size > 0 && isPlainRecord(raw)) {
+    if (merged?.mode === 'strip' && merged.keys.size > 0 && isPlainRecord(raw)
+      && !recordMemberKeeps(d, merged.keys, raw)) {
       lintAuthoredRecordKeys(raw, merged.keys, guidance, surface, path, out);
     }
     return;

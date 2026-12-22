@@ -712,6 +712,30 @@ describe('createAuthClient — a sign-in refusal carries the body details (objec
   });
 });
 
+// objectstack#43177 — the phone doors read the body themselves; their refusals
+// carry `details` too, beside the code, message and status they always kept.
+describe('createAuthClient — a phone door refusal carries the body details (objectstack#43177)', () => {
+  const REFUSAL = { code: 'PASSWORD_POLICY_VIOLATION', message: 'no', details: { cause: 'dev_seed_password' } };
+
+  it('the phone reset', async () => {
+    const { mockFn } = createMockFetch({ '/phone-number/reset-password': { status: 400, body: REFUSAL } });
+    const client = createAuthClient({ baseURL: 'http://localhost/api/auth', fetchFn: mockFn });
+    await expect(client.resetPasswordWithPhoneOtp('+15550000000', '123456', 'admin123')).rejects.toMatchObject({
+      ...REFUSAL,
+      status: 400,
+    });
+  });
+
+  it('CONTROL: a refusal with no body keeps the status sentence', async () => {
+    const { mockFn } = createMockFetch({ '/phone-number/reset-password': { status: 429, body: {} } });
+    const client = createAuthClient({ baseURL: 'http://localhost/api/auth', fetchFn: mockFn });
+    await expect(client.resetPasswordWithPhoneOtp('+15550000000', '123456', 'x')).rejects.toMatchObject({
+      message: 'Auth request failed with status 429',
+      status: 429,
+    });
+  });
+});
+
 // objectstack#39117 — the console's Remove member sends the key better-auth's
 // remove-member endpoint reads. The body is judged by the endpoint's OWN body
 // schema, read off the real `organization()` server plugin rather than copied
