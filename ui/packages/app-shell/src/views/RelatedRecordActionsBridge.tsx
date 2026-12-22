@@ -36,6 +36,9 @@
  *                 (`notifyRelatedChanged`). URL-driven means browser Back
  *                 closes the overlay and a refresh reopens it STILL correctly
  *                 parent-linked.
+ *   - 导入      → the list page's import wizard, over the parent detail, with
+ *                 the parent filled in on every row (objectstack#42538,
+ *                 `./relatedListImport.ts`)
  *   - 删        → `dataSource.delete(child, id)` (RelatedList shows the confirm
  *                 dialog and refreshes afterwards)
  *   - 查看全部  → the child object's list page scoped to this parent
@@ -79,7 +82,7 @@
  * directions below are the record header's verbatim.
  */
 
-import { useCallback, useMemo, useRef } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useHref, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   RelatedRecordActionsProvider,
@@ -106,6 +109,8 @@ import { resolveRecordFormTarget } from '../utils/recordFormNavigation.js';
 import { opensInRecordDrawer, useRecordDrawer } from './recordDrawerContext.js';
 import { recordPagePushState } from './recordPagePush.js';
 import { usePhoneViewport } from '../hooks/usePhoneViewport.js';
+import { relatedListImportOf, type RelatedListImportTarget } from './relatedListImport.js';
+import { RelatedListImportWizard } from './RelatedListImportWizard.js';
 
 /**
  * Notify open related lists for `objectName` to refetch.
@@ -598,6 +603,9 @@ export function RelatedRecordActionsBridge({
     [runner, objects],
   );
 
+  // The related list whose Import was pressed, while its wizard is open.
+  const [importTarget, setImportTarget] = useState<RelatedListImportTarget | null>(null);
+
   const value = useMemo<RelatedRecordActionsValue>(
     () => ({
       resolve: ({ objectName, relationshipField, parentId, filter }) => {
@@ -678,6 +686,14 @@ export function RelatedRecordActionsBridge({
           parentId == null ||
           parentId === '' ||
           createKeepsField(childDef, objectName, relationshipField, perms);
+        // objectstack#40888 — a record pointer list (`referenceVia`) links
+        // through a PAIR: the id half is the relationship field, and the other
+        // half, the object name, is the value the list itself scopes its rows
+        // by (`filter[via]`, written by `deriveRelatedLists`). New and Import
+        // both carry it.
+        const pointerSeed = relationshipField && parentId != null && parentId !== ''
+          ? recordPointerSeedOf(childDef.fields, relationshipField, filter)
+          : undefined;
         const aff = {
           create: objectCanCreate && createVisible && linkSurvivesCreate,
           edit: resolveAffordance('relatedRowEdit', source).allowed,
@@ -755,12 +771,8 @@ export function RelatedRecordActionsBridge({
             // The parent record is this mount's own; a custom page's lists
             // each name a parent of their own (`parentFromList`), which this
             // bridge does not hold, so they seed the link alone.
-            // objectstack#40888 — a record pointer list (`referenceVia`) links
-            // through a PAIR: the id half is the relationship field, and the
-            // other half, the object name, is the value the list itself scopes
-            // its rows by (`filter[via]`, written by `deriveRelatedLists`), so
-            // the form opens with both, and draws them locked.
-            const pointerSeed = canLink ? recordPointerSeedOf(childDef.fields, relationshipField as string, filter) : undefined;
+            // A record pointer list opens the form with both halves of its
+            // pair, and the form draws them locked (`pointerSeed` above).
             const seed = pointerSeed ?? (canLink && !parentFromList && parentRecord
               ? relatedCreateSeedOf(childDef.fields, relationshipField as string, parentRecord)
               : undefined);
@@ -771,6 +783,36 @@ export function RelatedRecordActionsBridge({
                 : undefined,
             });
           };
+        }
+        /**
+         * Import, beside New (objectstack#42538): offered where the child's own
+         * list page offers it, by the same `listImport` row (the object's
+         * `userActions.import`, its effective API operations and the caller's
+         * create grant), and only where an imported row would be linked to this
+         * parent (`relatedListImportOf`). Its toolbar predicates bind to the
+         * parent record and fail as the create ones above do: `visibleWhen`
+         * closed, `disabledWhen` soft.
+         */
+        const importVerdict = resolveAffordance('listImport', source);
+        const importPredicates: RowCrudPredicates | undefined = importVerdict.predicates;
+        const evalImport = (pred: unknown, label: string) =>
+          evalCreatePredicate(pred, parentRecord, predicateScope, label, parentObjectFields);
+        const listImport =
+          importVerdict.allowed && evalImport(importPredicates?.visibleWhen ?? true, 'builtin:import:visibleWhen')
+            ? relatedListImportOf({
+                childDef, objectName, relationshipField, parentId, pointerSeed, perms,
+                parentDef: objects.find((o: any) => o?.name === parentObjectName),
+                parentRecord, parentRecordId, parentTitle,
+              })
+            : undefined;
+        if (listImport) {
+          if (
+            importPredicates?.disabledWhen != null &&
+            evalImport(importPredicates.disabledWhen, 'builtin:import:disabledWhen')
+          ) {
+            handlers.importDisabled = true;
+          }
+          handlers.onImport = () => setImportTarget(listImport);
         }
         if (aff.edit) {
           handlers.onEdit = (id) =>
@@ -840,7 +882,17 @@ export function RelatedRecordActionsBridge({
   );
 
   return (
-    <RelatedRecordActionsProvider value={serve ? serve(value) : value}>{children}</RelatedRecordActionsProvider>
+    <>
+      <RelatedRecordActionsProvider value={serve ? serve(value) : value}>{children}</RelatedRecordActionsProvider>
+      {importTarget && (
+        <RelatedListImportWizard
+          target={importTarget}
+          objectDef={objects.find((o: any) => o?.name === importTarget.objectName)}
+          dataSource={dataSource}
+          onClose={() => setImportTarget(null)}
+        />
+      )}
+    </>
   );
 }
 

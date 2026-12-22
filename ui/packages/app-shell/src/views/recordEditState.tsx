@@ -113,7 +113,7 @@ export function isMasterDetailChild(
 /**
  * Ruling A, client half (「一起锁」): what the related-record bridge serves while
  * the record is held by a locking approval — its master-detail children's
- * lists and body tables draw no New, Edit or Delete, because the server refuses
+ * lists and body tables draw no New, Import, Edit or Delete, because the server refuses
  * each of them `RECORD_LOCKED`. Everything else the bridge serves, and every
  * other child, is untouched. Handed to `RelatedRecordActionsBridge`'s existing
  * `serve` prop.
@@ -127,7 +127,8 @@ export function withDetailWritesWithheld(
     resolve: (input) => {
       const handlers = bridge.resolve(input);
       if (!isDetail(input.objectName, input.relationshipField)) return handlers;
-      const { onCreate: _create, onEdit: _edit, onDelete: _delete, ...rest } = handlers;
+      // Import creates children too (objectstack#42538).
+      const { onCreate: _create, onImport: _import, onEdit: _edit, onDelete: _delete, ...rest } = handlers;
       return rest;
     },
   };
