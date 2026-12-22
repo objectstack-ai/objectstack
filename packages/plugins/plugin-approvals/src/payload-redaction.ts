@@ -286,6 +286,13 @@ export async function resolveReadableSnapshotFields(
  */
 export const HELD_READING_KEYS = ['prior_values', 'opening_reading', 'send_back_reading'] as const;
 
+/**
+ * Every member of the column that holds the record's field values: the served
+ * ones, and the older values another approval handed over, which no request
+ * row carries and which are narrowed where the column itself is served.
+ */
+const HELD_VALUE_MEMBERS = [...HELD_READING_KEYS, 'handed_over_values'] as const;
+
 /** One of {@link HELD_READING_KEYS}. */
 export type HeldReadingKey = typeof HELD_READING_KEYS[number];
 
@@ -311,7 +318,7 @@ export function redactHeldReadings<T>(value: T, readable: readonly string[] | un
   const source = value as Record<string, unknown>;
   const removed = new Set<string>();
   let narrowed: Record<string, unknown> | undefined;
-  for (const key of HELD_READING_KEYS) {
+  for (const key of HELD_VALUE_MEMBERS) {
     const member = source[key];
     if (member === null || typeof member !== 'object' || Array.isArray(member)) continue;
     const outcome = redactSnapshot(member, readable);

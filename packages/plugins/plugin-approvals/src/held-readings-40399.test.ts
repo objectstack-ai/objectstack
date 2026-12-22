@@ -187,6 +187,15 @@ describe('#40399 served as the snapshot is — the generic data door', () => {
     expect(JSON.parse(rows[0].payload_json)).toEqual({ id: 'co_1', name: 'Acme', discount: 25 });
   });
 
+  it('the values another approval handed over are narrowed in the column, and are on no served row', async () => {
+    const rows = [stored({ ...column(), handed_over_values: OPENING })];
+    expect(rowFromRequest(rows[0])).not.toHaveProperty('handed_over_values');
+    await redactRowsInPlace(rows, visibility(READABLE), asUser('approver'));
+    const served = JSON.parse(String(rows[0].prior_values_json)).handed_over_values;
+    expect(Object.keys(served).length).toBeGreaterThan(0);
+    for (const name of WITHHELD) expect(served).not.toHaveProperty(name);
+  });
+
   it('a field served MASKED to the reader is dropped from the readings as from the snapshot', async () => {
     const rows = [stored(column())];
     // `discount` is readable but masked for this reader: readable, not queryable.

@@ -51,7 +51,9 @@
  * without refusing) is recorded as not landed.
  *
  * What it reads: the approval's set as stored, with the system read
- * (`carriedPriorValues` over every request of the approval), never the shape
+ * (`carriedPriorValues` over every request of the approval), with the older
+ * values another approval left to it over it (`prior-values-handover.ts`),
+ * never the shape
  * a reader is served. A set that is not recorded restores nothing, from no
  * guess, and the outcome says why (N8).
  *
@@ -78,6 +80,7 @@ import {
   grownPriorValues,
   heldFieldKindOf,
   storedHeldReadings,
+  withHandedOverValues,
 } from './held-readings-store.js';
 import { uid } from './ids.js';
 import type { ApprovalEngine, ApprovalServiceOptions } from './options.js';
@@ -148,7 +151,10 @@ export function restoreSwitchedOff(request: Record<string, any>): boolean {
 }
 
 /** The requests of `request`'s approval on its record, oldest first, read as the system. */
-async function approvalRequests(host: PriorValuesRestoreHost, request: Record<string, any>): Promise<unknown[]> {
+export async function approvalRequests(
+  host: Pick<PriorValuesRestoreHost, 'engine' | 'systemContext'>,
+  request: Record<string, any>,
+): Promise<unknown[]> {
   const scope = request.root_run_id
     ? { root_run_id: request.root_run_id }
     : request.flow_run_id ? { flow_run_id: request.flow_run_id } : { id: request.id };
@@ -160,6 +166,7 @@ async function approvalRequests(host: PriorValuesRestoreHost, request: Record<st
     context: host.systemContext,
   });
   const list = Array.isArray(rows) ? [...rows].reverse() : [];
+  if (!(HELD_READINGS_COLUMN in request)) return list;
   // The closing request as it now stands, never as an earlier read had it.
   const own = list.findIndex((r: any) => String(r?.id) === String(request.id));
   if (own >= 0) list[own] = { ...(list[own] as object), [HELD_READINGS_COLUMN]: request[HELD_READINGS_COLUMN] };
@@ -167,7 +174,7 @@ async function approvalRequests(host: PriorValuesRestoreHost, request: Record<st
   return list;
 }
 
-async function readRecord(host: PriorValuesRestoreHost, object: string, recordId: string): Promise<Record<string, any> | undefined> {
+export async function readRecord(host: Pick<PriorValuesRestoreHost, 'engine' | 'systemContext'>, object: string, recordId: string): Promise<Record<string, any> | undefined> {
   const rows = await host.engine.find(object, { where: { id: recordId }, limit: 1, context: host.systemContext });
   const row = Array.isArray(rows) ? rows[0] : rows;
   return isPlainObject(row) ? row : undefined;
@@ -181,7 +188,7 @@ async function hasRestoreRow(host: PriorValuesRestoreHost, requestId: string): P
 }
 
 /** The decision for one reading of the record: what to write, and what each field becomes. */
-function decide(
+export function decide(
   prior: Record<string, unknown>,
   live: Record<string, any>,
   opening: Record<string, unknown> | undefined,
@@ -410,7 +417,8 @@ export async function restorePriorValues(
   let prior: Record<string, unknown> | null | undefined;
   try {
     if (await hasRestoreRow(host, requestId)) return undefined;
-    const carry = carriedPriorValues(await approvalRequests(host, request));
+    const requests = await approvalRequests(host, request);
+    const carry = carriedPriorValues(requests);
     if (!carry || carry.carried === undefined) {
       const notRecorded = carry?.unrecorded ?? 'opened_before_recording';
       host.logger?.warn?.('[approvals] the request ended without its approval and its prior values are not recorded: the record was not put back', {
@@ -418,7 +426,7 @@ export async function restorePriorValues(
       });
       return { status: 'not_recorded', restored: [], skipped: [], notRecorded };
     }
-    prior = carry.carried;
+    prior = withHandedOverValues(requests, carry.carried);
   } catch (err: any) {
     host.logger?.warn?.('[approvals] the request ended without its approval and its prior values could not be read: the record was not put back', {
       ...log, error: err?.message ?? String(err),
