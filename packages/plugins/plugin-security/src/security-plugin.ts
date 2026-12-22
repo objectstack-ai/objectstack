@@ -1,6 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import type { AdjustedBaselineBodies } from './adjusted-permission-set-reads.js';
+import { measureServerTiming } from '@objectstack/observability';
 import { permissionSetHoldersByName } from './adjusted-permission-set-reads.js';
 import { describePermissionSetAdjustment } from '@objectstack/core';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -4422,11 +4423,20 @@ export class SecurityPlugin implements Plugin {
     const mayCount = tenantId !== undefined
       && await this.canReadObject('sys_user_position', context)
       && await this.canReadObject('sys_user_permission_set', context);
-    const reach = await describePermissionSetReach(this.ql, mayCount ? tenantId : undefined);
+    // [#42697] One `Server-Timing` member per step, as the access overview records its own.
+    const reach = await measureServerTiming(
+      'usage-reach',
+      () => describePermissionSetReach(this.ql, mayCount ? tenantId : undefined),
+      'Permission-set usage: positions and people each set reaches',
+    );
     // [ADR-0168 D3.3 scope 5] The set in force beside the app's original, cell
     // by cell — read off the catalog's own composed entry. A name with no one
     // holder is not described (the list is name-keyed, as the reach is).
-    const holders = await permissionSetHoldersByName(this.ql, names);
+    const holders = await measureServerTiming(
+      'usage-adjustments',
+      () => permissionSetHoldersByName(this.ql, names),
+      'Permission-set usage: sets in force beside the app originals',
+    );
     return names.map((name) => {
       const entries = holders.get(name) ?? [];
       return {

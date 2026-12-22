@@ -14,4 +14,4 @@ The organization-wide position-assignment reads behind the overview, `GET /api/v
 
 The answers are unchanged, and a read that fails still refuses the whole answer.
 
-The overview now reports one `Server-Timing` member per step, when the request's timing is collected: `access-catalog`, `access-holders`, `access-sets`, `access-objects` and `access-exceptions`.
+Both reads now report one `Server-Timing` member per step, when the request's timing is collected: `access-catalog`, `access-holders`, `access-sets`, `access-objects` and `access-exceptions` for the overview; `usage-reach` and `usage-adjustments` for the permission-set list.
