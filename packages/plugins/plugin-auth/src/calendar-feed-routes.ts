@@ -42,10 +42,21 @@
  *     door applies: a hold, not a revocation, so the link serves again once
  *     the owner meets the policy;
  *  6. the view is gone, is no longer a calendar view, or is out of the owner's
- *     reach; or the read of its records is refused.
+ *     reach (a package view whose metadata cannot be read counts as gone); or
+ *     the read of its records is refused.
  * Each is judged on every read, so no removal path needs a hook to revoke a
- * link. A store or a policy that cannot be read answers `503`, never an empty
- * calendar.
+ * link. A read that fails is a fault, never an empty or a reduced calendar:
+ * `503` when the authorization store cannot be read or the authentication
+ * policy's computation rejects, `500` when the link, the organization's
+ * setting, the owner's row, a personal view, the object's metadata or the
+ * records cannot be read. The auth service's own computation answers a lookup
+ * that failed with no hold, so step 5 then holds no one.
+ *
+ * Each token has a budget of its own (`calendar-feed-rate-limit.ts`): past it
+ * the door answers `429 RATE_LIMIT_EXCEEDED` with `Retry-After`. It is spent
+ * once a link carries the token, before 2 to 6 are judged, so a token no link
+ * carries always answers the `404`, and a link over its budget answers the
+ * `429` whether or not it serves.
  */
 
 import { createHash, randomBytes } from 'node:crypto';
@@ -77,6 +88,7 @@ import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { resolveThrownHttpError, sendError, sendOk, sendServerFault } from '@objectstack/types';
 
 import { CALENDAR_FEED_CONTENT_TYPE, renderCalendarFeed } from './calendar-feed-ics.js';
+import type { CalendarFeedRateLimiter } from './calendar-feed-rate-limit.js';
 import {
   readCalendarFeedEvents,
   resolveCalendarView,
@@ -162,6 +174,8 @@ export interface CalendarFeedRoutesDeps {
   tenancy: TenancyServiceResolver | undefined;
   /** The caller resolution of the delete door (session or API key). */
   resolveDeleteCaller: OwnRowDeleteRoutesDeps['resolveCaller'];
+  /** The feed door's per-token budget: one instance for every face that serves the door. */
+  getRateLimiter(): CalendarFeedRateLimiter;
   now?(): Date;
 }
 
@@ -465,22 +479,25 @@ async function ownerHeld(deps: CalendarFeedRoutesDeps, userId: string, organizat
 }
 
 /**
- * What the feed door reads for one token, or `undefined` when the link does
- * not serve. Throws only on a store that cannot be read.
+ * What the feed door reads for one token: the feed, `retryAfterSeconds` when
+ * the token is over its budget, or `undefined` when the link does not serve.
+ * Throws only on a store that cannot be read or a policy computation that
+ * rejects.
  */
 export async function readCalendarFeed(
   deps: CalendarFeedRoutesDeps,
   raw: string,
   recordUrlFallback?: (row: Record<string, any>, id: string) => string | undefined,
-): Promise<{ body: string; label: string } | undefined> {
+): Promise<{ body: string; label: string } | { retryAfterSeconds: number } | undefined> {
   if (!TOKEN_SHAPE.test(raw)) return undefined;
   const engine = deps.getEngine();
   if (!engine) throw new Error('no data engine is registered');
   const now = deps.now?.() ?? new Date();
 
   // ① The link.
+  const tokenHash = hashCalendarFeedToken(raw);
   const rows = rowsOf(await engine.find(CALENDAR_FEED_OBJECT, {
-    where: { token_hash: hashCalendarFeedToken(raw) },
+    where: { token_hash: tokenHash },
     limit: 1,
     context: SYSTEM_CONTEXT,
   }));
@@ -488,6 +505,10 @@ export async function readCalendarFeed(
   const userId = row?.user_id;
   const organizationId = row?.organization_id;
   if (!row || typeof userId !== 'string' || !userId || typeof organizationId !== 'string' || !organizationId) return undefined;
+
+  // The token's budget, spent before any further read.
+  const rate = await deps.getRateLimiter().take(tokenHash, now.getTime());
+  if (!rate.admitted) return { retryAfterSeconds: rate.retryAfterSeconds };
 
   // ② The organization's switch.
   if (!(await subscriptionsEnabled(deps, organizationId))) return undefined;
@@ -590,6 +611,15 @@ async function handleRead(req: IHttpRequest, res: IHttpResponse, deps: CalendarF
   }
   if (!feed) {
     notFound(res);
+    return;
+  }
+  if ('retryAfterSeconds' in feed) {
+    const { retryAfterSeconds } = feed;
+    res.header('Cache-Control', 'no-store');
+    res.header('Retry-After', String(retryAfterSeconds));
+    sendError(res, 429, 'RATE_LIMIT_EXCEEDED',
+      'This calendar link was read too often. Try again after the interval in the Retry-After header.',
+      { httpStatus: 429, details: { retryAfterSeconds } });
     return;
   }
   res.status(200);
