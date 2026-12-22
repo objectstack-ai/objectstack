@@ -475,11 +475,25 @@ globalFilters: [
 ]
 ```
 
-The Console resolves `optionsFrom` as distinct values on the server, so the list is complete
-whatever the row count. A filter that declares `object` (the object its `field` lives on, not
-the `optionsFrom` source) takes its label and option labels from the app's
-[translation bundle](/docs/ui/translations) (`objects.<object>.fields.<field>.label` and
-`.options.<value>`), as lists and forms do; the authored `label` is then the fallback.
+The Console resolves `optionsFrom` as distinct values on the server, so the source object's row
+count does not cut the list. It loads at most 1,000 options. When the source fills that, the list
+opens with a search box. The search asks the server, still within `filter`, so a value the list did
+not load can be found by the text it shows:
+
+- text is matched anywhere in the option's text, ignoring case;
+- a lookup or a user is matched by the related record's name, a select by its options' labels;
+- a number is matched exactly, a date by year, month or day (`2026`, `2026-03`, `2026-03-15`).
+
+The server cannot search a `labelField` that is a formula, a time, a structured value such as an
+address, or a field that holds several values. The search box then covers only the options that were
+loaded, and the list says that there may be more. For a formula that is the first 200 records, because
+the server does not group by one. To make every value reachable, use a stored text field as the
+`labelField`.
+
+A filter that declares `object` (the object its `field` lives on, not the `optionsFrom` source)
+takes its label and option labels from the app's [translation bundle](/docs/ui/translations)
+(`objects.<object>.fields.<field>.label` and `.options.<value>`), as lists and forms do; the
+authored `label` is then the fallback.
 
 ### Where a Filter's `field` Resolves
 

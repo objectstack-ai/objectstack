@@ -59,8 +59,8 @@
  * 晚于 今天」 is `record.meeting_date != null && record.meeting_date > today()`.
  *
  * Refused (the row stays on screen and says so; the formula holds it):
- * `icontains`; a datetime or time literal (the builder's `datetime-local`
- * value carries no zone, and a guessed one moves the instant); a relative
+ * `icontains`; a datetime or time literal (these rows have no CEL spelling for
+ * an instant, and an old row's value may name no zone); a relative
  * window (`this_week`) on `between`; and any operator the builder does not
  * offer for the column. What it offers is decided from the column's type AND
  * `multiple` by `operatorsForField`, the shared builder's own answer, so a
@@ -157,7 +157,7 @@ function literalOf(value: unknown, kind: Kind): string | undefined {
       if (RELATIVE_POINT_CEL[value]) return RELATIVE_POINT_CEL[value];
       return ISO_DATE_RE.test(value) ? quote(value) : undefined;
     case 'datetime':
-      // Only the relative points: a `datetime-local` literal carries no zone.
+      // Only the relative points: an instant has no spelling in these rows.
       return typeof value === 'string' ? RELATIVE_POINT_CEL[value] : undefined;
     default:
       return typeof value === 'string' ? quote(value) : undefined;
