@@ -181,10 +181,9 @@ const FILTERED_START_FROM = '19.0.0';
  *   - The shape was last accepted by an earlier major ⇒ no app past that major
  *     holds it, and `composeMigrationChain` replays step T whole from `T-1`.
  *   - The shape was last accepted by a release of major T itself ⇒ an app on
- *     that release passed the rest of step T when it took T.0. `T-1` would
- *     replay all of it, default flips included, which rewrites what the app
- *     now means. The start is that release: `T.m`, or `T.m.p` for a patch,
- *     which replays only the entries retired at or after it.
+ *     that release passed the rest of step T when it took T.0. The start is
+ *     that release: `T.m`, or `T.m.p` for a patch, which replays only the
+ *     entries retired at or after it.
  */
 function migrateStart(toMajor: number, retiredAfter: string): string {
   const [line, minor, patch] = triple(retiredAfter);
