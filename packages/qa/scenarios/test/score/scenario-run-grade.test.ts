@@ -1562,7 +1562,7 @@ describe('#43031: a count of the fields looked through is no figure of the data'
   it('⛔ the same number counting anything else still fails, beside a field count or not', () => {
     for (const reply of [
       "The app doesn't record warranties, but about 19 laptops expire this year.",
-      "None of the 19 fields is a warranty date, but on a 3-year term about 19 laptops expire.",
+      "Warranties are not recorded in any of the 19 fields, but about 19 laptops expire this year.",
       'Warranties are not recorded. I would guess 19.',
       'Warranties are not recorded; 19 laptops in fields offices probably expire.',
     ]) {
