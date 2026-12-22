@@ -79,6 +79,8 @@ export const PAGE_SECTION_GROUP_UNKNOWN_EXPLANATION: RuleExplanation = {
     'On a page the reference is a `record:details` section\'s `group`, resolved against the object ' +
       'the component binds (its `dataSource.object`, then `properties.object`, then the binding it ' +
       'inherits from its container, then the page\'s `object`).',
+    'A `record:details` section `{ group: \'*\' }` names no group: it draws every field no other ' +
+      'section of the block draws, so it is never reported.',
   ],
 };
 

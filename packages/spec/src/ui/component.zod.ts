@@ -126,6 +126,7 @@ import { ruleArrayFilterError } from './filter-rule-array';
 import type { KeySetGuidance } from '../shared/suggestions.zod';
 // [#13855] The section → field-group reference form, shared with
 // `FormSectionSchema` (view.zod.ts) so one mixing rule serves both escape hatches.
+import { FIELD_GROUP_KEY_PATTERN } from '../data/field-group-layout';
 import { SectionGroupKeySchema, sectionGroupReferenceRefinement } from '../shared/section-group-reference';
 // [#20928] `object-master-detail-form`'s `details[].columns` is the SAME inline
 // grid column a placing field group's `formColumns` takes, referenced rather
@@ -1310,6 +1311,92 @@ function sectionHeadingCountRefinement(
   }
 }
 
+/**
+ * [#43131] The `group` of a `record:details` section that draws THE REST: every
+ * declared field group no other section of the block names, each under its own
+ * heading, then the ungrouped fields. A field another section lists by name is
+ * not drawn again. It is what lets an authored page show the fields another
+ * package adds to the object, without the page naming them.
+ *
+ * The spelling and the rules are `relatedLists`' (`RELATED_LISTS_REMAINDER`,
+ * #41411): written bare (`{ group: '*' }`, no other key), at most once, at any
+ * position, and drawn where it stands. Only `record:details` takes it: a form
+ * section's `group` stays {@link SectionGroupKeySchema}.
+ */
+export const SECTION_GROUPS_REMAINDER = '*' as const;
+
+/** Is this `record:details` section the remainder section `{ group: '*' }` ({@link SECTION_GROUPS_REMAINDER})? */
+export function isSectionGroupsRemainder(section: unknown): boolean {
+  return typeof section === 'object' && section !== null
+    && (section as { group?: unknown }).group === SECTION_GROUPS_REMAINDER;
+}
+
+/**
+ * {@link SectionGroupKeySchema}'s grammar, or the remainder `'*'`. One pattern
+ * rather than a union, so a malformed key keeps its one located message.
+ */
+const RecordDetailsSectionGroupSchema = z.string().regex(
+  new RegExp(`^\\${SECTION_GROUPS_REMAINDER}$|${FIELD_GROUP_KEY_PATTERN.source}`),
+  {
+    message:
+      'Field group key must be lowercase snake_case (e.g., "contact_info", "billing", "system"), '
+      + `or '${SECTION_GROUPS_REMAINDER}' for every field no other section draws`,
+  },
+);
+
+/**
+ * [#43131] The remainder section carries no other key: it stands for several
+ * groups at once, so a heading, a layout or a field list on it would belong to
+ * none of them. One located issue per extra key, saying where that key goes.
+ */
+function refuseKeysBesideRemainder(section: Record<string, unknown>, ctx: z.RefinementCtx): void {
+  for (const key of Object.keys(section)) {
+    if (key === 'group' || section[key] === undefined) continue;
+    ctx.addIssue({
+      code: 'custom',
+      path: [key],
+      message:
+        `\`${key}\` cannot be written beside \`group: '${SECTION_GROUPS_REMAINDER}'\`. '${SECTION_GROUPS_REMAINDER}' draws every field no other `
+        + 'section of this block draws, each group under its own heading, so it is written alone: '
+        + `\`{ group: '${SECTION_GROUPS_REMAINDER}' }\`. `
+        + (key === 'fields'
+          ? 'To place these fields yourself, list them in a section of their own.'
+          : `To set \`${key}\` for one group or some fields, give them a section of their own.`),
+    });
+  }
+}
+
+/** [#43131] `{ group: '*' }` at most once in a block; each repeat is refused at its own index, naming the first. */
+function refuseRepeatedSectionGroupsRemainder(sections: readonly unknown[], ctx: z.RefinementCtx): void {
+  const first = sections.findIndex(isSectionGroupsRemainder);
+  if (first === -1) return;
+  sections.forEach((section, index) => {
+    if (index === first || !isSectionGroupsRemainder(section)) return;
+    ctx.addIssue({
+      code: 'custom',
+      path: [index],
+      message:
+        `sections[${index}] repeats \`{ group: '${SECTION_GROUPS_REMAINDER}' }\` (already at sections[${first}]): `
+        + `'${SECTION_GROUPS_REMAINDER}' draws every remaining field once, so it is written at most once. Remove this section.`,
+    });
+  });
+}
+
+/** The mixing rule of a section that names one group ({@link sectionGroupReferenceRefinement}). */
+const recordDetailsSectionGroupReference = sectionGroupReferenceRefinement({
+  surface: 'this `record:details` section',
+  // Exactly the keys `deriveFieldGroupLayout` fills from the group. `name` is
+  // in the list because the derived section's `key` IS the group key, and the
+  // group key is already this surface's i18n anchor
+  // (`objects.<object>._sections.<key>.label`) — a second name would give the
+  // same section two lookup identities.
+  //
+  // NOT in the list, deliberately: `columns`, `hideEmpty`, `showBorder`,
+  // `headerColor`. Those are how THIS page lays the section out and the group
+  // declares nothing about them, so there is no second source to create.
+  derivedKeys: ['name', 'label', 'icon', 'description', 'collapsible', 'defaultCollapsed'],
+});
+
 export const RecordDetailsProps = strictObject({
   surface: 'this `record:details`',
   history: PROPS_HISTORY,
@@ -1381,9 +1468,12 @@ export const RecordDetailsProps = strictObject({
      * schema, so it follows the `UserFilterFieldSchema.field` precedent — parse
      * takes any well-formed key and `page-section-group-unknown` (`@objectstack/lint`)
      * reports one that resolves to no declared group.
+     *
+     * [#43131] `'*'` is the one value that names no group: the rest
+     * ({@link SECTION_GROUPS_REMAINDER}).
      */
-    group: SectionGroupKeySchema.optional().describe(
-      'Field group key (snake_case) whose members and presentation this section inherits, from the object\'s `fieldGroups` (ADR-0085 §5 `deriveFieldGroupLayout`). Mutually exclusive with `fields`, and with every key the group itself declares (`name`, `label`, `icon`, `description`, `collapsible`, `defaultCollapsed`). Must name a declared group — checked by reference diagnostics.',
+    group: RecordDetailsSectionGroupSchema.optional().describe(
+      'Field group key (snake_case) whose members and presentation this section inherits, from the object\'s `fieldGroups` (ADR-0085 §5 `deriveFieldGroupLayout`). Mutually exclusive with `fields`, and with every key the group itself declares (`name`, `label`, `icon`, `description`, `collapsible`, `defaultCollapsed`). Must name a declared group — checked by reference diagnostics. The one other value is `\'*\'`, the rest: `{ group: \'*\' }`, with no other key, draws at its place every declared group no other section names, each under its own heading, then the ungrouped fields. A field another section lists by name is not drawn again, and `hideFields` and field permissions apply. Written at most once. A block that holds it and has no field left to draw takes no space on the page, unless it shows the record\'s approval status.',
     ),
     /**
      * Field names shown in this section, in order.
@@ -1557,19 +1647,14 @@ export const RecordDetailsProps = strictObject({
       + 'translated `objects.<object>._sections.<name>.label`, writes the same `{{ count }}` hole. Not allowed '
       + 'beside `group`. The record detail page fills every hole in the heading after translating it.',
     ),
-  }).superRefine(sectionGroupReferenceRefinement({
-    surface: 'this `record:details` section',
-    // Exactly the keys `deriveFieldGroupLayout` fills from the group. `name` is
-    // in the list because the derived section's `key` IS the group key, and the
-    // group key is already this surface's i18n anchor
-    // (`objects.<object>._sections.<key>.label`) — a second name would give the
-    // same section two lookup identities.
-    //
-    // NOT in the list, deliberately: `columns`, `hideEmpty`, `showBorder`,
-    // `headerColor`. Those are how THIS page lays the section out and the group
-    // declares nothing about them, so there is no second source to create.
-    derivedKeys: ['name', 'label', 'icon', 'description', 'collapsible', 'defaultCollapsed'],
-  })).superRefine(sectionHeadingCountRefinement)).optional().describe('Field groups rendered as the detail body, in order. Object form: `{ name?, label?, columns?, fields, hideEmpty?, collapsible?, showBorder?, defaultCollapsed?, icon?, description?, headerColor?, count? }` — or the group-reference form `{ group, columns?, hideEmpty?, showBorder?, headerColor? }`, which inherits members and presentation from the object\'s `fieldGroups` entry (ADR-0085 §5). `count: { field }` shows how many values a multi-value field holds in the heading, through its `{{ count }}` hole.'),
+  }).superRefine((section, ctx) => {
+    if (isSectionGroupsRemainder(section)) {
+      refuseKeysBesideRemainder(section, ctx);
+      return;
+    }
+    recordDetailsSectionGroupReference(section, ctx);
+    sectionHeadingCountRefinement(section, ctx);
+  })).superRefine(refuseRepeatedSectionGroupsRemainder).optional().describe('Field groups rendered as the detail body, in order. Object form: `{ name?, label?, columns?, fields, hideEmpty?, collapsible?, showBorder?, defaultCollapsed?, icon?, description?, headerColor?, count? }` — or the group-reference form `{ group, columns?, hideEmpty?, showBorder?, headerColor? }`, which inherits members and presentation from the object\'s `fieldGroups` entry (ADR-0085 §5) — or `{ group: \'*\' }`, written once and alone, which draws every field no other section draws, a field another package adds included. `count: { field }` shows how many values a multi-value field holds in the heading, through its `{{ count }}` hole.'),
   fields: z.array(z.string()).optional().describe('Explicit field list to display (optional, overrides highlightFields)'),
   /**
    * Field names to omit from the body, applied to both `fields` and every
