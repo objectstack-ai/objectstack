@@ -186,7 +186,7 @@ function IdentityImportNotSaved({ serverResult, objectFields }: { serverResult?:
           <li key={e.row} className="py-0.5" data-testid={`identity-import-not-saved-row-${e.row}`}>
             <span className="font-medium">{e.identity}</span>
             {e.parts.map((part) => (
-              <span key={part.kind} className="block text-muted-foreground">{partText(part)}</span>
+              <span key={part.kind} className="block text-warning-subtle-foreground">{partText(part)}</span>
             ))}
           </li>
         ))}
