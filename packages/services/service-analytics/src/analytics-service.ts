@@ -105,12 +105,13 @@ import { declaredCubeMemberKey } from './cube-member-key.js';
 import {
   normalizeAnalyticsFilterTree,
   collectFilterLeaves,
+  isNestedRelationCondition,
   lowerAnalyticsWhere,
   conjunctFieldKeys,
   findNestedRelationCondition,
   NO_DATETIME_COLUMNS,
 } from './strategies/filter-normalizer.js';
-import { findCrossFieldComparand } from './comparand-shape.js';
+import { findCrossFieldComparand, isFieldReference } from './comparand-shape.js';
 import { compileDataset, unbackedRelationshipPath, type CompiledDataset, type RelationshipResolver } from './dataset-compiler.js';
 import { amountCurrencyOf, measureCurrencyResolver, type DeclaredCurrency } from './measure-currency-coherence.js';
 import { bindDatasetFiltersToObjectFields } from './dataset-filter-field-binding.js';
@@ -591,6 +592,76 @@ function whereLeaves(where: unknown): ReadonlyArray<{ member: string; operator: 
  */
 const PRESENCE_LEAF_OPERATORS: ReadonlySet<string> = new Set(['set', 'notSet', 'empty', 'notEmpty']);
 
+/** One condition of a `where` AS WRITTEN: `condition` on `key`, inside the nested-relation members `relation` (outermost first). */
+interface WrittenCondition {
+  readonly relation: readonly string[];
+  readonly key: string;
+  readonly condition: unknown;
+}
+
+/**
+ * Every condition a `where` writes, at any depth of `$and` / `$or` / `$not`
+ * and inside a nested-relation condition, in tree order.
+ *
+ * {@link whereLeaves} answers what the compiled predicate BINDS, so it does not
+ * carry what a filter names without binding it: the column a `{ $field }`
+ * comparand reads, a related object's columns under a nested relation (the
+ * engine's to compile), and a key whose empty list folds to a constant. This is
+ * the reader for those. Like it, a `where` the lowering refuses names nothing:
+ * it is refused where it already is.
+ */
+function writtenConditions(where: unknown): WrittenCondition[] {
+  if (!where || typeof where !== 'object') return [];
+  const out: WrittenCondition[] = [];
+  const walk = (node: unknown, relation: readonly string[]): void => {
+    if (node === null || typeof node !== 'object') return;
+    for (const [key, condition] of Object.entries(node)) {
+      if (key === '$and' || key === '$or') {
+        if (Array.isArray(condition)) for (const arm of condition) walk(arm, relation);
+      } else if (key === '$not') {
+        walk(condition, relation);
+      } else if (!key.startsWith('$')) {
+        out.push({ relation, key, condition });
+        if (isNestedRelationCondition(condition)) walk(condition, [...relation, key]);
+      }
+    }
+  };
+  try {
+    normalizeAnalyticsFilterTree({ where }, NO_DATETIME_COLUMNS);
+    walk(lowerAnalyticsWhere({ where }), []);
+  } catch {
+    return [];
+  }
+  return out;
+}
+
+/** The columns the `{ $field }` references anywhere in `comparand` name. */
+function comparandReferents(comparand: unknown): string[] {
+  if (comparand === null || typeof comparand !== 'object') return [];
+  if (isFieldReference(comparand)) return [comparand.$field];
+  return Object.values(comparand).flatMap(comparandReferents);
+}
+
+/**
+ * Whether a written condition asks only that its field has, or lacks, a value:
+ * the shapes the data door accepts on a credential field
+ * (`isCredentialPresenceCondition`, `credential-evaluation-guard.ts`).
+ */
+function isPresenceCondition(condition: unknown): boolean {
+  if (condition === null) return true;
+  if (typeof condition !== 'object' || Array.isArray(condition)) return false;
+  const entries = Object.entries(condition);
+  return entries.length > 0 && entries.every(([op, operand]) =>
+    ((op === '$null' || op === '$exists' || op === '$empty') && typeof operand === 'boolean')
+    || ((op === '$eq' || op === '$ne') && operand === null)
+    || (op === '$not' && isPresenceCondition(operand)));
+}
+
+/** `fields` of one member, the has-a-value mark on the column it asks about: the relationship fields before it are followed, not asked about. */
+function markPresence(fields: readonly NamedField[]): NamedField[] {
+  return fields.map((f, i) => (i === fields.length - 1 ? { ...f, presence: true as const } : f));
+}
+
 /**
  * [#28555] Every entry of `query` that reads a column through a relationship
  * path, in request order: `dimensions`, `timeDimensions`, then (with
@@ -731,6 +802,7 @@ function fieldsOfColumnSql(
  * | `measures` | measure (the field it aggregates) | aggregate |
  * | a duration measure, in `measures` or `order` (#25778) | its `from` and `to` columns | aggregate / predicate |
  * | `where` leaves | any | predicate |
+ * | a `{ $field }` comparand in any filter here | the column it names | predicate |
  * | a requested measure's own filter | any | predicate |
  * | the dataset's own filter | any | predicate |
  * | `order` keys | any | predicate |
@@ -774,7 +846,7 @@ function namedQueryFields(
     if (!entry && kind === 'measure') return;
     const sql = entry ? entry.sql : member;
     const fields = typeof sql === 'string' ? fieldsOfColumnSql(cube, baseObject, sql, role, referenceOf) : null;
-    if (fields) out.push(...(presence ? fields.map((f) => ({ ...f, presence: true as const })) : fields));
+    if (fields) out.push(...(presence ? markPresence(fields) : fields));
     // [#21156] `declared` records WHICH text is the expression: the author's
     // declared `sql` (`entry` present) or the member the caller named itself
     // (`entry` absent). The caller-supplied kind is refused in every tier.
@@ -803,6 +875,15 @@ function namedQueryFields(
     for (const { member, operator } of whereLeaves(where)) {
       name(member, 'any', 'predicate', PRESENCE_LEAF_OPERATORS.has(operator));
     }
+    // A `{ $field }` comparand reads a COLUMN of the queried object, never a
+    // cube member, so it is resolved as one. One that is no column path is
+    // refused by every evaluator of the comparison.
+    for (const { relation, condition } of writtenConditions(where)) {
+      if (relation.length > 0 || isNestedRelationCondition(condition)) continue;
+      for (const referent of comparandReferents(condition)) {
+        out.push(...(fieldsOfColumnSql(cube, baseObject, referent, 'predicate', referenceOf) ?? []));
+      }
+    }
   };
   nameFilter((query as { where?: unknown }).where);
   for (const measure of query.measures ?? []) nameFilter(scopedMeasureFilter(datasetScope, measure, cube.name));
@@ -816,6 +897,48 @@ function namedQueryFields(
     }
   }
   return [...out.filter((f) => f.object === baseObject), ...out.filter((f) => f.object !== baseObject)];
+}
+
+/**
+ * The fields the filters of a query name as written and {@link namedQueryFields}
+ * does not judge as such: every written key (one whose empty list folds to a
+ * constant binds nothing), and the related object's columns, keys and
+ * `{ $field }` referents alike, inside a nested-relation condition.
+ *
+ * Read by the withheld-field refusal alone, whose rule is about what a request
+ * NAMES. It is kept out of the object and field-level admissions on purpose:
+ * the engine reads a nested relation's object as the caller and judges the
+ * caller's grants on it there (#20887).
+ */
+function writtenFilterFields(
+  query: AnalyticsQuery,
+  cube: Cube,
+  datasetScope: DatasetScope | undefined,
+  referenceOf: HopReference | undefined,
+): NamedField[] {
+  const baseObject = typeof cube.sql === 'string' ? cube.sql.trim() : '';
+  if (!baseObject || !BARE_IDENTIFIER.test(baseObject)) return [];
+  const columnOf = (member: string): string => {
+    const entry = declaredMemberEntry(cube, member, 'any');
+    return typeof entry?.sql === 'string' ? entry.sql.trim() : member;
+  };
+  const filters = [
+    (query as { where?: unknown }).where,
+    ...(query.measures ?? []).map((measure) => scopedMeasureFilter(datasetScope, measure, cube.name)),
+    datasetScope?.filter,
+  ];
+  const out: NamedField[] = [];
+  for (const { relation, key, condition } of filters.flatMap(writtenConditions)) {
+    const [head, ...rest] = [...relation, key];
+    const path = [columnOf(head), ...rest];
+    const fields = fieldsOfColumnSql(cube, baseObject, path.join('.'), 'predicate', referenceOf) ?? [];
+    out.push(...(isPresenceCondition(condition) ? markPresence(fields) : fields));
+    if (relation.length === 0 || isNestedRelationCondition(condition)) continue;
+    for (const referent of comparandReferents(condition)) {
+      out.push(...(fieldsOfColumnSql(cube, baseObject, [...path.slice(0, -1), referent].join('.'), 'predicate', referenceOf) ?? []));
+    }
+  }
+  return out;
 }
 
 /**
@@ -2582,7 +2705,8 @@ export class AnalyticsService implements IAnalyticsService {
    * position is a has-a-value check in a filter. The members are resolved by
    * {@link namedQueryFields}, the resolver the field gate and the strategies
    * share, so the gate and the statement can never disagree about which field
-   * a member reads.
+   * a member reads; {@link writtenFilterFields} adds what a filter names
+   * without binding it.
    */
   private assertNoWithheldFieldsQueried(
     query: AnalyticsQuery,
@@ -2591,7 +2715,14 @@ export class AnalyticsService implements IAnalyticsService {
   ): void {
     const provider = this.objectDeclarationProvider;
     if (!provider || !cube) return;
-    assertNoWithheldFieldNamed(namedQueryFields(query, cube, datasetScope, this.hopReference), provider, this.logger);
+    assertNoWithheldFieldNamed(
+      [
+        ...namedQueryFields(query, cube, datasetScope, this.hopReference),
+        ...writtenFilterFields(query, cube, datasetScope, this.hopReference),
+      ],
+      provider,
+      this.logger,
+    );
   }
 
   /**
@@ -3310,8 +3441,9 @@ export class AnalyticsService implements IAnalyticsService {
    *    dataset-scope channel exactly as on the query path: the stored-body and
    *    withheld-field refusals ({@link assertStoredMetadataBodyNotQueried},
    *    {@link assertNoWithheldFieldsQueried}) refuse it for EVERY caller, so it
-   *    is omitted without a word to the caller and reported once to the server
-   *    log as an author defect; the field-level admission
+   *    is omitted without a word to the caller and reported to the server log
+   *    as an author defect, once per name (the refusal's own `warn` is
+   *    written each time a member is judged); the field-level admission
    *    ({@link assertFieldsReadable}, `field-read-admission.ts`) refuses it for
    *    THIS caller, so it is omitted and `withheld` says so.
    *
@@ -3394,8 +3526,9 @@ export class AnalyticsService implements IAnalyticsService {
    * [ADR-0149 D2] The author-surface report for a dataset or member the
    * catalogue leaves out for EVERY caller: logged once per name, at `warn`
    * (a functional degradation — the member is missing from the AI's
-   * catalogue, visibly), never shown to the caller, because naming it would
-   * disclose that a withheld field exists (ADR-0100). Public so the
+   * catalogue, visibly), never shown to the caller: naming an `internal` field
+   * would disclose that it exists, and a credential field's member can be
+   * queried by nobody, so it is no entry of a catalogue (ADR-0100). Public so the
    * dataset tools report a saved dataset that fails its parse through the
    * same line (`dataset-tools.ts`).
    */

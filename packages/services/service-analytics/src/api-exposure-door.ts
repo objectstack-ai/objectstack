@@ -304,8 +304,9 @@ function internalFieldError(object: string, field: string): Error {
 
 /**
  * `400 INVALID_FIELD` for a member that evaluates a credential-typed field —
- * the engine's envelope for the same field in a filter, a sort, a group key or
- * an aggregate. Names the object, the field and its type, and no value.
+ * the code and status the engine answers for the same field in a filter, a sort,
+ * a group key or an aggregate, with this door's own members beside them
+ * (`object`, `field`). Names the object, the field and its type, and no value.
  */
 function credentialFieldError(object: string, field: string, type: string): Error {
   const err = new Error(

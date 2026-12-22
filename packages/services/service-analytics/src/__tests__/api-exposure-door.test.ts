@@ -460,6 +460,88 @@ describe.each(STRATEGIES)('the analytics door honours the generic-exit declarati
       for (const object of [SAFE, SAFE_LINK, IDENTITY]) expect(readSince(before, object), `no read of ${object}`).toBe(0);
     });
 
+    // A filter names a column in more places than its keys: the column a
+    // `{ $field }` comparand reads, a related object's column inside a
+    // nested-relation condition, and a key whose empty list folds to a constant.
+    it.each([
+      ['a credential-typed', SAFE, 'code', SAFE_LINK, 'safe_ref'],
+      ['an `internal: true`', VAULT, 'digest', LEDGER, 'vault_ref'],
+    ] as const)('%s field is refused 400 INVALID_FIELD wherever a filter names it, live and in a draft preview', async (_kind, object, field, link, ref) => {
+      const before = snapshot();
+      const referent = { $field: field };
+      const own: Array<[string, unknown]> = [
+        ['$lt referent', { title: { $lt: referent } }],
+        ['$eq referent', { title: { $eq: referent } }],
+        ['$ne referent under $or / $not', { $or: [{ region: 'x' }, { $not: { title: { $ne: referent } } }] }],
+        ['referent in the array spelling', ['title', '<', referent]],
+        ['empty $nin', { [field]: { $nin: [] } }],
+        ['empty $in', { [field]: { $in: [] } }],
+        ['empty $in under $not', { $not: { [field]: { $in: [] } } }],
+        ['empty $nin beside a has-a-value check', { [field]: { $null: false, $nin: [] } }],
+      ];
+      const related: Array<[string, unknown]> = [
+        ['nested relation', { [ref]: { [field]: 'x' } }],
+        ['nested relation under $or', { $or: [{ title: 'z' }, { [ref]: { region: 'x', [field]: { $gt: 'a' } } }] }],
+        ['nested relation referent', { [ref]: { title: { $lt: referent } } }],
+        ['nested relation empty $nin', { [ref]: { [field]: { $nin: [] } } }],
+      ];
+      const failures: string[] = [];
+      const judge = async (position: string, call: () => unknown) => {
+        const got = pick(await Promise.resolve().then(call).then(() => ({ code: 'SERVED' }), (e) => e));
+        const want = { code: 'INVALID_FIELD', status: 400, object, field };
+        if (JSON.stringify(got) !== JSON.stringify(want)) failures.push(`${position}: ${JSON.stringify(got)}`);
+      };
+      const rowCount = { measures: ['row_count'] };
+      const sweep = async (base: string, filters: Array<[string, unknown]>, options?: { previewDrafts: true }) => {
+        const face = options ? 'preview' : 'live';
+        for (const [position, where] of filters) {
+          if (!options) {
+            await judge(`${face} query, ${position}`, () => service.query({ cube: base, measures: ['count'], where } as never, context));
+            await judge(`${face} SQL, ${position}`, () => service.generateSql({ cube: base, measures: ['count'], where } as never, context));
+          }
+          if (Array.isArray(where)) continue;
+          await judge(`${face} dataset filter, ${position}`, () =>
+            service.queryDataset(dataset(`${base}_df`, base, { filter: where }), rowCount, context, options));
+          await judge(`${face} measure filter, ${position}`, () =>
+            service.queryDataset(
+              dataset(`${base}_mf`, base, { measures: [{ name: 'row_count', label: 'Rows', aggregate: 'count', filter: where }] }), rowCount, context, options));
+          await judge(`${face} runtime filter, ${position}`, () =>
+            service.queryDataset(dataset(`${base}_rf`, base), { ...rowCount, runtimeFilter: where } as never, context, options));
+        }
+      };
+      await sweep(object, own);
+      await sweep(link, related);
+      const host = service as unknown as { draftRowsResolver?: unknown };
+      const resolver = host.draftRowsResolver;
+      host.draftRowsResolver = async (name: string) => ROWS[name];
+      try {
+        await sweep(object, own, { previewDrafts: true });
+        await sweep(link, related, { previewDrafts: true });
+      } finally {
+        host.draftRowsResolver = resolver;
+      }
+      expect(failures).toEqual([]);
+      for (const name of [object, link]) expect(readSince(before, name), `no read of ${name}`).toBe(0);
+    });
+
+    it('a has-a-value check is accepted on the column it asks about, not on a relationship path through a credential-typed field', async () => {
+      const err = await rejection(() => service.query({ cube: SAFE, measures: ['count'], where: { 'code.title': null } } as never, context));
+      expect(pick(err)).toEqual({ code: 'INVALID_FIELD', status: 400, object: SAFE, field: 'code' });
+    });
+
+    it('CONTROL: a comparison of two ordinary columns, an empty list on one, and a related has-a-value check are not refused for the withheld column beside them', async () => {
+      for (const [cube, where, expected] of [
+        [SAFE, { title: { $lt: { $field: 'region' } } }, 3],
+        [SAFE, { region: { $nin: [] } }, 3],
+        [SAFE, { region: { $in: [] } }, 0],
+        [SAFE_LINK, { safe_ref: { region: 'west' } }, 1],
+        [SAFE_LINK, { safe_ref: { code: { $null: false } } }, 1],
+      ] as const) {
+        const result = await service.query({ cube, measures: ['count'], where } as never, context);
+        expect(Number((result.rows as Array<Record<string, unknown>>)[0]?.count ?? 0), JSON.stringify(where)).toBe(expected);
+      }
+    });
+
     it('CONTROL: a has-a-value check on a credential-typed field, and every other member of its object, are served', async () => {
       const count = async (where?: Record<string, unknown>) => {
         const result = await service.query({ cube: SAFE, measures: ['count'], ...(where ? { where } : {}) } as never, context);

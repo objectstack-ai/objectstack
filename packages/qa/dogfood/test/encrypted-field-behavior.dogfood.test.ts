@@ -378,6 +378,8 @@ describe('records-forms.encrypted-field-behavior — a credential column at the 
     ['where under $and/$or/$not', 'pin', query({ cube: CRED, where: { $or: [{ tier: 'x' }, { $and: [{ $not: { pin: { $gt: '1' } } }] }] } })],
     ['where presence beside a comparison', 'pin', query({ cube: CRED, where: { pin: { $null: false, $gt: '1' } } })],
     ['where { $field } comparand', 'pin', query({ cube: CRED, where: { tier: { $lt: { $field: 'pin' } } } })],
+    ['where empty $nin', 'pin', query({ cube: CRED, where: { pin: { $nin: [] } } })],
+    ['where empty $in', 'pin', query({ cube: CRED, where: { pin: { $in: [] } } })],
     ['order', 'pin', query({ cube: CRED, dimensions: ['tier'], order: { pin: 'asc' } })],
     ['hop dimension', 'pin', query({ cube: SLIP, dimensions: ['vault.pin'] })],
     ['hop where', 'pin', query({ cube: SLIP, where: { 'vault.pin': PIN } })],

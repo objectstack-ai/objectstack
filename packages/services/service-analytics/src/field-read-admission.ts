@@ -142,7 +142,8 @@ export interface NamedField {
   /**
    * Set when the member is a filter leaf that asks only whether the field HAS a
    * value (`{ f: null }`, `$null`, `$exists`, `$empty`) and compares it with
-   * nothing. Read by the credential refusal alone (`api-exposure-door.ts`); the
+   * nothing. On the column asked about only: a relationship field the member
+   * goes through carries no mark. Read by the credential refusal alone (`api-exposure-door.ts`); the
    * field-level read gate here judges the field whatever is asked of it.
    */
   readonly presence?: true;
