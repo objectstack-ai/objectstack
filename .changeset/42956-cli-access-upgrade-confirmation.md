@@ -1,5 +1,6 @@
 ---
 '@objectstack/cli': patch
+'@objectstack/spec': patch
 ---
 
 feat(cli): `os package publish --install` and `os deploy` can confirm an upgrade that changes access choices on ObjectOS Cloud
@@ -15,3 +16,5 @@ The hosted control plane refuses an upgrade that would change what an access cho
 - `os deploy --json` gains `accessWouldStop`, and `confirm` names every token the upgrade needs.
 
 An upgrade with nothing to confirm sends the request it always sent. `os package install` and `os deploy` to a self-hosted runtime are unchanged: they already took the flag.
+
+`@objectstack/spec` records, in the error code ledger's provenance waivers, that the command line names this code itself when a dry run predicts the refusal. No code is added.
