@@ -1,13 +1,10 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
-// AiChatPage reads a dropped spreadsheet through `import('@object-ui/plugin-grid')`; load it
-// here so collection pays that transform, not a clocked case (check-test-source-alias).
-import '@object-ui/plugin-grid';
 import { describe, it, expect, vi } from 'vitest';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { toRuntimeMessages, useObjectChat } from '@object-ui/plugin-chatbot';
-import { hydratedMessagesToChatMessages } from '../AiChatPage';
+import { hydratedMessagesToChatMessages } from '../aiChatHydration';
 import {
   aiMessageRowsToServerMessages,
   sanitizeChatMessagesForCache,
