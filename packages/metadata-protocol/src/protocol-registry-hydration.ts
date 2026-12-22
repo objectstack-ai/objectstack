@@ -41,6 +41,7 @@ import { bindStoredRow } from './stored-row-binding.js';
 import { incomingTakesStoredFlowSlot } from './stored-flow-slot.js';
 import { shippingPackageIds } from './protocol-environment-rows.js';
 import { OBJECT_EXTENSION_TYPE } from './protocol-object-extension-item.js';
+import { accessKeyServingSuffix } from './protocol-stored-access-key.js';
 import { PICKLIST_EXTENSION_TYPE, registerStoredPicklistExtension, resyncStoredPicklistExtensions } from './protocol-picklist-extension-item.js';
 import type { PicklistExtensionRegistry } from './protocol-picklist-extension-item.js';
 import { POSITION_EXTENSION_TYPE, registerStoredPositionExtension, resyncStoredPositionExtensions, type PositionExtensionRegistry } from './protocol-position-extension-item.js';
@@ -1857,7 +1858,7 @@ export class ProtocolRegistryHydrationFacet {
                 }
             } catch (err: any) {
                 console.warn(
-                    `[Protocol] registry write-through failed for ${request.type}/${request.name}: ${err?.message ?? err}`,
+                    `[Protocol] registry write-through failed for ${request.type}/${request.name}: ${err?.message ?? err}${accessKeyServingSuffix(err)}`,
                 );
                 // [#33851] …and answered, to a caller that asked.
                 if (request.answerFaults === true) return { error: err };
