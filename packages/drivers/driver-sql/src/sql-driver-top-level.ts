@@ -3791,6 +3791,21 @@ export interface IntrospectedTable extends SpecIntrospectedTable {
   foreignKeys: IntrospectedForeignKey[];
   /** SQL-introspection extra: the table's primary-key columns, in key order. */
   primaryKeys: string[];
+  /**
+   * [#42915] SQL-introspection extra: the table's own name, set ONLY when that
+   * name itself contains a dot (a table created as `"erp.lines"`). `name` alone
+   * cannot say so: a reader splits it at its first dot, which is right for the
+   * `schema.table` names SQL Server lists and wrong for such a table. `name`
+   * is then this name, or `<schema>.<this name>`.
+   */
+  ownName?: string;
+  /**
+   * [#43039] SQL-introspection extra: the schema this table was read from, set
+   * where `name` does not carry it: PostgreSQL, MySQL (its database) and Oracle
+   * (its owner). SQL Server names it in `name`; SQLite has none. A reader that
+   * is asked for a table of a stated schema judges the request by it.
+   */
+  ownSchema?: string;
 }
 
 /**

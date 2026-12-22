@@ -90,7 +90,7 @@ import type {
   UniqueConstraintMember,
 } from './sql-driver.js';
 import { postgresTableNameCollisionError, singleColumnUniqueColumns } from './sql-driver.js';
-import { postgresRelationSpellings, quoteSqliteIdentifier, tableIntrospectionError } from './sql-driver-introspection-table.js';
+import { dottedOwnName, postgresRelationSpellings, quoteSqliteIdentifier, tableIntrospectionError } from './sql-driver-introspection-table.js';
 import { introspectOracleSchema } from './sql-driver-oracle-introspection.js';
 import {
   applyIndexKeyParts,
@@ -778,6 +778,12 @@ export async function introspectSchema(this: Pick<IntrospectionHost, 'dialectNam
   // PostgreSQL only (#24707): the schema each listed table lives in, so its
   // columns are read THERE. Every other dialect leaves it empty.
   const schemaByTable = new Map<string, string>();
+  // SQL Server only (#42915): each listed table's own name, because the list
+  // there holds `schema.table`. Every other dialect lists the own name itself.
+  const ownNameByTable = new Map<string, string>();
+  // MySQL only (#43039): the one database its list reads. Not `schemaByTable`,
+  // which also decides where the columns are read.
+  let mysqlSchema: string | undefined;
 
   if (this.isPostgres) {
     // Every schema the session can actually reach unqualified, rather than
@@ -826,15 +832,20 @@ export async function introspectSchema(this: Pick<IntrospectionHost, 'dialectNam
     // bare-name key the other arms use would collide; the qualified key is the
     // shape `ExternalDatasourceService` already splits into `remoteSchema` /
     // `remoteName`. Every per-table read below splits it back the same way.
-    tableNames = (await listMssqlTables(this.knex)).map((t) => `${t.schema}.${t.table}`);
+    for (const t of await listMssqlTables(this.knex)) {
+      const listed = `${t.schema}.${t.table}`;
+      tableNames.push(listed);
+      ownNameByTable.set(listed, t.table);
+    }
   } else if (this.isMysql) {
     const result = await this.knex.raw(`
-        SELECT table_name
+        SELECT table_name, table_schema
         FROM information_schema.tables
         WHERE table_schema = DATABASE()
         AND table_type = 'BASE TABLE'
       `);
     tableNames = result[0].map((row: any) => row.TABLE_NAME);
+    mysqlSchema = result[0][0]?.TABLE_SCHEMA;
   } else if (this.isSqlite) {
     const result = await this.knex.raw(`
         SELECT name as table_name
@@ -876,7 +887,11 @@ export async function introspectSchema(this: Pick<IntrospectionHost, 'dialectNam
       if (uniqueConstraints.includes(col.name)) col.isUnique = true;
     }
 
-    tables[tableName] = { name: tableName, columns, foreignKeys, primaryKeys };
+    const ownName = ownNameByTable.get(tableName) ?? tableName;
+    const ownSchema = schemaByTable.get(tableName) ?? mysqlSchema;
+    tables[tableName] = {
+      name: tableName, columns, foreignKeys, primaryKeys, ...dottedOwnName(ownName), ...(ownSchema ? { ownSchema } : {}),
+    };
   }
 
   // `dialectName` — not the raw Knex client, and not the spec's

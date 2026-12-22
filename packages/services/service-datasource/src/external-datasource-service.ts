@@ -285,6 +285,85 @@ function parseQualified(raw: string): { schema?: string; name: string } {
 }
 
 /**
+ * [#42915] The table's own name when that name itself contains a dot, else
+ * `undefined`. The SQL driver marks such a table (`IntrospectedTable.ownName`
+ * of `@objectstack/driver-sql`), because `erp.lines` as one table's name and as
+ * table `lines` of schema `erp` are the same string here. Read structurally,
+ * because the spec's `IntrospectedTable` declares no such key; a producer that
+ * marks nothing keeps the split at the first dot.
+ */
+function dottedOwnName(table: IntrospectedTable): string | undefined {
+  const own = (table as unknown as { ownName?: unknown }).ownName;
+  if (typeof own !== 'string' || !own.includes('.')) return undefined;
+  return table.name === own || table.name.endsWith(`.${own}`) ? own : undefined;
+}
+
+/** A listed table's schema and name: its own name when the driver marked it, else the split at the first dot. */
+function tableNameParts(table: IntrospectedTable): { schema?: string; name: string } {
+  const own = dottedOwnName(table);
+  if (own === undefined) return parseQualified(table.name);
+  if (table.name === own) return { name: own };
+  return { schema: table.name.slice(0, -(own.length + 1)), name: own };
+}
+
+/**
+ * [#43039] The schema a listed table belongs to: the one its name states, else
+ * the one the SQL driver read it from (`IntrospectedTable.ownSchema` of
+ * `@objectstack/driver-sql`, read structurally as {@link dottedOwnName} is).
+ */
+function schemaOfTable(table: IntrospectedTable): string | undefined {
+  const own = (table as unknown as { ownSchema?: unknown }).ownSchema;
+  return tableNameParts(table).schema ?? (typeof own === 'string' && own !== '' ? own : undefined);
+}
+
+/** Dialects whose server may match a schema name whatever its case: `sales` then states `Sales`. */
+const CASE_BLIND_SCHEMA_DIALECTS: ReadonlySet<string> = new Set(['mssql', 'mysql']);
+
+/** [#43039] The refusal for a name that fits tables of more than one schema. */
+function ambiguousTableNameError(
+  datasource: string,
+  remoteName: string,
+  candidates: readonly IntrospectedTable[],
+  door: FederationDoor,
+): Error {
+  const code = door === 'import' ? 'EXTERNAL_IMPORT_ERROR' : 'EXTERNAL_DATASOURCE_ERROR';
+  const names = candidates.map((table) => `'${table.name}'`).join(', ');
+  const err = new Error(
+    `Remote table '${remoteName}' on datasource '${datasource}' is in more than one schema: ${names}.`,
+  ) as Error & { code?: string; status?: number };
+  err.code = code;
+  err.status = 400;
+  return withRefusalDetails(err, 'table_name_ambiguous', `Name the table with its schema, for example '${candidates[0]!.name}'.`);
+}
+
+/**
+ * [#42915] The refusal for drafting or importing a table whose own name
+ * contains a dot. A binding's `external.remoteName` reads a dot as the
+ * separator between schema and table, on every dialect, so an object drafted
+ * from such a table would read another table, or none.
+ */
+function dottedTableNameError(
+  datasource: string,
+  table: IntrospectedTable,
+  door: FederationDoor,
+): Error {
+  const code = door === 'import' ? 'EXTERNAL_IMPORT_ERROR' : 'EXTERNAL_DATASOURCE_ERROR';
+  const { schema, name } = tableNameParts(table);
+  const err = new Error(
+    `Remote table '${name}'${schema ? ` in schema '${schema}'` : ''} on datasource '${datasource}' ` +
+      `cannot be imported: a table name with a dot cannot be bound yet.`,
+  ) as Error & { code?: string; status?: number };
+  err.code = code;
+  err.status = 400;
+  return withRefusalDetails(
+    err,
+    'table_name_dotted',
+    `An object's external.remoteName reads the dot as the separator between schema and table, so the object ` +
+      `would read another table or none. To import it, rename it in the remote database to a name without a dot.`,
+  );
+}
+
+/**
  * The schemas a listed remote table may belong to, from the two filters
  * `listRemoteTables` answers to: the caller's `?schema=` and the datasource's
  * `external.allowedSchemas`. `undefined` means neither filter is in force. An
@@ -707,13 +786,79 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
     return this.config.logger;
   }
 
-  private findTable(schema: IntrospectedSchema, remoteName: string): IntrospectedTable | undefined {
-    const want = parseQualified(remoteName).name;
-    for (const table of Object.values(schema.tables)) {
-      if (table.name === remoteName) return table;
-      if (parseQualified(table.name).name === want) return table;
-    }
-    return undefined;
+  /**
+   * [#43039] The listed tables a request names: those with that name, and, when
+   * the request states a schema (in the name, as `remoteSchema`, or both), only
+   * those of that schema. Never a same-named table of another one: the first
+   * table listed used to win, so `Sales.Customers` drafted `dbo.Customers`.
+   *
+   * `schemaOf` says which schema a table belongs to. A table it cannot place is
+   * matched by name alone, because a driver that states no schema gives nothing
+   * to judge by. A table whose own name contains a dot is never among them: no
+   * binding reads it ({@link findDottedTable}).
+   */
+  private tablesNamed(
+    schema: IntrospectedSchema,
+    asked: { schemas: ReadonlyArray<string | undefined>; name: string },
+    schemaOf: (table: IntrospectedTable) => string | undefined,
+  ): IntrospectedTable[] {
+    const named = Object.values(schema.tables).filter(
+      (table) => dottedOwnName(table) === undefined && parseQualified(table.name).name === asked.name,
+    );
+    const stated = asked.schemas.filter((s): s is string => typeof s === 'string' && s !== '');
+    const inSchema = (spelled: (name: string) => string) =>
+      named.filter((table) => {
+        const own = schemaOf(table);
+        return own === undefined || stated.every((s) => spelled(s) === spelled(own));
+      });
+    const exact = inSchema((name) => name);
+    if (exact.length > 0 || !CASE_BLIND_SCHEMA_DIALECTS.has(schema.dialect ?? '')) return exact;
+    return inSchema((name) => name.toLowerCase());
+  }
+
+  /**
+   * The listed table a saved object is compared with. Its schema is the one
+   * `remoteName` states, else `remoteSchema` (with both, `remoteSchema` names a
+   * database). Judged only where the listing itself names schemas: PostgreSQL
+   * lists its search path alone, so an object bound to a schema off the path is
+   * compared by name, as before.
+   *
+   * A bare name that fits tables of several schemas reads the login's default
+   * schema, which is not known here, so the first one listed answers. A dotted
+   * table answers only when no other does ([#42915]).
+   */
+  private findBoundTable(
+    schema: IntrospectedSchema,
+    remoteName: string,
+    remoteSchema: string | undefined,
+  ): IntrospectedTable | undefined {
+    const asked = parseQualified(remoteName);
+    const [table] = this.tablesNamed(
+      schema,
+      { name: asked.name, schemas: [asked.schema ?? remoteSchema] },
+      (t) => parseQualified(t.name).schema,
+    );
+    return table ?? Object.values(schema.tables).find(
+      (t) => dottedOwnName(t) !== undefined && (t.name === remoteName || parseQualified(t.name).name === asked.name),
+    );
+  }
+
+  /**
+   * [#42915] The table a draft or an import names, when its own name contains a
+   * dot: the listing gives that name whole, so it is matched whole, with or
+   * without its schema. A caller that names another schema means another table.
+   */
+  private findDottedTable(
+    schema: IntrospectedSchema,
+    remoteName: string,
+    remoteSchema: string | undefined,
+  ): IntrospectedTable | undefined {
+    return Object.values(schema.tables).find((table) => {
+      const own = dottedOwnName(table);
+      if (own === undefined || (remoteName !== own && remoteName !== table.name)) return false;
+      const inSchema = tableNameParts(table).schema;
+      return remoteSchema === undefined || inSchema === undefined || inSchema === remoteSchema;
+    });
   }
 
   /**
@@ -777,7 +922,7 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
     const unattributed: string[] = [];
     const introspected = Object.values(schema.tables);
     for (const table of introspected) {
-      const { schema: tableSchema, name } = parseQualified(table.name);
+      const { schema: tableSchema, name } = tableNameParts(table);
       if (admitted) {
         if (!tableSchema) {
           unattributed.push(table.name);
@@ -887,7 +1032,7 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
     opts: GenerateDraftOpts = {},
   ): Promise<ObjectDraft> {
     await this.assertFederationSource(datasource, 'introspect');
-    return this.draftObject(datasource, remoteName, opts);
+    return this.draftObject(datasource, remoteName, opts, 'introspect');
   }
 
   /**
@@ -900,6 +1045,7 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
     datasource: string,
     remoteName: string,
     opts: GenerateDraftOpts,
+    door: FederationDoor,
     /** The name the object will be saved under, when the caller overrides the derived one. */
     nameOverride?: string,
     /**
@@ -910,10 +1056,20 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
     landingNamespace?: { namespace: string | undefined },
   ): Promise<ObjectDraft> {
     const schema = await this.config.introspect(datasource);
-    const table = this.findTable(schema, remoteName);
+    const dotted = this.findDottedTable(schema, remoteName, opts.remoteSchema);
+    if (dotted) throw dottedTableNameError(datasource, dotted, door);
+    const asked = parseQualified(remoteName);
+    const candidates = this.tablesNamed(
+      schema,
+      { name: asked.name, schemas: [asked.schema, opts.remoteSchema] },
+      schemaOfTable,
+    );
+    if (candidates.length > 1) throw ambiguousTableNameError(datasource, remoteName, candidates, door);
+    const table = candidates[0];
     if (!table) {
       throw new Error(
-        `Remote table '${remoteName}' not found on datasource '${datasource}'.`,
+        `Remote table '${remoteName}' not found${opts.remoteSchema ? ` in schema '${opts.remoteSchema}'` : ''} ` +
+          `on datasource '${datasource}'.`,
       );
     }
     const dialect = typeVocabulary(schema.dialect);
@@ -1112,7 +1268,7 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
         leftOut(`its foreign-key property '${property}' is not a column of this draft`);
         continue;
       }
-      const targetTable = this.findTable(schema, target);
+      const [targetTable] = this.tablesNamed(schema, { name: parseQualified(target).name, schemas: [] }, schemaOfTable);
       const isTargetKey = targetTable ? primaryKeyReader(targetTable) : undefined;
       const targetKeys = targetTable && isTargetKey ? targetTable.columns.filter(isTargetKey).map((c) => c.name) : [];
       if (targetKeys.length !== 1 || targetKeys[0] !== referencedProperty) {
@@ -1176,7 +1332,7 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
     }
 
     // Reuse the draft pipeline (type mapping, review notes, external binding).
-    const draft = await this.draftObject(datasource, remoteName, opts, opts.name, landingNamespace);
+    const draft = await this.draftObject(datasource, remoteName, opts, 'import', opts.name, landingNamespace);
 
     // Apply the runtime-persona overrides on top of the draft definition.
     const name = opts.name ?? draft.name;
@@ -1224,7 +1380,7 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
       snapshotAt: new Date().toISOString(),
       dialect: schema.dialect,
       tables: Object.values(schema.tables).map((t) => {
-        const { schema: s, name } = parseQualified(t.name);
+        const { schema: s, name } = tableNameParts(t);
         // The introspection seam. `ExternalCatalogSchema` defaults this key to
         // `false`, so when the in-tree driver still spelled it `isPrimary`,
         // reading only `c.primaryKey` persisted a catalog in which EVERY column
@@ -1296,7 +1452,7 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
     const schema = await readSchema(datasource);
     const dialect = typeVocabulary(schema.dialect);
     const remoteName = obj.external?.remoteName ?? obj.name;
-    const table = this.findTable(schema, remoteName);
+    const table = this.findBoundTable(schema, remoteName, obj.external?.remoteSchema);
 
     const diffs: SchemaDiffEntry[] = [];
 
