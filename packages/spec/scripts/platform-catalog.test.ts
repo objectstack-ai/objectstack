@@ -209,7 +209,12 @@ describe('pricing — the hand-written text is ratcheted, shrink-only', () => {
   //   this before", the `sys_note` row's ", pointer" repeats "as `sys_task`" — then 305 added
   //   on the two rows and the intro's "most "; raised by the measured remainder under the
   //   ratchet header's standing ruling, 「A:先削重复,余额按实测提高」, record 6513306068)
-  const HAND_WRITTEN_CEILING_TOKENS = 1804;
+  //   7379 bytes -> ceil(7379 / 4) = 1845 (the PR that adds the `sys_standard_unit_setting`
+  //   row: 7216 on its base, at zero headroom; the row's two columns are 163 bytes and no
+  //   other row or paragraph restates them, so nothing was cut; raised by the row's measured
+  //   delta and by no more, under the ratchet header's standing ruling,
+  //   「A:先削重复,余额按实测提高」, record 6513306068)
+  const HAND_WRITTEN_CEILING_TOKENS = 1845;
 
   it('measures every hand-written string the page carries and nothing derived', () => {
     const page = renderPlatformCatalog();
