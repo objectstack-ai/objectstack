@@ -766,17 +766,20 @@ export interface McpActionSummary {
    * or an `api` action whose target is an organization endpoint the caller's
    * membership role in this organization does not reach (inviting, removing a
    * member, editing the organization or its teams), which that endpoint
-   * refuses; or an action this deployment withholds from everyone through
-   * the feature gate it declares (`PUBLIC_AUTH_FEATURES`, read by spec's
-   * `resolveActionAvailability`: on a cloud-managed environment, the
-   * invitation and membership actions the hosting organisation manages). The
+   * refuses; or an `operation: 'update'` action on an object the caller has
+   * no edit permission on (a refusal that depends on the record is not
+   * marked: no record is named yet); or an action this deployment withholds
+   * from everyone through the feature gate it declares
+   * (`PUBLIC_AUTH_FEATURES`, read by spec's `resolveActionAvailability`: on a
+   * cloud-managed environment, the invitation and membership actions the
+   * hosting organisation manages). The
    * action is still listed, so an agent can tell its user why it cannot run
    * it; `code` is the error code `run_action` answers with (`UNAUTHENTICATED`
    * for the credential, `ACTION_CONFIRMATION_REQUIRED` for the account,
-   * `PERMISSION_DENIED` for the membership role, `RESOURCE_CONFLICT` for the
-   * deployment), `reason` the sentence that says why, including what would
-   * let the action run or where the change is made instead. Absent when the
-   * action can be run.
+   * `PERMISSION_DENIED` for the membership role and the edit permission,
+   * `RESOURCE_CONFLICT` for the deployment), `reason` the sentence that says
+   * why, including what would let the action run or where the change is made
+   * instead. Absent when the action can be run.
    */
   unavailable?: McpActionUnavailable;
 }

@@ -41,8 +41,14 @@ import {
   type CandidateDataset,
   type CandidateMeasure,
 } from './dataset-term-matcher.js';
-import { DATASET_NEXT_STEP_PRECEDENCE, composeDatasetNextStep, composeDatasetSourceLine } from './dataset-next-step.js';
+import {
+  DATASET_NEXT_STEP_PRECEDENCE,
+  composeDatasetNextStep,
+  composeDatasetSourceLine,
+  type DatasetSourceFacts,
+} from './dataset-next-step.js';
 import type { GroupCountRequest } from './dataset-group-count.js';
+import type { RowRestrictionRequest } from './dataset-row-restriction.js';
 
 /**
  * The dataset AI tools — `list_datasets` and `query_dataset` — defined once,
@@ -85,9 +91,11 @@ import type { GroupCountRequest } from './dataset-group-count.js';
  *
  * [Ruling #34894 = A] `list_datasets` answers `nextStep` whenever terms were
  * sent: the case of the D3 rule the terms are in, the terms it is about and
- * that case in words. `query_dataset` answers `sourceLine`, `provenance` (the
- * caller's `runtimeFilter` included) as one line to cite. Both are composed in `dataset-next-step.ts` from the
- * answer being served and nothing else, in the caller's language; that file
+ * that case in words. `query_dataset` answers `sourceLine`: `provenance` (the
+ * caller's `runtimeFilter` included), the date windows the caller sent and
+ * whether a row-level restriction applied, as one line to cite. Both are
+ * composed in `dataset-next-step.ts` from the answer being served, the request
+ * and nothing else, in the caller's language; that file
  * holds the per-term decision, the precedence among mixed cases and the
  * partial-answer rule.
  */
@@ -742,7 +750,10 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
     // windowed in memory (`dataset-group-count.ts`); an answer neither covers
     // leaves the slot empty and the member out.
     const groupCount: GroupCountRequest = {};
-    const answer: AnalyticsResult = await service.queryDataset(dataset, selection, context, { groupCount });
+    // [#42678] Whether a row-level restriction applied to the rows behind the
+    // figures, from the scopes the service ran the query under.
+    const rowRestriction: RowRestrictionRequest = {};
+    const answer: AnalyticsResult = await service.queryDataset(dataset, selection, context, { groupCount, rowRestriction });
     const totalGroups = groupCount.outcome?.groupCount;
 
     const rows = Array.isArray(answer.rows) ? answer.rows : [];
@@ -770,7 +781,14 @@ export function createDatasetTools(deps: DatasetToolsDeps): DatasetTools {
       provenance,
       // [ADR-0149 M1 note] The same source as one line, from `provenance`; the
       // fields its filter names are shown by the labels this caller may be told.
-      sourceLine: composeDatasetSourceLine(provenance, sentence, filterFieldLabels(dataset, admissions.get(dataset), locale)),
+      // [#42678] With it, what `provenance` does not carry and the figures
+      // depend on: the date windows, and a row restriction (unset: not known,
+      // so stated).
+      sourceLine: composeDatasetSourceLine(provenance, sentence, {
+        fieldLabels: filterFieldLabels(dataset, admissions.get(dataset), locale),
+        ...selectionWindows(raw.selection, answer),
+        rowsRestricted: rowRestriction.restricted !== false,
+      }),
       rowCount: served.length,
       truncated,
       ...(totalGroups !== undefined ? { totalGroups } : {}),
@@ -880,6 +898,26 @@ function composeProvenance(
     })),
     ...(selection.runtimeFilter !== undefined ? { runtimeFilter: selection.runtimeFilter } : {}),
   } as DatasetProvenance;
+}
+
+/**
+ * [#42678] The date windows of a selection, as the `sourceLine` states them:
+ * each `timeDimensions` entry's `dateRange` as sent, and the dimensions that
+ * are ONLY a window. An entry with no `granularity`, on a dimension the
+ * selection does not list, removes rows and groups nothing
+ * (`DatasetExecutor.buildQuery`), so the line must not call it a grouping. The
+ * answer settles it: a grouped dimension is one of its columns.
+ */
+function selectionWindows(
+  selection: DatasetSelection,
+  answer: AnalyticsResult,
+): Pick<DatasetSourceFacts, 'windows' | 'ungrouped'> {
+  const entries = selection.timeDimensions ?? [];
+  const columns = new Set([...(selection.dimensions ?? []), ...(answer.fields ?? []).map((f) => f.name)]);
+  return {
+    windows: entries.flatMap(({ dimension, dateRange }) => (dateRange == null ? [] : [{ dimension, dateRange }])),
+    ungrouped: new Set(entries.filter((t) => !t.granularity && !columns.has(t.dimension)).map((t) => t.dimension)),
+  };
 }
 
 /**
