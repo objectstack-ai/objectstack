@@ -49,7 +49,8 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           scim_manager_unresolved: "Gestor SCIM não resolvido",
           restore: "Restauração",
           identity_linked: "Identidade vinculada",
-          identity_unlinked: "Identidade desvinculada"
+          identity_unlinked: "Identidade desvinculada",
+          purge: "Exclusão permanente"
         }
       },
       user_id: {

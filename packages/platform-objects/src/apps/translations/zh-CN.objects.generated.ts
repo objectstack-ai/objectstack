@@ -2617,7 +2617,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       delete_sso_provider: {
         label: "删除 SSO 提供方",
-        description: "删除此 SSO 提供方？关联到它的每个用户都会被解除关联，包括没有关联其他登录方式（没有密码，也没有其他提供方）的用户。通过它登录的每个会话都会结束，如果你是通过它登录的，你自己的会话也包括在内。因此再无其他登录方式的用户会在所有地方被登出，他们的 API 密钥会被暂停（所有者重新登录后可恢复，平台管理员也可恢复），他们授权的应用会失去访问权限；他们的 SCIM 凭据和注册的 OAuth 应用保持不变。它的 IdP 组映射以及由这些映射授予的权限集也会一并移除。此操作无法撤销。",
+        description: "删除此 SSO 提供方？关联到它的每个用户都会被解除关联，包括没有关联其他登录方式（没有密码，也没有其他提供方）的用户。通过它登录的每个会话都会结束，如果你是通过它登录的，你自己的会话也包括在内。因此再无其他登录方式的用户会在所有地方被登出，他们的 API 密钥会被暂停（所有者重新登录后可恢复，平台管理员也可恢复），他们的日历链接会被删除且无法恢复（仍可通过短信验证码或邮件链接登录的用户会保留），他们授权的应用会失去访问权限；他们的 SCIM 凭据和注册的 OAuth 应用保持不变。它的 IdP 组映射以及由这些映射授予的权限集也会一并移除。此操作无法撤销。",
         resultDialog: {
           title: "SSO 提供方已删除",
           acknowledge: "完成",
@@ -2631,6 +2631,7 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
             linkedUsers: "被解除关联的用户",
             usersWithoutOtherSignIn: "没有关联其他登录方式的用户",
             apiKeysSuspended: "已暂停的 API 密钥",
+            calendarLinksDeleted: "将删除的日历链接（无法恢复）",
             authorizedAppsSuspended: "访问将终止的已授权应用"
           }
         }
