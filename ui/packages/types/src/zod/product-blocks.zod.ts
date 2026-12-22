@@ -120,9 +120,14 @@ export const HeroBlockSchema = BaseSchema.extend({
   properties: z
     .strictObject({
       title: label('The card\'s heading.'),
-      avatar: ProductBlockAvatarSchema.optional().describe(
-        'A round avatar before the heading: the picture at `src`, else the first letter of `name`.',
-      ),
+      avatar: ProductBlockAvatarSchema.extend({
+        shape: z
+          .enum(['circle', 'square'])
+          .optional()
+          .describe('The avatar\'s shape: `circle` when omitted, or `square` with rounded corners, for a logo whose corners a circle would cut.'),
+      })
+        .optional()
+        .describe('An avatar before the heading: the picture at `src`, else the first letter of `name`.'),
       subtitle: label('One line under the heading.').optional(),
       meta: z
         .string()
