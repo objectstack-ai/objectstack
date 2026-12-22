@@ -8,7 +8,8 @@
  *
  * States pinned: a write that lands (frame 1), a draft run forced to preview
  * (frame 2), a write refused after the model ran and a run refused before it
- * (frame 3), no AI service (frame 4), and no write-back field (ruling F6).
+ * (frame 3), no AI service (frame 4), no write-back field (ruling F6), and the
+ * labels the write-back object and fields are named by (#43295).
  */
 
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
@@ -24,6 +25,7 @@ import {
   makeAiAgentRunErrorSchema,
   type AiAgentRun,
 } from '@objectstack/spec/api';
+import { I18nProvider, createI18n } from '@object-ui/i18n';
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 import {
   AgentTestPanel,
@@ -34,6 +36,26 @@ import {
   webSearchCauseText,
 } from './AgentTestPanel';
 import type { AgentRunsState } from './agent-run-api';
+import type * as WriteBackLabelsModule from './write-back-labels';
+
+// The label read is settled, and found no label, for every suite but #43295's: those suites pin the panel's
+// states, each on its first render. #43295 turns the real read on.
+const labelRead = vi.hoisted(() => ({ real: false }));
+vi.mock('./write-back-labels.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof WriteBackLabelsModule>();
+  return {
+    ...actual,
+    useWriteBackLabels: (writeBack: Parameters<typeof actual.useWriteBackLabels>[0]): WriteBackLabelsModule.WriteBackLabels =>
+      labelRead.real
+        ? actual.useWriteBackLabels(writeBack)
+        : {
+            loading: false,
+            object: writeBack?.object ?? '',
+            fields: (writeBack?.fields ?? [writeBack?.field ?? '']).filter(Boolean),
+            fieldLabel: (_object, field) => field,
+          },
+  };
+});
 
 afterEach(() => {
   cleanup();
@@ -474,10 +496,10 @@ describe('every refusal reason the run contract names has words of its own', () 
   for (const locale of ['en', 'zh-CN']) {
     it(`in ${locale}`, async () => {
       await loadStudioCatalogue('zh');
-      const other = refusalReasonText(409, null, WRITE_BACK, locale);
+      const other = refusalReasonText(409, null, WRITE_BACK.object, locale);
       for (const reason of AiAgentRunRefusalReasonSchema.options) {
         const error = AiAgentRunErrorSchema.parse({ code: 'RESOURCE_CONFLICT', message: 'refused', details: { reason } });
-        const text = refusalReasonText(409, error, WRITE_BACK, locale);
+        const text = refusalReasonText(409, error, WRITE_BACK.object, locale);
         expect(text, reason).not.toBe(other);
         expect(text, reason).not.toMatch(/^engine\.agentRun\./);
       }
@@ -964,5 +986,178 @@ describe('#42606 AgentTestPanel — a disabled agent: the hint names the switch 
     await screen.findByTestId('agent-run-disabled-hint');
     view.rerender(<AgentTestPanel {...props} definitionActive={{ published: 'on' }} />);
     expect(screen.getByTestId('agent-run-disabled-hint').textContent).toContain('“Active” is off in the published version');
+  });
+});
+
+describe('#43295 AgentTestPanel — the object and fields are named by their labels', () => {
+  const OBJECT = 'gong_dan';
+  const ONE = { object: OBJECT, field: 'ai_zhai_yao' };
+  const TWO = { ...ONE, fields: ['ai_zhai_yao', 'ai_fen_lei'] };
+  const SERVED = {
+    name: OBJECT,
+    label: 'Ticket',
+    fields: { ai_zhai_yao: { type: 'textarea', label: 'AI Summary' }, ai_fen_lei: { type: 'text', label: 'AI Category' } },
+  };
+  const ZH = {
+    svc: { objects: { [OBJECT]: { label: '工单' } }, fields: { [OBJECT]: { ai_zhai_yao: 'AI 摘要', ai_fen_lei: 'AI 分类' } } },
+  };
+  const API_NAMES = /gong_dan|ai_zhai_yao|ai_fen_lei/;
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+  const run = (over: Partial<AiAgentRun> = {}) => baseRun({ object: OBJECT, field: 'ai_zhai_yao', ...over });
+
+  beforeEach(async () => {
+    labelRead.real = true;
+    await loadStudioCatalogue('zh');
+  });
+  afterEach(() => {
+    labelRead.real = false;
+  });
+
+  /** The object read answered by `object`, the run by `answer`; the run requests and object reads are recorded. */
+  function stub(object: () => Promise<Response> | Response, answer?: { status?: number; body: unknown }) {
+    const runs: unknown[] = [];
+    const reads: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const { pathname } = new URL(input instanceof Request ? input.url : String(input), 'http://x');
+        if (pathname.includes('/meta/object/')) {
+          reads.push(pathname);
+          return object();
+        }
+        if (pathname.endsWith('/web-search')) return json(WEB_SEARCH_NOT_SERVED.body, 404);
+        runs.push(JSON.parse(String(init?.body)));
+        return json(answer?.body, answer?.status);
+      }),
+    );
+    return { runs, reads };
+  }
+
+  function show(
+    writeBack: React.ComponentProps<typeof AgentTestPanel>['writeBack'] = ONE,
+    { locale = 'zh-CN', resources = ZH }: { locale?: string; resources?: Record<string, unknown> } = {},
+  ) {
+    render(
+      <I18nProvider
+        instance={createI18n({ defaultLanguage: locale, detectBrowserLanguage: false, resources: { [locale]: resources } })}
+      >
+        <AgentTestPanel agentName="ticket_summarizer" writeBack={writeBack} runsState={READY} locale={locale} />
+      </I18nProvider>,
+    );
+  }
+
+  /** Every word on the page, with the tooltips. */
+  const page = () =>
+    [document.body.textContent, ...[...document.body.querySelectorAll('[title],[aria-label]')].flatMap((el) => [el.getAttribute('title'), el.getAttribute('aria-label')])].join('\n');
+
+  /** Turn the write on, run on T-1024, and wait for the box `testId`. */
+  async function runAndWrite(testId: string) {
+    fireEvent.change(await screen.findByRole('textbox'), { target: { value: 'T-1024' } });
+    fireEvent.click(screen.getByRole('switch'));
+    fireEvent.click(runButton());
+    return (await screen.findByTestId(testId)).textContent ?? '';
+  }
+
+  it('one field: every text before a run and after a write names the labels, and the API names go to the host', async () => {
+    const { runs, reads } = stub(() => json(SERVED), { body: ok({ run: run(), reply: '打印机离线。' }) });
+    show();
+    expect(await screen.findByLabelText('选一条记录（工单）')).toBeTruthy();
+    fireEvent.click(screen.getByRole('switch'));
+    expect(screen.getByTestId('agent-test-write-warning').textContent).toContain('将覆盖这条记录的「AI 摘要」字段');
+    expect(page()).not.toMatch(API_NAMES);
+    fireEvent.click(screen.getByRole('switch'));
+
+    expect(await runAndWrite('agent-run-written')).toContain('已写入 记录 T-1024 ›「AI 摘要」');
+    expect(page()).not.toMatch(API_NAMES);
+    expect(reads).toEqual([expect.stringMatching(/\/meta\/object\/gong_dan$/)]);
+    expect(runs).toEqual([{ recordId: 'T-1024', dryRun: false, version: 'published' }]);
+  });
+
+  it('one field: a refused write, and a record of another object', async () => {
+    const error = { code: 'PERMISSION_DENIED' as const, message: '没有权限。' };
+    stub(() => json(SERVED), { body: ok({ run: run({ status: 'failed', writeBack: 'refused', error }) }) });
+    show();
+    expect(await runAndWrite('agent-run-failed')).toContain('这条记录的「AI 摘要」字段没写进去');
+    expect(page()).not.toMatch(API_NAMES);
+    cleanup();
+
+    stub(() => json(SERVED), {
+      status: 409,
+      body: fail({ code: 'RESOURCE_CONFLICT', message: 'x', details: { reason: 'record_not_of_write_back_object' } }),
+    });
+    show();
+    expect(await runAndWrite('agent-run-refused')).toContain('这条记录不是 「工单」 的记录');
+    expect(page()).not.toMatch(API_NAMES);
+  });
+
+  it('several fields: each is named by its label, in the sentences and beside its value', async () => {
+    const fields = TWO.fields;
+    const values = { ai_zhai_yao: '打印机离线。', ai_fen_lei: '硬件' };
+    stub(() => json(SERVED), { body: ok({ run: run({ fields }), values }) });
+    show(TWO);
+    expect(await runAndWrite('agent-run-written')).toContain('已写入 记录 T-1024 › 「AI 摘要」「AI 分类」');
+    expect(screen.getByTestId('agent-test-write-warning').textContent).toContain('这条记录的「AI 摘要」「AI 分类」这些字段');
+    const heads = [...screen.getByTestId('agent-run-values').querySelectorAll('dt')];
+    expect(heads.map((d) => [d.textContent, d.title])).toEqual([['AI 摘要', 'AI 摘要'], ['AI 分类', 'AI 分类']]);
+    expect(screen.getByTestId('agent-run-value-ai_fen_lei').textContent).toBe('硬件');
+    expect(page()).not.toMatch(API_NAMES);
+    cleanup();
+
+    stub(() => json(SERVED), {
+      body: ok({ run: run({ fields, status: 'failed', writeBack: 'refused', error: { code: 'VALIDATION_ERROR', message: '值不合规。' } }) }),
+    });
+    show(TWO);
+    expect(await runAndWrite('agent-run-failed')).toContain('这条记录的「AI 摘要」「AI 分类」这些字段都没写进去');
+    expect(page()).not.toMatch(API_NAMES);
+  });
+
+  it('a run that names a field the object no longer has: that one by its API name, the others by their labels', async () => {
+    const fields = ['ai_zhai_yao', 'jiu_zi_duan'];
+    stub(() => json(SERVED), { body: ok({ run: run({ fields }), values: { ai_zhai_yao: 'a', jiu_zi_duan: 'b' } }) });
+    show();
+    expect(await runAndWrite('agent-run-written')).toContain('› 「AI 摘要」「jiu_zi_duan」');
+    expect(screen.getByTestId('agent-run-values').textContent).toContain('AI 摘要ajiu_zi_duanb');
+  });
+
+  it('a run of another object than the form now names: its field never takes this object’s label', async () => {
+    stub(() => json(SERVED), { body: ok({ run: run({ object: 'ke_hu' }) }) });
+    show(ONE, { resources: {} });
+    expect(await runAndWrite('agent-run-written')).toContain('›「ai_zhai_yao」');
+  });
+
+  it('no translation: the definition’s labels, in English too', async () => {
+    stub(() => json(SERVED), { body: ok({ run: run() }) });
+    show(ONE, { locale: 'en', resources: {} });
+    expect(await screen.findByLabelText('Record of Ticket')).toBeTruthy();
+    expect(await runAndWrite('agent-run-written')).toContain('Written to record T-1024 › “AI Summary”');
+    expect(screen.getByTestId('agent-test-write-warning').textContent).toContain('overwrites the “AI Summary” field');
+    expect(page()).not.toMatch(API_NAMES);
+  });
+
+  it.each([
+    ['no label', () => json({ name: OBJECT, fields: { ai_zhai_yao: { type: 'text' } } })],
+    ['a blank label', () => json({ name: OBJECT, label: ' ', fields: { ai_zhai_yao: { type: 'text', label: '' } } })],
+    ['a refused read', () => json({ error: { code: 'PERMISSION_DENIED', message: 'no' } }, 403)],
+    ['a failed read', () => Promise.reject(new TypeError('Failed to fetch'))],
+  ])('%s: the API name, never an empty quote, and the run goes ahead', async (_why, object) => {
+    const { runs } = stub(object, { body: ok({ run: run() }) });
+    show(ONE, { resources: {} });
+    expect(await screen.findByLabelText('选一条记录（gong_dan）')).toBeTruthy();
+    expect(await runAndWrite('agent-run-written')).toContain('›「ai_zhai_yao」');
+    expect(screen.getByTestId('agent-test-write-warning').textContent).toContain('「ai_zhai_yao」');
+    expect(page()).not.toMatch(/「」|“”|（）/);
+    expect(runs).toHaveLength(1);
+  });
+
+  it('while the labels are read the tab is loading, with no API name; the answer brings the panel', async () => {
+    let answer: (res: Response) => void = () => undefined;
+    stub(() => new Promise<Response>((resolve) => (answer = resolve)));
+    show();
+    expect(screen.getByTestId('agent-test-loading').textContent).toContain('加载中');
+    expect(page()).not.toMatch(API_NAMES);
+    await act(async () => answer(json(SERVED)));
+    expect(await screen.findByLabelText('选一条记录（工单）')).toBeTruthy();
+    expect(screen.queryByTestId('agent-test-loading')).toBeNull();
   });
 });

@@ -2,7 +2,7 @@
 
 /**
  * The display labels of an agent's write-back object and fields, and how the
- * Background tab names them in a sentence (#43142).
+ * Background and Test run tabs name them in a sentence (#43142, #43295).
  *
  * One read of the one object gives both. It is the draft-overlaid read every
  * Studio picker makes (`useObjectFields`), so an object that has never been
@@ -28,6 +28,13 @@ export interface WriteBackLabels {
   object: string;
   /** In the definition's order; empty when the page knows no write-back target. */
   fields: readonly string[];
+  /**
+   * The label of one field of `object`, by its API name. A run record names the
+   * object and fields it wrote, which the form may name no longer: the label is
+   * the one the object that was read carries, so a field that object does not
+   * hold, or a field of another object, falls back to its API name.
+   */
+  fieldLabel(object: string, field: string): string;
 }
 
 /** The labels the object's definition carries. */
@@ -84,14 +91,17 @@ export function useWriteBackLabels(writeBack: AgentWriteBack | undefined): Write
     };
   }, [objectName, language]);
 
-  if (!writeBack || !objectName) return { loading: false, object: '', fields: [] };
   const own = defined?.name === objectName ? defined : null;
+  const labelOfField = (object: string, field: string) =>
+    fieldLabel(object, field, (object === objectName ? own?.fields.get(field) : undefined) ?? field);
+  if (!writeBack || !objectName) return { loading: false, object: '', fields: [], fieldLabel: labelOfField };
   return {
     loading: !own,
     object: objectLabel({ name: objectName, label: own?.object ?? objectName }),
     fields: writeBackFieldNames(writeBack)
       .filter(Boolean)
-      .map((field) => fieldLabel(objectName, field, own?.fields.get(field) ?? field)),
+      .map((field) => labelOfField(objectName, field)),
+    fieldLabel: labelOfField,
   };
 }
 
@@ -106,11 +116,11 @@ export interface WriteBackNames {
 }
 
 /**
- * How the panel's and the bind dialog's sentences name the target. The quote
+ * How the two tabs' and the bind dialog's sentences name the target. The quote
  * marks come with the names, so the copy never wraps an empty one: a target the
  * page does not know is named by a plain noun.
  */
-export function writeBackNames({ object, fields }: WriteBackLabels, locale?: string): WriteBackNames {
+export function writeBackNames({ object, fields }: Pick<WriteBackLabels, 'object' | 'fields'>, locale?: string): WriteBackNames {
   return {
     object: !object
       ? tr('engine.agentBackground.unknownObject', locale)
