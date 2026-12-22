@@ -50,16 +50,13 @@ vi.mock('@object-ui/auth', async (importOriginal) => {
 const packageEntries = vi.hoisted(() => ({
   current: [] as Array<{ id: string; name: string; writable: boolean; namespace: string; kernel?: true }>,
 }));
-vi.mock('./packages-io', async (importOriginal) => {
-  const mod = await importOriginal<typeof import('./packages-io')>();
-  return { ...mod, fetchPackages: vi.fn(async () => packageEntries.current) };
-});
+vi.mock('./packageSummaryRead', () => ({ fetchPackageSummaries: vi.fn(async () => packageEntries.current) }));
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import { toast } from 'sonner';
 import { ObjectActionsPanel } from './ObjectActionsPanel';
-import { fetchPackages } from './packages-io';
+import { fetchPackageSummaries } from './packageSummaryRead';
 
 const APP = 'com.example.showcase';
 const FLAT_KERNEL = 'com.objectstack.platform-objects';
@@ -97,7 +94,7 @@ beforeEach(() => {
   });
   vi.stubGlobal('fetch', fetchMock);
   vi.mocked(toast.success).mockClear();
-  vi.mocked(fetchPackages).mockClear();
+  vi.mocked(fetchPackageSummaries).mockClear();
 });
 
 afterEach(() => {
@@ -200,7 +197,7 @@ describe('no switch where the maintainer ruled none, and none where it means not
     renderPanel({ pkg: FLAT_KERNEL });
     // The list renders (control), the switch never does.
     expect(await screen.findAllByText('Clone task')).not.toHaveLength(0);
-    await waitFor(() => expect(vi.mocked(fetchPackages)).toHaveBeenCalled());
+    await waitFor(() => expect(vi.mocked(fetchPackageSummaries)).toHaveBeenCalled());
     expect(screen.queryByTestId('action-ledger-switch')).toBeNull();
     expect(ledgerReads()).toHaveLength(0);
   });
@@ -208,16 +205,16 @@ describe('no switch where the maintainer ruled none, and none where it means not
   it('a package the switcher does not list (a manifest-scoped kernel package) gets no switch', async () => {
     renderPanel({ pkg: 'com.objectstack.auth' });
     expect(await screen.findAllByText('Clone task')).not.toHaveLength(0);
-    await waitFor(() => expect(vi.mocked(fetchPackages)).toHaveBeenCalled());
+    await waitFor(() => expect(vi.mocked(fetchPackageSummaries)).toHaveBeenCalled());
     expect(screen.queryByTestId('action-ledger-switch')).toBeNull();
     expect(ledgerReads()).toHaveLength(0);
   });
 
   it('an unreadable package list offers no switch (the platform-safe direction)', async () => {
-    vi.mocked(fetchPackages).mockRejectedValueOnce(new Error('HTTP 500'));
+    vi.mocked(fetchPackageSummaries).mockRejectedValueOnce(new Error('HTTP 500'));
     renderPanel();
     expect(await screen.findAllByText('Clone task')).not.toHaveLength(0);
-    await waitFor(() => expect(vi.mocked(fetchPackages)).toHaveBeenCalled());
+    await waitFor(() => expect(vi.mocked(fetchPackageSummaries)).toHaveBeenCalled());
     expect(screen.queryByTestId('action-ledger-switch')).toBeNull();
   });
 
