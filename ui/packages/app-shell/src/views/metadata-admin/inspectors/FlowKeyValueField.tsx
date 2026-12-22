@@ -12,9 +12,11 @@
  *  - Rows carry a STABLE `id` (not the editable key) so renaming a key never
  *    remounts the row — caret and focus are preserved.
  *  - Values are smart-parsed on commit (number / boolean / else string) so an
- *    author can type `3` or `true` without writing JSON. Empty and duplicate
- *    keys are skipped when flushing (last non-empty wins is avoided — earlier
- *    rows take precedence).
+ *    author can type `3` or `true` without writing JSON.
+ *  - objectstack#42689: a map cannot store a row with no key, nor a second row
+ *    under a key already used (the first one wins). Such a row stays in the
+ *    editor and says so under its key, and is never left out silently. Both
+ *    the stored value and the mark are read off one pass (`splitRows`).
  *  - objectui#7588: on a `value`-role slot (the `assignment` node's
  *    `assignments` map, see `flow-value-envelope.ts`) each value is either TEXT,
  *    the smart-parsed cell above, where a string is stored exactly as typed,
@@ -160,19 +162,41 @@ function writesArrayShape(rows: Row[], arrayShape: boolean): boolean {
   return arrayShape && !rows.some((r) => r.mode === 'expression');
 }
 
-/** Flush rows back to the SAME shape, skipping empty/duplicate keys (first wins). */
+/** Why a row is left out of the stored value: it has no key, or an earlier row has the same one. */
+export type UnsavedRowReason = 'missingKey' | 'duplicateKey';
+
+/**
+ * Split `rows` into the ones a flush stores, under their trimmed key, and the
+ * ones it leaves out, by row id. A row with neither key nor value is stored
+ * nowhere and reported nowhere: the author has just added it.
+ */
+export function splitRows(rows: Row[]): {
+  kept: Array<[string, Row]>;
+  unsaved: Map<string, UnsavedRowReason>;
+} {
+  const seen = new Set<string>();
+  const kept: Array<[string, Row]> = [];
+  const unsaved = new Map<string, UnsavedRowReason>();
+  for (const r of rows) {
+    const k = r.key.trim();
+    if (!k) {
+      if (r.raw.trim() !== '') unsaved.set(r.id, 'missingKey');
+    } else if (seen.has(k)) {
+      unsaved.set(r.id, 'duplicateKey');
+    } else {
+      seen.add(k);
+      kept.push([k, r]);
+    }
+  }
+  return { kept, unsaved };
+}
+
+/** Flush the rows {@link splitRows} keeps back to the SAME shape. */
 export function rowsToValue(
   rows: Row[],
   arrayShape: boolean,
 ): Record<string, unknown> | Array<Record<string, unknown>> {
-  const seen = new Set<string>();
-  const kept: Array<[string, Row]> = [];
-  for (const r of rows) {
-    const k = r.key.trim();
-    if (!k || seen.has(k)) continue;
-    seen.add(k);
-    kept.push([k, r]);
-  }
+  const { kept } = splitRows(rows);
   if (writesArrayShape(kept.map(([, r]) => r), arrayShape)) {
     return kept.map(([k, r]) => ({ variable: k, value: rowValue(r) }));
   }
@@ -220,6 +244,8 @@ export interface FlowKeyValueFieldProps {
   valueLabel: string;
   removeLabel: string;
   emptyLabel: string;
+  /** What a row says while it is left out of the stored value (objectstack#42689). */
+  unsavedMessages: Record<UnsavedRowReason, string>;
   /** In-scope variable references for the data-picker (#1934). */
   scopeGroups?: ScopeGroup[];
   /**
@@ -307,6 +333,7 @@ export function FlowKeyValueField({
   valueLabel,
   removeLabel,
   emptyLabel,
+  unsavedMessages,
   scopeGroups,
   valueEnvelope,
   required,
@@ -318,6 +345,7 @@ export function FlowKeyValueField({
   keyRefusal,
 }: FlowKeyValueFieldProps) {
   const keyListId = React.useId();
+  const keyIssueId = React.useId();
   const suggestsKeys = !!keyOptions && keyOptions.length > 0;
   // Preserve whichever shape the value was authored in (object map vs the
   // assignment-node array form) across edits.
@@ -386,6 +414,7 @@ export function FlowKeyValueField({
   // Whether the next flush writes the map: only there is a stored envelope an
   // expression, so only there does the spec's envelope refusal apply.
   const writesMap = !writesArrayShape(rows, arrayShape);
+  const { unsaved } = splitRows(rows);
 
   return (
     <div className="space-y-1.5">
@@ -414,7 +443,14 @@ export function FlowKeyValueField({
           const shownRefusal = refusal
             ? [...new Set(refusal.map((m) => (blankText && isBlankExpressionRefusal(m) ? blankText : m)))]
             : null;
-          const keyRefused = keyRefusal && row.key.trim() !== '' ? keyRefusal(row.key.trim()) : null;
+          // A row that is not stored says that first: the run never sees its key.
+          const unsavedReason = unsaved.get(row.id);
+          const keyIssue = unsavedReason
+            ? unsavedMessages[unsavedReason]
+            : keyRefusal && row.key.trim() !== ''
+              ? keyRefusal(row.key.trim())
+              : null;
+          const issueId = `${keyIssueId}-${row.id}`;
           return (
             <div key={row.id} className="space-y-1">
               {/*
@@ -434,6 +470,7 @@ export function FlowKeyValueField({
                       placeholder={keyLabel}
                       disabled={disabled}
                       mono
+                      className={cn(unsavedReason && 'border-destructive')}
                     />
                   </div>
                 ) : (
@@ -447,7 +484,9 @@ export function FlowKeyValueField({
                     }}
                     placeholder={keyLabel}
                     disabled={disabled}
-                    className="h-8 min-w-0 flex-1 font-mono text-xs"
+                    aria-invalid={unsavedReason ? true : undefined}
+                    aria-describedby={keyIssue ? issueId : undefined}
+                    className={cn('h-8 min-w-0 flex-1 font-mono text-xs', unsavedReason && 'border-destructive')}
                   />
                 )}
                 <Button
@@ -463,9 +502,14 @@ export function FlowKeyValueField({
                   <X className="h-3.5 w-3.5" />
                 </Button>
               </div>
-              {keyRefused && (
-                <p className="text-[11px] leading-snug text-destructive" role="alert" data-testid="flow-kv-key-refusal">
-                  {keyRefused}
+              {keyIssue && (
+                <p
+                  id={issueId}
+                  className="text-2xs text-danger-subtle-foreground"
+                  role="alert"
+                  data-testid={unsavedReason ? 'flow-kv-unsaved' : 'flow-kv-key-refusal'}
+                >
+                  {keyIssue}
                 </p>
               )}
               <div className="flex items-center gap-1.5" data-testid="flow-kv-value-line">
