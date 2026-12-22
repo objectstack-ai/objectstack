@@ -361,15 +361,20 @@ array literal in one project file: through `define*` calls and `.create`
 factories, `const` bindings, relative imports and re-exports, and
 `Object.values()` over a namespace import, and, from the first 19 release
 after `19.0.0-next.3`, through a project's own one-line wrapper of it, such as
-the `exportsOf(…)` every `create-objectstack` project uses. A change inside a package body of a
+the `exportsOf(…)` every `create-objectstack` project uses. From the first
+release after `19.0.0`, it also traces into the config object of a `Field.*`
+helper, such as `Field.lookup('account', { … })`; `Field.select`, `Field.user`
+and `Field.autonumber` rewrite what they are given, so a change there is
+listed. A change inside a package body of a
 `composeStacks([…])` project (a path under `packages[i].manifest`) traces into
 input i, but only when input i and every input before it is a stack literal
 that writes its own `manifest` and no `packages`: only then is package i that
 one input's body. Only that site's bytes change; a renamed key keeps its value
-and its comments. Every other change — a value built by any other function call
-or an expression, a key a spread supplies, a binding something else also uses,
-a file in a package — is listed with the reason it was not written, for you to
-port by hand. The command then re-runs the chain over the written files. From
+and its comments. Every other change — a value built by a function call not
+named above or by an expression, a key a spread supplies, a key to remove that
+an object spread into the same literal carries too (its value would come back),
+a binding something else also uses, a file in a package — is listed with the
+reason it was not written, for you to port by hand. The command then re-runs the chain over the written files. From
 the first 19 release after `19.0.0-next.3`, it keeps every edit that stands on
 its own when part of the write cannot be made: a change reported at several
 sites is written whole or not at all, the re-run puts back only the edits it
