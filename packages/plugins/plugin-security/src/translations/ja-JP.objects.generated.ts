@@ -48,6 +48,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "付与者",
         help: "この権限セットを付与したユーザー。"
       },
+      granted_at_account_creation: {
+        label: "アカウント作成時に付与",
+        help: "ユーザーの作成または SSO ユーザーの追加でアカウントを作成したときに、この権限セットが付与されたことを示します。このような割り当てには終了日も理由も不要です。プラットフォームが設定します。それ以外の割り当てと、記録が始まる前の割り当てでは空欄です。"
+      },
       valid_from: {
         label: "有効開始",
         help: "この時点より前は付与が無効です。Null = 即時有効。解決時にフェイルクローズで適用されます——バックグラウンドジョブでは行いません。"

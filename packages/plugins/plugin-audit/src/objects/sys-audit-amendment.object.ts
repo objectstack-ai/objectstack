@@ -114,7 +114,9 @@ export const SysAuditAmendment = ObjectSchema.create({
   },
 
   indexes: [
-    { fields: ['sealed_object', 'chain_key', 'kind'] },
+    // The amendments of one chain. `kind` is no part of the key: a `select` column is a varchar(255), and
+    // 255 + 259 + 255 characters is 3,076 bytes of utf8mb4, over the 3,072 a MySQL or MariaDB key may take.
+    { fields: ['sealed_object', 'chain_key'] },
     { fields: ['row_id'] },
   ],
 
