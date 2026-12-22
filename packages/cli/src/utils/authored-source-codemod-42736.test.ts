@@ -305,7 +305,6 @@ describe('a field built by a `Field.*` helper is written in the config it spread
 
 describe('a key is not removed from a literal whose spread would bring it back', () => {
   const TITLED = { type: 'lookup', reference: 'company', label: 'Parent', title: 'Units' };
-  /** What the spread adds to the loaded field, beside the keys of {@link TITLED}. */
   const plan = (field: string, extra: Record<string, unknown>, removed = 'title', renamedTo?: string) => {
     const source = `import { ObjectSchema, Field } from '@objectstack/spec/data';
 import * as shared from '../shared';
@@ -358,8 +357,9 @@ export const untitledField = Field.text({ sortable: true });
     ['a plain literal', (spread: string) => `{ ${spread}, type: 'lookup', reference: 'company', label: 'Parent', title: 'Units' }`],
     ['a `Field.*` config', (spread: string) => `Field.lookup('company', { ${spread}, label: 'Parent', title: 'Units' })`],
   ] as const;
-  const inBothForms = <T extends readonly unknown[]>(cases: ReadonlyArray<readonly [string, string, ...T]>) =>
-    FORMS.flatMap(([form, of]) => cases.map(([name, spread, ...rest]) => [form, name, of, spread, ...rest] as const));
+  /** Each case in both forms: its name, the spread, and what the spread adds to the loaded field beside its own keys. */
+  const inBothForms = (cases: ReadonlyArray<readonly [string, string, Record<string, unknown>]>) =>
+    FORMS.flatMap(([form, of]) => cases.map(([name, spread, extra]) => [form, name, of, spread, extra] as const));
 
   it.each(inBothForms([
     ['a binding that repeats it', '...titled', {}],
