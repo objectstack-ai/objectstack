@@ -17,7 +17,9 @@ import { installSettleSignalGlobal, withSettleSignal } from '../observability/se
 import { emitWriteWarning, type TranslateFn } from './writeWarningToast.js';
 import { emitSaveAdvisories } from './saveAdvisoryToast.js';
 import { emitMetadataReadWarning } from './metadataReadWarningToast.js';
+import type { ConnectionState } from '@object-ui/types';
 import { BootConnectionCtx, type BootConnection } from './bootConnection.js';
+import { readBootDiscovery } from './bootDiscovery.js';
 
 export { useAdapter } from '@object-ui/react';
 
@@ -30,14 +32,20 @@ interface AdapterProviderProps {
 /**
  * Creates an ObjectStackAdapter, connects to the API, then provides it to children.
  * Provides no adapter until it is connected; while that first connection is
- * out, the connecting adapter and a retry ride `BootConnectionCtx` instead
+ * out, its state and a retry ride `BootConnectionCtx` instead
  * (objectstack#40028), so the boot frame can say the connection failed.
+ *
+ * The first connection waits out a waking environment through
+ * `readBootDiscovery` (objectstack#42717): the adapter's `connect()` runs once
+ * discovery has answered and joins that answer, so its own discovery retries
+ * never run beside it. `maxReconnectAttempts` below is the window the adapter
+ * counts for the requests made after that.
  */
 export function AdapterProvider({ children, adapter: externalAdapter }: AdapterProviderProps) {
   const [adapter, setAdapter] = useState<ObjectStackAdapter | null>(externalAdapter ?? null);
-  // objectstack#40028 — the adapter whose first connect() is still out, and
-  // the attempt number a retry bumps to run `init()` again with a new one.
-  const [connecting, setConnecting] = useState<ObjectStackAdapter | null>(null);
+  // objectstack#40028 — where the first connection stands while it is out, and
+  // the attempt number a retry bumps to run `init()` again with a new adapter.
+  const [connecting, setConnecting] = useState<{ state: ConnectionState; error: string | null } | null>(null);
   const [connectAttempt, setConnectAttempt] = useState(0);
   const retryConnect = useCallback(() => setConnectAttempt((n) => n + 1), []);
   // The warning listener is registered ONCE (the adapter outlives a language
@@ -60,7 +68,7 @@ export function AdapterProvider({ children, adapter: externalAdapter }: AdapterP
       return;
     }
 
-    let cancelled = false;
+    const abandoned = new AbortController();
     let unsubscribeWriteWarning: (() => void) | undefined;
     let unsubscribeSaveAdvisory: (() => void) | undefined;
     let unsubscribeMetadataReadWarning: (() => void) | undefined;
@@ -71,18 +79,20 @@ export function AdapterProvider({ children, adapter: externalAdapter }: AdapterP
 
     async function init() {
       try {
+        const baseUrl: string = import.meta.env.VITE_SERVER_URL || '';
+        // Count every outbound request in the global in-flight signal (C5).
+        const send = withSettleSignal(createAuthenticatedFetch());
         const a = new ObjectStackAdapter({
-          baseUrl: import.meta.env.VITE_SERVER_URL || '',
-          // Count every outbound request in the global in-flight signal (C5).
-          fetch: withSettleSignal(createAuthenticatedFetch()),
+          baseUrl,
+          fetch: send,
           autoReconnect: true,
           maxReconnectAttempts: 5,
           reconnectDelay: 1000,
           cache: { maxSize: 50, ttl: 300_000 },
         });
-        // Published before connect() so the boot frame reads its retry window
-        // and, once connect() rejects, its `error` state (objectstack#40028).
-        if (!cancelled) setConnecting(a);
+        // Published before the first try so the boot frame reads the retry
+        // window and, once it is spent, the error (objectstack#40028).
+        setConnecting({ state: 'connecting', error: null });
 
         // Surface silently-stripped write fields (objectstack-ai/objectstack#3431 / objectstack-ai/objectstack#3455) as a toast so a
         // read-only value the user typed doesn't just vanish on save. The sink
@@ -118,22 +128,30 @@ export function AdapterProvider({ children, adapter: externalAdapter }: AdapterP
           emitMetadataReadWarning(ev, tRef.current as TranslateFn, toast);
         });
 
+        await readBootDiscovery({
+          baseUrl,
+          fetch: send,
+          signal: abandoned.signal,
+          onRetry: () => setConnecting({ state: 'reconnecting', error: null }),
+        });
+        if (abandoned.signal.aborted) return;
         await a.connect();
 
-        if (!cancelled) {
+        if (!abandoned.signal.aborted) {
           setAdapter(a);
           setConnecting(null);
         }
       } catch (err) {
-        if (!cancelled) {
+        if (!abandoned.signal.aborted) {
           console.error('[Console] Failed to initialize:', err);
+          setConnecting({ state: 'error', error: err instanceof Error ? err.message : String(err) });
         }
       }
     }
 
     init();
     return () => {
-      cancelled = true;
+      abandoned.abort();
       unsubscribeWriteWarning?.();
       unsubscribeSaveAdvisory?.();
       unsubscribeMetadataReadWarning?.();
@@ -141,7 +159,11 @@ export function AdapterProvider({ children, adapter: externalAdapter }: AdapterP
   }, [externalAdapter, connectAttempt]);
 
   const bootConnection = useMemo<BootConnection | null>(
-    () => (connecting && !adapter ? { adapter: connecting, retry: retryConnect } : null),
+    () => {
+      if (!connecting || adapter) return null;
+      const { state, error } = connecting;
+      return { adapter: { getConnectionState: () => state }, error, retry: retryConnect };
+    },
     [connecting, adapter, retryConnect],
   );
 

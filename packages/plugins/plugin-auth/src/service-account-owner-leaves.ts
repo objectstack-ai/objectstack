@@ -7,7 +7,7 @@
  * administrator names a new owner (`set-owner`) and resumes it: resume
  * refuses an account whose owner is not a member (`service-account-lifecycle.ts`).
  *
- * Suspension is the ban (`banned`, `ban_reason`, no expiry): key admission
+ * Suspension is the ban (`banned`, `ban_cause`, no expiry): key admission
  * refuses every key of a banned owner on its next call, and nothing is
  * revoked, so a resume lets the same keys work again.
  *
@@ -33,15 +33,22 @@
  * account keeps running with an owner who has left), so the operator can stop
  * it by hand.
  *
+ * ## The cause, not an English reason (#42235)
+ *
+ * Each suspension here writes its closed code in `ban_cause` (labelled in every
+ * locale on `sys_user`) and no `ban_reason`: the reason column holds only words
+ * a person typed. Rows suspended before the code existed carry the English
+ * reasons below and no cause, and are read as before.
+ *
  * ## The directory deactivates the owner
  *
  * A SCIM deactivation (`active: false`) or delete of a person suspends every
  * AI service account that person is accountable for, in every organization,
- * with {@link SERVICE_ACCOUNT_OWNER_DEACTIVATED_REASON}
+ * with {@link SERVICE_ACCOUNT_OWNER_DEACTIVATED_CAUSE}
  * (`suspendAccountsOfDirectoryDeactivatedOwner`, called from the directory's
  * lifecycle callback, `AuthManager#reconcileScimUserLifecycle`). A deactivation
  * keeps the person's memberships, so the owner-left trigger above never fires
- * for it. It is the same writer with its own reason, so a reader tells it apart
+ * for it. It is the same writer with its own cause, so a reader tells it apart
  * from the owner leaving. A re-activation lifts the person's ban only, so the
  * accounts stay suspended: an administrator names a new owner, or keeps the
  * re-activated one, and resumes it; resume refuses while the owner is still
@@ -55,8 +62,8 @@
  * A platform administrator's ban of a person (`/admin/ban-user`,
  * `admin-ban-endpoints.ts`) suspends every AI service account that person is
  * accountable for, in every organization, with
- * {@link SERVICE_ACCOUNT_OWNER_BANNED_REASON} (`suspendAccountsOfBannedOwner`):
- * the same writer, its own reason. An account runs only while its owner's
+ * {@link SERVICE_ACCOUNT_OWNER_BANNED_CAUSE} (`suspendAccountsOfBannedOwner`):
+ * the same writer, its own cause. An account runs only while its owner's
  * account is active, whichever door disabled the owner. An unban lifts the
  * person's ban only, so the accounts stay suspended, and a timed ban that
  * expires leaves them suspended too: an administrator names a new owner, or
@@ -68,18 +75,38 @@
 import { isUserBanInForce } from '@objectstack/core';
 import { authSystemWriteContext } from './auth-actor-attribution.js';
 import { isAgentAccountRow } from './service-account-identity.js';
+import type { UserBanCause } from './user-ban-write.js';
 
 const USER_OBJECT = 'sys_user';
 const MEMBER_OBJECT = 'sys_member';
 const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as const;
 
-/** The ban reason the owner's leaving records. */
+/** The ban cause the owner's leaving records (`sys_user.ban_cause`, #42235). */
+export const SERVICE_ACCOUNT_OWNER_LEFT_CAUSE = 'owner_left' satisfies UserBanCause;
+
+/** The ban cause a directory (SCIM) deactivation or delete of the owner records. */
+export const SERVICE_ACCOUNT_OWNER_DEACTIVATED_CAUSE = 'owner_deactivated' satisfies UserBanCause;
+
+/** The ban cause a platform administrator's ban of the owner records. */
+export const SERVICE_ACCOUNT_OWNER_BANNED_CAUSE = 'owner_banned' satisfies UserBanCause;
+
+/** The cause of a suspension this module writes: the owner's state it names. */
+export type OwnerSuspensionCause =
+  | typeof SERVICE_ACCOUNT_OWNER_LEFT_CAUSE
+  | typeof SERVICE_ACCOUNT_OWNER_DEACTIVATED_CAUSE
+  | typeof SERVICE_ACCOUNT_OWNER_BANNED_CAUSE;
+
+/**
+ * The English `ban_reason` the owner's leaving stored before the cause existed.
+ * Nothing writes it now; rows that carry it are still read as this family's
+ * (`isServiceAccountFamilyStop`, `service-account-lifecycle.ts`).
+ */
 export const SERVICE_ACCOUNT_OWNER_LEFT_REASON = 'Accountable owner left the organization';
 
-/** The ban reason a directory (SCIM) deactivation or delete of the owner records. */
+/** The English `ban_reason` a directory deactivation of the owner stored before the cause existed. */
 export const SERVICE_ACCOUNT_OWNER_DEACTIVATED_REASON = 'Accountable owner deactivated by the directory';
 
-/** The ban reason a platform administrator's ban of the owner records. */
+/** The English `ban_reason` an administrator's ban of the owner stored before the cause existed. */
 export const SERVICE_ACCOUNT_OWNER_BANNED_REASON = 'Accountable owner banned by an administrator';
 
 type LoggerLike = {
@@ -124,21 +151,21 @@ export interface OwnedAccountSuspensionOutcome {
 
 /**
  * The one suspension writer: every AI service account whose accountable owner
- * is `ownerId` and whose ban does not hold gets `reason` as its ban
- * (`banned`, `ban_reason`, no expiry); one whose timed ban holds keeps its
- * reason and loses its expiry. With `organizationId`, only the accounts that
- * are members of that organization. Never throws.
+ * is `ownerId` and whose ban does not hold gets `cause` as its ban
+ * (`banned`, `ban_cause`, no reason, no expiry); one whose timed ban holds
+ * keeps its reason and cause and loses its expiry. With `organizationId`, only
+ * the accounts that are members of that organization. Never throws.
  */
 async function suspendOwnedAccounts(
   engine: ServiceAccountOwnerLeavesEngine,
   ownerId: string,
-  scope: { reason: string; organizationId?: string },
+  scope: { cause: OwnerSuspensionCause; organizationId?: string },
 ): Promise<OwnedAccountSuspensionOutcome> {
   const outcome: OwnedAccountSuspensionOutcome = { suspended: [], failed: [] };
   try {
     const owned = rowsOf(await engine.find(USER_OBJECT, {
       where: { accountable_user_id: ownerId },
-      fields: ['id', 'principal_kind', 'accountable_user_id', 'banned', 'ban_reason', 'ban_expires'],
+      fields: ['id', 'principal_kind', 'accountable_user_id', 'banned', 'ban_reason', 'ban_cause', 'ban_expires'],
       context: SYSTEM_CTX,
     })).filter(isAgentAccountRow);
     if (owned.length === 0) return outcome;
@@ -170,7 +197,7 @@ async function suspendOwnedAccounts(
           USER_OBJECT,
           timed
             ? { id: accountId, ban_expires: null }
-            : { id: accountId, banned: true, ban_reason: scope.reason, ban_expires: null },
+            : { id: accountId, banned: true, ban_reason: null, ban_cause: scope.cause, ban_expires: null },
           { context },
         );
         outcome.suspended.push(accountId);
@@ -204,7 +231,7 @@ export async function suspendAccountsOfDepartedOwner(
       context: SYSTEM_CTX,
     }));
     if (remaining.length > 0) return [];
-    outcome = await suspendOwnedAccounts(engine, userId, { reason: SERVICE_ACCOUNT_OWNER_LEFT_REASON, organizationId });
+    outcome = await suspendOwnedAccounts(engine, userId, { cause: SERVICE_ACCOUNT_OWNER_LEFT_CAUSE, organizationId });
   } catch (e) {
     outcome = { suspended: [], failed: [], readError: (e as Error)?.message };
   }
@@ -234,7 +261,7 @@ export async function suspendAccountsOfDepartedOwner(
 /**
  * The directory (SCIM) deactivated or deleted `ownerId`: suspend every AI
  * service account that person is accountable for, in every organization, with
- * {@link SERVICE_ACCOUNT_OWNER_DEACTIVATED_REASON}. Never throws; the caller
+ * {@link SERVICE_ACCOUNT_OWNER_DEACTIVATED_CAUSE}. Never throws; the caller
  * logs an outcome that is not complete
  * ({@link directoryDeactivatedOwnerSuspensionIncompleteMessage}).
  */
@@ -242,20 +269,20 @@ export function suspendAccountsOfDirectoryDeactivatedOwner(
   engine: ServiceAccountOwnerLeavesEngine,
   ownerId: string,
 ): Promise<OwnedAccountSuspensionOutcome> {
-  return suspendOwnedAccounts(engine, ownerId, { reason: SERVICE_ACCOUNT_OWNER_DEACTIVATED_REASON });
+  return suspendOwnedAccounts(engine, ownerId, { cause: SERVICE_ACCOUNT_OWNER_DEACTIVATED_CAUSE });
 }
 
 /**
  * A platform administrator banned `ownerId`: suspend every AI service account
  * that person is accountable for, in every organization, with
- * {@link SERVICE_ACCOUNT_OWNER_BANNED_REASON}. Never throws; the ban door
+ * {@link SERVICE_ACCOUNT_OWNER_BANNED_CAUSE}. Never throws; the ban door
  * answers what it did (`admin-ban-endpoints.ts`).
  */
 export function suspendAccountsOfBannedOwner(
   engine: ServiceAccountOwnerLeavesEngine,
   ownerId: string,
 ): Promise<OwnedAccountSuspensionOutcome> {
-  return suspendOwnedAccounts(engine, ownerId, { reason: SERVICE_ACCOUNT_OWNER_BANNED_REASON });
+  return suspendOwnedAccounts(engine, ownerId, { cause: SERVICE_ACCOUNT_OWNER_BANNED_CAUSE });
 }
 
 /** Did the pass suspend every account it found unsuspended? */

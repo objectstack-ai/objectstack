@@ -111,9 +111,12 @@ import { DataPillar } from './StudioDesignSurface';
 import { StudioSaveHarness, pressStudioSave } from './__tests__/studioSaveHarness';
 import { createEmptyDataSource, failOnAbsorbedFetchError } from './__tests__/emptyDataSource';
 import { registerBuiltinInspectors } from '../metadata-admin/inspectors';
-// The source under test reaches a dynamic import of `@objectstack/lint`: its first
-// load is paid here, at collection, never inside a case's clock (`check:test-source-alias`).
+// The source under test reaches these through dynamic imports: their first load is
+// paid here, at collection, never inside a case's clock (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import '@object-ui/plugin-detail';
 import { __setCelFormulaLoader } from '../metadata-admin/celAuthoring';
 
@@ -240,7 +243,9 @@ describe('DataPillar — the CEL hold belongs to the draft, not to the open insp
     const box = label.parentElement!.querySelector('[role="combobox"]') as HTMLTextAreaElement;
     expect(box.value).toBe('record.est_hours *');
     fireEvent.change(box, { target: { value: 'record.est_hours * 2' } });
-    expect(screen.queryByTestId('studio-held')).toBeNull();
+    // A reopened field that has already reported keeps its own verdict until its
+    // next check of the text, so the release is waited for, never read at once.
+    await waitFor(() => expect(screen.queryByTestId('studio-held')).toBeNull(), { timeout: 3000 });
     await pressStudioSave();
     await waitFor(() => expect(mockClient.save).toHaveBeenCalled(), { timeout: 4000 });
   });
