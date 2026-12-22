@@ -71,7 +71,9 @@
  *    the object answers with P's definition and the row is not served.
  * 9. **Relocated navigation contributions** — a contribution naming a group
  *    its target app no longer has; the registry moved its items to the app's
- *    top level (`getAppNavDiagnostics`, #14553).
+ *    top level (`getAppNavDiagnostics`, #14553). One finding for each entry
+ *    that lost its group in the app it was added to; an app of the same name
+ *    in another package is not that app ({@link navContributionApps}, #43361).
  *
  * **Settings:**
  *
@@ -129,8 +131,8 @@
  */
 
 import { createHash } from 'node:crypto';
-import { METADATA_ACTIVATION_TABLE } from '@objectstack/core';
-import { isCodeArtifactBody, isTenantAuthored } from '@objectstack/metadata-core';
+import { METADATA_ACTIVATION_TABLE, resolvePackageScopedHolders } from '@objectstack/core';
+import { isCodeArtifactBody, isTenantAuthored, packageResolutionClosure } from '@objectstack/metadata-core';
 import { pluralToSingular } from '@objectstack/spec/shared';
 import {
   deliverUpgradeReport,
@@ -196,7 +198,8 @@ export interface UpgradeImpactRegistry {
   getAllObjects(): unknown[];
   getObjectContributors(name: string): readonly ObjectContributorLike[];
   getPackagedObjectOwner(name: string): { packageId?: string } | undefined;
-  getPackage(id: string): { source?: string } | undefined;
+  getPackage(id: string): { source?: string; manifest?: unknown } | undefined;
+  getAllPackages?(): ReadonlyArray<{ manifest?: unknown }>;
   isPackageDisabled(id?: string): boolean;
   /**
    * Every package holding `(type, name)`; with `includeDisabledPackages`, a
@@ -206,6 +209,11 @@ export interface UpgradeImpactRegistry {
     options?: { includeDisabledPackages?: boolean }): string[];
   getAllApps?(): unknown[];
   getAppNavDiagnostics?(app: string): readonly NavDiagnosticLike[];
+  /** The holder reads ADR-0150 D3's rule takes, and the fold's own inputs ({@link navContributionApps}). */
+  getPackageScopedItem?(type: string, name: string, packageId: string): unknown;
+  getEnvironmentScopedItem?(type: string, name: string): unknown;
+  getAppNavContributions?(app: string): ReadonlyArray<{ packageId?: string; group?: string; items: readonly unknown[] }>;
+  applyNavContributions?(app: unknown): unknown;
 }
 
 const REGISTRY_READS = [
@@ -499,6 +507,57 @@ function webhookShippers(registry: UpgradeImpactRegistry, name: string): string[
   return [...out];
 }
 
+/**
+ * [#43361] The served apps named `name` that a navigation contribution of
+ * `contributor` was added to. The fold merges a contribution into every app of
+ * the name, so the name alone cannot tell the shipped app from an app of the
+ * customer's own package. Asked of the one rule for a bare name (ADR-0150 D3,
+ * `resolvePackageScopedHolders`) from the contributing package: its own app,
+ * else the one app its declared dependencies (or a `sys` package) hold. Where
+ * that rule picks none, because the package declares no dependency on a holder
+ * or on two, each candidate a package ships in code, and only without one
+ * every candidate. A disabled package is a holder, so disabling the shipped
+ * app never hands its contributions to another; its app is served to no one,
+ * so it is not answered.
+ *
+ * `undefined`: this registry does not offer the reads the rule takes.
+ */
+function navContributionApps(registry: UpgradeImpactRegistry, name: string, contributor: string | null): unknown[] | undefined {
+  const { packageScopedHoldersOf, getPackageScopedItem, getEnvironmentScopedItem } = registry;
+  if (!packageScopedHoldersOf || !getPackageScopedItem || !getEnvironmentScopedItem) return undefined;
+  const packageItem = (packageId: string) => getPackageScopedItem.call(registry, 'app', name, packageId);
+  const environmentItem = () => getEnvironmentScopedItem.call(registry, 'app', name);
+  const answer = resolvePackageScopedHolders({ type: 'app', name, callerPackageId: contributor }, {
+    packageHolders: packageScopedHoldersOf.call(registry, 'app', name, contributor, { includeDisabledPackages: true }),
+    packageItem, environmentItem,
+  }, (packageId) => packageResolutionClosure(registry, packageId));
+  if (answer.status === 'not-found') return [];
+  const holders = answer.status === 'resolved' ? [answer.holder] : answer.candidates;
+  const shipped = holders.filter((h) => h.kind === 'package' && shipsAt(registry, 'app', name, h.packageId));
+  return (shipped.length > 0 ? shipped : holders).flatMap((h) => {
+    if (h.kind !== 'package') return [environmentItem()];
+    return registry.isPackageDisabled(h.packageId) ? [] : [packageItem(h.packageId)];
+  });
+}
+
+/**
+ * [#43361] Did `diagnostic`'s contribution lose its group in an app it was
+ * added to? The registry keeps a miss by app NAME, whichever app of the name
+ * raised it, so the fold of the app itself answers: a relocated contribution's
+ * own item objects sit at the top level of the app it returns.
+ */
+function lostItsGroup(registry: UpgradeImpactRegistry, name: string, diagnostic: NavDiagnosticLike): boolean {
+  const apps = navContributionApps(registry, name, bindingOf(diagnostic.packageId));
+  const contributions = registry.getAppNavContributions?.(name);
+  if (!apps || !contributions || !registry.applyNavContributions) return true;
+  const items = new Set(contributions
+    .filter((c) => c.packageId === diagnostic.packageId && c.group === diagnostic.group).flatMap((c) => c.items));
+  return apps.some((app) => {
+    const served = registry.applyNavContributions!(app);
+    return isRecord(served) && Array.isArray(served.navigation) && served.navigation.some((item) => items.has(item));
+  });
+}
+
 interface ActionDeclaration {
   object: string;
   /** The package shipping it; `null` for an action the environment authored. */
@@ -711,12 +770,13 @@ export async function collectUpgradeImpactFindings(
 
       // ── E: 9. relocated navigation contributions.
       if (typeof registry.getAllApps === 'function' && typeof registry.getAppNavDiagnostics === 'function') {
-        for (const app of registry.getAllApps()) {
-          const appName = isRecord(app) ? nameOf(app.name) : undefined;
+        // Listing the apps folds each one, which is what raises the diagnostics; two apps may share a name (#43361).
+        const appNames = new Set(registry.getAllApps().map((app) => (isRecord(app) ? nameOf(app.name) : undefined)));
+        for (const appName of appNames) {
           if (appName === undefined) continue;
           for (const d of registry.getAppNavDiagnostics(appName)) {
             const group = nameOf(d?.group);
-            if (group === undefined) continue;
+            if (group === undefined || !lostItsGroup(registry, appName, d)) continue;
             report.relocatedNavContributions.push({
               app: appName,
               group,

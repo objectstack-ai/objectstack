@@ -73,12 +73,16 @@ describe('a password sign-in that submits the seed password is refused before an
   const refusal = (path: string, password: unknown) =>
     refuseDevSeedPasswordSignIn({ path, body: { email: 'a@b.example', password } }).then(
       () => undefined,
-      (e: any) => ({ status: e?.statusCode, code: e?.body?.code }),
+      (e: any) => ({ status: e?.statusCode, code: e?.body?.code, details: e?.body?.details }),
     );
 
   it('on every password sign-in door, with 403 PERMISSION_DENIED', async () => {
     for (const path of ['/sign-in/email', '/sign-in/username', '/sign-in/phone-number']) {
-      expect(await refusal(path, 'admin123')).toEqual({ status: 403, code: 'PERMISSION_DENIED' });
+      expect(await refusal(path, 'admin123')).toEqual({
+        status: 403,
+        code: 'PERMISSION_DENIED',
+        details: { cause: 'dev_seed_password' },
+      });
     }
   });
 
@@ -94,9 +98,9 @@ describe('a request that sets the seed password is refused before the endpoint r
   const refusal = (path: string, body: Record<string, unknown>) =>
     refuseDevSeedPasswordChoice({ path, body }).then(
       () => undefined,
-      (e: any) => ({ status: e?.statusCode, code: e?.body?.code }),
+      (e: any) => ({ status: e?.statusCode, code: e?.body?.code, details: e?.body?.details }),
     );
-  const REFUSED = { status: 400, code: 'PASSWORD_POLICY_VIOLATION' };
+  const REFUSED = { status: 400, code: 'PASSWORD_POLICY_VIOLATION', details: { cause: 'dev_seed_password' } };
 
   it('covers every door the breached-password check covers', () => {
     expect([...PASSWORD_SETTING_PATHS].sort()).toEqual(
