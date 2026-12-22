@@ -577,7 +577,7 @@ export const RecordApprovalsPanel: React.FC<RecordApprovalsPanelProps> = ({
           <div
             role="status"
             data-testid="approval-no-approver-notice"
-            className="flex gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300"
+            className="flex gap-2 rounded-md border border-warning/40 bg-warning-subtle px-3 py-2 text-xs text-warning-subtle-foreground"
           >
             <UserRoundX className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <div className="min-w-0 space-y-1">
