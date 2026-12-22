@@ -172,6 +172,7 @@ import { validateActionLocations } from './validate-action-locations.js';
 import { validateObjectActionLayout } from './validate-object-action-layout.js';
 import { validateActionObjectBinding } from './validate-action-object-binding.js';
 import { validateActionVisibleOnlyGuard } from './validate-action-visible-only-guard.js';
+import { validateActionDeleteConfirmation } from './validate-action-delete-confirmation.js';
 import { validateFlowNodeExecutors } from './validate-flow-node-executors.js';
 import { validateFlowNotifyChannels } from './validate-flow-notify-channels.js';
 import { validateInertObjectDeclarations } from './validate-inert-object-declarations.js';
@@ -3937,6 +3938,24 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
       + 'the ensure door that creates a pair already refuses a base whose namespace has none (409) with its '
       + 'own sentence; this rule exists to give the author that answer before the package ships.',
     run: (stack) => validateCustomizationNamespace(stack),
+  },
+  // An action open to AI whose own declaration deletes (a `delete` /
+  // `deleteMany` in its script body, an `api` action's `method: 'DELETE'`,
+  // `mode: 'delete'`) without `ai.requiresConfirmation: true`: `run_action`
+  // runs it without holding the call for a person. ADVISORY: a delete that
+  // needs no person is legitimate. Reads nothing but the actions,
+  // so it runs on the runtime `action` door and on the `object` door, whose
+  // write carries inline `actions[]`; that is what puts it in a draft's publish
+  // verdict, the one an agent building over MCP reads.
+  {
+    name: 'validateActionDeleteConfirmation',
+    tier: 'advisory',
+    input: 'parsed',
+    commands: ALL,
+    source: 'packages/lint/src/validate-action-delete-confirmation.ts',
+    surfaces: CLI_AND_RUNTIME,
+    runtimeTypes: ['action', 'object'],
+    run: (stack) => validateActionDeleteConfirmation(stack),
   },
 ];
 
