@@ -492,6 +492,9 @@ A `body` or `handler` job follows the rule
 | `group` | is scheduled, and a tenant-scoped row it writes is **refused** — the boot names such jobs once, at `warn` | the **boot is refused**, naming the job |
 | `isolated` | is **not scheduled**, logged at `error` with the remedy | the **boot is refused**, naming the job |
 
+A boot that can arm no pull is not refused over one: a server with no job service, or
+whose automation service serves no pull, starts, and its log says the job does not run.
+
 A `pull` job is judged at two more places:
 
 - **Installing a package** (`os package install`, or from the marketplace) under
