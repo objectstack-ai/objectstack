@@ -113,7 +113,7 @@ import {
 } from './metricTile';
 import { DrillDownDrawer, type DrillDownNotice } from './DrillDownDrawer';
 import { DatasetQueryCoalescerContext } from './datasetQueryBatch';
-import { metricDrillFilter, readMeasureDrillScope } from './metricDrill';
+import { metricDrillFilter, readMeasureDrillScope, withoutRangeWindows } from './metricDrill';
 import { sharedMeasureDrillScope, scopeDrillFilter, nestWidgetFilterPaths } from './measureDrill';
 import { measuredFieldsOf } from './drillConditions';
 import { specDefaultWidgetType } from './widgetDispatch';
@@ -1549,7 +1549,8 @@ export function DatasetWidget({ widget, dataSource, heading, onForbidden, packag
       setDrill({ title: drillTitle, notice: 'unavailable' });
       return;
     }
-    const scopedFilter = scopeDrillFilter(drillWidgetFilter.filter, scope);
+    // A window the answer's range already states is listed once, as on a tile.
+    const scopedFilter = scopeDrillFilter(withoutRangeWindows(drillWidgetFilter.filter, drillRanges?.[index]), scope);
     // A dimension whose field is a `relationship.field` path drills as one
     // nested-relation condition (`{ account: { owner: VALUE } }`), which the
     // server matches in the database; no related id is read here. Each hop's

@@ -2388,7 +2388,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       expires_at: {
         label: "Caduca el",
-        help: "Momento en que la clave ya no podrá utilizarse para verificar tokens."
+        help: "Momento en que la clave deja de firmar tokens nuevos. Los tokens que ya firmó siguen siendo verificables durante los 30 días siguientes."
       }
     }
   },
