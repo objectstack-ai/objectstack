@@ -3424,6 +3424,7 @@ const pt = {
         invalidOrigin: "Este sistema não aceita login a partir do endereço em que esta página foi aberta. Abra esta página em {{url}} e tente novamente.",
         invalidOriginNoUrl: "Este sistema não aceita login a partir do endereço em que esta página foi aberta. Abra-o no endereço que o administrador informou e tente novamente.",
         accountDisabled: "Sua conta foi desativada, por isso você não pode entrar. Peça ao administrador para reativá-la.",
+        serviceUnavailable: "Não é possível entrar no momento por causa de um problema no servidor. Aguarde um instante e tente novamente. Se o problema continuar, fale com o administrador.",
         passwordTooShort: "Esta senha é mais curta que o tamanho mínimo deste sistema. Escolha uma senha mais longa ou pergunte ao administrador qual é o mínimo.",
         passwordTooLong: "Esta senha é mais longa do que este sistema permite. Escolha uma senha mais curta.",
         invalidCredentials: "E-mail ou senha inválidos. Após várias tentativas sem sucesso, o login fica pausado por um tempo. Esqueceu a senha? Redefina-a para entrar imediatamente.",
