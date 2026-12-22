@@ -17,7 +17,7 @@ import React, { useLayoutEffect } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, act, cleanup } from '@testing-library/react';
 import { AuthProvider, useAuth } from '@object-ui/auth';
-import { preflightAuth } from '../lib/auth-preflight';
+import { preflightAuth, SESSION_CHECK_TIMEOUT_MS } from '../lib/auth-preflight';
 
 const AUTH_URL = '/api/v1/auth';
 const TOKEN = 'tok_valid';
@@ -139,5 +139,145 @@ describe('one console open, one get-session (objectui#12808)', () => {
     mountConsole();
     await waitFor(() => expect(screen.getByTestId('who').textContent).toBe('nobody'));
     expect(getSessionCalls()).toBeGreaterThanOrEqual(2);
+  });
+});
+
+/**
+ * objectstack#43338 — a server that is still starting judges no token. The
+ * preflight keeps it, and `AuthProvider` asks again after mount, in the loading
+ * state, until the server answers.
+ */
+describe('a server that cannot answer yet does not sign the person out (objectstack#43338)', () => {
+  const ORG_KEY = 'auth-active-organization-id:u:u_1';
+  const SLOT = Symbol.for('objectui.authPreflightSession');
+  type Answer = () => Response | Promise<Response>;
+
+  /** `get-session` answers `script` in turn, and its last entry from then on. */
+  function serve(...script: Answer[]) {
+    const queue = [...script];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (!url.includes('/get-session')) return json(url.includes('/organization/') ? [] : null);
+      asked.push(new Headers(init?.headers).get('authorization'));
+      const next = queue.length > 1 ? queue.shift()! : queue[0]!;
+      return new Promise<Response>((resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+        void (async () => next())().then(resolve, reject);
+      });
+    }));
+  }
+  const status = (code: number): Answer => () => json({ message: 'no' }, code);
+  const networkError: Answer = () => Promise.reject(new TypeError('Failed to fetch'));
+  const silence: Answer = () => new Promise<Response>(() => {});
+  const cutOff: Answer = () =>
+    new Response(new ReadableStream({ start: (c) => c.error(new TypeError('connection reset')) }), { status: 200 });
+  const signedIn: Answer = () => json(SESSION_BODY);
+
+  let asked: (string | null)[] = [];
+  const storedToken = () => localStorage.getItem('auth-session-token');
+  const who = () => screen.getByTestId('who').textContent;
+  const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    asked = [];
+    localStorage.setItem('auth-session-token', TOKEN);
+    localStorage.setItem(ORG_KEY, 'org_1');
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it.each<[string, Answer]>([
+    ['500', status(500)],
+    ['502', status(502)],
+    ['503', status(503)],
+    ['504', status(504)],
+    ['429', status(429)],
+    ['408', status(408)],
+    ['a network error', networkError],
+    ['a 200 whose body is cut off', cutOff],
+  ])('the preflight keeps the token and the active organization on %s', async (_name, answer) => {
+    serve(answer);
+    await preflightAuth(AUTH_URL);
+    expect(asked).toEqual([`Bearer ${TOKEN}`]);
+    expect(storedToken()).toBe(TOKEN);
+    expect(localStorage.getItem(ORG_KEY)).toBe('org_1');
+    expect((globalThis as unknown as Record<symbol, unknown>)[SLOT]).toBeUndefined();
+  });
+
+  it.each<[string, Answer]>([
+    ['401', status(401)],
+    ['400', status(400)],
+    ['403', status(403)],
+    ['404', status(404)],
+    ['a 200 that names no user', () => json(null)],
+    ['a 200 that is not JSON', () => new Response('<html></html>', { status: 200 })],
+  ])('the preflight removes both on %s', async (_name, answer) => {
+    serve(answer);
+    await preflightAuth(AUTH_URL);
+    expect(storedToken()).toBeNull();
+    expect(localStorage.getItem(ORG_KEY)).toBeNull();
+  });
+
+  it.each([TOKEN, null])('a check with no answer stops holding the boot at the stated time (token: %s)', async (token) => {
+    if (!token) localStorage.removeItem('auth-session-token');
+    serve(silence);
+    let done = false;
+    void preflightAuth(AUTH_URL).then(() => { done = true; });
+    await vi.advanceTimersByTimeAsync(SESSION_CHECK_TIMEOUT_MS - 1);
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(done).toBe(true);
+    expect(storedToken()).toBe(token);
+    expect(localStorage.getItem(ORG_KEY)).toBe('org_1');
+  });
+
+  it('the limit covers a parse-time request that hangs, too', async () => {
+    serve(signedIn);
+    const early = Symbol.for('objectui.earlySessionCheck');
+    const holder = globalThis as unknown as Record<symbol, unknown>;
+    holder[early] = { authUrl: AUTH_URL, token: TOKEN, body: new Promise(() => {}) };
+    try {
+      let done = false;
+      void preflightAuth(AUTH_URL).then(() => { done = true; });
+      await vi.advanceTimersByTimeAsync(SESSION_CHECK_TIMEOUT_MS);
+      expect(done).toBe(true);
+      expect(storedToken()).toBe(TOKEN);
+    } finally {
+      delete holder[early];
+    }
+  });
+
+  it('after mount it asks again, shows nobody while it waits, and signs in once the server answers', async () => {
+    serve(status(503), status(503), networkError, signedIn);
+    await preflightAuth(AUTH_URL);
+    // Not StrictMode: its replayed mount effect would take two answers a turn.
+    render(<AuthProvider authUrl={AUTH_URL}><Probe sink={probe} /></AuthProvider>);
+    await pass(0);
+    expect(who()).toBe('loading');
+    expect(probe.current?.isAuthenticated).toBe(false);
+    await pass(1_000);
+    expect(who()).toBe('loading');
+    await pass(2_000);
+    expect(who()).toBe('Ada');
+    expect(storedToken()).toBe(TOKEN);
+    // Every ask carried the token: no cookie question before it was judged.
+    expect(asked).toEqual(Array(4).fill(`Bearer ${TOKEN}`));
+  });
+
+  it.each<[string, Answer]>([
+    ['401', status(401)],
+    ['403', status(403)],
+    ['a 200 that names no user', () => json(null)],
+  ])('when the later check refuses with %s the token goes and nobody is signed in', async (_name, refusal) => {
+    serve(status(503), status(503), refusal);
+    await preflightAuth(AUTH_URL);
+    render(<AuthProvider authUrl={AUTH_URL}><Probe sink={probe} /></AuthProvider>);
+    await pass(0);
+    expect(who()).toBe('loading');
+    await pass(1_000);
+    expect(who()).toBe('nobody');
+    expect(storedToken()).toBeNull();
   });
 });

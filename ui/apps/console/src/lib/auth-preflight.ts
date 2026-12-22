@@ -22,11 +22,20 @@
  * # What this does
  *
  * Run BEFORE React renders. If `auth-session-token` is present, probe
- * `/api/v1/auth/get-session` with that Bearer. If the response is not
- * authenticated, delete the stale token + every stale active-organization id
- * (the bare pre-objectui#5664 key and each `auth-active-organization-id:u:`
- * scope) so AuthProvider's first `getSession()` falls back to cookie auth
- * cleanly.
+ * `/api/v1/auth/get-session` with that Bearer. If the server refuses the
+ * token, or answers 200 and names no user, delete the stale token + every stale
+ * active-organization id (the bare pre-objectui#5664 key and each
+ * `auth-active-organization-id:u:` scope) so AuthProvider's first
+ * `getSession()` falls back to cookie auth cleanly.
+ *
+ * # A server that has not judged the token keeps it (objectstack#43338)
+ *
+ * A 5xx, a 408, a 429, a network error and no answer within
+ * {@link SESSION_CHECK_TIMEOUT_MS} say nothing about the token: a sleeping
+ * environment answers that way while it starts. The token and the active
+ * organization stay, nothing is handed on, and `AuthProvider` asks again after
+ * mount, behind the loading frame, until the server answers
+ * (`readBootSession` in `@object-ui/auth`).
  *
  * # Why the cookie rides along (objectui#12892)
  *
@@ -111,8 +120,28 @@ interface EarlySessionSlot {
   taken?: boolean;
 }
 
-/** One `get-session` answer: the parsed body of an OK response, or not OK. */
-type SessionAnswer = { ok: true; body: unknown } | { ok: false };
+/**
+ * How long the check, the parse-time request included, holds the first render.
+ * The same 10 s one discovery try waits. A sleeping environment can take longer
+ * than that to start, so this limit ends in `AuthProvider`'s retries, never in
+ * a removed token.
+ */
+export const SESSION_CHECK_TIMEOUT_MS = 10_000;
+
+/**
+ * One `get-session` answer: the parsed body of an OK response, or not OK.
+ * `serverFault` marks a status that does not judge the session.
+ */
+type SessionAnswer = { ok: true; body: unknown } | { ok: false; serverFault: boolean };
+
+/**
+ * A status by which the server says it could not answer now. Spelled again in
+ * `@object-ui/auth`'s `createAuthClient.ts`, which this module must not import
+ * (see {@link ACTIVE_ORG_KEY_BASE}).
+ */
+function isServerFault(status: number): boolean {
+  return status >= 500 || status === 408 || status === 429;
+}
 
 /**
  * Take the parse-time answer, once per page load, when it was asked exactly
@@ -137,7 +166,11 @@ async function takeEarlySessionAnswer(
 }
 
 /** Ask the server — the request `index.html` sends early, byte for byte. */
-async function askSession(authBaseUrl: string, token: string | null): Promise<SessionAnswer> {
+async function askSession(
+  authBaseUrl: string,
+  token: string | null,
+  signal: AbortSignal,
+): Promise<SessionAnswer> {
   const res = await fetch(`${authBaseUrl}/get-session`, {
     method: 'GET',
     // The cookie rides along so a renewed `Set-Cookie` is stored; the
@@ -147,12 +180,42 @@ async function askSession(authBaseUrl: string, token: string | null): Promise<Se
     headers: token
       ? { Authorization: `Bearer ${token}`, Accept: 'application/json' }
       : { Accept: 'application/json' },
+    signal,
   });
   // The cookie question's 401 is the server's "no session" (ADR-0112
   // UNAUTHENTICATED), as `getSession()` reads it: a signed-out answer.
   if (!token && res.status === 401) return { ok: true, body: null };
-  if (!res.ok) return { ok: false };
-  return { ok: true, body: await res.json().catch(() => null) };
+  if (!res.ok) return { ok: false, serverFault: isServerFault(res.status) };
+  // Read before it is parsed: a body cut off on the way rejects here, as a
+  // network error, and is not an answer that names no user.
+  const text = await res.text();
+  try {
+    return { ok: true, body: JSON.parse(text) };
+  } catch {
+    return { ok: true, body: null };
+  }
+}
+
+/**
+ * The session's answer: the parse-time one when it can be used, else asked
+ * here. Rejects when nothing answered within {@link SESSION_CHECK_TIMEOUT_MS}.
+ */
+async function readSession(authBaseUrl: string, token: string | null): Promise<SessionAnswer> {
+  const bound = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const noAnswer = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      bound.abort();
+      reject(new Error('get-session timeout'));
+    }, SESSION_CHECK_TIMEOUT_MS);
+  });
+  const read = async () =>
+    (await takeEarlySessionAnswer(authBaseUrl, token)) ?? (await askSession(authBaseUrl, token, bound.signal));
+  try {
+    return await Promise.race([read(), noAnswer]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**
@@ -197,8 +260,7 @@ export async function preflightAuth(authBaseUrl: string): Promise<void> {
   }
 
   try {
-    const answer =
-      (await takeEarlySessionAnswer(authBaseUrl, token)) ?? (await askSession(authBaseUrl, token));
+    const answer = await readSession(authBaseUrl, token);
 
     if (answer.ok) {
       const body = answer.body as { user?: unknown; data?: { user?: unknown } } | null;
@@ -213,14 +275,19 @@ export async function preflightAuth(authBaseUrl: string): Promise<void> {
         };
         return;
       }
+    } else if (answer.serverFault) {
+      // 5xx, 408 or 429: the server has not judged the token. Keep it;
+      // `AuthProvider` asks again after mount.
+      return;
     }
 
-    // 401, 4xx, or 200-with-null — token is stale. Purge.
+    // 401, any other refusal, or a 200 that names no user: the token is stale.
+    // Purge.
     localStorage.removeItem(TOKEN_KEY);
     purgeActiveOrgKeys();
   } catch {
-    // Network error: assume token might still be good; don't punish the
-    // user by clearing it. Worst case AuthProvider will detect it next.
+    // Network error, or no answer in time: the token might still be good, so
+    // it is kept, and `AuthProvider` asks again after mount.
   }
 }
 
@@ -234,8 +301,7 @@ export async function preflightAuth(authBaseUrl: string): Promise<void> {
  */
 async function handOnCookieSession(authBaseUrl: string): Promise<void> {
   try {
-    const answer =
-      (await takeEarlySessionAnswer(authBaseUrl, null)) ?? (await askSession(authBaseUrl, null));
+    const answer = await readSession(authBaseUrl, null);
     if (!answer.ok) return;
     (globalThis as unknown as Record<symbol, unknown>)[PREFLIGHT_SESSION_KEY] = {
       authUrl: authBaseUrl,
@@ -243,6 +309,7 @@ async function handOnCookieSession(authBaseUrl: string): Promise<void> {
       body: JSON.stringify(answer.body),
     };
   } catch {
-    // Network error: nothing handed on; `AuthProvider` asks itself.
+    // Network error, or no answer in time: nothing handed on; `AuthProvider`
+    // asks itself.
   }
 }
