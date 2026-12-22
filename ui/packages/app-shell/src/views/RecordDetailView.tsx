@@ -738,7 +738,9 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
   const displayLocale = useDisplayLocale();
   // The tenant default currency (ADR-0053) a `dynamic` currency diff reads,
   // the same `useLocalization().currency` the record page's cells read.
-  const { currency: tenantCurrency } = useLocalization();
+  // The zone is only what reads the history again: `formatAuditValue` takes it
+  // from `@object-ui/core` (objectstack#43356).
+  const { currency: tenantCurrency, timezone: displayTimeZone } = useLocalization();
   const { objectLabel, objectPluralLabel, viewLabel: _vLabel, sectionLabel, actionParamText, actionParamOptionLabel, actionDescription, actionSubmitText, actionCancelText, actionNoticeText, actionResultDialog, actionPreflight, fieldLabel, fieldOptionLabel } = useObjectLabel();
   // label + confirmText + successMessage through ONE call (objectui#4265) —
   // the three keys of an `_actions.<name>` bundle entry can no longer be
@@ -3352,11 +3354,12 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
     return () => { cancelled = true; };
     // `t` is identity-stable per language; `language` refires the effect on a
     // language switch so the translated values re-localize, and
-    // `displayLocale` on a display-locale switch so the dates do.
+    // `displayLocale` on a display-locale switch so the dates do, and
+    // `displayTimeZone` when the workspace's zone arrives after the read.
     // `recordInvalidationNonce` (objectstack#30035): a change to this record
     // reads its field changes again, the 动态 stream's other source.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dataSource, pureRecordId, objectDef, historyEnabled, historyWanted, objects, language, displayLocale, tenantCurrency, recordInvalidationNonce]);
+  }, [dataSource, pureRecordId, objectDef, historyEnabled, historyWanted, objects, language, displayLocale, displayTimeZone, tenantCurrency, recordInvalidationNonce]);
 
   // Fetch a directory of active users once per dataSource mount and expose
   // them as @-mention suggestions to the DiscussionContext. Capped at 50 to

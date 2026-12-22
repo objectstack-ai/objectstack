@@ -16,6 +16,10 @@ view / page / dashboard / report metadata.
   `sum` needs, on the dataset's object and along an `include` path, a
   derived sum across units left unwritten, and the dataset's code dimension
   added before a field is switched to per-record currency.
+- `page-data-bindings.json` — a page element's API `dataSource` drawn with
+  `face: 'quiet'` for a small figure inside a line; an action param's own
+  `lookupFilters` reading the row its dialog was opened on (`{ $record }`);
+  and a grid grouping level's `label` / `nullLabel`.
 - `record-page.json` — the record page as the object declares it: a tab
   put first, and the attachments tab removed, by the parent's `relatedLists`
   naming every tab it keeps (no page file); a field placed in its group's

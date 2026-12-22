@@ -25,7 +25,7 @@
  * `en` as its control locale, so its two readings of this cell were equal.
  *
  * Each row is read from its queue cell, found by the cell's `title` tooltip:
- * that is `formatDate` in the display locale, a face this card does not touch.
+ * that is the shared timestamp face in the display locale.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -33,6 +33,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { MePermissionsProvider, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
+import { formatDateTimeStamp } from '@object-ui/core';
 import { I18nProvider, LocalizationProvider } from '@object-ui/i18n';
 import { isMachineLocale, recordLocaleArgumentsAsync } from '@object-ui/test-support';
 
@@ -56,7 +57,9 @@ const { OLD, RECENT, approvalsApiStub, ADAPTER, AUTH } = vi.hoisted(() => {
     submitter_name: 'Sam Submitter',
     submitted_at: submittedAt,
   });
-  const ROWS = [row('old', OLD), row('recent', RECENT)];
+  // 21:04 UTC on the 4th: the 5th in Shanghai.
+  const LATE = '2020-03-04T21:04:05.000Z';
+  const ROWS = [row('old', OLD), row('late', LATE), row('recent', RECENT)];
   const approvalsApiStub = {
     listRequests: async () => ({ data: ROWS, total: ROWS.length }),
     getRequest: async () => ({ data: ROWS[0] }),
@@ -114,10 +117,10 @@ function permissions(): MePermissionsAuthenticatedResponse {
   };
 }
 
-function renderInbox(locale: string) {
-  return render(
+function inbox(locale: string, timezone?: string) {
+  return (
     <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
-      <LocalizationProvider value={{ locale }}>
+      <LocalizationProvider value={{ locale, timezone }}>
         <MePermissionsProvider initialPermissions={permissions()}>
           <MemoryRouter initialEntries={['/apps/app/system/approvals']}>
             <Routes>
@@ -126,15 +129,15 @@ function renderInbox(locale: string) {
           </MemoryRouter>
         </MePermissionsProvider>
       </LocalizationProvider>
-    </I18nProvider>,
+    </I18nProvider>
   );
 }
 
 /** The queue cell for a row submitted at `submittedAt`, under `locale` as the display locale. */
 async function queueCell(locale: string, submittedAt: string): Promise<string> {
-  renderInbox(locale);
+  render(inbox(locale));
   await screen.findAllByText('PO old');
-  const title = new Date(submittedAt).toLocaleString(locale);
+  const title = formatDateTimeStamp(submittedAt, { locale });
   const cells = [...document.querySelectorAll('td[title]')].filter((el) => el.getAttribute('title') === title);
   expect(cells, `no queue cell titled ${title}`).toHaveLength(1);
   const text = (cells[0].textContent ?? '').trim();
@@ -145,14 +148,12 @@ async function queueCell(locale: string, submittedAt: string): Promise<string> {
 describe('ApprovalsInboxPage — the past-30-days date follows the display locale (objectui#10375)', () => {
   it('formats as de-CH under an English UI with a de-CH display locale', async () => {
     const text = await queueCell('de-CH', OLD);
-    expect(text, `got: ${text}`).toBe('4.3.2020');
-    expect(text).toBe(new Date(OLD).toLocaleDateString('de-CH'));
+    expect(text, `got: ${text}`).toBe('4. März 2020');
   });
 
   it('control: formats as en-US under an en-US display locale', async () => {
     const text = await queueCell('en-US', OLD);
-    expect(text, `got: ${text}`).toBe('3/4/2020');
-    expect(text).toBe(new Date(OLD).toLocaleDateString('en-US'));
+    expect(text, `got: ${text}`).toBe('Mar 4, 2020');
   });
 
   /** ⭐ THE PIN: no runner locale can make both readings equal. */
@@ -177,5 +178,18 @@ describe('ApprovalsInboxPage — the past-30-days date follows the display local
    */
   it('leaves the relative buckets on the UI language', async () => {
     expect(await queueCell('de-CH', RECENT)).toBe('3d ago');
+  });
+});
+
+// The browser is in UTC, the zone the suite runs in; the workspace is in Shanghai.
+describe('ApprovalsInboxPage — times in the workspace zone (objectstack#43356)', () => {
+  it('the submitted day and its tooltip are drawn again when the zone arrives, on the row and on the phone card', async () => {
+    const view = render(inbox('en-US'));
+    await screen.findAllByText('PO late');
+    expect(screen.getByTitle(/^3\/4\/2020, 9:04:05\sPM$/)).toHaveTextContent('Mar 4, 2020');
+    expect(screen.queryAllByText('Mar 5, 2020')).toHaveLength(0);
+    view.rerender(inbox('en-US', 'Asia/Shanghai'));
+    expect(screen.getByTitle(/^3\/5\/2020, 5:04:05\sAM$/)).toHaveTextContent('Mar 5, 2020');
+    expect(screen.getAllByText('Mar 5, 2020')).toHaveLength(2);
   });
 });
