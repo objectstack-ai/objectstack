@@ -15,11 +15,18 @@
  * package-unbound draft there first and asks this when it finds none, so no
  * first match is left (ADR-0048 §3.3).
  *
- * The holders are the packages the name's draft rows are bound to, counted as
- * the read naming no package counts them ({@link countedRowHolders}): a
- * disabled package, and the customization pair of a disabled holder, hold no
- * name. A type the registry does not read by package counts every binding, a
- * disabled package's included.
+ * The holders are the packages the name's draft rows are bound to, less those
+ * that hold no name (ruling 6893582352):
+ *
+ *  - a type the registry reads by package: counted as the read naming no
+ *    package counts them ({@link countedRowHolders}), without a disabled
+ *    package and the customization pair of a disabled holder;
+ *  - [#42922] any other type: without a disabled package, as `listDrafts`
+ *    leaves its draft out. The pair of a disabled holder still counts, as
+ *    `listDrafts` still names its draft;
+ *  - a `package`: every binding, as a disable never hides one.
+ *
+ * The judgment:
  *
  *  - two or more → `refused`: `409 RESOURCE_CONFLICT`,
  *    `ambiguous-in-environment`, naming them (ruling 6893582352 on #33264);
@@ -33,16 +40,15 @@
  * address they take the row-held base's draft where there is one
  * (`packagelessRowHeldBaseAddress`), then judge the address's own
  * candidates, which are the active rows' bindings where those are two or
- * more packages. The save and the discard act at one enabled holder only
- * beside a disabled package, counting the registry's holders of the name too
- * (`soleEnabledRowHolder`); the per-item publish asks no such holder yet and
- * refuses there, naming the disabled package (#42707). All three refuse two
- * or more enabled draft holders of an item with no active row, as this does.
+ * more packages. For a type the registry reads by package, all three act at
+ * the one enabled holder beside a disabled package, counting the registry's
+ * holders of the name too (`soleEnabledRowHolder`). All three refuse two or
+ * more enabled draft holders of an item with no active row, as this does.
  *
  * [#42708] A name whose draft address is not ambiguous never asks this: its
  * one draft is judged by `withheldByDisable` (`protocol-meta-item-face.ts`),
  * so a disabled package's lone draft is no pending draft on the three doors.
- * That judgment never withholds an `object` or a `package`.
+ * That judgment withholds a draft of any type but `package`.
  *
  * Before (#23715), each door served the first draft row the store returned,
  * of any package, the strict read with `version: null`.
@@ -68,13 +74,21 @@ export async function judgeAmbiguousDraftHolders(
 ): Promise<DraftHolderJudgment> {
     const singularType = pluralToSingular(type);
     const bound = (await host.packagelessAddress(singularType, name, member, 'draft')).candidates;
-    const registry = host.engine?.registry as { readsByPackage?(type: string): boolean } | undefined;
-    const holders = registry?.readsByPackage?.(singularType) === true
-        ? countedRowHolders(host, singularType, name, bound)
-        : [...bound];
+    const holders = draftHoldersOf(host, singularType, name, bound);
     if (holders.length > 1) return { kind: 'refused', error: draftHoldersRefusal(singularType, name, holders) };
     if (holders.length === 1) return { kind: 'served', packageId: holders[0] };
     return { kind: 'none' };
+}
+
+/** The packages among `bound` that hold a draft of `(type, name)`; the module docblock has the rule. */
+function draftHoldersOf(host: Pick<ProtocolHost, 'engine'>, type: string, name: string, bound: readonly string[]): string[] {
+    if (type === 'package') return [...bound];
+    const registry = host.engine?.registry as {
+        readsByPackage?(type: string): boolean;
+        isPackageDisabled?(id: string): boolean;
+    } | undefined;
+    if (registry?.readsByPackage?.(type) === true) return countedRowHolders(host, type, name, bound);
+    return bound.filter((id) => registry?.isPackageDisabled?.(id) !== true);
 }
 
 /**

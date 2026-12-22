@@ -1633,3 +1633,7 @@ export type {
 // is why it lives here and not in the CLI.
 export { authorWarnedTranslationGroups, collectExpectedEntries, humanizeFieldPath } from './i18n-walk.js';
 export type { ExpectedEntry, ExpectedEntryOptions } from './i18n-walk.js';
+
+// An action open to AI that deletes without `ai.requiresConfirmation: true`.
+export { validateActionDeleteConfirmation, ACTION_DELETE_UNCONFIRMED } from './validate-action-delete-confirmation.js';
+export type { ActionDeleteConfirmationFinding } from './validate-action-delete-confirmation.js';

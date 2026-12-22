@@ -472,6 +472,7 @@ import {
   STATE_MACHINE_NO_INITIAL_STATES_EXPLANATION,
   ACTION_NO_OBJECT_BINDING_EXPLANATION,
 } from './rule-explanations/publish-time-inert-refusals.js';
+import { ACTION_DELETE_UNCONFIRMED_EXPLANATION } from './rule-explanations/action-delete-confirmation.js';
 
 export const RULE_EXPLANATIONS: Readonly<Record<string, RuleExplanation>> = Object.freeze({
   [FIELD_NO_CONSUMERS_EXPLANATION.rule]: FIELD_NO_CONSUMERS_EXPLANATION,
@@ -793,6 +794,7 @@ export const RULE_EXPLANATIONS: Readonly<Record<string, RuleExplanation>> = Obje
   [STATE_MACHINE_NO_INITIAL_STATES_EXPLANATION.rule]: STATE_MACHINE_NO_INITIAL_STATES_EXPLANATION,
   [ACTION_NO_OBJECT_BINDING_EXPLANATION.rule]: ACTION_NO_OBJECT_BINDING_EXPLANATION,
   [SECURITY_CROSS_SET_FIELD_REOPEN_EXPLANATION.rule]: SECURITY_CROSS_SET_FIELD_REOPEN_EXPLANATION,
+  [ACTION_DELETE_UNCONFIRMED_EXPLANATION.rule]: ACTION_DELETE_UNCONFIRMED_EXPLANATION,
 });
 
 /** The explanation for `rule`, or `undefined` when the rule has none. Exact id match. */

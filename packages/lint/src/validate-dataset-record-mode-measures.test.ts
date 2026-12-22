@@ -358,4 +358,51 @@ describe('the doors', () => {
       });
     });
   });
+
+  describe('[#42541] the runtime extension save: a field an extension adds, newly made record-mode', () => {
+    const quantity = (record: boolean, label = 'Extra'): object =>
+      ({ name: 'extra', type: 'number', label, ...(record ? { unitConfig: { unitMode: 'record', unitField: 'unit_code' } } : {}) });
+    const entry = (field: object, priority?: number) =>
+      ({ extend: 'acme_line', ...(priority !== undefined ? { priority } : {}), fields: { extra: field } });
+    const sumsExtra = (by = 'region') => datasetOf([{ name: 'extra_total', aggregate: 'sum', field: 'extra' }], [dim(by)]);
+    // The door hands the target without the written package's live extension.
+    const extensionWrite = (
+      item: unknown,
+      dataset: unknown,
+      host: Pick<Parameters<typeof runRuntimeAuthoringRules>[0], 'liveObjectExtension' | 'storedObjectExtensions'> = {},
+    ) =>
+      runRuntimeAuthoringRules({ type: 'object_extension', item, context: { objects: OBJECTS, datasets: [dataset] }, ...host })
+        .errors.filter((f) => f.rule === MEASURE_RECORD_MODE_UNGROUPED_REFUSED);
+
+    it('is refused once, naming the stored dataset', () => {
+      const errors = extensionWrite(entry(quantity(true)), sumsExtra(), { liveObjectExtension: entry(quantity(false)) });
+      expect(errors.map((f) => f.path)).toEqual(['datasets.acme_lines.measures[0].field']);
+      expect(errors[0]!.where).toContain('dataset "acme_lines"');
+    });
+
+    it('is refused for a first extension, which has no live self', () => {
+      expect(extensionWrite(entry(quantity(true)), sumsExtra())).toHaveLength(1);
+    });
+
+    it('CONTROL: a dataset grouped by the unit field, and a field left out of record mode, save clean', () => {
+      const live = { liveObjectExtension: entry(quantity(false)) };
+      expect(extensionWrite(entry(quantity(true)), sumsExtra('unit_code'), live)).toEqual([]);
+      expect(extensionWrite(entry(quantity(false, 'Renamed')), sumsExtra(), live)).toEqual([]);
+    });
+
+    it('CONTROL: a dataset already ungrouped under the live extension is not charged to a relabel', () => {
+      expect(extensionWrite(entry(quantity(true, 'Renamed')), sumsExtra(), { liveObjectExtension: entry(quantity(true)) })).toEqual([]);
+    });
+
+    it("another package's extension that outranks the written one decides the served field", () => {
+      const other = [{ ...entry(quantity(false), 300), packageId: 'com.acme.other' }];
+      expect(extensionWrite(entry(quantity(true)), sumsExtra(), { storedObjectExtensions: other })).toEqual([]);
+      expect(extensionWrite(entry(quantity(true), 400), sumsExtra(), { storedObjectExtensions: other })).toHaveLength(1);
+      // Raising the priority is what puts the record-mode definition in force.
+      expect(extensionWrite(entry(quantity(true), 400), sumsExtra(), {
+        storedObjectExtensions: other,
+        liveObjectExtension: entry(quantity(true), 100),
+      })).toHaveLength(1);
+    });
+  });
 });

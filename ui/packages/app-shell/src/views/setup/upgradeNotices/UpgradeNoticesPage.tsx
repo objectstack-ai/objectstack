@@ -101,7 +101,7 @@ interface Pending {
 const keepKey = (row: AdjustmentRowRef): string => `keep|${rowKey(row)}`;
 
 function UpgradeNotices(): React.ReactElement {
-  const { c, locale } = useUpgradeNoticesCopy();
+  const { c } = useUpgradeNoticesCopy();
   const { read, refresh } = useUpgradeFindings(true);
   const setsData = useSetupPermissionSets();
   const positionsData = useSetupPositions({ canWrite: false });
@@ -138,7 +138,7 @@ function UpgradeNotices(): React.ReactElement {
       const outcome = await runNoticeAction(f, action, io, confirmed);
       if (outcome.kind === 'confirm') {
         // The set door found a widening the page did not ask about: ask now.
-        askNotice(confirmationOf(f, 'adopt', c, locale, labels));
+        askNotice(confirmationOf(f, 'adopt', c, labels));
         return;
       }
       if (outcome.kind === 'refused') {
@@ -161,7 +161,7 @@ function UpgradeNotices(): React.ReactElement {
   };
 
   const onAction = (f: UpgradeFinding, action: UpgradeNoticeAction) => {
-    if (asksConfirmation(f, action)) askNotice(confirmationOf(f, action, c, locale, labels));
+    if (asksConfirmation(f, action)) askNotice(confirmationOf(f, action, c, labels));
     else void run(f, action, false);
   };
 
@@ -173,7 +173,7 @@ function UpgradeNotices(): React.ReactElement {
         toast.error(c('refused', { reason: (outcome.kind === 'refused' && outcome.message) || c('readBeforeFailed') }));
         return;
       }
-      toast.success(c('done.keep', { subject: rowSubjectText(row, c, locale, labels) }));
+      toast.success(c('done.keep', { subject: rowSubjectText(row, c, labels) }));
       await Promise.all([refresh(), setsData.refresh(), positionsData.refresh()]);
     } finally {
       setBusy(null);
@@ -182,7 +182,7 @@ function UpgradeNotices(): React.ReactElement {
 
   // 「保持我的设置」 always asks first: it keeps every adjustment of the row.
   const onKeep = (row: AdjustmentRowRef, found: UpgradeFindingsAnswer) => {
-    const subject = rowSubjectText(row, c, locale, labels);
+    const subject = rowSubjectText(row, c, labels);
     setPending({
       title: c('confirm.keepTitle', { subject }),
       body: c('confirm.keepBody', {
@@ -253,7 +253,7 @@ function UpgradeNotices(): React.ReactElement {
                   >
                     <div className="flex flex-col gap-2 border-b bg-muted/40 px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
                       <p className="min-w-0 truncate text-xs font-medium text-muted-foreground">
-                        {rowSubjectText(block.row, c, locale, labels)}
+                        {rowSubjectText(block.row, c, labels)}
                       </p>
                       {keepsRow(read.answer, block.row) ? (
                         <Button
@@ -273,7 +273,7 @@ function UpgradeNotices(): React.ReactElement {
                         <NoticeRow
                           key={findingKey(f)}
                           finding={f}
-                          sentence={noticeSentence(f, c, locale, labels)}
+                          sentence={noticeSentence(f, c, labels)}
                           appLabel={attention ? appName(f.package) : undefined}
                           c={c}
                           busy={busy === findingKey(f) || keeping}
@@ -333,7 +333,6 @@ export function confirmationOf(
   f: UpgradeFinding,
   action: UpgradeNoticeAction,
   c: UpgradeNoticesC,
-  locale: string,
   labels: NoticeLabels,
 ): NoticeConfirmation {
   if (action === 'moveToNewName' && f.renamedTo) {
@@ -350,9 +349,9 @@ export function confirmationOf(
     action,
     title: c('confirm.adoptTitle'),
     body: c('confirm.adoptBody', {
-      subject: subjectText(f, c, locale, labels),
-      app: valueText(f.appValue, c, locale),
-      mine: valueText(f.value, c, locale),
+      subject: subjectText(f, c, labels),
+      app: valueText(f.appValue, c),
+      mine: valueText(f.value, c),
     }),
   };
 }

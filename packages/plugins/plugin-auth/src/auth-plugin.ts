@@ -124,7 +124,7 @@ import { backfillScimProvisionedIdentitySource } from './scim-identity-source.js
 import { MANAGED_EXTENSION_EDITABLE_FIELDS } from './managed-extension-fields.js';
 import { runSetInitialPassword } from './set-initial-password.js';
 import { unlinkedSignInWays } from './unlinked-sign-in.js';
-import { createEngineSsoProviderConfigReader, runRegisterSsoProviderFromForm, runRegisterSamlProviderFromForm, runRequestDomainVerification, runSetSsoAttributeMapping, runSetSsoGroupsClaim, runShowSsoAttributeMapping, runShowSsoGroupsClaim, runSsoProviderDeleteImpact, runUpdateSsoProviderFromForm, runVerifyDomain, type AuthRequestHandler, type SsoProviderConfigEngine } from './register-sso-provider.js';
+import { createEngineSsoProviderConfigReader, runRegisterSsoProviderFromForm, runRegisterSamlProviderFromForm, runReadSsoGroupsClaim, runRequestDomainVerification, runSetSsoAttributeMapping, runSetSsoGroupsClaim, runShowSsoAttributeMapping, runShowSsoGroupsClaim, runSsoProviderDeleteImpact, runUpdateSsoProviderFromForm, runVerifyDomain, type AuthRequestHandler, type SsoProviderConfigEngine } from './register-sso-provider.js';
 import { runResendVerificationEmail } from './send-verification-email.js';
 import { runSysSessionRevoke, sysSessionRevokeDepsFor } from './sys-session-revoke.js';
 import { oneAccountReadFaultAtMount, oneAccountRefusalAtMount } from './one-account-per-request.js';
@@ -6001,10 +6001,12 @@ export class AuthPlugin implements Plugin {
 
     // ────────────────────────────────────────────────────────────────────
     // The provider's groups claim (`mapping.extraFields.groups`, the member an
-    // SSO sign-in reads its IdP groups from): show it, and set or clear it, for
+    // SSO sign-in reads its IdP groups from): show it, and set or remove it, for
     // the `sys_sso_provider` "Show Groups Claim" / "Edit Groups Claim" actions.
-    // Both read the stored blob through the system read seam and answer only
-    // the claim name; the set bridge writes through the vendor's own
+    // The `GET` is the edit dialog's preflight, the same read as the show
+    // bridge (a preflight is sent as `GET` only). All three read the stored
+    // blob through the system read seam and answer only the claim name; the
+    // set bridge writes through the vendor's own
     // /sso/update-provider (`register-sso-provider.ts`). Same ADR-0068 D4
     // platform-admin gate as the other `/admin/sso/*` bridges, judged first.
     const readSsoProviderConfigs = createEngineSsoProviderConfigReader(
@@ -6019,6 +6021,19 @@ export class AuthPlugin implements Plugin {
       } catch (error) {
         const err = error instanceof Error ? error : new Error(String(error));
         ctx.logger.error('[AuthPlugin] sso/get-groups-claim bridge failed', err);
+        return c.json({ success: false, error: { code: 'INTERNAL_ERROR', message: INTERNAL_ERROR_MESSAGE } }, 500);
+      }
+    });
+
+    rawApp.get(`${basePath}/admin/sso/groups-claim`, async (c: any) => {
+      try {
+        const gated = await gateAdmin(c);
+        if (gated instanceof Response) return gated;
+        const { status, body } = await runReadSsoGroupsClaim((c.req.queries() ?? {}) as Record<string, string[]>, readSsoProviderConfigs);
+        return c.json(body, status as any);
+      } catch (error) {
+        const err = error instanceof Error ? error : new Error(String(error));
+        ctx.logger.error('[AuthPlugin] sso/groups-claim read failed', err);
         return c.json({ success: false, error: { code: 'INTERNAL_ERROR', message: INTERNAL_ERROR_MESSAGE } }, 500);
       }
     });

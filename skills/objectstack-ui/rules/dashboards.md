@@ -322,8 +322,8 @@ defineDataset({
 // newly leaves a stored dataset's total ungrouped (its field made
 // `record`-mode, or the code or unit field re-pointed) is refused 422,
 // naming the dataset: add the dimension to it first. A package's "Publish
-// all" and a package-bound draft's verdict do not refuse it: publish that
-// object on its own, or run `os validate` first. A `fixed`
+// all" and a draft's verdict refuse it too; a "Publish all" carrying that
+// dimension with the object edit publishes both. A `fixed`
 // field, or a derived sum/difference over one `fixed` code, refuses another
 // `currency` (delete it, the column takes that code; restating is fine); a
 // derived measure refuses operands in two `fixed` codes (derive from one
