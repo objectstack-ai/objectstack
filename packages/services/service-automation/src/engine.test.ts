@@ -4198,6 +4198,50 @@ describe('#38905 item 5 — each engine owns its suspensions', () => {
         expect(warnsOf(loggerB), 'the second engine says it for itself').toBe(1);
         expect(warnsOf(loggerA)).toBe(1);
     });
+
+    // [#40550] The journal and the stranded parents are two modules the
+    // suspension module hosts, each built per engine.
+    it('a suspension one engine consumed and stranded, and the parent its child stranded, are that engine\'s alone', async () => {
+        const strandingEngine = () => {
+            const engine = pausingEngine();
+            registerSubflowNode(engine, { logger: createTestLogger(), getService: () => undefined } as never);
+            engine.registerNodeExecutor({
+                type: 'iso_fault',
+                async execute() { throw new Error('iso downstream fault'); },
+            } as unknown as NodeExecutor);
+            engine.registerFlow('iso_parent', {
+                name: 'iso_parent',
+                label: 'Label iso_parent',
+                type: 'autolaunched' as const,
+                nodes: [
+                    { id: 'start', type: 'start' as const, label: 'Start' },
+                    { id: 'sub', type: 'subflow', label: 'Sub', config: { flowName: 'iso_pause' } },
+                    { id: 'fault', type: 'iso_fault', label: 'Fault' },
+                    { id: 'end', type: 'end' as const, label: 'End' },
+                ],
+                edges: [
+                    { id: 'e1', source: 'start', target: 'sub' },
+                    { id: 'e2', source: 'sub', target: 'fault' },
+                    { id: 'e3', source: 'fault', target: 'end' },
+                ],
+            });
+            return engine;
+        };
+        const a = strandingEngine();
+        const b = strandingEngine();
+        const parentRunId = (await a.execute('iso_parent')).runId!;
+        const childRunId = a.listSuspendedRuns().find((run) => run.flowName === 'iso_pause')!.runId;
+        expect((await a.resume(childRunId)).success, 'the child completes; its parent fails downstream').toBe(true);
+
+        expect(b.takeSubflowParentStrand(childRunId), 'the second engine bubbled nothing').toBeUndefined();
+        expect(a.takeSubflowParentStrand(childRunId)).toMatchObject({ runId: parentRunId, repairable: true });
+        expect(await b.inspectConsumedSuspension(parentRunId)).toMatchObject({ repairable: false });
+        expect(await a.inspectConsumedSuspension(parentRunId)).toMatchObject({ repairable: true });
+
+        expect(await a.restoreConsumedSuspension(parentRunId)).toMatchObject({ restored: true, runId: parentRunId });
+        expect(a.listSuspendedRuns().map((run) => run.runId)).toEqual([parentRunId]);
+        expect(b.listSuspendedRuns()).toEqual([]);
+    });
 });
 
 // [#38905 item 6] The logger and the late-set readers moved off the engine's
@@ -4491,7 +4535,7 @@ describe('#38905 item 7 — each engine owns its enablement and activation ledge
 // [#38905 item 6, carried] Suspension and Extensions reach `evaluateCondition`
 // back through the engine, so an instance spy on the engine's member still
 // observes the calls they make: the screen's `visibleWhen` on resume
-// (`SuspensionModule#refuseInvalidScreenInput`) and the record-update preview's
+// (`ResumeAdmissionModule#refuseInvalidScreenInput`) and the record-update preview's
 // start condition (`ExtensionsModule#listRecordUpdateStarts`).
 describe('#38905 item 6 — the modules reach evaluateCondition through the engine', () => {
     it('a screen field\'s visibleWhen on resume is evaluated through the engine\'s own member', async () => {

@@ -54,11 +54,11 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
       },
       valid_until: {
         label: "Válido hasta",
-        help: "La concesión queda inactiva DESDE este instante inclusive (intervalo semiabierto [from, until), UTC). Null = nunca expira. Obligatorio en activaciones de emergencia y concesiones de agente. Se aplica en el momento de la resolución."
+        help: "La asignación termina en este momento (UTC). Obligatorio al dar un conjunto de permisos directamente a una persona. Termina puntualmente, sin esperar ninguna tarea programada."
       },
       reason: {
         label: "Motivo",
-        help: "Por qué existe esta concesión. Texto libre; OBLIGATORIO en filas de delegación y de acceso de emergencia. Las concesiones de agente registran aquí la atribución de tarea/ejecución."
+        help: "Por qué esta persona necesita este conjunto de permisos. Obligatorio al dar un conjunto de permisos directamente a una persona. Para un agente de IA, indique la tarea para la que recibió acceso."
       },
       last_certified_at: {
         label: "Última certificación",
@@ -77,7 +77,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
     },
     _validations: {
       validity_window_order: {
-        message: "Valid Until must be later than Valid From. The grant is active from Valid From up to, but not including, Valid Until, so a window that ends at or before it starts grants nothing. Leave either one empty for an open-ended window."
+        message: "Valid Until must be later than Valid From. The grant is active from Valid From up to, but not including, Valid Until, so a window that ends at or before it starts grants nothing. Leave Valid From empty for a grant that starts at once."
       }
     }
   },

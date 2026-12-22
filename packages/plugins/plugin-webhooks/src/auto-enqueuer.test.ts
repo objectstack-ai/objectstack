@@ -1296,3 +1296,103 @@ describe('AutoEnqueuer outbound body — credential mask and internal-field omis
         await ae.stop();
     });
 });
+
+// A delivery never triggers another delivery: no stored subscription, however
+// it names its object, receives an event on the object deliveries are written
+// to. The subscriptions object is held to the same rule.
+describe('AutoEnqueuer — events on the delivery and webhook objects are never delivered', () => {
+    const DELIVERY = 'sys_http_delivery';
+    const ALL_TRIGGERS = ['create', 'update', 'delete', 'bulk_update', 'bulk_delete'];
+
+    async function start(rows: any[]) {
+        const engine = new FakeEngine({ sys_webhook: rows });
+        const realtime = new FakeRealtime();
+        const { enqueue, calls } = makeRecorder();
+        const logger = { info: vi.fn(), warn: vi.fn(), debug: vi.fn(), error: vi.fn() };
+        const ae = new AutoEnqueuer(engine, realtime, enqueue, { refreshIntervalMs: 0, logger });
+        await ae.start();
+        return { ae, engine, realtime, calls, logger };
+    }
+
+    /** Every event shape the engine publishes for `object`. */
+    async function publishAll(realtime: FakeRealtime, object: string) {
+        for (const type of ['created', 'updated', 'deleted'] as const) {
+            await realtime.publish(event(type, object, { id: 'r-1' }));
+        }
+        for (const type of ['updated', 'deleted'] as const) {
+            await realtime.publish(bulkEvent(type, object, 3));
+        }
+        await flush();
+    }
+
+    /** The log lines about webhook `name`, whatever their level. */
+    const about = (logger: Record<string, ReturnType<typeof vi.fn>>, name: string) =>
+        Object.values(logger).flatMap((fn) => fn.mock.calls).filter(([m]) => String(m).includes(`'${name}'`));
+
+    it.each([
+        ['named exactly', DELIVERY],
+        ['no object (any object)', ''],
+        ['the any-object key itself', '*'],
+    ])('a stored subscription, %s, enqueues nothing for a delivery row', async (_label, object_name) => {
+        const { ae, realtime, calls } = await start([webhook({ object_name, triggers: ALL_TRIGGERS })]);
+        await publishAll(realtime, DELIVERY);
+        expect(calls).toEqual([]);
+        await ae.stop();
+    });
+
+    it('a webhook with no object still receives every other object', async () => {
+        const { ae, realtime, calls } = await start([webhook({ object_name: '', triggers: ALL_TRIGGERS })]);
+        await publishAll(realtime, DELIVERY);
+        await publishAll(realtime, 'contact');
+        expect(calls.map((c) => c.label)).toEqual([
+            'data.record.created', 'data.record.updated', 'data.record.deleted',
+            'data.records.updated', 'data.records.deleted',
+        ]);
+        expect(calls.every((c) => (c.payload as any).object === 'contact')).toBe(true);
+        await ae.stop();
+    });
+
+    it.each([DELIVERY, 'sys_webhook'])('a stored subscription on %s is reported once, not per event or per refresh', async (object_name) => {
+        const { ae, realtime, calls, logger } = await start([
+            webhook({ id: 'wh-a', name: 'first', object_name }),
+            webhook({ id: 'wh-b', name: 'second', object_name }),
+        ]);
+        await publishAll(realtime, object_name);
+        await ae.refresh();
+        await publishAll(realtime, object_name);
+        expect(calls).toEqual([]);
+        for (const name of ['first', 'second']) {
+            const lines = about(logger, name);
+            expect(lines).toHaveLength(1);
+            expect(lines[0][1]).toMatchObject({ webhook: name, object: object_name });
+        }
+        expect(logger.warn).toHaveBeenCalledTimes(2);
+        await ae.stop();
+    });
+
+    it('a webhook with no object is reported once, at info, when an event is first withheld from it', async () => {
+        const { ae, realtime, logger } = await start([webhook({ name: 'everything', object_name: '', triggers: 'create' })]);
+        expect(about(logger, 'everything')).toEqual([]);
+        await publishAll(realtime, DELIVERY);
+        await publishAll(realtime, DELIVERY);
+        await ae.refresh();
+        await publishAll(realtime, DELIVERY);
+        expect(about(logger, 'everything')).toHaveLength(1);
+        expect(logger.info).toHaveBeenCalledTimes(1);
+        expect(logger.warn).not.toHaveBeenCalled();
+        await ae.stop();
+    });
+
+    it('a subscription moved to another object delivers, and is reported again if it is moved back', async () => {
+        const { ae, engine, realtime, calls, logger } = await start([webhook({ name: 'moved', object_name: DELIVERY })]);
+        engine.rows.sys_webhook[0].object_name = 'contact';
+        await ae.refresh();
+        await realtime.publish(event('created', 'contact', { id: 'c-1' }));
+        await flush();
+        expect(calls).toHaveLength(1);
+        engine.rows.sys_webhook[0].object_name = DELIVERY;
+        await ae.refresh();
+        expect(about(logger, 'moved')).toHaveLength(2);
+        await ae.stop();
+    });
+});

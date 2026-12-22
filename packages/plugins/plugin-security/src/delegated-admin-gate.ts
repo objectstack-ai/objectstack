@@ -294,7 +294,10 @@ export interface DelegableScopeReport {
   }>;
   /** Union of the subtrees where the caller may PLACE people (`manageAssignments`). */
   placeableBusinessUnitIds: string[];
-  /** Positions the caller may assign — every set they distribute is allowlisted. */
+  /**
+   * Positions the caller may assign. Through a scope: each distributes at least
+   * one permission set, and every set it distributes is allowlisted.
+   */
   assignablePositions: string[];
 }
 
@@ -304,7 +307,8 @@ export interface DelegatedAdminAssertOptions {
    * [ADR-0105 D8] The write is an invitation's placement, dry-run at issuance:
    * the invitee has no user id yet, so an assignment row that names no user is
    * judged on its anchor and its position alone. A row that names a user is
-   * judged on that user whatever this says. Only the invitation-placement
+   * judged on that user whatever this says, and it says nothing of any write
+   * but an insert. Only the invitation-placement
    * service passes it; it is an argument of the call, never read from the
    * operation context or the payload.
    */
@@ -348,6 +352,18 @@ interface BoundSet {
    * from its own package — what the containment check compares.
    */
   assignableHolders?: ReadonlySet<string>;
+}
+
+/**
+ * [ADR-0090 D12] May a delegated scope speak for a position that distributes
+ * `sets` at all? An allowlist names permission sets, so a position carrying
+ * none is covered by no allowlist: what holding it means is decided elsewhere
+ * (an approval step that routes to it, a sharing rule), and an
+ * administrator above the scope staffs it. An empty list is therefore a refusal, never
+ * "nothing outside the allowlist". The write and the listing both ask here.
+ */
+function delegablePosition(sets: readonly BoundSet[]): boolean {
+  return sets.length > 0;
 }
 
 /**
@@ -498,7 +514,7 @@ function extractSingleId(opCtx: any): string | number | null {
 /**
  * [#26189] A per-scope rejection reason that describes the caller's OWN
  * delegated scope: a business unit outside the subtree, a set not in the
- * allowlist, a target user outside the subtree (ruling on #26059, Q3). Only
+ * allowlist, a position no allowlist covers, a target user outside the subtree (ruling on #26059, Q3). Only
  * these answer {@link DelegationScopeViolationError}; a plain string reason
  * keeps {@link PermissionDeniedError}.
  */
@@ -1106,8 +1122,8 @@ export class DelegatedAdminGate {
     const placing = held.filter((h) => h.scope.manageAssignments);
     const placeableBusinessUnitIds = [...new Set(placing.flatMap((h) => [...h.subtree]))];
 
-    // A position is assignable when at least ONE placing scope allowlists
-    // every set it distributes — exactly
+    // A position is assignable when it distributes a set and at least ONE
+    // placing scope allowlists every set it distributes — exactly
     // `assertAssignmentWrite`'s test, containment check included.
     const assignablePositions: string[] = [];
     if (placing.length > 0) {
@@ -1118,7 +1134,7 @@ export class DelegatedAdminGate {
         } catch {
           continue; // a position whose binding cannot be read is not offered
         }
-        const ok = placing.some((s) =>
+        const ok = delegablePosition(boundSets) && placing.some((s) =>
           boundSets.every(
             (bound) =>
               scopeAllows(s, bound) &&
@@ -1742,20 +1758,35 @@ export class DelegatedAdminGate {
     // subtree, already puts in the delegate's hands, so it is judged on that
     // anchor alone: a holder who has left the subtree can still be removed.
     const removes = opCtx.operation === 'delete' || opCtx.operation === 'purge';
+    // An invitation's placement is an insert; no other write lacks its user.
+    const inviteePending = opCtx.operation === 'insert' && options.inviteePending === true;
     for (const t of targets) {
       const buId = t.next?.business_unit_id ?? null;
       const positionSide = t.next && (t.next.position != null || !t.prev) ? 'next' : 'prev';
       const positionName = String(t.next?.position ?? t.prev?.position ?? '');
-      const boundSets = positionName ? await this.setsBoundToPosition(positionName) : [];
       // [ruling of record 6649064874] Each value below is named
       // only when the caller wrote or reads it ({@link mayName}); the verdict
       // is the stored row's either way.
       const positionNamed = mayName(t, positionSide, 'position');
+      const positions = [
+        { name: positionName, named: positionNamed, sets: await this.setsBoundToPosition(positionName) },
+      ];
+      // [ADR-0168 M3] An edit that changes the position takes the stored one
+      // away from its holder, so it is judged as the removal of that assignment
+      // is, as a re-named direct grant's own set is ({@link directGrantSet}).
+      const storedPosition = String(t.prev?.position ?? '');
+      if (t.next && t.prev && storedPosition !== positionName) {
+        positions.push({
+          name: storedPosition,
+          named: mayName(t, 'prev', 'position'),
+          sets: await this.setsBoundToPosition(storedPosition),
+        });
+      }
       // The user is judged exactly as a direct grant's is: through the caller's
       // own read ({@link targetUserUnits}), so a user the caller cannot read is
       // answered as an id naming no user is.
       const targetUserId = removes ? null : grantHolderOf(t.next ?? t.prev);
-      const judgesUser = !removes && !(targetUserId === null && options.inviteePending === true);
+      const judgesUser = !removes && !(targetUserId === null && inviteePending);
       const userBUs = targetUserId
         ? await this.targetUserUnits(opCtx.context, targetUserId)
         : new Set<string>();
@@ -1789,21 +1820,29 @@ export class DelegatedAdminGate {
           }
         }
         // Every set the position distributes must be allowlisted
-        // ({@link setsBoundToPosition}). A set is named only beside the
-        // position it is read from.
-        for (const bound of boundSets) {
-          if (!scopeAllows(s, bound)) {
-            return outsideScope(positionNamed
-              ? `position '${positionName}' distributes permission set '${bound.name}', which is not in the scope's allowlist`
-              : "the assignment's position distributes a permission set which is not in the scope's allowlist");
+        // ({@link setsBoundToPosition}), and it must distribute one
+        // ({@link delegablePosition}). A set is named only beside the position
+        // it is read from.
+        for (const position of positions) {
+          if (!delegablePosition(position.sets)) {
+            return outsideScope(`${
+              position.named && position.name ? `position '${position.name}'` : "the assignment's position"
+            } distributes no permission set, so no scope's allowlist covers it — a tenant-level or organization administrator assigns it and removes its holders`);
           }
-          const contained = this.assertScopeGrantContainment(
-            bound,
-            held,
-            /*dryRun*/ true,
-            positionNamed ? undefined : "a permission set the assignment's position distributes",
-          );
-          if (contained) return contained;
+          for (const bound of position.sets) {
+            if (!scopeAllows(s, bound)) {
+              return outsideScope(position.named
+                ? `position '${position.name}' distributes permission set '${bound.name}', which is not in the scope's allowlist`
+                : "the assignment's position distributes a permission set which is not in the scope's allowlist");
+            }
+            const contained = this.assertScopeGrantContainment(
+              bound,
+              held,
+              /*dryRun*/ true,
+              position.named ? undefined : "a permission set the assignment's position distributes",
+            );
+            if (contained) return contained;
+          }
         }
         if (judgesUser) {
           if (!targetUserId) return 'the assignment names no target user';
