@@ -147,9 +147,10 @@ total over the object's **declared** fields (`null` for one in neither). So:
 - **`previous` is `null` on insert** (`beforeInsert` / `afterInsert`), so
   `previous == null || …` judges an insert and `previous != null && …` skips
   one; a column read off it there faults, and build and
-  publish refuse it unguarded on a hook with an insert event
-  (`has(previous.done)` and `previous.?done.orValue(false)` are safe;
-  `previous.done != null` is not a guard).
+  publish refuse it unguarded on a hook with an insert event, an operand
+  of an ordering or arithmetic operator included (`previous.n > 5`):
+  `has(previous.done)` and `previous.?done.orValue(false)` are safe,
+  `previous.done != null` is not a guard.
   On a write `previous` is UNBOUND only for one to an existing row whose prior
   state is not in hand, which fails closed rather than reading an update as an
   insert. A predicate (`multi: true`) write is **not** such a case: a transition
@@ -426,10 +427,10 @@ interface HookContext {
 
   session?: {
     userId?: string;
-    organizationId?: string; // Active org — the single blessed name.
-                             // The former `tenantId` alias was removed in v16.
-                             // Privilege is judged by the security service,
-                             // never by a session claim.
+    // Active org — the single blessed name. The former `tenantId` alias was
+    // removed in v16. Privilege is judged by the security service, never by a
+    // session claim.
+    organizationId?: string;
     accessToken?: string;
     isSystem?: boolean;  // Elevated system context (engine self-writes).
   };

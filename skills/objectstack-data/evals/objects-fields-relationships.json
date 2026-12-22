@@ -792,6 +792,34 @@
           "\"reference\": \"sales_order\", \"initialRows\""
         ]
       }
+    },
+    {
+      "id": 39,
+      "prompt": "Add a validation rule on `quote`: once a quote is saved, `discount_percent` (a required number) may only go down, so an edit that raises it is refused. A new quote may start at any discount.",
+      "expected_output": "One `script` rule whose failure condition compares against the prior row and cannot fault on a create: `condition: P`previous != null && record.discount_percent > previous.discount_percent``, or the same comparison unguarded on a rule declared `events: ['update']`. A rule runs on insert by default and `previous` is null there, so `os validate`, `os build` and publish refuse an unguarded `previous.discount_percent` read, and at run time it would reject every create as unevaluable. `previous.discount_percent != null` is not a guard: it reads through the null too. No hook.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "record.discount_percent"
+        ],
+        "must_contain_any": [
+          [
+            "previous.discount_percent",
+            "previous.?discount_percent"
+          ],
+          [
+            "previous != null",
+            "previous == null",
+            "previous.?discount_percent",
+            "events: ['update']",
+            "events: [\"update\"]",
+            "\"events\": [\"update\"]"
+          ]
+        ],
+        "must_not_contain": [
+          "beforeUpdate"
+        ]
+      }
     }
   ]
 }

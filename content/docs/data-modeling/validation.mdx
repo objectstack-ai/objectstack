@@ -431,8 +431,21 @@ functions available include:
 | `len(x)` / `size(x)` | Length / size | `len(record.code) == 6` |
 | `min(a, b)` / `max(a, b)` / `abs(x)` / `round(x)` | Numerics | `max(record.amount, 0)` |
 
-To compare against a field's previous value, reference `previous.<field>`
-(e.g. `record.stage != previous.stage`).
+To compare against a field's previous value, reference `previous.<field>`. On an
+insert there is no prior row and `previous` is `null`, so `os build` and the publish
+gate refuse an unguarded `previous.<field>` read in a rule that runs on insert (the
+default `events`). Guard the read, or scope the rule to updates:
+
+```typescript
+// Runs on insert and update: the guard is false on an insert
+condition: 'previous != null && record.stage != previous.stage',
+
+// Runs on update only: no guard needed
+events: ['update'],
+condition: 'record.stage != previous.stage',
+```
+
+`previous.stage != null` is not a guard: it reads through the `null` too.
 
 > **Qualify your references.** A validation predicate binds only the `record`
 > namespace, so a bare `status == "won"` is an unknown variable and the rule

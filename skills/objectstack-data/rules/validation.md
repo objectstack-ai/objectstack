@@ -26,7 +26,11 @@ The **complete** set of `type` discriminators accepted by `ValidationRuleSchema`
 
 `condition` / `when` are **CEL predicates**. Author them with the
 `P` tag from `@objectstack/spec`; a plain string is parsed as CEL too. Fields
-read as `record.<field>`; on update the prior row is `previous.<field>`. CEL
+read as `record.<field>`; on update the prior row is `previous.<field>`. On
+insert `previous` is null, so build and publish refuse a `previous.<field>`
+read in a rule that runs on insert (the default): guard it
+(`previous != null && record.stage != previous.stage`; `previous.stage != null`
+is no guard) or run it update-only (`events: ['update']`). CEL
 operator and null-handling rules: see **objectstack-formula**.
 An ordering or arithmetic operator on a field with no `required: true` /
 `defaultValue` is refused at publish unless a `!= null` test guards it.
@@ -112,9 +116,9 @@ A unique **index** on the object, composite included:
 
 ```typescript
 indexes: [
-  { fields: ['email'], unique: 'organization' },              // one per organization
+  { fields: ['email'], unique: 'organization' }, // one per organization
   { fields: ['department', 'email'], unique: 'organization' }, // composite
-  { fields: ['hostname'], unique: 'global' },                 // one across the installation
+  { fields: ['hostname'], unique: 'global' }, // one across the installation
 ]
 ```
 
@@ -147,24 +151,10 @@ values are option `value`s, never labels:
 ## Format Validation
 
 ```typescript
-validations: [
-  {
-    name: 'email_format',
-    type: 'format',
-    field: 'email',
-    format: 'email',  // Built-in: email, url, phone, json
-    message: 'Invalid email format',
-  },
-
-  // Custom regex — the key is `regex`, not `pattern`
-  {
-    name: 'sku_format',
-    type: 'format',
-    field: 'sku',
-    regex: '^[A-Z]{3}-\\d{4}$',
-    message: 'SKU must be format: XXX-0000',
-  },
-]
+// Built-in `format`: email, url, phone, json
+{ name: 'email_format', type: 'format', field: 'email', format: 'email', message: 'Invalid email format' },
+// Custom regex — the key is `regex`, not `pattern`
+{ name: 'sku_format', type: 'format', field: 'sku', regex: '^[A-Z]{3}-\\d{4}$', message: 'SKU must be format: XXX-0000' },
 ```
 
 ## Cross-Field Validation
@@ -172,35 +162,25 @@ validations: [
 `fields` names the fields the error targets.
 
 ```typescript
-validations: [
-  {
-    name: 'date_range',
-    type: 'cross_field',
-    condition: P`record.start_date != null && record.end_date != null && record.end_date <= record.start_date`,
-    message: 'End date must be after start date',
-    fields: ['start_date', 'end_date'],
-  },
-]
+{
+  name: 'date_range',
+  type: 'cross_field',
+  condition: P`record.start_date != null && record.end_date != null && record.end_date <= record.start_date`,
+  message: 'End date must be after start date',
+  fields: ['start_date', 'end_date'],
+}
 ```
 
 ## JSON Schema Validation
 
 ```typescript
-validations: [
-  {
-    name: 'config_schema',
-    type: 'json_schema',
-    field: 'config',
-    schema: {
-      type: 'object',
-      properties: {
-        timeout: { type: 'number', minimum: 0 },
-      },
-      required: ['timeout'],
-    },
-    message: 'Invalid configuration format',
-  },
-]
+{
+  name: 'config_schema',
+  type: 'json_schema',
+  field: 'config',
+  schema: { type: 'object', properties: { timeout: { type: 'number', minimum: 0 } }, required: ['timeout'] },
+  message: 'Invalid configuration format',
+}
 ```
 
 ## Conditional Validation
@@ -340,9 +320,7 @@ export const Invoice = ObjectSchema.create({
     status: Field.select({
       options: [
         { label: 'Draft', value: 'draft' },
-        { label: 'Sent', value: 'sent' },
         { label: 'Paid', value: 'paid' },
-        { label: 'Void', value: 'void' },
       ],
     }),
     paid_at: Field.datetime({
