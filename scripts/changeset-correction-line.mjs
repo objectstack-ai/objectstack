@@ -26,8 +26,10 @@
 //     name the note they overwrote, so COLLISION keeps its red;
 //   - a line naming a file this PR does not modify or delete clears nothing and
 //     is reported, so a stale or mistyped line cannot read as a settlement;
-//   - a malformed line (no `.changeset/` path, no reason) is ignored and
-//     reported, never guessed at;
+//   - a malformed line (no `.changeset/` path, no reason, or a placeholder
+//     left as printed -- `FILE.md`, `REASON`) is ignored and reported, never
+//     guessed at: the refusal prints the line with the file filled in, so a
+//     paste of it unedited must not settle the note it names;
 //   - no verdict of any other kind moves: `--diff-filter=MD`, `--no-renames`,
 //     the merge-base derivation and the two exemptions are untouched, and the
 //     empty-frontmatter rule still judges the corrected file.
@@ -55,14 +57,23 @@ export const CORRECTION_KEY = 'Changeset-correction';
 /** The line an author writes, with placeholders, for prescriptions. */
 export const CORRECTION_LINE_SHAPE = `${CORRECTION_KEY}: .changeset/FILE.md — REASON`;
 
-// A line-start key, optionally indented or bulleted, compared case-blind so a
-// near spelling is REPORTED rather than silently read as no line at all. Only
-// the exact spelling ever settles anything.
+// A line-start key, optionally indented or bulleted. It matches case-blind and
+// takes one space, tab or hyphen, or nothing, between the two words, so exactly those
+// near spellings (`changeset-correction`, `Changeset correction`,
+// `ChangesetCorrection`, ...) are REPORTED as malformed. Any other near spelling
+// -- a bolded key, a block quote, an underscore, a plural -- matches nothing and
+// is silently no line at all. Only the exact spelling ever settles anything.
 const KEY_LINE = /^[ \t]*(?:[-*][ \t]+)?(changeset[ \t-]?correction)[ \t]*:(.*)$/i;
 // The path, optionally in backticks, then a dash separator and a reason.
 const VALUE = /^`?(\.changeset\/[^\s`]+\.md)`?(.*)$/;
 const REASON = /^[ \t]+(?:—|–|--|-)[ \t]*(\S.*)$/;
 const FENCE = /^[ \t]*(?:```|~~~)/;
+// The placeholders `CORRECTION_LINE_SHAPE` prints, compared case-blind once
+// backticks, quotes, brackets and trailing punctuation are stripped. A reason or
+// a file equal to one is the printed line pasted back unedited, not a declaration.
+const PLACEHOLDER_REASON = /^REASON$/i;
+const PLACEHOLDER_FILE = /^\.changeset\/FILE\.md$/i;
+const bare = (text) => text.trim().replace(/^[`'"<[(\s]+/, '').replace(/[`'">\]).,;:!\s]+$/, '');
 
 const clip = (text, max = 160) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
@@ -71,8 +82,9 @@ const clip = (text, max = 160) => (text.length > max ? `${text.slice(0, max - 1)
  *
  * Lines inside a fenced code block are examples, not declarations, and are
  * skipped. A line whose key is spelled otherwise, whose value names no
- * `.changeset/*.md` path, or which carries no reason after the dash is
- * `malformed`: it settles nothing and the caller reports it.
+ * `.changeset/*.md` path, which carries no reason after the dash, or whose
+ * path or reason is still the printed placeholder is `malformed`: it settles
+ * nothing and the caller reports it.
  *
  * @param {string|null|undefined} body
  * @returns {{ entries: { file: string, reason: string }[], malformed: { line: string, why: string }[] }}
@@ -99,9 +111,17 @@ export function readCorrectionLines(body) {
       malformed.push({ line, why: 'it names no .changeset/FILE.md path right after the colon' });
       continue;
     }
+    if (PLACEHOLDER_FILE.test(value[1])) {
+      malformed.push({ line, why: 'its path is the placeholder .changeset/FILE.md; name the corrected note itself' });
+      continue;
+    }
     const reason = REASON.exec(value[2]);
     if (!reason) {
       malformed.push({ line, why: 'it carries no REASON after a dash, and the reason is what the reviewer reads' });
+      continue;
+    }
+    if (PLACEHOLDER_REASON.test(bare(reason[1]))) {
+      malformed.push({ line, why: 'its reason is the placeholder REASON, pasted as printed; say what this PR changed under the note' });
       continue;
     }
     if (!entries.some((e) => e.file === value[1])) entries.push({ file: value[1], reason: clip(reason[1].trim()) });

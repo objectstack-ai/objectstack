@@ -662,7 +662,7 @@ function reportForeign(rows) {
   );
   for (const { file } of rows) {
     console.error(
-      `::error file=${file}::${file} exists on the merge base and was not added by this PR, so changing or deleting it silently replaces somebody else's release note (#17712). ${FOREIGN_TWO_CLASS_TEXT} For this file the line is: ${CORRECTION_LINE_SHAPE.replace('.changeset/FILE.md', file)}`,
+      `::error file=${file}::${file} exists on the merge base and was not added by this PR, so changing or deleting it silently replaces somebody else's release note (#17712). ${FOREIGN_TWO_CLASS_TEXT} For this file the line is: ${CORRECTION_LINE_SHAPE.replace('.changeset/FILE.md', file)} -- with REASON replaced by what this PR changed under the note; the line pasted as printed is ignored.`,
     );
   }
 }
@@ -737,7 +737,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   '#6129, the other half: a base branch that DELETES': 2,
   "A' (#17712): a changeset the PR did not add is neither modified nor deleted": 29,
   'D (#18160): the refusal names BOTH classes, body and annotation pinned equal': 14,
-  'A (#42615): a Changeset-correction line settles exactly the notes it names': 50,
+  'A (#42615): a Changeset-correction line settles exactly the notes it names': 54,
   '#4690, one step later: no merge base at all is a failure': 1,
   'The consumer: this gate\'s own CI step (#6129)': 34,
   'The second consumer: where THIS SELF-TEST runs (#6509)': 12,
@@ -1657,6 +1657,20 @@ function selfTest() {
           errors[0].includes(`Changeset-correction: ${OTHER} — REASON`),
           'A mix: the refusal hands the author the exact line that would settle the unnamed note',
         );
+        // The refusal's own printed line, pasted back unedited, settles NOTHING:
+        // it names the note for the author, so the reason is the one thing left
+        // for them to supply (the ADR-0087 registration gate's EM-R6 shape).
+        const printed = errors[0].slice(errors[0].lastIndexOf('Changeset-correction: '), errors[0].lastIndexOf(' -- with REASON'));
+        assert(printed === `Changeset-correction: ${OTHER} — REASON`, 'A placeholder: CONTROL -- the exact line the annotation prints was cut out of it');
+        const pasted = judgeCorrections(foreign, bodyOf(line(THEIRS), printed));
+        assert(
+          pasted.unsettled.length === 1 && pasted.unsettled[0].file === OTHER && !pasted.settled.some((r) => r.file === OTHER) && !pasted.routeZeroSettles,
+          'A placeholder: the annotation\'s line pasted back unedited leaves its row unsettled and route 0 red',
+        );
+        const warned = renderCorrectionReading(pasted, pasted.malformed).filter((l) => l.startsWith('::warning::'));
+        assert(pasted.malformed.length === 1 && warned.length === 1 && warned[0].includes('placeholder REASON'), 'A placeholder: and it is reported as a warning naming the placeholder');
+        const shape = judgeCorrections(foreign, bodyOf(CORRECTION_LINE_SHAPE.replace('REASON', 'a real reason')));
+        assert(shape.malformed.length === 1 && shape.stray.length === 0 && shape.settled.length === 0, 'A placeholder: the .changeset/FILE.md path placeholder is malformed too, never a stray name');
       }
 
       // 4. A named file the PR does not modify clears NOTHING and is reported.
