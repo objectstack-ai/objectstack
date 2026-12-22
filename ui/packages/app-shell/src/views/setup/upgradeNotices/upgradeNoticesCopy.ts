@@ -26,7 +26,7 @@ import { fillAccessWord, isAccessWordKey, useAccessWords, type AccessWordKey } f
 
 const EN = {
   'title': 'Upgrade Notices',
-  'subtitle': 'After an app upgrade: where your organization’s access adjustments and the app’s new values differ, decide each one here. Permission sets an installed app suggests for every member are listed here too. An upgrade never changes an adjustment by itself, and a suggestion gives nothing until it is accepted.',
+  'subtitle': 'Decide here where your access adjustments differ from an upgraded app’s new values. Permission sets apps suggest for every member are listed too. An upgrade never changes an adjustment by itself.',
   'loading': 'Loading…',
   'failed': 'Could not read the upgrade notices: {reason}',
   'retry': 'Retry',
@@ -91,7 +91,7 @@ export type UpgradeNoticesCopyKey = keyof typeof EN;
 
 const ZH: Record<UpgradeNoticesCopyKey, string> = {
   'title': '应用升级提示',
-  'subtitle': '应用升级之后，本组织调整过的地方和应用新值不一样时，在这里逐条看、逐条决定。已安装的应用建议给全体成员的权限集，也列在这里。升级不会自己改动任何一处调整，建议在接受之前不会生效。',
+  'subtitle': '应用升级之后，本组织的调整和应用新值不一样时，在这里逐条决定；应用建议给全体成员的权限集也列在这里。升级不会自己改动任何一处调整。',
   'loading': '正在加载…',
   'failed': '读取升级提示没有成功：{reason}',
   'retry': '重试',
