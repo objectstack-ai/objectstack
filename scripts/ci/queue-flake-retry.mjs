@@ -66,7 +66,6 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFi
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import process from 'node:process';
-import { fileURLToPath } from 'node:url';
 
 import { isEntrypoint } from '../invoked-as.mjs';
 
@@ -76,7 +75,7 @@ export const RETRY_EVENT = 'merge_group';
 export const MAX_FILES = 2;
 /** The retry's whole wall. The card's bound: a red group is reported at most about 3 minutes later. */
 export const RETRY_SECONDS = 180;
-export const RECORD_SCHEMA = 'objectstack.queue-retry/1';
+export const RECORD_SCHEMA = 'objectstack.queue-retry.v1';
 /** merge-queue-triage.yml limb 2's own identity for a flake anchor. The self-test reads them back out of that file. */
 export const ANCHOR_IDENTITY_LABEL = 'queue-flake-anchor';
 export const ANCHOR_LABEL = 'finding';
@@ -84,7 +83,6 @@ export const anchorTitle = (key) => `Queue-flake anchor: ${key}`;
 export const anchorMarker = (key) => `<!-- queue-signature-anchor:${key} -->`;
 export const sightingMarker = (key, pr, run) => `<!-- queue-signature:${key}|pr=${pr}|run=${run}|retried -->`;
 
-const UI_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../../ui');
 const MAX_CASES = 20;
 const MAX_LINE = 300;
 const MAX_RECORD_BYTES = 256 * 1024;
@@ -105,17 +103,21 @@ const posix = (p) => p.split(sep).join('/');
 
 // ── The first-party report: { complete, why, files: [{ file, ok, error, tests: [{ name, state, reason }] }] } ──────
 
-/** A vitest reporter (vitest 4's `onTestRunEnd`). Paths are relative to ui/, the vitest root. */
+/** A vitest reporter (vitest 4's `onInit` and `onTestRunEnd`). Paths are relative to the vitest root, as vitest prints them. */
 export default class QueueRetryReporter {
+  root = process.cwd();
+  onInit(vitest) {
+    this.root = vitest.config.root;
+  }
   onTestRunEnd(modules, unhandled = [], reason = '') {
     const out = process.env.OS_TEST_RETRY_REPORT;
     if (!out) return;
     mkdirSync(dirname(out), { recursive: true });
-    writeFileSync(out, JSON.stringify(vitestReport(modules, unhandled, reason)));
+    writeFileSync(out, JSON.stringify(vitestReport(this.root, modules, unhandled, reason)));
   }
 }
 
-export function vitestReport(modules, unhandled, reason) {
+export function vitestReport(base, modules, unhandled, reason) {
   const files = [...modules].map((m) => {
     const tests = [...m.children.allTests()].map((t) => {
       const r = t.result();
@@ -123,7 +125,7 @@ export function vitestReport(modules, unhandled, reason) {
     });
     // A suite's own hook can fail (`beforeAll`) while its tests read skipped, so the module's state is asked too.
     const errors = [...(m.errors?.() ?? []), ...[...(m.children.allSuites?.() ?? [])].flatMap((s) => s.errors?.() ?? [])];
-    return { file: posix(relative(UI_ROOT, m.moduleId)), state: m.state(), error: errors.length > 0 ? reasonOf(errors[0]) : null, tests };
+    return { file: posix(relative(base, m.moduleId)), state: m.state(), error: errors.length > 0 ? reasonOf(errors[0]) : null, tests };
   });
   const open = files.filter((f) => !['passed', 'failed', 'skipped'].includes(f.state) || f.tests.some((t) => t.state === 'pending'));
   const why = unhandled.length > 0 ? `an error outside any test: ${reasonOf(unhandled[0])}`
@@ -132,14 +134,15 @@ export function vitestReport(modules, unhandled, reason) {
   return { complete: why === null, why, files: files.map(({ state, ...f }) => ({ ...f, ok: state !== 'failed' && f.tests.every((t) => t.state !== 'failed') })) };
 }
 
-/** Playwright's own `json` report, brought to the same shape. Paths are relative to ui/ too. */
+/** Playwright's own `json` report, brought to the same shape. Paths are relative to its config file's directory. */
 export function playwrightReport(json) {
   const root = String(json?.config?.rootDir ?? '');
-  if (!isAbsolute(root) || !Array.isArray(json?.suites)) throw new Error('not a Playwright json report');
+  const base = dirname(String(json?.config?.configFile ?? ''));
+  if (!isAbsolute(root) || !isAbsolute(base) || !Array.isArray(json?.suites)) throw new Error('not a Playwright json report');
   const byFile = new Map();
   const walk = (suite, titles) => {
     for (const spec of suite.specs ?? []) {
-      const file = posix(relative(UI_ROOT, resolve(root, spec.file ?? suite.file)));
+      const file = posix(relative(base, resolve(root, spec.file ?? suite.file)));
       if (!byFile.has(file)) byFile.set(file, []);
       for (const t of spec.tests ?? []) {
         const last = (t.results ?? []).at(-1);
@@ -232,7 +235,7 @@ const commandText = (s) => s.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(
 export const inert = (s) => oneLine(s).replace(/</g, '\u2039').replace(/>/g, '\u203a').replace(/`/g, "'").replace(/\|/g, '\u00a6').replace(/@/g, '@\u200b');
 
 export async function judge({ runner, event, job, firstExit, reportPath, recordPath, command, env = process.env, seconds = RETRY_SECONDS, say = console.log }) {
-  const first = event === RETRY_EVENT && firstExit === 1 ? tryReport(runner, reportPath) : { report: null, problem: null };
+  const first = firstExit === 1 ? tryReport(runner, reportPath) : { report: null, problem: null };
   const plan = decide({ event, firstExit, report: first.report, reportProblem: first.problem });
   if (!plan.retry) {
     if (firstExit !== 0) say(`queue-flake-retry: no retry, exit ${firstExit} stands -- ${plan.why}.`);
@@ -388,7 +391,9 @@ export async function fileRetriedPasses({ github, context, core, dir }) {
 // The four cases of #43323 are driven END TO END: `judge` spawns a real child that writes a real report, and the
 // exit code, the record, the job output and the summary are read back. Offline: no network, no vitest, no browser.
 
-const SELF_TEST_BATTERIES = Object.freeze({ cases: 4, 'first run': 9, 'second run': 9, reports: 9, tracker: 12, wiring: 5 });
+/** The two tracked files the self-test reads: what this file and its callers must agree on. */
+const WORKFLOW_FILES = ['.github/workflows/ci.yml', '.github/workflows/merge-queue-triage.yml'];
+const SELF_TEST_BATTERIES = Object.freeze({ cases: 4, 'first run': 9, 'second run': 10, reports: 9, tracker: 12, wiring: 5 });
 const SELF_TEST_BATTERY_FLOOR = 6;
 let selfTestReachedVerdict = false;
 
@@ -455,6 +460,7 @@ async function selfTest() {
 
     const again = (o) => judgeRetry({ first: [red], exit: 0, timedOut: false, report: report(file(A, 'passed')), ...o });
     check('second run', 'the control: this one passes', again({}), null);
+    check('second run', 'a red exit is red whatever the report says', again({ exit: 1 }) === null, false);
     check('second run', 'exit 0 with a failed case in the report is red', again({ report: report(red) }) === null, false);
     check('second run', 'the failed case skipped the second time is red', again({ report: report(file(A, 'skipped')) }) === null, false);
     check('second run', 'the failed case absent the second time is red', again({ report: report({ ...file(A, 'passed'), tests: [{ name: 'suite > other', state: 'passed' }] }) }) === null, false);
@@ -467,15 +473,16 @@ async function selfTest() {
     check('second run', 'the wall is within the bound the card sets', RETRY_SECONDS <= 180, true);
 
     // The reporters' shapes: vitest 4's module tree and Playwright's json, reduced to what is read.
+    const ROOT = join(scratch, 'root');
     const vt = (fullName, state, message) => ({ fullName, result: () => ({ state, errors: message ? [{ name: 'AssertionError', message }] : [] }) });
-    const vm = (state, tests, errors = [], suites = []) => ({ moduleId: join(UI_ROOT, A), state: () => state, errors: () => errors, children: { allTests: () => tests, allSuites: () => suites } });
-    const v = vitestReport([vm('failed', [vt('s > c', 'failed', `${String.fromCharCode(27)}[31mexpected 1 to be 2\u001b[39m\nmore`), vt('s > d', 'passed')])], [], 'failed');
+    const vm = (state, tests, errors = [], suites = []) => ({ moduleId: join(ROOT, A), state: () => state, errors: () => errors, children: { allTests: () => tests, allSuites: () => suites } });
+    const v = vitestReport(ROOT, [vm('failed', [vt('s > c', 'failed', `${String.fromCharCode(27)}[31mexpected 1 to be 2\u001b[39m\nmore`), vt('s > d', 'passed')])], [], 'failed');
     check('reports', 'vitest: a failed case, its reason line, a complete run', v, { complete: true, why: null, files: [{ file: A, error: null, tests: [{ name: 's > c', state: 'failed', reason: 'AssertionError: expected 1 to be 2' }, { name: 's > d', state: 'passed', reason: null }], ok: false }] });
-    check('reports', 'vitest: an unhandled error makes the run incomplete', vitestReport([vm('failed', [vt('c', 'failed', 'x')])], [{ name: 'Error', message: 'Worker exited unexpectedly' }], 'failed').why, 'an error outside any test: Error: Worker exited unexpectedly');
-    check('reports', 'vitest: an interrupted run, and one with a file still queued, are incomplete', [vitestReport([vm('passed', [])], [], 'interrupted').complete, vitestReport([vm('queued', [])], [], 'failed').complete], [false, false]);
-    check('reports', 'vitest: a failed import and a failed suite hook carry their reason', [vitestReport([vm('failed', [], [{ name: 'Error', message: 'no such module' }])], [], 'failed').files[0].error, vitestReport([vm('failed', [vt('c', 'skipped')], [], [{ errors: () => [{ name: 'Error', message: 'Hook timed out in 10000ms.' }] }])], [], 'failed').files[0].error], ['Error: no such module', 'Error: Hook timed out in 10000ms.']);
+    check('reports', 'vitest: an unhandled error makes the run incomplete', vitestReport(ROOT, [vm('failed', [vt('c', 'failed', 'x')])], [{ name: 'Error', message: 'Worker exited unexpectedly' }], 'failed').why, 'an error outside any test: Error: Worker exited unexpectedly');
+    check('reports', 'vitest: an interrupted run, and one with a file still queued, are incomplete', [vitestReport(ROOT, [vm('passed', [])], [], 'interrupted').complete, vitestReport(ROOT, [vm('queued', [])], [], 'failed').complete], [false, false]);
+    check('reports', 'vitest: a failed import and a failed suite hook carry their reason', [vitestReport(ROOT, [vm('failed', [], [{ name: 'Error', message: 'no such module' }])], [], 'failed').files[0].error, vitestReport(ROOT, [vm('failed', [vt('c', 'skipped')], [], [{ errors: () => [{ name: 'Error', message: 'Hook timed out in 10000ms.' }] }])], [], 'failed').files[0].error], ['Error: no such module', 'Error: Hook timed out in 10000ms.']);
     const pt = (title, status, message, extra = {}) => ({ title, file: 'x.spec.ts', line: 91, tests: [{ status, annotations: [], results: [{ status: 'x', ...(message ? { error: { message, location: { line: 97 } } } : {}) }], ...extra }] });
-    const pw = (specs, errors = [], other = []) => ({ config: { rootDir: join(UI_ROOT, 'e2e/live') }, errors, suites: [{ title: 'x.spec.ts', file: 'x.spec.ts', specs: [], suites: [{ title: 'studio', specs }] }, ...other] });
+    const pw = (specs, errors = [], other = []) => ({ config: { configFile: join(ROOT, 'live.config.ts'), rootDir: join(ROOT, 'e2e/live') }, errors, suites: [{ title: 'x.spec.ts', file: 'x.spec.ts', specs: [], suites: [{ title: 'studio', specs }] }, ...other] });
     const p = playwrightReport(pw([pt('publishes', 'unexpected', 'Error: expect(locator).toBeVisible() failed\n\nLocator: x'), pt('next in the serial group', 'skipped')]));
     check('reports', 'playwright: the failed case with its line, and the unrun rest of its own file', [p.complete, p.files], [true, [{ file: 'e2e/live/x.spec.ts', error: null, tests: [{ name: 'studio > publishes', state: 'failed', reason: 'Error: expect(locator).toBeVisible() failed (e2e/live/x.spec.ts:97)' }, { name: 'studio > next in the serial group', state: 'did-not-run', reason: null }], ok: false }]]);
     check('reports', 'playwright: a declared skip is not an unrun test', playwrightReport(pw([pt('a', 'expected'), pt('b', 'skipped', null, { annotations: [{ type: 'skip' }] })])).files[0].tests.map((t) => t.state), ['passed', 'skipped']);
@@ -549,14 +556,15 @@ async function selfTest() {
     check('tracker', 'record text cannot forge a marker, a mention or a column', [(hostile.match(/<!--/g) ?? []).length, /@maintainer/.test(hostile), hostile.includes("a b ¦ 'c'")], [1, false, true]);
 
     // What this file and the two workflows must agree on, read out of the workflows.
-    const workflow = (name) => readFileSync(new URL(`../../.github/workflows/${name}`, import.meta.url), 'utf8');
-    const triage = workflow('merge-queue-triage.yml');
+    const [ciPath, triagePath] = WORKFLOW_FILES;
+    const workflow = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+    const triage = workflow(triagePath);
     const literal = /const SIGHTING = \/(.+)\/g;/.exec(triage)?.[1];
     const hit = literal ? new RegExp(literal, 'g').exec(sightingMarker(KEYED, 43213, 77)) : null;
     check('wiring', 'merge-queue-triage reads this sighting marker as a retried sighting', hit && [...hit].slice(1), [KEYED, '43213', '77', '|retried']);
     check('wiring', 'and an ejection it wrote itself as not retried', literal && [...new RegExp(literal, 'g').exec(`<!-- queue-signature:${KEYED}|pr=1|run=2 -->`)].slice(1).map((x) => x ?? null), [KEYED, '1', '2', null]);
     check('wiring', 'the anchor identity is spelled the same there', [`const ANCHOR_LABEL = '${ANCHOR_LABEL}';`, `const ANCHOR_IDENTITY_LABEL = '${ANCHOR_IDENTITY_LABEL}';`, anchorMarker('${a.key}'), `\`${anchorTitle('${a.key}')}\``].map((s) => triage.includes(s)), [true, true, true, true]);
-    const steps = workflow('ci.yml').replace(/^ *#.*$/gm, '').split(/^ {6}- name: /m);
+    const steps = workflow(ciPath).replace(/^ *#.*$/gm, '').split(/^ {6}- name: /m);
     const callers = steps.filter((s) => / judge --runner (?:vitest|playwright) /.test(s));
     check('wiring', 'every step that calls `judge` keeps the first exit code and hands it over', callers.map((s) => /\|\| status=\$\?/.test(s) && /--first-exit "\$status"/.test(s) && !/continue-on-error/.test(s)), callers.map(() => true));
     const uploads = steps.filter((s) => /name: queue-retry-record-/.test(s));

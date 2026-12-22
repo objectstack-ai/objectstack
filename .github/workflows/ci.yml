@@ -4899,8 +4899,8 @@ jobs:
             pnpm --dir ui run test --shard=${{ matrix.shard }}/16 --reporter=default --reporter=github-actions --reporter="${GITHUB_WORKSPACE}/ui/scripts/test-file-timings.mjs" "${ran[@]}" || status=$?
           fi
           node "$retry" judge --runner vitest --event "$EVENT" --job "Test UI (${{ matrix.shard }}/16)" --first-exit "$status" \
-            --report "$OS_TEST_RETRY_REPORT" --record "$RUNNER_TEMP/queue-retry-record/record.json" -- \
-            pnpm --dir ui exec vitest run --reporter=default --reporter=github-actions --reporter="$retry"
+            --report "$OS_TEST_RETRY_REPORT" --record "$RUNNER_TEMP/queue-retry-record/record.json" \
+            -- pnpm --dir ui exec vitest run --reporter=default --reporter=github-actions --reporter="$retry"
 
       # The record of a pass on retry (#43323): merge-queue-triage.yml's
       # `retried-pass` job reads it and files the card. ⛔ No
@@ -5902,8 +5902,8 @@ jobs:
           status=0
           pnpm --dir ui run test:e2e:live:ci --retries 0 "${report[@]}" || status=$?
           node scripts/ci/queue-flake-retry.mjs judge --runner playwright --event "$EVENT" --job 'Live E2E UI' --first-exit "$status" \
-            --report "$PLAYWRIGHT_JSON_OUTPUT_FILE" --record "$RUNNER_TEMP/queue-retry-record/record.json" -- \
-            pnpm --dir ui exec playwright test --config=playwright.live.config.ts --retries 0 --reporter=list,json --output "$RUNNER_TEMP/live-retry-results"
+            --report "$PLAYWRIGHT_JSON_OUTPUT_FILE" --record "$RUNNER_TEMP/queue-retry-record/record.json" \
+            -- pnpm --dir ui exec playwright test --config=playwright.live.config.ts --retries 0 --reporter=list,json --output "$RUNNER_TEMP/live-retry-results"
 
       # As in Test UI: ⛔ no `continue-on-error`, a lost record reds the job.
       - name: Publish the record of a pass on retry
