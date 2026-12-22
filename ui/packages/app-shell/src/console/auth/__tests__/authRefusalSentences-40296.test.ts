@@ -135,7 +135,7 @@ describe('passwordDoorRefusalMessages — the length bounds (objectstack#40296)'
 });
 
 describe('every shipped pack carries the new sentences (objectstack#40296)', () => {
-  const LOGIN_KEYS = ['invalidOrigin', 'invalidOriginNoUrl', 'accountDisabled', 'passwordTooShort', 'passwordTooLong'] as const;
+  const LOGIN_KEYS = ['invalidOrigin', 'invalidOriginNoUrl', 'accountDisabled', 'passwordTooShort', 'passwordTooLong', 'serviceUnavailable'] as const;
   const REGISTER_KEYS = ['invalidOrigin', 'invalidOriginNoUrl'] as const;
   const en = builtInLocales.en.auth;
 

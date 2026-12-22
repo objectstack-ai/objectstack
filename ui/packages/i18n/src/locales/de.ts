@@ -3349,6 +3349,7 @@ const de = {
         invalidOrigin: "Dieses System akzeptiert keine Anmeldung von der Adresse, unter der diese Seite geöffnet wurde. Öffnen Sie diese Seite unter {{url}} und versuchen Sie es erneut.",
         invalidOriginNoUrl: "Dieses System akzeptiert keine Anmeldung von der Adresse, unter der diese Seite geöffnet wurde. Öffnen Sie es unter der Adresse, die Ihnen Ihr Administrator genannt hat, und versuchen Sie es erneut.",
         accountDisabled: "Ihr Konto wurde deaktiviert, daher können Sie sich nicht anmelden. Bitten Sie Ihren Administrator, es wieder zu aktivieren.",
+        serviceUnavailable: "Die Anmeldung ist wegen eines Serverproblems vorübergehend nicht möglich. Warten Sie einen Moment und versuchen Sie es erneut. Wenn das Problem weiterhin besteht, wenden Sie sich an Ihren Administrator.",
         passwordTooShort: "Dieses Passwort ist kürzer als die Mindestlänge dieses Systems. Wählen Sie ein längeres Passwort oder fragen Sie Ihren Administrator nach der Mindestlänge.",
         passwordTooLong: "Dieses Passwort ist länger, als dieses System erlaubt. Wählen Sie ein kürzeres Passwort.",
         invalidCredentials: "Ungültige E-Mail oder Passwort. Nach mehreren fehlgeschlagenen Versuchen wird die Anmeldung für eine Weile pausiert. Passwort vergessen? Setzen Sie es zurück, um sich sofort anzumelden.",

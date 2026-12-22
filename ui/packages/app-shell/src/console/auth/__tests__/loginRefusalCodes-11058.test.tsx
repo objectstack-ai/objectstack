@@ -43,6 +43,8 @@ const AUTH_URL = 'http://localhost/api/v1/auth';
 const SERVER_REFUSAL = {
   INVALID_EMAIL_OR_PASSWORD: { status: 401, message: 'Invalid email or password' },
   EMAIL_NOT_VERIFIED: { status: 403, message: 'Email not verified' },
+  // objectstack#43135 — the server could not reach its database.
+  SERVICE_UNAVAILABLE: { status: 503, message: 'The account could not be read to open a session. Try again.' },
 } as const;
 
 type RefusalCode = keyof typeof SERVER_REFUSAL;
@@ -117,12 +119,14 @@ const enErrors = builtInLocales.en.auth.login.errors;
 const EXPECTED: Record<RefusalCode, string> = {
   INVALID_EMAIL_OR_PASSWORD: zhErrors.invalidCredentials,
   EMAIL_NOT_VERIFIED: zhErrors.emailNotVerified,
+  SERVICE_UNAVAILABLE: zhErrors.serviceUnavailable,
 };
 
 describe('DefaultLoginPage — sign-in refusals under zh-CN (objectui#11058)', () => {
-  it('the zh pack translates both refusal keys (so the assertions below can tell zh from English)', () => {
+  it('the zh pack translates the refusal keys (so the assertions below can tell zh from English)', () => {
     expect(zhErrors.invalidCredentials).not.toBe(enErrors.invalidCredentials);
     expect(zhErrors.emailNotVerified).not.toBe(enErrors.emailNotVerified);
+    expect(zhErrors.serviceUnavailable).not.toBe(enErrors.serviceUnavailable);
   });
 
   it.each(Object.keys(SERVER_REFUSAL) as RefusalCode[])(

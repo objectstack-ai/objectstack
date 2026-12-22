@@ -3425,6 +3425,7 @@ const fr = {
         invalidOrigin: "Ce système n'accepte pas la connexion depuis l'adresse à laquelle cette page a été ouverte. Ouvrez cette page à l'adresse {{url}} et réessayez.",
         invalidOriginNoUrl: "Ce système n'accepte pas la connexion depuis l'adresse à laquelle cette page a été ouverte. Ouvrez-le à l'adresse fournie par votre administrateur et réessayez.",
         accountDisabled: "Votre compte a été désactivé, vous ne pouvez donc pas vous connecter. Demandez à votre administrateur de le réactiver.",
+        serviceUnavailable: "La connexion est temporairement indisponible en raison d'un problème sur le serveur. Patientez un instant, puis réessayez. Si le problème persiste, contactez votre administrateur.",
         passwordTooShort: "Ce mot de passe est plus court que la longueur minimale de ce système. Choisissez un mot de passe plus long ou demandez la longueur minimale à votre administrateur.",
         passwordTooLong: "Ce mot de passe dépasse la longueur autorisée par ce système. Choisissez un mot de passe plus court.",
         invalidCredentials: "E-mail ou mot de passe invalide. Après plusieurs échecs, la connexion est suspendue pendant un moment. Mot de passe oublié ? Réinitialisez-le pour vous connecter immédiatement.",
