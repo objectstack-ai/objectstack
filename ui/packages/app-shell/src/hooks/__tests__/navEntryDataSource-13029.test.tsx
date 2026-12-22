@@ -61,9 +61,10 @@ const ANSWER: MePermissionsAuthenticatedResponse = {
   objectsUsingQueues: [],
   permissionSets: [],
   systemPermissions: [],
-  objects: {},
+  // The entries under objectstack#41604 open this object's records.
+  objects: { env: { allowRead: true } },
   fields: {},
-};
+} as MePermissionsAuthenticatedResponse;
 
 let urlSeq = 0;
 /** A URL no earlier case asked for. */

@@ -92,6 +92,7 @@ vi.mock('../../layout/ConsoleLayout', async () => {
 vi.mock('../../chrome/CommandPalette', () => ({ CommandPalette: () => null }));
 vi.mock('../../chrome/KeyboardShortcutsDialog', () => ({ KeyboardShortcutsDialog: () => null }));
 vi.mock('../../chrome/OnboardingWalkthrough', () => ({ OnboardingWalkthrough: () => null }));
+vi.mock('../../views/RecordDetailView', () => ({ RecordDetailView: () => <div data-testid="record-page" /> }));
 vi.mock('../../views/ObjectView', () => ({
   ObjectView: () => <div data-testid="object-view" />,
 }));
