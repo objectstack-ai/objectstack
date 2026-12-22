@@ -13,23 +13,35 @@ const SYSTEM = { isSystem: true };
 
 type Middleware = (op: any, next: () => Promise<void>) => Promise<void>;
 
-/** The one seam the module uses: middlewares run around an operation that leaves `result` on its context. */
+/**
+ * The two seams the module uses: middlewares run around an operation that
+ * leaves `result` on its context, and the unit-of-work report, which answers
+ * at once when no unit is open and after the read when one is.
+ */
 function engine() {
     const middlewares: Middleware[] = [];
     return {
-        middlewares,
+        /** How the unit open right now will end; `undefined` = none is open. */
+        unit: undefined as string | undefined,
+        settle: [] as Array<() => void>,
+        runWhenOpenUnitSettles(settled: (outcome: string) => void, transaction?: unknown) {
+            const unit = this.unit;
+            if (transaction) settled('unknown');
+            else if (unit) this.settle.push(() => settled(unit));
+            else settled('committed');
+        },
         registrations: [] as unknown[],
         registerMiddleware(fn: Middleware, options?: unknown) {
             middlewares.push(fn);
             this.registrations.push(options);
         },
-        async run(op: Record<string, unknown>, result: unknown) {
+        async run(op: Record<string, unknown>, result: unknown, meanwhile?: Promise<unknown>) {
             const ctx: Record<string, unknown> = { ...op };
             let i = 0;
             const next = async (): Promise<void> => {
                 const fn = middlewares[i++];
                 if (fn) await fn(ctx, next);
-                else ctx.result = result;
+                else { await meanwhile; ctx.result = result; }
             };
             await next();
             return ctx.result;
@@ -74,38 +86,59 @@ describe('withIdentityRoundLocale', () => {
         expect(localeOf('u1')).toBeUndefined();
     });
 
-    it('two interleaved rounds each see only their own reads, and another engine\'s reads are not this round\'s', async () => {
-        const ql = engine();
-        const other = engine();
-        await withIdentityRoundLocale(other, async () => undefined);
-        let release!: () => void;
-        const gate = new Promise<void>((resolve) => { release = resolve; });
-        const [first, second] = await Promise.all([
-            withIdentityRoundLocale(ql, async () => {
-                await gate;
+    it('ignores a read inside an open unit of work, however the unit ends: it can see what is then rolled back', async () => {
+        for (const outcome of ['rolled-back', 'committed']) {
+            const ql = engine();
+            const { localeOf } = await withIdentityRoundLocale(ql, async () => {
+                ql.unit = outcome;
                 await ql.run(read(), [{ id: 'u1', locale: 'zh-CN' }]);
-            }),
-            withIdentityRoundLocale(ql, async () => {
-                await ql.run(read(), [{ id: 'u2', locale: 'fr-FR' }]);
-                await other.run(read(), [{ id: 'u3', locale: 'de-DE' }]);
-                release();
-            }),
-        ]);
-        expect([first.localeOf('u1'), first.localeOf('u2')]).toEqual([{ value: 'zh-CN' }, undefined]);
-        expect([second.localeOf('u2'), second.localeOf('u1'), second.localeOf('u3')]).toEqual([{ value: 'fr-FR' }, undefined, undefined]);
+                for (const settle of ql.settle) settle();
+            });
+            expect(ql.settle).toHaveLength(1);
+            expect(localeOf('u1')).toBeUndefined();
+        }
+        const ql = engine();
+        const { localeOf } = await withIdentityRoundLocale(ql, () =>
+            ql.run(read({ context: { ...SYSTEM, transaction: {} } }), [{ id: 'u1', locale: 'zh-CN' }]));
+        expect(localeOf('u1')).toBeUndefined();
     });
 
-    it('a read that outlives the round, and a read outside any round, leave nothing', async () => {
+    it('a read that started before the round opened is not handed to it: it may be older than the request', async () => {
         const ql = engine();
-        let late!: () => void;
-        const settled = new Promise<void>((resolve) => { late = resolve; });
-        let straggler!: Promise<unknown>;
-        const { localeOf } = await withIdentityRoundLocale(ql, async () => {
-            straggler = settled.then(() => ql.run(read(), [{ id: 'u1', locale: 'zh-CN' }]));
-        });
-        late();
-        await straggler;
+        await withIdentityRoundLocale(ql, async () => undefined);
+        let answer!: () => void;
+        const store = new Promise<void>((resolve) => { answer = resolve; });
+        let early!: Promise<unknown>;
+        // An earlier round is open, so the read is observed at all.
+        const first = withIdentityRoundLocale(ql, () => (early = ql.run(read(), [{ id: 'u1', locale: 'zh-CN' }], store)));
+        const second = withIdentityRoundLocale(ql, async () => { answer(); await early; });
+        expect((await first).localeOf('u1')).toEqual({ value: 'zh-CN' });
+        expect((await second).localeOf('u1')).toBeUndefined();
+    });
+
+    it('a read that a concurrent request started meanwhile serves the same user, and never another engine\'s round', async () => {
+        const ql = engine();
+        const other = engine();
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => { release = resolve; });
+        const [first, second, elsewhere] = await Promise.all([
+            withIdentityRoundLocale(ql, () => gate),
+            withIdentityRoundLocale(ql, async () => {
+                await ql.run(read(), [{ id: 'u1', locale: 'fr-FR' }]);
+                release();
+            }),
+            withIdentityRoundLocale(other, () => gate),
+        ]);
+        expect(first.localeOf('u1')).toEqual({ value: 'fr-FR' });
+        expect(second.localeOf('u1')).toEqual({ value: 'fr-FR' });
+        expect(elsewhere.localeOf('u1')).toBeUndefined();
+    });
+
+    it('a read outside any round leaves nothing for the next one', async () => {
+        const ql = engine();
+        await withIdentityRoundLocale(ql, async () => undefined);
         await ql.run(read(), [{ id: 'u1', locale: 'zh-CN' }]);
+        const { localeOf } = await withIdentityRoundLocale(ql, async () => undefined);
         expect(localeOf('u1')).toBeUndefined();
     });
 
@@ -116,8 +149,9 @@ describe('withIdentityRoundLocale', () => {
     });
 
     it('runs the round and hands on nothing for an engine that cannot be observed', async () => {
-        const throwing = { registerMiddleware() { throw new Error('sealed'); } };
-        for (const ql of [undefined, null, {}, throwing]) {
+        const throwing = { registerMiddleware() { throw new Error('sealed'); }, runWhenOpenUnitSettles() {} };
+        const noUnitReport = { registerMiddleware() { throw new Error('must not be registered'); } };
+        for (const ql of [undefined, null, {}, throwing, noUnitReport]) {
             const round = await withIdentityRoundLocale(ql, async () => 'who');
             expect(round.result).toBe('who');
             expect(round.localeOf('u1')).toBeUndefined();

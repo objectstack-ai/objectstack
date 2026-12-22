@@ -93,9 +93,10 @@ interface MountOptions {
      */
     failUserRead?: boolean;
     /**
-     * [#42403] Give the engine double the seam a real engine has
-     * (`registerMiddleware`, run around every `find`), so the endpoint can see
-     * the row the identity round read. Absent = an engine whose reads cannot be
+     * [#42403] Give the engine double the seams a real engine has
+     * (`registerMiddleware`, run around every `find`, and
+     * `runWhenOpenUnitSettles`), so the endpoint can see the row the identity
+     * round read. Absent = an engine whose reads cannot be
      * observed, where the endpoint reads the row itself.
      */
     observable?: boolean;
@@ -171,7 +172,11 @@ function mount({ storedLocale, rules = [LOCALE_SHAPE_RULE], settingLocale, setti
     };
     const middlewares: Array<(op: any, next: () => Promise<void>) => Promise<void>> = [];
     const ql = {
-        ...(observable ? { registerMiddleware: (fn: (typeof middlewares)[number]) => { middlewares.push(fn); } } : {}),
+        ...(observable ? {
+            registerMiddleware: (fn: (typeof middlewares)[number]) => { middlewares.push(fn); },
+            // No unit of work is ever open here, so the engine answers at once.
+            runWhenOpenUnitSettles: (settled: (outcome: string) => void) => { settled('committed'); },
+        } : {}),
         find: async (object: string, opts: any) => {
             const op: any = { operation: 'find', object, context: opts?.context };
             const run = middlewares.reduceRight<() => Promise<void>>(
