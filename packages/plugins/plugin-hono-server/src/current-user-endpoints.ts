@@ -70,6 +70,7 @@ import {
 } from '@objectstack/spec/contracts';
 import { allowPerfDisclosure, isPerfDisclosurePrincipal } from '@objectstack/observability';
 import { ifNoneMatchHits, representationEtag, REVALIDATE_PRIVATE_CACHE_CONTROL } from '@objectstack/types';
+import { withIdentityRoundLocale, type HeldUserLocale } from './identity-round-locale';
 
 /** API prefix these endpoints mount under unless the host overrides it. */
 export const DEFAULT_CURRENT_USER_PREFIX = '/api/v1';
@@ -828,11 +829,17 @@ function sysUserLocaleShapeRules(ql: unknown): RegExp[] {
  * the `org_user_ids` RLS wall for the one column the caller is entitled to see
  * about themselves. Never throws — a failed read is logged and falls through;
  * the language is a courtesy, the answer is not.
+ *
+ * [#42403] `held` is the column as this request's own identity round read it
+ * ({@link withIdentityRoundLocale}). It is judged by the same rule and stands in
+ * for the read; without it (`undefined`: the round read no such row) the row is
+ * read here.
  */
 async function storedSignedInUserLocale(
     ql: unknown,
     userId: string,
     logger: CurrentUserEndpointsContext['logger'],
+    held?: HeldUserLocale,
 ): Promise<string | undefined> {
     const find = (ql as { find?: (object: string, opts: unknown) => Promise<unknown> } | undefined)?.find;
     if (typeof find !== 'function') return undefined;
@@ -841,20 +848,22 @@ async function storedSignedInUserLocale(
         logger?.debug?.('[hono] /auth/me/localization: sys_user declares no locale shape rule — stored locale not read', { userId });
         return undefined;
     }
-    let row: { locale?: unknown } | undefined;
-    try {
-        let rows = await find.call(ql, 'sys_user', {
-            where: { id: userId },
-            limit: 1,
-            context: { isSystem: true },
-        });
-        if (rows && typeof rows === 'object' && 'value' in rows) rows = (rows as { value: unknown }).value;
-        row = Array.isArray(rows) ? (rows[0] as typeof row) : undefined;
-    } catch (err: any) {
-        logger?.warn?.('[hono] /auth/me/localization: sys_user read failed — stored locale skipped', { err: err?.message, userId });
-        return undefined;
+    let raw = held?.value;
+    if (!held) {
+        try {
+            let rows = await find.call(ql, 'sys_user', {
+                where: { id: userId },
+                limit: 1,
+                context: { isSystem: true },
+            });
+            if (rows && typeof rows === 'object' && 'value' in rows) rows = (rows as { value: unknown }).value;
+            const row = Array.isArray(rows) ? (rows[0] as { locale?: unknown } | undefined) : undefined;
+            raw = row?.[SYS_USER_LOCALE_FIELD];
+        } catch (err: any) {
+            logger?.warn?.('[hono] /auth/me/localization: sys_user read failed — stored locale skipped', { err: err?.message, userId });
+            return undefined;
+        }
     }
-    const raw = row?.[SYS_USER_LOCALE_FIELD];
     if (typeof raw !== 'string') return undefined;
     const value = raw.trim();
     if (!value) return undefined;
@@ -942,15 +951,18 @@ interface CurrentUserLocalization {
  * is one `sys_setting` read added to the requests where the caller's own
  * column or header already decided the locale, and it replaces the second
  * reading the obvious alternative (resolve again for the other two values)
- * would have cost on every request. The two reads it does issue are
+ * would have cost on every request. The two answers it needs are
  * INDEPENDENT — the caller's identity row and the deployment's settings — and
- * run concurrently: the console races this endpoint against a 500 ms budget on
- * a device's first visit (objectui `seedTenantLanguage`), so a needless serial
- * round-trip here is a language flash there. Neither read throws by its own
+ * the reads it issues for them run concurrently: the console races this
+ * endpoint against a 500 ms budget on a device's first visit (objectui
+ * `seedTenantLanguage`), so a needless serial round-trip here is a language
+ * flash there. [#42403] For the same reason the row is read here only when
+ * this request's identity round did not already read it (`held`). Neither read throws by its own
  * documented contract, which is what makes the concurrent form safe.
  */
 async function resolveCurrentUserLocalization(
     input: ResolveSignedInUserLocaleInput,
+    held?: HeldUserLocale,
 ): Promise<CurrentUserLocalization> {
     const { ctx, userId, tenantId } = input;
     const ql = (() => {
@@ -968,7 +980,7 @@ async function resolveCurrentUserLocalization(
     // them (the console races this endpoint on a first visit).
     const requested = requestedServedLocale(input.acceptLanguage, i18n);
     const [stored, deployment, organization] = await Promise.all([
-        storedSignedInUserLocale(ql, userId, ctx.logger),
+        storedSignedInUserLocale(ql, userId, ctx.logger, held),
         resolveLocalizationContext({ ql, settings, organizationId: tenantId, userId }),
         requested ? undefined : organizationDefaultLocale(settings, i18n, tenantId, ctx.logger),
     ]);
@@ -1322,8 +1334,15 @@ export function registerCurrentUserEndpoints(
     // what the deployment had configured. The `?? null` on `currency` is not
     // that fallback returning: it is the cascade's own shape, which gives
     // `timezone` a floor and `currency` none.
+    //
+    // [#42403] The identity round usually reads the caller's `sys_user` row
+    // itself; the route answers rung 1 from that reading instead of asking the
+    // store for the same row one round later ({@link withIdentityRoundLocale}).
     rawApp.get(`${prefix}/auth/me/localization`, withRequestContext(async (c, ctx, resolveCtx) => {
-        const execCtx = await resolveCtx(c);
+        const engine = (() => {
+            try { return ctx.getService<IDataEngine>('objectql'); } catch { return undefined; }
+        })();
+        const { result: execCtx, localeOf } = await withIdentityRoundLocale(engine, () => resolveCtx(c));
         if (!execCtx?.userId) {
             return c.json({ authenticated: false });
         }
@@ -1332,7 +1351,7 @@ export function registerCurrentUserEndpoints(
             userId: execCtx.userId,
             tenantId: execCtx.tenantId ?? undefined,
             acceptLanguage: c.req.raw?.headers?.get?.('accept-language') ?? undefined,
-        });
+        }, localeOf(execCtx.userId));
         const body = {
             authenticated: true,
             currency: localization.currency ?? null,
