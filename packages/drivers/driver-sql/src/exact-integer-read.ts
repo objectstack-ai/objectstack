@@ -116,3 +116,25 @@ export function oneTypeList(members: unknown[]): unknown[] {
   if (!members.some((m) => typeof m === 'string') || !members.some((m) => typeof m === 'number')) return members;
   return members.map((m) => (typeof m === 'number' ? String(m) : m));
 }
+
+/** A plain decimal numeral: optional sign, digits, optional fraction. No exponent. */
+const DECIMAL_NUMERAL = /^[+-]?(\d+(\.\d*)?|\.\d+)$/;
+
+/**
+ * [#43363] Whether a MySQL list comparand must be compared member by member.
+ *
+ * MySQL compares a list of two or more texts against a `decimal` column as
+ * doubles, so `parent IN ('9007199254740993', '77')` also matches
+ * 9007199254740992 (measured on MySQL 8.0.46, `decimal(20,0)` and
+ * `decimal(30,2)`, with no index on the column). A single equality, and a
+ * one-member list, compare exactly. A double holds every numeral of at most 15
+ * significant digits exactly, so only a list with a numeral text of 16 or more
+ * digits (leading zeros not counted) can meet a neighbour; every other list
+ * keeps its `IN`.
+ */
+export function listNeedsExactEqualities(members: unknown): members is unknown[] {
+  if (!Array.isArray(members) || members.length < 2) return false;
+  return members.some(
+    (m) => typeof m === 'string' && DECIMAL_NUMERAL.test(m) && m.replace(/[^\d]/g, '').replace(/^0+/, '').length >= 16,
+  );
+}
