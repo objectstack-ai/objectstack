@@ -42,14 +42,14 @@ function turnstileDouble() {
 }
 
 /** A sign-up server; `refuse` answers the captcha plugin's refusal instead. */
-function server(refuse?: { status: number; code: string; message: string }) {
+function server(refuse?: { status: number; code: string; message: string; details?: unknown }) {
   const captchaHeaders: Array<string | null> = [];
   const fetchFn = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     if (url.includes('/sign-up/email')) {
       captchaHeaders.push(new Headers(init?.headers).get('x-captcha-response'));
       if (refuse) {
-        return new Response(JSON.stringify({ code: refuse.code, message: refuse.message }), {
+        return new Response(JSON.stringify({ code: refuse.code, message: refuse.message, details: refuse.details }), {
           status: refuse.status,
           headers: { 'Content-Type': 'application/json' },
         });
@@ -102,6 +102,25 @@ describe('RegisterForm without a site key (objectstack#28100)', () => {
 
     await waitFor(() => expect(onVerificationRequired).toHaveBeenCalled());
     expect(captchaHeaders).toEqual([null]);
+  });
+});
+
+describe('RegisterForm — a refusal that names its cause (objectstack#43177)', () => {
+  const errorMessages = { 'PASSWORD_POLICY_VIOLATION:dev_seed_password': 'host: a default password' };
+  const refused = { status: 400, code: 'PASSWORD_POLICY_VIOLATION', message: 'server text' };
+
+  it('reads the CODE:cause sentence', async () => {
+    const { fetchFn } = server({ ...refused, details: { cause: 'dev_seed_password' } });
+    await fill(<RegisterForm errorMessages={errorMessages} />, fetchFn as unknown as typeof fetch);
+    fireEvent.click(submit());
+    expect(await screen.findByText('host: a default password')).toBeTruthy();
+  });
+
+  it('CONTROL: the same code with no cause keeps the server text', async () => {
+    const { fetchFn } = server(refused);
+    await fill(<RegisterForm errorMessages={errorMessages} />, fetchFn as unknown as typeof fetch);
+    fireEvent.click(submit());
+    expect(await screen.findByText('server text')).toBeTruthy();
   });
 });
 

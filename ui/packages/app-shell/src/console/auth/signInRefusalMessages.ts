@@ -132,6 +132,14 @@ export function signInRefusalMessages(
       defaultValue:
         "This deployment signs you in through its identity provider, so a password can't be used here. Use the identity provider's button above to sign in.",
     }),
+    // objectstack#43177 — the development seed password, submitted to a server
+    // outside development mode. `PERMISSION_DENIED` alone keeps the server's text.
+    'PERMISSION_DENIED:dev_seed_password': t('auth.login.errors.defaultPasswordSignIn', {
+      defaultValue:
+        'This is a default password meant for development only, so it cannot be used to sign in here. The person who runs this server can set a new password with the command "os user set-password".',
+    }),
+    // The same password chosen in the forced change this page continues into.
+    ...defaultPasswordChoiceMessages(t),
   };
 }
 
@@ -160,8 +168,9 @@ export function signInRefusalMessages(
  * `PASSWORD_TOO_SHORT` / `PASSWORD_TOO_LONG` are the server's length bounds
  * (`auth.password_min_length` / `password_max_length`), which the profile
  * page's password change meets too (objectstack#40296); see
- * `passwordLengthRefusalMessages` for when they name a number. Any other code
- * keeps the server's text.
+ * `passwordLengthRefusalMessages` for when they name a number. A default
+ * password reads `defaultPasswordChoiceMessages`. Any other code keeps the
+ * server's text.
  */
 export function passwordDoorRefusalMessages(
   t: TranslateFn,
@@ -173,6 +182,24 @@ export function passwordDoorRefusalMessages(
         "This deployment signs you in through its identity provider, so no password is set or reset here. Sign in with the identity provider's button on the sign-in page.",
     }),
     ...passwordLengthRefusalMessages(t, rule),
+    ...defaultPasswordChoiceMessages(t),
+  };
+}
+
+/**
+ * The refusal of a default password (the development seed password) chosen on a
+ * server outside development mode, shared by every door that sets a password
+ * (objectstack#43177). It shares `PASSWORD_POLICY_VIOLATION` with the
+ * password-class rule, so the entry is keyed by `CODE:cause` and read with
+ * `refusalText` / `refusalSentence` from `@object-ui/auth`; the bare code keeps
+ * the server's text, which names the classes that rule asks for.
+ */
+export function defaultPasswordChoiceMessages(t: TranslateFn): Record<string, string> {
+  return {
+    'PASSWORD_POLICY_VIOLATION:dev_seed_password': t('auth.login.errors.defaultPasswordChoice', {
+      defaultValue:
+        'This is a default password meant for development only, so this system does not accept it. Choose a different password.',
+    }),
   };
 }
 

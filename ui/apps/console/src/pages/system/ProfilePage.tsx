@@ -11,6 +11,7 @@ import {
   useAuth,
   usePasswordLengthRule,
   readPasswordLengthRule,
+  refusalText,
   servedPasswordLengthProblem,
   getUserInitials,
   useWorkspaceAdminStatus,
@@ -548,8 +549,7 @@ function PasswordCard({ changePassword, setInitialPassword, hasLocalPassword, hi
       // Any other code keeps the server's own message.
       const code = err instanceof Error ? (err as Error & { code?: string }).code : undefined;
       if (code === 'PASSWORD_TOO_SHORT' || code === 'PASSWORD_TOO_LONG') setRuleStale(true);
-      const localized = code && Object.prototype.hasOwnProperty.call(refusals, code) ? refusals[code] : undefined;
-      setError(localized ?? (err instanceof Error ? err.message : String(err)));
+      setError(err instanceof Error ? refusalText(err, refusals) : String(err));
     } finally {
       setSubmitting(false);
     }

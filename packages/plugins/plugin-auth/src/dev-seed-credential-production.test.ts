@@ -99,13 +99,13 @@ const cookieHeader = (res: Response): string =>
 /** The refusal's envelope: status, machine code and sentence. */
 const answerOf = async (res: Response) => {
   const text = await res.clone().text();
-  let body: { code?: unknown; message?: unknown } = {};
+  let body: { code?: unknown; message?: unknown; details?: unknown } = {};
   try {
     body = JSON.parse(text);
   } catch {
     /* not JSON */
   }
-  return { status: res.status, code: body.code, message: typeof body.message === 'string' ? body.message : undefined };
+  return { status: res.status, code: body.code, message: typeof body.message === 'string' ? body.message : undefined, details: body.details };
 };
 
 const savedEnv: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {};
@@ -241,8 +241,9 @@ async function sessionCount(seeded: Seeded, userId: string): Promise<number> {
   return (await seeded.rows('sys_session', { user_id: userId })).length;
 }
 
-const expectSeedPasswordRefusal = (answer: { status: number; code: unknown; message?: string }) => {
+const expectSeedPasswordRefusal = (answer: { status: number; code: unknown; message?: string; details?: unknown }) => {
   expect({ status: answer.status, code: answer.code }).toEqual({ status: 403, code: 'PERMISSION_DENIED' });
+  expect(answer.details).toEqual({ cause: 'dev_seed_password' });
   expect(answer.message).toContain(RESET_COMMAND);
 };
 
@@ -433,8 +434,9 @@ describe('a server outside development mode refuses a development seed credentia
 });
 
 describe('a server outside development mode refuses to set the development seed password', () => {
-  const expectChoiceRefusal = (answer: { status: number; code: unknown; message?: string }) => {
+  const expectChoiceRefusal = (answer: { status: number; code: unknown; message?: string; details?: unknown }) => {
     expect({ status: answer.status, code: answer.code }).toEqual({ status: 400, code: 'PASSWORD_POLICY_VIOLATION' });
+    expect(answer.details).toEqual({ cause: 'dev_seed_password' });
     expect(answer.message).toContain('Choose a different password');
   };
   const OWNER = { email: 'owner@company.example', name: 'First Owner' };

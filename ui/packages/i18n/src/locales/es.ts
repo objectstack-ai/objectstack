@@ -3431,6 +3431,8 @@ const es = {
         accountDisabled: "Tu cuenta se ha desactivado, por lo que no puedes iniciar sesión. Pide a tu administrador que la vuelva a activar.",
         passwordTooShort: "Esta contraseña es más corta que la longitud mínima de este sistema. Elige una contraseña más larga o pregunta a tu administrador cuál es el mínimo.",
         passwordTooLong: "Esta contraseña es más larga de lo que permite este sistema. Elige una contraseña más corta.",
+        defaultPasswordChoice: "Esta es una contraseña predeterminada solo para desarrollo, por lo que este sistema no la acepta. Elige otra contraseña.",
+        defaultPasswordSignIn: "Esta es una contraseña predeterminada solo para desarrollo, por lo que no sirve para iniciar sesión aquí. La persona que administra este servidor puede establecer una nueva con el comando «os user set-password».",
         invalidCredentials: "Correo o contraseña inválidos. Tras varios intentos fallidos, el inicio de sesión se pausa durante un tiempo. ¿Olvidaste tu contraseña? Restablécela para iniciar sesión de inmediato.",
         invalidCredentialsNoMail: 'Correo o contraseña inválidos. Tras varios intentos fallidos, el inicio de sesión se pausa durante un tiempo. ¿Olvidaste tu contraseña? Pide a tu administrador que la restablezca.',
         emailNotVerified: "Verifique su correo electrónico antes de iniciar sesión.",

@@ -3351,6 +3351,8 @@ const de = {
         accountDisabled: "Ihr Konto wurde deaktiviert, daher können Sie sich nicht anmelden. Bitten Sie Ihren Administrator, es wieder zu aktivieren.",
         passwordTooShort: "Dieses Passwort ist kürzer als die Mindestlänge dieses Systems. Wählen Sie ein längeres Passwort oder fragen Sie Ihren Administrator nach der Mindestlänge.",
         passwordTooLong: "Dieses Passwort ist länger, als dieses System erlaubt. Wählen Sie ein kürzeres Passwort.",
+        defaultPasswordChoice: "Dies ist ein Standardpasswort nur für die Entwicklung, daher akzeptiert dieses System es nicht. Wählen Sie ein anderes Passwort.",
+        defaultPasswordSignIn: "Dies ist ein Standardpasswort nur für die Entwicklung, daher können Sie sich hier nicht damit anmelden. Wer diesen Server betreibt, kann mit dem Befehl „os user set-password“ ein neues Passwort festlegen.",
         invalidCredentials: "Ungültige E-Mail oder Passwort. Nach mehreren fehlgeschlagenen Versuchen wird die Anmeldung für eine Weile pausiert. Passwort vergessen? Setzen Sie es zurück, um sich sofort anzumelden.",
         invalidCredentialsNoMail: 'Ungültige E-Mail oder Passwort. Nach mehreren fehlgeschlagenen Versuchen wird die Anmeldung für eine Weile pausiert. Passwort vergessen? Bitten Sie Ihre Administration, es zurückzusetzen.',
         emailNotVerified: "Bitte bestätigen Sie Ihre E-Mail-Adresse, bevor Sie sich anmelden.",

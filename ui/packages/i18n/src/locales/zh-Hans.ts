@@ -3479,6 +3479,8 @@ const zh = {
         accountDisabled: "你的账号已被停用，无法登录。请联系管理员重新启用。",
         passwordTooShort: "该密码短于本系统要求的最小长度。请设置更长的密码，或向管理员询问最小长度要求。",
         passwordTooLong: "该密码超过了本系统允许的长度。请设置更短的密码。",
+        defaultPasswordChoice: "这是仅供开发使用的默认密码，本系统不接受。请设置其他密码。",
+        defaultPasswordSignIn: "这是仅供开发使用的默认密码，不能用于登录本系统。请服务器的维护人员运行命令“os user set-password”设置新密码。",
       },
       // objectui#3546 slice three — phone/OTP sign-in. `{seconds}` is LoginForm's own
       // literal `.replace()` hole, not i18next interpolation: keep the single braces.

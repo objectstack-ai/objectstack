@@ -37,7 +37,7 @@ export interface SetInitialPasswordResult {
   /** HTTP status to return to the caller. */
   status: number;
   /** JSON body; mirrors the `{ success, error: { code, message } }` envelope the client parses. */
-  body: { success: boolean; error?: { code: string; message: string } };
+  body: { success: boolean; error?: { code: string; message: string; details?: { cause: string } } };
 }
 
 /**
@@ -95,7 +95,7 @@ export async function runSetInitialPassword(
   // this rule for the other doors cannot see it (`dev-seed-credential.ts`).
   const seedPassword = devSeedPasswordChoiceRefusal(newPassword);
   if (seedPassword) {
-    return { status: 400, body: { success: false, error: { code: seedPassword.code, message: seedPassword.message } } };
+    return { status: 400, body: { success: false, error: { ...seedPassword } } };
   }
 
   try {

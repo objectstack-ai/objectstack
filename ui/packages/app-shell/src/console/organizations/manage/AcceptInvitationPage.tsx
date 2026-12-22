@@ -17,6 +17,7 @@ import { Button, Input, Label } from '@object-ui/components';
 import {
   SocialSignInButtons,
   readPasswordLengthRule,
+  refusalSentence,
   servedPasswordLengthProblem,
   useAuth,
   usePasswordLengthRule,
@@ -35,7 +36,7 @@ import {
   type JoinedOrganization,
 } from '../orgErrorMessage.js';
 import { resolveRootUrl } from '../resolveHomeUrl.js';
-import { passwordLengthRefusalMessages } from '../../auth/signInRefusalMessages.js';
+import { defaultPasswordChoiceMessages, passwordLengthRefusalMessages } from '../../auth/signInRefusalMessages.js';
 import { servedAuthBrandPrimaryProps } from '../../auth/authBrandPrimary.js';
 import { useOrganizationNamespace } from '@object-ui/i18n/namespaces/organization';
 import { I18nNamespaceGate } from '../../../components/I18nNamespaceGate.js';
@@ -756,7 +757,7 @@ function OneStepJoinForm({ invitationId, proof, acceptInvitationOneStep, onJoine
       setFailure(
         code === 'INVALID_TOKEN'
           ? invalidMessage
-          : lengthRefusal ?? resolveOrgErrorMessage(err, t, {
+          : lengthRefusal ?? refusalSentence(err, defaultPasswordChoiceMessages(t)) ?? resolveOrgErrorMessage(err, t, {
               key: 'organization.accept.acceptFailed',
               defaultValue: 'Failed to accept invitation',
             }),

@@ -3479,6 +3479,8 @@ const zhHant = {
         accountDisabled: "你的賬號已被停用，無法登入。請聯絡管理員重新啟用。",
         passwordTooShort: "該密碼短於本系統要求的最小長度。請設定更長的密碼，或向管理員詢問最小長度要求。",
         passwordTooLong: "該密碼超過了本系統允許的長度。請設定更短的密碼。",
+        defaultPasswordChoice: "這是僅供開發使用的預設密碼，本系統不接受。請設定其他密碼。",
+        defaultPasswordSignIn: "這是僅供開發使用的預設密碼，不能用於登入本系統。請伺服器的維護人員執行命令「os user set-password」設定新密碼。",
       },
       // objectui#3546 slice three — phone/OTP sign-in. `{seconds}` is LoginForm's own
       // literal `.replace()` hole, not i18next interpolation: keep the single braces.

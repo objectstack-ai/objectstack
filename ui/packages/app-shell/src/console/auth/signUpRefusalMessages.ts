@@ -8,7 +8,7 @@
 
 import type { AuthInvitationPreview } from '@object-ui/auth';
 import type { TranslateFn } from '@object-ui/i18n';
-import { invalidOriginMessage, passwordLengthRefusalMessages } from './signInRefusalMessages.js';
+import { defaultPasswordChoiceMessages, invalidOriginMessage, passwordLengthRefusalMessages } from './signInRefusalMessages.js';
 
 /** The register page's invitation, when its `?redirect=` is one (#27509). */
 export interface SignUpRefusalInvitation {
@@ -86,6 +86,7 @@ export function signUpRefusalMessages(
     VERIFICATION_FAILED: captchaFailed,
     INVALID_ORIGIN: invalidOriginMessage(t, 'register', context.publicBaseUrl),
     ...passwordLengthRefusalMessages(t),
+    ...defaultPasswordChoiceMessages(t),
   };
 }
 

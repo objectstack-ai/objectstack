@@ -640,12 +640,8 @@ export function createAuthClient(config: AuthClientConfig): AuthClient {
       code?: string;
     };
     if (!response.ok) {
-      const err = new Error(
-        payload?.message ?? `Auth request failed with status ${response.status}`,
-      ) as Error & { code?: string; status?: number };
-      if (payload?.code) err.code = payload.code;
-      err.status = response.status;
-      throw err;
+      // `toAuthError` keeps the refusal's code, status and `details` (its cause).
+      throw toAuthError({ ...payload, status: response.status });
     }
     return payload ?? {};
   }
@@ -1515,13 +1511,11 @@ export function createAuthClient(config: AuthClientConfig): AuthClient {
           }
         | null;
       if (!response.ok) {
-        const code = body?.code ?? body?.error?.code;
-        const err = new Error(
-          body?.message ?? body?.error?.message ?? `Invitation acceptance failed with status ${response.status}`,
-        ) as Error & { code?: string; status?: number };
-        if (code) err.code = code;
-        err.status = response.status;
-        throw err;
+        // `toAuthError` keeps the refusal's code, status and `details` (its cause).
+        throw toAuthError(
+          { ...body, status: response.status },
+          `Invitation acceptance failed with status ${response.status}`,
+        );
       }
       // A success answers in the envelope, `{ success: true, data }`.
       const data = body?.data;

@@ -61,6 +61,17 @@ describe('RemediationOverlay — the served password length rule', () => {
     expect(changePassword).toHaveBeenCalledWith('old-password-1', 'a'.repeat(12));
   });
 
+  it('a default password reads its own sentence, and the stated rule stays (objectstack#43177)', async () => {
+    served = { emailPassword: { enabled: true, minPasswordLength: 12 } };
+    changePassword.mockRejectedValueOnce(
+      Object.assign(new Error('server text'), { code: 'PASSWORD_POLICY_VIOLATION', details: { cause: 'dev_seed_password' } }),
+    );
+    await submitWith('a'.repeat(12));
+    expect(await screen.findByText(/^This is a default password meant for development only/)).toBeTruthy();
+    expect(screen.queryByText('server text')).toBeNull();
+    expect(screen.getByText('Use at least 12 characters.')).toBeTruthy();
+  });
+
   it('a server that serves no rule states nothing and sends the password as today', async () => {
     served = { emailPassword: { enabled: true } };
     await submitWith('abc', null);

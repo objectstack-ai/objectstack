@@ -252,7 +252,7 @@ export interface EndpointResult {
     success: boolean;
     data?: Record<string, unknown>;
     /** `fields`: the per-field envelopes of a `VALIDATION_FAILED` refusal, passed through. */
-    error?: { code: string; message: string; fields?: unknown[] };
+    error?: { code: string; message: string; fields?: unknown[]; details?: { cause: string } };
   };
 }
 
@@ -419,7 +419,7 @@ async function resolvePassword(
     if (seedPassword) {
       return {
         status: 400,
-        body: { success: false, error: { code: seedPassword.code, message: seedPassword.message } },
+        body: { success: false, error: { ...seedPassword } },
       };
     }
     try {
