@@ -7,11 +7,12 @@
  * A thin composition of `StudioItemHeader`'s slots, nothing more: × (back to
  * the list) in `leading`; the type and the source package as identity chips
  * after the label and the api name; the status as the header's status chip;
- * then, in `actions`, ‹ › with "index / total", the page's primary button and
- * a ⋯ menu. Every width rule is `StudioItemHeader`'s own: the identity chips
- * fold into the ⋯ menu first, then labelled actions (the position text here)
- * show without their label, and the title truncates last. This file adds no
- * measurement of its own.
+ * then ‹ › with "index / total" in `pager`, and in `actions` the page's
+ * primary button and a ⋯ menu. Every width rule is `StudioItemHeader`'s own:
+ * the identity chips fold into the ⋯ menu first, then labelled actions (the
+ * position text here) show without their label, then the primary button and ⋯
+ * take a line under the title while ‹ › stay beside it (objectstack#42964),
+ * and the title truncates last. This file adds no measurement of its own.
  *
  * Settled by the epic: no switcher dropdown and no "open in app" button — to
  * change item the user closes back to the list, steps with ‹ ›, or uses ⌘K.
@@ -291,10 +292,10 @@ export function StudioDetailHeader({
           <X className="h-4 w-4" aria-hidden="true" />
         </button>
       }
+      pager={pager}
       actions={
-        pager || primaryAction || moreMenu ? (
+        primaryAction || moreMenu ? (
           <>
-            {pager}
             {primaryAction}
             {moreMenu}
           </>

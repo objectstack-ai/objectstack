@@ -10,6 +10,8 @@
  */
 
 import { describe, expect, it } from 'vitest';
+import { assertEngineFindOnePredicate } from '@objectstack/metadata-core';
+import { extractProtection } from '@objectstack/spec/kernel';
 import {
     isUnreadablePairRowItem,
     readStoredPairRowBody,
@@ -18,6 +20,7 @@ import {
     unreadablePairRowReason,
 } from './protocol-unreadable-pair-row.js';
 import { isPairAdjustmentType, storedPairRowDocument, unreadableStoredBodyReason } from './unreadable-pair-row-body.js';
+import { SysMetadataRepository } from './sys-metadata-repository.js';
 
 describe('[ADR-0168 D4.7] which stored pair rows are unreadable', () => {
     it('the three stored adjustment shapes, and no other type', () => {
@@ -43,6 +46,83 @@ describe('[ADR-0168 D4.7] which stored pair rows are unreadable', () => {
         expect(() => storedPairRowDocument('view', { metadata: '{not json' })).toThrow(SyntaxError);
         expect(storedPairRowDocument('position_extension', { metadata: '{"extend":"x"}' })).toEqual({ extend: 'x' });
         expect(unreadableStoredBodyReason({})).toBeUndefined();
+    });
+});
+
+describe('[ADR-0168 D4.7] one rule for what cannot be read: the reads\' and the repository\'s', () => {
+    const PAIR_TYPES = ['object_extension', 'position_extension', 'permission_extension'];
+    const BODIES: ReadonlyArray<{ readonly metadata: unknown; readonly readable: boolean }> = [
+        { metadata: '{not json', readable: false },
+        { metadata: '', readable: false },
+        { metadata: 'null', readable: false },
+        { metadata: null, readable: false },
+        { metadata: '"crm_deal"', readable: false },
+        { metadata: '[1]', readable: false },
+        { metadata: '{}', readable: false },
+        { metadata: '{"sharingModel":"private"}', readable: false },
+        { metadata: { sharingModel: 'private' }, readable: false },
+        { metadata: '{"extend":""}', readable: false },
+        { metadata: '{"extend":5}', readable: false },
+        { metadata: '{"extend":"crm_deal","sharingModel":"nonsense"}', readable: true },
+        { metadata: { extend: 'crm_deal' }, readable: true },
+    ];
+
+    it('agree on every body, for each of the three shapes', () => {
+        for (const type of PAIR_TYPES) {
+            for (const { metadata, readable } of BODIES) {
+                const label = `${type}: ${JSON.stringify(metadata)}`;
+                expect(readStoredPairRowBody(type, metadata).readable, label).toBe(readable);
+                expect(unreadableStoredBodyReason(storedPairRowDocument(type, { metadata })) === undefined, label).toBe(readable);
+            }
+        }
+    });
+
+    it('an unreadable body is held with no key of its content, and keeps the item lock it declares', () => {
+        const metadata = JSON.stringify({ sharingModel: 'public_read_write', fields: { a__c: {} }, _lock: 'no-delete', _lockReason: 'audited' });
+        const held = storedPairRowDocument('object_extension', { metadata });
+        expect(held).toEqual({ _lock: 'no-delete', _lockReason: 'audited' });
+        expect(extractProtection(held).lock).toBe('no-delete');
+        expect(extractProtection(storedPairRowDocument('object_extension', { metadata: '{not json' })).lock).toBe('none');
+    });
+});
+
+/**
+ * [#42497] The repository's item for a damaged row, stamped or not. No writer
+ * in this repository stores a row with no stamp, so one is a hand edit's.
+ */
+describe('[ADR-0168 D4.7] the repository\'s item for a damaged row', () => {
+    const STAMP = `sha256:${'a'.repeat(64)}`;
+    const itemOf = (type: string, metadata: string, checksum: string | null) => new SysMetadataRepository({
+        engine: {
+            async findOne(table: string, opts: { where: Record<string, unknown> }) {
+                assertEngineFindOnePredicate(table, opts);
+                return { id: 'r_1', type, name: 'crm_deal', package_id: 'com.example.crm.custom', state: 'active', metadata, checksum };
+            },
+        } as never,
+        orgLabel: 'env',
+    }).get({ org: 'env', type, name: 'crm_deal' } as never);
+
+    it('a pair row is the unreadable body under its stamp, or with no stamp under a version of its own bytes', async () => {
+        for (const type of ['object_extension', 'position_extension', 'permission_extension']) {
+            for (const bytes of ['{not json', '{"sharingModel":"private"}', '[1]']) {
+                const stamped = await itemOf(type, bytes, STAMP);
+                expect(unreadableStoredBodyReason(stamped?.body), `${type} ${bytes}`).toBeTruthy();
+                expect(stamped?.hash).toBe(STAMP);
+                const unstamped = await itemOf(type, bytes, null);
+                expect(unreadableStoredBodyReason(unstamped?.body), `${type} ${bytes}`).toBeTruthy();
+                expect(unstamped?.hash).toMatch(/^sha256:[0-9a-f]{64}$/);
+                expect((await itemOf(type, bytes, null))?.hash).toBe(unstamped?.hash);
+                expect((await itemOf(type, `${bytes} `, null))?.hash).not.toBe(unstamped?.hash);
+            }
+        }
+    });
+
+    it('control: a row of any other type whose bytes do not parse throws, stamped or not', async () => {
+        for (const type of ['view', 'object', 'permission', 'picklist_extension']) {
+            for (const checksum of [STAMP, null]) {
+                await expect(itemOf(type, '{not json', checksum), `${type} ${checksum}`).rejects.toThrow(SyntaxError);
+            }
+        }
     });
 });
 
