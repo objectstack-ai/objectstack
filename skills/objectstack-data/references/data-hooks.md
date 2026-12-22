@@ -17,10 +17,8 @@
 
 | Event | When It Fires | Use Cases |
 |:------|:--------------|:----------|
-| **Read Operations** | | |
 | `beforeFind` | Before any read — `find` **and** `findOne` | Filter queries by user context, log access |
 | `afterFind` | After any read — `find` **and** `findOne` | Transform results, enrich data |
-| **Write Operations** | | |
 | `beforeInsert` | Before creating a record | Set defaults, validate, normalize |
 | `afterInsert` | After creating a record | Send notifications, create related records |
 | `beforeUpdate` | Before updating a record (single **or** bulk `multi:true`) | Validate changes, check permissions |
@@ -131,8 +129,8 @@ condition: P`previous.done != true && record.done == true`
 `previous` is unbound. Only `record.ast` (the query) and `record.options` (the
 caller's options) evaluate, on any target if every event is a read event; on a
 hook also listing a write event they are judged as the object's fields. A member
-the read did not set faults, under `!= null` too: guard it with
-`has(record.ast.limit) && record.ast.limit > 1000`.
+the read did not set (no limit) faults, under `!= null` too: guard it with
+`has(...)` (`has(record.ast.limit) && record.ast.limit > 1000`).
 Any other `record.` or `previous` read is refused. Decide in the
 hook body (`ctx.input`, `ctx.user`), or split the read event into its own hook.
 
@@ -507,10 +505,15 @@ const org = ctx.user?.organizationId ?? ctx.session?.organizationId;
 ```
 
 ```typescript
-// beforeFind, afterFind: the read's request
+// beforeFind, afterFind
 {
-  ast: { object: 'task', where: { done: true }, limit: 100 },
-  options: { where: { done: true }, limit: 100 },
+  query: {
+    filter: { status: 'active' },
+    sort: [{ field: 'created_at', order: 'desc' }],
+    limit: 50,
+    offset: 0,
+  },
+  options: { includeCount: true },
 }
 ```
 
