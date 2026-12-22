@@ -29,7 +29,10 @@
  *     on the mockup: 「认可,开关放「详情」顶部」). Both switches count: when
  *     the definition in the form says `active: false`, the switch says the
  *     agent is off whatever it shows, and switched off here, the form's
- *     Active row says so (objectstack#42250).
+ *     Active row says so (objectstack#42250). What it reads also goes to Test
+ *     run and Background, so the words under "this agent is switched off" name
+ *     the switch that is off: this one, for the whole environment, or the AI
+ *     employees page's, for the organization (objectstack#42606).
  *   • A platform agent is not run here: "Try in chat" opens it in the
  *     console's agent chat, from the page header.
  *   • An old `?tab=preview` opens Test run where it is offered, and Details
@@ -187,6 +190,8 @@ export function useAgentItemTabs({ enabled, name, draft, baseline, packageId, ha
     };
   }
 
+  // Only a reading picks one switch: while the ledger is read, or could not be, the panels name both.
+  const agentSwitch = activation.state.status === 'ready' ? (activation.state.on ? 'on' : 'off') : undefined;
   const label = String(draft.label ?? agentName);
   const writeBack = readWriteBack(draft.writeBack);
   // A background run uses the PUBLISHED definition (ADR-0165 D2); the draft is compared against it.
@@ -234,6 +239,7 @@ export function useAgentItemTabs({ enabled, name, draft, baseline, packageId, ha
                 onRunEnded={() => setRunsReload((k) => k + 1)}
                 onShowRuns={() => selectTab('runs')}
                 draftPending={hasDraft}
+                agentSwitch={agentSwitch}
                 locale={locale}
               />
             </div>
@@ -281,6 +287,7 @@ export function useAgentItemTabs({ enabled, name, draft, baseline, packageId, ha
               publishedTrigger={publishedTrigger}
               draftTrigger={draftTrigger}
               state={backgroundState}
+              agentSwitch={agentSwitch}
               onChanged={setBackground}
               onShowRuns={showRuns}
               locale={locale}

@@ -112,6 +112,12 @@ export interface AgentTestPanelProps {
    * draft read). Only then is the draft offered; absent ⇒ none is pending.
    */
   draftPending?: boolean;
+  /**
+   * What this page's own agent switch reads (the activation ledger, for the
+   * whole environment); absent while it is read or could not be. A refusal
+   * never says which switch is off, so its hint is chosen by this.
+   */
+  agentSwitch?: 'on' | 'off';
   locale?: string;
 }
 
@@ -135,6 +141,7 @@ export function AgentTestPanel({
   onRunEnded,
   onShowRuns,
   draftPending = false,
+  agentSwitch,
   locale,
 }: AgentTestPanelProps) {
   const adapter = useAdapter() as unknown;
@@ -325,6 +332,7 @@ export function AgentTestPanel({
             recordId={outcome.recordId}
             writeBack={writeBack}
             onShowRuns={onShowRuns}
+            agentSwitch={agentSwitch}
             locale={locale}
           />
         )
@@ -471,12 +479,14 @@ function RunOutcome({
   recordId,
   writeBack,
   onShowRuns,
+  agentSwitch,
   locale,
 }: {
   result: AgentRunCallResult<AiAgentRunResponse, AgentRunRefusal>;
   recordId: string;
   writeBack: AgentWriteBack;
   onShowRuns?: () => void;
+  agentSwitch?: 'on' | 'off';
   locale?: string;
 }) {
   if (result.kind === 'not_configured') return <NotConfiguredNotice locale={locale} />;
@@ -486,7 +496,7 @@ function RunOutcome({
   if (result.kind === 'refused') {
     const { error } = result;
     if (isAllowanceRefusal(error)) return <AllowanceRefusedNotice error={error} locale={locale} />;
-    return <RefusedNotice status={result.status} error={error} writeBack={writeBack} locale={locale} />;
+    return <RefusedNotice status={result.status} error={error} writeBack={writeBack} agentSwitch={agentSwitch} locale={locale} />;
   }
   if (result.kind === 'unknown') {
     return <OutcomeUnknownNotice status={result.status} message={result.message} onShowRuns={onShowRuns} locale={locale} />;
@@ -703,15 +713,30 @@ function OutcomeUnknownNotice({
   );
 }
 
+/**
+ * Where to switch a disabled agent back on (objectstack#42606). Two switches
+ * refuse with one reason: this page's (the whole environment) and the AI
+ * employees page's (the organization). With this page's on, the other one is
+ * off; with it off, the other may be off too, so the hint says what to do if
+ * one is not enough; with it unread, the hint names both.
+ */
+const AGENT_DISABLED_HINT = {
+  off: 'engine.agentRun.reason.agentDisabledHintThisPage',
+  on: 'engine.agentRun.reason.agentDisabledHintAiEmployees',
+  unread: 'engine.agentRun.reason.agentDisabledHint',
+} as const;
+
 function RefusedNotice({
   status,
   error,
   writeBack,
+  agentSwitch,
   locale,
 }: {
   status: number;
   error: AiAgentRunError;
   writeBack: AgentWriteBack;
+  agentSwitch?: 'on' | 'off';
   locale?: string;
 }) {
   const reason = error?.details?.reason;
@@ -724,7 +749,9 @@ function RefusedNotice({
       title={tFormat('engine.agentRun.refused.title', locale, { reason: refusalReasonText(status, error, writeBack, locale) })}
     >
       {reason === 'agent_disabled' && (
-        <p className="text-[13px] text-muted-foreground">{tr('engine.agentRun.reason.agentDisabledHint', locale)}</p>
+        <p className="text-sm leading-relaxed text-muted-foreground" data-testid="agent-run-disabled-hint">
+          {tr(AGENT_DISABLED_HINT[agentSwitch ?? 'unread'], locale)}
+        </p>
       )}
       {reason === 'agent_has_no_write_back' && (
         <p className="text-[13px] text-muted-foreground">{tr('engine.agentRun.reason.agentHasNoWriteBackHint', locale)}</p>
