@@ -66,7 +66,7 @@ const packageOf = (ns: string) => {
     views: [{
       name: object, object,
       list: { type: 'grid', data: { provider: 'object', object }, columns: ['title'] },
-      listViews: { plan: calendar(object, `${ns} plan`), managers: calendar(object, `${ns} managers`, { requiredPermissions: ['setup.access'] }) },
+      listViews: { plan: calendar(object, `${ns} plan`), tuned: calendar(object, `${ns} tuned`), managers: calendar(object, `${ns} managers`, { requiredPermissions: ['setup.access'] }) },
     }],
     dashboards: [{ name: `${ns}_board`, label: `${ns} board`, widgets: [] }],
     docs: [{ name: `${ns}_guide`, label: `${ns} guide`, content: `# ${ns}` }],
@@ -202,6 +202,30 @@ describe('dogfood: published reads and calendar links follow a package installed
     await land('PATCH', `/packages/${BETA}/enable`);
     await expectPublished('enabled', 'beta', 200);
     await expectFeeds('enabled', links, 200);
+  });
+
+  it('a customization of a view, saved on the running server, is the view its links read: its filter, then its audience', async () => {
+    await install();
+    await addVisit('gamma_visit');
+    const link = await linkFor('gamma_visit', 'tuned');
+    await expectFeeds('as shipped', [link], 200);
+    const shipped = (await act('GET', '/meta/view/gamma_visit.tuned')).body.item;
+    // The package's customizations go into its App's pair (ADR-0146 D3).
+    const pair = (await land('POST', `/packages/${GAMMA}/ensure-customization`)).body.data.packageId;
+    const customize = (config: Record<string, unknown>) => land('PUT', `/meta/view/gamma_visit.tuned?package=${pair}`, {
+      name: shipped.name, object: shipped.object, viewKind: shipped.viewKind, label: shipped.label, config: { ...shipped.config, ...config },
+      overrides: { package: GAMMA, basedOn: '1.0.0' },
+    });
+
+    await customize({ filter: [{ field: 'title', operator: 'equals', value: 'Another visit' }] });
+    const filtered = await feed(link);
+    expect([filtered.status, filtered.body.includes('BEGIN:VCALENDAR'), filtered.body.includes('SUMMARY:')], filtered.body).toEqual([200, true, false]);
+
+    // An audience the link's owner does not hold.
+    await customize({ requiredPermissions: ['qa.held_by_nobody'] });
+    expect((await act('GET', '/meta/view/gamma_visit.tuned')).status).toBe(403);
+    await expectFeeds('for an audience its owner is not in', [link], 404);
+    await land('DELETE', `${ROUTE}/${GAMMA}`);
   });
 
   it('an installed calendar view\'s audience: a member who does not hold it is refused the view, its published version and a link', async () => {
