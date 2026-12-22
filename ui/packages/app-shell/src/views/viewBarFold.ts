@@ -43,7 +43,10 @@ function readName(list: HTMLElement): NameReading | null {
     const group = leading?.parentElement;
     const trigger = leading?.querySelector<HTMLElement>(SWITCHER);
     const label = trigger?.querySelector<HTMLElement>(LABEL);
-    if (!group || !trigger || !label || group.clientWidth === 0 || trigger.clientWidth === 0) return null;
+    if (!group || !trigger || !label || trigger.clientWidth === 0) return null;
+    // A group squeezed to nothing still has a box; one dissolved into its row
+    // (`display: contents`, below `sm`, where these acts are not drawn) has none.
+    if (group.getClientRects().length === 0) return null;
     // What follows the group's last control is free, and past its edge is owed.
     let end = -Infinity;
     for (const child of group.children) end = Math.max(end, child.getBoundingClientRect().right);
