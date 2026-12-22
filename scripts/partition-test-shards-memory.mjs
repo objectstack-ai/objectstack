@@ -100,8 +100,9 @@ export const WHOLE_LEG_CONCURRENCY = 4;
 // runner sees. The seven packages of a killed job (157399342714) add up to
 // 13.3 GB and were measured at 10.0 GB together; before the hook the same seven
 // added up to 22 GB and passed 14.6 GB. A shard at the cap, `verify` on it, was
-// measured at 11.9 GB for the whole box. 15 GB is the lowest whole figure the
-// repair below reached on every one of 400 random package subsets.
+// measured at 11.9 GB for the whole box. That leaves about a quarter of the
+// runner free, and the repair below reached 15 GB on every package list tried:
+// the full one, each package changed alone, and 400 random subsets.
 export const LEG_PEAK_CAP_GB = 15;
 
 // The most a shard's whole leg can hold at once: its WHOLE_LEG_CONCURRENCY

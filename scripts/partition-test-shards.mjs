@@ -1419,6 +1419,12 @@ export function partition(items, shardCount) {
 // When a refresh grows the whole legs past the cap, the remedy is a wider
 // matrix or a finer slice, never a denser shard.
 export const WHOLE_LEG_CAP_SECONDS = 1868;
+// 95% of it: where pin 3f calls the committed dataset's whole legs too near the
+// cap, and so also as far as the memory repair may fill one. Held to the cap
+// alone, the repair itself took a leg past this line on 107 of 210 copies of
+// the dataset with every duration moved by up to 5%, and placement by seconds on
+// none (#39940), so a timings refresh would have gone red for a wider matrix.
+export const WHOLE_LEG_NEAR_CAP_SECONDS = 0.95 * WHOLE_LEG_CAP_SECONDS;
 export const LOAD_SENSITIVE_APART = Object.freeze(['@objectstack/objectql', '@objectstack/plugin-security']);
 
 // `items` carry the weights the bins were filled from (planShards()' items).
@@ -1717,7 +1723,7 @@ export function placeItems(items, shardCount, cap = Infinity, { peaks = SUITE_PE
     peaks,
     densest: cap,
     slowest: Math.max(...bins.map((b) => wallOfBin(b, byName))) * WHOLE_LEG_WALL_DIVISOR,
-    legCap: WHOLE_LEG_CAP_SECONDS,
+    legCap: WHOLE_LEG_NEAR_CAP_SECONDS,
     apart: LOAD_SENSITIVE_APART,
   });
 }
@@ -2298,8 +2304,8 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'the declaration-reading slice carries the closure (#25870)': 16,
   // 3 grade the committed dataset as CI splits it, 5 are fixtures.
   'a split that carries a slice is placed by wall (#36646)': 8,
-  // 3 read the committed dataset, the peak table and ci.yml, 6 are fixtures.
-  'no shard holds more suites at once than a runner has memory for (#39940)': 9,
+  // 3 read the committed dataset, the peak table and ci.yml, 7 are fixtures.
+  'no shard holds more suites at once than a runner has memory for (#39940)': 10,
   'predicted-vs-measured drift (#16173)': 9,
   'drift warning tier under the red (#16465)': 12,
   'file-level slice items (#16173)': 20,
@@ -3175,13 +3181,12 @@ function selfTest() {
       );
     }
   });
-  // A literal, not the cap: 95% of it. #25968 went red with whole legs at the
+  // Not the cap: 95% of it, WHOLE_LEG_NEAR_CAP_SECONDS. #25968 went red with whole legs at the
   // cap's neighbourhood; a refresh that brings this split there asks for a
   // wider matrix or a finer slice (the WHOLE_LEG_CAP_SECONDS rule), and this
   // case says so before the queue does.
-  const NEAR_CAP = 0.95 * WHOLE_LEG_CAP_SECONDS;
   check(() => {
-    const near = wholeLeg.sums.map((s, i) => ({ s, i })).filter(({ s }) => s >= NEAR_CAP);
+    const near = wholeLeg.sums.map((s, i) => ({ s, i })).filter(({ s }) => s >= WHOLE_LEG_NEAR_CAP_SECONDS);
     if (near.length > 0) {
       throw new Error(
         `wall placement: at ${SHARD_COUNT} shards ${near.length} whole leg(s) sit within 5% of the ${WHOLE_LEG_CAP_SECONDS}s cap ` +
@@ -3334,6 +3339,18 @@ function selfTest() {
       const [light, spread] = [placeItems(run, 2, Infinity, { peaks: {} }), placeItems(run, 2, Infinity, { peaks: heavy })];
       if (!meets(light) || meets(spread) || JSON.stringify(light) !== JSON.stringify(partition(run, 2))) {
         throw new Error(`memory: placeItems() placed the heavy pair as ${JSON.stringify({ light, spread })}`);
+      }
+    });
+    check(() => {
+      // Two shards hold a slice of `c`, two hold whole legs of 1600s and 1700s.
+      // The one swap that parts the heavy pair makes an 1800s leg: under the
+      // 1868s cap, past the 95% line, so it is refused.
+      const cut = expandSlices([{ name: 'c', weight: 2000, sliceCount: 2 }], NO_DECLARATION_READERS);
+      const run = [...cut, whole('h1', 1000), whole('l1', 900), whole('l2', 800), whole('h2', 600)];
+      const heavy = { h1: LEG_PEAK_CAP_GB / 2 + 1, h2: LEG_PEAK_CAP_GB / 2 + 1 };
+      const bins = placeItems(run, 4, Infinity, { peaks: heavy });
+      if (JSON.stringify(bins) !== JSON.stringify(placeBySeconds(run, 4)) || overCapLegs(bins, isSlice, { peaks: heavy }).length !== 1) {
+        throw new Error(`memory: the repair filled a whole leg past ${WHOLE_LEG_NEAR_CAP_SECONDS.toFixed(0)}s: ${JSON.stringify(bins)}`);
       }
     });
   }
