@@ -92,7 +92,7 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
       },
       preview_state: {
         label: "Estado da pré-visualização (JSON)",
-        help: "Resultado da pré-visualização do Office: pronta ou com falha, o código da falha, a versão do conversor e quando foi registrado"
+        help: "Estado da pré-visualização do Office: em geração, pronta ou com falha, o código da falha, a versão do conversor e quando foi registrado"
       },
       metadata: {
         label: "Metadados (JSON)"

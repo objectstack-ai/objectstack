@@ -187,7 +187,8 @@ afterEach(() => {
 describe('the full-screen header and tabs (objectstack#36905)', () => {
   it('draws the detail header, the five sections and the item tools; the matrix draws no header of its own', async () => {
     mount(CUSTOM_PKG);
-    expect(await title()).toHaveTextContent('Sales rep');
+    // The header shows the name until the set is read: wait for the text.
+    await waitFor(() => expect(screen.getByTestId('studio-detail-title')).toHaveTextContent('Sales rep'), { timeout: 8000 });
     expect(screen.getByTestId('studio-detail-close')).toBeInTheDocument();
     expect(screen.queryByTestId('access-item-header')).toBeNull();
     for (const section of ['objects', 'capabilities', 'rls', 'tabs', 'admin']) {

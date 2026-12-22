@@ -13,6 +13,8 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+// Loaded here, outside the clocked bodies (the clocked-window rule of `check-test-source-alias.mjs`).
+import '@objectstack/metadata';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
 import { join } from 'node:path';
@@ -238,6 +240,7 @@ describe('resolveProjectDatabaseUrl — config-declared default datasource', () 
       url: 'postgres://u@h:5432/wh',
       source: 'config-datasource',
       datasourceName: 'warehouse',
+      credentialDatasource: 'warehouse',
     });
   });
 
@@ -297,6 +300,36 @@ describe('resolveProjectDatabaseUrl — config-declared default datasource', () 
       source: 'config-datasource',
       datasourceName: 'scratch',
     });
+  });
+
+  it('names the declared datasource whose env credential the boot may read, only when nothing declared supplies one (#41907)', () => {
+    const resolve = (ds: Record<string, unknown>, env: Record<string, string> = {}, explicitUrl?: string) => resolveProjectDatabaseUrl({
+      explicitUrl, env, projectRoot: root,
+      artifactPath: writeArtifact({
+        datasources: [{ name: 'primary', ...ds }],
+        datasourceMapping: [{ default: true, datasource: 'primary' }],
+      }),
+    });
+    const mysql = { driver: 'mysql', config: { url: 'mysql://app@db/crm' } };
+    expect(resolve(mysql).credentialDatasource).toBe('primary');
+    expect(resolve({ driver: 'postgres', config: { url: 'postgres://app@db/crm' } }).credentialDatasource).toBe('primary');
+
+    // A declared credential wins and never falls back to the environment.
+    for (const declared of [
+      { ...mysql, config: { url: 'mysql://app:inline@db/crm' } },
+      { driver: 'postgres', config: { url: 'postgres://app@db/crm?password=inline' } },
+      { ...mysql, external: { credentialsRef: 'sys_secret:1' } },
+      { ...mysql, external: { connector: 'erp' } },
+      // A file has no password.
+      { driver: 'sqlite', config: { filename: 'crm.db' } },
+    ]) {
+      const r = resolve(declared);
+      expect(r).toMatchObject({ source: 'config-datasource', datasourceName: 'primary' });
+      expect(r.credentialDatasource).toBeUndefined();
+    }
+    // An operator's URL brings its own credentials, even when it is the declared one.
+    expect(resolve(mysql, { OS_DATABASE_URL: 'mysql://app@db/crm' }).credentialDatasource).toBeUndefined();
+    expect(resolve(mysql, {}, 'mysql://app@db/crm').credentialDatasource).toBeUndefined();
   });
 
   it('missing or http(s) artifacts are skipped', () => {

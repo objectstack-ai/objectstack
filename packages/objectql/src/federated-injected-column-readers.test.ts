@@ -515,9 +515,17 @@ const READERS: Record<string, Row> = {
   },
   // The update stamps an all-dropped update leaves unwritten: a set of payload KEYS, judged
   // against the payload in hand, never a column read.
-  'engine-update-payload-id.ts#withoutAddressOnFederatedWrite :: isFederatedObject()': {
+  'engine-update-payload-id.ts#isFederatedNumberKeyed :: isFederatedObject()': {
     disposition: 'not-a-read',
-    why: 'keeps the row address out of the SET payload of an external table; it reads and names no injected column',
+    why: 'keeps the row address out of the SET payload of an external table, and writes nothing when only the address is left; it reads and names no injected column',
+  },
+  'exact-key-comparand.ts#mayBeKeyedByNumber :: isFederatedObject()': {
+    disposition: 'not-a-read',
+    why: 'asks whether the remote key may be a number where the object declares no id; it reads and names no injected column',
+  },
+  'number-comparand-declared-type-door.ts#declaredFactsOf :: referenceTargetOf()': {
+    disposition: 'not-a-read',
+    why: 'asks how the related record is keyed, to judge the comparand the caller wrote; it reads no row and names no column of its own',
   },
   'engine-update.ts#<module> :: updated_at': { disposition: 'not-a-read', why: VOCABULARY },
   'engine-update.ts#<module> :: updated_by': { disposition: 'not-a-read', why: VOCABULARY },

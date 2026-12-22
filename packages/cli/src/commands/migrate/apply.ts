@@ -49,7 +49,13 @@ import {
   readHeldDrops,
   type HeldDrops,
 } from '../../utils/apply-drop-gates.js';
-import { collectSchemaSyncIndexes, renderSchemaSyncIndexes } from '../../utils/schema-sync-indexes.js';
+import {
+  collectSchemaSyncIndexes,
+  renderSchemaSyncIndexes,
+  describeUnsettledIndexes,
+  schemaSyncIndexesAreWork,
+  type SchemaSyncIndexStep,
+} from '../../utils/schema-sync-indexes.js';
 
 async function confirm(question: string): Promise<boolean> {
   if (!process.stdin.isTTY) return false; // non-interactive → require --yes
@@ -307,12 +313,38 @@ export default class MigrateApply extends Command {
         : {};
       const unexamined = stack.composition.coverage?.unexaminedObjects ?? 0;
 
-      if (drift.length === 0 && pending.length === 0) {
+      // Entries we intend to apply this run.
+      const intended = drift.filter((d) => d.category !== 'destructive' || allowDestructive);
+      const deferred = drift.filter((d) => d.category === 'destructive' && !allowDestructive);
+
+      // [#32653] The runtime-owned indexes this run's flush builds once the
+      // held-back DDL is done. The drift counted is the drift this run applies,
+      // not the destructive entries it skips. [#42938] Read for both faces and
+      // ahead of the in-sync answer, because three of them are work of their
+      // own: a database whose tables are all in place can still lack them.
+      const kernel = stack.kernel as { getService?: (n: string) => unknown };
+      const readIndexSteps = (
+        applyPerformsWork: boolean, held: typeof pending, only?: readonly string[],
+      ): Promise<SchemaSyncIndexStep[]> =>
+        collectSchemaSyncIndexes({
+          schemaSync: stack.schemaSync,
+          applyPerformsWork,
+          pending: held,
+          ...(only ? { only } : {}),
+          engine: () => kernel.getService?.call(kernel, 'objectql'),
+        });
+      const indexSteps = await readIndexSteps(intended.length > 0 || pending.length > 0, pending);
+      const indexesAreWork = schemaSyncIndexesAreWork(indexSteps);
+      const indexPayload = indexSteps.length > 0 ? { schemaSyncIndexes: indexSteps } : {};
+
+      if (drift.length === 0 && pending.length === 0 && !indexesAreWork) {
         if (flags.json) {
           await emitJson(
             {
               ...target, applied: [], skipped: [], created: [],
-              message: unexamined > 0 || schemaSyncSkipped ? 'in_sync_partial' : 'in_sync',
+              // [#42938] A listed index here is refused or unread, so this is no "in sync".
+              message: unexamined > 0 || schemaSyncSkipped || indexSteps.length > 0 ? 'in_sync_partial' : 'in_sync',
+              ...indexPayload,
               ...compositionPayload,
             },
             0,
@@ -320,6 +352,7 @@ export default class MigrateApply extends Command {
           );
           return;
         }
+        for (const line of renderSchemaSyncIndexes(indexSteps)) console.log(line);
         if (unexamined > 0) {
           const c = stack.composition.coverage!;
           printWarning(
@@ -337,13 +370,14 @@ export default class MigrateApply extends Command {
           );
           return;
         }
+        const unsettled = describeUnsettledIndexes(indexSteps);
+        if (unsettled) {
+          printWarning(unsettled);
+          return;
+        }
         printSuccess('Physical schema is already in sync with metadata — nothing to apply.');
         return;
       }
-
-      // Entries we intend to apply this run.
-      const intended = drift.filter((d) => d.category !== 'destructive' || allowDestructive);
-      const deferred = drift.filter((d) => d.category === 'destructive' && !allowDestructive);
 
       // [#23925] What the driver that reported each entry declares its apply
       // door cannot perform, as `os migrate plan` reads it. Read for the human
@@ -361,7 +395,6 @@ export default class MigrateApply extends Command {
       // the --json document, the gates' rule and the exit code never read it.
       // Empty when nothing is held, and then everything below reads as it
       // always has.
-      const kernel = stack.kernel as { getService?: (n: string) => unknown };
       const gateHeld: HeldDrops = flags.json
         ? new Map()
         : await readHeldDrops(gateReads, () => kernel.getService?.call(kernel, 'objectql'), drift);
@@ -375,23 +408,15 @@ export default class MigrateApply extends Command {
         // --allow-destructive. [#24958] Nor does an entry a gate holds: it
         // names what it waits for.
         await renderPendingSchemaWork(pending);
-        // [#32653] The runtime-owned indexes this run's flush builds once the
-        // held-back DDL is done (today the permission-set grant's package-less
-        // guard), listed as `os migrate plan` lists them (#32460) and in the
+        // [#32653] Listed as `os migrate plan` lists them (#32460) and in the
         // same place: after the held-back work, before the drift, the order the
         // apply performs them in. Without it the prompt below under-reports DDL
-        // the confirmed run then sends. The flush runs only when this run
-        // performs something (`totalIntended` below), so the drift counted is
-        // the drift this run applies, not the destructive entries it skips.
-        for (const line of renderSchemaSyncIndexes(await collectSchemaSyncIndexes({
-          schemaSync: stack.schemaSync,
-          applyPerformsWork: intended.length > 0 || pending.length > 0,
-          pending,
-          engine: () => kernel.getService?.call(kernel, 'objectql'),
-        }))) console.log(line);
+        // the confirmed run then sends.
+        for (const line of renderSchemaSyncIndexes(indexSteps)) console.log(line);
         renderPlan(drift, await describeDriftEntries(limits, gateHeld));
         if (pending.length > 0) printInfo(await summarizePendingSchemaWork(pending));
-        printInfo(summarize(drift));
+        // Only the indexes: "0 change(s)" under a listed step would contradict it.
+        if (drift.length > 0 || pending.length > 0) printInfo(summarize(drift));
         // [#23925] A re-run with --allow-destructive is offered only for the
         // held-back entries it could apply here; the rest are named as drift
         // that re-run would leave as it is. [#24958] While a gate holds a
@@ -662,9 +687,12 @@ export default class MigrateApply extends Command {
         }
       }
 
-      const totalIntended = intended.length + pending.length;
+      // [#42938] The indexes are counted only when they are all this run has to
+      // do; beside other work they are listed above, as they always were.
+      const indexesToBuild = indexSteps.filter((step) => step.status === 'build');
+      const totalIntended = intended.length + pending.length || indexesToBuild.length;
       if (totalIntended === 0) {
-        if (flags.json) { await emitJson({ ...target, applied: [], skipped: deferred, created: [], message: 'nothing_safe_to_apply' }, 0, { compact: true }); return; }
+        if (flags.json) { await emitJson({ ...target, applied: [], skipped: deferred, created: [], ...indexPayload, message: 'nothing_safe_to_apply' }, 0, { compact: true }); return; }
         printWarning('No changes to apply without --allow-destructive.');
         return;
       }
@@ -680,7 +708,7 @@ export default class MigrateApply extends Command {
       // at the prompt below declined on purpose: that path keeps exit 0.
       if (!flags.yes) {
         if (flags.json || !process.stdin.isTTY) {
-          if (flags.json) { await emitJson({ ...target, applied: [], skipped: drift, pending, message: 'confirmation_required', hint: 'pass --yes' }, 1, { compact: true }); return; }
+          if (flags.json) { await emitJson({ ...target, applied: [], skipped: drift, pending, ...indexPayload, message: 'confirmation_required', hint: 'pass --yes' }, 1, { compact: true }); return; }
           printWarning('Confirmation required. Re-run with --yes to apply, or use "os migrate plan" to preview.');
           this.exit(1);
           return;
@@ -717,6 +745,13 @@ export default class MigrateApply extends Command {
       );
       const skipped = [...driverSkipped, ...onRefused];
 
+      // [#42938] The build never throws: a refusal is one line in the log, and
+      // the previous index stays. So what stands is read back, and the run says
+      // which indexes it built and which it did not.
+      const notBuilt = indexesToBuild.length > 0 ? await readIndexSteps(true, [], indexesToBuild.map((step) => step.migration)) : [];
+      const builtIndexes = indexesToBuild.filter((step) => !notBuilt.some((n) => n.index === step.index));
+      const unbuiltIndexes = indexesToBuild.filter((step) => !builtIndexes.includes(step));
+
       // ── [#23848] NAME WHAT THE DRIVER DID NOT APPLY ──────────────────
       //
       // `skipped` mixes two things: the destructive entries this run held back
@@ -746,6 +781,8 @@ export default class MigrateApply extends Command {
           applied,
           skipped,
           notApplied,
+          ...indexPayload,
+          ...(indexesToBuild.length > 0 ? { builtIndexes: builtIndexes.map((step) => step.index) } : {}),
           ...(refused.length > 0 ? { refused } : {}),
           ...(partial ? { message: 'partial' } : {}),
           ...compositionPayload,
@@ -757,6 +794,15 @@ export default class MigrateApply extends Command {
       console.log('');
       if (created.length > 0) {
         printSuccess(`Created/extended ${created.length} table(s): ${await summarizePendingSchemaWork(created)}.`);
+      }
+      if (builtIndexes.length > 0) {
+        printSuccess(`Built ${builtIndexes.length} runtime-owned index(es): ${builtIndexes.map((step) => step.index).join(', ')}.`);
+      }
+      if (unbuiltIndexes.length > 0) {
+        printWarning(
+          `${unbuiltIndexes.length} runtime-owned index(es) were NOT built (the log above says why): `
+          + `${unbuiltIndexes.map((step) => `${step.table}.${step.index}`).join(', ')}.`,
+        );
       }
       printSuccess(`Applied ${applied.length} change(s).`);
       // [#23925] Split as the count before the prompt splits `deferred`: a re-run
