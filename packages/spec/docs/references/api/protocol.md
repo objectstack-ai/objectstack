@@ -873,7 +873,7 @@ A write-path strip event: caller-supplied fields legally dropped from the payloa
 | :--- | :--- | :--- | :--- |
 | **success** | `boolean` | ✅ | False when the projector threw; the metadata delete itself still succeeded. |
 | **error** | `string` | optional | Projector failure message, present only when `success` is false. |
-| **notice** | `string` | optional | What the projector did not do on purpose, and why, in one sentence for the writer. Nothing failed: `success` is true. Example: a saved pull `job` that is not scheduled because the deployment runs no scheduled work. |
+| **notice** | `string` | optional | What the projector has to tell the writer, in one sentence: something it did not do on purpose and why, or what the write changed beyond the item itself. Nothing failed: `success` is true. Example: a saved pull `job` that is not scheduled because the deployment runs no scheduled work. |
 
 ### Nested Shape: `DeleteMetaItemResponse.advisories[number]`
 

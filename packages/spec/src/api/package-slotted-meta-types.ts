@@ -28,6 +28,8 @@ export const PACKAGE_SLOTTED_METADATA_TYPES: readonly string[] = Object.freeze([
   'ai_context',
   // [ADR-0150 addendum 2026-11-25] the knowledge source, one slot per (package, name).
   'knowledge_source',
+  // [ADR-0153 D11] a pull job saved at runtime, one per (package, name).
+  'job',
 ]);
 
 /**

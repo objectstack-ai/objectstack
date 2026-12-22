@@ -1,6 +1,7 @@
 ---
 '@objectstack/spec': minor
 '@objectstack/metadata-protocol': minor
+'@objectstack/metadata': minor
 '@objectstack/runtime': minor
 '@objectstack/cli': minor
 ---
@@ -17,6 +18,8 @@ Skills-docs: none owed — no skill states the rule; `content/docs/automation/jo
 
 - **It runs without a restart.** The write is answered once the job service holds the schedule. An edit replaces it, a delete or `enabled: false` stops it, a restart schedules it again, and in a cluster every node follows. `sys_job` holds it as `runtime:<packageId>:<name>` (`runtime:<name>` when it is bound to no package), so it never replaces a packaged job of the same name.
 - **The answer says what did not happen.** `projectionApplied` gains an optional `notice`: the job is stored and this deployment does not run it (packaged scheduled work is off, or there is no job or automation service), or its mapping is not there yet. A job that is stored and may not run answers `success: false` with the reason in `error`.
+- **Two packages may each hold a job of one name.** `job` is stored per `(package, name)`, so `GET /api/v1/meta/job/<name>/history` and `POST /api/v1/meta/job/<name>/rollback` take `?package=`, and refuse a name two packages hold (`409 RESOURCE_CONFLICT`, naming both) when none is given. Each write's `projectionApplied` is about the written job alone.
+- **Publishing a package's drafts says it too.** `POST /api/v1/packages/<id>/publish-drafts` answers a job that was published and is not scheduled as a `job-not-scheduled` advisory on its `published[]` entry, and a notice as `job-schedule-notice`.
 - **A job that runs code stays in its package.** A `body` or a `handler` answers `400 VALIDATION_ERROR` and stores nothing; beside a `pull`, the job schema's own `422` answers first.
 - **Under the `group` and `isolated` tenancy postures** a job that declares no `organization` answers `422 VALIDATION_ERROR`, and so does an active save naming an organization that does not exist. One name in a package is one job: saving it for another organization moves it there, and the answer's `notice` says it no longer runs in the first.
 - **A package copied into the environment** (`installModes: ['unmanaged']`, or a duplicated base) may carry `pull` jobs. A code job is refused by name, when the stack is defined and before the copy writes anything.

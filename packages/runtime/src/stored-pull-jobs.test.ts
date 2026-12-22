@@ -96,7 +96,9 @@ function harness(options: { without?: string[] } = {}) {
         rows, mappings, organizations, disabledPackages, declined, scheduled, jobs, pull, logger, plugin,
         start: async () => { await plugin.init(ctx); await plugin.start(ctx); },
         fire: (event: string) => hooks.get(event)!(),
-        wrote: (state: 'active' | 'draft' | 'deleted' = 'active') => projector({ type: 'job', name: NAME, state }),
+        /** `packageId`: the package of the written row, as the doors state it (`null`: none); left out, not stated. */
+        wrote: (state: 'active' | 'draft' | 'deleted' = 'active', packageId?: string | null) =>
+            projector({ type: 'job', name: NAME, state, ...(packageId === undefined ? {} : { packageId }) }),
         peerWrote: async (evt: Record<string, unknown> = {}) => {
             listener({ type: 'job', name: NAME, state: 'active', ...evt });
             await new Promise((resolve) => setTimeout(resolve, 0));
@@ -224,6 +226,34 @@ describe('a stored job that does not run is named, with the reason', () => {
         expect(h.errors()[0]).toContain(`'${NAME}'`);
         await expect(h.wrote()).rejects.toThrow(reason);
         expect(h.jobs.schedule).not.toHaveBeenCalled();
+    });
+
+    it('the answer is about the written package\'s job; another package\'s that may not run goes to the log', async () => {
+        const h = harness();
+        await h.start();
+        const other = 'com.example.other';
+        h.rows.push(row(job()), row('{ not json', { package_id: other }));
+
+        expect(await h.wrote('active', PKG)).toBeUndefined();
+        expect([...h.scheduled.keys()]).toEqual([KEY]);
+        expect(h.errors()).toEqual([expect.stringContaining('cannot be read')]);
+
+        // CONTROL: the other package's own write is told, and so is a write that does not state its package.
+        await expect(h.wrote('active', other)).rejects.toThrow(`of package '${other}'`);
+        await expect(h.wrote()).rejects.toThrow(`of package '${other}'`);
+
+        // A delete leaves the writer's package no row to answer for.
+        h.rows.splice(0, 1);
+        expect(await h.wrote('deleted', PKG)).toBeUndefined();
+        expect(h.scheduled.size).toBe(0);
+    });
+
+    it('a job bound to no package is answered as its own beside a package\'s', async () => {
+        const h = harness();
+        await h.start();
+        h.rows.push(row(job()), row('{ not json', { package_id: null }));
+        expect(await h.wrote('active', PKG)).toBeUndefined();
+        await expect(h.wrote('active', null)).rejects.toThrow('cannot be read');
     });
 
     it('one bad row does not keep the next one from running', async () => {

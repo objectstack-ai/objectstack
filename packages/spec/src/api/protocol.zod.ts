@@ -1473,7 +1473,8 @@ export const SaveMetaItemResponseSchema = lazySchema(() => z.object({
     success: z.boolean().describe('False when the projector threw; the metadata write itself still succeeded.'),
     error: z.string().optional().describe('Projector failure message, present only when `success` is false.'),
     notice: z.string().optional().describe(
-      'What the projector did not do on purpose, and why, in one sentence for the writer. Nothing failed: '
+      'What the projector has to tell the writer, in one sentence: something it did not do on purpose and why, or '
+      + 'what the write changed beyond the item itself. Nothing failed: '
       + '`success` is true. Example: a saved pull `job` that is not scheduled because the deployment runs no '
       + 'scheduled work.',
     ),
@@ -1975,7 +1976,8 @@ export const PublishMetaItemResponseSchema = lazySchema(() => z.object({
     success: z.boolean().describe('False when the projector threw; the metadata promotion itself still succeeded.'),
     error: z.string().optional().describe('Projector failure message, present only when `success` is false.'),
     notice: z.string().optional().describe(
-      'What the projector did not do on purpose, and why, in one sentence for the writer. Nothing failed: '
+      'What the projector has to tell the writer, in one sentence: something it did not do on purpose and why, or '
+      + 'what the write changed beyond the item itself. Nothing failed: '
       + '`success` is true. Example: a saved pull `job` that is not scheduled because the deployment runs no '
       + 'scheduled work.',
     ),
@@ -2335,7 +2337,10 @@ export const PublishPackageDraftsResponseSchema = lazySchema(() => z.object({
       + 'construction: every entry is `warning`/`info`, because an `error` '
       + 'finding refuses the promotion and — the batch being all-or-nothing '
       + '— aborts the whole batch as `failed[]` instead; `failed[]` '
-      + 'elements never carry this key.',
+      + 'elements never carry this key. For a published `job` it also says what '
+      + 'the single-item doors answer as `projectionApplied`: '
+      + '`job-not-scheduled` (`warning`) when the job is stored and may not run, '
+      + '`job-schedule-notice` (`info`) for a notice.',
     ),
   })).describe(
     'Every draft promoted to active, in publish order. Empty on every '
@@ -2735,7 +2740,8 @@ export const DeleteMetaItemResponseSchema = lazySchema(() => z.object({
     success: z.boolean().describe('False when the projector threw; the metadata delete itself still succeeded.'),
     error: z.string().optional().describe('Projector failure message, present only when `success` is false.'),
     notice: z.string().optional().describe(
-      'What the projector did not do on purpose, and why, in one sentence for the writer. Nothing failed: '
+      'What the projector has to tell the writer, in one sentence: something it did not do on purpose and why, or '
+      + 'what the write changed beyond the item itself. Nothing failed: '
       + '`success` is true. Example: a saved pull `job` that is not scheduled because the deployment runs no '
       + 'scheduled work.',
     ),

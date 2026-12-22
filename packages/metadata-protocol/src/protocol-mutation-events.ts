@@ -156,7 +156,8 @@ export type MetadataMutationProjector = (
 
 /**
  * [ADR-0153 D11] What a projector that finished has to tell the writer: a thing
- * it did not do on purpose, and why. ⛔ Not a failure, which a projector throws.
+ * it did not do on purpose and why, or what the write changed beyond the item
+ * itself. ⛔ Not a failure, which a projector throws.
  */
 export interface MutationProjectionReport {
     notice?: string;

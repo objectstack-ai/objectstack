@@ -25,7 +25,11 @@
 //      save a job at all, so none can write into another organization;
 //  10. a row left over beside a packaged job of its name never runs, and no
 //      delete removes it while a package ships the name;
-//  11. one name in one package is one job, whichever organization it names: a
+//  11. two packages may each hold a job of one name: each write is answered for
+//      its own, and history and rollback serve the package they name, or refuse
+//      the bare name and name both;
+//  12. a package's draft publish names a published job that is not scheduled;
+//  13. one name in one package is one job, whichever organization it names: a
 //      save for a second organization moves it, and the answer says so.
 
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -266,6 +270,73 @@ describe('a pull job saved through the metadata API', () => {
     const removed = await call('DELETE', `/meta/job/${free}`);
     expect(removed.status, JSON.stringify(removed.body)).toBe(200);
     expect(await scheduled()).toEqual([]);
+  }, 90_000);
+
+  it('keeps two packages\' jobs of one name apart: each answer, history and rollback is its own package\'s', async () => {
+    const B = 'com.dogfood.syncjobsother';
+    const BAD = { type: 'cron', expression: '99 99 * * *' };
+    await boot();
+    await author();
+    const second = await call('POST', '/packages', { id: B, name: 'syncother', namespace: 'syncother', version: '1.0.0', type: 'module', dependencies: { [HOST]: '*' } });
+    expect(second.status, JSON.stringify(second.body)).toBe(201);
+    const saveIn = (pkg: string, body: unknown, query = '') => call('PUT', `/meta/job/${JOB}?package=${pkg}${query}`, body);
+    const label = async (pkg: string) => JSON.parse(String((await stored()).find((row) => row.package_id === pkg && row.state === 'active')?.metadata)).label;
+
+    // Two versions each, A's first and last.
+    for (const [pkg, name] of [[BASE, 'A1'], [B, 'B1'], [B, 'B2'], [BASE, 'A2']] as const) {
+      const answer = await saveIn(pkg, job(HOUR, { label: name }));
+      expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+      expect(projection(answer)).toEqual({ success: true, ...(pkg === B ? { notice: expect.stringContaining(MAPPING) } : {}) });
+    }
+    expect((await scheduled()).sort()).toEqual([KEY, `runtime:${B}:${JOB}`].sort());
+
+    // Named bare, history and rollback refuse the name and name both; nothing moves.
+    for (const answer of [await call('GET', `/meta/job/${JOB}/history`), await call('POST', `/meta/job/${JOB}/rollback`, { toVersion: 1 })]) {
+      expect(answer.status, JSON.stringify(answer.body)).toBe(409);
+      expect(refusal(answer).code).toBe('RESOURCE_CONFLICT');
+      expect(refusal(answer).message).toContain(BASE);
+      expect(refusal(answer).message).toContain(B);
+    }
+    expect([await label(BASE), await label(B)]).toEqual(['A2', 'B2']);
+
+    // Named with its package, each serves its own versions, and another package's version is not one of them.
+    const versions = async (pkg: string): Promise<number[]> => {
+      const answer = await call('GET', `/meta/job/${JOB}/history?package=${pkg}`);
+      expect(answer.status, JSON.stringify(answer.body)).toBe(200);
+      const events = (answer.body?.data ?? answer.body)?.events as Array<{ version: number }>;
+      return events.map((event) => event.version).sort((a, b) => a - b);
+    };
+    const [ofA, ofB] = [await versions(BASE), await versions(B)];
+    expect([ofA.length, ofB.length]).toEqual([2, 2]);
+    expect(ofA.filter((version) => ofB.includes(version))).toEqual([]);
+    const crossed = await call('POST', `/meta/job/${JOB}/rollback?package=${B}`, { toVersion: ofA[0] });
+    expect(crossed.status, JSON.stringify(crossed.body)).toBe(404);
+    const back = await call('POST', `/meta/job/${JOB}/rollback?package=${B}`, { toVersion: ofB[0] });
+    expect(back.status, JSON.stringify(back.body)).toBe(200);
+    expect([await label(BASE), await label(B)]).toEqual(['A2', 'B1']);
+
+    // B's job gets a cron the job service does not accept: B is told, A is not.
+    const bad = await saveIn(B, { ...job(HOUR), schedule: BAD });
+    expect(projection(bad), JSON.stringify(bad.body)).toEqual({ success: false, error: expect.stringContaining(`of package '${B}'`) });
+    const good = await saveIn(BASE, job(HOUR, { label: 'A3' }));
+    expect(projection(good)).toEqual({ success: true });
+    const gone = await call('DELETE', `/meta/job/${JOB}?package=${BASE}`);
+    expect(projection(gone)).toEqual({ success: true });
+    expect(await scheduled()).toEqual([]);
+
+    // A package's draft publish says it on the job's own element.
+    for (const [name, schedule] of [[JOB, BAD], ['syncjobs_nightly', { type: 'interval', intervalMs: HOUR }]] as const) {
+      const draft = await call('PUT', `/meta/job/${name}?package=${BASE}&mode=draft`, { ...job(HOUR), name, schedule });
+      expect(draft.status, JSON.stringify(draft.body)).toBe(200);
+    }
+    const batch = await call('POST', `/packages/${BASE}/publish-drafts`, {});
+    const published = (batch.body?.data ?? batch.body) as { outcome: string; published: Array<{ name: string; advisories?: Array<{ rule: string; severity: string; message: string }> }> };
+    expect(published.outcome, JSON.stringify(batch.body)).toBe('published');
+    const element = (name: string) => published.published.find((item) => item.name === name);
+    expect(element(JOB)?.advisories).toEqual([expect.objectContaining({ rule: 'job-not-scheduled', severity: 'warning', message: expect.stringContaining('NOT scheduled') })]);
+    expect(element('syncjobs_nightly')).toBeDefined();
+    expect(element('syncjobs_nightly')?.advisories).toBeUndefined();
+    expect(await scheduled()).toEqual([`runtime:${BASE}:syncjobs_nightly`]);
   }, 90_000);
 
   it.each(['isolated', 'group'] as const)('declares an existing organization under %s, and only the platform operator saves it', async (posture) => {

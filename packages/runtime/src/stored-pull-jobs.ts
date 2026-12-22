@@ -11,9 +11,12 @@
  *
  *  - **a write** (save, publish, rollback, revert, delete) goes through the
  *    protocol's awaited `job` mutation projector, so the write is answered once
- *    the job service holds what the row says, and the answer carries what did
- *    not happen: a `notice` where the deployment does not run it, an `error`
- *    where the job may not run at all;
+ *    the job service holds what the row says. A save, a publish and a delete
+ *    carry what did not happen as `projectionApplied`: a `notice` where the
+ *    deployment does not run it, an `error` where the job may not run at all. A
+ *    package's draft publish carries the same on the job's own `advisories`. A
+ *    revert names an item whose job may not run in `failed`, without the
+ *    reason, and a rollback answers neither: the server log has both;
  *  - **a write on another node** arrives through `onMetadataMutation`, after
  *    this node converged. Every node holds the timer and the job service elects
  *    the one that runs each fire, as for a package's job;
@@ -187,14 +190,23 @@ export class StoredPullJobsPlugin implements Plugin {
 
     /**
      * The awaited half of a write: what the rows now say is what the job service
-     * holds. The event does not say which package's row was written, so the
-     * answer covers every row of the name; each sentence names its package.
+     * holds. Every row of the name is brought up to date, and the answer is
+     * about the written one alone: another package's job that may not run is not
+     * this writer's, so it goes to the log. A write whose row is not among them
+     * is answered for all of them, each sentence naming its package.
      */
     private async project(evt: MetadataMutationEvent): Promise<MutationProjectionReport | void> {
         if (evt.state === 'draft') return;
         const refused: string[] = [];
         const notices: string[] = [];
-        for (const { packageId, outcome } of await this.enqueue(() => this.sync(evt.name))) {
+        const synced = await this.enqueue(() => this.sync(evt.name));
+        const isWritten = (packageId: string | undefined) => evt.packageId !== undefined && packageId === (evt.packageId ?? undefined);
+        const answersOne = evt.packageId !== undefined && (evt.state === 'deleted' || synced.some((job) => isWritten(job.packageId)));
+        for (const { packageId, outcome } of synced) {
+            if (answersOne && !isWritten(packageId)) {
+                this.report(evt.name, outcome);
+                continue;
+            }
             const job = `job '${evt.name}'${packageId === undefined ? '' : ` of package '${packageId}'`}`;
             if (outcome.scheduled) {
                 if (outcome.movedFrom !== undefined) {
@@ -210,7 +222,11 @@ export class StoredPullJobsPlugin implements Plugin {
             }
         }
         if (refused.length > 0) throw new Error(refused.join(' '));
-        return notices.length > 0 ? { notice: notices.join(' ') } : undefined;
+        if (notices.length === 0) return undefined;
+        const notice = notices.join(' ');
+        // Not every door carries it to the writer (a rollback does not).
+        this.ctx!.logger.info(`${TAG} ${notice}`, { job: evt.name });
+        return { notice };
     }
 
     /**

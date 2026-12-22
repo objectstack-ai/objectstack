@@ -448,7 +448,11 @@ curl -X PUT "$OS_URL/api/v1/meta/job/orders_pull_hourly?package=com.example.ops"
   does not run it (packaged scheduled work is
   [switched off](#does-this-deployment-run-packaged-jobs-at-all), say), or that it
   is scheduled and its mapping is not there yet. `success: false` with an `error`
-  means the job is stored and may not run as it is written.
+  means the job is stored and may not run as it is written. Saving, publishing and
+  deleting one job answer it, about that job only. Publishing a package's drafts
+  answers it on the job's entry in `published`, as an advisory: `job-not-scheduled`
+  or `job-schedule-notice`. Restoring an older version of a job, or reverting a
+  package's commit, does not say why a job is not scheduled: read the server log.
 - **What is refused, and stores nothing.** A job that runs a `body` or a `handler`
   (`400`; beside a `pull`, `422`). Under the `group` and `isolated` postures, a job that
   declares no `organization`, and, except in a draft, one naming an organization
@@ -458,6 +462,10 @@ curl -X PUT "$OS_URL/api/v1/meta/job/orders_pull_hourly?package=com.example.ops"
 - **Its name on the job service.** `sys_job` holds it as
   `runtime:<packageId>:<name>`, or as `runtime:<name>` when it is bound to no package,
   so it never replaces a packaged job of the same name.
+- **Two packages may each hold a job of one name.** They are two jobs with two
+  schedules. Name the package to read a job's history or restore a version of it
+  (`?package=<packageId>`); without it, a name two packages hold is refused (`409`),
+  naming both.
 - **One name in a package is one job.** Saving it with another `organization` moves
   the job there, and `projectionApplied` carries a `notice` that it no longer runs in
   the first. To pull into two organizations, save two jobs under two names.

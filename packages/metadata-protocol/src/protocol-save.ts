@@ -2730,8 +2730,8 @@ export class ProtocolSaveFacet {
                 state: mode === 'draft' ? 'draft' : 'active',
                 organizationId: null,
                 body: request.item,
-                // [#31698] The row a set's save landed in (ADR-0150 D4).
-                ...projectorEventPackage(singularType, permissionLandsIn),
+                // [#31698] The row a set's save landed in (ADR-0150 D4); a job's is the binding `put` wrote under.
+                ...projectorEventPackage(singularType, singularType === 'job' ? request.packageId ?? null : permissionLandsIn),
             });
             host.emitMetadataMutation({
                 type: singularTypeForRepo,

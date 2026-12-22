@@ -71,6 +71,7 @@ import type { HistoryVersionOwner } from './sys-metadata-repository.js';
 import { historySlotOf, refusePackageSelectorOutsideSlottedTypes } from './protocol-history-slots.js';
 import { captureStoredExpressionChange, fillStoredExpressionChange, type StoredExpressionFillCapture } from './protocol-stored-expression-fill.js';
 import { OBJECT_REGISTRY_REFUSED, reportObjectRegistryRefusal } from './protocol-registry-hydration.js';
+import { jobScheduleAdvisory } from './protocol-job-schedule-advisory.js';
 import { OBJECT_EXTENSION_TYPE, registrableObjectExtension } from './protocol-object-extension-item.js';
 import { picklistExtensionItemRefusal } from './protocol-picklist-extension-item.js';
 import { positionExtensionItemRefusal, type PositionExtensionRegistry } from './protocol-position-extension-item.js';
@@ -2942,6 +2943,9 @@ export class ProtocolHistoryAndPublishFacet {
                     element.advisories = [...(element.advisories ?? []), eff.storageRefused];
                     storageRefusedObjects.add(p.d.name);
                 }
+                // [ADR-0153 D11] What became of a published job's schedule rides its element too.
+                const schedule = jobScheduleAdvisory(p.singularType, p.d.name, eff.projectionApplied);
+                if (schedule) element.advisories = [...(element.advisories ?? []), schedule];
                 if (eff.materializeApplied) {
                     materialize.any = true;
                     materialize.inserted += eff.materializeApplied.inserted;

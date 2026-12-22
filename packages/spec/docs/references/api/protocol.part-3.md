@@ -35,7 +35,7 @@
 | **type** | `string` | ✅ | Metadata type of the promoted draft (canonical singular). |
 | **name** | `string` | ✅ | Item name of the promoted draft. |
 | **version** | `string` | ✅ | Version token of the promoted row — the same keyed ADR-0008 optimistic-concurrency token the single-item doors return: echo it back as `If-Match` on the next write to this item. A keyed digest of the stored content hash, never the hash itself. Opaque to callers; currently `hmac-sha256:` plus 64 hex characters, but the format is not part of this contract. |
-| **advisories** | `{ rule: string; path: string; where: string; message: string; … }[]` | optional | Non-gating findings the runtime authoring gate raised against THIS draft's promotion (the same element shape and the same omitted-when-empty discipline as `PublishMetaItemResponseSchema.advisories`, riding each element rather than a parallel top-level map). Present ONLY when at least one finding was raised — an empty array is never emitted, so an advisory-free batch's response bytes are unchanged. Advisory by construction: every entry is `warning`/`info`, because an `error` finding refuses the promotion and — the batch being all-or-nothing — aborts the whole batch as `failed[]` instead; `failed[]` elements never carry this key. |
+| **advisories** | `{ rule: string; path: string; where: string; message: string; … }[]` | optional | Non-gating findings the runtime authoring gate raised against THIS draft's promotion (the same element shape and the same omitted-when-empty discipline as `PublishMetaItemResponseSchema.advisories`, riding each element rather than a parallel top-level map). Present ONLY when at least one finding was raised — an empty array is never emitted, so an advisory-free batch's response bytes are unchanged. Advisory by construction: every entry is `warning`/`info`, because an `error` finding refuses the promotion and — the batch being all-or-nothing — aborts the whole batch as `failed[]` instead; `failed[]` elements never carry this key. For a published `job` it also says what the single-item doors answer as `projectionApplied`: `job-not-scheduled` (`warning`) when the job is stored and may not run, `job-schedule-notice` (`info`) for a notice. |
 
 ### Nested Shape: `PublishPackageDraftsResponse.failed[number]`
 
@@ -379,7 +379,7 @@ Answer to a device registration: the device id the client keeps
 | :--- | :--- | :--- | :--- |
 | **success** | `boolean` | ✅ | False when the projector threw; the metadata write itself still succeeded. |
 | **error** | `string` | optional | Projector failure message, present only when `success` is false. |
-| **notice** | `string` | optional | What the projector did not do on purpose, and why, in one sentence for the writer. Nothing failed: `success` is true. Example: a saved pull `job` that is not scheduled because the deployment runs no scheduled work. |
+| **notice** | `string` | optional | What the projector has to tell the writer, in one sentence: something it did not do on purpose and why, or what the write changed beyond the item itself. Nothing failed: `success` is true. Example: a saved pull `job` that is not scheduled because the deployment runs no scheduled work. |
 
 ### Nested Shape: `SaveMetaItemResponse.advisories[number]`
 

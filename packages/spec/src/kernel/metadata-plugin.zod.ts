@@ -1196,7 +1196,7 @@ export const DEFAULT_METADATA_TYPE_REGISTRY: MetadataTypeRegistryEntryParsed[] =
   //     servable destination to be judged toward.
   //
   // `allowRuntimeCreate: false` + `allowEnvironmentOverlay: false` therefore makes
-  // `api` CODE-ONLY (the `job` shape): the #5086 inlet
+  // `api` CODE-ONLY (the `queue` shape): the #5086 inlet
   // refuses `PUT /api/v1/meta/api/:name` before persistence, on every kernel,
   // in draft mode as well as active, with `code: 'NOT_CREATABLE'`, `status: 403`
   // and a prescription naming this entry's own `filePatterns[0]`
@@ -1355,7 +1355,7 @@ export const DEFAULT_METADATA_TYPE_REGISTRY: MetadataTypeRegistryEntryParsed[] =
   { type: 'capability', label: 'Capability', description: 'A permission a package defines; you grant it through permission sets', filePatterns: ['**/*.capability.ts', '**/*.capability.yml'], supportsOverlay: false, allowEnvironmentOverlay: false, allowRuntimeCreate: true, supportsVersioning: false, executionPinned: false, loadOrder: 12, domain: 'security' },
   // [ADR-0131 D6, regime C] Declared sharing rules.
   //
-  // ⛔ CODE-ONLY, the `job` pair, for a regime-C reason: a sharing rule
+  // ⛔ CODE-ONLY, the `queue` pair, for a regime-C reason: a sharing rule
   // has exactly two sources — a package declares it (the stack's `sharingRules`,
   // served from the registry, switched off through the activation ledger) and an
   // organization authors its own (`sys_sharing_rule`, `POST /api/v1/sharing/rules`,
