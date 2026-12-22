@@ -35,8 +35,10 @@ async function boot(store: 'engine' | 'memory', declared: Record<string, string>
   hosted(false);
   const rows = STORED.map((r, i) => ({ id: `s${i}`, encrypted: false, ...r }));
   const engine = {
-    find: async (object: string, query: { where: { namespace: string } }) =>
-      object === 'sys_platform_setting' ? rows.filter((r) => r.namespace === query.where.namespace) : [],
+    find: async (object: string, query: { where: { namespace: string }; limit?: number }) => {
+      const found = object === 'sys_platform_setting' ? rows.filter((r) => r.namespace === query.where.namespace) : [];
+      return query.limit === undefined ? found : found.slice(0, query.limit);
+    },
   };
   // Filled in after the rows are saved: a variable already set locks the save.
   const env: Record<string, string> = {};
