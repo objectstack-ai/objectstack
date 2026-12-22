@@ -222,6 +222,23 @@ describe('InboxPage — the full-page inbox (objectstack#36741)', () => {
     expect(markManyRead).toHaveBeenCalledWith(['d1', 'd2']);
   });
 
+  it('lists mentions on two records as two rows, and opening one reads only that one (objectstack#42810)', () => {
+    const mention = { type: 'collab.mention', title: 'Ada mentioned you' };
+    bellState.current.notifications = [
+      note('n0', { action_url: '/task/t0' }),
+      note('m1', { ...mention, action_url: '/task/t1?comments=c1' }),
+      note('m2', { ...mention, action_url: '/task/t2?comments=c2' }),
+    ];
+    render(page('/apps/crm/inbox'));
+    expect(rows().map((r) => r.getAttribute('data-item-id'))).toEqual(['n0', 'm1', 'm2']);
+    fireEvent.click(rows()[1]);
+    expect(markManyRead.mock.calls).toEqual([[['m1']]]);
+    expect(screen.getByTestId('record-stub').textContent).toBe('task/t1');
+    fireEvent.click(rows()[2]);
+    expect(markManyRead.mock.calls).toEqual([[['m1']], [['m2']]]);
+    expect(screen.getByTestId('record-stub').textContent).toBe('task/t2');
+  });
+
   it('«Unread only» hides a row already read, and lists it again when switched off', () => {
     render(page('/apps/crm/inbox?item=n1'));
     expect(rows().some((r) => r.textContent?.includes('Title n3'))).toBe(false);
