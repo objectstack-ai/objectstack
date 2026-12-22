@@ -15,7 +15,7 @@ import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { formatDateTimeCompactParts } from '@object-ui/core';
+import { formatDateTimeCompactParts, setDisplayTimeZone } from '@object-ui/core';
 import { I18nProvider, LocalizationProvider } from '@object-ui/i18n';
 import type { MetadataClient } from '@object-ui/data-objectstack';
 
@@ -60,6 +60,7 @@ import { PermissionMatrixEditPage } from './PermissionMatrixEditor';
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  setDisplayTimeZone(undefined);
 });
 
 function session(timezone: string | undefined, node: React.ReactNode) {
@@ -116,15 +117,17 @@ describe('Studio times in the workspace zone (objectstack#42972)', () => {
     catalog.snapshotAt = snapshotAt;
     render(session(EAST, <ExternalDatasourcePanel datasource="warehouse" schemaMode="external" />));
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: /refresh/i }));
+      fireEvent.click(screen.getByRole('button', { name: /^refresh catalog$/i }));
     });
     const line = screen.queryByText(/^snapshot/);
     expect(line && norm(line)).toBe(face);
   });
 
   it('when a listed item changed, as a datetime cell writes it; empty for no time or none that parses', () => {
+    // The cell is drawn by a page inside the session, so the zone is there before it.
+    setDisplayTimeZone(EAST);
     const cell = (changedAt: string | undefined) => {
-      render(session(EAST, <ListChangedCell changedAt={changedAt} draft={null} locale="en-US" />));
+      render(<ListChangedCell changedAt={changedAt} draft={null} locale="en-US" />);
       const time = screen.getByTestId('metadata-changed-cell').querySelector('time');
       cleanup();
       return time && norm(time);
