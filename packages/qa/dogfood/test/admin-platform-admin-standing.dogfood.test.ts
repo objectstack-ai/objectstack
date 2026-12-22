@@ -293,6 +293,8 @@ const ADMITTED = [
   // pinned in plugin-auth's `sso-oidc-refusal-cause.test.ts`.
   'POST /api/v1/auth/admin/sso/get-groups-claim',
   'POST /api/v1/auth/admin/sso/set-groups-claim',
+  // #42821 — the edit dialog's own read of that claim, same gate and answer.
+  'GET /api/v1/auth/admin/sso/groups-claim',
   // #32085 — the SSO Providers edit door and the delete preview: ObjectStack
   // raw mounts whose FIRST statement is the ADR-0068 gate. Both read the
   // stored provider before anything else, and the probe names one this boot
@@ -831,6 +833,7 @@ describe('#9482: what an ObjectStack platform admin gets from every /admin/ rout
       'POST /api/v1/auth/admin/sso/set-groups-claim': {
         body: { providerId: 'standing-probe-groups-claim', groupsClaim: 'groups' },
       },
+      'GET /api/v1/auth/admin/sso/groups-claim': { query: '?providerId=standing-probe-groups-claim' },
       // #32085. `providerId` is required by both: the edit's body and the
       // read's one query parameter. With none, each answers 400 past the gate.
       'POST /api/v1/auth/admin/sso/update-provider': { body: { providerId: 'standing-probe-edit', clientSecret: 'probe-secret' } },
