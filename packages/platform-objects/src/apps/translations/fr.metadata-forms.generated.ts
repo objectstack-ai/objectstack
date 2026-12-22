@@ -2743,6 +2743,10 @@ export const frMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Objet de référence",
         helpText: "L'objet dans lequel un paramètre de recherche choisit son enregistrement."
       },
+      "params.checkAsCaller": {
+        label: "Vérifier en tant qu'appelant",
+        helpText: "Activé par défaut : chaque id d'enregistrement porté par ce paramètre lookup, master_detail, user ou tree est lu avec les droits de l'appelant avant l'exécution de l'action, et un enregistrement que l'appelant ne peut pas lire fait refuser l'appel (404). Ne le désactivez que pour une action qui désigne légitimement un enregistrement que son appelant ne peut pas lire ; l'action assure alors elle-même la vérification."
+      },
       "params.defaultFromRow": {
         label: "Valeur par défaut issue de la ligne",
         helpText: "Préremplit cette saisie avec le même champ de l'enregistrement sur lequel l'action s'exécute."

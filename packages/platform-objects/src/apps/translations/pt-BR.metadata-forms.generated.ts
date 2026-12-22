@@ -2743,6 +2743,10 @@ export const ptBRMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "Objeto de referência",
         helpText: "O objeto do qual um parâmetro de pesquisa escolhe o registro."
       },
+      "params.checkAsCaller": {
+        label: "Verificar como o chamador",
+        helpText: "Ativado por padrão: cada id de registro que este parâmetro lookup, master_detail, user ou tree carrega é lido com as permissões do chamador antes de a ação ser executada, e um que o chamador não consegue ler recusa a chamada (404). Desative apenas para uma ação que nomeia legitimamente um registro que o chamador não consegue ler; a ação passa então a fazer a verificação."
+      },
       "params.defaultFromRow": {
         label: "Padrão a partir da linha",
         helpText: "Preenche esta entrada com o mesmo campo do registro em que a ação é executada."

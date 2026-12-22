@@ -1,6 +1,7 @@
 ---
 '@objectstack/spec': minor
 '@objectstack/runtime': minor
+'@objectstack/platform-objects': patch
 ---
 
 feat(actions)!: a record id in an action's reference params is read as the caller before the action runs; `checkAsCaller: false` exempts a param
@@ -24,3 +25,5 @@ params: [{ name: 'organizationId', type: 'lookup', reference: 'sys_organization'
 ```
 
 `checkAsCaller` is accepted only on a reference param of a registered action (a field-backed one, or one whose `type` is `lookup`, `master_detail`, `user` or `tree`), and it is refused on any other, and on an inline action's param, whose list never reaches the door.
+
+The action editor's param rows offer the key as **Check As Caller**, translated in every shipped locale.

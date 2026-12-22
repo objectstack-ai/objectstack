@@ -2743,6 +2743,10 @@ export const enMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Reference Object",
         helpText: "The object a lookup param picks its record from."
       },
+      "params.checkAsCaller": {
+        label: "Check As Caller",
+        helpText: "On by default: each record id this lookup, master_detail, user or tree param carries is read as the caller before the action runs, and one the caller cannot read refuses the call (404). Turn off only for an action that legitimately names a record its caller cannot read; the action then owns the check."
+      },
       "params.defaultFromRow": {
         label: "Default From Row",
         helpText: "Prefill this input from the same field of the record the action runs on."

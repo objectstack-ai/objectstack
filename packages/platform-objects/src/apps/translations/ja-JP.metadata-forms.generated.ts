@@ -2743,6 +2743,10 @@ export const jaJPMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "参照オブジェクト",
         helpText: "参照のパラメーターがレコードを選ぶオブジェクト。"
       },
+      "params.checkAsCaller": {
+        label: "呼び出し元として確認",
+        helpText: "既定でオン：この lookup・master_detail・user・tree パラメーターが持つ各レコード ID は、アクションの実行前に呼び出し元の権限で読み取られ、呼び出し元が読めないレコードがあると呼び出しは拒否されます（404）。呼び出し元が読めないレコードを正当に指定するアクションの場合のみオフにしてください。その場合はアクション自身が確認を行います。"
+      },
       "params.defaultFromRow": {
         label: "行から既定値を取得",
         helpText: "アクションの対象レコードの同じ項目からこの入力を事前に埋めます。"
