@@ -1708,7 +1708,7 @@ export const PublishMetaItemRequestSchema = lazySchema(() => z.object({
     + 'the publish promotes the base\'s draft into it, as naming the base does '
     + '(two packages neither of which declares the other are still refused). '
     + 'It is refused the same way, while a draft is stored, for a name an '
-    + 'installed package ships beside another package\'s own item of it: two '
+    + 'enabled installed package ships beside another package\'s own item of it: two '
     + 'packages hold the name, as the read naming no package counts them, and '
     + 'the active rows show only the second. '
     + '⚠️ `null` is '

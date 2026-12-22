@@ -264,6 +264,18 @@ describe('a per-item publish naming no package beside another package\'s own ite
     }, 60_000);
   }
 
+  // `action` resolves its draft address on an arm of its own (the object the
+  // draft binds): bound to the object hr's row binds, the draft is hr's.
+  for (const [kernel, environmentId] of KERNELS) for (const order of ORDERS) {
+    it(`action · ${kernel} · ${order}: hr's draft on the same object is not promoted, refused naming both`, async () => {
+      const onA = { objectName: 'qa_obj_a' };
+      const rows = [hrActive('action', onA), hrDraft('action', onA)];
+      const p = await composition('action', order, environmentId, rows, onA);
+      expectRefusedNamingBoth(await publish(p, { type: 'action' }));
+      expect(await rowsOfX(p)).toEqual(shown(rows));
+    }, 60_000);
+  }
+
   const DASHBOARD = 'dashboard';
   const OTHER_ROWS: ReadonlyArray<readonly [string, readonly Held[]]> = [
     ['a package-unbound draft beside hr\'s row', [hrActive(DASHBOARD), unboundDraft(DASHBOARD)]],
