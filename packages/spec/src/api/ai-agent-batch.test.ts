@@ -150,9 +150,9 @@ describe('AiAgentBatchSchema', () => {
 });
 
 describe('AiAgentBatchesResponseSchema', () => {
-  it('lists at most 20 batches', () => {
+  it('reads a longer list than today\'s 20, so a host that lists more does not fail this client', () => {
     const list = (n: number) => AiAgentBatchesResponseSchema.safeParse({ batches: Array.from({ length: n }, () => running) }).success;
-    expect([0, 20, 21].map(list)).toEqual([true, true, false]);
+    expect([0, 20, 21].map(list)).toEqual([true, true, true]);
   });
 
   it('carries no problems: the read of one batch does', () => {

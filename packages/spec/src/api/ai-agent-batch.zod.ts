@@ -51,9 +51,6 @@ import { AiAgentBackgroundNotRunningReasonSchema } from './ai-agent-background.z
 /** The most records one batch takes. */
 const BATCH_MAX_RECORDS = 500;
 
-/** The most batches the list answers. */
-const BATCHES_LISTED = 20;
-
 // ── POST …/batches/preview and POST …/batches ─────────────────────────────
 
 /**
@@ -153,7 +150,10 @@ export const AiAgentBatchSchema = lazySchema(() => z.object({
   fields: z.array(z.string()).min(1).describe('The writeBack fields the runs write'),
   status: AiAgentBatchStatusSchema.describe('running, completed or stopped'),
   endReason: z.string().optional().describe(
-    'Why the batch ended, as the host\'s word; a client that does not know the word shows status alone',
+    'The one cause that ended the batch for every record left: not_configured, or a word of the skip reasons '
+    + '(paused, no_account, budget_exhausted, agent_changed; expired when its time ran out). Absent on a batch that '
+    + 'ran every record and on one a person stopped, which has stoppedBy. A client that does not know the word '
+    + 'shows status alone',
   ),
   startedBy: z.object({
     id: z.string().describe('User id of the administrator who started it'),
@@ -179,10 +179,11 @@ export const AiAgentBatchSchema = lazySchema(() => z.object({
 
 /**
  * `GET …/batches`: the `data` payload. The latest batches of the agent, at most
- * 20, each without its `problems`; the read of one batch carries them.
+ * 20, each without its `problems`; the read of one batch carries them. The number
+ * is not enforced here: a host that lists more must not fail an older client.
  */
 export const AiAgentBatchesResponseSchema = lazySchema(() => z.object({
-  batches: z.array(AiAgentBatchSchema.omit({ problems: true })).max(BATCHES_LISTED).describe(
+  batches: z.array(AiAgentBatchSchema.omit({ problems: true })).describe(
     'The latest batches of this agent, at most 20, without problems',
   ),
 }));
