@@ -194,6 +194,7 @@ const fr = {
     undone: 'Modification annulée',
     undoneOperation: 'Annuler : {{description}}',
     redoneOperation: 'Rétablir : {{description}}',
+    undoConflict: 'Cet enregistrement a été modifié après cette action ; ses dernières valeurs ont été conservées.',
   },
   validation: {
     required: "{{field}} est obligatoire",

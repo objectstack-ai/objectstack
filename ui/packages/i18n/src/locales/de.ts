@@ -192,6 +192,7 @@ const de = {
     undone: 'Änderung rückgängig gemacht',
     undoneOperation: 'Rückgängig: {{description}}',
     redoneOperation: 'Wiederholen: {{description}}',
+    undoConflict: 'Dieser Datensatz wurde nach der Aktion geändert, daher wurden die neuesten Werte beibehalten.',
   },
   validation: {
     required: "{{field}} ist erforderlich",

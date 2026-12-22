@@ -91,7 +91,7 @@ vi.mock('@object-ui/react', async (importOriginal) => ({
 
 import { toast } from 'sonner';
 import { I18nProvider } from '@object-ui/i18n';
-import { globalUndoManager } from '@object-ui/core';
+import { globalUndoManager, type UndoableOperation } from '@object-ui/core';
 import { AppContent } from '../AppContent';
 
 const ZH = { defaultLanguage: 'zh', detectBrowserLanguage: false } as const;
@@ -110,7 +110,7 @@ function renderConsole(config: typeof ZH | typeof EN) {
 }
 
 /** What an undoable action leaves on the stack: an `update` with its description. */
-function pushOperation(description: string) {
+function pushOperation(description: string, extra: Partial<UndoableOperation> = {}) {
   globalUndoManager.push({
     id: 'undo-crm_call-rec-1',
     type: 'update',
@@ -120,6 +120,7 @@ function pushOperation(description: string) {
     description,
     undoData: { status: 'open' },
     redoData: { status: 'done' },
+    ...extra,
   });
 }
 
@@ -193,5 +194,31 @@ describe('AppContent — the global undo / redo toasts speak the session languag
     await waitFor(() => expect(toast.info).toHaveBeenCalledTimes(2));
 
     expect(infoMessages()).toEqual([`撤销：${label}`, `重做：${label}`]);
+  });
+});
+
+describe('AppContent — Ctrl+Z over a later change (objectstack#42809)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    globalUndoManager.clear();
+  });
+  afterEach(() => {
+    cleanup();
+    globalUndoManager.clear();
+  });
+
+  it('raises the save-conflict toast in the session language and no undo toast', async () => {
+    renderConsole(ZH);
+    await screen.findByTestId('create-first-app-btn');
+    pushOperation('Complete', { version: 'v2' });
+    dataSourceStub.update.mockRejectedValueOnce(Object.assign(new Error('conflict'), { code: 'CONCURRENT_UPDATE' }));
+
+    pressUndo();
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    expect(toast.error).toHaveBeenCalledWith('保存冲突', { description: '此记录在该操作之后又被修改，已保留最新的内容。' });
+    expect(dataSourceStub.update).toHaveBeenCalledWith('crm_call', 'rec-1', { status: 'open' }, { ifMatch: 'v2' });
+    expect(toast.info).not.toHaveBeenCalled();
+    expect(globalUndoManager.canRedo).toBe(false);
   });
 });

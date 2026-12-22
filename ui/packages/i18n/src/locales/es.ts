@@ -194,6 +194,7 @@ const es = {
     undone: 'Cambio deshecho',
     undoneOperation: 'Deshacer: {{description}}',
     redoneOperation: 'Rehacer: {{description}}',
+    undoConflict: 'Este registro se modificó después de esa acción, por lo que se conservaron sus valores más recientes.',
   },
   validation: {
     // "{{field}} es obligatorio" only agreed with masculine field labels —

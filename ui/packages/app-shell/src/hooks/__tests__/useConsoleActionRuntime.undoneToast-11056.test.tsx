@@ -131,3 +131,33 @@ describe('useConsoleActionRuntime — the undo confirmation toast (objectui#1105
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Change undone'));
   });
 });
+
+describe('useConsoleActionRuntime — an Undo refused because the record changed since (objectstack#42809)', () => {
+  it('sends the version the action wrote, raises the save-conflict toast and no confirmation', async () => {
+    const update = vi.fn(async (_o: string, _id: string, _d: unknown, opts?: { ifMatch?: string }) => {
+      if (opts?.ifMatch) throw Object.assign(new Error('conflict'), { code: 'CONCURRENT_UPDATE' });
+      return { id: 't_1', status: 'closed', updated_at: 'v2' };
+    });
+    const onRefresh = vi.fn();
+    render(
+      <I18nProvider config={EN} persistLanguage={false}>
+        <ConsoleActionRuntimeProvider dataSource={{ update }} objects={[]} objectName="task" onRefresh={onRefresh}>
+          <Probe />
+        </ConsoleActionRuntimeProvider>
+      </I18nProvider>,
+    );
+    fireEvent.click(await screen.findByText('run'));
+    await waitFor(() => expect(successToasts().some(([message]) => message === 'Closed')).toBe(true));
+    const [, options] = successToasts().find(([message]) => message === 'Closed')!;
+    onRefresh.mockClear();
+
+    await act(async () => { (options as { action: { onClick: () => void } }).action.onClick(); });
+
+    expect(update).toHaveBeenLastCalledWith('task', 't_1', { status: 'open' }, { ifMatch: 'v2' });
+    expect(toast.error).toHaveBeenCalledWith('Save conflict', {
+      description: 'This record was changed after that action, so its latest values were kept.',
+    });
+    expect(toast.success).not.toHaveBeenCalledWith('Change undone');
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+  });
+});
