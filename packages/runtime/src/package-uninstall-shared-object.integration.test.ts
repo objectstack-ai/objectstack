@@ -363,7 +363,7 @@ describe('[#43339] DELETE /packages/:id removes each row at its own bundle membe
 
   /** Every row stored under `packageId`, as `state type/name@member`. */
   async function stored(h: Process, packageId = P): Promise<string[]> {
-    const rows = (await h.engine.find('sys_metadata', { where: { package_id: packageId }, context: { isSystem: true } } as any)) as any[];
+    const rows = (await h.engine.find('sys_metadata', { where: { package_id: packageId }, context: { isSystem: true } })) as any[];
     return rows.map((r) => `${r.state} ${r.type}/${r.name}@${r.bundle_member ?? '-'}`).sort();
   }
   const receipt = (answer: { body: any }) => answer.body?.data?.persisted;
