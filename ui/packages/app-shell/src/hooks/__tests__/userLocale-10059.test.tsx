@@ -105,6 +105,19 @@ function mount() {
 
 const shownLanguage = () => screen.getByTestId('language').textContent;
 
+/**
+ * Resolves once the column has been read AND the shell has acted on the answer.
+ * `findOne` having been CALLED says neither: the answer lands later, and until
+ * then a check that nothing moved holds for a reader that would move it, and a
+ * click races an answer that is free to take the switch back.
+ */
+async function columnApplied(adapter: ReturnType<typeof fakeUserAdapter>) {
+  await waitFor(() => expect(adapter.findOne).toHaveBeenCalled());
+  await act(async () => {
+    await Promise.all(adapter.findOne.mock.results.map((read) => read.value));
+  });
+}
+
 beforeEach(() => {
   window.localStorage.clear();
   session.user = null;
@@ -139,7 +152,7 @@ describe('the signed-in user’s language comes from `sys_user.locale`', () => {
 
     mount();
 
-    await waitFor(() => expect(adapter.findOne).toHaveBeenCalled());
+    await columnApplied(adapter);
     // An unset column states nothing about this user, so the device choice
     // keeps deciding — and keeps deciding it stays `zh`.
     expect(shownLanguage()).toBe('zh');
@@ -152,7 +165,7 @@ describe('the signed-in user’s language comes from `sys_user.locale`', () => {
     session.adapter = adapter;
 
     mount();
-    await waitFor(() => expect(adapter.findOne).toHaveBeenCalled());
+    await columnApplied(adapter);
     expect(shownLanguage()).toBe('en');
 
     // What the profile page's language card does: write the column through the
@@ -173,7 +186,7 @@ describe('the globe writes the column', () => {
     session.adapter = adapter;
 
     mount();
-    await waitFor(() => expect(adapter.findOne).toHaveBeenCalled());
+    await columnApplied(adapter);
 
     fireEvent.click(screen.getByText('Deutsch'));
 
@@ -189,13 +202,20 @@ describe('the globe writes the column', () => {
     session.adapter = adapter;
 
     mount();
-    await waitFor(() => expect(adapter.findOne).toHaveBeenCalled());
+    await columnApplied(adapter);
 
     fireEvent.click(screen.getByText('Deutsch'));
 
     // Loud: the user is told. ⛔ Never a silent no-op.
     await waitFor(() => expect(errors).toHaveBeenCalled());
-    // And the local switch stands — the column is what did not move.
+    // And the local switch stands — the column is what did not move. The toast
+    // says nothing about what is on screen yet, so wait for the switch there…
+    await waitFor(() => expect(shownLanguage()).toBe('de'));
+    // …then let everything the failure set off run out, and read again: the wait
+    // alone would pass on the moment before a roll-back.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
     expect(shownLanguage()).toBe('de');
     expect(adapter.row.locale).toBe('en');
 
