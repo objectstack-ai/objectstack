@@ -42,13 +42,14 @@ import type { MetadataInspectorProps } from '../inspector-registry.js';
 import { t, tFormat } from '../i18n.js';
 // The spec's `I18nLabel` resolver (new in @objectstack/spec 17.0.0-rc.6),
 // aliased apart from objectui's same-named translation-KEY resolver.
-import { resolveI18nLabel as resolveInlineI18nLabel } from '@objectstack/spec/browser-safe';
 import {
   CALENDAR_DATE_TYPES,
   INSTANT_TYPES,
-  filterOperatorFieldTypeFit,
-  numberComparandFieldVerdict,
-} from '@objectstack/spec/data';
+  resolveI18nLabel as resolveInlineI18nLabel,
+} from '@objectstack/spec/browser-safe';
+// The two filter judgements the publish rule reads; `browser-safe` serves
+// neither, so they come from the data entry.
+import { filterOperatorFieldTypeFit, numberComparandFieldVerdict } from '@objectstack/spec/data';
 // The WRITE-side twin of that resolver (objectui#5301) — see the Title field.
 import { setLocalized } from '@object-ui/i18n';
 import { InspectorCheckboxField, InspectorReorderButtons, moveArray } from './_shared.js';
@@ -178,6 +179,9 @@ export function datasetSwitchPatch(
   keep('values', offered(entry?.measures));
   return patch;
 }
+
+/** Every filter type a row can carry (`DashboardFilterDef['type']`): one option list each. */
+const FILTER_ROW_TYPES: ReadonlyArray<DashboardFilterDef['type']> = ['dateRange', 'date', 'number', 'text', 'select', 'lookup'];
 
 /** The dimension slice a filter row's picker reads. */
 type FilterPickerDimension = Pick<DatasetDimensionInfo, 'name' | 'label' | 'type' | 'field' | 'fieldType'>;
@@ -350,17 +354,13 @@ export function DashboardWidgetInspector({
   // value itself, so the label is the author's text alone. Each row offers
   // the fields its filter's type can compare (`filterBindingFieldOptions`),
   // one list per filter type.
-  const fieldComboOptionsFor = React.useMemo(() => {
-    const byType = new Map<string, InspectorComboOption[]>();
-    return (def: Pick<DashboardFilterDef, 'type'>): InspectorComboOption[] => {
-      let options = byType.get(def.type);
-      if (!options) {
-        options = filterBindingFieldOptions(semantics.dimensions, def);
-        byType.set(def.type, options);
-      }
-      return options;
-    };
-  }, [semantics.dimensions]);
+  const fieldComboOptionsByType = React.useMemo(
+    () =>
+      new Map(
+        FILTER_ROW_TYPES.map((type) => [type, filterBindingFieldOptions(semantics.dimensions, { type })] as const),
+      ),
+    [semantics.dimensions],
+  );
 
   // ── Dashboard filter bindings (framework#2501) ─────────────────────────
   // The dashboard's own dateRange + globalFilters declarations, normalized
@@ -739,7 +739,7 @@ export function DashboardWidgetInspector({
                         })}
                         value={override}
                         onCommit={(v) => setBinding(v ? v : undefined)}
-                        options={fieldComboOptionsFor(def)}
+                        options={fieldComboOptionsByType.get(def.type) ?? filterBindingFieldOptions(semantics.dimensions, def)}
                         placeholder={filterDefaultPlaceholder(def)}
                         searchPlaceholder={t('engine.form.searchFields', locale)}
                         disabled={readOnly}
