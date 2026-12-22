@@ -28,9 +28,13 @@
  *
  * ## When a chain ends
  *
- * A link older than {@link RECORD_CHANGE_CHAIN_WINDOW_MS} is not counted, so a
- * flow that waits a day and then writes the record that starts the next run is
- * a schedule, not a runaway chain, and is never refused.
+ * The age of a link is the time from the write that started it to the write
+ * that starts the next one, never the age of the whole chain. A link of
+ * {@link RECORD_CHANGE_CHAIN_WINDOW_MS} or more is not counted and the count
+ * starts again, so a flow that waits a day and then writes the record that
+ * starts the next run is a schedule and is never refused. The limit therefore
+ * bounds the rate of a chain, not its total: a loop with a wait that long in it
+ * goes on.
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -38,7 +42,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 /** The default of `AutomationEngineOptions.maxRecordChangeChainDepth`. */
 export const DEFAULT_MAX_RECORD_CHANGE_CHAIN_DEPTH = 16;
 
-/** How long after its newest link started a chain is still counted: one hour. */
+/** How long after its newest link started a chain is still counted: one hour. A constant, not an option. */
 export const RECORD_CHANGE_CHAIN_WINDOW_MS = 60 * 60 * 1000;
 
 /** How many of a chain's newest flow names are kept, for the refusal to name. */

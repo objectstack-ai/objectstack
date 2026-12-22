@@ -212,21 +212,51 @@ describe('record-change chain limit', () => {
         expect(resumed.flatMap((h) => h.refusals())).toHaveLength(1);
     });
 
-    it('does not count a link older than the window: a flow that waits between writes is a schedule', async () => {
+    /** Run `flow` paused hop by hop, each resumed `gap` ms after the hop before it. */
+    const hopsApart = async (gap: number) => {
         vi.useFakeTimers({ toFake: ['Date'] });
         const store = new InMemorySuspendedRunStore();
         const h = harness({ limit: 2, store });
-        h.flow('daily', 'a', [{ type: 'park' }, writeTo('a')]);
+        h.flow('waits', 'a', [{ type: 'park' }, writeTo('a')]);
         await h.write('a');
-
-        for (let day = 0; day < 6; day++) {
+        for (let hop = 0; hop < 6; hop++) {
             const [paused] = await store.list();
-            vi.setSystemTime(Date.now() + RECORD_CHANGE_CHAIN_WINDOW_MS);
-            await h.engine.resume(paused!.runId);
+            if (!paused) break;
+            vi.setSystemTime(Date.now() + gap);
+            await h.engine.resume(paused.runId);
         }
+        return h;
+    };
 
+    it('does not count a link that started an hour ago: a flow that waits between writes is a schedule', async () => {
+        const h = await hopsApart(RECORD_CHANGE_CHAIN_WINDOW_MS);
+
+        expect(RECORD_CHANGE_CHAIN_WINDOW_MS).toBe(3_600_000);
         expect(h.ran).toHaveLength(6);
         expect(h.refusals()).toHaveLength(0);
+    });
+
+    it('counts a link that started just under an hour ago, however old the chain is', async () => {
+        const h = await hopsApart(RECORD_CHANGE_CHAIN_WINDOW_MS - 1);
+
+        expect(h.ran).toHaveLength(2);
+        expect(h.refusals()).toHaveLength(1);
+    });
+
+    it('limits the chain that follows a restart of the count to 16 runs again', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        const store = new InMemorySuspendedRunStore();
+        const h = harness({ store });
+        h.flow('waits', 'a', [{ type: 'park' }, writeTo('b')]);
+        h.flow('fast', 'b', [writeTo('b')]);
+        await h.write('a');
+
+        const [paused] = await store.list();
+        vi.setSystemTime(Date.now() + RECORD_CHANGE_CHAIN_WINDOW_MS);
+        await h.engine.resume(paused!.runId);
+
+        expect(h.ran.filter((f) => f === 'fast')).toHaveLength(16);
+        expect(h.refusals()).toHaveLength(1);
     });
 
     it('ignores a chain the caller put on the context', async () => {

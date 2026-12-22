@@ -3606,9 +3606,9 @@ config: {
 - A write a person or an integration makes starts a new chain.
 - A `subflow` or `map` child adds nothing to the chain. Nesting has its own
   limit.
-- A pause does not end the chain, but time does: when the newest run in the
-  chain started an hour ago or more, the next run starts a new one. A flow that
-  waits a day and then creates the next record is not limited.
+- A run counts only while it started less than an hour before the write that
+  starts the next one, so a flow that waits longer than that before it creates
+  the next record is not limited.
 
 A deployment sets another limit with `AutomationServicePlugin`'s
 `maxRecordChangeChainDepth`, a whole number of at least 1. Any other value,
