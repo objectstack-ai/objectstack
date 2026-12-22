@@ -13,7 +13,7 @@
 
 import { afterEach, describe, expect, it } from 'vitest';
 import { ObjectKernel } from '@objectstack/core';
-import { ObjectQLPlugin, type ObjectQL } from '@objectstack/objectql';
+import { ObjectQLPlugin, ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { AutomationServicePlugin, type AutomationEngine } from '@objectstack/service-automation';
 import type { IDataEngine } from '@objectstack/spec/contracts';
@@ -72,9 +72,10 @@ async function boot(objects: Array<Record<string, unknown>>, limit?: number) {
   });
 
   /** Arm a flow of `steps` on `object`. */
-  const flow = (name: string, object: string, triggerType: string, ...steps: Step[]) => {
+  const flow = (name: string, object: string, triggerType: string, ...steps: Step[]) => arm(name, { objectName: object, triggerType }, steps);
+  const arm = (name: string, start: Record<string, unknown>, steps: Step[]) => {
     const nodes = [
-      { id: 'start', type: 'start', label: 'Start', config: { objectName: object, triggerType } },
+      { id: 'start', type: 'start', label: 'Start', config: start },
       ...steps.map((step, i) => ({ id: `n${i}`, label: `n${i}`, ...step })),
       { id: 'end', type: 'end', label: 'End' },
     ];
@@ -93,7 +94,7 @@ async function boot(objects: Array<Record<string, unknown>>, limit?: number) {
   };
   const insert = async (object: string, row: Record<string, unknown>) =>
     (await data.insert(object, row, SYS as never)) as Row;
-  return { ql, data, flow, rows, runs, insert };
+  return { ql, data, driver, arm, flow, rows, runs, insert };
 }
 
 const create = (objectName: string, fields: Record<string, unknown> = { status: 'next' }): Step =>
@@ -286,4 +287,34 @@ describe('a write whose roll-up would start one more run', () => {
     expect(await run(null, '', newLine)).toMatchObject(done);
     expect(await run('lim_head', 'record-after-create', newLine)).toMatchObject(done);
   }, 20_000);
+});
+
+describe('a bulk write outside a chain, on a table with an after-update and an after-delete flow', () => {
+  const CEILING = ObjectQL.MAX_BULK_PER_ROW_HOOK_ROWS;
+  const every = { where: { status: 'old' }, multi: true, ...SYS } as never;
+
+  // The per-row ceiling is the engine's and one for both phases, so the check
+  // ahead of the write moves it for no table that has an after-save flow.
+  it('goes through up to the per-row ceiling and is refused above it, as with the after-save hook alone', async () => {
+    const h = await boot([table('lim_many')]);
+    for (const verb of ['update', 'delete']) {
+      h.arm(`lim_on_${verb}`, { objectName: 'lim_many', triggerType: `record-after-${verb}`, condition: "record.status == 'none'" }, []);
+    }
+    const { organization_id } = await h.insert('lim_many', { status: 'old' });
+    for (let at = 0; at < CEILING; at += 200) {
+      await h.driver.bulkCreate('lim_many', Array.from({ length: 200 }, (_, i) => ({ id: `r${at + i}`, status: 'old', organization_id })));
+    }
+    const left = (status: string) => h.data.count('lim_many', { where: { status }, ...SYS } as never);
+    const refused = { code: 'ERR_BULK_PER_ROW_HOOK_LIMIT', limit: CEILING };
+
+    await expect(h.data.update('lim_many', { status: 'new' }, every)).rejects.toMatchObject(refused);
+    await expect(h.data.delete('lim_many', every)).rejects.toMatchObject(refused);
+    expect(await left('old')).toBe(CEILING + 1);
+
+    await h.driver.delete('lim_many', 'r0');
+    await h.data.update('lim_many', { status: 'new' }, every);
+    expect([await left('old'), await left('new')]).toEqual([0, CEILING]);
+    await h.data.delete('lim_many', { where: { status: 'new' }, multi: true, ...SYS } as never);
+    expect(await left('new')).toBe(0);
+  }, 180_000);
 });
