@@ -22,7 +22,11 @@
 //      as is one naming an organization that does not exist, which a draft may
 //      name; its publish then answers that the job is not scheduled, and why;
 //   9. under each walled posture an organization's own metadata author cannot
-//      save a job at all, so none can write into another organization.
+//      save a job at all, so none can write into another organization;
+//  10. a row left over beside a packaged job of its name never runs, and no
+//      delete removes it while a package ships the name;
+//  11. one name in one package is one job, whichever organization it names: a
+//      save for a second organization moves it, and the answer says so.
 
 import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
@@ -49,13 +53,14 @@ let upstream: Server;
 let calls = 0;
 let origin = '';
 
-const app = () => defineStack({
+const app = (more: Record<string, unknown> = {}) => defineStack({
   manifest: { id: HOST, namespace: 'syncjobs', version: '0.0.0', type: 'app', name: 'Stored pull jobs fixture' },
   objects: [{
     name: 'syncjobs_order', label: 'Order', sharingModel: 'public_read_write',
     fields: { external_id: { type: 'text', label: 'External id' } },
   }],
   connectors: [{ name: 'syncjobs_api', label: 'Orders API', type: 'api', provider: 'rest', providerConfig: { baseUrl: origin } }],
+  ...more,
 } as never);
 
 const mapping = {
@@ -96,8 +101,8 @@ async function until(what: string, holds: () => boolean | Promise<boolean>, ms =
   throw new Error(`timed out waiting for ${what}`);
 }
 
-async function boot(opts: BootOptions = {}): Promise<void> {
-  stack = await bootStack(app() as never, { automation: true, extraPlugins: [new ConnectorRestPlugin()], ...opts } as never);
+async function boot(opts: BootOptions = {}, more: Record<string, unknown> = {}): Promise<void> {
+  stack = await bootStack(app(more) as never, { automation: true, extraPlugins: [new ConnectorRestPlugin()], ...opts } as never);
   token = await stack.signIn();
 }
 async function author(): Promise<void> {
@@ -230,6 +235,39 @@ describe('a pull job saved through the metadata API', () => {
     expect(await scheduled()).toEqual([KEY]);
   }, 90_000);
 
+  it('leaves a row from before, beside a packaged job of its name, at rest: it never runs and no delete removes it', async () => {
+    const databaseFile = join(dir, 'app.db');
+    const shipped = 'syncjobs_shipped';
+    const free = 'syncjobs_free';
+    await boot({ databaseFile });
+    const ql = await stack!.kernel.getServiceAsync('objectql') as any;
+    for (const name of [shipped, free]) {
+      await ql.insert('sys_metadata', {
+        type: 'job', name, state: 'active', scope: 'platform', package_id: null, metadata: JSON.stringify(job(HOUR, { name })),
+      }, { context: SYS });
+    }
+    await stack!.stop();
+    stack = undefined;
+
+    await boot({ databaseFile }, {
+      // A packaged pull target is a pulled copy (ADR-0153 D4).
+      objects: [{ name: 'syncjobs_order', label: 'Order', sharingModel: 'public_read_write', managedBy: 'synced', fields: { external_id: { type: 'text', label: 'External id' } } }],
+      mappings: [mapping],
+      jobs: [{ name: shipped, label: 'Packaged', schedule: { type: 'interval', intervalMs: HOUR }, pull: { mapping: MAPPING } }],
+    });
+    // The packaged job runs under its own key, and the row beside it does not. CONTROL: a row whose name no package ships runs.
+    const jobs = await (stack!.kernel.getService('job') as { listJobs(): Promise<string[]> }).listJobs();
+    expect(jobs.filter((key) => key.endsWith(shipped)), jobs.join()).toHaveLength(1);
+    expect(await scheduled()).toEqual([`runtime:${free}`]);
+
+    const sealed = await call('DELETE', `/meta/job/${shipped}`);
+    expect(sealed.status, JSON.stringify(sealed.body)).toBe(403);
+    expect(refusal(sealed).code).toBe('NOT_OVERRIDABLE');
+    const removed = await call('DELETE', `/meta/job/${free}`);
+    expect(removed.status, JSON.stringify(removed.body)).toBe(200);
+    expect(await scheduled()).toEqual([]);
+  }, 90_000);
+
   it.each(['isolated', 'group'] as const)('declares an existing organization under %s, and only the platform operator saves it', async (posture) => {
     process.env.OS_TENANCY_POSTURE = posture;
     await boot({ multiTenant: 'posture-only' });
@@ -270,6 +308,15 @@ describe('a pull job saved through the metadata API', () => {
     const real = await save(job(HOUR, { organization: org.body.id }));
     expect(real.status, JSON.stringify(real.body)).toBe(200);
     expect(projection(real)).toEqual({ success: true });
+    expect(await scheduled()).toEqual([KEY]);
+
+    // The same name for a second organization is an edit of the one job, not a second job: it moves, and the answer says so.
+    const second = await call('POST', '/auth/organization/create', { name: `${posture}-2`, slug: `${posture}-2` }, member);
+    expect(second.status, JSON.stringify(second.body)).toBe(200);
+    const moved = await save(job(HOUR, { organization: second.body.id }));
+    expect(moved.status, JSON.stringify(moved.body)).toBe(200);
+    expect(projection(moved)).toEqual({ success: true, notice: expect.stringContaining(`no longer in '${org.body.id}'`) });
+    expect(await stored()).toHaveLength(1);
     expect(await scheduled()).toEqual([KEY]);
   }, 120_000);
 });

@@ -89,6 +89,7 @@ interface JobStoreProtocol {
     registerAuthoringGate?(type: string, gate: (ctx: MetadataAuthoringGateContext) => Promise<void>): void;
     onMetadataMutation?(listener: (evt: MetadataMutationEvent) => void): () => void;
     getMetaItem?(request: { type: string; name: string }): Promise<unknown>;
+    declinesStoredRow?(type: string, name: unknown, row?: Record<string, unknown>): boolean;
 }
 
 /** One active `job` row: its body, and the package it is bound to, if any. */
@@ -107,7 +108,7 @@ type NotScheduled =
     /** The job may not run as it is written. */
     | { why: 'refused'; message: string };
 
-type SyncOutcome = { scheduled: true; job: JobParsed } | ({ scheduled: false } & NotScheduled);
+type SyncOutcome = { scheduled: true; job: JobParsed; /** The organization it ran in until now, when this sync moved it. */ movedFrom?: string } | ({ scheduled: false } & NotScheduled);
 
 /** What became of one row. */
 interface SyncedJob {
@@ -133,7 +134,7 @@ export class StoredPullJobsPlugin implements Plugin {
 
     private ctx: PluginContext | undefined;
     /** What this node has on the job service: its key there → the job's name and the definition it was scheduled from. */
-    private readonly held = new Map<string, { name: string; signature: string }>();
+    private readonly held = new Map<string, { name: string; signature: string; organization: string | undefined }>();
     /** One sync at a time, in the order the writes were reported. */
     private queue: Promise<unknown> = Promise.resolve();
     private unsubscribe: (() => void) | undefined;
@@ -196,6 +197,10 @@ export class StoredPullJobsPlugin implements Plugin {
         for (const { packageId, outcome } of await this.enqueue(() => this.sync(evt.name))) {
             const job = `job '${evt.name}'${packageId === undefined ? '' : ` of package '${packageId}'`}`;
             if (outcome.scheduled) {
+                if (outcome.movedFrom !== undefined) {
+                    notices.push(`${job} now runs in organization '${outcome.job.organization}' and no longer in '${outcome.movedFrom}': `
+                        + 'one job runs in one organization. To pull into both, save a second job under another name.');
+                }
                 const notice = await this.mappingNotice(outcome.job, packageId);
                 if (notice !== undefined) notices.push(`${job} is scheduled, and ${notice}`);
             } else if (outcome.why === 'refused') {
@@ -271,7 +276,9 @@ export class StoredPullJobsPlugin implements Plugin {
         const { job } = outcome;
         const { packageId } = stored;
         const signature = JSON.stringify(job);
-        if (this.held.get(key)?.signature === signature) return outcome;
+        const before = this.held.get(key);
+        if (before?.signature === signature) return outcome;
+        const organization = resolveJobOrganization(job);
         const ctx = this.ctx!;
         const mapping = job.pull!.mapping;
         try {
@@ -286,7 +293,7 @@ export class StoredPullJobsPlugin implements Plugin {
                     appId: packageId ?? 'environment',
                     jobName: name,
                     mapping,
-                    organization: resolveJobOrganization(job),
+                    organization,
                     ...(packageId !== undefined ? { callerPackageId: packageId } : {}),
                 }),
                 job.retryPolicy || job.timeoutMs ? { retryPolicy: job.retryPolicy, timeoutMs: job.timeoutMs } : undefined,
@@ -299,9 +306,10 @@ export class StoredPullJobsPlugin implements Plugin {
                 message: `the job service did not accept its schedule (${err instanceof Error ? err.message : String(err)})`,
             };
         }
-        this.held.set(key, { name, signature });
+        this.held.set(key, { name, signature, organization });
         ctx.logger.info(`${TAG} scheduled job '${name}'`, { job: name, scheduledAs: key, mapping });
-        return outcome;
+        const movedFrom = before?.organization;
+        return movedFrom !== undefined && organization !== undefined && movedFrom !== organization ? { ...outcome, movedFrom } : outcome;
     }
 
     /** Everything that decides whether a stored job runs here, in the order a reader would fix it. */
@@ -407,8 +415,11 @@ export class StoredPullJobsPlugin implements Plugin {
     /**
      * The environment's active `job` rows, or the one of `name`. A row of a
      * package that is switched off is left out, as every served read leaves its
-     * items out, and so is a row of a legacy organization's layer. A row that
-     * cannot be read back is answered with no body, which is refused by name.
+     * items out, and so is a row of a legacy organization's layer. So is a row
+     * the reads decline: one left over beside a packaged job of its name, which
+     * the package seals. The packaged job runs, and the protocol's boot census
+     * names the row. A row that cannot be read back is answered with no body,
+     * which is refused by name.
      */
     private async readStoredJobs(name?: string): Promise<StoredJob[]> {
         const engine = this.service<IObjectQLEngine & { getDriverForObject?(object: string): unknown }>('objectql');
@@ -420,8 +431,9 @@ export class StoredPullJobsPlugin implements Plugin {
         if (rows.length === 0) return [];
         const legacy = await readLegacyOrganizationRows(engine.getDriverForObject?.(SYS_METADATA));
         const registry = this.service<{ registry?: { isPackageDisabled?(id?: string): boolean } }>('objectql')?.registry;
+        const protocol = this.service<JobStoreProtocol>('protocol');
         return rows
-            .filter((row) => !legacy.has(String(row.id)))
+            .filter((row) => !legacy.has(String(row.id)) && protocol?.declinesStoredRow?.(JOB_TYPE, row.name, row) !== true)
             .map((row): StoredJob => {
                 let body: unknown;
                 try {

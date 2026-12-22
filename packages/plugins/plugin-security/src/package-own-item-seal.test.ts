@@ -178,6 +178,8 @@ const BODY: Record<string, Row> = {
   ai_context: { object: 'sys_user', fields: ['name'] },
   knowledge_source: { source: { kind: 'object', object: 'hr_kb', content: ['title'] } },
   agent: { instructions: 'do it', skills: [] },
+  // [ADR-0153 D11] The one run form a stored job has.
+  job: { schedule: { type: 'interval', intervalMs: 60_000 }, pull: { mapping: 'qa_probe_mapping' } },
 };
 const bodyOf = (type: string, name: string, caption: string): Row => {
   const body: Row = { ...((getMetadataCreateSeed(type) as Row | undefined) ?? {}), ...(BODY[type] ?? {}), name };
@@ -205,6 +207,10 @@ type Proto = {
   publishPackageDrafts(req: { packageId: string }): Promise<{ outcome: string; failed: Array<{ name: string; code?: string }> }>;
   revertCommit(req: { commitId: string; packageId?: string }): Promise<{ reverted: Array<{ type: string; name: string; action: string }>; failed: Array<{ type: string; name: string; code?: string }> }>;
 };
+
+/** [ADR-0153 D11] The host schedules stored jobs: without this projector the save door answers a `job` 501. */
+const schedulesJobs = (protocol: unknown) =>
+  (protocol as ObjectStackProtocolImplementation).registerMutationProjector('job', async () => undefined);
 
 /** The composition: `shippers` ship X of `type` (its body carrying `shipExtra`), every package of {@link NS} installed, in `order`, on an environment kernel. */
 function composition(type: string, order: Order, shippers: readonly string[] = [CRM], shipExtra: Row = {}) {
@@ -239,6 +245,7 @@ function composition(type: string, order: Order, shippers: readonly string[] = [
   }
   const engine = makeFakeEngine(registry);
   const protocol = new ObjectStackProtocolImplementation(engine as never, () => new Map(), ENV) as unknown as Proto;
+  schedulesJobs(protocol);
   return { registry, engine, protocol };
 }
 

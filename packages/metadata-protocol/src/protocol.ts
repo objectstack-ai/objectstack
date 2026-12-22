@@ -9604,7 +9604,7 @@ export class ObjectStackProtocolImplementation implements
      *   'active'`. That branch is gone; the skip is what always kept this
      *   pass away from it.)
      *
-     *   Today those are the code-only types, `job` and `api` among them (see
+     *   Today those are the code-only types, `queue` and `api` among them (see
      *   their entries in `metadata-plugin.zod.ts`). `agent` took this branch
      *   until ADR-0164 D1 opened it to customer authoring (#40903): its rows
      *   now have the ordinary write path and migrate like any

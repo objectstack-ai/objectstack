@@ -166,10 +166,11 @@ export const SysJob = ObjectSchema.create({
     // writer is `DbJobAdapter`, which upserts under a SYSTEM context and looks
     // its rows up by `where: { name }` with no organization dimension — a
     // per-organization key would make that lookup ambiguous rather than fix
-    // anything. The `job` metadata type is closed to tenants on all three
-    // flags (`allowEnvironmentOverlay: false` — "no environment fork of a
-    // packaged job" — plus
-    // `allowRuntimeCreate: false` and `supportsOverlay: false`), and `enable`
+    // anything. No organization forks a `job`
+    // (`allowEnvironmentOverlay: false`, `supportsOverlay: false`). A `pull` job
+    // saved at runtime (`allowRuntimeCreate`, ADR-0153 D11) is one row of the
+    // installation per (package, name), and its row here is named by both:
+    // `runtime:<packageId>:<name>`. `enable`
     // below advertises no generic write verb at all. ADR-0120's S5 inventory
     // names `sys_job.name` outright as one of the engine idempotency keys that
     // are platform-wide by construction.

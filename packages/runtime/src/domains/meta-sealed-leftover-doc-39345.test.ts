@@ -49,7 +49,7 @@ interface Booted { kernel: ObjectKernel; engine: ObjectQL }
 /**
  * Boots the host-config kernel over `root`'s database. `ships` adds the
  * holder's shipped items: the doc by default, or `items` ([#39652]: a
- * manifest's collections, e.g. `{ jobs: [...], hooks: [...] }`).
+ * manifest's collections, e.g. `{ apis: [...], hooks: [...] }`).
  */
 async function boot(root: string, ships: boolean, items?: Record<string, unknown[]>): Promise<Booted> {
     const kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false });
@@ -170,18 +170,20 @@ describe('[#39345] a package-less doc row beside one enabled holder: the census 
 
 /**
  * [#39652] The same host-config kernel (no `environmentId`), with the holder
- * shipping a `job` and a `hook` and the database holding a package-less row of
+ * shipping an `api` and a `hook` and the database holding a package-less row of
  * each name. The census agrees with the delete door on this kernel, as the
  * step-18 entry `package-less-row-exact-address-by-type-class` declares: a
  * `hook` row is sealed against removal (no delete prescribed, and the delete
- * answers 403), while a `job` row, a type that allows no runtime creation,
- * keeps the old remedy and the delete removes it.
+ * answers 403), while an `api` row, a type that allows no runtime creation,
+ * keeps the old remedy and the delete removes it. `job` stood here until
+ * ADR-0153 D11 opened its `pull` form to runtime creation: it is sealed like
+ * `hook` since (`protocol-sealed-overlay-report-39345.test.ts`).
  *
  * FROM (`78431c12`, measured by the L1 reviewer on this rig): the census told
- * the job row it was sealed against removal, and the delete removed it.
+ * the row (then a `job`) it was sealed against removal, and the delete removed it.
  */
 describe('[#39652] host-config kernel: the census remedy matches what the package-less delete does', () => {
-    const JOB = { name: 'shared_job', label: 'alpha job', schedule: { type: 'cron', expression: '0 0 * * *' }, handler: 'alpha_job' };
+    const API = { name: 'shared_api', path: '/api/v1/shared', method: 'GET', type: 'object_operation', target: 'x', summary: 'alpha api' };
     const HOOK = { name: 'shared_hook', object: '*', events: ['beforeInsert'], body: { language: 'js', source: 'return;' } };
     let root: string;
     let booted: Booted | undefined;
@@ -197,9 +199,9 @@ describe('[#39652] host-config kernel: the census remedy matches what the packag
 
     beforeAll(async () => {
         root = mkdtempSync(join(tmpdir(), 'os-sealed-leftover-host-config-'));
-        const items = { jobs: [JOB], hooks: [HOOK] };
+        const items = { apis: [API], hooks: [HOOK] };
         const first = await boot(root, false, items);
-        for (const [type, body] of [['job', { ...JOB, label: 'env job' }], ['hook', { ...HOOK, events: ['afterInsert'] }]] as const) {
+        for (const [type, body] of [['api', { ...API, summary: 'env api' }], ['hook', { ...HOOK, events: ['afterInsert'] }]] as const) {
             await first.engine.insert('sys_metadata', {
                 type, name: body.name, namespace: 'default', package_id: null, scope: 'platform', strategy: 'merge', state: 'active', version: 1,
                 metadata: JSON.stringify(body),
@@ -223,17 +225,17 @@ describe('[#39652] host-config kernel: the census remedy matches what the packag
     it('precondition: a host-config kernel, and both names sealed managed items', () => {
         const protocol = booted!.kernel.getService<any>('protocol');
         expect(protocol.environmentId).toBeUndefined();
-        expect(protocol.isSealedManagedItem('job', JOB.name)).toBe(true);
+        expect(protocol.isSealedManagedItem('api', API.name)).toBe(true);
         expect(protocol.isSealedManagedItem('hook', HOOK.name)).toBe(true);
     });
 
-    it('the census tells the hook row it is sealed against removal and keeps the delete for the job row', () => {
+    it('the census tells the hook row it is sealed against removal and keeps the delete for the api row', () => {
         expect(census).toHaveLength(1);
         const line = census[0]!;
         expect(line).toContain(`hook×1 (${HOOK.name})`);
-        expect(line).toContain(`job×1 (${JOB.name})`);
+        expect(line).toContain(`api×1 (${API.name})`);
         expect(line).toContain('A row of type hook is sealed against removal as well');
-        expect(line).not.toMatch(/A row of type [^:]*job/);
+        expect(line).not.toMatch(/A row of type [^:]*api/);
         expect(line.endsWith('For every other row: To keep the change, re-express it as a new item under a new name '
             + '(a linkage-free clone of the managed item), then delete the stored row; otherwise delete the stored row.')).toBe(true);
     });
@@ -243,9 +245,9 @@ describe('[#39652] host-config kernel: the census remedy matches what the packag
         expect(await rowsOf('hook', HOOK.name)).toEqual([{ packageId: null, state: 'active' }]);
     });
 
-    it('the job: the delete naming no package removes the row, as the census prescribes', async () => {
-        expect(await rowsOf('job', JOB.name)).toEqual([{ packageId: null, state: 'active' }]);
-        expect(await remove('job', JOB.name)).toEqual({ ok: true, success: true, reset: true });
-        expect(await rowsOf('job', JOB.name)).toEqual([]);
+    it('the api: the delete naming no package removes the row, as the census prescribes', async () => {
+        expect(await rowsOf('api', API.name)).toEqual([{ packageId: null, state: 'active' }]);
+        expect(await remove('api', API.name)).toEqual({ ok: true, success: true, reset: true });
+        expect(await rowsOf('api', API.name)).toEqual([]);
     });
 });

@@ -1338,7 +1338,7 @@ export class ProtocolDiffDeleteLoadFacet {
         // ── Legacy raw-engine path: reachable in control-plane bootstrap
         // (`environmentId === undefined`) for a code-only type — one whose
         // registry entry sets BOTH `allowEnvironmentOverlay: false` and
-        // `allowRuntimeCreate: false` (today `job` and `agent`). No history
+        // `allowRuntimeCreate: false` (today `queue` and `api`, among others). No history
         // row, no watch event — these types don't participate in the
         // change-log model, and `SysMetadataRepository.assertAllowed()` would
         // 403 the delete outright.

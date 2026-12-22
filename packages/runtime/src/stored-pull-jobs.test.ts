@@ -45,6 +45,8 @@ function harness(options: { without?: string[] } = {}) {
     const mappings = new Map<string, unknown>([[MAPPING.name, MAPPING]]);
     const organizations = new Set(['org_1']);
     const disabledPackages = new Set<string>();
+    /** Ids of rows every served read declines: a package seals the name they are left over beside. */
+    const declined = new Set<unknown>();
     const scheduled = new Map<string, (ctx: unknown) => Promise<unknown>>();
     const hooks = new Map<string, () => Promise<unknown>>();
     let gate: (ctx: unknown) => Promise<void> = async () => { throw new Error('no gate'); };
@@ -67,6 +69,7 @@ function harness(options: { without?: string[] } = {}) {
                 if (!mappings.has(name)) throw new Error('not found');
                 return { item: mappings.get(name) };
             },
+            declinesStoredRow: (_type: string, _name: unknown, r?: Record<string, unknown>) => declined.has(r?.id),
         },
         objectql: {
             getObject: (name: string) => ({ name }),
@@ -90,7 +93,7 @@ function harness(options: { without?: string[] } = {}) {
     } as unknown as PluginContext;
     const plugin = new StoredPullJobsPlugin();
     return {
-        rows, mappings, organizations, disabledPackages, scheduled, jobs, pull, logger, plugin,
+        rows, mappings, organizations, disabledPackages, declined, scheduled, jobs, pull, logger, plugin,
         start: async () => { await plugin.init(ctx); await plugin.start(ctx); },
         fire: (event: string) => hooks.get(event)!(),
         wrote: (state: 'active' | 'draft' | 'deleted' = 'active') => projector({ type: 'job', name: NAME, state }),
@@ -176,6 +179,19 @@ describe('the scheduled set follows the stored rows', () => {
         h.disabledPackages.add(other);
         await h.fire('metadata:reloaded');
         expect([...h.scheduled.keys()].sort()).toEqual([KEY, storedPullJobKey(NAME)].sort());
+    });
+
+    it('a row the reads decline is not scheduled, and one that comes to be declined is stopped', async () => {
+        const h = harness();
+        await h.start();
+        const left = row(job(), { package_id: null });
+        h.rows.push(left, row(job()));
+        await h.fire('kernel:ready');
+        expect([...h.scheduled.keys()].sort()).toEqual([KEY, storedPullJobKey(NAME)].sort());
+
+        h.declined.add(left.id);
+        await h.fire('metadata:reloaded');
+        expect([...h.scheduled.keys()]).toEqual([KEY]);
     });
 
     it('no key equals the one a package\'s own job of that name is scheduled under', () => {
@@ -306,6 +322,24 @@ describe('the organization, under a walled posture (ADR-0153 D8)', () => {
         h.rows.splice(0, 1, row(job({ organization: 'org_1' })));
         await h.wrote();
         expect([...h.scheduled.keys()]).toEqual([KEY]);
+    });
+
+    it('an edit that names another organization moves the one job there, and the answer says it left the first', async () => {
+        const h = harness();
+        h.organizations.add('org_2');
+        await h.start();
+        h.rows.push(row(job({ organization: 'org_1' })));
+        expect(await h.wrote()).toBeUndefined();
+
+        h.rows[0]!.metadata = JSON.stringify(job({ organization: 'org_2' }));
+        const moved = await h.wrote() as { notice?: string };
+        expect(moved.notice).toContain("now runs in organization 'org_2' and no longer in 'org_1'");
+        expect(moved.notice).toContain('another name');
+        expect([...h.scheduled.keys()]).toEqual([KEY]);
+
+        // CONTROL: an edit that keeps the organization has nothing to say.
+        h.rows[0]!.metadata = JSON.stringify(job({ organization: 'org_2', label: 'Renamed' }));
+        expect(await h.wrote()).toBeUndefined();
     });
 
     it('CONTROL: under `single` neither is asked', async () => {

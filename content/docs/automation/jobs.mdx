@@ -457,6 +457,9 @@ curl -X PUT "$OS_URL/api/v1/meta/job/orders_pull_hourly?package=com.example.ops"
   `StoredPullJobsPlugin` from `@objectstack/runtime`.
 - **Its name on the job service.** `sys_job` holds it as
   `runtime:<packageId>:<name>`, so it never replaces a packaged job of the same name.
+- **One name in a package is one job.** Saving it with another `organization` moves
+  the job there, and `projectionApplied` carries a `notice` that it no longer runs in
+  the first. To pull into two organizations, save two jobs under two names.
 
 ## The organization a job runs as
 
