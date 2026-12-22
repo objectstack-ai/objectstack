@@ -1,12 +1,12 @@
 ---
-'@objectstack/metadata-protocol': minor
-'@objectstack/spec': minor
+'@objectstack/metadata-protocol': patch
+'@objectstack/spec': patch
 ---
 
 fix(metadata-protocol)!: a per-item rollback naming no package is refused beside another package's own item, never written over it
 
 Clause-②: no (narrowing) — a rollback naming no package is refused 409 beside another package's own item, where it restored that package's earlier version
-Metadata-protocol: narrowed
+Metadata-protocol: none
 
 <!-- adr-0087: registered own-item-bare-rollback-refused -->
 
