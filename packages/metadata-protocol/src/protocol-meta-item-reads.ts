@@ -831,6 +831,12 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
          * envelope.
          */
         environmentRow?: boolean;
+        /**
+         * [#42708] The item face's judgment of a draft a disable withholds
+         * (`withheldByDisable`): the draft-overlay preview serves no draft it
+         * withholds and answers the published read, as when none is stored.
+         */
+        withholdsDraft?: (draft: unknown) => Promise<boolean>;
     } = {}) {
     // #4432 — CANONICAL TYPE KEY. See {@link canonicalMetaType}.
     request = canonicalizeMetaRequestType(request);
@@ -1193,7 +1199,10 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
                 // overlay type's package-less draft of a name two or more
                 // packages hold is refused naming every holder. A draft that
                 // is not the address's own falls through to the active read.
-                if (!exactAddress || exactQualifierItem(host, request, exactAddress, previewed, member) === previewed) {
+                // [#42708] …and so does a draft a disable withholds, which the
+                // strict draft read answers `404 NO_DRAFT` for.
+                if ((!exactAddress || exactQualifierItem(host, request, exactAddress, previewed, member) === previewed)
+                    && await opts.withholdsDraft?.(previewed) !== true) {
                     return {
                         type: request.type,
                         name: request.name,
