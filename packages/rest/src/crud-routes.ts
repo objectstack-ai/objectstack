@@ -71,7 +71,7 @@ import type {
     DeleteDataRequest,
 } from '@objectstack/spec/api';
 import { zodIssuesToFields } from '@objectstack/spec/api';
-import { answerVariesByLanguage, LOCALIZED_ANSWER_VARY, validationFailure } from '@objectstack/types';
+import { answerVariesByLanguage, applyRetryAfter, LOCALIZED_ANSWER_VARY, validationFailure } from '@objectstack/types';
 import type { ServerScopedDataRequest } from './data-action-routes.js';
 import { applyDroppedFieldsHeader, logUnexpectedRouteError, mapDataError } from './error-response.js';
 import { earnedWriteDespiteStaleSummary } from './stale-summary-answer.js';
@@ -114,6 +114,7 @@ export interface CrudRouteHost {
  */
 function sendRefusal(res: any, mapped: { status: number; body: unknown }): void {
     if (answerVariesByLanguage(mapped.body)) res.header('Vary', [LOCALIZED_ANSWER_VARY]);
+    applyRetryAfter(res, mapped.body);
     res.status(mapped.status).json(mapped.body);
 }
 

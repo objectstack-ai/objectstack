@@ -38,6 +38,7 @@ import {
     UNDECLARED_HOOK_REFUSAL_CODE,
 } from './thrown-http-error.js';
 import { isScriptFaultMessage, sandboxBusinessMessage } from './sandbox-business-message.js';
+import { declaredNotReady } from './not-ready-answer.js';
 import { unevaluableHookConditionRefusal } from './hook-condition-refusal.js';
 import { refusalHeadOf } from '@objectstack/spec/api';
 
@@ -517,6 +518,7 @@ export function declaredServerFaultAnswer(
             ...(declaresServerFault({ status: declaredStatus, code: error?.code })
                 ? thrownCodeFields(error, declaredStatus)
                 : {}),
+            ...declaredNotReady(error),
         },
     };
 }

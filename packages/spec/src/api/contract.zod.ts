@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { QuerySchema } from '../data/query.zod';
 import { DurationMs } from '../shared/duration.zod';
 import { ErrorCode } from './error-code-ledger.zod';
-import { StandardErrorCode } from './errors.zod';
+import { RetryStrategy, StandardErrorCode } from './errors.zod';
 import { retiredStandardErrorCodeMessage } from './retired-error-codes';
 
 // ==========================================
@@ -281,6 +281,23 @@ export const ApiErrorSchema = lazySchema(() => z.object({
     + 'is the declaration — `true` is the only value.',
   ),
   category: z.string().optional().describe('Error category (e.g. validation, authorization)'),
+  /**
+   * Whether the same request may be sent again. Absent when the server makes no
+   * statement; no default is filled in, so absence never reads as "no".
+   *
+   * On a `503` that also carries `retryAfterSeconds`, this says the environment
+   * is not ready yet and the request was NOT executed, so sending it again
+   * after the wait is safe for a write as well as a read. The response repeats
+   * the wait in its `Retry-After` header.
+   *
+   * "Not executed" is the producer's promise. A server-side error is answered
+   * this way when it declares status `503` and a positive `retryAfterSeconds`;
+   * ⛔ code that may already have written something must not throw that shape.
+   * A `503` without these members (a store that cannot be read) promises nothing.
+   */
+  retryable: z.boolean().optional().describe('Whether the same request may be sent again. On a 503 with retryAfterSeconds: the environment is still starting and the request was not executed'),
+  retryStrategy: RetryStrategy.optional().describe('Recommended retry strategy'),
+  retryAfterSeconds: z.number().optional().describe('Seconds to wait before sending the request again; the Retry-After response header carries the same number'),
   /**
    * The numeric HTTP status, when a producer chooses to mirror it into the body.
    *
