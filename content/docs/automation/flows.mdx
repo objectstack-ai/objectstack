@@ -3568,6 +3568,34 @@ To branch on **which** event fired, test `previous` — it is empty on create
 { id: 'e_updated', source: 'start', target: 'on_update', condition: 'previous != null' },
 ```
 
+### When an after-trigger flow runs
+
+A flow on a `record-after-*` token runs once the write that triggered it is
+**committed**, and the save answers when the run has returned or paused. So:
+
+- **Other requests do not wait for the flow.** A slow outside call in it holds
+  up the save that started it, not the database connection the save used. A
+  bulk create runs one flow per row, one after another, in row order.
+- **A flow cannot undo the save.** A step that fails is recorded in the run
+  history; the record stays stored.
+- **A save that is rolled back starts no flow.** Inside a larger unit of work
+  (an atomic batch, a `ctx.api.transaction(...)`, a write a hook makes while
+  its own write is still open), the flow waits for the outermost commit, and
+  whoever opened that unit waits for the flow. Code later in the same unit
+  therefore does not see what the flow writes.
+- **The flow is not atomic with the save.** If the server stops between the
+  commit and the run, the record is stored and the flow did not run.
+
+The condition and the `record` / `previous` values are the ones at the moment
+of the write. To rewrite or refuse the write itself, use a
+[hook or a validation rule](/docs/automation/hooks#hooks-vs-flows).
+
+Two cases run the flow where the event fires instead. A `record-before-*` flow
+runs before the row is stored, inside any unit that is open. And when plugin
+code opened the transaction on the driver itself, not through
+`engine.transaction()`, the engine is never told when it commits, so an
+after-trigger flow runs inside it.
+
 ### Best practices
 
 ✅ **DO:**

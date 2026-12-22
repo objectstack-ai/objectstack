@@ -357,6 +357,10 @@ What this means when you write a blocking handler:
   to a worker that re-reads the record before acting rather than trusting the
   event on its own.
 
+A [flow](/docs/automation/flows#when-an-after-trigger-flow-runs) on a
+`record-after-*` trigger is not part of the unit: it runs once the unit commits,
+never when it rolls back, and whoever opened the unit waits for it.
+
 Before hooks carry no such caveat: they run before the write is issued, and
 throwing from one refuses the operation outright. A `before*` hook's own
 `ctx.api` writes are inside the unit its row of the table above opens, so they
