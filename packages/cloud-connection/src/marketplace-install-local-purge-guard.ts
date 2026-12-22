@@ -42,8 +42,9 @@
  * history). Those exist because the sample row exists and go with it. It is the
  * line the engine draws for an organization's delete (`outlivesOrganization`),
  * read from the object's declaration, never from a list of names. Everything
- * else counts as a person's, a row a package's hook created included: keeping
- * one sample row too many can be undone, deleting one record too many cannot.
+ * else counts as a person's, a row a package's hook created included: one
+ * sample row too many can be deleted later, while a record too many is gone
+ * from the app, in the recycle bin at best.
  *
  * ## Scope
  *
