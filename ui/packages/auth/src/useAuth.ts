@@ -32,6 +32,8 @@ export function useAuth(): AuthContextValue {
       session: null,
       isAuthenticated: false,
       sessionEndedBySignOut: false,
+      signOutReturnTo: null,
+      clearSignOutReturnTo: () => { /* no-op outside a provider */ },
       isAuthEnabled: false,
       isLoading: false,
       error: null,

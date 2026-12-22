@@ -21,7 +21,7 @@
 
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, cleanup, fireEvent, waitFor } from '@testing-library/react';
-import { MemoryRouter, Routes, Route, useNavigate } from 'react-router-dom';
+import { BrowserRouter, MemoryRouter, Routes, Route, useNavigate } from 'react-router-dom';
 import { AuthProvider, useAuth, createAuthClient } from '@object-ui/auth';
 import type { AuthClient } from '@object-ui/auth';
 import { LoginPage } from '../LoginPage';
@@ -298,5 +298,94 @@ describe('LoginPage — direct sign-in after an explicit sign-out', () => {
     } finally {
       sessionStorage.clear();
     }
+  });
+});
+
+/**
+ * `signOut({ returnTo })` through the identity provider (objectstack#42893):
+ * the real client signs out, the provider brings the tab back to the sign-in
+ * page, and the page is opened for the invitation. A `BrowserRouter`, since the
+ * direct sign-in's return address is read off the document's own URL.
+ */
+describe('LoginPage — back from a sign-out that asked for the invitation', () => {
+  const INVITATION = '/accept-invitation/inv-1';
+  const REDIRECT = `?redirect=${encodeURIComponent(INVITATION)}`;
+
+  async function signOutThroughProvider(features: Record<string, unknown>) {
+    const json = (body: unknown) =>
+      new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    const client = createAuthClient({
+      baseURL: '/api/v1/auth',
+      fetchFn: vi.fn(async (input: string | URL | Request) =>
+        String(input instanceof Request ? input.url : input).endsWith('/config')
+          ? json({ success: true, data: { features } })
+          : json({ success: true, url: 'https://idp.example.com/end-session', redirect: true }),
+      ),
+    });
+    await client.signOut({ returnTo: INVITATION });
+  }
+
+  function loadLogin(search: string, config: unknown) {
+    window.history.replaceState({}, '', `/login${search}`);
+    const client = {
+      getSession: vi.fn().mockResolvedValue(null),
+      getConfig: vi.fn().mockResolvedValue(config),
+    } as unknown as AuthClient;
+    return render(
+      <AuthProvider authUrl="/api/v1/auth" client={client}>
+        <BrowserRouter>
+          <LoginPage />
+        </BrowserRouter>
+      </AuthProvider>,
+    );
+  }
+
+  afterEach(() => {
+    sessionStorage.clear();
+    window.history.replaceState({}, '', '/');
+  });
+
+  it('with no direct sign-in: the form is drawn for the invitation, and a reload keeps it', async () => {
+    await signOutThroughProvider({});
+    loadLogin('', {});
+    await screen.findByLabelText('Email');
+    expect(window.location.search).toBe(REDIRECT);
+  });
+
+  it('afterSignOut hold: holds as before, and signing in again returns to the invitation', async () => {
+    await signOutThroughProvider({ ...ON.features, afterSignOut: 'hold' });
+    loadLogin('', ON);
+    const retry = await screen.findByTestId('direct-sign-in-retry-button');
+    expect(window.location.replace).not.toHaveBeenCalled();
+    fireEvent.click(retry);
+    expect(window.location.replace).toHaveBeenCalledWith(doorFor(`/login${REDIRECT}&direct=returned`));
+  });
+
+  it('afterSignOut identity-provider: a sign-in that failed lands here still knowing the invitation', async () => {
+    await signOutThroughProvider({ ...ON.features, afterSignOut: 'identity-provider' });
+    loadLogin('?error=direct_sign_in_rate_limited', ON);
+    fireEvent.click(await screen.findByTestId('direct-sign-in-retry-button'));
+    expect(window.location.replace).toHaveBeenCalledWith(doorFor(`/login${REDIRECT}&direct=returned`));
+  });
+
+  it('CONTROL: a return path edited in the tab is dropped, and the page is drawn as before', async () => {
+    await signOutThroughProvider({});
+    const key = 'objectui:auth:signed-out-via-provider';
+    const note = JSON.parse(sessionStorage.getItem(key)!) as Record<string, unknown>;
+    expect(note.returnTo).toBe(INVITATION);
+    sessionStorage.setItem(key, JSON.stringify({ ...note, returnTo: 'https://elsewhere.example/x' }));
+    loadLogin('', {});
+    await screen.findByLabelText('Email');
+    expect(window.location.search).toBe('');
+  });
+
+  it.each([
+    ['its own ?redirect=', '?redirect=%2Fapps%2Fcrm'],
+    ["an OAuth client's hand-off", '?client_id=c&redirect_uri=https%3A%2F%2Fapp.example%2Fcb'],
+  ])('CONTROL: an address with %s keeps it', async (_label, search) => {
+    await signOutThroughProvider({});
+    loadLogin(search, {});
+    await screen.findByLabelText('Email');
+    expect(window.location.search).toBe(search);
   });
 });
