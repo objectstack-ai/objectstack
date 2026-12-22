@@ -1372,9 +1372,9 @@ Removing someone from an organization (**Remove Member**,
 `POST /api/v1/auth/organization/remove-member`), or their leaving it
 (`POST /api/v1/auth/organization/leave`), ends their access through that
 membership on the next request. It deletes the membership, the person's team
-memberships in the organization, and the administrator permission set their
-`owner` or `admin` tier gave them. The rest of what they held there is kept, and
-works again if they become a member again:
+memberships in the organization, their linked Slack account there, and the
+administrator permission set their `owner` or `admin` tier gave them. What the
+table lists as kept works again if they become a member again:
 
 | What the person held | While they are out | When they are a member again |
 |---|---|---|
@@ -1382,6 +1382,7 @@ works again if they become a member again:
 | Positions, permission sets granted directly, business-unit memberships | Kept, not applied | Apply again |
 | Records shared with them by name | Share kept, not applied | Shared with them again |
 | Team memberships | Deleted | Not restored: add them to the team again |
+| Linked Slack account | Deleted | Not restored: the person links it again |
 
 This happens as soon as the membership exists, whether an administrator adds
 the person with `add-member` or they accept a new invitation, and the response
