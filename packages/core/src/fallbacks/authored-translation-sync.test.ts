@@ -68,6 +68,22 @@ describe('authored-translation sync replays the conversion chain over stored row
     expect(line).toContain('os migrate meta --stored --apply');
   });
 
+  it.each([
+    // Retired after 19.0.0, on the 19 line: the release that last accepted it.
+    ['field-title-keys-to-parent', '19.0', {
+      objects: { crm_invoice_line: { fields: { invoice: { inlineTitle: '明细' } } } },
+    }],
+    // Retired by 18.0.0: the major below.
+    ['translation-per-app-settings-removed', '17', { settings: { mail: { title: '邮件' } } }],
+  ] as const)('names the start `%s` is replayed from: %s', async (conversionId, start, groups) => {
+    const warn = vi.fn();
+    await readAuthoredTranslationLayer(engineOf([row('zh-CN', { locale: 'zh-CN', ...groups })]), { warn });
+
+    const line = warn.mock.calls.map((c) => String(c[0])).find((l) => l.includes(`'${conversionId}'`));
+    expect(line).toBeDefined();
+    expect(/os migrate meta --from ([\d.]+)/.exec(line!)?.[1]).toBe(start);
+  });
+
   it('warns once per row per wiring, not on every sync', async () => {
     const warn = vi.fn();
     const warnedConversions = new Set<string>();

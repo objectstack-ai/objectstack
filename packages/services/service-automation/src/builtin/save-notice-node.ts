@@ -5,8 +5,9 @@
  * set in motion (#28251).
  *
  * The flow face of the save `notice` the create / update answer carries. The
- * record-change trigger runs a flow INSIDE the write that fired it and hands
- * the run that write's channel (`AutomationContext.saveNotice`), which wraps
+ * record-change trigger runs a flow while the write that fired it still waits
+ * to answer (an after-event flow once that write's unit of work has committed,
+ * #42804), and hands the run that write's channel (`AutomationContext.saveNotice`), which wraps
  * the hook face of the write's own listener (`HookContext.notice`): this node
  * renders its message and sets it there. One channel, never a second.
  *

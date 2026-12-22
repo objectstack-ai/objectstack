@@ -77,6 +77,53 @@ function fixtureTree(files: Record<string, string>) {
 /** Fixture scans pass their own file list and switch the floors off. */
 const scanFixture = (root: string, files: string[]) => scan(root, { files, floors: {} });
 
+/**
+ * A throwaway git repo holding the gate's whole import graph plus `files`, the
+ * fixture alone `git add`ed, so `main()` can be driven end to end over a tree
+ * the test chose.
+ *
+ * The gate resolves its repo root from its OWN location, never from `cwd`, so
+ * pointing a child process at another directory would still scan THIS tree.
+ * Copying the scripts is what moves the root. It also keeps a child run's cost
+ * proportional to the fixture rather than to the repository: a whole-tree scan
+ * inside a test body is bounded by the test timeout, and on a loaded CI runner
+ * it did not fit.
+ */
+function probeRepo(files: Record<string, string> = {}) {
+  const probe = fs.mkdtempSync(path.join(os.tmpdir(), 'check-vi-mock-probe-'));
+  fs.mkdirSync(path.join(probe, 'scripts'));
+  for (const f of ['check-vi-mock-specifiers.mjs', 'invoked-as.mjs', 'js-comment-mask.mjs']) {
+    fs.copyFileSync(path.join(repoRoot, 'scripts', f), path.join(probe, 'scripts', f));
+  }
+  for (const [rel, body] of Object.entries(files)) {
+    const full = path.join(probe, rel);
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    fs.writeFileSync(full, body);
+  }
+  execFileSync('git', ['init', '-q'], { cwd: probe });
+  // Only the fixture is tracked, so the copied scripts stay out of the census.
+  const tops = [...new Set(Object.keys(files).map((f) => f.split('/')[0]))];
+  if (tops.length > 0) execFileSync('git', ['add', '--', ...tops], { cwd: probe });
+  return probe;
+}
+
+/** Run the gate's `main()` inside a probe, then delete the probe; hands back exit status and output. */
+function runGateIn(probe: string) {
+  try {
+    const stdout = execFileSync('node', ['scripts/check-vi-mock-specifiers.mjs'], {
+      cwd: probe,
+      encoding: 'utf8',
+      stdio: 'pipe',
+    });
+    return { status: 0, output: stdout };
+  } catch (err) {
+    const e = err as { status: number; stdout: string; stderr: string };
+    return { status: e.status, output: `${e.stdout}${e.stderr}` };
+  } finally {
+    fs.rmSync(probe, { recursive: true, force: true });
+  }
+}
+
 // ---------------------------------------------------------------------------
 // The pattern
 // ---------------------------------------------------------------------------
@@ -344,29 +391,9 @@ describe('non-vacuity — the population refuses to collapse', () => {
     // with CI — the two assertions above are about the scan's return value, and
     // a `main()` that swallowed `vacuous` would pass both.
     //
-    // The gate resolves its repo root from its OWN location, never from `cwd`,
-    // so pointing a child process at an empty directory would still scan THIS
-    // tree and exit 0. The probe therefore copies the whole import graph into a
-    // throwaway git repo and runs it from there.
-    const probe = fs.mkdtempSync(path.join(os.tmpdir(), 'check-vi-mock-empty-'));
-    fs.mkdirSync(path.join(probe, 'scripts'));
-    for (const f of ['check-vi-mock-specifiers.mjs', 'invoked-as.mjs', 'js-comment-mask.mjs']) {
-      fs.copyFileSync(path.join(repoRoot, 'scripts', f), path.join(probe, 'scripts', f));
-    }
-    execFileSync('git', ['init', '-q'], { cwd: probe });
-
-    let status = 0;
-    let output = '';
-    try {
-      // Nothing is `git add`ed, so `git ls-files` succeeds and returns nothing.
-      execFileSync('node', ['scripts/check-vi-mock-specifiers.mjs'], { cwd: probe, encoding: 'utf8' });
-    } catch (err) {
-      const e = err as { status: number; stdout: string; stderr: string };
-      status = e.status;
-      output = `${e.stdout}${e.stderr}`;
-    } finally {
-      fs.rmSync(probe, { recursive: true, force: true });
-    }
+    // An empty fixture: nothing is `git add`ed, so `git ls-files` succeeds and
+    // returns nothing (see `probeRepo` for why a probe at all).
+    const { status, output } = runGateIn(probeRepo());
     expect(status, 'an empty scan must be RED — a green here is the defect itself').toBe(1);
     expect(output).toMatch(/population COLLAPSED/);
     expect(output, 'the message must name which counters collapsed').toMatch(/sources: found 0, floor is/);
@@ -403,9 +430,29 @@ describe('repo state — the gate is green on this tree', () => {
     const line = summarise(result);
     expect(line).toMatch(/\d+ tracked source file\(s\)/);
     expect(line).toMatch(/\d+ relative specifier\(s\) resolved/);
-    const out = execFileSync('node', ['scripts/check-vi-mock-specifiers.mjs'], { cwd: repoRoot, encoding: 'utf8' });
-    expect(out).toMatch(/check-vi-mock-specifiers: OK/);
-    expect(out).toContain(`${result.census.relative} relative specifier(s) resolved`);
+
+    // The verdict line itself, end to end through `main()`, over a fixture tree
+    // that clears every floor rather than over this repository: `result` above
+    // is this tree's scan, computed once at collection time, and a second
+    // whole-tree scan in a child process does not fit the test timeout on a
+    // loaded runner. `main()` prints the same line for any tree it accepts.
+    // The counters are chosen apart, so a line that printed one in another's
+    // place does not match.
+    const files: Record<string, string> = { 'pkg/src/target.ts': 'export const t = 1;\n' };
+    const relative = FLOORS.relative + 3;
+    for (let i = 0; i < FLOORS.testFiles + 7; i++) {
+      const body = i < relative ? [mockCall('../target'), mockCall('@object-ui/i18n')] : [mockCall('@object-ui/i18n')];
+      files[`pkg/src/__tests__/case${i}.test.ts`] = `${body.join('\n')}\n`;
+    }
+    const probe = probeRepo(files);
+    const expected = scan(probe);
+    const { status, output } = runGateIn(probe);
+    expect(expected.vacuous, 'the fixture must clear every floor, or main() takes the RED path').toEqual([]);
+    expect(expected.census.relative).toBe(relative);
+    expect(status, output).toBe(0);
+    expect(output).toMatch(/check-vi-mock-specifiers: OK/);
+    expect(output).toContain(`${relative} relative specifier(s) resolved`);
+    expect(output).toContain(summarise(expected));
   });
 
   it('needs no install and no build — it is a cheap-tier gate', () => {
