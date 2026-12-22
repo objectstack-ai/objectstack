@@ -430,7 +430,8 @@ async function resolvePassword(
     try {
       await deps.assertPasswordComplexity(explicit);
     } catch (error) {
-      const e = error as { code?: string; message?: string } | null;
+      // The policy throws better-auth's `APIError`, whose code is on `body`.
+      const e = error as { code?: string; message?: string; body?: { code?: string } } | null;
       const refusal: EndpointResult = {
         status: 400,
         body: {
@@ -443,7 +444,9 @@ async function resolvePassword(
       };
       // Only the policy's own refusal is about the password; any other throw
       // keeps its message, which no sentence here would describe.
-      return e?.code === 'PASSWORD_POLICY_VIOLATION' ? passwordRefusalInWords(request, refusal, 'tooSimple') : refusal;
+      return (e?.code ?? e?.body?.code) === 'PASSWORD_POLICY_VIOLATION'
+        ? passwordRefusalInWords(request, refusal, 'tooSimple')
+        : refusal;
     }
     resolved = { password: explicit, generated: false };
   }

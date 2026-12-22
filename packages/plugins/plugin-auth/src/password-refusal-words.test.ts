@@ -14,6 +14,7 @@ import {
   type AdminActor,
   type AdminUserEndpointDeps,
 } from './admin-user-endpoints.js';
+import { assertPasswordComplexity } from './auth-manager-password-session-policy.js';
 import { DEV_SEED_PASSWORD_CHOICE_REFUSAL } from './dev-seed-credential.js';
 
 const ACTOR: AdminActor = { id: 'admin-1', email: 'admin@example.com' };
@@ -22,9 +23,9 @@ const TOO_SIMPLE = 'Password must include at least 3 of: uppercase, lowercase, d
 /** Every shipped pack, by the language tag its Console sends. */
 const LANGUAGES = Object.keys(SetupAppTranslations);
 
-const complexityRefusal = async () => {
-  throw Object.assign(new Error(TOO_SIMPLE), { code: 'PASSWORD_POLICY_VIOLATION' });
-};
+/** The policy itself, so the refusal is the error it really throws. */
+const complexityPolicy = (password: string) =>
+  assertPasswordComplexity.call({ config: { passwordRequireComplexity: true, passwordMinClasses: 3 } as never }, password);
 
 interface Door {
   name: string;
@@ -42,7 +43,7 @@ async function refuse(
   door: Door,
   password: string,
   language?: string,
-  assertPasswordComplexity: AdminUserEndpointDeps['assertPasswordComplexity'] = async () => undefined,
+  policy: AdminUserEndpointDeps['assertPasswordComplexity'] = async () => undefined,
 ) {
   const write = vi.fn();
   const deps = {
@@ -52,7 +53,7 @@ async function refuse(
       internalAdapter: { findUserById: write, findAccounts: write, updatePassword: write, createAccount: write },
     }),
     getDataEngine: () => ({ update: write, insert: write }),
-    assertPasswordComplexity,
+    assertPasswordComplexity: policy,
     noteMustChangePasswordIssued: write,
   } as unknown as AdminUserEndpointDeps;
   const request = new Request(`http://localhost/api/v1/auth/admin/${door.name}`, {
@@ -78,7 +79,7 @@ const CASES = [
   {
     name: 'too few kinds of character',
     password: 'alllowercase',
-    complexity: complexityRefusal,
+    complexity: complexityPolicy,
     answers: { status: 400, code: 'PASSWORD_POLICY_VIOLATION', message: TOO_SIMPLE },
     zh: '密码过于简单。请设置同时包含大写字母、小写字母、数字和符号的密码。',
     holds: '',
