@@ -258,10 +258,9 @@ query against a shifted time window.
 import type { DashboardWidget } from '@objectstack/spec/ui';
 
 const widgets: DashboardWidget[] = [
-// Metric — WoW delta
-{ id: 'done_this_week', type: 'metric', dataset: 'crm_task_metrics', values: ['task_count'],
-  filter: { owner_id: '{current_user_id}', status: 'done',
-            completed_at: { $gte: '{week_start}' } },
+// WoW delta; `done_count` counts `status: 'done'`
+{ id: 'done_this_week', type: 'metric', dataset: 'crm_task_metrics', values: ['done_count'],
+  filter: { owner_id: '{current_user_id}', completed_at: { $gte: '{week_start}' } },
   compareTo: { kind: 'previousPeriod' } },
 
 // Bar — YoY overlay on a stable category set
