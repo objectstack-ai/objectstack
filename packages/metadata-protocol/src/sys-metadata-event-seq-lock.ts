@@ -57,7 +57,10 @@
  *
  * - A MySQL log with no numbered row yet has nothing to lock (locking the
  *   empty index is the gap lock above), so the first saves of a fresh
- *   database still meet each other as before this lock.
+ *   database can derive the same number. MySQL refuses only the loser's
+ *   statement, not its transaction, so the history append numbers the row
+ *   past the taken one and inserts it again
+ *   ({@link refusedStatementLeavesTransactionOpen}).
  * - A PostgreSQL session set to REPEATABLE READ or SERIALIZABLE reads its
  *   snapshot after the lock, as MySQL would without the locking read.
  * - The lock is held to commit, so a transaction that numbers a row and then
@@ -152,4 +155,47 @@ export async function lockEventLogAndReadNewestSeq(
         return seqOf(await run(sql.mysqlMax)) ?? 0;
     }
     return undefined;
+}
+
+/**
+ * Does a refused statement inside this transaction leave the transaction
+ * open, to be written in again? MySQL (InnoDB) rolls back the refused
+ * statement only; PostgreSQL aborts the whole transaction. Answers `true` for
+ * MySQL inside an open transaction, `false` everywhere else.
+ *
+ * The one caller is the history append on MySQL's empty-log path above
+ * ("Where it does not reach"): two first writers of a log with no numbered
+ * row take no lock and can derive the same number, and the loser numbers its
+ * row past the taken one, in its own transaction. ⛔ Never re-read under the
+ * lock there: the refusal left the loser holding a shared lock on the row it
+ * collided with, which is the row the lock asks for exclusively, and two
+ * losers would wait on each other.
+ */
+export function refusedStatementLeavesTransactionOpen(engine: unknown, table: string, context?: unknown): boolean {
+    const { driver, options } = legacyOrganizationRowsRead(engine, table, context);
+    if (options.transaction === undefined) return false;
+    return dialectOfDriver(driver as Parameters<typeof dialectOfDriver>[0]) === 'mysql';
+}
+
+/**
+ * Is `error` the engine's refusal of a history row on the `event_seq` key,
+ * and on no other? The engine's `DUPLICATE_RECORD` envelope names the field
+ * where the dialect's text names a column (PostgreSQL, SQLite); MySQL's names
+ * only the index, `'<table>.<index>'`, so there the driver's own text, kept
+ * as the envelope's `cause`, is read for the one index on `event_seq`. A
+ * refusal on the lineage key `(type, name, version)` is not this, and neither
+ * is a refusal whose key cannot be read.
+ */
+export function isEventSeqRefusal(error: unknown, table: string): boolean {
+    const refused = error as { code?: unknown; object?: unknown; field?: unknown; cause?: unknown } | null | undefined;
+    if (refused?.code !== 'DUPLICATE_RECORD' || refused.object !== table) return false;
+    if (refused.field !== undefined) return refused.field === 'event_seq';
+    const key = new RegExp(`'(?:[A-Za-z0-9_$]+\\.)?[A-Za-z0-9_$]*${table}_event_seq'`);
+    let cause: unknown = refused.cause;
+    for (let depth = 0; depth < 4 && cause !== null && typeof cause === 'object'; depth++) {
+        const c = cause as { message?: unknown; sqlMessage?: unknown; cause?: unknown };
+        if ([c.message, c.sqlMessage].some((text) => typeof text === 'string' && key.test(text))) return true;
+        cause = c.cause;
+    }
+    return false;
 }
