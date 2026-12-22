@@ -154,9 +154,11 @@ function repositoryOver(dialect: 'postgres' | 'mysql', opts: { failHistoryInsert
     });
     const engine = {
         getDriverForObject: (object: string) => (object.startsWith('sys_metadata') ? driver : undefined),
-        async find(table: string, q: { where: Row }) {
+        async find(table: string, q: { where: Row; limit?: number }) {
             if (table === HISTORY && Object.keys(q.where).length === 0) historyScans += 1;
-            return (table === HISTORY ? history : rows).filter((r) => matches(r, q.where)).map((r) => ({ ...r }));
+            const found = (table === HISTORY ? history : rows).filter((r) => matches(r, q.where));
+            const page = typeof q?.limit === 'number' ? found.slice(0, q.limit) : found;
+            return page.map((r) => ({ ...r }));
         },
         async findOne(table: string, q: { where: Row }) {
             assertEngineFindOnePredicate(table, q);
