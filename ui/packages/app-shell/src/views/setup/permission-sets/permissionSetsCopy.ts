@@ -151,6 +151,7 @@ const EN = {
   'ex.system': 'Long-term (granted by the system)',
   'ex.systemKept': 'Maintained by the platform',
   'ex.noEnd': 'Long-term · no end date',
+  'ex.atCreation': 'Long-term · given when the account was created',
   'ex.untilDate': 'Until {date}',
   'ex.left': '({n} days left)',
   'ex.from': 'From {date}',
@@ -481,6 +482,7 @@ const ZH: Record<PermissionSetsTableKey, string> = {
   'ex.system': '长期（系统授予）',
   'ex.systemKept': '由平台维护',
   'ex.noEnd': '长期 · 没有到期时间',
+  'ex.atCreation': '长期 · 创建账号时授予',
   'ex.untilDate': '至 {date}',
   'ex.left': '（还剩 {n} 天）',
   'ex.from': '{date} 起',
@@ -690,9 +692,10 @@ const HIERARCHY_SCOPE_RULE = 'hierarchy-scope-capability-required';
 
 /**
  * Whether a permission set's publish was refused for its hierarchy record
- * depths and for nothing else. That refusal carries no sentence for the
- * person, so each Setup dialog that can meet it says its own
- * (objectstack#42649, objectstack#42658); one that names another rule as well
+ * depths and for nothing else. The server's sentence names one grant and the
+ * change to make; each Setup dialog that can meet the refusal says its own,
+ * which also says what happened to the save and where to make that change
+ * (objectstack#42649, objectstack#42658). One that names another rule as well
  * keeps the server's.
  */
 export function refusedForHierarchyScope(error: unknown): boolean {
