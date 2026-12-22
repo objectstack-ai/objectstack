@@ -93,9 +93,11 @@ let calls: Array<{ method: string; path: string; body?: any }> = [];
  * `installed`: the ledger before the install; the install puts the entry (with sample data) in it.
  * `served`: what `GET …/sample-data` answers, per call (the n-th read gets the n-th entry, the last
  * repeats); a function is awaited, so a read can be held. Absent: the route answers 404.
+ * `purged`: what the purge answers in place of its 369 rows.
  */
-type Served = { count: number; unidentified?: number } | number | (() => Promise<{ count: number }>);
-async function boot(installData: Record<string, unknown>, opts: { installed?: Record<string, unknown>; served?: Served[] } = {}) {
+type Kept = { count: number; holdingRecords: number; needed: number };
+type Served = { count: number; unidentified?: number; kept?: Kept } | number | (() => Promise<{ count: number }>);
+async function boot(installData: Record<string, unknown>, opts: { installed?: Record<string, unknown>; served?: Served[]; purged?: { deleted: number; kept?: Kept } } = {}) {
   resetRuntimeConfigForTesting();
   calls = [];
   let ledger: Array<Record<string, unknown>> = opts.installed ? [opts.installed] : [];
@@ -128,8 +130,10 @@ async function boot(installData: Record<string, unknown>, opts: { installed?: Re
       return answer(200, { success: true, data: { manifestId: 'com.acme.crm', inserted: 482, updated: 0, skipped: 0, errors: 0, withSampleData: true } });
     }
     if (path === PURGE && method === 'POST') {
-      ledger = ledger.map((e) => ({ ...e, withSampleData: false }));
-      return answer(200, { success: true, data: { manifestId: 'com.acme.crm', deleted: 369, skipped: 0, errors: 0, withSampleData: false } });
+      const purged = opts.purged ?? { deleted: 369 };
+      const withSampleData = purged.kept !== undefined;
+      ledger = ledger.map((e) => ({ ...e, withSampleData }));
+      return answer(200, { success: true, data: { manifestId: 'com.acme.crm', skipped: 0, errors: 0, ...purged, withSampleData } });
     }
     if (path === '/api/v1/marketplace/packages/pkg_crm/versions/latest/manifest') {
       return answer(200, { success: true, data: { manifest: { id: 'com.acme.crm', version: '6.0.0', type: 'app' }, version: '6.0.0', version_id: 'ver_1' } });
@@ -432,6 +436,68 @@ describe('after a reload, the runtime\'s count fills the confirm and the banner 
     await screen.findByRole('button', { name: '«marketplace.detail.moreOptions»' });
     await act(async () => {});
     expect(countReads()).toEqual([]);
+  });
+});
+
+describe('sample rows that records people added depend on stay, and the page says how many (objectstack#43160)', () => {
+  const KEPT = { count: 2, holdingRecords: 1, needed: 1 };
+
+  async function openMenu() {
+    fireEvent.pointerDown(await screen.findByRole('button', { name: '«marketplace.detail.moreOptions»' }), { button: 0, ctrlKey: false });
+    return screen.findByRole('menuitem', { name: '«marketplace.detail.purgeSampleData»' });
+  }
+
+  it('the confirm says how many go and how many stay; the result says both, and the purge stays on offer', async () => {
+    await boot({ ...MANAGED }, {
+      installed: { ...ENTRY, withSampleData: true },
+      served: [{ count: 26, kept: KEPT }, { count: 0, kept: KEPT }],
+      purged: { deleted: 26, kept: KEPT },
+    });
+    render(<MarketplacePackagePage />);
+
+    fireEvent.click(await openMenu());
+    const dialog = await screen.findByTestId('purge-sample-data-dialog');
+    await waitFor(() => expect(dialog).toHaveTextContent('«marketplace.detail.purgeKept|count=2»'));
+    expect(dialog).toHaveTextContent('«marketplace.detail.purgeConfirmAtMost|count=26»');
+    expect(dialog).toHaveTextContent('«marketplace.detail.purgeConfirm»');
+
+    fireEvent.click(within(dialog).getByTestId('purge-sample-data-confirm'));
+    expect(await screen.findByText('«marketplace.detail.purgeSuccess|count=26» «marketplace.detail.purgeKept|count=2»')).toBeInTheDocument();
+
+    // Rows stayed, so the purge is still there, and its confirm no longer promises one.
+    await waitFor(() => expect(calls.filter((c) => c.path === COUNT)).toHaveLength(2));
+    const again = await openMenu();
+    expect(again).not.toHaveAttribute('aria-disabled', 'true');
+    fireEvent.click(again);
+    const second = await screen.findByTestId('purge-sample-data-dialog');
+    expect(second).toHaveTextContent('«marketplace.detail.purgeConfirmNone»');
+    expect(second).toHaveTextContent('«marketplace.detail.purgeKept|count=2»');
+    expect(second).not.toHaveTextContent('purgeConfirmAtMost');
+  });
+
+  it('a purge that could delete nothing says what stayed, never that no sample data was found', async () => {
+    await boot({ ...MANAGED }, {
+      installed: { ...ENTRY, withSampleData: true }, served: [{ count: 0, kept: KEPT }], purged: { deleted: 0, kept: KEPT },
+    });
+    render(<MarketplacePackagePage />);
+    fireEvent.click(await openMenu());
+    fireEvent.click(within(await screen.findByTestId('purge-sample-data-dialog')).getByTestId('purge-sample-data-confirm'));
+
+    expect(await screen.findByText('«marketplace.detail.purgeKept|count=2»')).toBeInTheDocument();
+    expect(screen.queryByText('«marketplace.detail.purgeNoData»')).not.toBeInTheDocument();
+  });
+
+  it('CONTROL: a count that keeps nothing draws no such line', async () => {
+    await boot({ ...MANAGED }, { installed: { ...ENTRY, withSampleData: true }, served: [{ count: 28 }], purged: { deleted: 28 } });
+    render(<MarketplacePackagePage />);
+    fireEvent.click(await openMenu());
+    const dialog = await screen.findByTestId('purge-sample-data-dialog');
+    await waitFor(() => expect(dialog).toHaveTextContent('«marketplace.detail.purgeConfirmAtMost|count=28»'));
+    expect(dialog).not.toHaveTextContent('purgeKept');
+    expect(dialog).not.toHaveTextContent('purgeConfirmNone');
+
+    fireEvent.click(within(dialog).getByTestId('purge-sample-data-confirm'));
+    expect(await screen.findByText('«marketplace.detail.purgeSuccess|count=28»')).toBeInTheDocument();
   });
 });
 

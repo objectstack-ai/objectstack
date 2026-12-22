@@ -210,3 +210,16 @@ describe('CONTROL: INTERNAL_ERROR keeps today\'s retryable behaviour', () => {
     expect(purge).not.toHaveAttribute('aria-disabled');
   });
 });
+
+describe('a cloud purge is confirmed in its own words (objectstack#43160)', () => {
+  it('it never promises that added records stay: the control plane keeps no sample row for them', async () => {
+    render(<MarketplacePackagePage />);
+
+    fireEvent.click((await openMenu()).purge);
+
+    const dialog = await screen.findByTestId('purge-sample-data-dialog');
+    expect(dialog).toHaveTextContent('«marketplace.detail.purgeConfirmCloud»');
+    expect(dialog).not.toHaveTextContent('«marketplace.detail.purgeConfirm»');
+    expect(purgeSampleData).not.toHaveBeenCalled();
+  });
+});
