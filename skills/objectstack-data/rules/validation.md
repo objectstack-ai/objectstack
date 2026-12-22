@@ -5,7 +5,7 @@
 - [Format](#format-validation) · [Cross-Field](#cross-field-validation) · [JSON Schema](#json-schema-validation) · [Conditional](#conditional-validation)
 - [External / Custom Validation → Lifecycle Hooks](#external--custom-validation--lifecycle-hooks) · [Messages](#messages--record-values-in-holes) · [Validation Properties](#validation-properties) · [Closing a Record](#closing-a-record)
 
-`check:skill-examples` skips the bare rule literals: their keys are open to the type checker.
+`check:skill-examples` skips the bare rule fragments: their keys are open to the type checker.
 
 ## Available Rule Types
 
@@ -20,8 +20,8 @@ The **complete** set of `type` discriminators accepted by `ValidationRuleSchema`
 | `json_schema` | Validate JSON field | When JSON doesn't match schema | As `format` |
 | `conditional` | Apply nested rule when a predicate holds | When nested rule fails | Its `when` on the merged record; the nested rule as its own type |
 
-- **No `unique` type** — enforce uniqueness with a **unique index**
-  ([see below](#uniqueness--use-unique-indexes)).
+- **No `unique` type** — use a **unique index**
+  ([below](#uniqueness--use-unique-indexes)).
 - **No `async` / `custom` type** — see [External / Custom Validation](#external--custom-validation--lifecycle-hooks).
 
 ## Expression Syntax
@@ -110,9 +110,10 @@ condition: P`record.status == 'approved' && isBlank(record.approver_id)`
 
 ## Uniqueness — Use Unique Indexes
 
-A unique **index** on the object, composite included:
-`{ fields: ['department', 'email'], unique: 'organization' }` (one per
-organization) or `unique: 'global'` (one across the installation).
+A unique **index** on the object:
+`indexes: [{ fields: ['email'], unique: 'organization' }]` (one per
+organization; composite: `fields: ['department', 'email']`) or
+`unique: 'global'` (one across the installation).
 
 The database rejects duplicates. Index options: [indexing.md](./indexing.md).
 
@@ -148,7 +149,7 @@ validations: [
     name: 'email_format',
     type: 'format',
     field: 'email',
-    format: 'email',  // Built-in: email, url, phone, json
+    format: 'email', // Built-in: email, url, phone, json
     message: 'Invalid email format',
   },
 
@@ -428,7 +429,7 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
 export const Invoice = ObjectSchema.create({
   name: 'invoice',
   sharingModel: 'private',
-  closedStates: { status: ['paid'] },   // state field → the values that close
+  closedStates: { status: ['paid'] }, // state field → the values that close
   fields: { status: Field.select(['draft', 'paid']) },
 });
 ```
