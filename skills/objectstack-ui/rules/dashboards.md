@@ -41,8 +41,10 @@ allowed joins, intrinsic filter, dimensions, and certified measures. A widget
 or naming a `dataset` / `dimensions` / `values` that resolves to nothing
 declared (an empty chart), fails `os validate`.
 
-A widget's presentation-scope `filter` flows into the query as the runtime
-filter; keep `filter` on the widget when binding a dataset.
+A named business number ("total pipeline") is a **measure** with its rule
+(`open_pipeline`: `sum` of `amount`, `filter: { stage: { $nin: ['closed_won',
+'closed_lost'] } }`); the tile binds it. A widget `filter` scopes the view: a
+period, a user.
 
 <!-- os:check -->
 ```typescript
@@ -172,8 +174,7 @@ export const SalesDashboard: Dashboard = {
     {
       id: 'total_pipeline_value', type: 'metric',
       title: 'Total Pipeline',
-      dataset: 'crm_opportunity_metrics', values: ['total_amount'],
-      filter: { stage: { $nin: ['closed_won', 'closed_lost'] } },
+      dataset: 'crm_opportunity_metrics', values: ['open_pipeline'],
       layout: { x: 0, y: 0, w: 3, h: 2 },
       colorVariant: 'success', // the accent only
       compareTo: { kind: 'previousPeriod' },
@@ -266,7 +267,6 @@ const widgets: DashboardWidget[] = [
 // Bar — YoY overlay on a stable category set
 { id: 'headcount_by_dept', type: 'bar', dataset: 'crm_employee_metrics',
   dimensions: ['department'], values: ['headcount'],
-  filter: { status: { $ne: 'terminated' } },
   compareTo: { kind: 'previousYear' } },
 ];
 ```
