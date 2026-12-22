@@ -212,7 +212,9 @@ for (const posture of ['isolated', 'group'] as const) {
     });
 
     it('CONTROL: org A still assigns a catalog permission set to its own member', async () => {
-      const res = await stack.apiAs(tokA, 'POST', '/data/sys_user_permission_set', { user_id: userA, permission_set: SHARED });
+      const res = await stack.apiAs(tokA, 'POST', '/data/sys_user_permission_set', {
+        user_id: userA, permission_set: SHARED, valid_until: '2099-01-01T00:00:00.000Z', reason: 'QA fixture grant',
+      });
       expect(res.status, await res.clone().text()).toBe(201);
     });
 
