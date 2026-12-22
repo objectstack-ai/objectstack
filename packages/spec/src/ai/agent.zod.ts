@@ -76,7 +76,7 @@ const AGENT_ACCESS_RETIRED =
   + 'carries no gate of its own: no door judges its allow-list. Delete the key. An agent acts as the '
   + 'person who runs it, so it reaches only the records, fields and actions that person\'s permission '
   + 'sets grant; whether a person may use AI at all is the deployment\'s setting, not the agent\'s. '
-  + 'Run `os migrate meta --from 18` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
+  + 'Run `os migrate meta --from 19.0` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
 
 const AGENT_PERMISSIONS_RETIRED =
   '`agent.permissions` was removed in @objectstack/spec 19.1.0 (ADR-0049 enforce-or-remove) — an '
@@ -84,7 +84,7 @@ const AGENT_PERMISSIONS_RETIRED =
   + 'key. An agent acts as the person who runs it, so it reaches only the records, fields and actions '
   + 'that person\'s permission sets grant; whether a person may use AI at all is the deployment\'s '
   + 'setting, not the agent\'s. '
-  + 'Run `os migrate meta --from 18` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
+  + 'Run `os migrate meta --from 19.0` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
 
 /**
  * The spellings that used to be aliases of `access`. They were never accepted

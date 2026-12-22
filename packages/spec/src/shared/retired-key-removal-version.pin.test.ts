@@ -69,8 +69,8 @@
  * tombstone, or a value retired with only a D3 entry).
  *
  * Each prescription's `os migrate meta --from N` sentence is derived the same
- * way: `composeMigrationChain` keeps the majors above N, so the step that
- * replays a `toMajor: T` entry is reached by `--from T-1`.
+ * way (`migrateStart` below): `T-1` for a shape a major `T.0.0` retired, and the
+ * release that last accepted it for a shape a later `T` release retired.
  */
 
 import { readFileSync } from 'node:fs';
@@ -78,6 +78,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { ALL_CONVERSIONS } from '../conversions/registry';
+import { composeMigrationChain } from '../migrations/chain';
 import { MIGRATIONS_BY_MAJOR } from '../migrations/registry';
 import { AgentSchema, AIModelConfigSchema } from '../ai/agent.zod';
 import { ActionLocationSchema, ActionSchema, ActionType } from '../ui/action.zod';
@@ -164,6 +165,31 @@ function removalMajor(retiredAfter: string, facts: ReleaseFacts): number {
   const line = major(retiredAfter);
   const laterOnLine = facts.recorded.some((v) => major(v) === line && cmp(v, retiredAfter) > 0);
   return laterOnLine ? line : line + 1;
+}
+
+/**
+ * The oldest `retiredAfter` whose prescription names the release rather than
+ * the major below. Prescriptions for shapes retired on the 17.x and 18.x lines
+ * keep the major.
+ */
+const FILTERED_START_FROM = '19.0.0';
+
+/**
+ * The `--from` a prescription names: the newest start that still replays the
+ * entry and nothing an app that could author the shape has already passed.
+ *
+ *   - The shape was last accepted by an earlier major ⇒ no app past that major
+ *     holds it, and `composeMigrationChain` replays step T whole from `T-1`.
+ *   - The shape was last accepted by a release of major T itself ⇒ an app on
+ *     that release passed the rest of step T when it took T.0. `T-1` would
+ *     replay all of it, default flips included, which rewrites what the app
+ *     now means. The start is that release: `T.m`, or `T.m.p` for a patch,
+ *     which replays only the entries retired at or after it.
+ */
+function migrateStart(toMajor: number, retiredAfter: string): string {
+  const [line, minor, patch] = triple(retiredAfter);
+  if (line !== toMajor || cmp(retiredAfter, FILTERED_START_FROM) < 0) return String(toMajor - 1);
+  return patch === 0 ? `${line}.${minor}` : `${line}.${minor}.${patch}`;
 }
 
 const LABEL = (
@@ -846,6 +872,30 @@ function majorsNamed(text: string): number[] {
 
 const byId = new Map(RETIRED.map((c) => [c.id, c]));
 
+/** Every `--from` start a prescription names. */
+const startsNamed = (text: string): string[] =>
+  [...text.matchAll(/os migrate meta --from (\d+(?:\.\d+)*)/g)].map((m) => m[1]!);
+
+/** A start as the release it names: `18` → `18.0.0`, `19.0` → `19.0.0`. */
+const asRelease = (start: string): string => [...start.split('.'), '0', '0'].slice(0, 3).join('.');
+
+/**
+ * Prescription → the start it names. One text can answer for two entries (the
+ * tombstone of `field.inlineEdit` refuses the boolean 19.0.0 retired and the
+ * two words 19.1.0 did); it names the later start, the one that is safe for
+ * every app that can meet it.
+ */
+const STARTS_BY_TEXT = new Map<string, string>();
+for (const [id, renderers] of Object.entries(JOIN)) {
+  const entry = byId.get(id);
+  if (!entry) continue; // reported by the first case below
+  const start = migrateStart(entry.toMajor, entry.retiredAfter!);
+  for (const { text } of renderers.flatMap((render) => render())) {
+    const known = STARTS_BY_TEXT.get(text);
+    if (known === undefined || cmp(asRelease(start), asRelease(known)) > 0) STARTS_BY_TEXT.set(text, start);
+  }
+}
+
 // ---------------------------------------------------------------------------
 
 describe('a retirement prescription names the release the registry entry derives', () => {
@@ -884,12 +934,45 @@ describe('a retirement prescription names the release the registry entry derives
         `${where}: retiredAfter ${entry.retiredAfter} (newest published stable ${NEWEST_STABLE}) derives `
           + `@objectstack/spec ${want}, but the prescription names ${named.join(', ')} — ${text}`,
       ).toBe(true);
-      for (const [, from] of text.matchAll(/os migrate meta --from (\d+)/g)) {
-        expect(Number(from), `${where}: toMajor ${entry.toMajor} is replayed by --from ${entry.toMajor - 1}`).toBe(
-          entry.toMajor - 1,
+      for (const from of startsNamed(text)) {
+        expect(from, `${where}: retiredAfter ${entry.retiredAfter}, toMajor ${entry.toMajor} — ${text}`).toBe(
+          STARTS_BY_TEXT.get(text),
         );
       }
     }
+  });
+});
+
+describe('the start a prescription names replays nothing the app has already passed', () => {
+  const later = RETIRED.filter(
+    (c) => major(c.retiredAfter!) === c.toMajor && cmp(c.retiredAfter!, FILTERED_START_FROM) >= 0,
+  );
+
+  it('the class is not empty', () => {
+    expect(later.length).toBeGreaterThan(0);
+  });
+
+  it.each(later.map((c) => [c.id, c] as const))('%s', (id, entry) => {
+    const starts = new Set((JOIN[id] ?? []).flatMap((render) => render()).flatMap(({ text }) => startsNamed(text)));
+    expect(starts.size, `${id}: its prescriptions name one start`).toBe(1);
+    const [line, minor, patch] = [...starts][0]!.split('.').map(Number);
+    expect(minor, `${id}: a bare major either skips the entry or replays the whole step`).toBeDefined();
+    const replayed = composeMigrationChain({ major: line!, minor: minor!, patch }, entry.toMajor).flatMap(
+      (step) => step.conversionIds,
+    );
+    expect(replayed, `${id}: the start replays it`).toContain(id);
+    const passed = replayed.filter((other) => {
+      const retiredAfter = byId.get(other)?.retiredAfter;
+      return retiredAfter !== undefined && cmp(retiredAfter, entry.retiredAfter!) < 0;
+    });
+    expect(passed, `${id}: an app on ${entry.retiredAfter} has already passed these`).toEqual([]);
+  });
+
+  it('derives the start from the release that last accepted the shape', () => {
+    expect(migrateStart(19, '18.6.0')).toBe('18');
+    expect(migrateStart(19, '19.0.0')).toBe('19.0');
+    expect(migrateStart(19, '19.1.2')).toBe('19.1.2');
+    expect(migrateStart(20, '19.4.0')).toBe('19');
   });
 });
 

@@ -58,13 +58,13 @@ const SHARING_PASSWORD_RETIRED =
   + 'has no password gate: while it is enabled, anonymous and before its `expiresAt`, anyone holding its '
   + 'address reaches it. Delete the key. To stop serving a form, set `sharing.enabled: false` or an '
   + '`expiresAt`; to put a record behind a password, share it through a share link, which takes one. '
-  + 'Run `os migrate meta --from 18` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
+  + 'Run `os migrate meta --from 19.0` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
 
 const SHARING_ALLOWED_DOMAINS_RETIRED =
   '`sharing.allowedDomains` was removed in @objectstack/spec 19.1.0 (ADR-0049 enforce-or-remove) — a public '
   + 'form has no email-domain gate: its visitors are anonymous, so there is no domain to judge. Delete the '
   + 'key. A form only signed-in people may open is not shared anonymously: leave `allowAnonymous` false. '
-  + 'Run `os migrate meta --from 18` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
+  + 'Run `os migrate meta --from 19.0` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand.';
 
 /**
  * The spellings that used to be aliases of `allowedDomains`. They were never

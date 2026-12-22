@@ -80,6 +80,15 @@
  *     prose ("Delete the key…", "Rename the key to…"), which every
  *     prescription already carries — the sentence never restates it.
  *
+ * **`<N>` is the newest start that replays the conversion and nothing the app
+ * has already passed.** A key retired by a major `T.0.0` names `T-1`: no app
+ * on `T` can hold it. A key retired later on the `T` line names the last
+ * release that accepted it, its conversion's `retiredAfter` (`19.0` for a key
+ * 19.1.0 retired): an app on that release has taken step `T` already, and
+ * `T-1` would replay all of it over a source that no longer means what it
+ * meant. `retired-key-removal-version.pin.test.ts` derives the start from the
+ * registry for every retirement after 19.0.0.
+ *
  * ONE exception: a conversion that covers only PART of the value keeps the
  * two-clause form naming which part — "… to list the mechanical edits for
  * the <X> case; `--write` applies the ones it can prove, and <what the tool

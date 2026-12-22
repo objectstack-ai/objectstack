@@ -156,7 +156,7 @@ const CORPORA: Corpus[] = [
   },
 ];
 
-const MARKER = /(?:Run )?`os migrate meta --from \d+`|This edit left `os migrate meta` with the protocol-\d+\.x conversions/g;
+const MARKER = /(?:Run )?`os migrate meta --from \d+(?:\.\d+){0,2}`|This edit left `os migrate meta` with the protocol-\d+\.x conversions/g;
 
 /**
  * [#25767] The AGED-OUT house form. A tombstone whose conversion aged out
@@ -177,7 +177,7 @@ const POST_FLOOR_AT_MARKER =
  * quote), so a prescription cannot bury the command mid-prose either.
  */
 const HOUSE_AT_MARKER =
-  /^Run `os migrate meta --from \d+` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand\.['"]/;
+  /^Run `os migrate meta --from \d+(?:\.\d+){0,2}` to list the mechanical edits for existing sources; `--write` applies the ones it can prove, and you apply the rest by hand\.['"]/;
 
 /**
  * MIXED two-clause shape: clause one names the part of the value the chain
@@ -185,7 +185,7 @@ const HOUSE_AT_MARKER =
  * happens to the rest. Shape, not sites.
  */
 const MIXED_AT_MARKER =
-  /^Run `os migrate meta --from \d+` to list the mechanical edits for the [^;'"]+ case[^;'"]*; `--write` applies the ones it can prove, and [^;'"]+\.['"]/;
+  /^Run `os migrate meta --from \d+(?:\.\d+){0,2}` to list the mechanical edits for the [^;'"]+ case[^;'"]*; `--write` applies the ones it can prove, and [^;'"]+\.['"]/;
 
 /**
  * [#9529] The withdrawn claim, in every spelling the sweep found. Judged over
