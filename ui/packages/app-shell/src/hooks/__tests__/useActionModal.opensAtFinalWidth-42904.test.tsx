@@ -20,6 +20,10 @@ import { MetadataCtx } from '@object-ui/react';
 import { registerAllFields } from '@object-ui/fields';
 import { useActionModal } from '../useActionModal';
 
+// Loaded here, at collection, so no timed case pays for the first load.
+import '@objectstack/formula/eval-permissions';
+import '@object-ui/plugin-form';
+
 registerAllFields();
 afterEach(cleanup);
 

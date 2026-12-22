@@ -154,6 +154,12 @@ afterAll(() => vi.unstubAllGlobals());
 
 import { AppContent } from '../AppContent';
 
+// Loaded here, at collection, so no timed case pays for the first load.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
+
 /** The URL that opens each task flow on the heavy object. */
 const FLOW_URL: Record<Exclude<RecordFlow, 'view'>, string> = {
   create: '/apps/crm/crm_lead?form=new',

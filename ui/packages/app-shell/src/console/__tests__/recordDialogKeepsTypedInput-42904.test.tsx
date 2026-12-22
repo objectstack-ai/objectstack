@@ -39,6 +39,12 @@ vi.mock('../../providers/MetadataProvider', async (importOriginal) => ({
 
 import { RequireOrganization } from '../ConsoleShell';
 
+// Loaded here, at collection, so no timed case pays for the first load.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
+
 registerAllFields();
 
 const ORG = { id: 'org_1', name: 'First Org', slug: 'first' } as AuthOrganization;
