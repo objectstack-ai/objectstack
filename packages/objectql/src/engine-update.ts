@@ -76,8 +76,9 @@ import type { RelatedRecordBinding } from './validation/rule-validator.js';
 import { SUMMARY_GROUPED_AGGREGATE_CHUNK } from './summary-aggregate.js';
 import { declaredColumnSet, rowsWithDeclaredColumnsOnly, selectedStoredColumns, storedColumnsLeftUnwritten, withDeclaredColumnsOnly, withSelectedColumnsAnswered } from './declared-read-columns.js';
 import { externalPredicateWriteRefusal, isExternalDriverFloor } from './external-driver-floor.js';
-import { ENGINE_UPDATE_REJECT_MESSAGE, engineUpdateDispatchRejectError, resolveEngineUpdateDispatch } from './engine-update-dispatch.js';
+import { ENGINE_UPDATE_REJECT_MESSAGE, engineUpdateDispatchRejectError, resolveEngineUpdateDispatch, scalarUpdateId } from './engine-update-dispatch.js';
 import type { EngineUpdateDispatchData, EngineUpdateDispatchInput } from './engine-update-dispatch.js';
+import { withPayloadIdAsWhereReadsIt, withoutAddressOnFederatedWrite } from './engine-update-payload-id.js';
 import {
   ENGINE_UPDATE_OPTION_KEYS, ENGINE_WHERE_SLOTS, WRITE_PRECONDITION_OPTION, applyFormulaPlan, applyStoredExpressionsToPatch,
   computeStoredExpressions, declaredDatetimeLowering, foldEngineOptionAliases, formulaValuesFor, hydrateWriteFormulas,
@@ -220,6 +221,9 @@ export class UpdateFacet {
      // predicate at all and a `multi: true` update rewrote EVERY row.
      options = foldEngineOptionAliases(object, 'update', options, ENGINE_WHERE_SLOTS);
      rejectUnknownEngineOptions(object, 'update', options, ENGINE_UPDATE_OPTION_KEYS);
+     // The row address as the caller spelled it, before the `where` doors below
+     // read it by the declared type of `id` (see `withPayloadIdAsWhereReadsIt`).
+     const whereIdAsWritten = scalarUpdateId(options as EngineUpdateDispatchInput | undefined);
      // [#5158] Lower before the by-id extraction below reads `where.id`: on an
      // array that read is `undefined` whatever the caller wrote, so an
      // `update({ where: [['id','=',x]] })` used to route to the multi-row path.
@@ -252,6 +256,10 @@ export class UpdateFacet {
      // `normalizeNumericStringValues`).
      data = normalizeBlankTypedValues(this._registry.getObject(object), data);
      data = normalizeNumericStringValues(this._registry.getObject(object), data);
+     // A payload `id` the caller wrote identically to `where.id` takes the form
+     // the `where` doors gave that one, so the engine's own rewrite is never
+     // read below as two different rows.
+     data = withPayloadIdAsWhereReadsIt(data, whereIdAsWritten, scalarUpdateId(options as EngineUpdateDispatchInput | undefined));
 
      // 1. Extract ID from data or where if it's a single update by ID.
      //    Only a SCALAR `where.id` means "update one row by primary key". An
@@ -1382,6 +1390,9 @@ export class UpdateFacet {
                //    than damaging, and long-standing behaviour. Widening the
                //    strip to cover it is a separate decision, not a rider
                //    here.
+               //    The one exception is the statement of a federated object,
+               //    whose remote key may be an identity column no `SET` may
+               //    name (`withoutAddressOnFederatedWrite`, at the driver call).
                //  - Rejecting the call instead (#6435's route B) would reverse
                //    the `expect: 'by-id'` verdict the case-set states today —
                //    a partial rollback of #5748's ruling A, i.e. a maintainer
@@ -1869,14 +1880,15 @@ export class UpdateFacet {
                    // conditional update plus a readback — see
                    // `OperationContext.writePrecondition`.
                    const precondition = opCtx.writePrecondition;
+                   const columns = withoutAddressOnFederatedWrite(updateSchema, hookContext.input.data as Record<string, unknown>, hookContext.input.id);
                    // [#34746] A no-op answers the current record: the prior
                    // row read above under the not-found gate, never a second
                    // fetch. Nothing reaches the driver, so no stamp lands.
                    result = noOpUpdate
                      ? { ...priorRecord }
                      : precondition && Object.keys(precondition).length > 0
-                     ? await this.updateByIdExpecting(driver, object, hookContext.input.id, hookContext.input.data as Record<string, unknown>, precondition, driverOptions)
-                     : await driver.update(object, hookContext.input.id as string, hookContext.input.data as Record<string, unknown>, driverOptions);
+                     ? await this.updateByIdExpecting(driver, object, hookContext.input.id, columns, precondition, driverOptions)
+                     : await driver.update(object, hookContext.input.id as string, columns, driverOptions);
                } catch (driverError) {
                    // A caller's `expect` that matched no row: the record changed
                    // since the caller read it, said in those words (one code).
