@@ -5503,7 +5503,7 @@ export type { HostProps } from './widgets/toHostProps.js';
 // boundary. `ActionParamDialog` used to (objectstack#5061 removed it — the
 // zone-less wall clock it produced was the one shape the validator rejects).
 // Exported for the same reason as `toDomProps` above: a widget authored outside
-// this repo needs the same pair, and a second copy of "what the local wall clock
+// this repo needs the same pair, and a second copy of "what the wall clock
 // of an instant is" would drift from this one.
 export {
   toDateInputValue,
