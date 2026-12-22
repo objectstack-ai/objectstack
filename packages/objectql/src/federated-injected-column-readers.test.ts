@@ -363,6 +363,11 @@ const READERS: Record<string, Row> = {
     disposition: 'row-value',
     why: "reads the tenant column off the snapshotted root row; a federated row has none, so the entry takes the deleting context's organization",
   },
+  // [#42991] An empty removes and counts its entries one organization at a time.
+  'recycle-bin/purge.ts#emptyRecycleBin :: resolveTenantFieldName()': {
+    disposition: 'row-value',
+    why: "groups and filters the recycle bin's own entries by their tenant column, rows of a platform table the engine provisions, never of the federated object the entries came from",
+  },
   // [#42681] A purge says which organization the entry it removes belongs to, so the audit row lands there.
   'recycle-bin/purge.ts#purgeRecycleBinEntry :: resolveTenantFieldName()': {
     disposition: 'row-value',
