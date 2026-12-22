@@ -27,6 +27,7 @@ import { scopeDirectoryEntries } from "../metadata-admin/directoryScope.js";
 import { useAiServiceState, withoutAiServiceTypes } from "../../hooks/useAiService.js";
 import { customizationPackageId } from "@objectstack/spec/browser-safe";
 import { fetchPackageCustomizations } from "./packageCustomizations-io.js";
+import { fetchListedPackageIds } from "./packages-io.js";
 import { countsWithPairAdditions } from "./studioMenuPairCounts.js";
 import { useMetadataRefreshNonce } from "./useMetadataRefreshNonce.js";
 import {
@@ -158,6 +159,18 @@ export function studioMenuEntryWithSetupPointer(
   return to ? { ...entry, to, setup: true } : entry;
 }
 
+/** A counter that moves each time this tab announces that the package list changed. */
+function usePackagesChangedNonce(): number {
+  const [nonce, setNonce] = React.useState(0);
+  React.useEffect(() => {
+    const changed = () => setNonce((n) => n + 1);
+    window.addEventListener("objectui:packages-changed", changed);
+    return () =>
+      window.removeEventListener("objectui:packages-changed", changed);
+  }, []);
+  return nonce;
+}
+
 /**
  * The menu's served data: the registry's type entries, scoped by the
  * directory's rule, and each type's item count from the diagnostics sweep the
@@ -187,6 +200,15 @@ export function useStudioMenuTypes(segment: string): StudioMenuData {
   // objectstack#41215 — the pair's own items are on the base's lists, so on
   // its menu too (`studioMenuPairCounts.ts`). A refused or failed read adds
   // nothing: the base's counts stand as before.
+  // objectstack#43260 — the pair is read only when the package list names it:
+  // a base nobody customized has none, and a sweep scoped to a package that is
+  // not installed is a full sweep the server then refuses. The base's own
+  // counts wait for none of this. The list is asked again on the two pulses
+  // that can bring a pair: `objectui:packages-changed` (the ensure door made
+  // it in this tab) and the metadata refresh (made elsewhere, a copilot's).
+  // It is the request the surface and the switcher already share
+  // (`packages-io.ts`).
+  const packagesChanged = usePackagesChangedNonce();
   const pairId = React.useMemo(() => {
     if (!packageId) return null;
     const pair = customizationPackageId(packageId);
@@ -200,17 +222,23 @@ export function useStudioMenuTypes(segment: string): StudioMenuData {
   React.useEffect(() => {
     if (!pairId || !packageId) return undefined;
     let cancelled = false;
-    // Inside a `then`, so a client that cannot sweep rejects instead of throwing.
-    Promise.resolve()
-      .then(() =>
-        Promise.all([
-          client.diagnostics({ severity: "error", packageId: pairId }),
-          fetchPackageCustomizations(packageId),
-        ]),
+    fetchListedPackageIds()
+      .then((listed) =>
+        cancelled || !listed.has(pairId)
+          ? null
+          : Promise.all([
+              client.diagnostics({ severity: "error", packageId: pairId }),
+              fetchPackageCustomizations(packageId),
+            ]),
       )
       .then(
-        ([sweep, read]) => {
+        (answer) => {
           if (cancelled) return;
+          if (!answer) {
+            setPairRead(null);
+            return;
+          }
+          const [sweep, read] = answer;
           const counts: Record<string, number> = {};
           for (const [t, s] of Object.entries(sweep.stats ?? {}))
             counts[t] = s.count;
@@ -223,7 +251,7 @@ export function useStudioMenuTypes(segment: string): StudioMenuData {
     return () => {
       cancelled = true;
     };
-  }, [client, pairId, packageId, refresh]);
+  }, [client, pairId, packageId, refresh, packagesChanged]);
   const counts = React.useMemo(
     () =>
       pairRead && pairRead.pairId === pairId

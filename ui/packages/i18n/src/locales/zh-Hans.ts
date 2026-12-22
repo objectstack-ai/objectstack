@@ -24,6 +24,7 @@ const zh = {
   // objectui#2600 B5 — 能力选择器的作用域分组标题(能力标签本身来自
   // capability 注册表,这里只本地化分组标题这类 UI 字符串)。
   capability: {
+    administratorNotice: '包含「{{capability}}」：持有人可以更改任何权限集和岗位授予的权限。请只授予您愿意设为管理员的人。',
     group: {
       platform: '平台',
       org: '组织',
@@ -47,7 +48,7 @@ const zh = {
     description: {
       manage_users: '在整个平台创建、编辑和停用用户。',
       manage_org_users: '管理调用者所在组织内的成员。',
-      manage_metadata: '编写并发布对象、视图、流程及其他元数据。',
+      manage_metadata: '编写并发布对象、视图、流程及其他元数据。持有人可以更改任何权限集和岗位授予的权限，请只授予您愿意设为管理员的人。',
       manage_platform_settings: '配置平台全局设置(邮件、存储、AI、许可等)以及仅平台可用的 Setup 页面。',
       setup_access: '进入 Setup 应用。',
       setup_write: '保存租户及 Setup 设置页面的更改。',
@@ -3484,6 +3485,8 @@ const zh = {
         serviceUnavailable: "服务器出现问题，暂时无法登录。请稍后再试；如果问题持续，请联系管理员。",
         passwordTooShort: "该密码短于本系统要求的最小长度。请设置更长的密码，或向管理员询问最小长度要求。",
         passwordTooLong: "该密码超过了本系统允许的长度。请设置更短的密码。",
+        defaultPasswordChoice: "这是仅供开发使用的默认密码，本系统不接受。请设置其他密码。",
+        defaultPasswordSignIn: "这是仅供开发使用的默认密码，不能用于登录本系统。请服务器的维护人员运行命令“os user set-password”设置新密码。",
       },
       // objectui#3546 slice three — phone/OTP sign-in. `{seconds}` is LoginForm's own
       // literal `.replace()` hole, not i18next interpolation: keep the single braces.
