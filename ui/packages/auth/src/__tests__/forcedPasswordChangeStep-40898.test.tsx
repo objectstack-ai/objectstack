@@ -176,9 +176,9 @@ describe('the held password lives in memory only (objectstack#40898)', () => {
 });
 
 describe('the step’s checks and refusals read as the full-screen form’s do (objectstack#40898)', () => {
-  async function atStep(overrides: Partial<AuthClient> = {}) {
+  async function atStep(overrides: Partial<AuthClient> = {}, props: LoginFormProps = {}) {
     const client = stubClient(HELD, overrides);
-    const rendered = renderLogin(client);
+    const rendered = renderLogin(client, props);
     await signInWithTemporaryPassword();
     await screen.findByTestId('forced-password-change');
     return { client, ...rendered };
@@ -209,6 +209,31 @@ describe('the step’s checks and refusals read as the full-screen form’s do (
     await screen.findByText('The password you entered is incorrect. Check it and try again.');
     expect(screen.getByTestId('forced-password-change')).toBeTruthy();
     expect(onSuccess).not.toHaveBeenCalled();
+  });
+
+  it('a policy refusal reads the host sentence for its cause; another code never reads the sign-in map (objectstack#43177)', async () => {
+    const changePassword = vi
+      .fn()
+      .mockRejectedValueOnce(
+        Object.assign(refusal('PASSWORD_POLICY_VIOLATION', 'server text'), { details: { cause: 'dev_seed_password' } }),
+      )
+      .mockRejectedValueOnce(refusal('PASSWORD_POLICY_VIOLATION', 'use three character classes'))
+      .mockRejectedValueOnce(refusal('RESOURCE_CONFLICT', 'conflict text'));
+    await atStep(
+      { changePassword },
+      {
+        errorMessages: {
+          'PASSWORD_POLICY_VIOLATION:dev_seed_password': 'host: a default password',
+          RESOURCE_CONFLICT: 'host: about the sign-in',
+        },
+      },
+    );
+    chooseNewPassword(CHOSEN);
+    await screen.findByText('host: a default password');
+    chooseNewPassword(CHOSEN);
+    await screen.findByText('use three character classes');
+    chooseNewPassword(CHOSEN);
+    await screen.findByText('conflict text');
   });
 
   it('a server length refusal names no number, and the step stops naming one', async () => {

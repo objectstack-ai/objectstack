@@ -137,7 +137,12 @@ rows come from the query (see *Grouping is server-side* in the
 `@object-ui/plugin-grid` README). A toolbar search is handed to that grid too,
 with the view's `searchableFields`: the grid puts the term on the group header
 query and on every group's row query, so only the groups holding matches are
-shown and each count is its matching rows (objectui#11021).
+shown and each count is its matching rows (objectui#11021). `ListView` sends no
+row query of its own for that grid (objectstack#42687): its empty state, its
+error panel and its busy marks follow what the grid tells it, and its Refresh
+and `refreshTrigger` ask the grid's queries again. The csv / json file it writes
+itself (a data source with no `exportDownload`) reads the view's window when the
+reader exports.
 
 Over a data source that declares no `queryGroupHeaders`, `ListView` does not
 fetch a window and group it — every count would be a page slice, and groups
@@ -543,8 +548,8 @@ the view pages:
   grid's pager turns it. Its size is the default `@objectstack/spec` declares
   for `pagination.pageSize`; the list reads it from the spec rather than
   keeping a number of its own.
-- **Every other view does not page** — kanban, gallery and the rest, and a
-  grouped grid. The window is one fetch batch of **100** records, and records
+- **Every other view does not page** — kanban, gallery and the rest. (A grouped
+  grid asks for its own groups and pages each group's rows.) The window is one fetch batch of **100** records, and records
   past it are not reachable; the record-count bar says so when the batch comes
   back full. It is a fetch size, not a page size, so it does not follow the
   spec's display default.
