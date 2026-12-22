@@ -43,10 +43,20 @@
  * followed, and that package's uninstall hands it back. ⛔ Only an entry the
  * slot still holds as registered: a later write, delete or hydration replaced
  * it and owns the slot.
+ *
+ * [#42191, #42183] Two steps end each event, so every stored view answers what
+ * a restart answers, whichever app came first and in whatever order this
+ * process first read the rows. In the event's own turn, a container row that
+ * is not handed back gives and takes the names the package shipped
+ * ({@link layWithheldExpansions}). Once the hand-backs have settled, the
+ * stored view rows are laid once more in the store's own order
+ * ({@link relayStoredViews}), which only a read of the store can tell.
  */
 
+import { metaOverlayCacheTtlMs, readOverlayCacheGeneration } from './meta-overlay-cache.js';
 import { boundPackageOf, BORROWED_ENVELOPE_DECLINED_TYPES, stateTenantAuthorship, stripDerivedProvenance, withRowBinding } from './protocol-package-bindings.js';
 import type { HydrationOptions } from './protocol-package-bindings.js';
+import { canonicalMetaType } from './protocol-meta-type-schema.js';
 import type { ProtocolHost } from './protocol-host.js';
 
 /** The overlay types ruling 7626610023 (A) names. */
@@ -63,6 +73,10 @@ export interface LentEnvelopeRegistry {
     onPackageEnabled?(listener: (packageId: string) => void): () => void;
 }
 
+/** The hydrator's host, as this module calls it ({@link LentEnvelopeRow.host}). */
+type LentEnvelopeHost = Pick<ProtocolHost, 'anotherPackageShips' | 'expandRuntimeViewContainer' | 'hydrateOverlayIntoRegistry'>
+    & Partial<Pick<ProtocolHost, 'engine' | 'environmentId' | 'findEnvironmentRows' | 'readActiveOverlayRows' | 'registryTakesStoredRows' | 'storedOverlayEntries'>>;
+
 /** A row the hydrator registered in a bare slot, and what to hand it back to. */
 export interface LentEnvelopeRow {
     /**
@@ -70,8 +84,11 @@ export interface LentEnvelopeRow {
      * hydrator's reconcile does ({@link layHandedBackExpansions}). [#42032,
      * contract review 7845757790 N1] The hydrator's own signature names
      * `expandRuntimeViewContainer`, so every host it hands here carries it.
+     * [#42183] The members {@link relayStoredViews} reads are optional here
+     * because that signature does not name them; the protocol's own host
+     * (`protocolHost`) carries every one.
      */
-    readonly host: Pick<ProtocolHost, 'anotherPackageShips' | 'expandRuntimeViewContainer' | 'hydrateOverlayIntoRegistry'>;
+    readonly host: LentEnvelopeHost;
     readonly type: string;
     /** `type`, canonical (`canonicalMetaType`): the name the guards below judge. */
     readonly canonicalType: string;
@@ -117,13 +134,21 @@ export interface LentEnvelopeRow {
      * holds the name). The hydrator's record of this row took that record's
      * place. Handed back where this row's own hand-back gives the slot to a
      * package's artifact (its name shipped again): a restart lays the
-     * package-less row there and declines this one.
+     * package-less row there and declines this one. [#42183] The hydrator's
+     * own registration of the two rows in store order carries it too
+     * ({@link keepLentEnvelope}).
      */
     readonly beneath?: LentEnvelopeRow;
 }
 
 interface Records {
     readonly rows: Map<string, LentEnvelopeRow>;
+    /** [#42183] The relay the events since the last one asked for ({@link relayStoredViews}); `undefined` for none. */
+    due?: { readonly hosts: Set<LentEnvelopeHost>; readonly handBacks: Promise<unknown>[] };
+    /** [#42183] Whether a relay is running: it takes up what is due before it ends. */
+    relaying?: true;
+    /** [#42183] What the last relay failed at: the same failure is said once, until a relay succeeds. */
+    relayFailed?: string;
 }
 
 /** Per registry, the {@link LentEnvelopeRow} of each bare-slot key (`type`, `name`, member). */
@@ -211,7 +236,16 @@ function keepLentEnvelope(registry: LentEnvelopeRegistry, key: string, name: str
         registry.onPackageInstalled?.(serve);
         registry.onPackageEnabled?.(serve);
     }
-    records.rows.set(key, { ...row, expanded: expansionNamesOf(row) });
+    // [#42183] A bound view row laid over the record of a package-less row
+    // carries that record, as a hand-back's does, for a hydration in store
+    // order (a list read's, {@link relayStoredViews}'s) lays both every time:
+    // the install that gives the slot to a package's artifact lays the
+    // package-less row there in its own turn.
+    const sitting = row.canonicalType === 'view' && row.beneath === undefined && boundPackageOf(row.options.packageId) !== undefined
+        ? records.rows.get(key) : undefined;
+    const beneath = sitting === undefined || sitting.declined === true ? row.beneath
+        : boundPackageOf(sitting.options.packageId) === undefined ? sitting : sitting.beneath;
+    records.rows.set(key, { ...row, expanded: expansionNamesOf(row), ...(beneath === undefined ? {} : { beneath }) });
 }
 
 /**
@@ -311,6 +345,10 @@ function healLentEnvelopes(registry: LentEnvelopeRegistry, records: Records, lef
         ? row.lender === left || row.lender === undefined
             || (row.declined === true && row.canonicalType === 'view' && boundPackageOf(row.options.packageId) === left)
         : row.lender === undefined || (served !== undefined && row.lender !== served && boundPackageOf(row.options.packageId) === served));
+    // [#42183] The view rows' hosts, read before any record is dropped, for
+    // the relay that ends the event.
+    const viewHosts = new Set([...records.rows.values()].filter((row) => row.canonicalType === 'view').map((row) => row.host));
+    const handBacks: Promise<unknown>[] = [];
     // [#42032, contract review 7848699482 N7] Whether each record still holds
     // its slot is read once, before any row is handed back. A container's
     // hand-back registers its expansions, and at an install (no pre-lay, the
@@ -419,13 +457,13 @@ function healLentEnvelopes(registry: LentEnvelopeRegistry, records: Records, lef
             } catch (err) {
                 hydration = Promise.reject(err);
             }
-            hydration.catch((err: unknown) => {
+            handBacks.push(hydration.catch((err: unknown) => {
                 console.warn(
                     `[Metadata] the stored ${laid.type} '${laid.name}' could not be laid into the registry again after `
                         + `${left === undefined ? 'an install or enable' : `package '${left}' was uninstalled`} `
                         + `(${(err as Error)?.message ?? err}); ${laid === row ? until : 'it answers the item the package ships'} until the next restart.`,
                 );
-            });
+            }));
         }
         // [#42032, contract review 7878068717 S3] The hydrator's record of the
         // row it just laid over `under` took the place of `under`'s record:
@@ -463,6 +501,147 @@ function healLentEnvelopes(registry: LentEnvelopeRegistry, records: Records, lef
                 : { ...row, lender: undefined, registered: rebuilt, declined: undefined });
         }
     }
+    if (viewHosts.size === 0) return;
+    layWithheldExpansions(registry, records, left !== undefined);
+    requestViewRelay(records, viewHosts, handBacks);
+}
+
+/**
+ * [#42191] In the event's own turn, the names of each view container row on
+ * record that the package's coming or going gives to the row or takes from it.
+ * A package-less row overlays the container of the package installed FIRST, so
+ * its record names that package, and the install or uninstall of a second one
+ * that ships the same container name does not hand the row back. Its lists and
+ * forms under the names the second package ships then stayed as they were: at
+ * the uninstall (`gone`) unanswered, since the hydrator had skipped them, and
+ * at the install the row's own, over the package's.
+ *
+ * ⛔ Never a slot another row or package answers. At an uninstall only a name
+ * nothing answers is laid, as the reconcile lays it: not one another package
+ * ships. At an install or enable only the row's own entry (stamped with the
+ * container's package, held by no other record) is lifted, and only where
+ * another package's artifact takes its place (`removeRuntimeShadow`). A name
+ * several stored rows contest, and a row of no package, wait for
+ * {@link relayStoredViews}, which also puts what is laid here on the
+ * reconcile's record.
+ */
+function layWithheldExpansions(registry: LentEnvelopeRegistry, records: Records, gone: boolean): void {
+    if (typeof registry.getItem !== 'function') return;
+    for (const row of [...records.rows.values()]) {
+        if (row.canonicalType !== 'view' || row.expanded === undefined) continue;
+        if (!stillHolds(registry.getItem(row.type, row.name, undefined, row.member), row)) continue;
+        for (const item of row.host.expandRuntimeViewContainer(row.type, withRowBinding(row.data, row.options.packageId), { ...row.options, tenantAuthored: true })) {
+            const name = String(item.name);
+            const sitting = registry.getItem(row.type, name) as { _packageId?: unknown } | undefined;
+            const taken = row.host.anotherPackageShips(row.type, name, item._packageId);
+            if (gone) {
+                if (sitting === undefined && !taken) registry.registerItem(row.type, item, 'name');
+            } else if (taken && item._packageId !== undefined && sitting?._packageId === item._packageId
+                && !anotherRecordHolds(registry, records, row, name)) {
+                registry.removeRuntimeShadow?.(row.type, name);
+            }
+        }
+    }
+}
+
+/**
+ * [#42183] Ask for one relay ({@link relayStoredViews}) after this event.
+ * Events of one turn (an artifact's packages, a boot's) share it, and an event
+ * that lands while one runs is served by another pass after it.
+ */
+function requestViewRelay(records: Records, hosts: ReadonlySet<LentEnvelopeHost>, handBacks: readonly Promise<unknown>[]): void {
+    const due = records.due ??= { hosts: new Set(), handBacks: [] };
+    for (const host of hosts) due.hosts.add(host);
+    due.handBacks.push(...handBacks);
+    if (records.relaying) return;
+    records.relaying = true;
+    void (async () => {
+        try {
+            // The rest of the event's turn first: what else it installs or
+            // uninstalls is served by the same read.
+            await Promise.resolve();
+            for (let next = records.due; next !== undefined; next = records.due) {
+                records.due = undefined;
+                // The hand-backs' own walks first: one still to retire a name
+                // must not take away the entry the relay lays there.
+                await Promise.all(next.handBacks);
+                for (const host of next.hosts) await relayStoredViews(records, host);
+            }
+        } finally {
+            records.relaying = undefined;
+        }
+    })();
+}
+
+/**
+ * [#42183] The stored view rows in the order this kernel's restart lays them.
+ * No query here is ordered, so the order is the query's own: a SQL store
+ * answers a read by type along its overlay index (by name) and a read of every
+ * active row in another order. A kernel whose list read hydrates is laid last
+ * by that read, so its rows are the list door's own cached read. A kernel with
+ * an environment is laid by its boot alone (`loadMetaFromDb`), so the relay
+ * asks the boot's very query, every active row, and keeps the views.
+ */
+async function storedViewsInRestartOrder(host: LentEnvelopeHost): Promise<any[]> {
+    if (host.environmentId === undefined) return await host.readActiveOverlayRows?.({ type: 'view' }) ?? [];
+    const rows = await host.findEnvironmentRows?.('sys_metadata', { where: { state: 'active' }, context: { isSystem: true } }) ?? [];
+    return rows.filter((row) => canonicalMetaType(String(row?.type)) === 'view');
+}
+
+/**
+ * [#42183] Lay the stored view rows into the registry again in the order a
+ * restart lays them ({@link storedViewsInRestartOrder}). Several stored views
+ * can contest one name (a container's list and a view stored under that list's
+ * name) and the one laid last holds it. The heal hands back only the rows the
+ * package lent an envelope, in the order this process first read them, so the
+ * name could answer another of them. On a kernel with an environment no list
+ * read hydrates the registry, so that stood until the next restart.
+ *
+ * At most one `sys_metadata` read per event, and none where no view is on
+ * record. ⛔ A row read before a write is not laid after it: a view deleted
+ * meanwhile would stand again, on a kernel with an environment until the next
+ * restart. A write that settles during the pass moves the overlay cache's
+ * generation, and the pass then stops and another reads again. (With that
+ * cache off there is no generation to ask.) A pass that fails leaves what the
+ * event's own turn laid and is said once, not again at each event until a
+ * relay succeeds.
+ */
+async function relayStoredViews(records: Records, host: LentEnvelopeHost): Promise<void> {
+    let failure: { readonly at: string; readonly fix: string; readonly error: unknown } | undefined;
+    try {
+        if (!host.registryTakesStoredRows?.() || host.storedOverlayEntries === undefined) return;
+        const generation = () => (metaOverlayCacheTtlMs() > 0 ? readOverlayCacheGeneration(host.engine) : undefined);
+        const readAt = generation();
+        for (const stored of await storedViewsInRestartOrder(host)) {
+            if (generation() !== readAt) {
+                (records.due ??= { hosts: new Set(), handBacks: [] }).hosts.add(host);
+                return;
+            }
+            // Row by row, as the boot reads them: one unreadable row does not
+            // keep the others from their order.
+            try {
+                for (const { data, packageId, organizationId } of host.storedOverlayEntries({ type: 'view' }, [stored])) {
+                    await host.hydrateOverlayIntoRegistry('view', data, { packageId, organizationId });
+                }
+            } catch (error) {
+                failure ??= {
+                    at: `the stored view '${String(stored?.name)}' could not be laid`,
+                    fix: 'Repair or delete that stored view, then restart the server.',
+                    error,
+                };
+            }
+        }
+    } catch (error) {
+        failure = { at: 'the stored views could not be read', fix: 'Check that the metadata store answers, then restart the server.', error };
+    }
+    if (failure !== undefined && records.relayFailed !== failure.at) {
+        console.error(
+            `[Metadata] after a package was installed, enabled or uninstalled, ${failure.at} into the registry again `
+                + `(${(failure.error as Error)?.message ?? failure.error}). A view name that several stored views share, or that a package shipped, `
+                + `may answer another of them while everything looks healthy. ${failure.fix}`,
+        );
+    }
+    records.relayFailed = failure?.at;
 }
 
 /**

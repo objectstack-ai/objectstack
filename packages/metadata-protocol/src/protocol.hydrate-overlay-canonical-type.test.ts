@@ -364,12 +364,15 @@ describe('[#9111] the `hydrateOverlayIntoRegistry` caller set stays closed', () 
     // [#40496] The fifth: the holder-set heal (`protocol-leftover-doc-heal.ts`)
     // hands back a package-less row the hydrator itself judged, under the
     // canonical type that hydration folded it to, so the assert accepts it.
-    it('has exactly five call sites, all traced in this file’s header or above', () => {
+    // [#42183] The sixth: the same heal's relay (`relayStoredViews`) lays the
+    // stored view rows again under the literal canonical type `view`, through
+    // the list read's own reads (`readActiveOverlayRows`, `storedOverlayEntries`).
+    it('has exactly six call sites, all traced in this file’s header or above', () => {
         const callSites = [
             ...(source.match(/this\.hydrateOverlayIntoRegistry\(/g) ?? []),
             ...splitSources.flatMap((text) => text.match(/\bhost\.hydrateOverlayIntoRegistry\(/g) ?? []),
         ];
-        expect(callSites).toHaveLength(5);
+        expect(callSites).toHaveLength(6);
         // Non-vacuity: the list read's call is read where its body moved.
         expect(splitSources.some((text) => /\bhost\.hydrateOverlayIntoRegistry\(/.test(text))).toBe(true);
     });
