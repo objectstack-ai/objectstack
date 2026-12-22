@@ -334,8 +334,9 @@ describe('fetchWithinCredentialOrigin — a credential goes only to the origin t
     });
 
     it('removes the credential from the query of a target on another origin, and leaves the rest', async () => {
-        const auth: BorrowedConnectorAuth = { type: 'api-key', key: 'k/secret+1', paramName: 'api_key' };
-        const query = new URLSearchParams({ api_key: auth.key, page: '2', back: `${HOME}/a?api_key=${encodeURIComponent(auth.key)}` });
+        const key = 'k/secret+1';
+        const auth: PresentedConnectorAuth = { type: 'api-key', key, paramName: 'api_key' };
+        const query = new URLSearchParams({ api_key: key, page: '2', back: `${HOME}/a?api_key=${encodeURIComponent(key)}` });
         const { hops, base } = routed({ [`${HOME}/a`]: [302, `${HOME}/b?${query}`], [`${HOME}/b?${query}`]: [302, `${AWAY}/c?${query}`] });
         await fetchWithinCredentialOrigin(base, auth)(`${HOME}/a`, {});
         expect(hops[1].url).toBe(`${HOME}/b?${query}`);
