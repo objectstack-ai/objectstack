@@ -48,6 +48,7 @@ stay there).
 
 - [Activation Api](activation-api.md) — `packages/spec/src/api/activation-api.zod.ts`
 - [Ai Agent Background](ai-agent-background.md) — `packages/spec/src/api/ai-agent-background.zod.ts`
+- [Ai Agent Batch](ai-agent-batch.md) — `packages/spec/src/api/ai-agent-batch.zod.ts`
 - [Ai Agent Run](ai-agent-run.md) — `packages/spec/src/api/ai-agent-run.zod.ts`
 - [Ai Agent Save Refusal](ai-agent-save-refusal.md) — `packages/spec/src/api/ai-agent-save-refusal.zod.ts`
 - [Ai Answer](ai-answer.md) — `packages/spec/src/api/ai-answer.zod.ts`
