@@ -52,8 +52,9 @@ const UPLOAD_SCOPE_LABELS: Record<UploadScope, string> = {
  * that does not come from those writers, has its `key` dropped and starts
  * `pending`, so no file field can claim it. The declaration stays as it is.
  *
- * `preview_state` records the Office preview outcome (ready or failed, the
- * failure's code, the converter version and the time), written by the preview
+ * `preview_state` records the Office preview's state (generating, ready or
+ * failed, the failure's code, the converter version and limits it was made
+ * with, and the time), written by the preview
  * door alone (`preview-door.ts`). A caller who could write it could mark a
  * file as failed for everyone, or as ready with no PDF behind it.
  */
@@ -271,10 +272,10 @@ export const SystemFile = ObjectSchema.create({
     }),
 
     // Storage-owned (SYS_FILE_STORAGE_OWNED_COLUMNS): the Office preview
-    // outcome, a JSON text written by the preview door (`preview-door.ts`).
+    // state, a JSON text written by the preview door (`preview-door.ts`).
     preview_state: Field.text({
       label: 'Preview State (JSON)',
-      description: 'Office preview outcome: ready or failed, the failure code, the converter version and when it was recorded',
+      description: 'Office preview state: generating, ready or failed, the failure code, the converter version and when it was recorded',
       readonly: true,
     }),
 

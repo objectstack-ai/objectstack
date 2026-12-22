@@ -47,6 +47,7 @@ import { useLocalization, useDisplayLocale } from '@object-ui/i18n';
 import { resolveI18nLabel as resolveInlineI18nLabel } from '@objectstack/spec/browser-safe';
 import { ObjectGridTitle } from './objectGridTitle';
 import { resolveObjectGridTitle } from './objectGridTitleText';
+import { groupingLevelLabel, groupingLevelOf } from './objectGridGroupingText';
 import { stateMachineNextValues } from './inline-edit-options';
 import { isStateMachineField, stateLabelOf, type StateChangeConfirm } from './objectGridStateConfirm';
 import { useCellRequiredPrompt } from './objectGridRequiredPrompt';
@@ -5175,11 +5176,18 @@ export const ObjectGrid: React.FC<ObjectGridComponentProps> = ({
   // class for a group header. Only fields of type select/status get colored
   // pills — matching the cell renderer's color scheme so the same value
   // looks the same in the grouped header and the cell.
+  // The caption is the grouping level's own `label` where it declares one
+  // (`GroupingFieldSchema.label`), else the field's label as before. The
+  // level is found by its field NAME: a dropped earlier level (masked,
+  // draft-only, package-withheld, unreadable) moves the drawn levels up a
+  // depth, so a depth lookup would miss.
+  const groupingLevels = usableGroupingFields(schema.grouping?.fields);
   const resolveGroupHeader = (field: string, label: string) => {
     const fieldDef = objectSchema?.fields?.[field] as any;
-    const fieldLabel = schema.objectName
-      ? resolveFieldLabel(schema.objectName, field, fieldDef?.label || field)
-      : (fieldDef?.label || field);
+    const fieldLabel = groupingLevelLabel(groupingLevelOf(groupingLevels, field), displayLocale)
+      ?? (schema.objectName
+        ? resolveFieldLabel(schema.objectName, field, fieldDef?.label || field)
+        : (fieldDef?.label || field));
     let labelColorClass: string | undefined;
     let labelColorStyle: React.CSSProperties | undefined;
     const ftype = fieldDef?.type;
