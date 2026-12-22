@@ -402,11 +402,55 @@ export function objectActionLocator(sent: SentBody, locale: string): IssueLocato
   };
 }
 
+/**
+ * objectstack#42818 — Data pillar: `validations.INDEX…` on the object (or
+ * extension) body that was sent, placed on that rule. The selection opens the
+ * rule on the Validations view.
+ */
+export function objectRuleLocator(sent: SentBody, locale: string): IssueLocator {
+  return (path) => {
+    if (path[0] !== 'validations' || !/^\d+$/.test(path[1] ?? '')) return null;
+    const rule = Array.isArray(sent.validations) ? sent.validations[Number(path[1])] : undefined;
+    if (!isSentBody(rule) || typeof rule.name !== 'string' || rule.name === '') return null;
+    return {
+      where: tFormat('engine.studio.refusal.rule', locale, { rule: labelTextOf(rule.label, locale) || rule.name }),
+      selection: { kind: 'rule', id: rule.name },
+    };
+  };
+}
+
+/** The permission editor's own label for a record policy's clause. */
+const POLICY_CLAUSE_KEYS: Readonly<Record<string, string>> = {
+  using: 'perm.rls.using',
+  check: 'perm.rls.check',
+};
+
+/**
+ * objectstack#42818 — a permission set: `rowLevelSecurity.INDEX…` on the body
+ * that was sent, placed on that policy by its name (its row when it
+ * has none), and on its clause when the key under it is one.
+ */
+export function permissionPolicyLocator(sent: SentBody, locale: string): IssueLocator {
+  return (path) => {
+    if (path[0] !== 'rowLevelSecurity' || !/^\d+$/.test(path[1] ?? '')) return null;
+    const row = Number(path[1]);
+    const policy = Array.isArray(sent.rowLevelSecurity) ? sent.rowLevelSecurity[row] : undefined;
+    if (!isSentBody(policy)) return null;
+    const name = labelTextOf(policy.label, locale) || (typeof policy.name === 'string' && policy.name.trim()) || String(row + 1);
+    const clauseKey = POLICY_CLAUSE_KEYS[path[2] ?? ''];
+    const selection = { kind: 'policy', id: String(row) };
+    if (!clauseKey) return { where: tFormat('engine.studio.refusal.policy', locale, { policy: name }), selection };
+    const input = t(clauseKey, locale);
+    return { where: tFormat('engine.studio.refusal.policyClause', locale, { policy: name, clause: input }), selection, input };
+  };
+}
+
 /** A refused save of an object body, as the Data pillar's strip shows it. */
 export function objectSaveRefusal(e: unknown, sent: SentBody, locale: string): StudioRefusal {
   const fields = objectFieldLocator(sent, locale);
   const actions = objectActionLocator(sent, locale);
-  return guardRefusalOf(e, sent, locale) ?? issueRefusal(e, locale, (path) => fields(path) ?? actions(path));
+  const rules = objectRuleLocator(sent, locale);
+  return guardRefusalOf(e, sent, locale) ?? issueRefusal(e, locale, (path) => fields(path) ?? actions(path) ?? rules(path));
 }
 
 /**
@@ -669,13 +713,17 @@ export function causalPublishFailures(failed: readonly PublishFailure[]): Publis
  * the item (`RuntimeAuthoringIssueSchema.path`): `objects.NAME.…`, or
  * `flows[0].…`. Both spellings name the item in their first two segments, so
  * those are dropped and an index in brackets reads as the save paths spell it.
+ * objectstack#42818 — a path the publish already wrote item-relative
+ * (`rowLevelSecurity.0.using`, a spec refusal's) names neither, and is kept whole.
  */
-function publishIssuePath(path: unknown): string[] {
-  const segments = String(path ?? '')
+export function publishIssuePath(path: unknown, name: string): string[] {
+  const raw = String(path ?? '');
+  const segments = raw
     .replace(/\[(\d+)\]/g, '.$1')
     .split('.')
     .filter((seg) => seg !== '');
-  return segments.slice(2);
+  const rooted = segments[1] === name || /^[A-Za-z_]+\[\d+\]/.test(raw);
+  return rooted ? segments.slice(2) : segments;
 }
 
 /** The locator for a draft of `type` whose stored body is `body`, as its pillar places a refused save. */
@@ -683,8 +731,11 @@ function publishLocator(type: string, body: SentBody, locale: string): IssueLoca
   if (type === 'object') {
     const fields = objectFieldLocator(body, locale);
     const actions = objectActionLocator(body, locale);
-    return (path) => fields(path) ?? actions(path);
+    const rules = objectRuleLocator(body, locale);
+    return (path) => fields(path) ?? actions(path) ?? rules(path);
   }
+  if (type === 'object_extension') return objectRuleLocator(body, locale);
+  if (type === 'permission') return permissionPolicyLocator(body, locale);
   if (type === 'flow') return flowNodeLocator(body, locale);
   if (type === 'dataset') return datasetMemberLocator(body, locale);
   return leafIssueLocator(type, body, locale);
@@ -727,7 +778,7 @@ export function publishRefusal(
   const detail = formatMetadataError({ message: failure.error, issues });
   const locate = body ? publishLocator(type, body, locale) : undefined;
   for (const issue of issues) {
-    const at = locate?.(publishIssuePath(issue.path));
+    const at = locate?.(publishIssuePath(issue.path, failure.name));
     if (!at) continue;
     const raw = String(issue.message ?? '').trim();
     const own = translateValidationMessage(raw, locale);

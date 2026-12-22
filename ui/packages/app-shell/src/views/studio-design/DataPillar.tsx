@@ -135,6 +135,7 @@ import {
   type StudioHeld,
   type StudioRefusal,
 } from './metadataError.js';
+import { refusedRules, refusedSaveOf, standingRefusal, type RefusedSave } from './refusedPublishVerdict.js';
 import { useMetadataRefreshNonce } from './useMetadataRefreshNonce.js';
 import { type Surface } from './navSurface.js';
 import { useSurfaceActionDeepLink } from './useSurfaceDeepLink.js';
@@ -601,11 +602,28 @@ export function DataPillar({
     Record<string, { tab: CelPanelTab; item: string; count: number; stamp: string | null }>
   >({});
   const livePanel = isCelPanelTab(viewMode) && livePanelVerdicts.key === panelKey ? livePanelVerdicts.verdicts : null;
+  // objectstack#42818 — what the last refused Save's publish said of the body
+  // it judged (the object's, or an installed object's extension): its draft was
+  // taken back, so no draft read carries it. It shows at the rules it names and
+  // holds the next Save while they read as judged, whatever tab is open.
+  const [objRefused, setObjRefused] = React.useState<RefusedSave | null>(null);
+  const [extRefused, setExtRefused] = React.useState<RefusedSave | null>(null);
+  const extBody = pairRules ? (extOpen?.body ?? null) : null;
+  const { refusalStanding, refusedRuleFindings } = React.useMemo(() => {
+    const buffer = extBody ? extensionBodyForSave(extBody) : dropServedPicklistOptions(objDraft);
+    const standing = standingRefusal(extBody ? extRefused : objRefused, buffer);
+    return { refusalStanding: standing, refusedRuleFindings: refusedRules(standing, buffer) };
+  }, [extBody, extRefused, objRefused, objDraft]);
+  const refusedRulesKey = JSON.stringify([...refusedRuleFindings]);
   React.useEffect(() => {
     if (livePanel === null || !isCelPanelTab(viewMode)) return;
+    // A refusal's findings hold on their own, above: kept here too, they would
+    // outlive the edit of a field that ends them.
+    const refused = new Map(viewMode === 'rules' ? (JSON.parse(refusedRulesKey) as Array<[string, number]>) : []);
     setPanelCelVerdicts((prev) => {
       let next = prev;
-      for (const [item, count] of Object.entries(livePanel)) {
+      for (const [item, reported] of Object.entries(livePanel)) {
+        const count = Math.max(0, reported - (refused.get(item) ?? 0));
         const kept = { tab: viewMode, item, count, stamp: panelItemCelStamp(objDraft, viewMode, item) };
         const key = `${panelKey}:${item}`;
         const was = prev[key];
@@ -615,7 +633,7 @@ export function DataPillar({
       }
       return next;
     });
-  }, [livePanel, viewMode, panelKey, objDraft]);
+  }, [livePanel, viewMode, panelKey, objDraft, refusedRulesKey]);
   // The open object's panel items whose verdict holds, and their summed count.
   const celHeldPanelItems: Array<{ tab: CelPanelTab; item: string }> = [];
   let panelCelBlocking = 0;
@@ -634,6 +652,11 @@ export function DataPillar({
       celHeldPanelItems.push({ tab: viewMode, item });
       panelCelBlocking += count;
     }
+  }
+  for (const [item, count] of refusedRuleFindings) {
+    if (celHeldPanelItems.some((held) => held.tab === 'rules' && held.item === item)) continue;
+    celHeldPanelItems.push({ tab: 'rules', item });
+    panelCelBlocking += count;
   }
   // objectstack#27644 — the open object's served verdict (the draft read's
   // `_diagnostics`, else the layered read's) and the body it judged, for the
@@ -758,6 +781,7 @@ export function DataPillar({
       objVerdictSeq.current += 1;
       setObjVerdict(undefined);
       setObjVerdictBody(undefined);
+      setObjRefused(null);
       setDirty(false);
     };
     // objectstack#36648 — a re-read on the pulse alone drops nothing until it
@@ -946,6 +970,7 @@ export function DataPillar({
         }
         if (refreshOnly) refreshInstalledRef.current = true;
         extReadAtRef.current = { name, pair };
+        setExtRefused(null);
         setExt({
           for: name,
           body: draft ?? published ?? { extend: name },
@@ -1211,16 +1236,19 @@ export function DataPillar({
           setHasDraft(false);
           recordObjRead('object', name, to, { ifNoneMatch: '*' });
         }
+        const failure = publishFailureOf('object', name, live.error);
+        setObjRefused(refusedSaveOf(failure, body));
         // The published row moved and the author kept editing: read as the draft conflict's "not saved".
         const refusal = isPublishConflictKeptEditing(live.error)
           ? objectSaveRefusal(live.error, body, locale)
-          : publishRefusal(publishFailureOf('object', name, live.error), 'object', body, locale);
+          : publishRefusal(failure, 'object', body, locale);
         setError(refusal);
         return { kind: 'refused', reason: refusal.message };
       }
       // Live: no draft is left, so the next save asserts none. The pulse the
       // publish sent re-reads the object once this save has settled.
       setHasDraft(false);
+      setObjRefused(null);
       recordObjRead('object', name, to, { ifNoneMatch: '*' });
       if (JSON.stringify(objDraftRef.current) === JSON.stringify(draft)) setDirty(false);
       return { kind: 'saved' };
@@ -1342,19 +1370,18 @@ export function DataPillar({
           setExtHasDraft(false);
           recordExtRead(OBJECT_EXTENSION_TYPE, name, pair, { ifNoneMatch: '*' });
         }
+        const failure = publishFailureOf(OBJECT_EXTENSION_TYPE, name, live.error);
+        const sent = extensionBodyForSave(body);
+        setExtRefused(refusedSaveOf(failure, sent));
         // The published row moved and the author kept editing: read as the draft conflict's "not saved".
         const refusal = isPublishConflictKeptEditing(live.error)
           ? plainRefusal(live.error)
-          : publishRefusal(
-              publishFailureOf(OBJECT_EXTENSION_TYPE, name, live.error),
-              OBJECT_EXTENSION_TYPE,
-              extensionBodyForSave(body),
-              locale,
-            );
+          : publishRefusal(failure, OBJECT_EXTENSION_TYPE, sent, locale);
         setError(refusal);
         return { kind: 'refused', reason: refusal.message };
       }
       setExtHasDraft(false);
+      setExtRefused(null);
       recordExtRead(OBJECT_EXTENSION_TYPE, name, pair, { ifNoneMatch: '*' });
       if (JSON.stringify(extBodyRef.current) === JSON.stringify(body)) setExtDirty(false);
       return { kind: 'saved' };
@@ -2266,8 +2293,10 @@ export function DataPillar({
               ) : viewMode === 'rules' ? (
                 // objectstack#39471 — the object's served verdict indexes its
                 // served rules, not the extension's, so none is handed down there.
-                <DraftVerdictContext.Provider value={pairRules ? undefined : objVerdict}>
-                  <DraftVerdictBodyContext.Provider value={pairRules ? undefined : objVerdictBody}>
+                // objectstack#42818 — a refused Save's own findings come first: they
+                // judged what is on the page, on either mount.
+                <DraftVerdictContext.Provider value={refusalStanding?.verdict ?? (pairRules ? undefined : objVerdict)}>
+                  <DraftVerdictBodyContext.Provider value={refusalStanding?.judged ?? (pairRules ? undefined : objVerdictBody)}>
                     <ObjectValidationsPanel
                       draft={pairRules ? pairRules.draft : objDraft}
                       onPatch={pairRules ? pairRules.onPatch : onPatch}

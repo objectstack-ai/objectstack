@@ -1071,6 +1071,10 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.refusal.action': '操作「{action}」',
   'engine.studio.refusal.actionInput': '操作「{action}」的「{input}」',
   'engine.studio.held.actionNeedsInput': '操作「{action}」的「{input}」需要填写',
+  // objectstack#42818 — 被拒绝的发布，定位到对象的校验规则或权限集的策略。
+  'engine.studio.refusal.rule': '规则「{rule}」',
+  'engine.studio.refusal.policy': '策略「{policy}」',
+  'engine.studio.refusal.policyClause': '策略「{policy}」的「{clause}」',
   // objectstack#26730 — the Interfaces pillar's refusal strip, a refused publish
   // kept on its Pending changes entry, and the toast that announces it.
   'engine.studio.refusal.widget': '组件「{widget}」',

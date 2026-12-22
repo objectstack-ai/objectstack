@@ -108,7 +108,9 @@ import {
 import { useDraftAutoSave, type DraftSend } from '../studio-design/useDraftAutoSave.js';
 // objectstack#36511 — in the Studio the set is sent by the top bar's Save, which makes it live.
 import { publishSavedItem, useStudioSaveEntry, type StudioSaveResult } from '../studio-design/studioSaveBar.js';
-import { publishFailureOf, publishRefusal } from '../studio-design/metadataError.js';
+import { publishFailureOf, publishRefusal, type StudioRefusal } from '../studio-design/metadataError.js';
+import { refusedSaveOf, standingRefusal, type RefusedSave } from '../studio-design/refusedPublishVerdict.js';
+import { StudioRefusalStrip } from '../studio-design/StudioRefusalStrip.js';
 // objectui#12456 — the Studio presentation draws the shared item header when no frame draws one.
 import { StudioItemHeader, StudioTab } from '../studio-design/StudioItemHeader.js';
 import type { CustomizationMarkKind } from '../studio-design/customizationMarks.js';
@@ -1053,6 +1055,11 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
   // while it still shows the text judged here.
   const [servedVerdictBody, setServedVerdictBody] = React.useState<unknown>(undefined);
   const verdictReadSeq = React.useRef(0);
+  // objectstack#42818 — what the last refused Save's publish said of the set it
+  // judged: its draft was taken back, so no draft read carries it. It takes the
+  // served verdict's place at the clauses it names, and so holds the next Save,
+  // while they read as judged.
+  const [refusedSave, setRefusedSave] = React.useState<RefusedSave | null>(null);
   const [saving, setSaving] = React.useState(false);
   // objectui#11787 — when the package door's last draft save landed, for the
   // status line that replaces its Save button ("Saved 10:42").
@@ -1063,7 +1070,7 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
   // a refused publish discards only the draft the Save itself wrote.
   const hadDraftRef = React.useRef(false);
   const displayLocale = useDisplayLocale();
-  const [error, setError] = React.useState<string | null>(null);
+  const [error, setError] = React.useState<StudioRefusal | null>(null);
   // objectstack#29148 — the server refused to read this set's pending package
   // draft (`403`: the row is there and withheld from this author). No matrix
   // is installed over it, so nothing is shown to edit and the autosave has
@@ -1254,6 +1261,7 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
         hadDraftRef.current = !!pendingDraft;
         onDraftChangesReadRef.current?.(pendingDraft ? readDraftChanges(pendingDraft) : null);
         verdictReadSeq.current += 1;
+        setRefusedSave(null);
         setServedVerdict(
           editedItemDiagnostics({
             hasDraft: !!pendingDraft,
@@ -1337,7 +1345,7 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
           setServedLabel({ authored: authoredLabel, served: servedRow.label });
         }
       } catch (err: any) {
-        setError(err?.message ?? String(err));
+        setError({ message: err?.message ?? String(err) });
         // A refused read (a name two packages hold, read naming neither) still
         // says which holder, if any, the sections below may show.
         const holdingShown = await holdingRead;
@@ -1416,6 +1424,15 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
     },
     [client, packageId],
   );
+
+  // objectstack#42818 — the refused Save's findings while they still describe
+  // the policies on the page, else the served verdict.
+  const refusalStanding = React.useMemo(
+    () => standingRefusal(refusedSave, draft as unknown as Record<string, unknown>),
+    [refusedSave, draft],
+  );
+  const shownVerdict = refusalStanding?.verdict ?? servedVerdict;
+  const shownVerdictBody = refusalStanding?.judged ?? servedVerdictBody;
 
   // Count of blocking CEL parse errors in the RLS editor — gates Save
   // (objectui#2413): a malformed predicate silently mis-scopes rows, so we
@@ -1828,19 +1845,18 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
           hadDraftRef.current = !live.draftDiscarded;
           if (live.draftDiscarded) recordSetRead(type, payload.name, packageId, { ifNoneMatch: '*' });
           else onDraftSaved?.();
-          const refusal = publishRefusal(
-            publishFailureOf(type, payload.name, live.error),
-            type,
-            toSave as unknown as Record<string, unknown>,
-            locale,
-          );
-          setError(refusal.message);
+          const failure = publishFailureOf(type, payload.name, live.error);
+          const judged = toSave as unknown as Record<string, unknown>;
+          setRefusedSave(refusedSaveOf(failure, judged));
+          const refusal = publishRefusal(failure, type, judged, locale);
+          setError(refusal);
           return { kind: 'refused', reason: refusal.message };
         }
         hadDraftRef.current = false;
         recordSetRead(type, payload.name, packageId, { ifNoneMatch: '*' });
         resetDraftBaseline(toDisplayDraft(toSave));
         verdictReadSeq.current += 1;
+        setRefusedSave(null);
         setServedVerdict(undefined);
         setServedVerdictBody(toSave);
         onSaved?.();
@@ -1946,7 +1962,7 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
       } else {
         // objectui#13113, objectstack#28664 — a refusal reads in the server's
         // own issue messages, a policy's in the author's words.
-        setError(refusalText(err, locale) ?? err?.message ?? String(err));
+        setError({ message: refusalText(err, locale) ?? err?.message ?? String(err) });
       }
       return { kind: 'refused', reason: refusalText(err, locale) ?? err?.message ?? String(err) };
     } finally {
@@ -2032,7 +2048,7 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
     setError(null);
     if (!copy.name) {
       setCloned(null);
-      setError(t('perm.clone.noName'));
+      setError({ message: t('perm.clone.noName') });
       return;
     }
     setCloned(copy);
@@ -2202,10 +2218,13 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
   const noticesEl = (
     <>
       {error && (
-        <div className="m-4 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive flex items-start gap-2">
-          <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-          <span className="whitespace-pre-line">{error}</span>
-        </div>
+        <StudioRefusalStrip
+          refusal={error}
+          locale={locale}
+          // objectstack#42818 — a refused policy is on the Record Scope Rules tab.
+          onShow={studio && studio.tab !== 'rls' ? () => studio.onTabChange('rls') : undefined}
+          className="m-4 shrink-0 p-3 text-sm"
+        />
       )}
 
       {/* objectui#7611 — the caller cannot author this set at all: say so,
@@ -2758,8 +2777,8 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
               {capabilitiesEl}
             </div>
             <div hidden={facetTab === null} data-testid="perm-tabpanel-facets" className="min-h-0 flex-1 overflow-auto">
-              <DraftVerdictContext.Provider value={servedVerdict}>
-                <DraftVerdictBodyContext.Provider value={servedVerdictBody}>
+              <DraftVerdictContext.Provider value={shownVerdict}>
+                <DraftVerdictBodyContext.Provider value={shownVerdictBody}>
                   <PermissionAdvancedFacets
                     draft={draft}
                     setDraft={setDraft}
@@ -2962,8 +2981,8 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
             {/* Advanced facets (ADR-0056 P3) — RLS / tab visibility / delegated
                 admin scope, structured editors instead of raw JSON. Collapsed by
                 default so they don't crowd the object matrix. */}
-            <DraftVerdictContext.Provider value={servedVerdict}>
-              <DraftVerdictBodyContext.Provider value={servedVerdictBody}>
+            <DraftVerdictContext.Provider value={shownVerdict}>
+              <DraftVerdictBodyContext.Provider value={shownVerdictBody}>
                 <PermissionAdvancedFacets
                   draft={draft}
                   setDraft={setDraft}

@@ -1223,6 +1223,11 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.refusal.action': 'the action “{action}”',
   'engine.studio.refusal.actionInput': '{input} on the action “{action}”',
   'engine.studio.held.actionNeedsInput': '{input} on the action “{action}” needs a value',
+  // objectstack#42818 — a refused publish, placed on an object's validation rule
+  // or a permission set's record scope policy.
+  'engine.studio.refusal.rule': 'the rule “{rule}”',
+  'engine.studio.refusal.policy': 'the policy “{policy}”',
+  'engine.studio.refusal.policyClause': '{clause} on the policy “{policy}”',
   // objectstack#26730 — the Interfaces pillar's refusal strip, for a dashboard
   // widget and a report's properties; a refused publish kept on its Pending
   // changes entry, and the toast that announces it.
