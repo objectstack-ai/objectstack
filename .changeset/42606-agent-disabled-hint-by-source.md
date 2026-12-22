@@ -14,7 +14,7 @@ On an agent's page in Studio, Test run and Background told the administrator to 
 - "Agent switch" on: both tabs point at the AI employees page.
 - The switch not read yet, or its read failed: both tabs name the two places and say the agent runs only when it is on in both.
 
-Test run is refused with the same reason when the definition it runs has "Active" off, so it looks at that first:
+A refused run has no reason of its own for a definition whose "Active" is off, so Test run looks at that first:
 
 - "Active" off in the published version, or in the saved draft for a draft run: Test run says so and points at "Active" in the form. With "Agent switch" off as well, it names both.
 - What that definition says is not known, as when "Active" was changed in the form and not saved before a draft run: Test run names all three places and says none of them is off.
