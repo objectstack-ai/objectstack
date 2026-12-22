@@ -39,9 +39,14 @@ export const entry: SemanticMigration = {
     + 'install, upgrade, reseed, draft publish and the seeding of a new organization all refuse it. `os validate`, '
     + '`os build` and `os lint` report it for the datasets and packages of one stack; they cannot see a package '
     + 'installed separately, and they leave date and time columns to the load. Publishing one `seed` item, or saving '
-    + 'it live, is refused when two of its own records share a key; a clash with another dataset is refused by the load that '
-    + 'follows. Still legal between two datasets: columns the two records do not share, values stored as equal, any '
-    + 'pair with an `ignore` side, and datasets whose `env` or `locale` lists never meet. Repeated keys in one '
+    + 'it live, is refused when two of its own records share a key. A clash with another dataset is refused by the next '
+    + 'load that carries both datasets: saving one item runs no load, and the load a publish runs carries the seeds '
+    + 'published together and the packages ahead of theirs. Still legal between two datasets: columns the two '
+    + 'records do not share, values stored as equal, any pair with an `ignore` side, and datasets whose `env` or '
+    + '`locale` lists never meet. Some columns are not compared, so two values there are not refused: `id`, '
+    + 'roll-ups, create-only columns, reference and pointer columns, a value that is an expression, a list or an '
+    + 'object, and, inside one package, a `secret` or `password` column. Two values in a reference column, or in '
+    + 'such a masked column, still rewrite the row on every load, so keep one. Repeated keys in one '
     + '`ignore` dataset are not judged. Stored seeds are not rewritten. Rows earlier loads duplicated are data, not '
     + 'metadata, and are left as they are: delete the extra row by hand.',
   acceptanceCriteria:
