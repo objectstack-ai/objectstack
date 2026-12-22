@@ -11,6 +11,11 @@
  * Stubbed: the metadata client and the network. The page and the switch are real.
  */
 
+// The source under test reaches these through a dynamic `import()`: pay their load at
+// collection, never inside a case's clocked window (`check:test-source-alias`).
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 // The page reaches `celAuthoring`'s dynamic `@objectstack/lint` import; its

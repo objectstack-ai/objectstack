@@ -29,6 +29,11 @@
  * `all-locales-key-parity.test.ts`'s and `check:i18n-keys`'s.
  */
 
+// The source under test reaches these through a dynamic `import()`: pay their load at
+// collection, never inside a case's clocked window (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';

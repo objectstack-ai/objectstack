@@ -31,6 +31,9 @@
  */
 
 // Paid at collection, not inside a case's clock (check:test-source-alias).
+// The source under test reaches these through a dynamic `import()`: pay their load at
+// collection, never inside a case's clocked window (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
 import '@objectstack/lint';
 import '@object-ui/plugin-detail';
 import * as React from 'react';
