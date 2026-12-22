@@ -462,9 +462,10 @@ not. See the full object above.
 
 A write sends only columns the remote has. The platform's own `created_at`, `updated_at`,
 `created_by`, `updated_by` and `owner_id` are stamped on a federated object only where
-`fields` declares them or an `external.columnMap` entry names them. On SQL Server and
-Oracle a row created without an `id` gets one its key column holds: a uuid for a
-`uniqueidentifier` or `RAW(16)` key, and the database's own number for a numeric one.
+`fields` declares them or an `external.columnMap` entry names them. A row created without
+an `id` gets one its key column holds: a uuid for a `uuid`, `uniqueidentifier` or `RAW(16)`
+key, the database's own number for a key it generates (an identity, `serial`,
+`AUTO_INCREMENT` or SQLite `INTEGER PRIMARY KEY`), and the platform's id for a text key.
 
 <Callout type="warn">
 **This gate is federation-only — it does nothing on a managed datasource.**

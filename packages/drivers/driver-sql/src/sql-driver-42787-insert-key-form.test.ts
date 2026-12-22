@@ -34,10 +34,9 @@ describe('[#42787] the catalog type of the key column decides who makes the key'
   type Read = { sql: string; bindings: unknown[] };
   function host(dialect: 'mssql' | 'oracle' | 'other', answer: () => unknown[], table = 'accounts', schema?: string) {
     const reads: Read[] = [];
-    const client = { raw: async (sql: string, bindings: unknown[]) => { reads.push({ sql, bindings }); return answer(); } };
+    const client = { dialect, raw: async (sql: string, bindings: unknown[]) => { reads.push({ sql, bindings }); return answer(); } };
     const it = {
-      isMssql: dialect === 'mssql',
-      isOracle: dialect === 'oracle',
+      physicalTableByObject: { acct: table },
       getBuilder: () => ({ client, _single: { table, schema } }),
       remoteColumn: () => 'ACCT_ID',
     } as unknown as InsertKeyHost;
@@ -93,10 +92,12 @@ describe('[#42787] the catalog type of the key column decides who makes the key'
     expect(reads).toHaveLength(3);
   });
 
-  it('every other dialect keeps the nanoid and reads nothing', async () => {
-    const { host: h, reads } = host('other', () => [{ type: 'uuid' }]);
-    expect(await insertKeySource(h, 'acct')).toBe('nanoid');
-    expect(reads).toEqual([]);
+  it('an unlisted dialect, and a table the platform made, keep the nanoid and read nothing', async () => {
+    const other = host('other', () => [{ type: 'uuid' }]);
+    expect(await insertKeySource(other.host, 'acct')).toBe('nanoid');
+    const managed = host('mssql', () => [{ type: 'uniqueidentifier' }]);
+    expect(await insertKeySource(managed.host, 'not_external')).toBe('nanoid');
+    expect([...other.reads, ...managed.reads]).toEqual([]);
   });
 
   it('writes the form, and leaves no id key at all where the database makes it', () => {

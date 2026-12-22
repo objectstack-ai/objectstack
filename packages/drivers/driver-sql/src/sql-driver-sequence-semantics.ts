@@ -47,9 +47,9 @@ import type { PhysicalIndex } from './schema-drift.js';
 import { withUpsertConflictClause } from './upsert-conflict-clause.js';
 import { applyExactTextCollation, resolveExactTextCollation } from './mysql-text-collation.js';
 import type { Knex } from 'knex';
-import { nanoid } from 'nanoid';
+import { assignInsertKey, insertKeySource, insertLearningKeys } from './sql-driver-federated-key.js';
 import {
-  AUDIT_TIMESTAMP_COLUMNS, AUTONUMBER_COLLISION_RETRIES, DEFAULT_ID_LENGTH, LIKE_ESCAPE_CHARACTER,
+  AUDIT_TIMESTAMP_COLUMNS, AUTONUMBER_COLLISION_RETRIES, LIKE_ESCAPE_CHARACTER,
   MYSQL_DATETIME_PRECISION, SEQUENCES_TABLE, isUpsertFenceRefusal, refuseCrossRowIdentityMerge,
   refuseUnbackedConflictTarget, refuseUpsertConflictOutsideWrittenOrganization,
 } from './sql-driver-top-level.js';
@@ -560,7 +560,7 @@ export class SequenceSemanticsFacet {
   }
 
   /** The body of `SqlDriver#upsert`; the method's docblock there is its contract. */
-  static async upsert(this: Pick<SequenceSemanticsHost, 'applyTenantScope' | 'applyWriteColumnMap' | 'assertConflictTargetBackedWithoutClause' | 'assertConflictTargetHonoured' | 'assertMergeLandedInWrittenOrganization' | 'assertMergeLandedOnSuppliedIdentity' | 'auditMissingTenant' | 'collidingAutoNumberReservations' | 'fillAutoNumberFields' | 'formatInput' | 'formatOutput' | 'getBuilder' | 'injectTenantOnInsert' | 'insertOnlyUpsertColumns' | 'isMysql' | 'isOracle' | 'knex' | 'mergeLandsInWrittenOrganization' | 'resolveTenantField' | 'resyncSequenceToDataMax' | 'remoteColumn' | 'rotationWriteTarget' | 'stampInsertTimestamps' | 'stampUpsertUpdatedAt' | 'upsertTenantGuard'>, object: string, data: Record<string, any>, conflictKeys?: string[], options?: DriverOptions): Promise<Record<string, unknown>> {
+  static async upsert(this: Pick<SequenceSemanticsHost, 'applyTenantScope' | 'applyWriteColumnMap' | 'assertConflictTargetBackedWithoutClause' | 'assertConflictTargetHonoured' | 'assertMergeLandedInWrittenOrganization' | 'assertMergeLandedOnSuppliedIdentity' | 'auditMissingTenant' | 'collidingAutoNumberReservations' | 'fillAutoNumberFields' | 'formatInput' | 'formatOutput' | 'getBuilder' | 'injectTenantOnInsert' | 'insertOnlyUpsertColumns' | 'isMysql' | 'isOracle' | 'knex' | 'mergeLandsInWrittenOrganization' | 'physicalTableByObject' | 'resolveTenantField' | 'resyncSequenceToDataMax' | 'remoteColumn' | 'rotationWriteTarget' | 'stampInsertTimestamps' | 'stampUpsertUpdatedAt' | 'upsertTenantGuard'>, object: string, data: Record<string, any>, conflictKeys?: string[], options?: DriverOptions): Promise<Record<string, unknown>> {
     if (this.isOracle) throw oracleUpsertUnsupportedError(object);
     const { _id, ...rest } = data;
     const toUpsert = { ...rest };
@@ -568,7 +568,8 @@ export class SequenceSemanticsFacet {
     if (_id !== undefined && toUpsert.id === undefined) {
       toUpsert.id = _id;
     } else if (toUpsert.id === undefined) {
-      toUpsert.id = nanoid(DEFAULT_ID_LENGTH);
+      // [#43023] In the form the key column holds, as in `create`.
+      assignInsertKey(toUpsert, await insertKeySource(this, object, options));
     }
 
     this.auditMissingTenant(object, 'upsert', options);
@@ -754,10 +755,17 @@ export class SequenceSemanticsFacet {
       // `insert ignore`, which swallows unrelated errors and drops the conflict
       // target. See {@link withUpsertConflictClause}.
       const noopMergeColumns = Object.keys(formatted).filter((c) => conflictColumns.includes(c));
+      // [#43023] A row whose key the database makes, and whose conflict target it
+      // leaves empty (the default `['id']`, or a business key with no value),
+      // matches no stored row, so it is a plain INSERT too: with a merge leg, a
+      // number the database hands out twice would overwrite the row that
+      // already has it. The INSERT answers the key it made, for the read-back.
+      const databaseKeyed = toUpsert.id === undefined;
+      const insertsOnly = databaseKeyed && conflictColumns.some((c) => formatted[c] === undefined || formatted[c] === null);
       const columnsToMerge = mergeColumns.length > 0 ? mergeColumns : noopMergeColumns;
       // …and that plain INSERT still refuses a conflict target nothing backs,
       // as every dialect does when there is something to merge.
-      if (columnsToMerge.length === 0) await this.assertConflictTargetBackedWithoutClause(object, writeTable, conflictColumns);
+      if (columnsToMerge.length === 0 && !insertsOnly) await this.assertConflictTargetBackedWithoutClause(object, writeTable, conflictColumns);
 
       // [#21185] The fence for THIS attempt: the tenant column, and the value
       // the row is written under in storage form (what the statement sends).
@@ -780,6 +788,10 @@ export class SequenceSemanticsFacet {
         // is `injectTenantOnInsert`'s job (called above), which is exactly why
         // this one is deliberately not scoped.
         const builder = this.getBuilder(writeTable, writeOptions);
+        if (insertsOnly) {
+          await insertLearningKeys(builder, idColumn, [toUpsert], [formatted]);
+          return;
+        }
         const insertion = builder.insert(formatted);
         const { statement, merges } = withUpsertConflictClause(insertion, conflictColumns, columnsToMerge);
         // [#21185] SQLite and PostgreSQL: the fence is a predicate INSIDE the
@@ -911,14 +923,14 @@ export class SequenceSemanticsFacet {
     // MATCHED on: the conflict-key values. Reading it back by `toUpsert.id`
     // answers the wrong row on exactly the call #8622 protects: a merge on a
     // business key keeps the stored row's `id`, so the payload's `id` (or the
-    // nanoid minted above) names no row, the read finds nothing, and the
+    // key minted above) names no row, the read finds nothing, and the
     // fallback below answered the PAYLOAD. Measured on SQLite and live
     // Postgres 16: the row stored as `row-a` answered `id: 'row-NEW'`, an id
     // no stored row has. The conflict-key values name the landed row on both
     // legs: the inserted row carries them, and the merged row is the one that
     // matched them. A conflict key the row leaves empty cannot have matched
     // (NULL never conflicts), so the statement inserted and the row carries
-    // `toUpsert.id`. On the default `['id']` target the two readings are the
+    // `toUpsert.id`, which the INSERT answered where the database made it. On the default `['id']` target the two readings are the
     // same query. The tenant scope is applied to either, as before.
     const matchedOn = conflictColumns.every((c) => sent[c] !== undefined && sent[c] !== null);
     const readback = this.getBuilder(object, options);

@@ -9521,7 +9521,7 @@ export class SqlDriver implements IDataDriver {
       get isOracle() { return driver.isOracle; },
       keepSuppliedUpdatedAt: (...a) => driver.keepSuppliedUpdatedAt(...a),
       get knex() { return driver.knex; },
-      oracleUuidBinding: (...a) => driver.oracleUuidBinding(...a),
+      oracleUuidBinding: (...a) => driver.oracleUuidBinding(...a), get physicalTableByObject() { return driver.physicalTableByObject; }, // [#43023]
       primeMssqlGuidColumns: (...a) => driver.primeMssqlGuidColumns(...a),
       primeOracleRawUuidColumns: (...a) => driver.primeOracleRawUuidColumns(...a),
       readBackInsertedRows: (...a) => driver.readBackInsertedRows(...a),
@@ -9597,7 +9597,7 @@ export class SqlDriver implements IDataDriver {
       get knex() { return driver.knex; },
       mapSortField: (...a) => driver.mapSortField(...a),
       oracleUuidBinding: (...a) => driver.oracleUuidBinding(...a),
-      orderKeysFor: (...a) => driver.orderKeysFor(...a),
+      orderKeysFor: (...a) => driver.orderKeysFor(...a), get physicalTableByObject() { return driver.physicalTableByObject; }, // [#43023]
       primeMssqlGuidColumns: (...a) => driver.primeMssqlGuidColumns(...a),
       primeMssqlPagingKey: (...a) => driver.primeMssqlPagingKey(...a),
       primeOracleRawUuidColumns: (...a) => driver.primeOracleRawUuidColumns(...a),
