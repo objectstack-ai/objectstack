@@ -34,6 +34,10 @@
  * names no writer: it is restorable while the name has one stored row, and is
  * nobody's while it has two (ruling 7517889498).
  *
+ * Beside the environment's overlay of crm's name, a rollback of a `dashboard`
+ * naming no package wrote hr's body into the overlay's row. It is refused now,
+ * with hr enabled and disabled; a `flow` was refused there already.
+ *
  * ## Answers as before (pinned here, green FROM and TO)
  *
  *  - two packages' stored rows of a name nobody ships: refused already, by the
@@ -348,6 +352,41 @@ describe('a per-item rollback naming no package beside another package\'s own it
         expect(await rowsOfX(p)).toEqual([`${HR}:active:hr v2`]);
       }, 60_000);
     });
+  }
+
+  // `dashboard` for the seven types, whose overlay the save door stores; `flow`
+  // for the other thirteen, whose overlay row is laid (that door refuses it).
+  for (const type of ['dashboard', 'flow']) for (const [kernel, environmentId] of KERNELS) for (const hrIs of ['enabled', 'disabled']) {
+    it(`${type} · ${kernel}: the environment's overlay of crm's name beside hr's own row, hr ${hrIs}: refused for every version, nothing written; naming a package writes only its row`, async () => {
+      const laid: Held = { packageId: null, state: 'active', body: bodyOf(type, 'overlay v1'), laid: true };
+      const p = await composition(type, 'shipped first', environmentId, type === 'flow' ? [laid] : []);
+      if (type === 'dashboard') {
+        for (const label of ['overlay v1', 'overlay v2']) await (p.protocol as any).saveMetaItem({ type, name: X, item: bodyOf(type, label) });
+      }
+      for (const row of hrTwice(type)) await hold(p, type, row);
+      if (hrIs === 'disabled') p.engine.registry.disablePackage(HR);
+      const overlay = type === 'flow' ? 'overlay v1' : 'overlay v2';
+      const rows = [`:active:${overlay}`, `${HR}:active:hr v2`];
+      expect(await rowsOfX(p)).toEqual(rows);
+      const recorded = await versionsOfX(p);
+      for (let toVersion = 1; toVersion <= recorded; toVersion++) {
+        const answer = await rollback(p, { type, toVersion });
+        expect({ code: answer.code, status: answer.status }, JSON.stringify(answer)).toEqual({ code: 'RESOURCE_CONFLICT', status: 409 });
+      }
+      expect(await rowsOfX(p)).toEqual(rows);
+      expect(await versionsOfX(p)).toBe(recorded);
+
+      // hr's first version is not the overlay's, whichever package is named.
+      const hrV1 = recorded - 1;
+      const crossed = await rollback(p, { type, packageId: CRM, toVersion: hrV1 });
+      expect({ code: crossed.code, status: crossed.status }, JSON.stringify(crossed)).toEqual({ code: 'VERSION_NOT_FOUND', status: 404 });
+      expect((await rollback(p, { type, packageId: HR, toVersion: hrV1 })).success).toBe(true);
+      expect(await rowsOfX(p)).toEqual([`:active:${overlay}`, `${HR}:active:hr v1`]);
+      if (type === 'dashboard') {
+        expect((await rollback(p, { type, packageId: CRM, toVersion: 1 })).success).toBe(true);
+        expect(await rowsOfX(p)).toEqual([':active:overlay v1', `${HR}:active:hr v1`]);
+      }
+    }, 60_000);
   }
 
   for (const [kernel, environmentId] of KERNELS) {
