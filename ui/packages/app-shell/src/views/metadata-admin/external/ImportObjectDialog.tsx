@@ -177,7 +177,8 @@ export function ImportObjectDialog({
         )}
 
         {(phase === 'ready' || phase === 'importing') && draft && (
-          <div className="space-y-3">
+          // `min-w-0`: the generated source scrolls in its box instead of widening the dialog past a phone's screen.
+          <div className="min-w-0 space-y-3">
             <div className="space-y-1">
               <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
                 <span className="text-muted-foreground">{tr('engine.externalDatasource.import.objectName', locale)}</span>
