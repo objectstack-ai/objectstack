@@ -97,6 +97,7 @@ import {
 import { usePermissions } from '@object-ui/permissions';
 import { RecordDetailPanel } from '@object-ui/plugin-detail';
 import { resolveBulkActions, selectionBarActions, useBulkActionItems, readListScrollState } from '@object-ui/plugin-grid';
+import { useGroupedGridLoad, type GroupedGridHostedFetch } from './groupedGridLoad';
 
 /**
  * The `case 'map'` branch below builds an `object-map` schema by flattening
@@ -4039,7 +4040,11 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
    * term on it and on every group's row query as one pair, so the groups and
    * their counts are the searched rows'. The grid is handed this component's
    * term as `search`, and the view's `searchableFields` on its node — the pair
-   * this component's own fetch sends as `$search` / `$searchFields`.
+   * a flat list's own fetch sends as `$search` / `$searchFields`.
+   *
+   * This component then sends no query for the list at all (objectstack#42687).
+   * It used to send its window all the same, held the grid back until the
+   * window answered, and drew none of it.
    */
   const gridOwnsGroupedFetch =
     currentView === 'grid' &&
@@ -4048,6 +4053,13 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     (schema.data as any)?.provider !== 'value' &&
     !!schema.objectName &&
     typeof dataSource?.queryGroupHeaders === 'function';
+
+  // objectstack#42687 — this component sends no window for that grid, so the
+  // grid's own answer, told through `hostedFetch` below, is what the empty
+  // state, the error panel and the busy marks here are drawn from.
+  const groupedGridLoad = useGroupedGridLoad(gridOwnsGroupedFetch, () => setLoading(true));
+  // A read is in flight for what this list shows, whichever side sent it.
+  const listBusy = loading || groupedGridLoad.busy;
 
   /**
    * Is a GROUPED grid refused here? (objectui#10881, maintainer ruling F)
@@ -4342,6 +4354,20 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         && Array.isArray((schema.data as { items?: unknown }).items)
       ? (schema.data as { items: unknown[] }).items
       : null;
+
+  // A failed read of this list's rows, for the error panel below: this
+  // component's own fetch, or the grouped grid's (objectstack#42687).
+  const showLoadFailure = (err: unknown) => {
+    setLoadError((err as any)?.message ? String((err as any).message) : String(err ?? 'Unknown error'));
+    setLoadErrorKind(classifyLoadError(err));
+    setLoadErrorAnswer(answeredLoadFailure(err));
+    // `searchTerm` is what put `$search` on this request's params.
+    const isSearchRefusal = !!searchTerm && (err as { code?: unknown } | null)?.code === 'INVALID_FIELD';
+    setLoadErrorIsSearchRefusal(isSearchRefusal);
+    // The search path above keeps its own panel; this read is for every
+    // other `INVALID_FIELD` (objectstack#31893).
+    setLoadErrorRefusedField(isSearchRefusal ? null : refusedQueryField(err));
+  };
 
   // Fetch data effect — supports schema.data (ViewDataSchema) provider modes
   React.useEffect(() => {
@@ -4937,6 +4963,20 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
            } : {}),
         };
 
+        // objectstack#42687 — the grid asks for its own groups and rows
+        // (`gridOwnsGroupedFetch`), so the window is not sent and none is
+        // held. The query is still built: a filter that will not lower is
+        // refused above, and the client export asks for this window when the
+        // reader exports. Nothing was awaited, so `loading` never shows.
+        if (gridOwnsGroupedFetch) {
+          setData([]);
+          setFetchedTotal(null);
+          setDataLimitReached(false);
+          setLastFindParams(findParams);
+          groupedGridLoad.askAgain();
+          return;
+        }
+
         // Stale request guard: only apply the latest request's results
         const isCurrentRequest = () => isMounted && requestId === fetchRequestIdRef.current;
 
@@ -5045,15 +5085,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
         if (requestId === fetchRequestIdRef.current) {
           console.error("ListView data fetch error:", err);
           setData([]);
-          setLoadError((err as any)?.message ? String((err as any).message) : String(err ?? 'Unknown error'));
-          setLoadErrorKind(classifyLoadError(err));
-          setLoadErrorAnswer(answeredLoadFailure(err));
-          // `searchTerm` is what put `$search` on this request's params.
-          const isSearchRefusal = !!searchTerm && (err as { code?: unknown } | null)?.code === 'INVALID_FIELD';
-          setLoadErrorIsSearchRefusal(isSearchRefusal);
-          // The search path above keeps its own panel; this read is for every
-          // other `INVALID_FIELD` (objectstack#31893).
-          setLoadErrorRefusedField(isSearchRefusal ? null : refusedQueryField(err));
+          showLoadFailure(err);
         }
       } finally {
         if (isMounted && requestId === fetchRequestIdRef.current && clampedToPage === null) {
@@ -5136,6 +5168,9 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     // not cover, and on a switch into or out of a windowed calendar — the one
     // switch whose query changes — and on nothing else (objectui#7394).
     //
+    // objectstack#42687 — `gridOwnsGroupedFetch` flips this effect between
+    // fetching and standing down, as `groupingNeedsHeaderQuery` does.
+    //
     // objectstack#35536 — `inlineRows`, not `schema.data`: see its declaration
     // above. The array is the prop's own, so this stays discard-immune.
     //
@@ -5145,7 +5180,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     // silently un-suppresses nothing, because the finding it was suppressing
     // simply moves elsewhere. Add prose ABOVE this point, never below it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [schema.objectName, inlineRows, dataSource, authoredFilter, effectivePageSize, serverSort, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, refreshKey, searchTerm, searchFieldsSent, schema.columns, schema.kanban, schema.calendar, schema.gallery, schema.timeline, schema.gantt, schema.map, objectDef?.fields, objectDefLoaded, schema.refreshTrigger, perms, fetchSkip, infiniteScroll, totalDeclined, groupingConfig, predicateProjectionKey, invalidationNonce, groupingNeedsHeaderQuery, calendarWindowKey, rowsCarryConcurrencyToken, queryDropFields]); // Re-fetch on filter/sort/search/refreshTrigger/perms/window change; `rowsCarryConcurrencyToken` (objectui#12292) re-reads the rows with their token when inline edit turns on
+  }, [schema.objectName, inlineRows, dataSource, authoredFilter, effectivePageSize, serverSort, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, refreshKey, searchTerm, searchFieldsSent, schema.columns, schema.kanban, schema.calendar, schema.gallery, schema.timeline, schema.gantt, schema.map, objectDef?.fields, objectDefLoaded, schema.refreshTrigger, perms, fetchSkip, infiniteScroll, totalDeclined, groupingConfig, predicateProjectionKey, invalidationNonce, groupingNeedsHeaderQuery, gridOwnsGroupedFetch, calendarWindowKey, rowsCarryConcurrencyToken, queryDropFields]); // Re-fetch on filter/sort/search/refreshTrigger/perms/window change; `rowsCarryConcurrencyToken` (objectui#12292) re-reads the rows with their token when inline edit turns on
 
   // Any change to the result-defining inputs (object, filters, sort, search,
   // grouping, page size) invalidates the current page number — snap back to
@@ -6683,6 +6718,16 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       viewLabel: resolveInlineI18nLabel(schema.label, displayLocale),
     });
 
+    // Surface a failure instead of swallowing it (e.g. permission denied or a
+    // server error): the toolbar shows the message. A refusal says the
+    // Console's sentence, never the server's text.
+    const showExportFailure = (err: unknown) => {
+      console.error('ListView export failed:', err);
+      setExportError(isPermissionError(err)
+        ? t('view.exportNotPermitted')
+        : err instanceof Error ? err.message : String(err));
+    };
+
     // Server-streamed path: csv / xlsx / json via dataSource.exportDownload.
     // XLSX is server-only; type-aware value formatting, field resolution and
     // permission enforcement all happen server-side. Mirrors the active view's
@@ -6752,13 +6797,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           URL.revokeObjectURL(url);
           setShowExport(false);
         } catch (err) {
-          // Surface the failure instead of swallowing it (e.g. permission denied
-          // or a server error) — the toolbar shows the message.
-          console.error('ListView export failed:', err);
-          // A refusal says the Console's sentence, never the server's text.
-          setExportError(isPermissionError(err)
-            ? t('view.exportNotPermitted')
-            : err instanceof Error ? err.message : String(err));
+          showExportFailure(err);
         } finally {
           setExportBusy(false);
         }
@@ -6767,56 +6806,78 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     }
 
     // Client-side fallback (csv / json only).
-    const exportData = maxRecords > 0 ? data.slice(0, maxRecords) : data;
+    const writeClientFile = (rows: any[]) => {
+      const exportData = maxRecords > 0 ? rows.slice(0, maxRecords) : rows;
 
-    if (format === 'csv') {
-      const fields = effectiveFields.map((f: any) => columnIdentity(f)).filter(Boolean) as string[];
-      const rows: string[] = [];
-      if (includeHeaders) {
-        rows.push(fields.join(','));
+      if (format === 'csv') {
+        const fields = effectiveFields.map((f: any) => columnIdentity(f)).filter(Boolean) as string[];
+        const lines: string[] = [];
+        if (includeHeaders) {
+          lines.push(fields.join(','));
+        }
+        exportData.forEach(record => {
+          lines.push(fields.map((f: string) => {
+            const val = record[f];
+            // Type-safe serialization: handle arrays, objects, null/undefined
+            let str: string;
+            if (val == null) {
+              str = '';
+            } else if (Array.isArray(val)) {
+              str = val.map(v =>
+                (v != null && typeof v === 'object') ? JSON.stringify(v) : String(v ?? ''),
+              ).join('; ');
+            } else if (typeof val === 'object') {
+              str = JSON.stringify(val);
+            } else {
+              str = String(val);
+            }
+            // Escape CSV special characters
+            const needsQuoting = str.includes(',') || str.includes('"')
+              || str.includes('\n') || str.includes('\r');
+            return needsQuoting ? `"${str.replace(/"/g, '""')}"` : str;
+          }).join(','));
+        });
+        const blob = csvBlob(lines.join('\n'));
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fileNameFor('csv');
+        a.click();
+        URL.revokeObjectURL(url);
+      } else if (format === 'json') {
+        const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fileNameFor('json');
+        a.click();
+        URL.revokeObjectURL(url);
       }
-      exportData.forEach(record => {
-        rows.push(fields.map((f: string) => {
-          const val = record[f];
-          // Type-safe serialization: handle arrays, objects, null/undefined
-          let str: string;
-          if (val == null) {
-            str = '';
-          } else if (Array.isArray(val)) {
-            str = val.map(v =>
-              (v != null && typeof v === 'object') ? JSON.stringify(v) : String(v ?? ''),
-            ).join('; ');
-          } else if (typeof val === 'object') {
-            str = JSON.stringify(val);
-          } else {
-            str = String(val);
-          }
-          // Escape CSV special characters
-          const needsQuoting = str.includes(',') || str.includes('"')
-            || str.includes('\n') || str.includes('\r');
-          return needsQuoting ? `"${str.replace(/"/g, '""')}"` : str;
-        }).join(','));
-      });
-      const blob = csvBlob(rows.join('\n'));
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = fileNameFor('csv');
-      a.click();
-      URL.revokeObjectURL(url);
-    } else if (format === 'json') {
-      const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = fileNameFor('json');
-      a.click();
-      URL.revokeObjectURL(url);
+      setShowExport(false);
+    };
+    if (!gridOwnsGroupedFetch) {
+      writeClientFile(data);
+      return;
     }
-    setShowExport(false);
+    // objectstack#42687 — a grouped grid asks for its own rows and this list
+    // holds none, so the window the file is written from is read here, with
+    // the query the list would have sent for it.
+    if (!dataSource || !schema.objectName || !lastFindParams) return;
+    const objectName = schema.objectName;
+    setExportError(null);
+    setExportBusy(true);
+    void (async () => {
+      try {
+        writeClientFile(readListRows(await dataSource.find(objectName, lastFindParams)));
+      } catch (err) {
+        showExportFailure(err);
+      } finally {
+        setExportBusy(false);
+      }
+    })();
     // `searchTerm` / `searchableFields` belong here: the export now narrows by
     // the active search, so a stale closure would export the wrong row set.
-  }, [data, effectiveFields, resolvedExportOptions, schema.objectName, authoredFilter, searchFieldsSent, exportPermitted, dataSource, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, serverSort, searchTerm, objectDef, resolveObjectLabel, t, queryDropFields]);
+  }, [data, gridOwnsGroupedFetch, lastFindParams, effectiveFields, resolvedExportOptions, schema.objectName, authoredFilter, searchFieldsSent, exportPermitted, dataSource, appliedFilters, appliedUserFilterConditions, appliedQueueSittingConditions, serverSort, searchTerm, objectDef, resolveObjectLabel, t, queryDropFields]);
 
   // All available fields for hide/show (with i18n)
   //
@@ -7955,8 +8016,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       {...regionAria}
       role={regionAria.role ?? 'region'}
       {...(schema.aria?.live ? { 'aria-live': schema.aria.live } : {})}
-      aria-busy={loading || undefined}
-      data-state={loading ? 'loading' : 'idle'}
+      aria-busy={listBusy || undefined}
+      data-state={listBusy ? 'loading' : 'idle'}
       {...(returnsToKeptPosition ? { 'data-list-kept-position': '' } : {})}
     >
       {pullDistance > 0 && (
@@ -8447,12 +8508,12 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
               size="sm"
               className="h-7 w-7 p-0 text-muted-foreground hover:text-primary transition-colors duration-150"
               onClick={() => setRefreshKey(k => k + 1)}
-              disabled={loading}
+              disabled={listBusy}
               title={t('list.refresh')}
               aria-label={t('list.refresh')}
               data-testid="refresh-button"
             >
-              <RotateCw className={cn('h-3.5 w-3.5', loading && 'animate-spin')} />
+              <RotateCw className={cn('h-3.5 w-3.5', listBusy && 'animate-spin')} />
             </Button>
           )}
 
@@ -8889,7 +8950,11 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
           // objectstack#39927 — the first load in the grid draws the route
           // skeleton's table rows in place; see `ListLoadingState`.
           <ListLoadingState firstLoad={firstLoad} view={currentView} label={t('list.loading')} />
-        ) : !loading && data.length === 0 && (currentView === 'grid' || currentView === 'gallery' || currentView === 'tree') ? (
+        ) : (gridOwnsGroupedFetch
+          // objectstack#42687 — this component holds no rows of a grouped grid:
+          // the list is empty when the grid says its query matched nothing.
+          ? groupedGridLoad.empty
+          : !loading && data.length === 0 && (currentView === 'grid' || currentView === 'gallery' || currentView === 'tree')) ? (
           // objectui#12217 — the gallery draws the grid's empty state, through
           // the one shared component: the authored `emptyState`, resolved
           // against the display locale, otherwise the localized `list.*` copy.
@@ -9033,7 +9098,19 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
               // objectui#11021 — the grid that groups on the server queries for
               // itself, so it is handed the toolbar term to query with (an
               // empty one too: the term is this component's, never the grid's).
-              ? { search: searchTerm }
+              // objectstack#42687 — and this component's refresh signal, with
+              // where to say how its load stands. A failure draws the panel
+              // above in the grid's place; Retry asks again.
+              ? {
+                  search: searchTerm,
+                  hostedFetch: {
+                    reloadKey: `${refreshKey}:${String(schema.refreshTrigger ?? '')}`,
+                    onLoadChange: (load) => {
+                      groupedGridLoad.report(load.status);
+                      if (load.status === 'failed') showLoadFailure(load.error);
+                    },
+                  } satisfies GroupedGridHostedFetch,
+                }
               : {})}
             {...(viewComponentSchema.type === 'object-grid' && objectDef?.fields
               // objectui#10657 — the grid is handed the rows this component
