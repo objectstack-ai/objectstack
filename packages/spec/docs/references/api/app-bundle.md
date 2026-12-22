@@ -16,10 +16,14 @@ caller: the app is `GET /meta/app/{appId}`, and each entry of `objects`,
 entry's own `type` and `name`, envelope included. Audience gates, list-view
 and dashboard permissions, the field-visibility mask, the translation to the
 request's locale and the per-caller `sortability` therefore apply exactly as
-they apply to those reads. An item whose read refuses the caller is ABSENT:
-the bundle carries no entry, no name and no placeholder for it. An app the
-caller cannot read refuses the whole request with the app read's own answer,
-so the bundle never discloses an app the caller could not open.
+they apply to those reads. A page or dashboard name that several packages
+ship is answered as `GET /meta/{type}/{name}?package=` answers it, for the
+package the route picks; a name it picks none for has no entry, or refuses
+the whole request with `409` when the app needs two pages of that name. An
+item whose read refuses the caller is ABSENT: the bundle carries no entry, no
+name and no placeholder for it. An app the caller cannot read refuses the
+whole request with the app read's own answer, so the bundle never discloses
+an app the caller could not open.
 
 Which items the bundle holds is derived on the server, from the app the
 caller is served (navigation already pruned to that caller):
@@ -70,8 +74,8 @@ const result = AppMetadataBundleResponseSchema.parse(data);
 | **app** | `{ type: string; name: string; item: any; translationWarning?: string; … }` | ✅ | The app, as `GET /meta/app/{appId}` answers it to this caller (its navigation pruned to what the caller may open). |
 | **objects** | `{ type: string; name: string; item: any; translationWarning?: string; … }[]` | ✅ | The objects the app's navigation reaches and the objects whose relationship fields reference them, in the object list's order, each as `GET /meta/object/{name}` answers it. An object the caller may not read is absent. |
 | **views** | `{ type: string; name: string; item: any; translationWarning?: string; … }[]` | ✅ | The views the navigation names and the views bound to the bundled objects, each as `GET /meta/view/{name}` answers it. A view the caller may not read is absent. |
-| **pages** | `{ type: string; name: string; item: any; translationWarning?: string; … }[]` | ✅ | The pages the navigation names and the pages bound to the bundled objects, each as `GET /meta/page/{name}` answers it. A page the caller may not read is absent. |
-| **dashboards** | `{ type: string; name: string; item: any; translationWarning?: string; … }[]` | ✅ | The dashboards the navigation names, each as `GET /meta/dashboard/{name}` answers it. A dashboard the caller may not read is absent. |
+| **pages** | `{ type: string; name: string; item: any; translationWarning?: string; … }[]` | ✅ | The pages the navigation names and the pages bound to the bundled objects, each as `GET /meta/page/{name}` answers it, or as `?package=` answers it for a name several packages ship, for the package the route picks. A page the caller may not read is absent. |
+| **dashboards** | `{ type: string; name: string; item: any; translationWarning?: string; … }[]` | ✅ | The dashboards the navigation names, each as `GET /meta/dashboard/{name}` answers it, or as `?package=` answers it for a name several packages ship, for the package the route picks. A dashboard the caller may not read is absent. |
 
 ### Nested Shape: `AppMetadataBundleResponse.app`
 
