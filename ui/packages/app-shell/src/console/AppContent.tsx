@@ -1010,6 +1010,13 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
       setRefreshKey(k => k + 1);
       if (op?.objectName) notifyDataChanged({ objectName: op.objectName, recordId: op.recordId });
     },
+    // objectstack#42809 — the record changed after the operation: nothing was
+    // written, and the re-read shows the values that were kept.
+    onConflict: (op) => {
+      setRefreshKey(k => k + 1);
+      notifyDataChanged({ objectName: op.objectName, recordId: op.recordId });
+      toast.error(t('form.conflictTitle'), { description: t('actions.undoConflict') });
+    },
   });
 
   useEffect(() => {

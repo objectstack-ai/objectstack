@@ -139,6 +139,23 @@ describe('resolveDashboardFilterDefs', () => {
     expect(defs[1].field).toBe('owner_id');
   });
 
+  it('marks a filter that declares no type, and only that one (objectstack#43067)', () => {
+    const defs = resolveDashboardFilterDefs({
+      dateRange: { field: 'created_at' },
+      globalFilters: [
+        { field: 'amount' },
+        { field: 'region', type: 'text' },
+      ],
+    });
+    expect(defs.map((d) => [d.name, d.type, d.untyped])).toEqual([
+      ['dateRange', 'dateRange', undefined],
+      ['amount', 'text', true],
+      ['region', 'text', undefined],
+    ]);
+    // A declared type leaves the key set it always had.
+    expect('untyped' in defs[2]).toBe(false);
+  });
+
   it('skips entries without a field and lets duplicate names win last', () => {
     const defs = resolveDashboardFilterDefs({
       globalFilters: [

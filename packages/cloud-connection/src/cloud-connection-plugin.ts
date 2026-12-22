@@ -186,6 +186,7 @@ import { readJsonRequestBody } from './request-json-body.js';
 import { installedCopyAnswer, readHeldUnmanagedCopy } from './cloud-connection-installed-copy.js';
 import { repeatedQueryParamMessage, unknownQueryParamRefusalMessage } from '@objectstack/rest';
 // [#30964] The install mode's one declaration, read by reference: never a copy of its two spellings.
+import { preferredLocaleFromHeader } from '@objectstack/spec/system';
 import { InstallModeSchema, ManifestSchema, SEMVER_2_0_0_VERSION_PATTERN, type InstallMode } from '@objectstack/spec/kernel';
 import {
     INSTALL_LOCAL_DOOR_SERVICE, TARGET_NAMESPACE_ON_MANAGED_INSTALL_MESSAGE, grantRefusalEvent, recordUnmanagedImportEvent,
@@ -1574,11 +1575,16 @@ export class CloudConnectionPlugin implements Plugin {
                 // `manage_metadata` holder, the platform operator under a wall).
                 // The installer travels only as the `installer_user_id` body param
                 // below, always sent: the id of the session admitted above.
+                //
+                // [#42711] The reader's language goes along, so a refusal that
+                // lists findings can say them in it; none asked, none sent.
+                const readerLocale = preferredLocaleFromHeader(c.req.raw?.headers?.get?.('accept-language'));
                 try {
                     const resp = await fetch(`${cloudUrl}/api/v1/actions/sys_package/install_package`, {
                         method: 'POST',
                         headers: {
                             'Content-Type': 'application/json',
+                            ...(readerLocale !== undefined ? { 'Accept-Language': readerLocale } : {}),
                             ...authHeaders(),
                         },
                         body: JSON.stringify({
