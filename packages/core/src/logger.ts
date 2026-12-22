@@ -183,6 +183,64 @@ function colorEnabled(stream: { isTTY?: boolean } | undefined): boolean {
     return Boolean(stream?.isTTY);
 }
 
+/** What a withheld value reads as, in a field and in free text. */
+const REDACTED_VALUE = '***REDACTED***';
+
+/** The userinfo of a URL's authority: `://`, then up to its last `@`. */
+const URL_USERINFO = /:\/\/[^\s/?#"<>`]*@/g;
+
+/** One run of label characters, with the `=` or `:` that makes it a label when one follows. */
+const TEXT_LABEL = /([\w$.-]+)(\\*["'`]?[ \t]*(?:=(?![=>])|:(?!:|\/\/))[ \t]*)?/g;
+
+/**
+ * The value after a label, on its own line: a quoted string (its closing quote
+ * left standing), a bracketed list or object, or one unquoted word, an
+ * authentication scheme's name counted with the credential after it.
+ */
+const LABELLED_VALUE =
+    /"(?:[^"\\\r\n]|\\.)+|'(?:[^'\\\r\n]|\\.)+|`(?:[^`\\\r\n]|\\.)+|\\+"(?:[^"\\\r\n]|\\{3}"|\\(?!"))+|\[[^\]\r\n]*\]?|\{[^}\r\n]*\}?|(?:(?:bearer|basic)[ \t]+)?(?:[^\s&;"'`\\]|\\(?!["'`]))+/iy;
+
+/** The most characters of a label's end the field-name rule reads. */
+const LABEL_MAX_LENGTH = 128;
+
+/**
+ * An error's message or stack as a log line may carry it: free text with every
+ * URL's userinfo, and the value of every `key=value` / `key: value` pair whose
+ * key `isRedacted` names, replaced by {@link REDACTED_VALUE}. The key is judged
+ * by the rule a record's fields are judged by, so text and fields withhold the
+ * same names. Everything else, line breaks included, stands. A stack's first
+ * line repeats the message, so both go through here.
+ *
+ * Linear in the text: each run of label characters is visited once and a
+ * withheld value is never rescanned.
+ *
+ * The fault log (`@objectstack/types`, `server-fault-log.ts`) and
+ * `@objectstack/observability`'s loggers carry a copy each, for the reason
+ * {@link renderError} is one; the parity tests pin the three to one output.
+ */
+function redactErrorText(text: string, isRedacted: (key: string) => boolean): string {
+    if (typeof text !== 'string') return text;
+    const source = text.replace(URL_USERINFO, `://${REDACTED_VALUE}@`);
+    let out = '';
+    let from = 0;
+    for (const match of source.matchAll(TEXT_LABEL)) {
+        const [whole, label, separator] = match;
+        const at = match.index ?? 0;
+        if (separator === undefined || at < from || !isRedacted(label.slice(-LABEL_MAX_LENGTH))) continue;
+        const valueAt = at + whole.length;
+        // A stack frame's `token.js:12:5` is a place in a file, and Zod's
+        // `Unrecognized key: "x"` names a key: neither carries a value.
+        if (separator === ':' && /\.(?:[cm]?[jt]sx?|json)$/i.test(label) && /\d/.test(source.charAt(valueAt))) continue;
+        if (label === 'key' && source.slice(Math.max(0, at - 13), at) === 'Unrecognized ') continue;
+        LABELLED_VALUE.lastIndex = valueAt;
+        const value = LABELLED_VALUE.exec(source)?.[0];
+        if (value === undefined) continue;
+        out += source.slice(from, valueAt) + (/^\\*["'`]/.exec(value)?.[0] ?? '') + REDACTED_VALUE;
+        from = valueAt + value.length;
+    }
+    return out + source.slice(from);
+}
+
 /** How many `cause` links an error record prints before it says it stopped. */
 const CAUSE_DEPTH_LIMIT = 5;
 
@@ -192,7 +250,8 @@ const CAUSE_DEPTH_LIMIT = 5;
  *
  * A wrapper thrown with the original on `cause` (`new Error(say, { cause })`)
  * used to log as the wrapper alone, so the root cause of a wrapped fault was
- * missing from the line. Each link is its message and stack. Bounded both
+ * missing from the line. Each link is its message and stack, and every message
+ * and stack goes through {@link redactErrorText}. Bounded both
  * ways: a cycle stops at the first repeat, a chain past
  * {@link CAUSE_DEPTH_LIMIT} stops there, and either says so in a last link;
  * a link whose read throws ends the chain in a marker link too.
@@ -232,7 +291,11 @@ function renderError(
         }
         current = causeOf(current);
     }
-    return { message: error.message, stack: error.stack, ...(causes.length > 0 ? { causes } : {}) };
+    return {
+        message: redactErrorText(error.message, isRedacted),
+        stack: error.stack === undefined ? undefined : redactErrorText(error.stack, isRedacted),
+        ...(causes.length > 0 ? { causes } : {}),
+    };
 }
 
 function causeOf(value: unknown): unknown {
@@ -246,20 +309,26 @@ function causeOf(value: unknown): unknown {
 }
 
 /**
- * One link as text. A non-Error object cause is serialized with the logger's
- * own redaction applied key by key, the same rule the record's fields get.
+ * One link as text, through {@link redactErrorText}. A non-Error object cause
+ * is serialized with the logger's own redaction applied key by key, the same
+ * rule the record's fields get, and the text rule to each string in it.
  * A read that throws is the caller's to catch (`renderError` ends the chain).
  */
 function causeLine(cause: unknown, isRedacted: (key: string) => boolean): { message: string; stack?: string } {
     if (cause instanceof Error) {
-        return { message: `${cause.name}: ${cause.message}`, ...(cause.stack ? { stack: cause.stack } : {}) };
+        return {
+            message: redactErrorText(`${cause.name}: ${cause.message}`, isRedacted),
+            ...(cause.stack ? { stack: redactErrorText(cause.stack, isRedacted) } : {}),
+        };
     }
-    if (typeof cause === 'string') return { message: cause };
+    if (typeof cause === 'string') return { message: redactErrorText(cause, isRedacted) };
     try {
-        const text = JSON.stringify(cause, (key, value) => (key !== '' && isRedacted(key) ? '***REDACTED***' : value));
-        return { message: text ?? String(cause) };
+        const text = JSON.stringify(cause, (key, value) =>
+            key !== '' && isRedacted(key) ? REDACTED_VALUE : typeof value === 'string' ? redactErrorText(value, isRedacted) : value,
+        );
+        return { message: text ?? redactErrorText(String(cause), isRedacted) };
     } catch {
-        return { message: String(cause) };
+        return { message: redactErrorText(String(cause), isRedacted) };
     }
 }
 
@@ -406,7 +475,7 @@ export class ObjectLogger implements Logger {
         const redacted = Array.isArray(obj) ? [...obj] : { ...obj };
         for (const key in redacted) {
             if (this.isRedactedFieldName(key)) {
-                redacted[key] = '***REDACTED***';
+                redacted[key] = REDACTED_VALUE;
             } else if (typeof redacted[key] === 'object' && redacted[key] !== null) {
                 redacted[key] = this.redactSensitive(redacted[key]);
             }
@@ -417,11 +486,15 @@ export class ObjectLogger implements Logger {
     private write(level: LogLevel, message: string, meta?: Record<string, any>, error?: Error) {
         if (!this.isEnabled(level)) return;
 
+        const isRedacted = (key: string) => this.isRedactedFieldName(key);
         const context = this.redactSensitive({
             ...this.bindings,
             ...meta,
-            ...(error ? { error: renderError(error, (key) => this.isRedactedFieldName(key)) } : {}),
+            ...(error ? { error: renderError(error, isRedacted) } : {}),
         });
+        // A line logged with an error commonly repeats that error's message in
+        // its own (the `[5xx]` fault line does), so it takes the same rule.
+        if (error) message = redactErrorText(message, isRedacted);
 
         const hasContext = Object.keys(context).length > 0;
         const ts = new Date().toISOString();

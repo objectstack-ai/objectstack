@@ -116,6 +116,83 @@ describe('a cause is redacted like the error', () => {
     });
 });
 
+/** Free text as an error carries it: every line pairs what is withheld with what must stand. */
+const SECRET_TEXT = [
+    'connect postgres://app:hunter2@db.internal:5432/crm failed',
+    'GET https://api.example.com/v1?token=hunter2&page=2 answered 401',
+    'dsn host=db.internal password=hunter2 dbname=crm',
+    'x-api-key: hunter2',
+    'token: Bearer hunter2 was refused',
+    "{ apiKey: 'hunter2 hunter2', region: 'eu' }",
+    'body {"client_secret":"hunter2 \\"hunter2","region":"eu"}',
+    'body {\\"password\\":\\"hunter2 hunter2\\",\\"region\\":\\"eu\\"}',
+    'refresh_tokens: ["hunter2", "hunter2"] region eu',
+].join('\n');
+const SECRET_TEXT_WITHHELD = [
+    'connect postgres://***REDACTED***@db.internal:5432/crm failed',
+    'GET https://api.example.com/v1?token=***REDACTED***&page=2 answered 401',
+    'dsn host=db.internal password=***REDACTED*** dbname=crm',
+    'x-api-key: ***REDACTED***',
+    'token: ***REDACTED*** was refused',
+    "{ apiKey: '***REDACTED***', region: 'eu' }",
+    'body {"client_secret":"***REDACTED***","region":"eu"}',
+    'body {\\"password\\":\\"***REDACTED***\\",\\"region\\":\\"eu\\"}',
+    'refresh_tokens: ***REDACTED*** region eu',
+].join('\n');
+
+/** Text a log line must keep word for word. */
+const PLAIN_TEXT = [
+    'Unrecognized key: "audience"',
+    'Duplicate entry for key \'crm_account.email\'',
+    'keyword: a monkey: b keys: 3 tokens: 4 secretary: c',
+    'key === undefined, token => value, Token::parse',
+    'Unexpected token } in JSON at position 3',
+    'GET https://registry.npmjs.org/@objectstack/spec answered 404',
+    '    at token (/srv/app/token.js:12:5)',
+    '    at Object.key (file:///srv/app/api-key.mjs:3:4)',
+].join('\n');
+
+describe('an error\'s message and stack are redacted as text', () => {
+    it('withholds URL userinfo and labelled values from the message, the stack and every cause, and keeps the rest', () => {
+        const record = recordOf((logger) => logger.error(`failed: ${SECRET_TEXT}`, new Error(SECRET_TEXT, {
+            cause: new Error(SECRET_TEXT, { cause: SECRET_TEXT }),
+        }))) as ErrorRecord & { msg: string };
+        expect(JSON.stringify(record)).not.toContain('hunter2');
+        expect(record.msg).toBe(`failed: ${SECRET_TEXT_WITHHELD}`);
+        expect(record.error?.message).toBe(SECRET_TEXT_WITHHELD);
+        // The stack's first lines repeat the message; its frames stand.
+        expect(record.error?.stack?.startsWith(`Error: ${SECRET_TEXT_WITHHELD}\n`)).toBe(true);
+        expect(record.error?.stack).toMatch(/logger-error-cause\.test\.ts:\d+:\d+/);
+        expect(record.error?.causes?.map((c) => c.message)).toEqual([`Error: ${SECRET_TEXT_WITHHELD}`, SECRET_TEXT_WITHHELD]);
+    });
+
+    it('judges a label by the logger\'s own redact words', () => {
+        const chunks: string[] = [];
+        vi.spyOn(process.stderr, 'write').mockImplementation(((chunk: unknown) => {
+            chunks.push(String(chunk));
+            return true;
+        }) as never);
+        createLogger({ format: 'json', redact: ['pin'] }).error('withheld', new Error('user_pin=0000 region: eu'));
+        expect((JSON.parse(chunks.join('')) as ErrorRecord).error?.message).toBe('user_pin=***REDACTED*** region: eu');
+    });
+
+    it('CONTROL — ordinary words, file positions and line breaks stand', () => {
+        const record = recordOf((logger) => logger.error(PLAIN_TEXT, new Error(PLAIN_TEXT))) as ErrorRecord & { msg: string };
+        expect(record.msg).toBe(PLAIN_TEXT);
+        expect(record.error?.message).toBe(PLAIN_TEXT);
+        expect(record.error?.stack?.startsWith(`Error: ${PLAIN_TEXT}\n`)).toBe(true);
+    });
+
+    it('reads a long repetitive text in one pass', () => {
+        // A rescan per character would not finish these inside the case's budget.
+        for (const unit of ['a', 'A.', '://', '\\', 'password="', 'password=\'a\n', 'key ', 'key=[']) {
+            const text = `password=${unit.repeat(300_000)}`;
+            expect(recordOf((logger) => logger.error('long', new Error(text))).error?.message).toContain('***REDACTED***');
+            vi.restoreAllMocks();
+        }
+    });
+});
+
 /**
  * The glued redact qualifiers (`CONCATENATED_SECRET_QUALIFIERS`, one copy in
  * `logger.ts` and one in `@objectstack/types`), each glued to a default word,
@@ -179,6 +256,9 @@ describe('parity — the logger and the fault log render one shape', () => {
             Object.defineProperty(unreadable, 'message', { get() { throw new Error('getter'); } });
             return new Error('w', { cause: new Error('mid', { cause: unreadable }) });
         }],
+        ['free text with secrets in it', () => new Error('w', { cause: new Error(SECRET_TEXT, { cause: SECRET_TEXT }) })],
+        ['free text with none', () => new Error('w', { cause: PLAIN_TEXT })],
+        ['an object cause with secrets inside its strings', () => new Error('w', { cause: { code: 'E5', detail: SECRET_TEXT, at: [SECRET_TEXT] } })],
         ['a throwing cause getter', () => {
             const hostile = new Error('w');
             Object.defineProperty(hostile, 'cause', { get() { throw new Error('getter'); } });

@@ -31,12 +31,26 @@ const CAUSE_DEPTH_LIMIT = 5;
  * first. Without it a wrapped fault logged as the wrapper alone, and the root
  * cause was missing from the line an operator reads.
  *
+ * Every message and stack goes through {@link redactErrorText}.
+ *
  * `causes` is omitted when the chain is empty, so an unwrapped error's record
  * is byte-identical to what it was.
  */
 function errorFields(error: Error): Record<string, unknown> {
     const causes = causeChain(error);
-    return { error: error.message, stack: error.stack, ...(causes.length > 0 ? { causes } : {}) };
+    return {
+        error: redactErrorText(error.message, isDefaultRedactedFieldName),
+        stack: error.stack === undefined ? undefined : redactErrorText(error.stack, isDefaultRedactedFieldName),
+        ...(causes.length > 0 ? { causes } : {}),
+    };
+}
+
+/**
+ * An `error` / `fatal` record's own message. One logged with an error commonly
+ * repeats that error's message, so it takes the same text rule.
+ */
+function errorRecordMessage(message: string, error: Error | undefined): string {
+    return error ? redactErrorText(message, isDefaultRedactedFieldName) : message;
 }
 
 /**
@@ -93,16 +107,21 @@ function causeOf(value: unknown): unknown {
 
 function causeLine(cause: unknown): CauseLine {
     if (cause instanceof Error) {
-        return { message: `${cause.name}: ${cause.message}`, ...(cause.stack ? { stack: cause.stack } : {}) };
+        return {
+            message: redactErrorText(`${cause.name}: ${cause.message}`, isDefaultRedactedFieldName),
+            ...(cause.stack ? { stack: redactErrorText(cause.stack, isDefaultRedactedFieldName) } : {}),
+        };
     }
-    if (typeof cause === 'string') return { message: cause };
+    if (typeof cause === 'string') return { message: redactErrorText(cause, isDefaultRedactedFieldName) };
     try {
         const text = JSON.stringify(cause, (key, value) =>
-            key !== '' && isDefaultRedactedFieldName(key) ? '***REDACTED***' : value,
+            key !== '' && isDefaultRedactedFieldName(key) ? REDACTED_VALUE
+            : typeof value === 'string' ? redactErrorText(value, isDefaultRedactedFieldName)
+            : value,
         );
-        return { message: text ?? String(cause) };
+        return { message: text ?? redactErrorText(String(cause), isDefaultRedactedFieldName) };
     } catch {
-        return { message: String(cause) };
+        return { message: redactErrorText(String(cause), isDefaultRedactedFieldName) };
     }
 }
 
@@ -180,6 +199,58 @@ function fieldWordsMatchPattern(nameWords: string[], patternWords: string[]): bo
     );
 }
 
+/** What a withheld value reads as, in a field and in free text. */
+const REDACTED_VALUE = '***REDACTED***';
+
+/** The userinfo of a URL's authority: `://`, then up to its last `@`. */
+const URL_USERINFO = /:\/\/[^\s/?#"<>`]*@/g;
+
+/** One run of label characters, with the `=` or `:` that makes it a label when one follows. */
+const TEXT_LABEL = /([\w$.-]+)(\\*["'`]?[ \t]*(?:=(?![=>])|:(?!:|\/\/))[ \t]*)?/g;
+
+/**
+ * The value after a label, on its own line: a quoted string (its closing quote
+ * left standing), a bracketed list or object, or one unquoted word, an
+ * authentication scheme's name counted with the credential after it.
+ */
+const LABELLED_VALUE =
+    /"(?:[^"\\\r\n]|\\.)+|'(?:[^'\\\r\n]|\\.)+|`(?:[^`\\\r\n]|\\.)+|\\+"(?:[^"\\\r\n]|\\{3}"|\\(?!"))+|\[[^\]\r\n]*\]?|\{[^}\r\n]*\}?|(?:(?:bearer|basic)[ \t]+)?(?:[^\s&;"'`\\]|\\(?!["'`]))+/iy;
+
+/** The most characters of a label's end the field-name rule reads. */
+const LABEL_MAX_LENGTH = 128;
+
+/**
+ * An error's message or stack as a log line may carry it: free text with every
+ * URL's userinfo, and the value of every `key=value` / `key: value` pair whose
+ * key `isRedacted` names, replaced by {@link REDACTED_VALUE}. Everything else,
+ * line breaks included, stands. Linear in the text.
+ *
+ * A copy of `redactErrorText` in `@objectstack/core`'s `logger.ts`, for the
+ * same reason {@link causeChain} is one, and pinned by the same parity test.
+ */
+function redactErrorText(text: string, isRedacted: (key: string) => boolean): string {
+    if (typeof text !== 'string') return text;
+    const source = text.replace(URL_USERINFO, `://${REDACTED_VALUE}@`);
+    let out = '';
+    let from = 0;
+    for (const match of source.matchAll(TEXT_LABEL)) {
+        const [whole, label, separator] = match;
+        const at = match.index ?? 0;
+        if (separator === undefined || at < from || !isRedacted(label.slice(-LABEL_MAX_LENGTH))) continue;
+        const valueAt = at + whole.length;
+        // A stack frame's `token.js:12:5` is a place in a file, and Zod's
+        // `Unrecognized key: "x"` names a key: neither carries a value.
+        if (separator === ':' && /\.(?:[cm]?[jt]sx?|json)$/i.test(label) && /\d/.test(source.charAt(valueAt))) continue;
+        if (label === 'key' && source.slice(Math.max(0, at - 13), at) === 'Unrecognized ') continue;
+        LABELLED_VALUE.lastIndex = valueAt;
+        const value = LABELLED_VALUE.exec(source)?.[0];
+        if (value === undefined) continue;
+        out += source.slice(from, valueAt) + (/^\\*["'`]/.exec(value)?.[0] ?? '') + REDACTED_VALUE;
+        from = valueAt + value.length;
+    }
+    return out + source.slice(from);
+}
+
 /** No-op logger — discards every message. */
 export class NoopLogger implements Logger {
     debug(): void { }
@@ -219,10 +290,10 @@ export class ConsoleLogger implements Logger {
     info(message: string, meta?: Record<string, unknown>): void { this.emit('info', message, meta); }
     warn(message: string, meta?: Record<string, unknown>): void { this.emit('warn', message, meta); }
     error(message: string, error?: Error, meta?: Record<string, unknown>): void {
-        this.emit('error', message, { ...(meta ?? {}), ...(error ? errorFields(error) : {}) });
+        this.emit('error', errorRecordMessage(message, error), { ...(meta ?? {}), ...(error ? errorFields(error) : {}) });
     }
     fatal(message: string, error?: Error, meta?: Record<string, unknown>): void {
-        this.emit('fatal', message, { ...(meta ?? {}), ...(error ? errorFields(error) : {}) });
+        this.emit('fatal', errorRecordMessage(message, error), { ...(meta ?? {}), ...(error ? errorFields(error) : {}) });
     }
     child(context: Record<string, unknown>): Logger {
         return new ConsoleLogger({ ...this.opts, context: { ...this.context, ...context } });
@@ -277,10 +348,10 @@ export class JsonLogger implements Logger {
     info(message: string, meta?: Record<string, unknown>): void { this.emit('info', message, meta); }
     warn(message: string, meta?: Record<string, unknown>): void { this.emit('warn', message, meta); }
     error(message: string, error?: Error, meta?: Record<string, unknown>): void {
-        this.emit('error', message, { ...(meta ?? {}), ...(error ? errorFields(error) : {}) });
+        this.emit('error', errorRecordMessage(message, error), { ...(meta ?? {}), ...(error ? errorFields(error) : {}) });
     }
     fatal(message: string, error?: Error, meta?: Record<string, unknown>): void {
-        this.emit('fatal', message, { ...(meta ?? {}), ...(error ? errorFields(error) : {}) });
+        this.emit('fatal', errorRecordMessage(message, error), { ...(meta ?? {}), ...(error ? errorFields(error) : {}) });
     }
     child(context: Record<string, unknown>): Logger {
         return new JsonLogger({ ...this.opts, context: { ...this.context, ...context } });

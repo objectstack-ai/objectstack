@@ -213,6 +213,67 @@ describe('fatal carries the cause chain too', () => {
     });
 });
 
+/** Free text as an error carries it: every line pairs what is withheld with what must stand. */
+const SECRET_TEXT = [
+    'connect postgres://app:hunter2@db.internal:5432/crm failed',
+    'GET https://api.example.com/v1?token=hunter2&page=2 answered 401',
+    'dsn host=db.internal password=hunter2 dbname=crm',
+    'x-api-key: hunter2',
+    'token: Bearer hunter2 was refused',
+    "{ apiKey: 'hunter2 hunter2', region: 'eu' }",
+    'body {"client_secret":"hunter2 \\"hunter2","region":"eu"}',
+    'body {\\"password\\":\\"hunter2 hunter2\\",\\"region\\":\\"eu\\"}',
+    'refresh_tokens: ["hunter2", "hunter2"] region eu',
+].join('\n');
+const SECRET_TEXT_WITHHELD = [
+    'connect postgres://***REDACTED***@db.internal:5432/crm failed',
+    'GET https://api.example.com/v1?token=***REDACTED***&page=2 answered 401',
+    'dsn host=db.internal password=***REDACTED*** dbname=crm',
+    'x-api-key: ***REDACTED***',
+    'token: ***REDACTED*** was refused',
+    "{ apiKey: '***REDACTED***', region: 'eu' }",
+    'body {"client_secret":"***REDACTED***","region":"eu"}',
+    'body {\\"password\\":\\"***REDACTED***\\",\\"region\\":\\"eu\\"}',
+    'refresh_tokens: ***REDACTED*** region eu',
+].join('\n');
+
+/** Text a log line must keep word for word. */
+const PLAIN_TEXT = [
+    'Unrecognized key: "audience"',
+    'Duplicate entry for key \'crm_account.email\'',
+    'keyword: a monkey: b keys: 3 tokens: 4 secretary: c',
+    'key === undefined, token => value, Token::parse',
+    'Unexpected token } in JSON at position 3',
+    'GET https://registry.npmjs.org/@objectstack/spec answered 404',
+    '    at token (/srv/app/token.js:12:5)',
+    '    at Object.key (file:///srv/app/api-key.mjs:3:4)',
+].join('\n');
+
+describe.each(LOGGERS)('%s — an error\'s message and stack are redacted as text', (_name, recordOf) => {
+    it('withholds URL userinfo and labelled values, and keeps the rest', () => {
+        const record = recordOf(withCause(SECRET_TEXT, new Error(SECRET_TEXT)));
+        expect(JSON.stringify(record)).not.toContain('hunter2');
+        expect(record.error).toBe(SECRET_TEXT_WITHHELD);
+        expect(record.stack?.startsWith(`Error: ${SECRET_TEXT_WITHHELD}\n`)).toBe(true);
+        expect(record.stack).toMatch(/loggers\.test\.ts:\d+:\d+/);
+        expect(record.causes?.[0].message).toBe(`Error: ${SECRET_TEXT_WITHHELD}`);
+    });
+
+    it('CONTROL — ordinary words, file positions and line breaks stand', () => {
+        expect(recordOf(new Error(PLAIN_TEXT)).error).toBe(PLAIN_TEXT);
+    });
+});
+
+describe('a record\'s own message, repeating its error\'s, takes the same rule', () => {
+    it.each([['ConsoleLogger', ConsoleLogger], ['JsonLogger', JsonLogger]] as const)('%s', (_name, Logger) => {
+        for (const level of ['error', 'fatal'] as const) {
+            const { sink, error } = makeSink();
+            new Logger({ level: 'debug', sink })[level]('failed: password=hunter2 host=db', new Error('x'));
+            expect(error[0]).toContain('failed: password=***REDACTED*** host=db');
+        }
+    });
+});
+
 /** The redact qualifiers a glued field name may start with, each glued to a default word. */
 const GLUED_QUALIFIERS = [
     'access', 'account', 'admin', 'api', 'app', 'auth', 'bearer', 'client', 'csrf', 'db', 'database',
@@ -272,6 +333,9 @@ describe.each(LOGGERS)('parity — %s and faultCauseChain render one shape', (_n
             Object.defineProperty(unreadable, 'message', { get() { throw new Error('getter'); } });
             return withCause('w', withCause('mid', unreadable));
         }],
+        ['free text with secrets in it', () => withCause('w', withCause(SECRET_TEXT, SECRET_TEXT))],
+        ['free text with none', () => withCause('w', PLAIN_TEXT)],
+        ['an object cause with secrets inside its strings', () => withCause('w', { code: 'E5', detail: SECRET_TEXT, at: [SECRET_TEXT] })],
         ['a throwing cause getter', () => {
             const hostile = new Error('w');
             Object.defineProperty(hostile, 'cause', { get() { throw new Error('getter'); } });
