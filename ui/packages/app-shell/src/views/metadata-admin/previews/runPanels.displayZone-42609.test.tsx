@@ -7,9 +7,10 @@
  */
 
 /**
- * objectstack#42609 — Studio's flow runs, agent runs, a job's next runs and the time a spent
- * AI allowance frees up name a moment by the clock a `datetime` cell names it by: the display zone's, or the viewer's
- * own when the host declares none.
+ * objectstack#42609 — Studio's flow runs, agent runs, a job's next runs and the
+ * time a spent AI allowance frees up name a moment by the clock a `datetime`
+ * cell names it by: the display zone's, or the viewer's own when the host
+ * declares none.
  *
  * A job's fire times are also moments first. A cron expression is read in the
  * job's own `timezone` (`UTC` when it declares none, as the scheduler reads
