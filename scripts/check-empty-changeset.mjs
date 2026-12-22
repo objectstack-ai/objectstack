@@ -670,6 +670,25 @@ function reportForeign(rows) {
   }
 }
 
+/**
+ * The lines route 0 (`--correction-only`) prints when it does not settle: one
+ * `::error` per foreign row the body leaves unnamed, and a plain line when the
+ * diff has no foreign row at all. Returned, not printed, so the self-test reads
+ * every message this gate can print with the key in it.
+ *
+ * @param {{ file: string, status: string }[]} unsettled
+ * @param {number} foreignCount every foreign row of the diff, named or not
+ * @returns {string[]}
+ */
+export function renderRouteZeroRefusal(unsettled, foreignCount) {
+  const out = unsettled.map(
+    ({ file, status }) =>
+      `::error file=${file}::${file} is ${status === 'D' ? 'deleted' : 'changed'} by this PR and no ${CORRECTION_KEY} line in the PR body names it, so it is not settled.`,
+  );
+  if (foreignCount === 0) out.push('This PR changes no changeset from the merge base either, so route 0 does not apply.');
+  return out;
+}
+
 /** `--list`: the whole `.changeset` directory, empty vs declaring. */
 function list() {
   const dir = join(REPO_ROOT, '.changeset');
@@ -740,7 +759,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   '#6129, the other half: a base branch that DELETES': 2,
   "A' (#17712): a changeset the PR did not add is neither modified nor deleted": 29,
   'D (#18160): the refusal names BOTH classes, body and annotation pinned equal': 14,
-  'A (#42615): a Changeset-correction line settles exactly the notes it names': 59,
+  'A (#42615): a Changeset-correction line settles exactly the notes it names': 67,
   '#4690, one step later: no merge base at all is a failure': 1,
   'The consumer: this gate\'s own CI step (#6129)': 34,
   'The second consumer: where THIS SELF-TEST runs (#6509)': 12,
@@ -753,6 +772,12 @@ const SELF_TEST_BATTERIES = Object.freeze({
 // DELETING an entry silences that battery's floor exactly as effectively as
 // zeroing it, so the roster's own size is pinned too.
 const SELF_TEST_BATTERY_FLOOR = 24;
+
+// Battery A's every-message case (#42615 round 4): the messages the gate renders
+// with the correction key in them, and the source lines that print it. Both are
+// pinned so a new message carrying the key cannot stay out of the paste loop.
+const RENDERED_WITH_KEY = 22;
+const KEY_SOURCE_SITES = 20;
 
 // The key an assertion is filed under when no battery is open. It is not a
 // declared battery, so it reds by the same set difference rather than silently
@@ -1793,6 +1818,101 @@ function selfTest() {
         );
         assert(!/LEAVE THIS CHECK RED/i.test(yaml) && /Changeset-correction: \.changeset\/FILE\.md — REASON/.test(require), 'A consumer: route 0 tells the author to write the line, not to leave the check red');
       }
+
+      // 10. EVERY message this gate prints with the key in it, pasted from each
+      //     key occurrence to the end of the message and to the end of its line,
+      //     settles nothing and is reported. Three review rounds each found one
+      //     more printed text whose paste settled a row; this closes the family:
+      //     the messages are RENDERED by the real renderers (not copied here), the
+      //     warnings a paste draws are pasted again, and both the rendered count
+      //     and the source sites that print the key are pinned, so a new message
+      //     carrying the key reds this case until it is added to the loop.
+      {
+        const GHOST = '.changeset/never-touched.md';
+        const rows = [{ file: OTHER, status: 'M' }, { file: THEIRS, status: 'M' }];
+        const KEY_ANY = /changeset[ \t-]?correction/gi;
+        const KEY_LINE_START = /^changeset[ \t-]?correction[ \t]*:/i;
+        const decode = (text) => text.replace(/%0A/g, '\n').replace(/%0D/g, '\r').replace(/%25/g, '%');
+        const readingBody = bodyOf(
+          line(THEIRS, 'the note named a flag this PR removed'),
+          line(GHOST),
+          `changeset-correction: ${OTHER} — the note was wrong`,
+          'Changeset-correction: plain-donkeys-repeat.md — the note was wrong',
+          'Changeset-correction: .changeset/FILE.md — the note was wrong',
+          `Changeset-correction: ${OTHER}`,
+          `Changeset-correction: ${OTHER} — REASON`,
+        );
+        const reading = judgeCorrections(rows, readingBody);
+        assert(
+          reading.settled.length === 1 && reading.stray.length === 1 && new Set(reading.malformed.map((m) => m.why)).size === 5,
+          'A every message: CONTROL -- the reading fixture draws a notice, a stray warning and all five malformed kinds',
+        );
+        const yaml = readFileSync(join(REPO_ROOT, '.github/workflows/pr-automation.yml'), 'utf8');
+        const requireStep = yaml.slice(yaml.indexOf('- name: Require a changeset (or the skip-changeset label)'));
+        const heredoc = /cat <<'MSG'\n([\s\S]*?)\nMSG\n/.exec(requireStep)?.[1] ?? '';
+        const echoed = [...requireStep.slice(0, requireStep.indexOf('\n      - name: ')).matchAll(/^\s*echo "(::error::.*)"\s*$/gm)].map((m) => m[1]);
+        const rendered = [
+          ...renderRefusal([{ file: OTHER, status: 'M' }]),
+          ...renderCorrectionReading(reading, reading.malformed),
+          ...renderCorrectionReading(reading, reading.malformed, { annotate: false }),
+          ...renderRouteZeroRefusal([{ file: OTHER, status: 'M' }, { file: THEIRS, status: 'D' }], 2),
+          ...renderRouteZeroRefusal([], 0),
+          FOREIGN_CORRECTION_REMEDY,
+          FOREIGN_TWO_CLASS_TEXT,
+          CORRECTION_LINE_SHAPE,
+          heredoc,
+          ...echoed,
+        ].filter((m) => new RegExp(KEY_ANY.source, 'i').test(m));
+        assert(rendered.length === RENDERED_WITH_KEY, `A every message: exactly ${RENDERED_WITH_KEY} rendered messages carry the key (read ${rendered.length}) -- a new one goes into this loop before this pin moves`);
+        // The source sites that print the key, outside the self-test: a new
+        // message template that names the key moves this count, and this case
+        // is where its message is added to the rendered list above.
+        const sourceSites = [
+          [readFileSync(join(__dirname, 'changeset-correction-line.mjs'), 'utf8')],
+          (() => {
+            const own = readFileSync(fileURLToPath(import.meta.url), 'utf8');
+            return [own.slice(0, own.indexOf('\nfunction selfTest() {')), own.slice(own.indexOf('\n// ── main ──'))];
+          })(),
+        ].flat().join('\n').split('\n')
+          .filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l))
+          .filter((l) => /CORRECTION_KEY|CORRECTION_LINE_SHAPE|FOREIGN_CORRECTION_REMEDY|FOREIGN_TWO_CLASS_(TEXT|LINES)|changeset[ \t-]?correction/i.test(l)).length;
+        assert(sourceSites === KEY_SOURCE_SITES, `A every message: exactly ${KEY_SOURCE_SITES} source lines name the key or a text that carries it (read ${sourceSites}) -- render any new one above, then move this pin`);
+        const seen = new Set();
+        const queue = [];
+        const enqueue = (message, depth) => {
+          for (const form of new Set([message, decode(message)])) {
+            if (!seen.has(form)) {
+              seen.add(form);
+              queue.push({ message: form, depth });
+            }
+          }
+        };
+        for (const message of rendered) enqueue(message, 0);
+        const pastes = [];
+        while (queue.length) {
+          const { message, depth } = queue.shift();
+          for (const match of message.matchAll(KEY_ANY)) {
+            const toEnd = message.slice(match.index);
+            for (const paste of new Set([toEnd, toEnd.split(/\r?\n/)[0]])) {
+              const j = judgeCorrections(rows, bodyOf(paste));
+              const warned = [...renderCorrectionReading(j, j.malformed), ...renderCorrectionReading(j, j.malformed, { annotate: false })];
+              pastes.push({ paste, j, keyLine: KEY_LINE_START.test(paste), warned });
+              if (depth < 2) for (const w of warned) enqueue(w, depth + 1);
+            }
+          }
+        }
+        const keyLinePastes = pastes.filter((p) => p.keyLine);
+        assert(keyLinePastes.length >= rendered.length, `A every message: CONTROL -- the loop pasted from real key lines (${keyLinePastes.length} of ${pastes.length} pastes, ${seen.size} messages)`);
+        const settling = pastes.filter((p) => p.j.settled.length > 0 || p.j.routeZeroSettles);
+        assert(settling.length === 0, `A every message: no paste of any printed text settles a row${settling.length ? ` -- settles: ${JSON.stringify(settling[0].paste.slice(0, 200))}` : ''}`);
+        const silent = keyLinePastes.filter((p) => p.j.malformed.length + p.j.stray.length === 0 || !p.warned.some((w) => w.startsWith('::warning::')));
+        assert(silent.length === 0, `A every message: every paste that opens on the key is reported as a warning${silent.length ? ` -- silent: ${JSON.stringify(silent[0].paste.slice(0, 200))}` : ''}`);
+        // The peel's controls: real reasons that open on the word still settle.
+        for (const reason of ['Reason: the note named a removed flag', 'REASONABLE fix']) {
+          const j = judgeCorrections([{ file: OTHER, status: 'M' }], bodyOf(line(OTHER, reason)));
+          assert(j.routeZeroSettles && j.malformed.length === 0, `A every message: CONTROL -- the real reason ${JSON.stringify(reason)} still settles`);
+        }
+      }
     }
 
     // ── #4690, one step later: no merge base at all is a failure ─────────────
@@ -2642,10 +2762,7 @@ if (!invokedDirectly) {
       console.log(`✓ Every changeset row this PR changes is a declared correction (${settlement.settled.map((r) => r.file).join(', ')}), so it needs no changeset of its own.`);
       process.exit(0);
     }
-    for (const { file, status } of foreign) {
-      console.log(`::error file=${file}::${file} is ${status === 'D' ? 'deleted' : 'changed'} by this PR and no ${CORRECTION_KEY} line in the PR body names it, so it is not settled.`);
-    }
-    if (allForeign.length === 0) console.log('This PR changes no changeset from the merge base either, so route 0 does not apply.');
+    for (const line of renderRouteZeroRefusal(foreign, allForeign.length)) console.log(line);
     process.exit(1);
   }
 

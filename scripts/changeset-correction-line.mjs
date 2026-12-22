@@ -27,10 +27,12 @@
 //   - a line naming a file this PR does not modify or delete clears nothing and
 //     is reported, so a stale or mistyped line cannot read as a settlement;
 //   - a malformed line (no `.changeset/` path, no reason, or a placeholder
-//     left as printed: `FILE.md`, `REASON`, or a reason whose first word is
-//     the bare `REASON`) is ignored and reported, never
-//     guessed at: the refusal prints the line with the file filled in, so a
-//     paste of it unedited must not settle the note it names;
+//     left as printed: a path whose first word is `.changeset/FILE.md`, or a
+//     reason whose first word is the bare `REASON`, each compared with every
+//     surrounding quote, bracket and punctuation mark peeled) is ignored and
+//     reported, never guessed at: the gate prints the line with the file
+//     filled in, and quotes it back in its warnings, so no paste of any text
+//     the gate prints may settle the note it names;
 //   - no verdict of any other kind moves: `--diff-filter=MD`, `--no-renames`,
 //     the merge-base derivation and the two exemptions are untouched, and the
 //     empty-frontmatter rule still judges the corrected file.
@@ -69,18 +71,24 @@ const KEY_LINE = /^[ \t]*(?:[-*][ \t]+)?(changeset[ \t-]?correction)[ \t]*:(.*)$
 const VALUE = /^`?(\.changeset\/[^\s`]+\.md)`?(.*)$/;
 const REASON = /^[ \t]+(?:—|–|--|-)[ \t]*(\S.*)$/;
 const FENCE = /^[ \t]*(?:```|~~~)/;
-// The placeholders `CORRECTION_LINE_SHAPE` prints, compared case-blind once
-// backticks, quotes, brackets and trailing punctuation are stripped. A reason or
-// a file equal to one is the printed line pasted back unedited, not a declaration.
-const PLACEHOLDER_REASON = /^REASON$/i;
-const PLACEHOLDER_FILE = /^\.changeset\/FILE\.md$/i;
-const bare = (text) => text.trim().replace(/^[`'"<[(\s]+/, '').replace(/[`'">\]).,;:!\s]+$/, '');
-// A reason that merely STARTS with the placeholder is printed text pasted with
-// whatever followed it, not a declaration: its first whitespace-delimited token,
-// with only wrapping backticks, quotes and brackets peeled, is the bare `REASON`.
-// Compared case-sensitively, as printed, so prose such as `Reason: ...` or
-// `REASON: ...` still reads as a reason.
-const PLACEHOLDER_FIRST_TOKEN = /^[`'"<[(]*REASON[`'">\])]*(?:\s|$)/;
+// The placeholders `CORRECTION_LINE_SHAPE` prints. The gate prints the line,
+// and quotes it back inside its own warnings, so a placeholder reaches a paste
+// wrapped in, or followed by, any punctuation its printed text carries: quotes
+// (JSON-escaped ones too), backticks, brackets, full stops, commas, colons. A
+// word is therefore compared PEELED, with every such mark stripped from BOTH
+// ends. The first word of the path and the first word of the reason are each
+// compared that way, so a placeholder is malformed whatever punctuation or text
+// follows it. The reason's word is compared case-sensitively, as printed, so
+// prose such as `Reason: ...` or `REASONABLE fix` still reads as a reason; a
+// whole reason that is the word alone is refused in any case.
+const PEEL_LEAD = /^[\s`'"\\<[({.,;:!?…“”‘’「」『』—–-]+/;
+const PEEL_TRAIL = /[\s`'"\\>\]}).,;:!?…“”‘’「」『』]+$/;
+const peel = (word) => String(word).replace(PEEL_LEAD, '').replace(PEEL_TRAIL, '');
+const firstWord = (text) => peel(peel(text).split(/\s+/)[0] ?? '');
+const PLACEHOLDER_REASON_WORD = 'REASON';
+const PLACEHOLDER_FILE_WORD = peel('.changeset/FILE.md').toLowerCase();
+const isPlaceholderFile = (text) => firstWord(text).toLowerCase() === PLACEHOLDER_FILE_WORD;
+const isPlaceholderReason = (text) => firstWord(text) === PLACEHOLDER_REASON_WORD || peel(text).toLowerCase() === 'reason';
 
 const clip = (text, max = 160) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
@@ -114,12 +122,12 @@ export function readCorrectionLines(body) {
       continue;
     }
     const value = VALUE.exec(key[2].trim());
-    if (!value) {
-      malformed.push({ line, why: 'it names no .changeset/FILE.md path right after the colon' });
+    if (isPlaceholderFile(key[2]) || (value && isPlaceholderFile(value[1]))) {
+      malformed.push({ line, why: 'its path is the placeholder .changeset/FILE.md; name the corrected note itself' });
       continue;
     }
-    if (PLACEHOLDER_FILE.test(value[1])) {
-      malformed.push({ line, why: 'its path is the placeholder .changeset/FILE.md; name the corrected note itself' });
+    if (!value) {
+      malformed.push({ line, why: 'it names no .changeset/FILE.md path right after the colon' });
       continue;
     }
     const reason = REASON.exec(value[2]);
@@ -127,7 +135,7 @@ export function readCorrectionLines(body) {
       malformed.push({ line, why: 'it carries no REASON after a dash, and the reason is what the reviewer reads' });
       continue;
     }
-    if (PLACEHOLDER_REASON.test(bare(reason[1])) || PLACEHOLDER_FIRST_TOKEN.test(reason[1].trim())) {
+    if (isPlaceholderReason(reason[1])) {
       malformed.push({ line, why: 'its reason is the placeholder REASON, pasted as printed; say what this PR changed under the note' });
       continue;
     }
