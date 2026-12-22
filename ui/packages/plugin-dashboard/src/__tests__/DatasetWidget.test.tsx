@@ -333,8 +333,10 @@ describe('DatasetWidget', () => {
     // (2) title AND explanation — the placeholder was a single fragment.
     expect(panel.textContent).toContain('No data yet');
     expect(panel.textContent).toContain('loaded successfully');
-    // (3) it names WHAT is empty, with zero authored copy on the widget.
-    expect(screen.getByTestId('widget-empty-source').textContent).toContain('crm_forecast');
+    // (3) it never names WHAT is empty by the dataset's internal name: this
+    // source serves no definition, so there is no label to draw
+    // (`WidgetEmptyState.uniformDefault.test.tsx` covers the label).
+    expect(panel.textContent).not.toContain('crm_forecast');
   });
 
   it('the empty state degrades to un-sourced copy rather than printing a blank source', async () => {

@@ -263,7 +263,8 @@ export const CLOUD_CONNECTION_ROUTE_LEDGER: readonly CloudConnectionRouteLedgerE
         mountedIn: 'marketplace-install-local-plugin.ts',
         disposition: 'server-only',
         note:
-            'the destructive mirror of reseed: drops the packaged app\'s seeded rows from this runtime. Behind '
+            'the destructive mirror of reseed: drops the packaged app\'s seeded rows from this runtime, and answers '
+            + 'as `kept` the ones it left because a record the seed did not create depends on them. Behind '
             + '`manage_metadata` (never merely a signed-in session) and driven from the Console. No `@objectstack/client` method builds this URL, and '
             + 'a bulk data-purge door is deliberately not something the application SDK exposes.',
     },
@@ -274,7 +275,8 @@ export const CLOUD_CONNECTION_ROUTE_LEDGER: readonly CloudConnectionRouteLedgerE
         disposition: 'server-only',
         note:
             'the read-only count beside purge: how many of the packaged app\'s sample rows the caller\'s scope still holds, '
-            + 'counted by the purge\'s own matcher, so it is the number a purge would delete now. It deletes nothing and '
+            + 'counted by the purge\'s own matcher and keep-rule, so it is the number a purge would delete now, with the rows it '
+            + 'would keep beside it. It deletes nothing and '
             + 'takes no query parameter. Behind `manage_metadata`, the purge\'s gate, since it exists to tell an operator '
             + 'what a purge would remove; no `@objectstack/client` method builds this URL, for the reason purge has none.',
     },

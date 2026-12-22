@@ -8,7 +8,7 @@
 
 import React, { useState, useEffect, useContext, useMemo } from 'react';
 import { useDataScope, SchemaRendererContext, useFilterScope, useDataInvalidation } from '@object-ui/react';
-import { useSafeFieldLabel } from '@object-ui/i18n';
+import { pickLocalized, useObjectLabel, useObjectTranslation, useSafeFieldLabel } from '@object-ui/i18n';
 import { extractRecords, computeDrillFilter, composeDrillFilter, FilterOperatorError, isDrillEnabled, resolveDrillTitle, type DrillEvent } from '@object-ui/core';
 import { Skeleton, cn } from '@object-ui/components';
 import { PivotTable } from './PivotTable';
@@ -152,6 +152,9 @@ export const ObjectPivotTable: React.FC<ObjectPivotTableProps> = ({ schema, data
   // top-left header cell.
   const [fieldLabelMaps, setFieldLabelMaps] = useState<Record<string, Record<string, string>>>({});
   const [fieldNameLabels, setFieldNameLabels] = useState<Record<string, string>>({});
+  // The bound object's declared label with the name it was read for, so a
+  // rebound pivot never shows the previous object's.
+  const [boundObject, setBoundObject] = useState<{ name: string; label: unknown } | null>(null);
   // Drill-down click event — declared with the other hooks (above any
   // conditional early return) to keep React's hook order stable.
   const [drillEvent, setDrillEvent] = useState<DrillEvent | null>(null);
@@ -159,6 +162,8 @@ export const ObjectPivotTable: React.FC<ObjectPivotTableProps> = ({ schema, data
   // i18n: translate field display labels and select option labels via the
   // standard object/field translation conventions.
   const { fieldLabel, fieldOptionLabel } = useSafeFieldLabel();
+  const { objectLabel } = useObjectLabel();
+  const { language } = useObjectTranslation();
 
   useEffect(() => {
     if (!dataSource || !schema.objectName) return;
@@ -167,8 +172,10 @@ export const ObjectPivotTable: React.FC<ObjectPivotTableProps> = ({ schema, data
     let alive = true;
     Promise.resolve(getSchema.call(dataSource, schema.objectName))
       .then((s: any) => {
-        if (!alive || !s?.fields) return;
+        if (!alive) return;
         const objectName = schema.objectName!;
+        setBoundObject({ name: objectName, label: s?.label });
+        if (!s?.fields) return;
         const maps: Record<string, Record<string, string>> = {};
         const nameLabels: Record<string, string> = {};
         for (const [fieldName, fieldDef] of Object.entries<any>(s.fields)) {
@@ -435,10 +442,15 @@ export const ObjectPivotTable: React.FC<ObjectPivotTableProps> = ({ schema, data
     );
   };
 
+  const declaredLabel = boundObject && boundObject.name === schema.objectName
+    ? pickLocalized(boundObject.label, language).trim()
+    : '';
+
   return (
     <>
-      {/* objectui#7063 — `sourceLabel` is the object this pivot is bound to,
-          named by the shared default empty state. Passed as a PROP because
+      {/* objectui#7063 — `sourceLabel` is the label of the object this pivot is
+          bound to, named by the shared default empty state; its name is
+          internal and is never shown. Passed as a PROP because
           `finalSchema` is a `PivotTableSchema`, which declares no
           `objectName`; it survives the spread above only by accident and
           reading it there would be reading a key the type denies. */}
@@ -448,7 +460,9 @@ export const ObjectPivotTable: React.FC<ObjectPivotTableProps> = ({ schema, data
         rowLabels={rowLabels}
         columnLabels={colLabels}
         rowFieldLabel={rowFieldLabel}
-        sourceLabel={schema.objectName}
+        sourceLabel={schema.objectName && declaredLabel
+          ? objectLabel({ name: schema.objectName, label: declaredLabel })
+          : undefined}
         onDrillDown={handleDrillDown}
       />
       {renderDrillDrawer()}

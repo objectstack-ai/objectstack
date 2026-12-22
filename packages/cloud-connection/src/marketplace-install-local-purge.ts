@@ -23,12 +23,22 @@
  * in-memory resolution the loader uses for targets seeded in the same load.
  *
  * The identification is its own pass, {@link matchSeedRows}, and it only reads.
- * The purge deletes what it identifies; the install-local listing asks it
- * whether the caller's scope holds ANY seed row, and answers that as the
- * entry's `withSampleData` (#21775); the sample-data count door asks it HOW
- * MANY, through {@link countSeedRows}. So "is this package's sample data
- * here?", "how much of it is left?" and "what would a purge delete?" are one
- * answer, read one way.
+ * The purge deletes what it identifies, less the rows it must keep (next); the
+ * install-local listing asks it whether the caller's scope holds ANY seed row,
+ * and answers that as the entry's `withSampleData` (#21775); the sample-data
+ * count door asks both, through {@link countSeedRows}. So "is this package's
+ * sample data here?", "how much of it is left?" and "what would a purge
+ * delete?" are read one way.
+ *
+ * ## What stays: a record the seed did not create is never deleted
+ *
+ * The engine's delete cascades, so deleting a sample row can take along a
+ * record a person added under it. Such a row stays, with the sample rows a
+ * record that stays requires. {@link seedRowsToKeep}
+ * (`marketplace-install-local-purge-guard.ts`) decides which; the purge and the
+ * count both ask it, and both answer the rows as `kept`. Kept is neither
+ * `skipped` nor an `error`: nothing went wrong, and a later purge deletes the
+ * row once nothing hangs under it any more.
  *
  * ## Scope — the install's own
  *
@@ -49,7 +59,8 @@
  *   - a key field references an object this package does not seed;
  *   - MORE THAN ONE row in scope carries the key — the seed's row and a
  *     user-authored one are then indistinguishable, so neither is deleted;
- *   - the engine refuses the delete (a hook, a restrict, a required parent).
+ *   - what its delete would take along could not be read;
+ *   - the engine refuses the delete (a hook, a record lock).
  *
  * ## Order and context
  *
@@ -64,6 +75,13 @@
 import type { IObjectQLEngine } from '@objectstack/spec/contracts';
 import { SeedSchema, type ObjectDependencyGraphParsed } from '@objectstack/spec/data';
 import { SEED_WRITE_EXECUTION_CONTEXT } from '@objectstack/spec/kernel';
+import {
+    recordsDeletedWith,
+    rowKey,
+    seedRowsToKeep,
+    type SeedRowGuardEngine,
+    type SeedRowKeepReason,
+} from './marketplace-install-local-purge-guard.js';
 
 /** A seed dataset as the install ledger holds it (the artifact's `data[]` entry). */
 export interface PurgeSeedDataset {
@@ -86,15 +104,29 @@ export function seedDatasetOfReceiptItem(body: unknown): PurgeSeedDataset | unde
         : undefined;
 }
 
+/**
+ * The sample rows a purge leaves in place so that no record the seed did not
+ * create is deleted, counted by reason. `count` is their sum.
+ */
+export interface KeptSampleRows {
+    count: number;
+    /** Deleting these would delete a record somebody added under them, at any depth. */
+    holdingRecords: number;
+    /** These hold none, and a record that stays requires them. */
+    needed: number;
+}
+
 /** The per-record outcome counts the purge route answers with. */
 export interface SamplePurgeOutcome {
     deleted: number;
     skipped: number;
     errors: number;
+    /** The rows that stay ({@link KeptSampleRows}); absent when none does. */
+    kept?: KeptSampleRows;
 }
 
 export interface SamplePurgeInput {
-    engine: Pick<IObjectQLEngine, 'find' | 'delete'>;
+    engine: Pick<IObjectQLEngine, 'find' | 'delete'> & SeedRowGuardEngine;
     datasets: ReadonlyArray<PurgeSeedDataset>;
     /** The loader's dependency graph over the datasets' objects. */
     graph: Pick<ObjectDependencyGraphParsed, 'nodes' | 'insertOrder'>;
@@ -304,34 +336,61 @@ export async function matchSeedRows(input: SeedRowMatchInput): Promise<SeedRowMa
     return match;
 }
 
+/** The rows kept for `reasons`, as the doors answer them; `undefined` when none is. */
+function keptSampleRows(reasons: Iterable<SeedRowKeepReason>): KeptSampleRows | undefined {
+    const kept: KeptSampleRows = { count: 0, holdingRecords: 0, needed: 0 };
+    for (const reason of reasons) {
+        kept.count++;
+        if (reason === 'holds-record') kept.holdingRecords++;
+        else kept.needed++;
+    }
+    return kept.count > 0 ? kept : undefined;
+}
+
 /** What {@link countSeedRows} answers: the purge's own reading, before it deletes. */
 export interface SampleDataCount {
     /**
      * The rows a purge run now would delete: the seed rows identified in
-     * scope, each once. A user-authored row is not one, and neither is a seed
-     * row whose key field was edited (its key is no longer a seed record's).
+     * scope, each once, less the `kept` ones. A user-authored row is not one,
+     * and neither is a seed row whose key field was edited (its key is no
+     * longer a seed record's).
      */
     count: number;
     /**
-     * Seed records no row could be identified for (no usable key, a key two
-     * rows carry, an object whose rows could not be read): the purge would
-     * report each in its `errors` and delete none of them.
+     * Seed records the purge would report in its `errors` and leave in place:
+     * no row could be identified for them (no usable key, a key two rows carry,
+     * an object whose rows could not be read), or what deleting their row would
+     * take along could not be read.
      */
     unidentified: number;
+    /** The rows a purge run now would leave in place, by reason; absent when it would leave none. */
+    kept?: KeptSampleRows;
 }
 
-export type SampleDataCountInput = Omit<SeedRowMatchInput, 'firstOnly'>;
+export type SampleDataCountInput = Omit<SeedRowMatchInput, 'firstOnly' | 'engine'> & {
+    engine: SeedRowGuardEngine;
+    /** Where a row whose delete could not be judged is reported. */
+    warn?: (message: string) => void;
+};
 
 /**
  * Count, READ-ONLY, the rows a purge would delete right now: the full
- * {@link matchSeedRows} pass {@link purgeSeedRows} runs, with nothing deleted.
- * One matcher, so the count cannot disagree with the purge that follows it
- * (save rows the engine then refuses, which the purge reports as `errors`).
+ * {@link matchSeedRows} pass and the {@link seedRowsToKeep} judgement
+ * {@link purgeSeedRows} runs, with nothing deleted. One matcher and one guard,
+ * so the count cannot disagree with the purge that follows it (save rows the
+ * engine then refuses, which the purge reports as `errors`).
  */
 export async function countSeedRows(input: SampleDataCountInput): Promise<SampleDataCount> {
-    const { engine, datasets, graph, organizationId, report } = input;
+    const { engine, datasets, graph, organizationId, report, warn } = input;
     const match = await matchSeedRows({ engine, datasets, graph, organizationId, report });
-    return { count: match.rows.length, unidentified: match.unidentified };
+    const { keep, unread } = await seedRowsToKeep({ engine, rows: match.rows, report: warn });
+    for (const [row, why] of unread) warn?.(`${row}: what its delete would take along could not be read (${why})`);
+    const kept = keptSampleRows(keep.values());
+    return {
+        count: match.rows.length - keep.size - unread.size,
+        unidentified: match.unidentified + unread.size,
+        ...(kept ? { kept } : {}),
+    };
 }
 
 /** A matcher problem in the purge's own words (its log lines predate the matcher). */
@@ -350,7 +409,8 @@ function describePurgeProblem(p: SeedMatchProblem): string {
 
 /**
  * Delete the rows `datasets` seeded, in scope, through `engine`: the rows
- * {@link matchSeedRows} identifies, child before parent.
+ * {@link matchSeedRows} identifies, child before parent, less the ones
+ * {@link seedRowsToKeep} keeps.
  *
  * Never throws for a per-record or per-object failure — each is counted into
  * `errors` and reported through `warn`, so one refused row does not strand the
@@ -366,9 +426,35 @@ export async function purgeSeedRows(input: SamplePurgeInput): Promise<SamplePurg
         report: (problem) => warn(describePurgeProblem(problem)),
     });
     const outcome: SamplePurgeOutcome = { deleted: 0, skipped: match.absent, errors: match.unidentified };
+    const { keep, unread } = await seedRowsToKeep({ engine, rows: match.rows, report: (message) => warn(`purge ${message}`) });
+    const leaving = new Set(match.rows.map(rowKey).filter((key) => !keep.has(key) && !unread.has(key)));
+    const cannotJudge = ({ object, id }: MatchedSeedRow, why: string) => {
+        outcome.errors++;
+        warn(`purge ${object}#${id}: what its delete would take along could not be read (${why}), so it is left in place`);
+    };
 
     // Child before parent: the reverse of the loader's insert order.
-    for (const { object, id } of [...match.rows].reverse()) {
+    for (const row of [...match.rows].reverse()) {
+        const { object, id } = row;
+        const key = rowKey(row);
+        if (keep.has(key)) continue;
+        if (unread.has(key)) {
+            cannotJudge(row, unread.get(key)!);
+            continue;
+        }
+        // Asked again here, against the rows as they are now: the reading above
+        // is as old as the whole purge so far, and a record a person added
+        // under this row meanwhile must keep it.
+        try {
+            if ((await recordsDeletedWith(engine, row, leaving)).length > 0) {
+                keep.set(key, 'holds-record');
+                leaving.delete(key);
+                continue;
+            }
+        } catch (err: any) {
+            cannotJudge(row, String(err?.message ?? err));
+            continue;
+        }
         try {
             const result = await engine.delete(object, { where: { id }, context: SEED_WRITE_EXECUTION_CONTEXT });
             if (result === false || result === 0) outcome.skipped++;
@@ -378,5 +464,6 @@ export async function purgeSeedRows(input: SamplePurgeInput): Promise<SamplePurg
             warn(`purge ${object}#${id}: the engine refused the delete — ${err?.message ?? err}`);
         }
     }
-    return outcome;
+    const kept = keptSampleRows(keep.values());
+    return kept ? { ...outcome, kept } : outcome;
 }

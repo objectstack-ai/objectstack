@@ -8,7 +8,7 @@
  * could never answer fails here before it reaches the panel.
  */
 
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, waitFor, within, act } from '@testing-library/react';
 import {
   AiAgentBackgroundErrorSchema,
@@ -39,7 +39,23 @@ import {
   useReloadOnReturn,
   type AgentBackgroundState,
 } from './agent-run-api';
+import { I18nProvider, createI18n } from '@object-ui/i18n';
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
+import type * as WriteBackLabelsModule from './write-back-labels';
+
+// The label read is settled, and found no label, for every suite but #43142's: those suites pin the panel's
+// states, each on its first render. #43142 turns the real read on.
+const labelRead = vi.hoisted(() => ({ real: false }));
+vi.mock('./write-back-labels.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof WriteBackLabelsModule>();
+  return {
+    ...actual,
+    useWriteBackLabels: (writeBack: Parameters<typeof actual.useWriteBackLabels>[0]) =>
+      labelRead.real
+        ? actual.useWriteBackLabels(writeBack)
+        : { loading: false, object: writeBack?.object ?? '', fields: (writeBack?.fields ?? [writeBack?.field ?? '']).filter(Boolean) },
+  };
+});
 
 // The zh catalogue loads lazily; a sentence asserted in zh-CN needs it in hand before the first render.
 await loadStudioCatalogue('zh');
@@ -537,12 +553,12 @@ describe('#41751 AgentBackgroundPanel — the host\'s check of the account\'s wr
     },
     'zh-CN': {
       cannot_edit_field: {
-        canChange: '「Ticket AI」能读 support_ticket，但改不了「ai_summary」：每次后台运行写回时都会失败。先给它分配权限。',
-        readOnly: '「Ticket AI」能读 support_ticket，但改不了「ai_summary」：在组织管理员给它分配权限之前，每次后台运行写回时都会失败。',
+        canChange: '「Ticket AI」能读「support_ticket」，但改不了「ai_summary」：每次后台运行写回时都会失败。先给它分配权限。',
+        readOnly: '「Ticket AI」能读「support_ticket」，但改不了「ai_summary」：在组织管理员给它分配权限之前，每次后台运行写回时都会失败。',
       },
       cannot_read_object: {
-        canChange: '「Ticket AI」读不了 support_ticket：后台运行既读不到触发它的记录，也写不了「ai_summary」，每次都会失败。先给它分配权限。',
-        readOnly: '「Ticket AI」读不了 support_ticket：后台运行既读不到触发它的记录，也写不了「ai_summary」，在组织管理员给它分配权限之前每次都会失败。',
+        canChange: '「Ticket AI」读不了「support_ticket」：后台运行既读不到触发它的记录，也写不了「ai_summary」，每次都会失败。先给它分配权限。',
+        readOnly: '「Ticket AI」读不了「support_ticket」：后台运行既读不到触发它的记录，也写不了「ai_summary」，在组织管理员给它分配权限之前每次都会失败。',
       },
     },
   } as const;
@@ -570,12 +586,17 @@ describe('#41751 AgentBackgroundPanel — the host\'s check of the account\'s wr
     expect(screen.queryByTestId(/agent-background-write-back-access-/)).toBeNull();
   });
 
-  it('draws nothing when the page does not know both write-back names, rather than naming an empty target', () => {
+  // #43142: the strip points at this warning, so it is drawn for every such reading.
+  it('names a target the page does not know by a noun, never an empty quote', () => {
     renderPanel(ready(background({ writeBackAccess: 'cannot_edit_field' })), { writeBack: undefined });
-    expect(screen.queryByTestId(/agent-background-write-back-access-/)).toBeNull();
+    expect(screen.getByTestId('agent-background-write-back-access-cannot_edit_field').textContent).toContain(
+      '“Ticket AI” can read the target object but cannot edit the answer field.',
+    );
     cleanup();
-    renderPanel(ready(background({ writeBackAccess: 'cannot_edit_field' })), { writeBack: { object: 'support_ticket', field: '' } });
-    expect(screen.queryByTestId(/agent-background-write-back-access-/)).toBeNull();
+    renderPanel(ready(background({ writeBackAccess: 'cannot_read_object' })), { writeBack: undefined, locale: 'zh-CN' });
+    expect(screen.getByTestId('agent-background-will-fail').textContent).toContain('见下方说明');
+    expect(screen.getByTestId('agent-background-write-back-access-cannot_read_object').textContent).toContain('读不了目标对象');
+    expect(screen.getByTestId('agent-background-panel').textContent).not.toContain('「」');
   });
 
   it('a reading this console does not know is dropped, and the rest of the answer still reads', async () => {
@@ -757,6 +778,7 @@ describe('#41777 AgentBackgroundBindDialog — registering a new AI service acco
           open
           onOpenChange={() => undefined}
           agentLabel="Ticket Summarizer"
+          names={{ object: 'Ticket', fields: '“AI Summary”', several: false }}
           onBind={async () => undefined}
           listAccounts={listAccounts}
         />
@@ -848,5 +870,219 @@ describe('#42606 AgentBackgroundPanel — a disabled agent: the strip names the 
   it('another reason keeps its own words whatever the switch reads', () => {
     renderPanel(ready(background({ switch: { enabled: true }, notRunningReason: 'agent_inactive' })), { agentSwitch: 'off' });
     expect(screen.getByTestId('agent-background-reason-agent_inactive').textContent).not.toMatch(/Agent switch|AI employees/);
+  });
+});
+
+describe('#43142 AgentBackgroundPanel — the strip when every run will fail', () => {
+  const READINGS = ['cannot_read_object', 'cannot_edit_field'] as const;
+  const inApp = (state: AgentBackgroundState, over: Partial<AgentBackgroundPanelProps> = {}) =>
+    render(
+      <MemoryRouter>
+        <AgentBackgroundPanel
+          agentName="ticket_summarizer"
+          agentLabel="Ticket Summarizer"
+          writeBack={WRITE_BACK}
+          publishedTrigger={TRIGGER}
+          draftTrigger={TRIGGER}
+          state={state}
+          onChanged={vi.fn()}
+          onShowRuns={vi.fn()}
+          {...over}
+        />
+      </MemoryRouter>,
+    );
+
+  it.each(READINGS)('%s: an amber strip that says so and offers the assign link, with the run lines under it', (reading) => {
+    inApp(
+      ready(
+        background({
+          writeBackAccess: reading,
+          lastRun: { id: 'r9', startedAt: '2026-12-12T10:41:00.000Z', status: 'failed' },
+          runsLast24Hours: 37,
+          lastRefusal: { bound: 'rate', at: '2026-12-12T11:02:00.000Z', runId: 'r12', recordId: 'T-7' },
+        }),
+      ),
+      { locale: 'zh-CN' },
+    );
+    const strip = screen.getByTestId('agent-background-will-fail');
+    expect(strip.className).toContain('bg-warning-subtle');
+    expect(strip.textContent).toContain('后台运行已开启，但运行会失败');
+    expect(strip.textContent).toContain('AI 服务账号「Ticket AI」的权限不够，见下方说明。');
+    expect(within(strip).getByRole('link', { name: '去分配权限' }).getAttribute('href')).toBe('/apps/setup/sys_user/record/usr_ai');
+    expect(within(strip).getByTestId('agent-background-running-meta').textContent).toMatch(/· 最近 24 小时 37 次$/);
+    expect(within(strip).getByTestId('agent-background-refusal')).toBeTruthy();
+    // The warning it points at is on the page, and the running strip is not.
+    expect(screen.getByTestId(`agent-background-write-back-access-${reading}`)).toBeTruthy();
+    expect(screen.queryByTestId('agent-background-running')).toBeNull();
+  });
+
+  it.each(READINGS)('%s, read only: the same strip with no next step', (reading) => {
+    inApp(ready(background({ writeBackAccess: reading, canChange: false })));
+    const strip = screen.getByTestId('agent-background-will-fail');
+    expect(strip.textContent).toContain('Background runs are on, but they will fail');
+    expect(within(strip).queryByRole('link')).toBeNull();
+    expect(within(strip).queryByRole('button')).toBeNull();
+  });
+
+  it('ok, no reading, and a reading this console does not know: green, as before', () => {
+    const newer = { ...background(), writeBackAccess: 'cannot_see_record' } as unknown as AiAgentBackground;
+    for (const data of [background({ writeBackAccess: 'ok' }), background(), newer]) {
+      inApp(ready(data));
+      expect(screen.getByTestId('agent-background-running').className).toContain('bg-success-subtle');
+      expect(screen.queryByTestId('agent-background-will-fail')).toBeNull();
+      expect(screen.queryByTestId('agent-background-assign-next')).toBeNull();
+      cleanup();
+    }
+  });
+
+  it('a reason the agent is not running wins over the reading', () => {
+    inApp(ready(background({ switch: { enabled: false }, notRunningReason: 'paused', writeBackAccess: 'cannot_read_object' })));
+    expect(within(screen.getByTestId('agent-background-reason-paused')).getByTestId('agent-background-resume')).toBeTruthy();
+    expect(screen.queryByTestId('agent-background-will-fail')).toBeNull();
+    expect(screen.queryByTestId('agent-background-assign-next')).toBeNull();
+    // Still true, still said where it was said before.
+    expect(screen.getByTestId('agent-background-write-back-access-cannot_read_object')).toBeTruthy();
+  });
+});
+
+describe('#43142 AgentBackgroundPanel — the object and fields are named by their labels', () => {
+  const OBJECT = 'gong_dan_fuwu_gong_dan';
+  const TARGET = { object: OBJECT, field: 'ai_zhai_yao' };
+  const SERVED = {
+    name: OBJECT,
+    label: 'Ticket',
+    fields: { ai_zhai_yao: { type: 'textarea', label: 'AI Summary' }, ai_fen_lei: { type: 'text', label: 'AI Category' } },
+  };
+  const ZH = {
+    svc: { objects: { [OBJECT]: { label: '工单' } }, fields: { [OBJECT]: { ai_zhai_yao: 'AI 摘要', ai_fen_lei: 'AI 分类' } } },
+  };
+  const CONDITION = { on: 'update' as const, condition: 'record.ai_zhai_yao == ""' };
+
+  beforeEach(() => {
+    labelRead.real = true;
+  });
+  afterEach(() => {
+    labelRead.real = false;
+  });
+
+  /** The object read, faked: `answer` is what the metadata door answers for it. */
+  function stubObject(answer: () => Promise<Response> | Response) {
+    const reads: URL[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: unknown) => {
+        const url = new URL(input instanceof Request ? input.url : String(input), 'http://x');
+        expect(url.pathname).toMatch(new RegExp(`/meta/object/${OBJECT}$`));
+        reads.push(url);
+        return answer();
+      }),
+    );
+    return reads;
+  }
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+  /** Render the panel for a reader whose bundle is `resources`, once the labels are read. */
+  async function labelled(
+    data: AiAgentBackground,
+    { language = 'zh-CN', resources = ZH, ...over }: { language?: string; resources?: Record<string, unknown> } & Partial<AgentBackgroundPanelProps> = {},
+  ) {
+    render(
+      <I18nProvider
+        instance={createI18n({ defaultLanguage: language, detectBrowserLanguage: false, resources: { [language]: resources } })}
+      >
+        <AgentBackgroundPanel
+          agentName="ticket_summarizer"
+          agentLabel="工单摘要员"
+          writeBack={TARGET}
+          publishedTrigger={CONDITION}
+          draftTrigger={CONDITION}
+          state={ready(data)}
+          onChanged={vi.fn()}
+          listAccounts={async () => []}
+          locale={language}
+          {...over}
+        />
+      </I18nProvider>,
+    );
+    return (await screen.findByTestId('agent-background-panel')).textContent ?? '';
+  }
+
+  /** The page's words with the trigger's condition, which stays as written, taken out. */
+  const outsideCondition = (text: string) => {
+    expect(text).toContain(CONDITION.condition);
+    return text.replace(CONDITION.condition, '');
+  };
+
+  it('zh-CN: the translation wins over the source label in every text, and no API name shows outside the condition', async () => {
+    const reads = stubObject(() => json(SERVED));
+    const running = await labelled(background());
+    expect(running).toContain('满足条件的「工单」记录修改时，以「Ticket AI」的身份在后台运行，把回答写进「AI 摘要」。');
+    expect(running).toContain('写不了「AI 摘要」就记一次失败');
+    expect(running).toContain('「工单」修改时');
+    expect(running).toContain('「工单」 › 「AI 摘要」');
+    expect(running).toContain('只改了「AI 摘要」字段的保存');
+    expect(outsideCondition(running)).not.toMatch(/gong_dan|ai_zhai_yao|Ticket(?! AI)|AI Summary/);
+    expect(reads.map((u) => u.searchParams.get('preview'))).toEqual(['draft']);
+
+    fireEvent.click(screen.getByTestId('agent-background-change'));
+    const dialog = (await screen.findByTestId('agent-background-bind-dialog')).textContent ?? '';
+    expect(dialog).toContain('工单摘要员以这个账号的身份读记录、写回「AI 摘要」。');
+    expect(dialog).toContain('给它读「工单」、写「AI 摘要」的权限');
+    expect(dialog).not.toMatch(/gong_dan|ai_zhai_yao/);
+    cleanup();
+
+    const failing = await labelled(background({ writeBackAccess: 'cannot_read_object' }));
+    expect(failing).toContain('「Ticket AI」读不了「工单」：后台运行既读不到触发它的记录，也写不了「AI 摘要」');
+    expect(outsideCondition(failing)).not.toMatch(/gong_dan|ai_zhai_yao/);
+  });
+
+  it('several fields: each is named by its label', async () => {
+    stubObject(() => json(SERVED));
+    const writeBack = { ...TARGET, fields: ['ai_zhai_yao', 'ai_fen_lei'] };
+    const text = await labelled(background({ writeBackAccess: 'cannot_edit_field' }), { writeBack });
+    // The reading does not say which field, so the sentence does not blame both.
+    expect(text).toContain('能读「工单」，但「AI 摘要」「AI 分类」里至少有一个字段改不了');
+    expect(text).toContain('写不了「AI 摘要」「AI 分类」就记一次失败');
+    expect(text).toContain('「工单」 › 「AI 摘要」「AI 分类」');
+    expect(text).toContain('只改了「AI 摘要」「AI 分类」这些字段的保存');
+    expect(outsideCondition(text)).not.toMatch(/gong_dan|ai_zhai_yao|ai_fen_lei/);
+    cleanup();
+    expect(await labelled(background(), { writeBack, language: 'en', resources: {} })).toContain(
+      'When a Ticket record is updated and the condition holds, it runs in the background as “Ticket AI” and writes its answer into “AI Summary”, “AI Category”.',
+    );
+  });
+
+  it('no translation: the definition’s label; no label, or no answer: the API name, never an empty quote', async () => {
+    stubObject(() => json(SERVED));
+    expect(await labelled(background(), { resources: {} })).toContain('满足条件的「Ticket」记录修改时');
+    cleanup();
+    const bare = '满足条件的「gong_dan_fuwu_gong_dan」记录修改时，以「Ticket AI」的身份在后台运行，把回答写进「ai_zhai_yao」。';
+    for (const answer of [
+      () => json({ name: OBJECT, label: ' ', fields: { ai_zhai_yao: { type: 'text', label: '' } } }),
+      () => json({ error: { code: 'NOT_FOUND', message: 'not found' } }, 404),
+      () => Promise.reject(new TypeError('Failed to fetch')),
+    ]) {
+      stubObject(answer);
+      const text = await labelled(background(), { resources: {} });
+      expect(text).toContain(bare);
+      expect(text).not.toContain('「」');
+      cleanup();
+    }
+  });
+
+  it('while the labels are read, the tab is still loading; an unreadable status does not wait for them', async () => {
+    let answer: (res: Response) => void = () => undefined;
+    stubObject(() => new Promise<Response>((resolve) => (answer = resolve)));
+    const panel = (state: AgentBackgroundState) => (
+      <AgentBackgroundPanel agentName="ticket_summarizer" agentLabel="T" writeBack={TARGET} state={state} onChanged={vi.fn()} />
+    );
+    const { rerender } = render(panel(ready(background())));
+    expect(screen.getByTestId('agent-background-loading')).toBeTruthy();
+    rerender(panel({ status: 'offline' }));
+    expect(screen.getByTestId('agent-background-unreadable')).toBeTruthy();
+    rerender(panel(ready(background())));
+    await act(async () => answer(json(SERVED)));
+    expect((await screen.findByTestId('agent-background-running')).textContent).toContain('When a Ticket record');
   });
 });

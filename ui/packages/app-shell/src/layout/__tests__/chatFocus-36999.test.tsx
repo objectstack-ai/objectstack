@@ -24,7 +24,12 @@
 
 // AiChatPage reads a dropped spreadsheet through `import('@object-ui/plugin-grid')`; load it
 // here so collection pays that transform, not a clocked case (check-test-source-alias).
+// The page's own shell reaches the four after it through dynamic imports as well.
 import '@object-ui/plugin-grid';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -320,9 +325,12 @@ describe('the console dock — an unsent conversation is about the record on the
     expect(screen.getByTestId('frame-slot')).toContainElement(chip());
     expect(state.pane?.promptHeaderSlot).toBeUndefined();
     expect(screen.queryByTestId('frame-chip')).toBeNull();
-    // No name can be read (no data source): the chip names the record by its pair.
-    expect(screen.getByTestId('chat-focus-name')).toHaveTextContent('account · rec_1');
-    expect(chip()).toHaveAttribute('aria-label', 'Asking about: account · rec_1');
+    // No name can be read (no data source, no definition): the chip says it is
+    // about a record, and keeps the internal pair on its tooltip only.
+    expect(screen.getByTestId('chat-focus-name')).toHaveTextContent(/^Record$/);
+    expect(chip()).toHaveAttribute('title', 'Asking about: Record (account · rec_1)');
+    expect(chip()).toHaveAttribute('data-focus-id', 'rec_1');
+    expect(chip()).toHaveAttribute('aria-label', 'Asking about: Record');
     // No pin and no switch offer exist any more.
     expect(screen.queryByTestId('chat-focus-pin')).toBeNull();
     expect(screen.queryByTestId('chat-focus-switch')).toBeNull();
@@ -338,21 +346,21 @@ describe('the console dock — an unsent conversation is about the record on the
     mountDock();
     await composerReady();
     page.go(record('rec_2'));
-    expect(screen.getByTestId('chat-focus-name')).toHaveTextContent('account · rec_2');
+    expect(chip()).toHaveAttribute('data-focus-id', 'rec_2');
     // A list has no record: the page chip, with no ×.
     page.go(LIST);
     expect(chip()).toBeNull();
     expect(pageChip()).toHaveTextContent('Viewing: Account');
     expect(removeButton()).toBeNull();
     page.go(record('rec_3'));
-    expect(screen.getByTestId('chat-focus-name')).toHaveTextContent('account · rec_3');
+    expect(chip()).toHaveAttribute('data-focus-id', 'rec_3');
 
     expect((await send('this one')).focus).toEqual([{ object: 'account', id: 'rec_3' }]);
     // Sent: navigation no longer moves the focus.
     page.go(record('rec_4'));
-    expect(screen.getByTestId('chat-focus-name')).toHaveTextContent('account · rec_3');
+    expect(chip()).toHaveAttribute('data-focus-id', 'rec_3');
     page.go(LIST);
-    expect(screen.getByTestId('chat-focus-name')).toHaveTextContent('account · rec_3');
+    expect(chip()).toHaveAttribute('data-focus-id', 'rec_3');
     const second = await send('and its last order?');
     expect(second.focus).toEqual([{ object: 'account', id: 'rec_3' }]);
     expect(second.surface).toEqual(LIST);
@@ -412,7 +420,7 @@ describe('the console dock — an unsent conversation is about the record on the
 
     page.open({ agent: 'ask', fresh: true });
     await composerReady();
-    await waitFor(() => expect(screen.getByTestId('chat-focus-name')).toHaveTextContent('account · rec_1'));
+    await waitFor(() => expect(chip()).toHaveAttribute('data-focus-id', 'rec_1'));
     expect((await send('fresh')).focus).toEqual([ACCOUNT_1]);
   });
 });
@@ -427,7 +435,7 @@ describe('the console dock — a conversation opened again restores its own focu
     page.open({ agent: 'ask', conversationId: 'conv-old' });
     await composerReady();
     // Still resolving: no id yet, so the composer shows the page's record.
-    expect(screen.getByTestId('chat-focus-name')).toHaveTextContent('account · rec_1');
+    expect(chip()).toHaveAttribute('data-focus-id', 'rec_1');
 
     const before = state.sent.length;
     await act(async () => {
@@ -454,7 +462,7 @@ describe('the console dock — a conversation opened again restores its own focu
 
     page.open({ agent: 'ask', fresh: true });
     await composerReady();
-    await waitFor(() => expect(screen.getByTestId('chat-focus-name')).toHaveTextContent('account · rec_1'));
+    await waitFor(() => expect(chip()).toHaveAttribute('data-focus-id', 'rec_1'));
     const read = gate();
     state.holdRead['conv-1'] = read.wait;
     page.open({ agent: 'ask', conversationId: 'conv-1' });
@@ -482,7 +490,7 @@ describe('the console dock — a conversation opened again restores its own focu
 
     page.open({ agent: 'ask', fresh: true });
     await composerReady();
-    await waitFor(() => expect(screen.getByTestId('chat-focus-name')).toHaveTextContent('account · rec_1'));
+    await waitFor(() => expect(chip()).toHaveAttribute('data-focus-id', 'rec_1'));
     const create = gate();
     state.holdCreate = create.wait;
     const before = state.sent.length;
@@ -517,13 +525,13 @@ describe('the console dock — a conversation opened again restores its own focu
     await waitFor(() => expect(state.createAttempts).toBe(1));
 
     page.open({ agent: 'ask', conversationId: 'conv-old' });
-    await waitFor(() => expect(screen.getByTestId('chat-focus-name')).toHaveTextContent('account · rec_9'));
+    await waitFor(() => expect(chip()).toHaveAttribute('data-focus-id', 'rec_9'));
     await act(async () => {
       create.open();
       await new Promise((resolve) => setTimeout(resolve, 50));
     });
     expect(readStoredChatFocus('conv-old')).toEqual({ focus: ACCOUNT_9, dismissed: false });
-    expect(screen.getByTestId('chat-focus-name')).toHaveTextContent('account · rec_9');
+    expect(chip()).toHaveAttribute('data-focus-id', 'rec_9');
     // No turn the dock sent since carries the page's record.
     expect(state.sent.slice(before).map((body) => body.context?.focus)).not.toContainEqual([ACCOUNT_1]);
     await composerReady();
@@ -534,10 +542,10 @@ describe('the console dock — a conversation opened again restores its own focu
     window.sessionStorage.setItem('ai-chat-focus:conv-old', JSON.stringify({ focus: ACCOUNT_9, dismissed: false }));
     mountDock();
     await composerReady();
-    expect(screen.getByTestId('chat-focus-name')).toHaveTextContent('account · rec_1');
+    expect(chip()).toHaveAttribute('data-focus-id', 'rec_1');
 
     page.open({ agent: 'ask', conversationId: 'conv-old' });
-    await waitFor(() => expect(screen.getByTestId('chat-focus-name')).toHaveTextContent('account · rec_9'));
+    await waitFor(() => expect(chip()).toHaveAttribute('data-focus-id', 'rec_9'));
     await composerReady();
     expect((await send('and now?')).focus).toEqual([ACCOUNT_9]);
 
@@ -614,7 +622,7 @@ describe('the console dock — a conversation opened again restores its own focu
 
     // A history row opened next keeps ITS focus: the failed send minted nothing to carry onto.
     page.open({ agent: 'ask', conversationId: 'conv-old' });
-    await waitFor(() => expect(screen.getByTestId('chat-focus-name')).toHaveTextContent('account · rec_9'));
+    await waitFor(() => expect(chip()).toHaveAttribute('data-focus-id', 'rec_9'));
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 50));
     });
