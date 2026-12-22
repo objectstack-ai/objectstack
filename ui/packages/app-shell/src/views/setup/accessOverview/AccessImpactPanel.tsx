@@ -251,7 +251,9 @@ export function personImpactDetail(
     if (kept.length > 0) clauses.push(c('impact.keep', { what: kept.join(c('impact.sep')), source: sourceWords(r, c, l) }));
   }
   if (!person.changed) {
-    return clauses.length > 0 ? `${c('impact.noChange')}${clauses.join(c('impact.clauseSep'))}${c('impact.end')}` : c('impact.noChange');
+    return clauses.length > 0
+      ? `${c('impact.noChangeWith', { rest: clauses.join(c('impact.clauseSep')) })}${c('impact.end')}`
+      : c('impact.noChange');
   }
   return `${clauses.join(c('impact.clauseSep'))}${c('impact.end')}`;
 }

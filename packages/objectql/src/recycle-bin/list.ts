@@ -40,8 +40,8 @@
  * the admin manages, unreadable objects omitted, field-level masking applied,
  * no purge-all". The object set is built from the grant before any bin read
  * ({@link callerManagedRecycleBinObjects}, one resolver call folded as the
- * per-object listing folds it, fail closed), and both reads name exactly that
- * set. It is a read only: restore, purge and empty stay per object.
+ * per-object listing folds it, fail closed), and no read names an object
+ * outside it. It is a read only: restore, purge and empty stay per object.
  */
 
 import { RECYCLE_BIN_GRANT_KEYS, RECYCLE_BIN_OBJECT, type RecycleBinSnapshot } from '@objectstack/spec/data';
@@ -272,7 +272,9 @@ export interface RecycleBinOverviewOptions {
    * Narrows the object set further, never widens it: an object it answers
    * `false` for (or throws on) is left out of the entries and the counts
    * alike. The REST door passes the objects' API-exposure gate here, so the
-   * overview serves no object the per-object door would not.
+   * overview serves no object the per-object door would not. Asked only about
+   * an object that has entries: one with none is in no answer either way, and
+   * an empty bin asks nothing.
    */
   admit?: (object: string) => boolean | Promise<boolean>;
 }
@@ -418,11 +420,17 @@ async function countEntries(
  * page of the entries of every object whose bin the caller manages, newest
  * first, with each object's entry count, in the caller's organization.
  *
- * The object set comes first ({@link callerManagedRecycleBinObjects}), then
- * `admit` narrows it; both reads (entries and counts) name exactly that set
- * (`object_name IN …`), under the bin's driver options for the caller's
- * organization. So no entry, count or object name of an object outside the
- * set is read, let alone answered. An empty set reads nothing.
+ * The object set comes first ({@link callerManagedRecycleBinObjects}); both
+ * reads name only objects of it (`object_name IN …`), under the bin's driver
+ * options for the caller's organization. So nothing of an object whose bin the
+ * caller does not manage is read, let alone answered. An empty set reads
+ * nothing.
+ *
+ * The counts are read over the whole set, and only the objects that have
+ * entries are then put to `admit`: one call per object, a metadata read at the
+ * REST door, so asking it first made an empty bin cost the number of objects
+ * in the environment. An object it refuses has its count dropped here, and the
+ * entries are never read for it. A bin with nothing to answer reads no entries.
  *
  * Each entry as the bin holds it, unmasked, as the per-object listing
  * answers it: field-level security is the caller's to apply, by each row's
@@ -452,11 +460,12 @@ export async function listRecycleBinOverview(
   const empty: RecycleBinOverviewResult = { counts: [], entries: [], hasMore: false };
   if (!this._registry.getObject(RECYCLE_BIN_OBJECT)) return empty;
   if (recycleBinWallDenies.call(this, context)) return empty;
-  const set = await admitted(managed, options?.admit);
-  if (set.length === 0) return empty;
+  if (managed.length === 0) return empty;
   const driver = this.getDriver(RECYCLE_BIN_OBJECT);
   const driverOptions = this.buildDriverOptions(RECYCLE_BIN_OBJECT, context);
-  const counts = await countEntries(driver, set, driverOptions);
+  const counted = await countEntries(driver, managed, driverOptions);
+  const set = await admitted(counted.map(({ object }) => object), options?.admit);
+  const counts = counted.filter(({ object }) => set.includes(object));
   const listed = filter === undefined ? set : set.filter((name) => name === filter);
   if (listed.length === 0) return { counts, entries: [], hasMore: false };
   const rows = ((await driver.find(

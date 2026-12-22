@@ -156,6 +156,16 @@ function agentPath(agentName: string): string {
 }
 
 /**
+ * The `package` query parameter of the run and runs doors (ADR-0150 D4): the
+ * package holding the agent, so a name two packages hold resolves to that
+ * holder's agent instead of being refused 409. Absent for an agent no package
+ * holds, where the bare name resolves.
+ */
+function packageParam(packageId: string | undefined): string {
+  return packageId ? `?${new URLSearchParams({ package: packageId }).toString()}` : '';
+}
+
+/**
  * A host newer than this bundle can record a skip word the bundle's
  * `AiAgentRunSkipReasonSchema` does not hold yet, or a failure word
  * (`error.reason`) its `AiAgentRunFailureReasonSchema` does not hold yet. The
@@ -236,14 +246,18 @@ async function classify<T, E = AiAgentRunError>(
   return { kind: 'unknown', status: res.status, ...(message ? { message } : {}) };
 }
 
-/** `POST .../run`: run the agent once on one record. */
+/**
+ * `POST .../run`: run the agent once on one record. `packageId` is the package
+ * holding the agent, sent as `?package=` (the contract's `AiAgentRunQuerySchema`).
+ */
 export async function runAgent(
   agentName: string,
   request: AiAgentRunRequest,
   signal?: AbortSignal,
+  packageId?: string,
 ): Promise<AgentRunCallResult<AiAgentRunResponse, AgentRunRefusal>> {
   try {
-    const res = await authFetch(`${agentPath(agentName)}/run`, {
+    const res = await authFetch(`${agentPath(agentName)}/run${packageParam(packageId)}`, {
       method: 'POST',
       credentials: 'include',
       headers: { 'Content-Type': 'application/json' },
@@ -266,6 +280,8 @@ export async function runAgent(
  * `GET .../runs`: one page of the agent's runs, newest first. The filters are
  * the route's own (the contract's closed `AiAgentRunsQuerySchema` set), applied
  * by the server before paging, so a filtered list pages through matches only.
+ * `query.package` is not a filter: it names which package's agent the name
+ * means, as on {@link runAgent}.
  */
 export async function fetchAgentRuns(
   agentName: string,
@@ -273,6 +289,7 @@ export async function fetchAgentRuns(
   signal?: AbortSignal,
 ): Promise<AgentRunCallResult<AiAgentRunsResponse>> {
   const params = new URLSearchParams();
+  if (query.package) params.set('package', query.package);
   if (query.limit != null) params.set('limit', String(query.limit));
   if (query.cursor) params.set('cursor', query.cursor);
   if (query.trigger) params.set('trigger', query.trigger);
