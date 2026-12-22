@@ -62,9 +62,11 @@
  *   the end of the repository's transaction callback, where
  *   {@link releaseEventLogBootstrapLock} lets it go on the same connection.
  *   Held that short, it cannot outlive the transaction on a pooled
- *   connection; the next writer's locking read then waits on the row this one
- *   inserted until it commits. Once one numbered row has committed, every
- *   writer takes the first-row lock and this lock is never asked for again.
+ *   connection. Under it the writer still asks for the first-row lock: the
+ *   next one's locking read finds the row this one inserted and waits on it
+ *   until it commits, so from the first numbered row on every writer queues
+ *   on that row. Once one has committed, the session lock is never asked for
+ *   again.
  * - A PostgreSQL session set to REPEATABLE READ or SERIALIZABLE reads its
  *   snapshot after the lock, as MySQL would without the locking read.
  * - The lock is held to commit, so a transaction that numbers a row and then
@@ -189,7 +191,11 @@ export async function lockEventLogAndReadNewestSeq(
                 }
                 bootstrapLockHolders.set(handle, true);
             }
-            return seqOf(await run(sql.mysqlMax)) ?? 0;
+            // Under the session lock the first-row lock is still asked for: a
+            // row another writer numbered since this transaction's snapshot
+            // (committed, or inserted and waited on here) is then the turn
+            // every later writer queues on, and no two writers ever hold the
+            // gap at the top of the index at once.
         }
         await run(sql.mysqlLockFirstRow);
         return seqOf(await run(sql.mysqlMax)) ?? 0;
