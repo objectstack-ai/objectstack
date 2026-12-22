@@ -1,5 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
+// Paid at collection, not inside a clocked case (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 import { describe, it, expect } from 'vitest';
 import { toEntries, rowsToValue, splitRows, toRows, switchRowMode, type Row } from './FlowKeyValueField';
 import { valueEnvelopeRefusal } from './flow-value-envelope';
