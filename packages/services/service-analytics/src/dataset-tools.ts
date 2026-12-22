@@ -94,8 +94,9 @@ import type { RowRestrictionRequest } from './dataset-row-restriction.js';
  * that case in words. `query_dataset` answers `sourceLine`: `provenance` (the
  * caller's `runtimeFilter` included), the date windows the caller sent and
  * whether a row-level restriction applied, as one line to cite. Both are
- * composed in `dataset-next-step.ts` from the answer being served, the request
- * and nothing else, in the caller's language; that file
+ * composed in `dataset-next-step.ts`, in the caller's language: `nextStep` from
+ * the answer being served, `sourceLine` from that answer, the request and the
+ * restriction the service reports beside it (`dataset-row-restriction.ts`). That file
  * holds the per-term decision, the precedence among mixed cases and the
  * partial-answer rule.
  */

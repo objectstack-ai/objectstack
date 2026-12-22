@@ -2656,6 +2656,12 @@ export class AnalyticsService implements IAnalyticsService {
    * caller: those are asked here, only when nothing else answered yes. One that
    * cannot be asked counts as restricted and refuses nothing — the engine
    * enforces that read, and this only words the answer.
+   *
+   * An object holding a middleware of its own (`hasObjectMiddleware`, the
+   * question `NativeSQLStrategy` declines on) counts too, and so does one the
+   * host cannot say that of: a read gate there narrows inside the engine
+   * (`sys_audit_log`'s, in `@objectstack/plugin-audit`) and no read scope
+   * names it. Whether it narrowed for this caller is not known here.
    */
   private async rowRestrictionApplies(
     query: AnalyticsQuery,
@@ -2667,8 +2673,10 @@ export class AnalyticsService implements IAnalyticsService {
     if (!cube) return scopes.size > 0;
     const read = this.namedObjects(query, cube, scope);
     if (typeof cube.sql === 'string' && cube.sql.trim()) read.add(cube.sql.trim());
-    if ([...read].some((object) => scopes.has(object))) return true;
+    const mayNarrow = (object: string) => this.baseCtx.hasObjectMiddleware?.(object) !== false;
+    if ([...read].some((object) => scopes.has(object) || mayNarrow(object))) return true;
     for (const target of this.relationTargets(query, cube, this.cubeReads(scope).getDatasetScope(query.cube!))) {
+      if (mayNarrow(target)) return true;
       try {
         if ((await this.readScopeProvider?.(target, context)) != null) return true;
       } catch {

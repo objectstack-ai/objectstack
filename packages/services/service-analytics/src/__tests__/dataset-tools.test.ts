@@ -1978,6 +1978,7 @@ describe('[#42678] query_dataset sourceLine — the filter the figure was comput
 describe('[#42678] query_dataset sourceLine — the row restriction and the date window behind the figure', () => {
   const ORDER = 'os_sl_order';
   const ACCOUNT = 'os_sl_account';
+  const LEDGER = 'os_sl_ledger';
   const FIELDS = {
     [ORDER]: {
       owner: { name: 'owner', type: 'text' },
@@ -1986,6 +1987,7 @@ describe('[#42678] query_dataset sourceLine — the row restriction and the date
       closed_on: { name: 'closed_on', type: 'date' },
     },
     [ACCOUNT]: { region: { name: 'region', type: 'text' } },
+    [LEDGER]: { owner: { name: 'owner', type: 'text' }, amount: { name: 'amount', type: 'number' } },
   };
   const ORDERS = {
     name: 'sl_orders',
@@ -2103,6 +2105,31 @@ describe('[#42678] query_dataset sourceLine — the row restriction and the date
       queryDataset: { value: (...args: Parameters<AnalyticsService['queryDataset']>) => service.queryDataset(args[0], args[1], args[2]) },
     });
     expect((await ask({}, ADMIN, silent)).line.endsWith(caveat(ADMIN))).toBe(true);
+  });
+
+  it('an object the engine narrows by a middleware of its own is stated, though no read scope names it', async () => {
+    const gated = { name: 'sl_ledger', label: 'Ledger', object: LEDGER, dimensions: [], measures: [{ name: 'total', label: 'Total', aggregate: 'sum', field: 'amount' }] };
+    await engine.insert(LEDGER, { id: 'l1', owner: 'u_partner', amount: 7 } as never);
+    await engine.insert(LEDGER, { id: 'l2', owner: 'u_other', amount: 40 } as never);
+    const askLedger = async (ctx: ExecutionContext) => {
+      const out = await createDatasetTools({ analytics: service, loadDatasets: async () => [gated] }).queryDataset({ datasetName: gated.name, selection: { measures: ['total'] } }, ctx);
+      return { total: Number(out.rows[0]?.total), line: out.sourceLine! };
+    };
+    // No middleware, no read scope: nobody is told of a restriction.
+    const open = await askLedger(PARTNER);
+    expect(open.total).toBe(47);
+    expect(open.line).not.toContain(caveat(PARTNER));
+    // The shape of the audit log's gate: a middleware registered for the object, narrowing one caller.
+    engine.registerMiddleware(async (op: any, next: () => Promise<void>) => {
+      if (op.context?.userId === 'u_partner' && op.ast) op.ast.where = op.ast.where ? { $and: [op.ast.where, { owner: 'u_partner' }] } : { owner: 'u_partner' };
+      await next();
+    }, { object: LEDGER });
+    const own = await askLedger(PARTNER);
+    const all = await askLedger(ADMIN);
+    expect([all.total, own.total]).toEqual([47, 7]);
+    expect(own.line).toBe(open.line + caveat(PARTNER));
+    // Which caller the gate narrowed is the gate's own answer, so the line states it for both.
+    expect(all.line).toBe(own.line);
   });
 
   it('two windows are two sources: the date dimension by its label, the bounds as sent', async () => {

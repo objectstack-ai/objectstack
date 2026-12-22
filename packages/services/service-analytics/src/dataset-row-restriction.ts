@@ -12,12 +12,17 @@
  * condition nests into — and not over a declared join the query never uses,
  * whose scope no strategy applies.
  *
- * `restricted` is `false` only when every one of those objects was asked and
- * answered "no row restriction" (`ISecurityService.getReadFilter` resolved to
- * `undefined`). It stays unset when nothing could be asked (no read-scope
- * provider), and an unset slot is read as restricted: the rule
- * `ObjectQuerySourceSchema.scope` states for a producer that obtains no answer.
- * It says that a restriction applied, never how many rows it left out.
+ * `restricted` is `false` only when the read-scope provider answered nothing
+ * for every one of those objects and the engine holds no middleware registered
+ * for any of them. What "nothing" means is the provider's: the security service
+ * answers it for "no row restriction", and the plugin's bridge answers it
+ * without asking anyone where the host has no security service. An object with
+ * a middleware of its own counts as restricted, because a read gate there
+ * narrows inside the engine and answers nobody here. The slot stays unset when
+ * the service holds no read-scope provider, and an unset slot is read as
+ * restricted: the rule `ObjectQuerySourceSchema.scope` states for a producer
+ * that obtains no answer. It says that a restriction applied or may have, never
+ * how many rows it left out.
  */
 export interface RowRestrictionRequest {
   restricted?: boolean;

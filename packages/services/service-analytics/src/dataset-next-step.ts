@@ -833,9 +833,10 @@ export interface DatasetSourceFacts {
  *
  * [#42678] A window is written by its dimension's label and its bounds, preset
  * name or date tokens as sent, like the filter's. The row restriction is stated
- * only when one applied to this caller's answer: two callers with different
- * totals are then cited by two lines, and a caller nothing restricts is not told
- * the figure is partial. `provenance` carries neither fact.
+ * when one applied to this caller's answer or cannot be ruled out
+ * (`dataset-row-restriction.ts`): two callers with different totals are then
+ * cited by two lines, and a caller known to be unrestricted is not told the
+ * figure is partial. `provenance` carries neither fact.
  */
 export function composeDatasetSourceLine(
   provenance: DatasetProvenance,

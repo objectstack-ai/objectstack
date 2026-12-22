@@ -468,7 +468,8 @@ export const QueryDatasetOutputSchema = lazySchema(() => AnalyticsResultResponse
       'The answer\'s source as one finished line, in the caller\'s locale: composed by the tool after the query '
       + 'ran, never typed by the model. It states `provenance` in words, the `runtimeFilter` included, and two facts '
       + '`provenance` does not carry: each `selection.timeDimensions[].dateRange` window, as sent, and, when a '
-      + 'row-level restriction applied to this caller, that the figures cover only the records the caller may see. '
+      + 'row-level restriction applied to this caller or cannot be ruled out, that the figures cover only the '
+      + 'records the caller may see. '
       + 'The wording is the executor\'s; the schema declares the slot and fixes no text (ADR-0149 M1). Absent when '
       + 'the tool composed none, never an empty string',
     ),
