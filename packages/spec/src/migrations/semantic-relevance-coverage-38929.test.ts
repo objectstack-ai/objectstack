@@ -428,7 +428,7 @@ const SITES: ReadonlyArray<{ site: string; stack: Record<string, unknown>; entri
     stack: { objectExtensions: [{ extend: 'site_thing', fields: { extra: { type: 'text' } } }] },
     entries: [
       ...FIELD, ...ARRANGEMENT, 'object-extension-field-rules-judged', 'injected-lookup-hop-judged',
-      'object-extension-placing-group-judged-at-save',
+      'object-extension-placing-group-judged-at-save', 'object-extension-placing-group-not-body-refused',
     ],
   },
   {
