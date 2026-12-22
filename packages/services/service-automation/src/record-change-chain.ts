@@ -3,7 +3,8 @@
 /**
  * The bound on a record-change chain. What a chain is, how it is carried and
  * when it ends is `record-change-chain.ts` in `@objectstack/core`; this module
- * adds the links and refuses the run past the limit.
+ * adds the links and refuses the run past the limit, and the write that would
+ * start it.
  *
  * The re-entrancy guard (`RunModule.activeRecordFlows`) stops one flow
  * re-entering for one record; this bound stops every other chain that does not
