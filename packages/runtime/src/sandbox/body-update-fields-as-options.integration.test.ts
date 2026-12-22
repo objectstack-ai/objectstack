@@ -26,6 +26,7 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import { runRuntimeAuthoringRules } from '@objectstack/lint/runtime';
 import { SysMetadataAuditObject, SysMetadataHistoryObject, SysMetadataObject } from '@objectstack/metadata-core';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
+import type { EngineUpdateOptions } from '@objectstack/spec/data';
 import { actionBodyRunnerFactory, hookBodyRunnerFactory } from './body-runner.js';
 import { QuickJSScriptRunner } from './quickjs-runner.js';
 
@@ -52,7 +53,7 @@ describe('update(id, { fields }) in a sandboxed body', () => {
     engine.registerDriver(driver as any, true);
     await engine.init();
     for (const o of [LEAVE, NOTE, ...extra]) engine.registry.registerObject(o as any);
-    const row = (await engine.insert('bufo_leave', { name: 'A', decision: 'open' }, SYS as any)) as { id: string };
+    const row = (await engine.insert('bufo_leave', { name: 'A', decision: 'open' }, SYS)) as { id: string };
     return { engine, id: row.id };
   }
 
@@ -73,7 +74,7 @@ describe('update(id, { fields }) in a sandboxed body', () => {
     const handler = actionBodyRunnerFactory(new QuickJSScriptRunner(), { ql: engine, appId: 'bufo' })(actionItem(source) as any);
     return handler!({ recordId: id, record: {}, executionContext: { userId: 'u_bufo', isSystem: true } }).then(() => null, (e: Error) => e);
   }
-  const decision = async (engine: ObjectQL) => ((await engine.find('bufo_leave', SYS as any)) as Array<{ decision: string }>)[0].decision;
+  const decision = async (engine: ObjectQL) => ((await engine.find('bufo_leave', SYS)) as Array<{ decision: string }>)[0].decision;
 
   it.each([
     ['a field value, after a record id', `id, { decision: 'approved' }`],
@@ -108,7 +109,7 @@ describe('update(id, { fields }) in a sandboxed body', () => {
     const run = async (source: string) => {
       const bodyRunner = hookBodyRunnerFactory(new QuickJSScriptRunner(), { ql: engine, appId: 'bufo' });
       bindHooksToEngine(engine, [hookItem(source) as any], { packageId: 'bufo', bodyRunner });
-      return engine.insert('bufo_note', { title: 'T', leave: id }, SYS as any).then(() => null, (e: Error) => e);
+      return engine.insert('bufo_note', { title: 'T', leave: id }, SYS).then(() => null, (e: Error) => e);
     };
     const wrong = `await ctx.api.object('bufo_leave').update(ctx.input.leave, { decision: 'approved' });`;
     const right = `await ctx.api.object('bufo_leave').updateById(ctx.input.leave, { decision: 'approved' });`;
@@ -121,7 +122,9 @@ describe('update(id, { fields }) in a sandboxed body', () => {
 
   it('reports no key the engine lists as legal for update', async () => {
     const { engine, id } = await boot();
-    const refusal = await engine.update('bufo_leave', { id }, { bufo_no_such_option: 1, ...SYS } as any).then(() => '', (e: Error) => e.message);
+    // Deliberately off the contract: the engine's own refusal lists what it takes.
+    const offContract = { bufo_no_such_option: 1, ...SYS } as unknown as EngineUpdateOptions;
+    const refusal = await engine.update('bufo_leave', { id }, offContract).then(() => '', (e: Error) => e.message);
     const legal = /Legal keys for update: ([^.]+)\./.exec(refusal)?.[1].split(', ') ?? [];
     expect(legal).toContain('where');
     expect(legal.filter((key) => reported('action', actionItem(sourceOf(`{ id }, { ${key}: 1 }`))))).toEqual([]);
