@@ -7,7 +7,7 @@ fix(rest)!: publishing a package follows the walled-catalog rule every other pac
 Clause-②: no (narrowing) — under a walled tenancy posture (`isolated`, `group`) `POST /api/v1/packages/publish` asks, after the `manage_metadata` capability, the rule the other package write doors ask, so it admits the platform operator only. Nothing is widened: no export, error code or status is added.
 Metadata-protocol: none
 
-<!-- adr-0087: not-required (already-registered 18.walled-catalog-package-writes-retired) The rule and its remedy are that registered entry's: under a walled posture a package write is the platform operator's. This door asks the same verdict; no key of any schema is added, removed, renamed or re-shaped, and nothing stored needs a rewrite. -->
+<!-- adr-0087: not-required (already-registered walled-environment-metadata-writes-retired) The rule and its remedy are that registered entry's: under a walled posture a package write is the platform operator's. This door asks the same verdict; no key of any schema is added, removed, renamed or re-shaped. -->
 
 **BREAKING** accept-set narrowing on `POST /api/v1/packages/publish` (and its `/environments/:environmentId` mount), only under a walled tenancy posture.
 
