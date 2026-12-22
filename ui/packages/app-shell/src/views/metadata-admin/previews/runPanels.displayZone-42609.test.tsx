@@ -159,7 +159,7 @@ function displayZoneCases(browser?: string): void {
   at('a spent allowance frees up at the same clock, and moves when the served zone arrives', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ success: false, error: SPENT }), { status: 429 })));
     const view = render(session('Asia/Kolkata', agentTest()));
-    fireEvent.change(screen.getByLabelText(/support_ticket/i), { target: { value: 'T-1' } });
+    fireEvent.change(await screen.findByLabelText(/support_ticket/i), { target: { value: 'T-1' } });
     fireEvent.click(screen.getByRole('button', { name: /preview/i }));
     const line = await screen.findByTestId('agent-run-allowance-resets');
     expect(line.textContent!.replace(/\s+/g, ' ')).toContain('12/22/2026, 2:34:05 AM');
