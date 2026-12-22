@@ -1,0 +1,24 @@
+---
+'@objectstack/core': patch
+'@objectstack/objectql': patch
+'@objectstack/driver-sql': patch
+'@objectstack/driver-sqlite-wasm': patch
+---
+
+fix(driver-sql,objectql)!: an external table's bigint key past 2^53 reaches its own row, never the neighbouring one
+
+Clause-②: yes (narrowing)
+Metadata-protocol: none
+
+<!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted metadata value or stored row changes; what narrows is the filter door's answer to a JavaScript number past 2^53 compared with a record key, whose digits were lost before the request arrived, so there is no rewritten form -->
+
+**BREAKING** for a caller that reads or filters by a numeric key past 2^53 as a JavaScript number.
+
+On an external object whose remote table is keyed by a `bigint`, a key past 2^53 was rounded to the nearest JavaScript number, which is another row's key. By the id `9007199254740993`, a GET answered row `9007199254740992`, a DELETE, `deleteMany` and a batch delete removed it, and `updateMany`, a batch update and an upsert changed it, all reporting success. A list answered both rows under the one id. Measured on SQLite, PostgreSQL 16 and MySQL 8.0.
+
+- FROM `id: 9007199254740992` (rounded) TO `id: "9007199254740993"` in every answer, for a key outside ±(2^53 − 1). A key inside that range is still a number. A lookup value on SQLite, MySQL and Oracle answers the same way. Code that types `id` as `number` should accept `number | string` and send back what it was given.
+- FROM a filter `{ id: 9007199254740992 }` (a JSON number past 2^53) answering whichever row the rounding named TO `400 INVALID_FILTER`, on `id` and on a lookup. The fix is to send the digits as a string: `{ id: "9007199254740992" }`.
+- On MySQL, a filter list that mixes a number and a digit string is bound as one type. MySQL compares such a mixed list as doubles, so `id in (1, '9007199254740993')` also matched `9007199254740992`.
+- A declared number field that is not the key keeps its reading: one JavaScript number, rounded past 2^53.
+
+`@objectstack/core` exports `exactNumberOf` and `isInexactInteger`, the shared answer to whether a number names a decimal text exactly.

@@ -93,6 +93,13 @@ export const Customer = ObjectSchema.create({
 That's it. `GET /api/v1/data/ext_customer` now returns live rows from the remote
 `customers` table; filters (`?region=EU`) push down to the remote query.
 
+**A numeric key past 2^53 is text.** When the remote table is keyed by a 64-bit integer,
+an `id` a JavaScript number holds exactly is answered as a number, and a larger one as a
+string of its digits (`"9007199254740993"`), because a number would name a neighbouring
+row. Send it back the way it was answered, in the URL, a filter, a bulk write or a lookup
+value. A filter that compares `id` or a lookup with a JSON number past 2^53 is refused
+with `400 INVALID_FILTER`: its last digits were lost before it arrived.
+
 `private` keys reads to the row's owner, and only an `owner_id` declared in `fields`,
 or named by an `external.columnMap` entry, counts as one. Without it a member reads
 no row, while a holder of View All (`viewAllRecords`) still reads them all. For a
@@ -589,7 +596,8 @@ the process's own time zone. Run the server with `TZ=UTC` and there is no such h
   and the rest) are sent as text patterns. Oracle compares them with the column's
   hex text: 32 upper-case digits, no hyphens. A fragment of the UUID as it reads
   back matches only when it has no hyphen and the operator ignores case.
-- A `NUMBER` beyond 2^53 is read as a JavaScript number and loses precision.
+- A `NUMBER` beyond 2^53 in a declared number field is read as a JavaScript number and
+  loses precision. The object's `id` does not: it is answered as text (see section 2).
 - **Paged reads are stable when the object's `columnMap` maps a column to `id`.**
   That column breaks ties after the caller's own sort. Without a mapped key, a paged
   read has no unique order, and the server logs a warning once per object.

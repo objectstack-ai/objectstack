@@ -3835,8 +3835,11 @@ export type SqlWindowFunctionQuery = Omit<DriverQuery, 'windowFunctions'> & {
  * differ on a number: the datetime fold turns an epoch INTEGER into ISO text,
  * the audit presenter passes it through (ADR-0074 §3), and a `find()` row
  * takes the latter ([ADR-0053 D-F1], #13973).
+ *
+ * `record_key` is a numeric `id`: a number while one names it exactly, else its
+ * text (`presentRecordKey`).
  */
-export type ReadPresentationKind = 'datetime' | 'date' | 'time' | 'boolean' | 'number' | 'audit_timestamp';
+export type ReadPresentationKind = 'datetime' | 'date' | 'time' | 'boolean' | 'number' | 'record_key' | 'audit_timestamp';
 
 /**
  * Journal modes the driver knows how to ask a file-backed SQLite database for.
