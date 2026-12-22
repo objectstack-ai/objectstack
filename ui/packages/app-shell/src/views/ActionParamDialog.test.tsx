@@ -925,3 +925,47 @@ describe('ActionParamDialog — two boolean params are independent controls (obj
     await waitFor(() => expect(resolve).toHaveBeenCalledWith({ allowIdpInitiated: true, allowJit: true }));
   });
 });
+
+/**
+ * A danger action asks with a destructive submit (`ActionSchema.variant`):
+ * the caller hands `destructive` from `variant: 'danger'`, the signal the
+ * param-less confirm dialog already paints with, and the submit takes the
+ * destructive button style. Any other action keeps the default style.
+ */
+describe('ActionParamDialog — a danger action\'s submit is destructive', () => {
+  const PARAMS: ActionParamDef[] = [{ name: 'reason', label: 'Reason', type: 'text' }];
+
+  function submitButton(destructive?: boolean) {
+    render(
+      <ActionParamDialog
+        state={{ open: true, params: PARAMS, title: 'Cancel organization', submitText: 'Submit', ...(destructive !== undefined ? { destructive } : {}), resolve: vi.fn() }}
+        onOpenChange={() => {}}
+      />,
+    );
+    return screen.findByRole('button', { name: 'Submit' });
+  }
+
+  it('paints the submit destructive when the action is a danger action', async () => {
+    const button = await submitButton(true);
+    expect(button.className).toContain('bg-destructive');
+    expect(button.className).not.toContain('bg-primary');
+  });
+
+  it('keeps the default submit style for an action that is not a danger action', async () => {
+    const button = await submitButton();
+    expect(button.className).toContain('bg-primary');
+    expect(button.className).not.toContain('bg-destructive');
+  });
+
+  it('keeps the default submit style when the caller says false', async () => {
+    const button = await submitButton(false);
+    expect(button.className).toContain('bg-primary');
+    expect(button.className).not.toContain('bg-destructive');
+  });
+
+  it('leaves the cancel button outlined either way', async () => {
+    await submitButton(true);
+    const cancel = screen.getByRole('button', { name: 'actionDialog.cancel' });
+    expect(cancel.className).not.toContain('bg-destructive');
+  });
+});
