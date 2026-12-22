@@ -42,8 +42,8 @@
  *    on the object graph, and the spec's own verdicts defer it.
  *  - A `select` or `lookup` filter: its values come from its options, so
  *    whether they fit the field is a question about the options.
- *  - A `globalFilters` entry with no `type`: the renderer reads it as `text`,
- *    but the spec declares no default for the key.
+ *  - A `globalFilters` entry with no `type`: the renderer gives it the type of
+ *    the field it is bound to, and the spec declares no default for the key.
  */
 
 import {

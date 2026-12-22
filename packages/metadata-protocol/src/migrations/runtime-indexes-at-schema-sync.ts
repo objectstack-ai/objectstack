@@ -52,6 +52,7 @@ import {
 import {
     isSchemaDdlHeldBackForTable,
     logProblem,
+    readFunctionalKeyObstacle,
     readIndexStanding,
     resolveIndexSeamForTable,
     type IndexExec,
@@ -83,6 +84,8 @@ interface RuntimeIndexMigration {
     ) => Promise<{ status: PartialIndexStatus | 'absent' }>;
     /** Whether the index already stands, on a table the caller has found present. */
     standing: (exec: IndexExec, client?: string) => Promise<IndexStanding>;
+    /** [#43078] Why this server can never build it, when it cannot (`readFunctionalKeyObstacle`). */
+    obstacle?: (exec: IndexExec, client?: string) => Promise<string | undefined>;
     /** What is not enforced when the build throws, for the one line that says so. */
     unenforced: string;
 }
@@ -95,6 +98,10 @@ function tighterForm(
 ): RuntimeIndexMigration['standing'] {
     return (exec, client) => readIndexStanding(exec, { table, indexName, wantedSql: buildSql(indexName, client), client });
 }
+
+/** The two NULL-safe keys are functional key parts on the MySQL family, and one plain statement elsewhere. */
+const functionalKeyObstacle: RuntimeIndexMigration['obstacle'] = async (exec, client) =>
+    catalogFamilyOf(client) === 'mysql' ? readFunctionalKeyObstacle(exec) : undefined;
 
 /** Standing for the ledger's index, whose own name nothing else holds, so the name is what answers. */
 async function ledgerIndexStanding(exec: IndexExec, client?: string): Promise<IndexStanding> {
@@ -114,6 +121,7 @@ const MIGRATIONS: readonly RuntimeIndexMigration[] = [
         table: SYS_SETTING_TABLE,
         ensure: ensureSysSettingIdentityIndex,
         standing: tighterForm(SYS_SETTING_TABLE, SYS_SETTING_IDENTITY_INDEX_NAME, buildSysSettingIdentityIndexSql),
+        obstacle: functionalKeyObstacle,
         unenforced:
             'the NULL-safe index that enforces the declared row identity on tenant and global settings rows ' +
             '(user_id NULL there)',
@@ -126,6 +134,7 @@ const MIGRATIONS: readonly RuntimeIndexMigration[] = [
             NOTIFICATION_PREFERENCE_IDENTITY_INDEX_NAME,
             buildNotificationPreferenceIdentityIndexSql,
         ),
+        obstacle: functionalKeyObstacle,
         unenforced:
             'the NULL-safe index that allows one admin-global default (an empty User) per topic and channel in an ' +
             'organization',
@@ -161,6 +170,21 @@ export async function readRuntimeIndexStanding(
         if (presence.verdict !== 'present') return { verdict: 'unreadable', detail: presence.detail };
     }
     return migration.standing(exec, client);
+}
+
+/**
+ * [#43078] Why the server behind this seam can never build the table's runtime
+ * index, or `undefined` when nothing says so. `os migrate plan` and `os migrate
+ * apply` ask it of an index that does not stand, so that one no run can build is
+ * not listed as work on every run. Needs no table: it is asked of one the same
+ * apply creates, too.
+ */
+export async function readRuntimeIndexObstacle(
+    exec: IndexExec,
+    table: string,
+    client?: string,
+): Promise<string | undefined> {
+    return MIGRATIONS.find((m) => m.table === table)?.obstacle?.(exec, client);
 }
 
 /**

@@ -20,12 +20,22 @@
  *  - plugin / system writes (`isSystem` contexts, e.g. import, sign-in
  *    stamps, provenance hooks).
  *
- * The only opening is a per-object UPDATE whitelist
- * ({@link registerManagedUpdateWhitelist}); non-whitelisted keys are
+ * For the platform's own columns the only opening is a per-object UPDATE
+ * whitelist ({@link registerManagedUpdateWhitelist}); other keys are
  * stripped, and a payload that strips to nothing throws — a loud failure,
  * not a silent no-op. First registration:
  * `sys_user → SYS_USER_PROFILE_EDIT_FIELDS` (name, image, locale — `locale`
  * added by the maintainer ruling of 2026-09-03).
+ *
+ * [ADR-0092 D2 Amendment] A field an installed code package adds to
+ * `sys_user` or `sys_organization` is not the platform's column, so the guard
+ * lets it through ({@link packageAddedFields}). It adds no rule about who may
+ * write it: `readonly`, record access and field permissions decide, as on any
+ * other object.
+ *
+ * A key stripped from a write that goes on is reported on the write's own
+ * `onFieldsDropped` listener, so the caller's answer names it in
+ * `droppedFields` beside the read-only fields the engine drops.
  *
  * Rejections use `code: 'PERMISSION_DENIED'` + `status: 403`, which the REST
  * layer's `mapDataError` / `sendError` already translate — same pattern as
@@ -38,6 +48,8 @@
  * with the changed fields merged in. It rewrites, never deletes — deleting
  * would sign the user out when sessions live only in the cache.
  */
+
+import { packageAddedFields } from './package-added-fields.js';
 
 type LoggerLike = {
   info(msg: string): void;
@@ -76,6 +88,9 @@ const updateWhitelists = new Map<string, ReadonlySet<string>>();
  * listed fields become editable through the generic data path for callers
  * the permission layer already admits; everything else stays stripped.
  * Registering is the ONLY way to open a managed table — absence = deny.
+ *
+ * A call REPLACES the object's whole list. A host needs no call for a field
+ * its own package adds: the guard reads those from the registry.
  */
 export function registerManagedUpdateWhitelist(object: string, fields: Iterable<string>): void {
   updateWhitelists.set(object, new Set(fields));
@@ -183,6 +198,26 @@ export function registerIdentityWriteGuard(engine: any, opts: IdentityWriteGuard
     );
   };
 
+  /**
+   * Name the keys THIS guard stripped to the write's caller, through the
+   * listener the engine's own strips report to. The engine-refused ones are
+   * already reported there, so only `stripped` goes out, and only what the
+   * caller sent: a key an earlier hook put in the payload is not its loss.
+   * Under `strictReadonlyWrites` nothing goes out: that listener never fires on
+   * a strict write.
+   */
+  const reportStripped = (ctx: any, stripped: string[], submitted: Record<string, unknown> | undefined): void => {
+    const options = ctx.input?.options;
+    if (typeof options?.onFieldsDropped !== 'function' || options.strictReadonlyWrites === true) return;
+    const fields = submitted ? stripped.filter((key) => Object.prototype.hasOwnProperty.call(submitted, key)) : stripped;
+    if (fields.length === 0) return;
+    try {
+      options.onFieldsDropped({ object: ctx.object, fields, reason: 'readonly' });
+    } catch (e) {
+      logger?.warn(`[IdentityWriteGuard] onFieldsDropped listener threw — ignored: ${(e as Error)?.message ?? e}`);
+    }
+  };
+
   const guardUpdate = async (ctx: any) => {
     if (!isManaged(ctx.object) || !isUserContextWrite(ctx.session)) return;
 
@@ -195,6 +230,7 @@ export function registerIdentityWriteGuard(engine: any, opts: IdentityWriteGuard
       );
     }
 
+    const packageFields = packageAddedFields(engine, ctx.object);
     const data: Record<string, unknown> = (ctx.input?.data ?? {}) as Record<string, unknown>;
     const stripped: string[] = [];
     let editableRemaining = 0;
@@ -203,7 +239,7 @@ export function registerIdentityWriteGuard(engine: any, opts: IdentityWriteGuard
       // extracted it into `input.id`; leaving it in place changes nothing.
       if (key === 'id') continue;
       if (LIFECYCLE_PASSTHROUGH.has(key)) continue;
-      if (whitelist.has(key)) {
+      if (whitelist.has(key) || packageFields.has(key)) {
         editableRemaining += 1;
       } else {
         delete data[key];
@@ -249,6 +285,9 @@ export function registerIdentityWriteGuard(engine: any, opts: IdentityWriteGuard
         if (key === 'id') continue;
         if (LIFECYCLE_PASSTHROUGH.has(key)) continue;
         if (whitelist.has(key)) continue;
+        // A package's field the engine left in the payload is being written; one
+        // it took out (`readonly: true`) was refused, and is named like the rest.
+        if (packageFields.has(key) && Object.prototype.hasOwnProperty.call(data, key)) continue;
         refused.add(key);
       }
     }
@@ -259,9 +298,13 @@ export function registerIdentityWriteGuard(engine: any, opts: IdentityWriteGuard
         ctx.object,
         `None of the submitted fields (${refusedFields.join(', ') || '—'}) are editable on ` +
           `'${ctx.object}' via the data API (ADR-0092). Editable fields: ` +
-          `${[...whitelist].join(', ')}. For anything else, ${DEDICATED_SURFACE_HINT}.`,
+          `${[...whitelist].join(', ')}` +
+          // The names stay out: field permissions may hide one from this caller.
+          `${packageFields.size > 0 ? ', and the writable fields an installed package adds' : ''}. ` +
+          `For anything else, ${DEDICATED_SURFACE_HINT}.`,
       );
     }
+    reportStripped(ctx, stripped, submitted);
     if (refusedFields.length > 0) {
       logger?.warn(
         `[IdentityWriteGuard] stripped non-whitelisted field(s) from user-context update to ` +
