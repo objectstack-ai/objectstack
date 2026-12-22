@@ -447,6 +447,8 @@ into each bound widget's inline query (`AND`-combined with the widget's own
       ]
       // or dynamic: "optionsFrom": { "object": "accounts", "valueField": "region", "labelField": "region" }
       // (`labelField` is required by the spec, even when it names the value field)
+      // A source with more than 1000 distinct values gets a search box that asks the server
+      // for the rest (200 records, when the data source answers no dataset query).
     }
   ],
   "widgets": [
