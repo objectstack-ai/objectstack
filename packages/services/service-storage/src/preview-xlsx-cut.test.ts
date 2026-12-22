@@ -178,9 +178,31 @@ describe('cutXlsxForPreview (objectstack#42573)', () => {
         sheetXml(5).toString('utf8').replace('<row r="1">', '<row r="0"><c r="A0"><f>SUM(Sheet2!A1:A5000)</f></c></row><row r="1">'),
         'utf8',
       );
-      const out = await cutXlsxForPreview(workbook([summary, sheetXml(5000)]), LIMITS);
+      const source = workbook([summary, sheetXml(5000)]);
+      const out = await cutXlsxForPreview(source, LIMITS);
       expect(out).toMatchObject({ cut: false, fallback: 'formulas without saved values' });
+      expect(out.bytes).toBe(source);
     });
+
+    it('a formula whose saved value is empty (<v></v> or <v/>) counts as no value', async () => {
+      for (const empty of ['<v></v>', '<v/>']) {
+        const [head, rest] = sheetXml(1100).toString('utf8').split('<row r="1">');
+        const total = `<row r="1"><c r="A1"><f>SUM(A2:A1100)</f>${empty}</c></row><row r="1">`;
+        const out = await cutXlsxForPreview(workbook([Buffer.from(`${head}${total}${rest}`, 'utf8')]), LIMITS);
+        expect(out).toMatchObject({ cut: false, fallback: 'formulas without saved values' });
+      }
+    });
+
+    it('answers in linear time on a near-cap run of unclosed <c start tags after a formula', async () => {
+      // One row holding a formula and ~15 MiB of `<c` with no end tag: a backtracking
+      // pattern is quadratic here; the forward pass must answer well inside the timeout.
+      const [head, rest] = sheetXml(1100).toString('utf8').split('<row r="1">');
+      const bad = `<row r="1"><c r="A1"><f>1</f>${'<c '.repeat(5_000_000)}</row><row r="1">`;
+      const started = Date.now();
+      const out = await cutXlsxForPreview(workbook([Buffer.from(`${head}${bad}${rest}`, 'utf8')]), LIMITS);
+      expect(Date.now() - started).toBeLessThan(10_000);
+      expect(out).toMatchObject({ cut: false, fallback: 'formulas without saved values' });
+    }, 30_000);
 
     it('an entry whose deflate stream is corrupt', async () => {
       const source = workbook([sheetXml(3000)]);

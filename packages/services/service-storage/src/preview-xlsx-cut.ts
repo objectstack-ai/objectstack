@@ -434,12 +434,27 @@ function rewrite(src: Buffer, entries: CentralEntry[], replaced: Map<CentralEntr
  * the converter then calculates over whatever rows the copy holds.
  */
 export function hasFormulaWithoutValue(kept: Buffer): boolean {
+  // One forward pass with indexOf: each cursor only moves forward, so the work
+  // is linear in the kept bytes whatever they hold (no backtracking pattern).
   const text = kept.toString('latin1');
-  if (!/<f[\s>/]/.test(text)) return false;
-  const cell = /<c\b[^>]*?(?:\/>|>([\s\S]*?)<\/c>)/g;
-  for (let m = cell.exec(text); m; m = cell.exec(text)) {
-    const inner = m[1];
-    if (inner && /<f[\s>/]/.test(inner) && !/<v[\s>]/.test(inner)) return true;
+  // The element itself (`<f>`, `<f t=…>`, `<f/>`), not `<formula>` or `<filter…>`.
+  const next = (name: string, from: number): number => {
+    for (let at = text.indexOf(name, from); at >= 0; at = text.indexOf(name, at + name.length)) {
+      const ch = text.charCodeAt(at + name.length);
+      if (ch === 0x20 || ch === 0x09 || ch === 0x0a || ch === 0x0d || ch === 0x3e || ch === 0x2f) return at;
+    }
+    return -1;
+  };
+  let value = -1;
+  for (let f = next('<f', 0); f >= 0; ) {
+    const cellEnd = text.indexOf('</c>', f);
+    if (cellEnd < 0) return true; // the cell never closes: not judged, send the original
+    // The schema writes v after f inside the cell.
+    if (value < f) value = next('<v', f);
+    if (value < 0 || value > cellEnd) return true;
+    // `<v/>` and `<v></v>` hold no value either.
+    if (text.startsWith('<v/>', value) || text.startsWith('<v></v>', value)) return true;
+    f = next('<f', cellEnd);
   }
   return false;
 }
@@ -467,16 +482,17 @@ export async function cutXlsxForPreview(source: Buffer, limits: XlsxCutLimits): 
       const kept = scan.finish();
       keptLeft -= kept.length;
       if (keptLeft < 0) throw new NotUnderstood('the workbook kept-bytes cap');
+      // A formula with no saved value is recalculated by the converter over the
+      // kept rows only, which can show a wrong total: once any sheet is cut, such
+      // a workbook is sent whole.
       if (!unsavedFormula) unsavedFormula = hasFormulaWithoutValue(kept);
+      if (unsavedFormula && (scan.cut || replaced.size > 0)) throw new NotUnderstood('formulas without saved values');
       workbookLeft -= Math.min(scan.rows, allowance);
       if (!scan.cut) continue;
       // Off the event loop: zlib's thread pool deflates the (capped) kept part.
       replaced.set(sheet, { data: await deflateRawAsync(kept), crc: crc32(kept), size: kept.length });
     }
     if (replaced.size === 0) return original();
-    // A formula with no saved value is recalculated by the converter over the
-    // kept rows only, which can show a wrong total: such a workbook is sent whole.
-    if (unsavedFormula) return original('formulas without saved values');
     return { bytes: rewrite(source, entries, replaced), cut: true, sheetsCut: replaced.size };
   } catch (err) {
     return original(err instanceof NotUnderstood ? err.message : `an unexpected error (${(err as Error)?.message ?? err})`);
