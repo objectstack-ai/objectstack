@@ -13,8 +13,7 @@
  * with the name field, so there the first shown column is the id itself. A checkbox on a card carries its field's
  * label.
  *
- * Controls: a real name field, a host's `cardTitleField` and a masked first
- * column keep their titles.
+ * Controls: a real name field and a host's `cardTitleField` keep the title.
  */
 
 import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest';
@@ -147,7 +146,7 @@ describe('a card of an object whose name field is `id` (objectstack#43428)', () 
     expect(titleOf((await cards())[0])).toHaveTextContent(/^Site visit$/);
   });
 
-  it('CONTROL: a masked first column draws its mask', async () => {
+  it('draws a masked first column as its mask', async () => {
     renderCards(['key', 'note']);
     const title = titleOf((await cards())[0]);
     expect(title).not.toHaveTextContent('s3cr3t');
