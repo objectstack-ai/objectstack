@@ -43,6 +43,7 @@ import { oracleUuidReadForm } from './sql-driver-oracle-dialect.js';
 import { StandardErrorCode } from '@objectstack/spec/api';
 import { latestPerDirectiveOf, latestPerIdSubquery } from './sql-driver-latest-per.js';
 import { primeFixedReadLeafKeyTypes } from './fixed-read-leaf-key-type.js';
+import { instantColumnsRetyped, orderAtPresentedInstant, presentedInstantColumns } from './sql-driver-instant-order.js';
 
 /**
  * [`DriverOptions.lockRows`] Lock the rows a `find()` returns until its
@@ -122,6 +123,7 @@ export interface CrudHost {
   sequencesTableEnsurePromise: SqlDriver['sequencesTableEnsurePromise'];
   sequencesTableReady: SqlDriver['sequencesTableReady'];
   stampInsertTimestamps: SqlDriver['stampInsertTimestamps'];
+  temporalFieldKind: SqlDriver['temporalFieldKind'];
   unresolvableFilterColumnRefusal: SqlDriver['unresolvableFilterColumnRefusal'];
 }
 
@@ -159,7 +161,7 @@ export class CrudFacet {
    * cited that as agreement, which it was not; objectstack#4419.) The
    * obligation the contract states is on `find`, and this keeps it there.
    */
-  static async findRows(this: Pick<CrudHost, 'applyFilters' | 'applyTenantScope' | 'backendStatementFault' | 'formatOutput' | 'getBuilder' | 'isMssql' | 'isOracle' | 'knex' | 'mapSortField' | 'orderKeysFor' | 'primeMssqlGuidColumns' | 'primeMssqlPagingKey' | 'primeOracleRawUuidColumns' | 'remoteColumn' | 'unresolvableFilterColumnRefusal'>, object: string, query: DriverQuery, options?: DriverOptions, singleRowLookup = false): Promise<any[]> {
+  static async findRows(this: Pick<CrudHost, 'applyFilters' | 'applyTenantScope' | 'backendStatementFault' | 'formatOutput' | 'getBuilder' | 'isMssql' | 'isOracle' | 'knex' | 'mapSortField' | 'orderKeysFor' | 'primeMssqlGuidColumns' | 'primeMssqlPagingKey' | 'primeOracleRawUuidColumns' | 'remoteColumn' | 'temporalFieldKind' | 'unresolvableFilterColumnRefusal'>, object: string, query: DriverQuery, options?: DriverOptions, singleRowLookup = false): Promise<any[]> {
     // [#31390] On Oracle a federated object's RAW(16) uuid columns are read from
     // the remote catalog before a comparand or a written value is bound.
     if (this.isOracle) await this.primeOracleRawUuidColumns(object, query.where);
@@ -176,6 +178,12 @@ export class CrudFacet {
     // whether the statement HAS a sort to drop, instead of asking whether the
     // caller supplied one — since #4363 those are different questions.
     const orderKeys = this.orderKeysFor(object, query, { singleRowLookup });
+    // [#42844] PostgreSQL: the instant keys to order at the millisecond a read
+    // presents, the grain a cursor's filter compares at. Empty elsewhere.
+    const orderColumns = orderKeys.map((key) => ({
+      field: key.field, column: this.remoteColumn(object, key.field, this.mapSortField(key.field)), direction: key.direction,
+    }));
+    const instantColumns = await presentedInstantColumns(this, object, orderColumns, options);
     // [latest per group] One row per group, when the engine handed the window
     // directive (`sql-driver-latest-per.ts`): one more predicate on the same
     // statement, so every clause below holds for it unchanged.
@@ -200,10 +208,13 @@ export class CrudFacet {
       }
 
       // ORDER BY
+      if (withOrderBy && instantColumns.size > 0) {
+        // [#42844] Carries its own pagination: `sql-driver-instant-order.ts`.
+        const wholeRead = latestPer !== undefined || options?.lockRows === true;
+        return lockRowsIfAsked(orderAtPresentedInstant(this.knex, b, orderColumns, instantColumns, query, wholeRead, options), object, options);
+      }
       if (withOrderBy) {
-        for (const key of orderKeys) {
-          b.orderBy(this.remoteColumn(object, key.field, this.mapSortField(key.field)), key.direction);
-        }
+        for (const key of orderColumns) b.orderBy(key.column, key.direction);
       }
       // PAGINATION
       if (this.isMssql) {
@@ -243,6 +254,9 @@ export class CrudFacet {
     try {
       results = await builder;
     } catch (error: any) {
+      if (await instantColumnsRetyped(this, object, orderColumns, instantColumns, error, options)) {
+        return CrudFacet.findRows.call(this, object, query, options, singleRowLookup);
+      }
       if (isUnresolvableColumnError(error)) {
         // A `$select` projection naming a column the table lacks (e.g. a
         // generic list view auto-requesting `status`/`due_date`/`image` on an
