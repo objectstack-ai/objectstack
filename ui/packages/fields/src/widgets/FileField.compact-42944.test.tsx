@@ -14,24 +14,25 @@
 import * as React from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { cleanup, createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { UploadAdapter } from '@object-ui/types';
 import { FileField } from './FileField';
 import { UploadProvider } from './UploadProvider';
 
 afterEach(() => cleanup());
 
 const field = { name: 'files', label: 'Files', type: 'file', multiple: true } as React.ComponentProps<typeof FileField>['field'];
-const upload = vi.fn(async (file: File) => ({
-  url: `/f/${file.name}`,
-  name: file.name,
-  size: file.size,
-  type: file.type,
+const upload = vi.fn<UploadAdapter['upload']>(async () => ({
+  url: '/f/a.pdf',
+  name: 'a.pdf',
+  size: 1,
+  mimeType: 'application/pdf',
   meta: { fileId: 'file_a' },
 }));
 
 function draw(props: Partial<React.ComponentProps<typeof FileField>> = {}) {
   const onChange = vi.fn();
   const view = render(
-    <UploadProvider adapter={{ upload }}>
+    <UploadProvider adapter={{ name: 'test', upload }}>
       <FileField field={field} value={null} onChange={onChange} compact {...props} />
     </UploadProvider>,
   );
