@@ -127,7 +127,6 @@ const activeRow = (h: Harness, type: string, name: string, packageId: string): R
     );
 const bodyOf = (row: Record<string, unknown> | undefined): any =>
     (row === undefined ? undefined : typeof row.metadata === 'string' ? JSON.parse(row.metadata) : row.metadata);
-const registered = (h: Harness, name: string): any => h.engine.registry.getObject(name);
 
 type Rec = Record<string, unknown>;
 const BASE = 'com.qa.recmode';
