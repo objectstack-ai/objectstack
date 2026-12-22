@@ -6,7 +6,7 @@
 
 fix(cloud-connection): purging sample data no longer deletes records people added under a sample record
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 **What earlier versions did.** "Purge sample data" on an app installed from the marketplace deleted every sample record, and the database then deleted whatever hung off it: a line item somebody had added to a sample order went with the order. The confirm said such records would not be touched, and the result did not mention them. This happened wherever the added record points at the sample record by a `master_detail` relation or by one with `deleteBehavior: 'cascade'`. This version does not bring back records that were deleted this way. They are in the recycle bin entry of the sample record they went with: restoring that entry brings them back, until the bin's retention (30 days by default) removes it. After that, or on a version without the recycle bin, take them from a backup.
