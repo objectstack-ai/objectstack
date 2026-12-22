@@ -369,18 +369,24 @@ const MEMOS = 'com.acme.memos';
 /**
  * [#42772] The mutation sync withdrew a deleted flow only when no package held
  * the name any more, so beside another package's flow of the name the deleted
- * one kept its slot and its trigger until a restart, behind a 200.
+ * one kept its slot and its trigger until a restart, behind a 200. The
+ * `metadata:reloaded` re-sync met the same standing slot when a package was
+ * disabled, and there both flows stopped.
  *
  * crm's flow is triggered by TICKET, every saved one by DESK_ITEM; `insert`
  * writes one record of each, so a flow missing from its answer did not run.
  */
-describe("[#42772] a flow deleted beside another package's flow of the name stops on the running engine", () => {
+describe("[#42772] a flow that goes beside another package's flow of the name stops alone, on the running engine", () => {
     async function live() {
         const dir = mkdtempSync(join(tmpdir(), 'qa-42772-'));
         dirs.push(dir);
         const fired: string[] = [];
         const booted = await boot(join(dir, 'store.db'), ['crm', 'desk'], fired, async () => {});
-        const registry = (booted.ql as unknown as { registry: { installPackage(m: unknown, kind: string): unknown } }).registry;
+        const registry = (booted.ql as unknown as { registry: {
+            installPackage(m: unknown, kind: string): unknown;
+            disablePackage(id: string): unknown;
+            enablePackage(id: string): unknown;
+        } }).registry;
         for (const [id, namespace, dependency] of [[NOTES, 'notes', DESK], [MEMOS, 'memos', DESK], [PAIR, 'crmc', CRM]] as const) {
             registry.installPackage({ id, name: id, namespace, version: '1.0.0', dependencies: { [dependency]: '^1.0.0' } }, 'authored');
         }
@@ -389,6 +395,7 @@ describe("[#42772] a flow deleted beside another package's flow of the name stop
             vi.waitFor(() => expect(armedSlots(booted.automation)).toEqual(slots));
         return {
             ...booted,
+            registry,
             slotsBecome,
             save: (packageId: string, marker: string) =>
                 doors.saveMetaItem({ type: 'flow', name: FLOW, item: ticketFlow(marker, {}, DESK_ITEM), packageId }),
@@ -447,5 +454,25 @@ describe("[#42772] a flow deleted beside another package's flow of the name stop
         await app.slotsBecome({ [CRM]: 'OVERRIDE' });
         expect(await app.insert()).toEqual([`${FLOW} → OVERRIDE`]);
         expect(app.automation.getFlowRegistration(FLOW)).toMatchObject({ state: 'registered' });
+    }, 60_000);
+
+    // The packages door's disable: it switches the registry, then announces `metadata:reloaded`.
+    it('a disabled package\'s flow stops and the shipped one keeps running; enabled again, both run', async () => {
+        const app = await live();
+        await app.save(NOTES, 'NOTES');
+        await app.slotsBecome({ [CRM]: 'CRM', [NOTES]: 'NOTES' });
+
+        app.registry.disablePackage(NOTES);
+        await app.context().trigger('metadata:reloaded', {});
+        // FROM (main a1ba7e5a): {} and [], crm's own flow stopped too.
+        expect(armedSlots(app.automation)).toEqual({ [CRM]: 'CRM' });
+        // [#33893] The lone slot keeps its qualified key while the disabled package holds the name.
+        expect(await app.insert()).toEqual([`${CRM}/${FLOW} → CRM`]);
+        expect(app.automation.getFlowRegistration(FLOW)).toMatchObject({ state: 'registered' });
+
+        app.registry.enablePackage(NOTES);
+        await app.context().trigger('metadata:reloaded', {});
+        expect(armedSlots(app.automation)).toEqual({ [CRM]: 'CRM', [NOTES]: 'NOTES' });
+        expect(await app.insert()).toEqual([`${CRM}/${FLOW} → CRM`, `${NOTES}/${FLOW} → NOTES`]);
     }, 60_000);
 });
