@@ -24,11 +24,14 @@
  *    title ladder, below this package in the dependency graph.
  *
  * This pin stays inside `ui/`: it holds the three copies to each other and to
- * the literal below. Holding the literal to plugin-auth's constant is a
- * cross-tree read, which the CI path filters do not attribute to a `ui/`
- * job; that authority pin is a follow-up card, not this test. Until it lands,
- * moving plugin-auth's domain means moving `EXPECTED_DOMAIN` and the three
- * copies with it.
+ * the literal below. The authority is held to the same literal by plugin-auth's
+ * own `placeholder-email.test.ts`, which runs for every plugin-auth change, so
+ * moving either side alone fails a test that runs for that change.
+ *
+ * Neither test reads the other side: a cross-tree read here or there needs its
+ * own row in the CI path filters. So a change that moves plugin-auth's constant
+ * together with its test, and leaves `ui/` alone, is caught by nothing. Moving
+ * the domain means moving `EXPECTED_DOMAIN` and the three copies with it.
  */
 
 import { describe, it, expect } from 'vitest';
