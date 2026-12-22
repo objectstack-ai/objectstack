@@ -10,7 +10,7 @@ import * as React from 'react';
 import { cn, Button, Input, Popover, PopoverContent, PopoverTrigger, LookupValuePicker, Skeleton } from '@object-ui/components';
 import { ChevronDown, X, Plus } from 'lucide-react';
 import type { ListViewSchema } from '@object-ui/types';
-import { normalizeFilterOperator } from '@objectstack/spec/browser-safe';
+import { isMultiValueField, normalizeFilterOperator } from '@objectstack/spec/browser-safe';
 import { ComponentRegistry } from '@object-ui/core';
 import { useSafeFieldLabel, useObjectTranslation, useSafeTranslate } from '@object-ui/i18n';
 // THE GATE the maintainer ruled onto `@object-ui/fields`' surface
@@ -18,6 +18,7 @@ import { useSafeFieldLabel, useObjectTranslation, useSafeTranslate } from '@obje
 // `@object-ui/core` and re-exported there, so both spellings are one
 // function and one dedupe set.
 import { isRetiredFieldType, reportRetiredFieldType } from '@object-ui/fields';
+import { optionCountKey, type UserFilterCounts } from './userFilterCounts';
 
 function useMoreLabel(): string {
   // useObjectTranslation is provider-safe (never throws); no try/catch, which
@@ -181,8 +182,19 @@ export interface UserFiltersProps {
    * definition at all keeps drawing the key.
    */
   objectDefPending?: boolean;
-  /** Current data for computing counts */
+  /**
+   * EVERY row the bar's filters choose from, before any of them applies: the
+   * `showCount` counts are counted off it. A host that holds only a page of
+   * the set passes `optionCounts` instead, or nothing, and no count is drawn.
+   */
   data?: any[];
+  /**
+   * The `showCount` counts over the whole filtered set, by field name and then
+   * by the option value's text (objectstack#42833). Given, it is the only
+   * source of counts: a field it does not name draws none, and an option its
+   * field's entry does not name draws 0.
+   */
+  optionCounts?: ReadonlyMap<string, ReadonlyMap<string, number>>;
   /** Callback when filter state changes */
   onFilterChange: (filters: any[]) => void;
   /** Maximum visible filter badges before collapsing into "More" dropdown (dropdown mode only) */
@@ -309,7 +321,8 @@ export function UserFilters({
   config,
   objectDef,
   objectDefPending = false,
-  data = [],
+  data,
+  optionCounts,
   onFilterChange,
   maxVisible,
   className,
@@ -328,6 +341,7 @@ export function UserFilters({
           objectDef={objectDef}
           objectDefPending={objectDefPending}
           data={data}
+          optionCounts={optionCounts}
           onFilterChange={onFilterChange}
           maxVisible={maxVisible}
           className={className}
@@ -369,13 +383,49 @@ export function UserFilters({
   }
 }
 
+/** How many of `rows` hold each value of `field`; a multi-value field counts a row under each member. */
+function countRows(rows: any[] | undefined, field: string): ReadonlyMap<string, number> | undefined {
+  if (!rows || rows.length === 0) return undefined;
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    const value = row?.[field];
+    for (const key of new Set((Array.isArray(value) ? value : [value]).map(optionCountKey))) {
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+  }
+  return counts;
+}
+
+/**
+ * The fields whose chips draw a count per option, so whose counts a host has
+ * to ask for: `showCount` on a dropdown chip that lists options. A date range,
+ * a text query and a record picker list none. A multi-value field is left out:
+ * the grouped read refuses a list of values as a group key, so it has no
+ * count.
+ */
+export function countedFilterFields(config: UserFiltersProps['config'] | undefined, objectDef: any): string[] {
+  if (config?.element !== 'dropdown') return [];
+  const counted = (config.fields ?? []).filter(f => f.showCount);
+  if (counted.length === 0) return [];
+  const defs = objectDef?.fields;
+  return resolveFields(counted, objectDef, undefined, undefined)
+    .filter((f, i) => {
+      const kind = FILTER_CONTROL_KINDS[counted[i].type ?? ''];
+      if (f.options.length === 0 || kind === 'range' || kind === 'text') return false;
+      const def = Array.isArray(defs) ? defs.find((d: any) => d.name === f.field) : defs?.[f.field];
+      return !def || !isMultiValueField(def);
+    })
+    .map(f => f.field);
+}
+
 // ============================================
 // Shared helper — resolve field options
 // ============================================
 function resolveFields(
   fields: NonNullable<NonNullable<ListViewSchema['userFilters']>['fields']>,
   objectDef: any,
-  data: any[],
+  data: any[] | undefined,
+  optionCounts: UserFilterCounts | undefined,
   i18n?: {
     objectName?: string;
     fieldLabel: (objectName: string, fieldName: string, fallback: string) => string;
@@ -457,11 +507,9 @@ function resolveFields(
       ];
     }
 
-    if (f.showCount && data.length > 0) {
-      options = options.map(opt => ({
-        ...opt,
-        count: data.filter(row => row[f.field] === opt.value).length,
-      }));
+    const counts = f.showCount ? (optionCounts ? optionCounts.get(f.field) : countRows(data, f.field)) : undefined;
+    if (counts) {
+      options = options.map(opt => ({ ...opt, count: counts.get(optionCountKey(opt.value)) ?? 0 }));
     }
 
     // i18n: translate option labels and field label via the resolver.
@@ -650,31 +698,10 @@ function DropdownFilters({ fields, objectDef, objectDefPending, data, onFilterCh
   // the definition moved the typing (objectui#12008), or changed by the user.
   const typingRef = React.useRef(new Map<string, string | null>());
 
-  // Option counts must reflect the result set BEFORE the field's own
-  // selection narrows it — the server returns already-filtered rows, so
-  // counting those would zero out every unselected option the moment one
-  // value is picked. Snapshot each field's counts while it has no active
-  // selection and replay the snapshot while one is active.
-  const countsSnapshotRef = React.useRef<Record<string, Map<string, number>>>({});
-  const resolvedFields = React.useMemo(() => {
-    const resolved = resolveFields(fields, objectDef, data, { objectName, fieldLabel, translateOptions });
-    return resolved.map(f => {
-      if (!f.showCount) return f;
-      const selected = selectedValues[f.field] || [];
-      if (selected.length === 0) {
-        countsSnapshotRef.current[f.field] = new Map(
-          f.options.map(o => [String(o.value), o.count ?? 0]),
-        );
-        return f;
-      }
-      const snapshot = countsSnapshotRef.current[f.field];
-      if (!snapshot) return f;
-      return {
-        ...f,
-        options: f.options.map(o => ({ ...o, count: snapshot.get(String(o.value)) ?? o.count })),
-      };
-    });
-  }, [fields, objectDef, data, objectName, fieldLabel, translateOptions, selectedValues]);
+  const resolvedFields = React.useMemo(
+    () => resolveFields(fields, objectDef, data, optionCounts, { objectName, fieldLabel, translateOptions }),
+    [fields, objectDef, data, optionCounts, objectName, fieldLabel, translateOptions],
+  );
 
   const emitFilters = React.useCallback(
     (next: Record<string, (string | number | boolean)[]>) => {
