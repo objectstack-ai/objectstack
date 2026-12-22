@@ -94,6 +94,14 @@ async function boot() {
     return { status: res._status ?? 200, body: res._json };
   };
   const read = async (object: string, id: string) => (await engine.findOne(object, { where: { id } })) as any;
+  /** The single-record door (`PATCH` / `DELETE /data/:object/:id`) with `If-Match`. */
+  const single = async (method: 'PATCH' | 'DELETE', object: string, id: string, ifMatch: string, body?: unknown) => {
+    const r = rest.getRoutes().find((x: any) => x.method === method && x.path === '/api/v1/data/:object/:id');
+    expect(r, `${method} /api/v1/data/:object/:id`).toBeDefined();
+    const res = makeRes();
+    await r!.handler({ method, params: { object, id }, query: {}, headers: { 'if-match': ifMatch }, body } as any, res);
+    return { status: res._status ?? 200, body: res._json };
+  };
 
   // The record as both sessions first read it.
   const invoice: any = await engine.insert('ev_invoice', { id: 'inv-1', memo: 'first' });
@@ -102,7 +110,7 @@ async function boot() {
   const asRead = { invoice: await read('ev_invoice', invoice.id), line: await read('ev_line', line.id) };
   expect(typeof asRead.invoice.updated_at).toBe('string');
   expect(typeof asRead.line.updated_at).toBe('string');
-  return { engine, batch, read, asRead };
+  return { engine, batch, single, read, asRead };
 }
 
 describe('[#42729] a stale version on a cross-object batch op refuses the whole batch', () => {
@@ -250,5 +258,47 @@ describe('[#42729] a version token the batch cannot judge is refused before anyt
     expect(answer.body.code).toBe('VALIDATION_FAILED');
     expect(answer.body.fields?.[0]?.field).toBe('operations.0.expectedVersion');
     expect(await ctx.read('ev_line', 'line-2')).toBeNull();
+  });
+});
+
+describe('[#42729] one 409 shape: a stale batch op answers what the single-record door answers', () => {
+  // Both doors reach the protocol's one check (`assertVersionMatch`, which
+  // throws `ConcurrentUpdateError`) and the error door's one arm for it
+  // (`mapDataError`). The batch adds only `failedOperation`; every other
+  // field, the message included, is the single door's.
+  const withoutOp = (body: any) => { const { failedOperation: _op, ...rest } = body; return rest; };
+
+  it('a stale update: the batch body is the PATCH body plus failedOperation', async () => {
+    const ctx = await boot();
+    await ctx.engine.update('ev_invoice', { id: 'inv-1', memo: 'from A' });
+    await tick();
+    const stale = ctx.asRead.invoice.updated_at;
+    const viaBatch = await ctx.batch([
+      { object: 'ev_invoice', action: 'update', id: 'inv-1', data: { memo: 'from B' }, expectedVersion: stale },
+    ]);
+    const viaPatch = await ctx.single('PATCH', 'ev_invoice', 'inv-1', stale, { memo: 'from B' });
+    expect(viaPatch.status).toBe(409);
+    expect(viaBatch.status).toBe(viaPatch.status);
+    expect(viaBatch.body.failedOperation).toEqual({ index: 0, object: 'ev_invoice' });
+    expect(viaPatch.body.failedOperation).toBeUndefined();
+    expect(withoutOp(viaBatch.body)).toEqual(viaPatch.body);
+    expect(viaPatch.body.code).toBe('CONCURRENT_UPDATE');
+    expect(typeof viaPatch.body.currentVersion).toBe('string');
+    expect(viaPatch.body.currentRecord?.memo).toBe('from A');
+    expect((await ctx.read('ev_invoice', 'inv-1')).memo).toBe('from A');
+  });
+
+  it('a stale delete: the batch body is the DELETE body plus failedOperation', async () => {
+    const ctx = await boot();
+    await ctx.engine.update('ev_line', { id: 'line-1', quantity: 5 });
+    await tick();
+    const stale = ctx.asRead.line.updated_at;
+    const viaBatch = await ctx.batch([{ object: 'ev_line', action: 'delete', id: 'line-1', expectedVersion: stale }]);
+    const viaDelete = await ctx.single('DELETE', 'ev_line', 'line-1', stale);
+    expect(viaDelete.status).toBe(409);
+    expect(viaBatch.status).toBe(viaDelete.status);
+    expect(withoutOp(viaBatch.body)).toEqual(viaDelete.body);
+    expect(viaDelete.body.code).toBe('CONCURRENT_UPDATE');
+    expect(await ctx.read('ev_line', 'line-1')).not.toBeNull();
   });
 });
