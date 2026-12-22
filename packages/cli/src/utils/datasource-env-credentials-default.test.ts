@@ -40,7 +40,7 @@ describe('`os serve` stamps the default before the datasource admin plugin is bu
     const calls = source.match(/stampDatasourceEnvCredentialsDefault\(/g) ?? [];
     expect(calls).toHaveLength(1);
     expect(source).toContain(
-      'stampDatasourceEnvCredentialsDefault(process.env, adminMod.DATASOURCE_ENV_CREDENTIALS_SWITCH);',
+      'stampDatasourceEnvCredentialsDefault(process.env, DATASOURCE_ENV_CREDENTIALS_SWITCH);',
     );
   });
 

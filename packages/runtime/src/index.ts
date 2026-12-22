@@ -206,6 +206,17 @@ export {
     collectJobNameCollisions,
     collectHooksWithoutBody,
 } from './app-artifact-handlers.js';
+// [ADR-0153 D8] The ONE judge of a pull job that declares no organization under a
+// walled posture, with the one sentence every door answers: the boot throws
+// `PullJobOrganizationMissingError`, install-local refuses the install by
+// `collectPullJobsWithoutOrganization`, and a door that writes one job asks
+// `judgePullJobOrganization`.
+export {
+    collectPullJobsWithoutOrganization,
+    judgePullJobOrganization,
+    PullJobOrganizationMissingError,
+} from './pull-job-organization.js';
+export type { PullJobOrganizationRefusal, PullJobWithoutOrganization } from './pull-job-organization.js';
 // The `i18n` reader both binder doors hand `bindAppArtifactHandlers`, so a
 // declared hook or action refusal is answered in the caller's language: read
 // from the kernel at refusal time. `AppPlugin.start` passes it; install-local

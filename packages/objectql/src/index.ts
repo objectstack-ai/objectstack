@@ -833,7 +833,8 @@ export { takesSignedExpiry } from './lifecycle/signed-expiry-scope.js';
 export type { SignedExpiryRegistryLike } from './lifecycle/signed-expiry-scope.js';
 // [#30237, ADR-0148 D3] What a host hands `ObjectQLPlugin`'s `recycleBinRetention`.
 export type { RecycleBinRetentionSettings } from './recycle-bin/retention.js';
-export type { RecycleBinRemovalOptions } from './recycle-bin/purge.js';
+// `RecycleBinRemovalAct`: what a middleware reads off a `purge` dispatch as `options.recycleBin`.
+export type { RecycleBinOrganizationRemoval, RecycleBinRemovalAct, RecycleBinRemovalOptions } from './recycle-bin/purge.js';
 export type { RecycleBinRestoreOptions, RecycleBinRestoreResult } from './recycle-bin/restore.js';
 export type {
   RecycleBinDeleteObservability,

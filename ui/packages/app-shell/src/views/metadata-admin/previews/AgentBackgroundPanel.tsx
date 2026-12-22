@@ -131,6 +131,13 @@ export interface AgentBackgroundPanelProps {
   /** The draft's trigger, compared against the published one. */
   draftTrigger?: AgentTriggerDef;
   state: AgentBackgroundState;
+  /**
+   * What this page's own agent switch reads (the activation ledger, for the
+   * whole environment); absent while it is read or could not be. The host's
+   * `agent_disabled` never says which switch is off, so the strip's words are
+   * chosen by this.
+   */
+  agentSwitch?: 'on' | 'off';
   /** Install the state a write answered. */
   onChanged: (data: AiAgentBackground) => void;
   /** Open the runs list on a selection. */
@@ -195,6 +202,18 @@ const REASON_KEY: Record<AiAgentBackgroundNotRunningReason, string> = {
   no_seat: 'noSeat',
   paused: 'paused',
 };
+
+/**
+ * Where to switch a disabled agent back on (objectstack#42606): this page's
+ * switch (the whole environment) or the AI employees page's (the
+ * organization). With this page's off, the other may be off too, so the words
+ * say what to do if one is not enough; with it unread, they name both.
+ */
+const AGENT_DISABLED_BODY = {
+  off: 'engine.agentBackground.reason.agentDisabled.bodyThisPage',
+  on: 'engine.agentBackground.reason.agentDisabled.bodyAiEmployees',
+  unread: 'engine.agentBackground.reason.agentDisabled.body',
+} as const;
 
 const ACCOUNT_STATE_TONE = {
   ok: 'border-success/30 bg-success-subtle text-success-subtle-foreground',
@@ -266,6 +285,7 @@ export function AgentBackgroundPanel({
   publishedTrigger,
   draftTrigger,
   state,
+  agentSwitch,
   onChanged,
   onShowRuns,
   listAccounts,
@@ -423,7 +443,9 @@ export function AgentBackgroundPanel({
       body={
         reason === 'paused' && !data?.switch.changedAt
           ? tr('engine.agentBackground.reason.paused.bodyNever', locale)
-          : tFormat(`engine.agentBackground.reason.${REASON_KEY[reason]}.body`, locale, vars)
+          : reason === 'agent_disabled'
+            ? tr(AGENT_DISABLED_BODY[agentSwitch ?? 'unread'], locale)
+            : tFormat(`engine.agentBackground.reason.${REASON_KEY[reason]}.body`, locale, vars)
       }
       action={action}
       testId={`agent-background-reason-${reason}`}

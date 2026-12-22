@@ -89,6 +89,8 @@ describe('SqlDriver — connection-attempt bound (framework#3769)', () => {
         // #20280 — a `DATE` comes back as its `YYYY-MM-DD` wire text, which
         // mysql2's `Date.UTC` rebuild read a century late below year 100.
         dateStrings: ['DATE'],
+        // A BIGINT past 2^53 comes back as its digits, not as the nearest double.
+        supportBigNumbers: true,
       });
     });
 

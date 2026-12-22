@@ -453,6 +453,9 @@ export { OrganizationsPage as DefaultOrganizationsPage } from './console/organiz
 export { OrganizationLayout as DefaultOrganizationLayout } from './console/organizations/manage/OrganizationLayout.js';
 export { MembersPage as DefaultMembersPage } from './console/organizations/manage/MembersPage.js';
 export { InvitationsPage as DefaultInvitationsPage } from './console/organizations/manage/InvitationsPage.js';
+// Which membership roles the server answers `organization/list-invitations`
+// for; the console's first-run checklist asks only for those (objectstack#41600).
+export { canListInvitations } from './console/organizations/manage/orgCapabilities.js';
 export { SettingsPage as DefaultSettingsPage } from './console/organizations/manage/SettingsPage.js';
 export { AcceptInvitationPage as DefaultAcceptInvitationPage } from './console/organizations/manage/AcceptInvitationPage.js';
 export {

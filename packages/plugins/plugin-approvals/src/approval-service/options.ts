@@ -197,9 +197,11 @@ export interface ApprovalResumeSurface {
    * The flow body a waiting run resumes on: the body it started on, whatever
    * is armed under the name now; `undefined` when no run is suspended under
    * `runId`. Read by {@link ApprovalService.attachFlowSteps} for the steps
-   * ahead (`stepLineBody`, `./waiting-run-body.ts`). A method
-   * `AutomationEngine` implements publicly; rejects when the store cannot be
-   * read. Optional: absent, the steps are drawn from the body armed now.
+   * ahead (`stepLineBody`, `./waiting-run-body.ts`), and by `ApprovalRuns` to
+   * judge send-back and a restored resubmit (`resumedFlow`,
+   * `./approval-runs.ts`). A method `AutomationEngine` implements publicly;
+   * rejects when the store cannot be read. Optional: absent, each reads the
+   * body armed now.
    */
   suspendedRunFlow?(runId: string): Promise<any | undefined>;
   /**
