@@ -514,8 +514,8 @@ export type ModifyAllRecordAccessBasis = 'owned' | 'granted';
  * read under the caller's own context (the rows were matched by a read the
  * caller may make). A row whose owner cannot be told has no entry: a read that
  * fails, a row it does not return, and, for `owned`, an object whose owner
- * column its declaration does not prove (`isOwnerAnchorUnprovable`, the test
- * the owner term itself makes). It keeps the composition as it stood, never a
+ * column its declaration does not prove (`isOwnerAnchorUnprovable`, as the
+ * owner term asks). It keeps the composition as it stood, never a
  * wider one.
  */
 async function recordAccessBases(

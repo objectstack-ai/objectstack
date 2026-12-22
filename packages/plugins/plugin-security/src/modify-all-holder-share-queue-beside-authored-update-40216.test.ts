@@ -408,17 +408,52 @@ describe('[#40216] a Modify All holder beside an authored update policy: an edit
     }
   });
 
-  it('a delegated hand-over made for the holder keeps the refusal it had', async () => {
-    await (ql as unknown as { getDriver(o: string): { create(o: string, r: unknown): Promise<unknown> } })
+  // A delegated write keeps the floors and the stand-in check of BOTH
+  // principals, whichever side the holder is on.
+  const grantInStore = (id: string, userId: string, set: string) =>
+    (ql as unknown as { getDriver(o: string): { create(o: string, r: unknown): Promise<unknown> } })
       .getDriver('sys_user_permission_set')
-      .create('sys_user_permission_set', { id: 'ups_mah_holder', user_id: MODIFY_ALL, permission_set: ADMIN.name, organization_id: ORG })
+      .create('sys_user_permission_set', { id, user_id: userId, permission_set: set, organization_id: ORG })
       .catch(() => undefined);
-    const context = { ...member(ORG_DEPTH, ADMIN.name), onBehalfOf: { userId: MODIFY_ALL } };
-    for (const write of [updateById, updateByFilter]) {
-      const id = await seed(SECRET, MODIFY_ALL, CREATOR);
-      await write(SECRET, id, { owner_id: STRANGER }, context);
+
+  for (const [how, write] of [['by id', updateById], ['by filter', updateByFilter]] as const) {
+    it(`${how}, a holder who owns the row acts on someone else's behalf: the stand-in check still refuses the hand-over`, async () => {
+      // READER created the row and may make this write itself (an `edit`
+      // share, an explicit transfer grant), so it bounds nothing here. The
+      // stored row is closed, so the policy admits it: what refuses is the
+      // holder's own check on the new image, which no longer matches it.
+      await grantInStore('ups_mah_reader_transfer', READER, REP_TRANSFER.name);
+      const closedRow = async () => {
+        const id = await seed(SECRET, MODIFY_ALL, READER, { stage: 'closed' });
+        await share(SECRET, id, READER, 'edit');
+        return id;
+      };
+      const handOver = { owner_id: OWNER, stage: 'archived' };
+      const delegated = { ...holder(), onBehalfOf: { userId: READER } };
+
+      const direct = await closedRow();
+      expect(await write(SECRET, direct, handOver, holder()), 'the holder itself').toEqual({ kind: 'landed' });
+      expect(await ownerOf(SECRET, direct)).toBe(OWNER);
+      const delegatorsOwn = await closedRow();
+      expect(await write(SECRET, delegatorsOwn, handOver, member(READER, REP_TRANSFER.name)), 'the delegator itself').toEqual({ kind: 'landed' });
+
+      const id = await closedRow();
+      expect(await write(SECRET, id, { name: 'delegated' }, delegated), 'an edit the policy admits').toEqual({ kind: 'landed' });
+      expect(await write(SECRET, id, handOver, delegated)).toEqual({ kind: 'refused', code: 'PERMISSION_DENIED', status: 403 });
       expect(await ownerOf(SECRET, id)).toBe(MODIFY_ALL);
-    }
+      expect(await stageOf(SECRET, id)).toBe('closed');
+    });
+  }
+
+  it('a hand-over someone else makes on the behalf of a holder who owns the row leaves the row as it was', async () => {
+    await grantInStore('ups_mah_holder', MODIFY_ALL, ADMIN.name);
+    const context = { ...member(ORG_DEPTH, ADMIN.name), onBehalfOf: { userId: MODIFY_ALL } };
+    const byId = await seed(SECRET, MODIFY_ALL, CREATOR);
+    expect((await updateById(SECRET, byId, { owner_id: STRANGER }, context)).kind).toBe('refused');
+    expect(await ownerOf(SECRET, byId)).toBe(MODIFY_ALL);
+    const byFilter = await seed(SECRET, MODIFY_ALL, CREATOR);
+    await updateByFilter(SECRET, byFilter, { owner_id: STRANGER }, context);
+    expect(await ownerOf(SECRET, byFilter)).toBe(MODIFY_ALL);
   });
 
   // On a row an `edit` share or the queue admits, the holder changes its owner
