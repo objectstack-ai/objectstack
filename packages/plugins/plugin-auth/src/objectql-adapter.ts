@@ -33,6 +33,7 @@ import {
 import { decodeOrganizationMetadataOnRead } from './organization-metadata-decode.js';
 import { endResetTokensOnCredentialWrite, type ResetTokenCache } from './credential-change-ends-reset-tokens.js';
 import { insertOrVetoResetLink } from './reset-request-duplicate-refusal.js';
+import { insertUnlessRecorded, type PendingInvitationReader } from './create-recorded-first.js';
 import { createSessionUserPrefetch } from './session-user-prefetch.js';
 import { sessionUserJoinOf, type SessionUserJoin } from './session-user-join.js';
 import { inCacheableSessionRead, type SessionReadCache } from './session-read-cache.js';
@@ -1127,7 +1128,10 @@ export function createObjectQLAdapterFactory(
         const adopted = await adoptExistingMembership(dataEngine as any, objectName, row);
         // A reset link's row refused as a duplicate is a veto, not a 500
         // (`reset-request-duplicate-refusal.ts`).
-        const result = adopted ?? (await insertOrVetoResetLink(objectName, row, () => dataEngine.insert(objectName, row)));
+        // An organization or invitation recorded since the vendor looked for one
+        // is the vendor's own refusal (`create-recorded-first.ts`).
+        const result = adopted ?? (await insertOrVetoResetLink(objectName, row, () =>
+          insertUnlessRecorded(dataEngine as unknown as PendingInvitationReader, objectName, row, () => dataEngine.insert(objectName, row))));
         if (result === null) return null as unknown as T;
         if (factoryOptions.onRecordCreated && result && typeof result === 'object') {
           try {
