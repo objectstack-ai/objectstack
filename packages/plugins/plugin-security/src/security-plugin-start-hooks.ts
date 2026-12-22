@@ -50,6 +50,7 @@ import { postureEnforcesWall } from '@objectstack/spec/security';
 import type { SecurityPlugin } from './security-plugin.js';
 import { POSITION_ASSIGNMENT_OBJECT, createPositionCatalogRefusal } from './position-catalog-refusal.js';
 import { registerGrantHolderMembershipRefusal } from './grant-holder-membership-refusal.js';
+import { registerGrantExceptionTermsHook } from './grant-exception-terms.js';
 import { registerGrantPermissionSetNameHooks } from './grant-permission-set-name.js';
 import { registerPermissionSetPackageStamp } from './stored-permission-set-package-stamp.js';
 import { registerAgentCeilingGrantRefusal, registerPositionAgentCeilingGate } from './agent-ceiling-grant-refusal.js';
@@ -138,6 +139,16 @@ export function registerStartHooks(
     ctx.logger.warn(
       '[security] the ObjectQL engine exposes no hook registry — a sys_user_permission_set write naming a ' +
         'permission set the security catalog does not hold is NOT refused',
+    );
+  }
+  // [ADR-0091 D1/D2] A new grant whose `valid_until` has already passed confers
+  // nothing: a non-system insert carrying one is refused (`400
+  // VALIDATION_FAILED`, `invalid_value` at `valid_until`). Engine hook; see
+  // `grant-exception-terms.ts`.
+  if (!registerGrantExceptionTermsHook(ql)) {
+    ctx.logger.warn(
+      '[security] the ObjectQL engine exposes no hook registry — a new sys_user_permission_set grant whose end ' +
+        'date has already passed is NOT refused',
     );
   }
   // [ADR-0150 D3, ruling 2026-12-11] The grants naming a set with no package

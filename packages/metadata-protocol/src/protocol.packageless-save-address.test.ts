@@ -2144,6 +2144,66 @@ describe('[#23715] the strict draft read naming no package serves its content fr
         disable(f, [R]);
         await refusedNaming(f, () => readDraft(f), [P, Q]);
     });
+
+    /** [#42667] The three draft doors naming no package: the preview, and the layered read with its draft layer. */
+    const preview = (f: Fixture) => f.protocol.getMetaItem({ type: 'app', name: f.name, previewDrafts: true });
+    const layeredDraft = (f: Fixture) => f.protocol.getMetaItemLayered({ type: 'app', name: f.name }, { withDraft: true });
+
+    it('[#42667] two enabled draft holders: the preview and the layered draft layer refuse naming them, as the strict read does', async () => {
+        const f = await draftsIn('u42667_two', [Q, R]);
+        await refusedNaming(f, () => readDraft(f), [Q, R]);
+        await refusedNaming(f, () => preview(f), [Q, R]);
+        await refusedNaming(f, () => layeredDraft(f), [Q, R]);
+        // Beside a disabled holder: only the enabled two are named, on every door.
+        const g = await draftsIn('u42667_two_beside_disabled', [R, P, Q]);
+        disable(g, [R]);
+        for (const read of [readDraft, preview, layeredDraft]) await refusedNaming(g, () => read(g), [P, Q]);
+    });
+
+    it('[#42667] one enabled draft holder beside a disabled one: every door serves its draft, the strict read under its version', async () => {
+        const f = await draftsIn('u42667_one_enabled', [R, Q]);
+        disable(f, [R]);
+        const read = await readDraft(f);
+        expect(read.item).toMatchObject({ label: Q, _packageId: Q });
+        expect(read.version).toBe((await readDraftAt(f, Q)).version);
+        expect((await preview(f)).item).toMatchObject({ label: Q, _draft: true });
+        expect((await layeredDraft(f)).draft).toMatchObject({ label: Q });
+    });
+
+    it('[#42667] one enabled draft holder while the registry counts a second enabled holder: served at its address on every door', async () => {
+        const f = await draftsIn('u42667_registry_second', [R, Q]);
+        disable(f, [R]);
+        Object.assign(f.engine.registry, { packageScopedHoldersOf: () => [P] });
+        const read = await readDraft(f);
+        expect(read.item).toMatchObject({ label: Q, _packageId: Q });
+        expect(read.version).toBe((await readDraftAt(f, Q)).version);
+        expect((await preview(f)).item).toMatchObject({ label: Q, _draft: true });
+        expect((await layeredDraft(f)).draft).toMatchObject({ label: Q });
+    });
+
+    it('[#42667] only disabled packages hold drafts: no pending draft on any door', async () => {
+        const f = await draftsIn('u42667_only_disabled', [Q, R]);
+        disable(f, [Q, R]);
+        const envelope = resolveThrownHttpError(await refusalOf(() => readDraft(f)));
+        expect(envelope).toMatchObject({ status: 404, code: 'NO_DRAFT' });
+        // The preview degrades to the published read (none here), and the layer holds no draft.
+        expect((await preview(f)).item).toBeUndefined();
+        expect((await layeredDraft(f)).draft).toBeNull();
+    });
+
+    it('[#42667] active rows bound to two packages, a draft in only one: every door serves that draft, the strict read under its version', async () => {
+        const f = { ...makeProtocol(), name: 'u42667_active_two_draft_one' };
+        await f.protocol.saveMetaItem({ type: 'app', name: f.name, item: app(f.name, { label: 'live P' }), packageId: P });
+        await f.protocol.saveMetaItem({ type: 'app', name: f.name, item: app(f.name, { label: 'live Q' }), packageId: Q });
+        await f.protocol.saveMetaItem({ type: 'app', name: f.name, item: app(f.name, { label: 'p' }), packageId: P, mode: 'draft' });
+        expect(drafts(f)).toEqual([`p@${P}`]);
+        const read = await readDraft(f);
+        expect(read.item).toMatchObject({ label: 'p', _packageId: P });
+        expect(read.version).toEqual(expect.any(String));
+        expect(read.version).toBe((await readDraftAt(f, P)).version);
+        expect((await preview(f)).item).toMatchObject({ label: 'p', _draft: true });
+        expect((await layeredDraft(f)).draft).toMatchObject({ label: 'p' });
+    });
 });
 
 /**
