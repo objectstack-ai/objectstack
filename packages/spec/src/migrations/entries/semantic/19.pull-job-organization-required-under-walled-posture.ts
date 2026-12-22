@@ -15,7 +15,7 @@ export const entry: SemanticMigration = {
     + 'several organizations are one pull job per organization.',
   reason:
     'A scheduled pull has no session to inherit an organization from. Under group such a job was armed with none and '
-    + 'every organization-owned row it pulled was refused at the write; under isolated it was skipped with an error '
+    + 'every run of it failed when it opened its run record, before anything was read; under isolated it was skipped with an error '
     + 'line. With packaged scheduled work switched on (OS_AUTOMATION_SCHEDULED_WORK_ENABLED) the boot is now refused, '
     + 'naming the jobs, and the package install door refuses such a package 422 VALIDATION_ERROR whether or not it is '
     + 'switched on. A package an earlier release installed still loads after a restart: its job is not scheduled, with '

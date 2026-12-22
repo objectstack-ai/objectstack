@@ -14,7 +14,7 @@ Skills-docs: none owed — no skill states the rule; `content/docs/automation/jo
 
 **BREAKING.** Under the `isolated` and `group` tenancy postures, an enabled job whose `pull` names a mapping must declare `organization` (ADR-0153 D8). A scheduled pull has no session to inherit an organization from, so without one it could write no organization-owned row. A job that declares none is refused by name:
 
-- **Boot**, with package-authored scheduled work switched on (`OS_AUTOMATION_SCHEDULED_WORK_ENABLED`): the boot is refused before any job of the app is scheduled. Before, `group` scheduled the job and every row it pulled was refused at the write, and `isolated` skipped it with an error line. With the switch off, or with no job or automation service to run a pull, nothing is judged and the boot is unchanged.
+- **Boot**, with package-authored scheduled work switched on (`OS_AUTOMATION_SCHEDULED_WORK_ENABLED`): the boot is refused before any job of the app is scheduled. Before, `group` scheduled the job and every run of it failed when it opened its `sys_sync_run` row, before anything was read, and `isolated` skipped it with an error line. With the switch off, or with no job or automation service to run a pull, nothing is judged and the boot is unchanged.
 - **Package install** (`os package install`, the marketplace install route): `422 VALIDATION_ERROR`, before anything of the package lands, whether or not scheduled work is switched on.
 - **Restart with a package an earlier release installed**: the server starts, the job is not scheduled, and one error line names it.
 

@@ -466,6 +466,10 @@ A `pull` job is judged at two more places:
 - **Restarting with a package an earlier version installed**: the server starts, the
   job is not scheduled, and one `error` line names it.
 
+`os plugin install` does not judge it: a plugin that carries such a job installs, and
+the next boot is refused. Remove it with `os plugin uninstall <id>`, or install a
+version whose job declares its `organization`.
+
 No organization is ever chosen for a job that declares none. Work wanted in
 several organizations is one job per organization.
 
