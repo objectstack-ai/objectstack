@@ -260,7 +260,9 @@ export const SysUserDetailPage: Page = {
                         },
                         {
                           label: { en: 'Account Status', 'zh-CN': '账号状态', 'ja-JP': 'アカウントの状態', 'es-ES': 'Estado de la cuenta', 'zh-Hant': '帳號狀態', ar: 'حالة الحساب', fr: 'État du compte', 'pt-BR': 'Status da conta', ru: 'Статус учётной записи', de: 'Kontostatus', ko: '계정 상태' },
-                          fields: ['banned', 'ban_reason', 'ban_expires'],
+                          // `ban_cause` (#42235): why the platform placed the ban, in the
+                          // reader's language; `ban_reason` beside it keeps the words typed.
+                          fields: ['banned', 'ban_cause', 'ban_reason', 'ban_expires'],
                         },
                         {
                           label: { en: 'Audit', 'zh-CN': '审计', 'ja-JP': '監査', 'es-ES': 'Auditoría', 'zh-Hant': '稽核', ar: 'التدقيق', fr: 'Audit', 'pt-BR': 'Auditoria', ru: 'Аудит', de: 'Audit', ko: '감사' },

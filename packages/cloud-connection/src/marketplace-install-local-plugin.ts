@@ -115,7 +115,9 @@
  *          uninstall keeps every record). `keep` loads beside them. `ask`, on
  *          a first install that finds such rows in scope, holds the load and
  *          answers `seeded: { mode: 'skipped', reason: 'earlier-sample-data',
- *          earlierSampleData: { count, locales } }`; the ledger entry records
+ *          earlierSampleData: { count, locales, kept? } }` (`count` and `kept`
+ *          read as in the sample-data count: the rows a purge would delete,
+ *          and the ones it would leave); the ledger entry records
  *          it (`sampleDataNotLoaded`) and the installer then keeps them and
  *          loads (the reseed door), clears them (the purge door) and loads, or
  *          stops there. Another value, or the key beside an unmanaged install,
@@ -371,7 +373,7 @@ import { ConnectionCredentialStore } from './connection-credential-store.js';
 import { readJsonRequestBody } from './request-json-body.js';
 import { unchangedAdjustmentsIn, unchangedAdjustmentsOf } from './marketplace-install-local-adjustment-record.js';
 import { InstallProgressBoard, installProgressPhasesFor, INSTALL_PROGRESS_QUERY_PARAMS } from './marketplace-install-local-progress.js';
-import { countSeedRows, matchSeedRows, purgeSeedRows, seedDatasetOfReceiptItem, type PurgeSeedDataset } from './marketplace-install-local-purge.js';
+import { countSeedRows, matchSeedRows, purgeSeedRows, seedDatasetOfReceiptItem, type KeptSampleRows, type PurgeSeedDataset } from './marketplace-install-local-purge.js';
 import { noSampleDataInstallError } from './marketplace-install-local-config-app-refusal.js';
 import {
     INSTALL_LOCAL_DOOR_SERVICE, TARGET_NAMESPACE_ON_MANAGED_INSTALL_MESSAGE, grantRefusalEvent, recordUnmanagedImportEvent,
@@ -2145,11 +2147,21 @@ type SampleDataDoor = 'install' | 'reseed' | 'purge';
  * [#39798, ruling 7591829901 D1] Sample rows an earlier install of a package
  * left behind, found by an install that asked first (`earlierSampleData:
  * 'ask'`): how many, and the languages (the datasets' `locale` tags) they were
- * found in — empty when only locale-neutral datasets matched.
+ * found in — empty when only locale-neutral datasets matched. [#43160] `count`
+ * is the number a purge now would delete, and `kept` the rows it would leave
+ * in place because a record the seed did not create depends on them, both the
+ * sample-data count's members; `kept` is absent when none would stay. The rows
+ * that are here are the two together.
  */
 export interface EarlierSampleData {
     count: number;
     locales: string[];
+    kept?: KeptSampleRows;
+}
+
+/** How many of an earlier install's sample rows are here: the ones a purge would delete and the ones it would keep. */
+function earlierRowsHere(earlier: EarlierSampleData): number {
+    return earlier.count + (earlier.kept?.count ?? 0);
 }
 
 function noActiveOrganizationRefusal(door: SampleDataDoor): string {
@@ -4578,9 +4590,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             userId,
             ...(holdOnEarlierRows ? { holdOnEarlierRows } : {}),
         });
-        if (seededSummary.seeded.earlierSampleData) {
+        const heldOver = seededSummary.seeded.earlierSampleData;
+        if (heldOver) {
             entry.withSampleData = false;
-            entry.sampleDataNotLoaded = { reason: 'earlier-sample-data', ...seededSummary.seeded.earlierSampleData };
+            // The ledger records what was found, not what a purge would delete.
+            entry.sampleDataNotLoaded = { reason: 'earlier-sample-data', count: earlierRowsHere(heldOver), locales: heldOver.locales };
             try {
                 this.ledger.write(entry);
             } catch { /* non-fatal — the answer carries the count either way */ }
@@ -7784,6 +7798,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      *     `externalId`, the key the install and the reseed match on.
      *     A row whose key no seed record declares (user-authored data) is never
      *     touched; a key carried by more than one row in scope is not guessed.
+     *   • [#43160] A seed row whose delete would take a record the seed did
+     *     not create along (the engine cascades to a line item somebody added
+     *     to a sample opportunity) stays, with the seed rows that record needs.
+     *     The answer's `kept` counts them by reason and is absent when none
+     *     stayed; `withSampleData` is then `true`, as the listing reads it.
      *   • Scope is the install's: under an organization wall, the caller's
      *     active organization (the same `organizationWallActive` +
      *     `resolveActiveOrgId` the install and reseed seed under), and a session
@@ -7797,7 +7816,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      *
      * `skipped` counts seed records no row in scope carries (already deleted);
      * `errors` counts records that could not be purged — refused by the engine,
-     * or not identifiable — each reason logged.
+     * not identifiable, or not judged because a read failed — each reason logged.
      *
      * [#21834] An entry whose declared protocol range excludes this runtime is
      * refused first, with the install route's `422 OS_PROTOCOL_INCOMPATIBLE`
@@ -8074,7 +8093,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         const { SeedLoaderService } = await import('@objectstack/runtime');
         const loader = new (SeedLoaderService as any)(ql, metadata, ctx.logger);
         const graph = await loader.buildDependencyGraph([...new Set(datasets.map((d: any) => String(d.object)))]);
-        const { deleted, skipped, errors } = await purgeSeedRows({
+        const { deleted, skipped, errors, kept } = await purgeSeedRows({
             engine: ql,
             datasets,
             graph,
@@ -8082,22 +8101,24 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             warn: (message) => ctx.logger?.warn?.(`[MarketplaceInstallLocal] ${manifestId}: ${message}`),
         });
 
-        // Flip flag so UI reflects the empty baseline. `sampleDataPurged`
-        // additionally tells the rehydrate-time healer this emptiness is
-        // deliberate — demo rows must not come back on the next restart.
+        // Flip flag so UI reflects the empty baseline, or [#43160] the sample
+        // rows that stayed. `sampleDataPurged` additionally tells the
+        // rehydrate-time healer this emptiness is deliberate — demo rows must
+        // not come back on the next restart.
+        const withSampleData = kept !== undefined;
         if (entry) {
             try {
-                entry.withSampleData = false;
+                entry.withSampleData = withSampleData;
                 entry.sampleDataPurged = true;
                 delete entry.sampleDataNotLoaded; // [#39798] emptied on purpose, nothing held
                 this.ledger.write(entry);
             } catch { /* non-fatal */ }
         }
 
-        ctx.logger?.info?.(`[MarketplaceInstallLocal] purged ${manifestId}${organizationId ? ` (org=${organizationId})` : ''}: deleted=${deleted} skipped=${skipped} errors=${errors}`);
+        ctx.logger?.info?.(`[MarketplaceInstallLocal] purged ${manifestId}${organizationId ? ` (org=${organizationId})` : ''}: deleted=${deleted} skipped=${skipped} errors=${errors}${kept ? ` kept=${kept.count}` : ''}`);
         return c.json({
             success: true,
-            data: { manifestId, deleted, skipped, errors, withSampleData: false },
+            data: { manifestId, deleted, skipped, errors, ...(kept ? { kept } : {}), withSampleData },
         }, 200);
     };
 
@@ -8180,12 +8201,14 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      * GET /api/v1/marketplace/install-local/:manifestId/sample-data
      *
      * How many of the package's sample rows the caller's scope still holds:
-     * `{ manifestId, count, unidentified }`. `count` is the number of rows a
-     * purge run now would delete — {@link countSeedRows}, the purge's own
-     * {@link matchSeedRows} pass with nothing deleted — so the console can say
-     * "N records will go" after a reload, when the install answer's
-     * `data.seeded` is long gone. `unidentified` is the seed records the purge
-     * would report in `errors` and leave in place.
+     * `{ manifestId, count, unidentified, kept? }`. `count` is the number of
+     * rows a purge run now would delete — {@link countSeedRows}, the purge's
+     * own {@link matchSeedRows} pass and keep-rule with nothing deleted — so
+     * the console can say "N records will go" after a reload, when the install
+     * answer's `data.seeded` is long gone. `unidentified` is the seed records
+     * the purge would report in `errors` and leave in place. [#43160] `kept`,
+     * the purge answer's member, is the rows it would leave in place because a
+     * record the seed did not create depends on them; absent when none would.
      *
      * A read of its own, not a switch on the purge: a GET can delete nothing,
      * whatever the request carries, and it takes no query parameter at all
@@ -8226,9 +8249,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         if (!manifestId) {
             return c.json({ success: false, error: { code: 'INVALID_REQUEST', message: 'manifestId path param required.' } }, 400);
         }
-        const answer = (count: number, unidentified: number): Response => c.json({
+        const answer = (count: number, unidentified: number, kept?: KeptSampleRows): Response => c.json({
             success: true,
-            data: { manifestId, count, unidentified },
+            data: { manifestId, count, unidentified, ...(kept ? { kept } : {}) },
         }, 200);
 
         let datasets: PurgeSeedDataset[];
@@ -8283,7 +8306,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         const { SeedLoaderService } = await import('@objectstack/runtime');
         const loader = new (SeedLoaderService as any)(ql, metadata, ctx.logger);
         const graph = await loader.buildDependencyGraph([...new Set(datasets.map((d: any) => String(d.object)))]);
-        const { count, unidentified } = await countSeedRows({
+        const { count, unidentified, kept } = await countSeedRows({
             engine: ql,
             datasets,
             graph,
@@ -8293,8 +8316,9 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 + `${problem.records} seed record(s) of ${problem.object} (${problem.kind}: ${problem.detail}); `
                 + 'a purge would leave them in place',
             ),
+            warn: (message) => ctx.logger?.warn?.(`[MarketplaceInstallLocal] ${manifestId}: the sample-data count: ${message}`),
         });
-        return answer(count, unidentified);
+        return answer(count, unidentified, kept);
     };
 
     /**
@@ -9157,7 +9181,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                     if (earlier) {
                         seedSummary = { mode: 'skipped', reason: 'earlier-sample-data', earlierSampleData: earlier };
                         ctx.logger?.info?.(
-                            `[MarketplaceInstallLocal] ${appId}: ${earlier.count} sample row(s) an earlier install left behind are `
+                            `[MarketplaceInstallLocal] ${appId}: ${earlierRowsHere(earlier)} sample row(s) an earlier install left behind are `
                             + `still here${earlier.locales.length > 0 ? ` (${earlier.locales.join(', ')})` : ''}; this install's `
                             + 'sample data is held for the installer\'s choice',
                         );
@@ -9206,13 +9230,15 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
 
     /**
      * [#39798, ruling 7591829901 D1] The sample rows an earlier install of this
-     * package left in scope, counted before this install loads its own: the
-     * rows the purge would delete for the package's datasets — every language
-     * the package ships, since the earlier install may have loaded another —
-     * with the languages they were found in. `undefined` when there are none,
-     * and when they cannot be counted: a count that did not run never holds
-     * the load (the load then runs as `keep` would, which deletes and
-     * overwrites nothing), and is said once.
+     * package left in scope, counted before this install loads its own by the
+     * purge's own reading of the package's datasets ({@link countSeedRows}):
+     * [#43160] the rows a purge would delete, the number the installer's
+     * delete is offered with, and beside it the ones it would keep — every
+     * language the package ships, since the earlier install may have loaded
+     * another — with the languages they were found in. `undefined` when there
+     * are none, and when they cannot be counted: a count that did not run never
+     * holds the load (the load then runs as `keep` would, which deletes and
+     * overwrites nothing), and is said.
      */
     private earlierSampleRows = async (
         ctx: PluginContext,
@@ -9227,8 +9253,15 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             const loader = new (SeedLoaderService as any)(ql, metadata, ctx.logger);
             const graphOf = (sets: PurgeSeedDataset[]) => loader.buildDependencyGraph([...new Set(sets.map((d) => String(d.object)))]);
             const quiet = () => { /* an unidentifiable record is not an earlier row */ };
-            const { count } = await countSeedRows({ engine: ql, datasets, graph: await graphOf(datasets), organizationId, report: quiet });
-            if (count === 0) return undefined;
+            const { count, kept } = await countSeedRows({
+                engine: ql,
+                datasets,
+                graph: await graphOf(datasets),
+                organizationId,
+                report: quiet,
+                warn: (message) => ctx.logger?.warn?.(`[MarketplaceInstallLocal] ${appId}: counting an earlier install's sample rows: ${message}`),
+            });
+            if (count === 0 && !kept) return undefined;
             // Which languages: each locale's own datasets, asked for ANY row.
             const byLocale = new Map<string, PurgeSeedDataset[]>();
             for (const dataset of datasets) {
@@ -9244,7 +9277,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 const match = await matchSeedRows({ engine: ql, datasets: sets, graph: await graphOf(sets), organizationId, report: quiet, firstOnly: true });
                 if (match.rows.length > 0) locales.push(locale);
             }
-            return { count, locales };
+            return { count, locales, ...(kept ? { kept } : {}) };
         } catch (err: any) {
             ctx.logger?.warn?.(
                 `[MarketplaceInstallLocal] ${appId}: whether an earlier install left sample rows behind could not be counted `

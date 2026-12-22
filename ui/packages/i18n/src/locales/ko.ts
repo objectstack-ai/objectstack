@@ -16,6 +16,7 @@ const ko = {
   },
   // objectui#2600 B5 — capability picker scope group headers (labels come from the capability registry).
   capability: {
+    administratorNotice: "“{{capability}}” 권한이 포함됩니다. 보유자는 모든 권한 세트와 직위가 부여하는 권한을 바꿀 수 있습니다. 관리자로 지정할 만한 사람에게만 부여하세요.",
     label: {
       manage_users: "사용자 관리",
       manage_org_users: "조직 사용자 관리",
@@ -33,7 +34,7 @@ const ko = {
     description: {
       manage_users: "플랫폼 전체에서 사용자를 생성, 편집, 비활성화합니다.",
       manage_org_users: "호출자 조직 내의 구성원을 관리합니다.",
-      manage_metadata: "개체, 보기, 흐름 및 기타 메타데이터를 작성하고 게시합니다.",
+      manage_metadata: "개체, 보기, 흐름 및 기타 메타데이터를 작성하고 게시합니다. 보유자는 모든 권한 세트와 직위가 부여하는 권한을 바꿀 수 있으므로 관리자로 지정할 만한 사람에게만 부여하세요.",
       manage_platform_settings: "전역 플랫폼 설정(메일, 스토리지, AI, 라이선스 등)과 플랫폼 전용 설정 페이지를 구성합니다.",
       setup_access: "설정 앱에 들어갑니다.",
       setup_write: "테넌트 및 설정 페이지의 변경 사항을 저장합니다.",
@@ -3356,6 +3357,8 @@ const ko = {
         serviceUnavailable: "서버 문제로 지금은 로그인할 수 없습니다. 잠시 후 다시 시도하세요. 문제가 계속되면 관리자에게 문의하세요.",
         passwordTooShort: "이 비밀번호는 이 시스템의 최소 길이보다 짧습니다. 더 긴 비밀번호를 사용하거나 관리자에게 최소 길이를 문의하세요.",
         passwordTooLong: "이 비밀번호는 이 시스템에서 허용하는 길이보다 깁니다. 더 짧은 비밀번호를 사용하세요.",
+        defaultPasswordChoice: "개발 전용 기본 비밀번호이므로 이 시스템에서 사용할 수 없습니다. 다른 비밀번호를 사용하세요.",
+        defaultPasswordSignIn: "개발 전용 기본 비밀번호이므로 이 시스템에 로그인할 때 사용할 수 없습니다. 서버 운영 담당자가 \"os user set-password\" 명령으로 새 비밀번호를 설정할 수 있습니다.",
         invalidCredentials: "잘못된 이메일 또는 비밀번호입니다. 여러 번 실패하면 잠시 동안 로그인이 일시 중지됩니다. 비밀번호를 잊으셨나요? 재설정하면 바로 로그인할 수 있습니다.",
         invalidCredentialsNoMail: '잘못된 이메일 또는 비밀번호입니다. 여러 번 실패하면 잠시 동안 로그인이 일시 중지됩니다. 비밀번호를 잊으셨나요? 관리자에게 재설정을 요청하세요.',
         emailNotVerified: "로그인하기 전에 이메일을 확인하세요.",
