@@ -20,7 +20,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { StrictAnyComponentSchema, safeValidateSchema } from '../zod/index.zod.js';
-import { RowTableColumnSchema } from '../zod/product-blocks.zod.js';
+import { RowTableColumnSchema, RowTableRowActionSchema } from '../zod/product-blocks.zod.js';
 
 const BINDING = { provider: 'api', read: { url: '/api/v1/cloud/home' }, path: 'data' };
 
