@@ -1315,9 +1315,15 @@ and the names of those it built as `builtIndexes`. When nothing is left to apply
 but one of them is refused, could not be read or cannot be built by this server,
 its `message` is `in_sync_partial`.
 
-MariaDB, and MySQL before 8.0.13, cannot build the indexes on `sys_setting` and
-`sys_notification_preference`, which need a functional key part. There the plan
-says so on their lines, with the server's version, and they are no work for
+MariaDB cannot replace the declared index on `sys_setting` and
+`sys_notification_preference`, because it has no functional key parts. MariaDB
+10.3 and later build a second one beside it instead, over the rows with no
+`user_id`: `uniq_sys_setting_userless` and
+`uniq_sys_notification_preference_userless`. The plan lists them under those
+names, with `WHERE user_id IS NULL`.
+
+MySQL before 8.0.13, and MariaDB before 10.3, can build neither form. There the
+plan says so on their lines, with the server's version, and they are no work for
 `apply`. The declared index stays, and it lets rows with an empty `user_id`
 repeat; `os migrate duplicates` lists such rows.
 
