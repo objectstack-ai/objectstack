@@ -671,7 +671,7 @@ export function flattenedFormItemRemedy(
  *  - `'this-server'`: the running server prints the text, so it serves
  *    protocol 19 and only those steps are named.
  *  - `'switched'`: the census is read over a database whose switch is recorded
- *    ({@link formTypeSwitchRecorded}). Only a protocol-19 server's steps are
+ *    ({@link storedFormServingOf}). Only a protocol-19 server's steps are
  *    named there too.
  *  - `'unknown'`: the census is read by the protocol-19 CLI over a database an
  *    18.x server may still serve, since a protocol-19 server does not start on
@@ -686,23 +686,26 @@ function runAgain(serving: StoredFormServing): string {
 }
 
 /**
- * [ADR-0159 D7] Whether this database records the protocol-19 form switch: the
- * verified `sys_migration` row the upgrade command writes, or the birth marker
- * of a database created on protocol 19. The question the boot guard asks, by
- * the same key and the same predicate. A read that cannot be made or that
- * fails answers `false`: not known to have switched.
+ * [ADR-0159 D7; #42820] What the census knows of the server that will take its
+ * steps, read from the recorded protocol-19 form switch: the verified
+ * `sys_migration` row the upgrade command writes, or the birth marker of a
+ * database created on protocol 19. The question the boot guard asks, by the
+ * same key and the same predicate. `'unknown'` for a row that is absent or not
+ * verified, and for a read that cannot be made or that fails: the census then
+ * names both releases' steps, so nothing is concluded from a read that did not
+ * answer.
  */
-export async function formTypeSwitchRecorded(engine: unknown): Promise<boolean> {
+export async function storedFormServingOf(engine: unknown): Promise<Exclude<StoredFormServing, 'this-server'>> {
     const reader = engine as { findOne?: (object: string, query: Record<string, unknown>) => Promise<unknown> } | null | undefined;
-    if (typeof reader?.findOne !== 'function') return false;
+    if (typeof reader?.findOne !== 'function') return 'unknown';
     try {
         const row = await reader.findOne(DATA_MIGRATION_FLAG_OBJECT, {
             where: { id: FORM_TYPE_SWITCH_MIGRATION_ID }, context: { isSystem: true },
         }) as DataMigrationFlag | null | undefined;
-        if (!row || row.id !== FORM_TYPE_SWITCH_MIGRATION_ID) return false;
-        return isDataMigrationFlagVerified({ ...row, blocking: Number(row.blocking ?? Number.NaN) });
+        if (!row || row.id !== FORM_TYPE_SWITCH_MIGRATION_ID) return 'unknown';
+        return isDataMigrationFlagVerified({ ...row, blocking: Number(row.blocking ?? Number.NaN) }) ? 'switched' : 'unknown';
     } catch {
-        return false;
+        return 'unknown';
     }
 }
 

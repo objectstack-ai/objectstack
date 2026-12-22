@@ -144,15 +144,14 @@ import { installedManifestsOfEngine } from './installed-manifests.js';
 import { customizationPairEnsureRefusal, kernelPackageScope, type PairRegistry } from './protocol-customization-package.js';
 import {
     acceptsNoSave,
-    formTypeSwitchRecorded,
     orderedFormRowsAt,
     readEffectiveForms,
     storedFormPlaces,
+    storedFormServingOf,
     unreadableFormRemedy,
     type FormReadHost,
     type OrderedFormRow,
     type StoredFormPlace,
-    type StoredFormServing,
 } from './protocol-form-reads.js';
 import { protocolHost, type ProtocolHost } from './protocol-host.js';
 import { storedFormBodyRefusals, type StoredFormBodyRefusal } from './protocol-stored-form-bodies.js';
@@ -1779,7 +1778,7 @@ function collectFormActionTargets(value: unknown, out: Set<string>, depth = 0): 
  * decides nothing else: which rows hold the upgrade is the plan's.
  */
 export async function listStoredForms(host: StoredFormCensusHost): Promise<StoredFormCensus> {
-    const serving: StoredFormServing = await formTypeSwitchRecorded(host.engine) ? 'switched' : 'unknown';
+    const serving = await storedFormServingOf(host.engine);
     const places = await storedFormPlaces(host);
     const installed = installedManifestsOfEngine(host.engine);
     // The forms the read serves today, by package and name: the list the doors
