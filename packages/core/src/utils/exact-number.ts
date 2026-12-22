@@ -9,8 +9,9 @@
  * `9007199254740992`, which is another row's key. For an amount that is a
  * rounding; for a key it is a different record, so every seam that turns a
  * key's text into a number asks {@link exactNumberOf} first and keeps the text
- * when there is no such number: the engine's `where.id`, and the SQL driver's
- * read of the `id` column.
+ * when there is no such number: the engine's `where.id`, the SQL driver's read
+ * of the `id` column, and the analytics group key over that column
+ * ({@link presentRecordKey}, the one rule of both reads).
  */
 
 /** A decimal literal, as a database client or a JSON number spells one. */
@@ -45,6 +46,14 @@ export function exactNumberOf(text: string): number | undefined {
   const read = Number(text);
   if (!Number.isFinite(read) || isInexactInteger(read)) return undefined;
   return decimalValue(String(read)) === value ? read : undefined;
+}
+
+/**
+ * A stored `id` as a row presents it: a number while a number names it
+ * exactly, else its text. A value that is not decimal text is returned as given.
+ */
+export function presentRecordKey(value: unknown): unknown {
+  return typeof value === 'string' ? exactNumberOf(value.trim()) ?? value : value;
 }
 
 /**
