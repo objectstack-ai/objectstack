@@ -769,8 +769,9 @@ export class SequenceSemanticsFacet {
       const insertsOnly = databaseKeyed && conflictColumns.some((c) => formatted[c] === undefined || formatted[c] === null);
       const columnsToMerge = mergeColumns.length > 0 ? mergeColumns : noopMergeColumns;
       // …and that plain INSERT still refuses a conflict target nothing backs,
-      // as every dialect does when there is something to merge.
-      if (columnsToMerge.length === 0 || insertsOnly) await this.assertConflictTargetBackedWithoutClause(object, writeTable, conflictColumns);
+      // as every dialect does when there is something to merge. A target that is
+      // the database's own key is not asked about: SQLite's has no index to list.
+      if (insertsOnly ? !conflictColumns.includes(idColumn) : columnsToMerge.length === 0) await this.assertConflictTargetBackedWithoutClause(object, writeTable, conflictColumns);
 
       // [#21185] The fence for THIS attempt: the tenant column, and the value
       // the row is written under in storage form (what the statement sends).
