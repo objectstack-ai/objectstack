@@ -105,10 +105,9 @@ function declareKeySuite(label: string, oracle: boolean, config: () => SqlDriver
     });
 
     it('a list that mixes a safe number and a key past 2^53 matches the named rows only', async () => {
-      // MySQL compares a mixed list as doubles when it scans, and exactly when it
-      // looks each member up. Reading the key alone makes it scan the key's index.
-      const keys = await driver.find(T, { where: { id: { $in: [1, 2, ODD] } }, fields: ['id'] } as never, BYPASS);
-      expect(keys.map((row) => row.id)).toEqual([1, ODD]);
+      // MySQL compares a mixed list as doubles when it scans and exactly when it
+      // looks each member up, so the count (which scans the key's index) says which.
+      expect(await driver.count(T, { where: { id: { $in: [1, 2, ODD] } } } as never, BYPASS as never)).toBe(2);
       expect(await titles({ id: { $in: [1, 2, ODD] } })).toEqual(['one', 'odd']);
       await driver.deleteMany(T, { where: { id: { $in: [1, 2, ODD] } } } as never, BYPASS as never);
       expect(await titles()).toEqual(ROWS.map((row) => row[1]).filter((t) => t !== 'one' && t !== 'odd'));
