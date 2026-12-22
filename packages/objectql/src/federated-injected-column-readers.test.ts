@@ -425,11 +425,23 @@ const READERS: Record<string, Row> = {
   },
   'plugin.ts#registerAuditHooks :: created_by': {
     disposition: 'writer',
-    why: 'stamps the acting user onto a record the caller writes; it reads nothing',
+    why: 'stamps the acting user onto a record the caller writes, where the object has the column (`isStampableColumn`); it reads nothing',
   },
   'plugin.ts#registerAuditHooks :: updated_by': {
     disposition: 'writer',
-    why: 'stamps the acting user onto a record the caller writes; it reads nothing',
+    why: 'stamps the acting user onto a record the caller writes, where the object has the column (`isStampableColumn`); it reads nothing',
+  },
+  'plugin.ts#registerAuditHooks :: created_at': {
+    disposition: 'writer',
+    why: 'stamps the write instant onto a record the caller writes, where the object has the column (`isStampableColumn`); it reads nothing',
+  },
+  'plugin.ts#registerAuditHooks :: updated_at': {
+    disposition: 'writer',
+    why: 'stamps the write instant onto a record the caller writes, where the object has the column (`isStampableColumn`); it reads nothing',
+  },
+  'plugin.ts#registerAuditHooks :: isFederatedObject()': {
+    disposition: 'not-a-read',
+    why: '[#42787] picks which timestamps a write may stamp: a table the platform makes has both, a federated one is asked per column; it reads no row',
   },
   'engine-compatibility-api.ts#applyPublishedColumnChanges :: isFederatedObject()': {
     disposition: 'not-a-read',
@@ -648,6 +660,10 @@ const READERS: Record<string, Row> = {
   'federated-object.ts#isFederatedUnprovisionedInjectedColumn :: resolveInjectedColumnProvenance()': {
     disposition: 'definition',
     why: 'the general predicate reads the registry provenance and names no column',
+  },
+  'federated-object.ts#isStampableColumn :: isFederatedUnprovisionedInjectedColumn()': {
+    disposition: 'definition',
+    why: '[#42787] the write-side question: the general predicate, or a columnMap entry that names the remote column',
   },
 };
 
