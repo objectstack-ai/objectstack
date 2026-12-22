@@ -469,7 +469,7 @@
       "title": "Filtered roll-up summaries recompute only through their own filter",
       "since": "v16",
       "status": "active",
-      "revision": 8,
+      "revision": 9,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -486,7 +486,7 @@
         "boot the showcase on its own port and DB (dogfood §0); sign in as the dev admin",
         "GET /api/v1/data/showcase_expense_report for EXP-2001 and record all six roll-ups: total_amount (unfiltered SUM), approved_amount (SUM where status=approved), reimbursable_amount (SUM where billable=true), line_count (unfiltered COUNT), rejected_count (COUNT where status=rejected), over_limit_count (COUNT where amount >= 500)",
         "GET the child showcase_expense_line rows for that report — their parent field is `expense_report` (the roll-up's auto-detected child key, examples/app-showcase/src/data/objects/expense-report.object.ts) — and independently recompute each roll-up from them",
-        "PATCH one line's status approved→rejected over /api/v1/data/showcase_expense_line/:id; re-read the parent and recompute again",
+        "first sign off EXP-2001's pending approval request, or use a draft report of your own: a report under approval is locked, and its lines with it (QA run #42764). Then PATCH one line's status approved→rejected over /api/v1/data/showcase_expense_line/:id; re-read the parent and recompute again",
         "PATCH a different line's billable true→false; re-read the parent",
         "DELETE one line; re-read the parent — a delete must move every roll-up whose filter matched the deleted row, including the unfiltered total",
         "on a writable base: POST /api/v1/packages to create a scratch base, author a parent object with a filtered summary field over a child object into it — both NAMED with the base's namespace prefix: POST /api/v1/packages derives the namespace from the id's last segment (deriveNamespaceFromPackageId: com.qa.rollup → rollup, so rollup_parent / rollup_child), and publish-drafts refuses an unprefixed object NAMESPACE_PREFIX, so the Studio edit below would never reach the persisted metadata (an active PUT /meta/object?package= saves the unprefixed name anyway — the open product defect #24547; do not read that save as a prefix-free fixture), then in Studio's visual filter editor edit that summary field's child-row filter (Studio Data › the parent object › Form › the summary field › Properties › 'Filter (rows to aggregate)'), save — the edit is a draft until 'Publish all' — publish, and re-read the persisted metadata over the meta API. ⛔ Not POST /packages/com.example.showcase/duplicate — it answers 422 DUPLICATE_SOURCE_NOT_A_BASE (#14451); that refusal is reached only with the door's body { targetPackageId } (packages/runtime/src/domains/packages.ts), since a body without it answers 400 'Body { targetPackageId } is required' first"
@@ -583,6 +583,12 @@
           "date": "2026-11-15",
           "change": "step-text correction, no clause change. steps[6] names the duplicate door's body {targetPackageId}, without which it answers 400 before the 422 the step cites. Read from source at base 895783a1. Source records: QA record #33853 (comment 6894307378) on #33761. Batch D of the #33761 close-out, card #33966",
           "ref": "#33984"
+        },
+        {
+          "revision": 9,
+          "date": "2026-12-22",
+          "change": "steps[3]: the seeded report EXP-2001 is locked by its own pending approval, so its lines are written only once that request is decided. QA record #42764. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -591,7 +597,7 @@
       "title": "Every demonstrable flow node type authors in the designer, executes in a run, and surfaces its step in run logs",
       "since": "v15",
       "status": "active",
-      "revision": 17,
+      "revision": 18,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -604,7 +610,7 @@
         ],
         "knownGaps": [
           "parallel_gateway / join_gateway / boundary_event are deliberately NOT in the matrix: BPMN-interop lowering targets whose author-facing forms are the ADR-0031 structured containers — waived with reasons in examples/app-showcase/src/coverage.ts FLOW_NODE_WAIVERS, and the coverage test enforces every OTHER enum member is authored",
-          "showcase_fan_out_notify (the parallel + http owner in the map above) posts to Slack and needs outbound egress. On an egress-denied runner, prove parallel on another run that carries it (showcase_nested_fan_out_reminders — a loop-body parallel), and record http as blocked(environment) rather than FAIL when its only located steps failed for want of egress (#21784 FE13). http itself is provable without egress on a SELF-PINGING scratch flow: register (POST /api/v1/automation) start → http {method: 'GET', url: 'http://127.0.0.1:<OS_PORT>/api/v1/health'} → end, trigger it (POST /api/v1/automation/<name>/trigger), read the run (http step success), then DELETE /api/v1/automation/<name> — measured on main c91af8ed6: 200, run completed, http success",
+          "showcase_fan_out_notify (the parallel + http owner in the map above) posts to Slack and needs outbound egress. On an egress-denied runner, prove parallel on another run that carries it (showcase_nested_fan_out_reminders — a loop-body parallel), and record http as blocked(environment) rather than FAIL when its only located steps failed for want of egress (#21784 FE13). http itself is provable without egress on a SELF-PINGING scratch flow: save (PUT /api/v1/meta/flow/<name>?package=<a writable package>; POST /api/v1/automation is retired, #38174) start → http {method: 'GET', url: 'http://127.0.0.1:<OS_PORT>/api/v1/health'} → end, trigger it (POST /api/v1/automation/<name>/trigger), read the run (http step success), then delete it — measured on main c91af8ed6 through the retired door: 200, run completed, http success",
           "no pin scores a full clause of this item (RUNNER rule 6, a pin scores only the layer it drives; the theme-B rule), so the item carries no automated ref. packages/qa/dogfood/test/flow-node.dogfood.test.ts runs ONE update_record node over the HTTP trigger, with its input variable wired into the filter (the target stamped, the bystander untouched). That is one variant of acceptance[1]'s twenty-one, and no clause scores a single variant. automated may return when a pin drives the whole matrix, the palette feed or the unknown-type contract"
         ]
       },
@@ -642,7 +648,7 @@
         "webhook chain: POST /api/v1/automation/hooks/showcase_inbound_task_webhook/intake with a valid x-objectstack-signature to exercise create_record — the door accepts only the timestamped form t=UNIX_SECONDS,v1=HEX, the HMAC-SHA256 of 'T.RAW_BODY'; a body-only HMAC (sha256=HEX, the HMAC-SHA256 of the raw body) answers 401 INVALID_SIGNATURE, logged as the cause 'signature-body-only', and a bare hex HMAC with no prefix is 'signature-malformed', the same 401 (packages/triggers/trigger-api/src/api-trigger.ts verifyInboundSignature) — the flow names its secret (config.secretRef: 'SHOWCASE_WEBHOOK_SECRET'), so boot with that environment variable set to a value of your choosing and sign with it; unset, the hook answers 503. The body must carry title AND project (a showcase_project id): the flow maps project as optional (has(record.project) ? … : null) but showcase_task requires it, so a body without project runs and its create_record fails 'Project is required' (QA runs #33853 and #33914)",
         "for EACH variant: GET the owning flow's runs (GET /api/v1/automation/<name>/runs + /runs/:runId) and locate a step whose nodeType equals the variant; record run id, step status, and — for suspending types — the paused-then-resumed transition",
         "screenshot the Runs panel of one composite run (showcase_project_escalation or showcase_fan_out_notify) showing the container-nested steps",
-        "unknown-type probe (the late-binding contract, ruled status quo in #7545): POST /api/v1/automation a flow whose one non-start node carries type 'bogus_node' — capture the HTTP status and the server log record the registration emits, then POST /api/v1/automation/<that flow>/trigger and read GET /api/v1/automation/<that flow>/runs/:runId"
+        "unknown-type probe: PUT /api/v1/meta/flow/showcase_custom_qa_bogus?package=com.example.showcase.custom (ensure the pair first, RUNNER.md) with a flow whose one non-start node carries type 'bogus_node' — capture the status, the code and the rule, then GET /api/v1/automation/showcase_custom_qa_bogus. Then the late-binding leg, on a second boot with OS_ALLOW_UNLINTED_METADATA_WRITES=1 over its own DB: the same PUT, the server log record the registration emits, POST /api/v1/automation/<that flow>/trigger and GET /api/v1/automation/<that flow>/runs/:runId"
       ],
       "acceptance": [
         {
@@ -676,14 +682,14 @@
           "evidence": "tagged step excerpts"
         },
         {
-          "clause": "an UNKNOWN node type is late-bound, not refused — and a run reads that as PASS BY DESIGN (maintainer ruling on #7545, 2026-08-11: registration-time soft-fail on an unknown node type is the intended posture, 'deliberate late binding with a declaration — not tolerance masking an error'). The contract has four parts and ALL FOUR must hold: (1) POST /api/v1/automation with type 'bogus_node' answers 200 and really registers the flow; (2) the registration emits a located WARN whose message carries the load-bearing phrase 'no registered executor or descriptor' and names the offending flow, with unknownTypes + the FULL knownTypes vocabulary in the record's structured meta slot (#6654 — both lists ride meta, never the message text); (3) triggering that flow answers success:false carrying the NO_EXECUTOR-class message \"No executor registered for node type 'bogus_node'\"; (4) the run is recorded status 'failed', with the offending step status 'failure' and error.code 'NO_EXECUTOR'. Rationale, do not re-litigate: ADR-0018 §M1 has registerFlow() soft-validate node types against the live registry ('warn, don't hard-fail') so a flow authored against a currently-absent plugin still registers, and #4771 is the ordering incident that seam protects — the check fires only once sealNodeTypeVocabulary() has closed the vocabulary, and only for an ENABLED flow",
+          "clause": "an UNKNOWN node type is refused where the flow is saved, and a flow that got past that gate still fails loudly. At the save: PUT /api/v1/meta/flow with type 'bogus_node' answers 422 INVALID_METADATA under the rule flow-node-type-no-executor, located at the node's type and naming the types this deployment runs, and stores nothing. Behind the gate, a definition that did reach the engine (stored before the rule, or saved with OS_ALLOW_UNLINTED_METADATA_WRITES=1) is late-bound, and there the maintainer ruling on #7545 (2026-08-11) still holds: registration soft-fails, 'deliberate late binding with a declaration — not tolerance masking an error'. That leg has four parts and ALL FOUR must hold: (1) the let-through save answers 200 and really registers the flow; (2) the registration emits a located WARN whose message carries the load-bearing phrase 'no registered executor or descriptor' and names the offending flow, with unknownTypes + the FULL knownTypes vocabulary in the record's structured meta slot (#6654 — both lists ride meta, never the message text); (3) triggering that flow answers success:false carrying the NO_EXECUTOR-class message \"No executor registered for node type 'bogus_node'\"; (4) the run is recorded status 'failed', with the offending step status 'failure' and error.code 'NO_EXECUTOR'. Rationale, do not re-litigate: ADR-0018 §M1 has registerFlow() soft-validate node types against the live registry ('warn, don't hard-fail') so a flow authored against a currently-absent plugin still registers, and #4771 is the ordering incident that seam protects — the check fires only once sealNodeTypeVocabulary() has closed the vocabulary, and only for an ENABLED flow",
           "oracle": "api",
-          "verify": "from the unknown-type probe step, cite all four: the 200 + the stored flow read-back; the WARN record (message phrase + meta.unknownTypes + meta.knownTypes); the trigger response (HTTP 400) with success:false + its message; and the run detail status 'failed' with the NO_EXECUTOR step. The 200 at registration is the EXPECTED answer and is never on its own a finding — the finding is any of the other three parts missing",
-          "evidence": "registration status + WARN log record (message and meta) + trigger response + run-detail excerpt"
+          "verify": "from the unknown-type probe step, on the stock boot: the 422, its code and rule, and the 404 on GET of the flow (packages/lint/src/validate-flow-node-executors.ts#FLOW_NODE_TYPE_NO_EXECUTOR). Then cite all four parts of the late-binding leg: the 200 + the stored flow read-back; the WARN record (message phrase + meta.unknownTypes + meta.knownTypes); the trigger response (HTTP 400) with success:false + its message; and the run detail status 'failed' with the NO_EXECUTOR step. On the late-binding leg the 200 is the EXPECTED answer and is never on its own a finding — the finding is any of the other three parts missing. On the stock boot a 200 IS the finding: the gate stopped judging",
+          "evidence": "the stock 422 body and the 404 read-back + the let-through save status + WARN log record (message and meta) + trigger response + run-detail excerpt"
         }
       ],
       "negative": [
-        "the unknown-type probe going SILENT is the FAIL this clause guards — registration answering 200 with no WARN at all, or a WARN that drops the phrase 'no registered executor or descriptor' / omits meta.unknownTypes / omits the full meta.knownTypes vocabulary, is the #1887 silent-inert-node failure shape. So is the run side going quiet: a trigger answering success:true, a run not recorded 'failed', or a failed run whose step carries no NO_EXECUTOR error code. ⛔ The 200 itself is NOT a finding — #7545 ruled the registration-time soft-fail intended (ADR-0018 §M1, #4771); a run reporting FAIL on the 200 alone is misreading this item"
+        "the unknown-type probe going SILENT is the FAIL this clause guards — a stock save answering 2xx, or on the let-through leg registration answering 200 with no WARN at all, or a WARN that drops the phrase 'no registered executor or descriptor' / omits meta.unknownTypes / omits the full meta.knownTypes vocabulary, is the #1887 silent-inert-node failure shape. So is the run side going quiet: a trigger answering success:true, a run not recorded 'failed', or a failed run whose step carries no NO_EXECUTOR error code. ⛔ On the let-through leg the 200 itself is NOT a finding — #7545 ruled the registration-time soft-fail intended (ADR-0018 §M1, #4771); a run reporting FAIL on that 200 alone is misreading this item"
       ],
       "traps": [
         "wrong-panel",
@@ -700,7 +706,7 @@
         "packages/runtime/src/route-ledger.ts (GET /automation/actions, POST /automation/:name/trigger, GET /automation/:name/runs)",
         "docs/adr/0018-unified-node-action-registry.md §M1 (registerFlow() soft-validates node types against the live registry — 'warn, don't hard-fail')",
         "packages/services/service-automation/src/engine.ts#registerFlow (registerFlow's ADR-0018 §M1 comment + the post-seal warn branch; warnUnknownNodeTypes's message and its unknownTypes/knownTypes meta; the NO_EXECUTOR step error in executeNode)",
-        "#7545 (maintainer ruling 2026-08-11 — status quo upheld: soft-fail at registration is the intended posture, so 200-on-unknown-type is pass-by-design)"
+        "#7545 (maintainer ruling 2026-08-11 — soft-fail at registration is the intended posture for a definition that reaches the engine; the save door in front of it now refuses one: packages/lint/src/validate-flow-node-executors.ts#FLOW_NODE_TYPE_NO_EXECUTOR)"
       ],
       "history": [
         {
@@ -789,6 +795,12 @@
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): the copy's place. Measured on the showcase at 54f3450e: New similar from a base flow's ⋯ menu sends POST /api/v1/automation/NAME/clone with {name, label} and lands on /studio/com.example.showcase.custom/metadata/flow/COPY; the base's Flow list lists the copy with the Source badge 'New' and its row opens the pair's address; opened under the base's address the copy shows the chip 'In com.example.showcase.custom'. The palette itself was not re-driven. No clause changed.",
           "ref": "#40018"
+        },
+        {
+          "revision": 18,
+          "date": "2026-12-22",
+          "change": "the unknown-type probe follows the product: a save naming a node type no executor runs is refused. steps[9], acceptance[5], negative[0], source[7] to [9] and a new source row: POST /api/v1/automation retired (#38174), and since the publish gate runs flow-node-type-no-executor (packages/lint/src/validate-flow-node-executors.ts) PUT /api/v1/meta/flow answers 422 INVALID_METADATA and stores nothing. The four late-binding parts (#7545) are kept as the leg behind OS_ALLOW_UNLINTED_METADATA_WRITES=1, where QA record #42764 read all of them. fixtures.knownGaps[1]: the self-pinging flow is made through the metadata door. Not re-run",
+          "ref": "#42853"
         }
       ],
       "enumSource": {
@@ -955,7 +967,7 @@
       "title": "A failing node inside try_catch is handled (catch region, $error binding) and the failed attempt is still recorded; outside it fails the run loudly",
       "since": "v16",
       "status": "active",
-      "revision": 8,
+      "revision": 9,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -973,7 +985,7 @@
         "handled case: POST a showcase_task carrying its required `project` (a seeded showcase_project id; without it the create answers 400 VALIDATION_FAILED 'Project is required'), status 'in_review' and an assignee, then fire showcase_resilient_sync on demand: POST /api/v1/automation/showcase_resilient_sync/trigger {\"params\": {\"taskId\": <the task's id>, \"title\": <its title>}} — its try-region http node fails against the unroutable host, retries, then the catch region runs. Since #32161 the flow is not fired by the task's save: an inline push retried on a save's path is refused at publish (`flow-after-save-inline-retry`)",
         "GET /api/v1/automation/showcase_resilient_sync/runs/:runId — record the overall status, the try_catch container step's own status, EVERY step carrying regionKind='try' (nodeId, status, error, retryAttempt) in log order, the catch step's status/regionKind, and the run duration",
         "re-read the task over /api/v1/data/showcase_task/:id — sync_status and sync_error",
-        "unhandled case: POST /api/v1/automation a minimal autolaunched probe flow (start → http POST to the same unroutable URL, NOT wrapped in try_catch → end) — the door takes no package selector, so the probe lands package-unbound (fixtures.requires[1]). Fire it from a TRIGGER (a record-change specimen, or a shipped trigger-fired flow such as showcase_declarative_connector_ping / showcase_task_completed_rest_ping) — ⛔ NOT via POST /api/v1/automation/<probe>/trigger, because clause 7 cannot observe an api-triggered failure: the ERROR line exists precisely because no caller holds the result, and a manual/api trigger returns the envelope to its caller. Use the api-triggered run for clauses 5-6 (run status and run-level error) if convenient, but score clause 7 from a trigger-fired specimen",
+        "unhandled case: PUT /api/v1/meta/flow/<probe>?package=<the writable package of fixtures.requires[1]> a minimal probe flow (start → http POST to the same unroutable URL, NOT wrapped in try_catch → end). Fire it from a TRIGGER (a record-change specimen, or a shipped trigger-fired flow such as showcase_declarative_connector_ping / showcase_task_completed_rest_ping) — ⛔ NOT via POST /api/v1/automation/<probe>/trigger, because clause 7 cannot observe an api-triggered failure: the ERROR line exists precisely because no caller holds the result, and a manual/api trigger returns the envelope to its caller. Use the api-triggered run for clauses 5-6 (run status and run-level error) if convenient, but score clause 7 from a trigger-fired specimen",
         "GET the probe run: overall status and the run-level error",
         "open the designer Runs panel for both runs; screenshot the failed step marked with its error and the catch-body nesting",
         "capture the server log lines for the probe run's failure"
@@ -1040,7 +1052,7 @@
         "packages/services/service-automation/src/builtin/try-catch-node.ts#childSteps (failed attempts accumulated across the retry ladder and folded into childSteps ahead of the surviving region's steps)",
         "packages/services/service-automation/src/builtin/try-catch-failed-attempt-steps.test.ts#container (the #7546 unit pins, including 'a recovered container still reports success')",
         "objectui packages/app-shell/src/views/metadata-admin/previews/FlowRunsPanel.tsx (run-level string error vs step-level {code,message})",
-        "packages/runtime/src/route-ledger.ts (POST /automation — automation.create)",
+        "packages/runtime/src/route-ledger.ts (POST /automation retired by #38174: a new flow is created by PUT /meta/flow/:name?package=)",
         "#7546 (maintainer ruling 2026-08-11 — surface the failed try-region's steps; Option C's 'recovered' container status NOT adopted)"
       ],
       "history": [
@@ -1066,6 +1078,12 @@
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): the fixture named the retired package-less door and Studio's retired org scope (FOLLOW-UPS §20). Measured on the showcase at 54f3450e: POST /api/v1/automation answers 404 ENDPOINT_NOT_FOUND, PUT /api/v1/meta/flow/NAME naming no package answers 422, and /studio/~org lands on the Loose list. Only this fixture line changed: a step that still creates its probe through the retired door waits on FOLLOW-UPS §21's re-measure. No clause changed.",
           "ref": "#40018"
+        },
+        {
+          "revision": 9,
+          "date": "2026-12-22",
+          "change": "steps[4] and source[7] stop naming POST /api/v1/automation as the create door, as fixtures.requires[1] already does (#38174, 404 ENDPOINT_NOT_FOUND): the probe is saved into a writable package. QA record #42764. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -1074,7 +1092,7 @@
       "title": "Screen flow round-trip: action trigger → paused run → rendered dialog → resume with inputs → persisted write",
       "since": "v16",
       "status": "active",
-      "revision": 8,
+      "revision": 9,
       "priority": "P1",
       "surface": "browser",
       "personas": [
@@ -1092,7 +1110,7 @@
       "steps": [
         "boot the showcase on its own port and DB (dogfood §0); sign in as the dev admin; open /apps/com.example.showcase/showcase_task (the app segment is the package id; the older /apps/showcase_app/… name form is an alias the console rewrites to it: ui/packages/app-shell/src/utils/appRoute.ts appAddressSegment)",
         "start capturing POSTs to /api/v1/automation/**",
-        "open the first row's action menu ([data-testid=row-action-trigger]) and click row-action-showcase_bulk_reassign",
+        "right-click the first row to open its menu ([data-testid=row-context-menu]; a list page draws no row-action-trigger button since #35554) and choose the showcase_bulk_reassign entry",
         "record the launch POST — POST /api/v1/actions/showcase_task/showcase_bulk_reassign (the action door; see clause 1) — and GET /api/v1/automation/showcase_reassign_wizard/runs to find the new run — status must be paused",
         "GET /api/v1/automation/showcase_reassign_wizard/runs/:runId/screen and record the served screen contract",
         "the console renders the screen as a dialog: screenshot it (heading 'New Assignee')",
@@ -1213,6 +1231,12 @@
           "date": "2026-11-14",
           "change": "steps[0] opens the console under the package-id app segment (/apps/com.example.showcase/…; the app-name segment is an alias, appRoute.ts). acceptance[0] and [6] verify: the run read has no current-node field (packages/spec/src/automation/execution.zod.ts ExecutionLogSchema), so the parked node 'collect' is read from the screen contract and the step log. No clause changed. Read from source at base 87330e89. Source record: QA record #33096 (comment 6851700388) on #32908. Batch E of the #32908 close-out, card #33331",
           "ref": "#33331"
+        },
+        {
+          "revision": 9,
+          "date": "2026-12-22",
+          "change": "steps[2]: a list page draws no row button, the row's actions are its context menu (#35554; ui/packages/app-shell/src/views/ObjectView.listOnlyRecordPage-33219.test.tsx opens it the same way). QA record #42764. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -1761,7 +1785,7 @@
       "title": "The flow-dispatch HTTP status contract: every never-dispatched, ran-and-failed and non-terminal outcome answers its own status + ADR-0112 code, at every door that dispatches a flow",
       "since": "v17",
       "status": "active",
-      "revision": 18,
+      "revision": 19,
       "priority": "P1",
       "surface": "api",
       "personas": ["seeded admin (admin@objectos.ai / admin123)", "org member for the resume 403 arm — created by the admin with POST /api/v1/auth/admin/create-user and past its password change (POST /api/v1/auth/change-password): a held session answers 403 PASSWORD_RESET_REQUIRED, the right status for the wrong reason"],
@@ -1785,10 +1809,10 @@
         "TRIGGER, per row, against BOTH doors — POST /api/v1/automation/:name/trigger and the legacy POST /api/v1/automation/trigger/:name (the shape client.automation.trigger() calls): a name the deployment does not hold (404 RESOURCE_NOT_FOUND: the status table's 404 row names no code of its own, so the envelope carries the spec's status default, HttpStatusErrorCodeMap in packages/spec/src/api/errors.zod.ts); qa_always_fails; the disabled showcase_urgent_task_alert; qa_no_start_node (the recipe's step 2, refused at the metadata save since #32289, so nothing holds the name: 404 RESOURCE_NOT_FOUND \"Flow 'qa_no_start_node' not found\", the 404 row, never 422 FLOW_NO_START_NODE); qa_input_schema_invalid (the recipe's step 6: 422 FLOW_INPUT_SCHEMA_INVALID); a flow that succeeds — showcase_notify_owner with {\"params\": {\"ownerId\": <a user id>, \"message\": \"…\"}} answers 200 (not showcase_resilient_sync: on demand since #32161, it calls an unroutable host, answers only after its retry ladder, and its catch region writes onto the task its `taskId` names); showcase_reassign_wizard (pauses)",
         "record for every response the HTTP status AND error.code together — neither alone is the contract, and a run that captured only the status cannot tell 409 FLOW_DISABLED from any other 409",
         "on the 400 FLOW_FAILED responses, additionally record error.details.errorMessage and error.details.summary (the flow author's own text and the per-node accounting) — they are the documented payload of that row and the console reads them from exactly there",
-        "RESUME: trigger showcase_reassign_wizard with {\"params\": {\"recordId\": <a task id>, \"objectName\": \"showcase_task\"}} to obtain a live paused runId (without recordId the valid resume fails 400 FLOW_FAILED: its update_record filters on recordId), then drive each refusal arm against POST /api/v1/automation/:name/runs/:runId/resume — a valid resume, carrying the screen's required new_assignee (200, next screen or completion) — ⚠️ a BODYLESS resume is not a valid one on the stock wizard: it answers 400 INVALID_SCREEN_INPUT, the screen-input row below; a resume missing a required screen input (400 INVALID_SCREEN_INPUT); a resume whose signal writes the engine's `$` namespace (400 INVALID_SIGNAL) — spelled {\"inputs\": {\"new_assignee\": \"…\"}, \"output\": {\"$x\": 1}}, which lands as collect.$x. The screen check runs first (refuseInvalidScreenInput before applyResumeSignal, engine.ts), so the body must also satisfy the screen's required new_assignee: {\"output\": {\"$x\": 1}} alone answers 400 INVALID_SCREEN_INPUT (QA run #24779), as does a `$` key inside `inputs`; and a body carrying both `inputs` and `variables` is refused 400 VALIDATION_FAILED since #24594; a resume while the durable run store is unreadable (503 STORE_UNAVAILABLE) — the qa-flow-status-doors recipe's step 5, the table renamed away for that one resume and back before the re-read; a resume of an unknown runId (404 RUN_NOT_FOUND); a resume as the member persona, neither the trigger identity nor a resumeAuthority holder (403 PERMISSION_DENIED); and 409 RESUME_IN_PROGRESS, reproducible with a scratch screen flow start → screen(collect, required x) → http GET a local delay server (e.g. http://127.0.0.1:FREE-PORT/slow?s=6; boot the runtime with OS_EGRESS_ALLOWED_TARGETS=127.0.0.1, since an http node reaches a loopback target only when the operator allowlists it, and without it the node fails EGRESS_REFUSED before the second resume can land) → screen(collect2, required y) → end: send a second resume while the first is inside the http node (the engine's `resuming` guard holds for the whole continuation), and the second screen makes the intact suspension and a later resume observable (QA run #24596); and 409 RESUME_CHILD_PENDING, stageable with two runtime flows registered through POST /api/v1/automation: a parent whose `map` node runs an item flow that pauses at a screen — resume the PARENT's run while an item's child run is still paused, and the answer names that child run id to resume instead, nothing moving (packages/services/service-automation/src/run-resume.ts#MAP_ITEM_PENDING_REFUSAL_CODE; QA run #32949)",
+        "RESUME: trigger showcase_reassign_wizard with {\"params\": {\"recordId\": <a task id>, \"objectName\": \"showcase_task\"}} to obtain a live paused runId (without recordId the valid resume fails 400 FLOW_FAILED: its update_record filters on recordId), then drive each refusal arm against POST /api/v1/automation/:name/runs/:runId/resume — a valid resume, carrying the screen's required new_assignee (200, next screen or completion) — ⚠️ a BODYLESS resume is not a valid one on the stock wizard: it answers 400 INVALID_SCREEN_INPUT, the screen-input row below; a resume missing a required screen input (400 INVALID_SCREEN_INPUT); a resume whose signal writes the engine's `$` namespace (400 INVALID_SIGNAL) — spelled {\"inputs\": {\"new_assignee\": \"…\"}, \"output\": {\"$x\": 1}}, which lands as collect.$x. The screen check runs first (refuseInvalidScreenInput before applyResumeSignal, engine.ts), so the body must also satisfy the screen's required new_assignee: {\"output\": {\"$x\": 1}} alone answers 400 INVALID_SCREEN_INPUT (QA run #24779), as does a `$` key inside `inputs`; and a body carrying both `inputs` and `variables` is refused 400 VALIDATION_FAILED since #24594; a resume while the durable run store is unreadable (503 STORE_UNAVAILABLE) — the qa-flow-status-doors recipe's step 5, the table renamed away for that one resume and back before the re-read; a resume of an unknown runId (404 RUN_NOT_FOUND); a resume as the member persona, neither the trigger identity nor a resumeAuthority holder (403 PERMISSION_DENIED); and 409 RESUME_IN_PROGRESS, reproducible with a scratch screen flow start → screen(collect, required x) → http GET a local delay server (e.g. http://127.0.0.1:FREE-PORT/slow?s=6; boot the runtime with OS_EGRESS_ALLOWED_TARGETS=127.0.0.1, since an http node reaches a loopback target only when the operator allowlists it, and without it the node fails EGRESS_REFUSED before the second resume can land) → screen(collect2, required y) → end: send a second resume while the first is inside the http node (the engine's `resuming` guard holds for the whole continuation), and the second screen makes the intact suspension and a later resume observable (QA run #24596); and 409 RESUME_CHILD_PENDING, stageable with two flows saved through PUT /api/v1/meta/flow/NAME?package=com.qa.automation: a parent whose `map` node runs an item flow that pauses at a screen — resume the PARENT's run while an item's child run is still paused, and the answer names that child run id to resume instead, nothing moving (packages/services/service-automation/src/run-resume.ts#MAP_ITEM_PENDING_REFUSAL_CODE; QA run #32949)",
         "after each RETRYABLE refusal, re-read the run and confirm the suspension is STILL PAUSED and a later valid resume still works — 'the refusal left the suspension intact' is half of what those arms mean, and a status alone does not show it",
-        "cross-door: dispatch a disabled flow through POST /api/v1/actions/... with a type:'flow' action and through a declared type:'flow' endpoint, and record what each answers. No stock flow is reachable from all three doors, so each door takes its own: showcase_reassign_wizard through its declared action (POST /api/v1/actions/showcase_task/showcase_bulk_reassign), and showcase_inquiry_purge through its endpoint (POST /api/v1/apps/showcase/inquiries/purge, examples/app-showcase/src/system/apis/index.ts) — toggle each OFF first and back ON in teardown. The /actions door's 400 FLOW_FAILED row needs a type:'flow' action targeting qa_always_fails, which stock does not declare (its 422 FLOW_NO_START_NODE row is unreachable since PR #32273: packages/runtime/src/action-execution.ts#dispatchFlowAction probes the registry first and answers 404 for a flow the engine refused): author one into the recipe's package (PUT /api/v1/meta/action/NAME?package=com.qa.automation, the route QA run #25817 names) — the qa-flow-status-doors recipe does not carry that step. ⚠️ showcase_inquiry_purge really deletes: a dispatch that is NOT refused runs its predicate delete_record (multi: true) over every showcase_inquiry whose status is 'closed' (examples/app-showcase/src/automation/flows/index.ts). POST the purge endpoint only while the flow is toggled OFF, never again after teardown re-enables it, and run this leg on the run's own throwaway DB",
-        "SAVE a start-less flow at the automation door: POST /api/v1/automation with the recipe's step 2 body renamed qa_no_start_node_save (a name nothing stored), record the status, error.code and message, then GET /api/v1/automation/qa_no_start_node_save; and the recipe's step 2 PUT, recording its status and the rule it names",
+        "cross-door: dispatch a disabled flow through POST /api/v1/actions/... with a type:'flow' action and through a declared type:'flow' endpoint, and record what each answers. No stock flow is reachable from all three doors, so each door takes its own: showcase_reassign_wizard through its declared action (POST /api/v1/actions/showcase_task/showcase_bulk_reassign), and showcase_inquiry_purge through its endpoint (POST /api/v1/apps/showcase/inquiries/purge, examples/app-showcase/src/system/apis/index.ts) — toggle each OFF first and back ON in teardown. The /actions door's 400 FLOW_FAILED row needs a type:'flow' action targeting qa_always_fails, which stock does not declare (its 422 FLOW_NO_START_NODE row is unreachable since PR #32273: packages/runtime/src/action-execution.ts#dispatchFlowAction probes the registry first and answers 404 for a flow the engine refused): author one into a package whose closure holds showcase_task, the pair com.example.showcase.custom (POST /api/v1/packages/com.example.showcase/ensure-customization, then PUT /api/v1/meta/flow/qa_always_fails_pair with the recipe's step 3 body under that name and PUT /api/v1/meta/action/NAME targeting it, both ?package=com.example.showcase.custom) — the qa-flow-status-doors recipe does not carry that step, and its own package does not fit: com.qa.automation declares no dependency on the showcase, so an action on showcase_task there is refused 422 object-reference-unknown (QA run #42764). ⚠️ showcase_inquiry_purge really deletes: a dispatch that is NOT refused runs its predicate delete_record (multi: true) over every showcase_inquiry whose status is 'closed' (examples/app-showcase/src/automation/flows/index.ts). POST the purge endpoint only while the flow is toggled OFF, never again after teardown re-enables it, and run this leg on the run's own throwaway DB",
+        "SAVE a start-less flow at the automation door: PUT /api/v1/automation/qa_no_start_node_save with the recipe's step 2 body under that name (a name nothing stored; POST /api/v1/automation, the create door, is retired and answers 404 ENDPOINT_NOT_FOUND, #38174), record the status, error.code and message, then GET /api/v1/automation/qa_no_start_node_save; and the recipe's step 2 PUT, recording its status and the rule it names",
         "capture the per-row × per-door verdict table"
       ],
       "acceptance": [
@@ -1835,7 +1859,7 @@
           "evidence": "the SDK rejection captures, per row"
         },
         {
-          "clause": "a start-less flow is refused where it is authored, not where it is run (PR #32273): POST /api/v1/automation answers 400 VALIDATION_FAILED naming the missing start node and keeps nothing, and since #32289 the metadata door refuses the live save of the same body (qa_no_start_node) 422 INVALID_METADATA and keeps nothing",
+          "clause": "a start-less flow is refused where it is authored, not where it is run (PR #32273): PUT /api/v1/automation/NAME answers 400 VALIDATION_FAILED naming the missing start node and keeps nothing, and since #32289 the metadata door refuses the live save of the same body (qa_no_start_node) 422 INVALID_METADATA and keeps nothing",
           "oracle": "api",
           "verify": "the save answers 400 with error.code VALIDATION_FAILED and a message opening \"Flow 'qa_no_start_node_save' rejected: the flow's top-level `nodes` hold no `start` node\" (packages/runtime/src/domains/automation.ts#registerAndSaveFlow runs the engine before the save and answers its throw through flowDefinitionRefusal), and GET /api/v1/automation/qa_no_start_node_save then answers 404. The recipe's step 2 PUT answers 422 INVALID_METADATA naming the rule `flow-start-node-missing` (packages/lint/src/lint-flow-patterns.ts#scanStartNodeMissing), and GET /api/v1/meta/flow/qa_no_start_node answers 404. ⚠️ A 2xx at either save is a FAIL. A start-less row stored before #32289 still reads `registration: refused`. The packaged-flow and boot legs are pinned in packages/qa/dogfood/test/flow-node-config-values-at-registration.dogfood.test.ts and packages/services/service-automation/src/flow-refused-registration-read.integration.test.ts (evidence of their own layer, RUNNER rule 6)",
           "evidence": "the 400 save body and its follow-up 404, and the 422 metadata save body and its follow-up 404"
@@ -1853,7 +1877,7 @@
         "trigger · 404 — no such flow (registry probe, before dispatch)",
         "trigger · 409 FLOW_DISABLED — never dispatched, reversible",
         "trigger · 422 FLOW_NO_START_NODE — unreachable since PR #32273: registration refuses a start-less flow, so its trigger answers the 404 row; keep-or-retire of the code is an open ruling (contract review 6772843445 ③ on PR #32273)",
-        "save · 400 VALIDATION_FAILED — a start-less flow at POST /api/v1/automation, refused at registration (PR #32273)",
+        "save · 400 VALIDATION_FAILED — a start-less flow at PUT /api/v1/automation/NAME, refused by the engine's judgement before the save (PR #32273)",
         "trigger · 422 FLOW_INPUT_SCHEMA_INVALID — never dispatched, non-retryable: a node's config violates the inputSchema the flow declares for it (#10025)",
         "trigger · 400 FLOW_FAILED — ran and was rejected",
         "trigger · 200 — succeeded",
@@ -1874,7 +1898,7 @@
         "packages/runtime/src/domains/automation.ts — both trigger routes and the resume route's code→status arms",
         "packages/services/service-automation/src/run-resume.ts#loadSuspendedRunStrict — the strict load whose throw becomes STORE_UNAVAILABLE (resumeInternal), so an unreadable store is never reported as a missing run; the qa-flow-status-doors recipe's step 5 makes that read fail",
         "packages/runtime/src/action-execution.ts and packages/runtime/src/endpoint-executor.ts — the other two doors reading the same table",
-        "packages/services/service-automation/src/flow-registration-checks.ts#validateStartNode — since PR #32273 registration refuses a flow with no start node, so a start-less flow answers 400 at POST /api/v1/automation, reads `registration: refused` when the metadata door stored it, and answers 404 at the trigger",
+        "packages/services/service-automation/src/flow-registration-checks.ts#validateStartNode — since PR #32273 registration refuses a flow with no start node, so a start-less flow answers 400 at PUT /api/v1/automation/NAME, reads `registration: refused` when the metadata door stored it, and answers 404 at the trigger",
         "packages/services/service-automation/src/engine-run.ts#executeKey — the FLOW_NO_START_NODE exit (defensive only since PR #32273); the disabled-flow exit stamps FLOW_DISABLED, and neither carries `status`, which is what lets a transport tell a never-dispatched exit from a run that dispatched and failed",
         "packages/spec/src/contracts/automation-service.ts#AutomationResult — AutomationResult.code, the closed union the two trigger-time refusals were added to",
         "packages/spec/src/api/error-code-ledger.zod.ts#FLOW_DISABLED — ADR-0112 registration of FLOW_DISABLED / FLOW_NO_START_NODE / FLOW_FAILED to @objectstack/runtime",
@@ -1969,6 +1993,12 @@
           "date": "2026-12-20",
           "change": "steps[7] names the recipe's package as com.qa.automation, was com.objectstack.qa.automation, the qa-flow-status-doors recipe's id, moved in the same edit. The prefix com.objectstack. is the platform's own: a package door refuses an author's id under it 400 (packages/metadata-core/src/platform-reserved-markers.ts#PLATFORM_PACKAGE_ID_PREFIX; QA runs #41870 and #41871, at ce0c0e20, met it on the same class of recipe id). The last segment is kept, so the namespace the install derives does not move. Re-read against main at 13a9a5f8.",
           "ref": "#41775"
+        },
+        {
+          "revision": 19,
+          "date": "2026-12-22",
+          "change": "POST /api/v1/automation retired (#38174, 404 ENDPOINT_NOT_FOUND). steps[5]: the parent and item flows are saved through PUT /api/v1/meta/flow. steps[8], acceptance[7], variants[3] and source[4]: the automation door that still judges a start-less body is PUT /api/v1/automation/NAME, which answers 400 VALIDATION_FAILED before anything is saved (domains/automation.ts, registerAndSaveFlow). steps[7]: the failing action goes into the showcase pair, because com.qa.automation declares no dependency on the showcase and the save there answers 422 object-reference-unknown for showcase_task. QA record #42764. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -2126,7 +2156,7 @@
       "title": "Disabling a packaged flow that packaged callers invoke as a subflow is refused 409 DELETE_RESTRICTED naming every caller; the refused attempt writes no ledger row; enabling the subflow itself is never guarded",
       "since": "v17",
       "status": "active",
-      "revision": 12,
+      "revision": 13,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -2142,7 +2172,7 @@
           "why": "unblocks negative[1]'s door leg: with the recipe's package installed showcase_notify_owner has TWO packaged callers, so the disable refusal must name both showcase_task_done_notify_owner and qasub_second_notify_caller. Without it that leg is blocked(fixture) — stock fixtures give each child one packaged caller, and a ?package=-authored flow is deployment-authored, so it cannot stand in."
         },
         "knownGaps": [
-          "two arms have no stock HTTP specimen: a NON-packaged caller must not guard (a tenant's own flow cannot hold a packaged one hostage), and a flow calling ITSELF must not guard its own disable. Both are pinned engine-level in packages/services/service-automation/src/flow-activation-ledger.test.ts, over a fake store: evidence of the engine layer only, never a pass for the toggle door's answer (RUNNER rule 6, a pin scores only the layer it drives). Over HTTP the two arms differ. The NON-packaged arm is drivable: author a tenant caller through the create door, POST /api/v1/automation, with a subflow node naming a packaged child — the child's disable then lands, with no DELETE_RESTRICTED naming that caller. The SELF-caller arm is not, from scratch metadata: the toggle door switches only PACKAGED flows, and a flow authored through PUT /api/v1/meta/flow/NAME?package=… counts as authored in this deployment — its own toggle answers 409 RESOURCE_CONFLICT 'authored in this deployment' (packages/services/service-automation/src/subflow-guards.ts) — so a packaged self-caller needs a package-loader-installed package, and a run without one records that door leg blocked(fixture), with the pin beside it",
+          "two arms have no stock HTTP specimen: a NON-packaged caller must not guard (a tenant's own flow cannot hold a packaged one hostage), and a flow calling ITSELF must not guard its own disable. Both are pinned engine-level in packages/services/service-automation/src/flow-activation-ledger.test.ts, over a fake store: evidence of the engine layer only, never a pass for the toggle door's answer (RUNNER rule 6, a pin scores only the layer it drives). Over HTTP the two arms differ. The NON-packaged arm is drivable: author a tenant caller into the showcase pair, PUT /api/v1/meta/flow/NAME?package=com.example.showcase.custom (POST /api/v1/automation, the old create door, is retired: 404, #38174), with a subflow node naming a packaged child — the child's disable then lands, with no DELETE_RESTRICTED naming that caller. The SELF-caller arm is not, from scratch metadata: the toggle door switches only PACKAGED flows, and a flow authored through PUT /api/v1/meta/flow/NAME?package=… counts as authored in this deployment — its own toggle answers 409 RESOURCE_CONFLICT 'authored in this deployment' (packages/services/service-automation/src/subflow-guards.ts) — so a packaged self-caller needs a package-loader-installed package, and a run without one records that door leg blocked(fixture), with the pin beside it",
           "there is NO HTTP-level pin of this refusal anywhere (the pins above are engine unit tests against a fake store) — which is exactly why the wire shape (does the thrown {code:'DELETE_RESTRICTED', status:409} survive the dispatcher's error mapping intact?) is this item's job and not a formality",
           "CLOSED by the qa-second-packaged-caller recipe (#26622): negative[1]'s several-callers door leg, which stock fixtures could not stage, is driven over HTTP with a second packaged caller installed through the package loader (steps[8]). Fall back to the engine pin (flow-activation-ledger.test.ts) only beside a blocked(fixture) verdict, when the install-local door is not mounted, and record which of the two the verdict rests on."
         ]
@@ -2240,6 +2270,12 @@
           "date": "2026-11-02",
           "change": "steps[7]'s scope note re-pointed (#28579 slice 2, FOLLOW-UPS §13c): the UI half it defers is rendered in Studio's refusal strip from the ledger switch, as automation.setup-packaged-automation-board's acceptance[5] scores it since slice 1, not on the retired Setup page. No clause changed. Read at base eb123b7ccc",
           "ref": "#28579"
+        },
+        {
+          "revision": 13,
+          "date": "2026-12-22",
+          "change": "fixtures.knownGaps[0]: the tenant caller is authored through PUT /api/v1/meta/flow/NAME?package=, since POST /api/v1/automation retired (#38174). QA record #42764. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -2248,7 +2284,7 @@
       "title": "POST /automation/:name/clone (Studio's Save as new): whole-definition copy mutating exactly name/label/status, written switched off (status obsolete) into a package — the base's .custom pair when `package` is omitted —, protection envelope dropped, no ancestry, notice verbatim, 400/404/409/422 refusal arms — and the honest clause: the copy survives a restart and reaches Studio",
       "since": "v17",
       "status": "active",
-      "revision": 15,
+      "revision": 16,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -2282,9 +2318,9 @@
           "evidence": "the four 400 bodies with their details arrays"
         },
         {
-          "clause": "the copy is whole-definition with exactly name/label/status mutated, the protection envelope and read decorations dropped, and NO ancestry: every other key of the copy deep-equals the source; none of the 11 FLOW_CLONE_DROPPED_KEYS (_diagnostics, _draft, _lock, _lockReason, _lockSource, _provenance, _packageId, _packageVersion, _lockDocsUrl, protection, overrides) is carried over from the source onto the copy (read on the clone response and the stored definition; a later GET /automation/COPY decorates _packageId naming the copy's own holder, com.example.showcase.custom, which is a read decoration naming where it lives, not a carried key); no clonedFrom-shaped key exists in the response or the stored definition. The response names where the copy LIVES (packageId com.example.showcase.custom when `package` was omitted), which is not ancestry",
+          "clause": "the copy is whole-definition with exactly name/label/status mutated, the protection envelope and read decorations dropped, and NO ancestry: every other key of the copy deep-equals the source; none of the FLOW_CLONE_DROPPED_KEYS (the METADATA_READ_DECORATIONS, _diagnostics and _draft among them; _lock, _lockReason, _lockSource, _provenance, _packageId, _packageVersion, _lockDocsUrl; protection; overrides; defaultActive) is carried over from the source onto the copy (read on the clone response and the stored definition; a later GET /automation/COPY decorates _packageId naming the copy's own holder, com.example.showcase.custom, which is a read decoration naming where it lives, not a carried key); no clonedFrom-shaped key exists in the response or the stored definition. The response names where the copy LIVES (packageId com.example.showcase.custom when `package` was omitted), which is not ancestry",
           "oracle": "api",
-          "verify": "the step-4 diff: differences are exactly {name, label, status:'obsolete'} (FLOW_CLONE_MUTATED_FIELDS and FLOW_CLONE_STATUS, flow-clone.ts — 'obsolete' since #28149, ADR-0146 D4) plus the ABSENCE of the dropped keys (flow-clone.ts — METADATA_READ_DECORATIONS + MetadataProtectionFields, derived, plus the package author's `protection` block, named (#23120), plus OverrideDeclarationFields (`overrides`, ADR-0146 D2): 2+7+1+1=11 at base f68b47ca; count them from the source at run time rather than trusting this line). The step-3 response carries data.packageId 'com.example.showcase.custom' (domains/automation.ts, the clone arm's deps.success). A missing facet (nodes, edges, variables, runAs, retry…) is the #11703 param-list failure shape; a surviving _packageId or _lock defeats the feature (the copy would claim the base's package or be locked); any ancestry key violates amendment ruling 2 / §9",
+          "verify": "the step-4 diff: differences are exactly {name, label, status:'obsolete'} (FLOW_CLONE_MUTATED_FIELDS and FLOW_CLONE_STATUS, flow-clone.ts — 'obsolete' since #28149, ADR-0146 D4) plus the ABSENCE of the dropped keys (flow-clone.ts — METADATA_READ_DECORATIONS + MetadataProtectionFields, derived, plus the package author's `protection` block, named (#23120), plus OverrideDeclarationFields (`overrides`, ADR-0146 D2), plus `defaultActive` (a copy never ships switched off by its package); read the members from packages/runtime/src/flow-clone.ts#FLOW_CLONE_DROPPED_KEYS at run time, the list grows). The step-3 response carries data.packageId 'com.example.showcase.custom' (domains/automation.ts, the clone arm's deps.success). A missing facet (nodes, edges, variables, runAs, retry…) is the #11703 param-list failure shape; a surviving _packageId or _lock defeats the feature (the copy would claim the base's package or be locked); any ancestry key violates amendment ruling 2 / §9",
           "evidence": "the key-by-key diff + the dropped-keys absence check + the response's packageId"
         },
         {
@@ -2396,6 +2432,12 @@
           "date": "2026-12-06",
           "change": "re-pointed at the new Studio shell (ADR-0084 as amended, ADR-0146 D1; card #36910): the reachability half of acceptance[6] and the retired org scope (FOLLOW-UPS §20). Measured on the showcase at 54f3450e, in one process: POST /api/v1/automation/showcase_budget_approval/clone with {name, label} answers 200; the copy is listed on /studio/com.example.showcase/metadata/flow with the Source badge 'New', titled 'Added to ObjectStack Showcase by its customization package com.example.showcase.custom' (the rail and its 'Added' mark are gone: the Studio list says it in its Source column, #37918), beside 33 'System-shipped' rows; its row opens /studio/com.example.showcase.custom/metadata/flow/NAME; the base's address for the copy keeps the chip 'In com.example.showcase.custom'; /studio/~org/automations lands on /studio/~all/metadata/flow?source=loose. The clause's two halves are unchanged in what they require (the copy outlives the process and is reachable from the base in Studio); only where Studio shows it changed. The cold-restart half was not re-driven.",
           "ref": "#40018"
+        },
+        {
+          "revision": 16,
+          "date": "2026-12-22",
+          "change": "acceptance[1]: FLOW_CLONE_DROPPED_KEYS gained defaultActive (packages/runtime/src/flow-clone.ts) and METADATA_READ_DECORATIONS grew, so the clause names the constant and its members' sources instead of a count that moves. QA record #42764 read the source flow's twelfth key. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -2782,7 +2824,7 @@
       "title": "Flow run semantics on v18: current_user is bound in CEL (null on a schedule run), `record` exists only when the run was handed one, a non-system caller starting a runAs:\"system\" self-triggered flow is refused 403 with nothing run, and a decision with overlapping true edges takes the FIRST",
       "since": "v18",
       "status": "active",
-      "revision": 5,
+      "revision": 6,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -2794,7 +2836,7 @@
         "requires": [
           "a fresh boot of the showcase: `pnpm dev -- --fresh -p PORT --seed-admin` (ephemeral DB; the seeded admin is printed)",
           "a SCRATCH copy of examples/app-showcase (or a scaffolded blank app) for every planted-metadata step — never edit the shared fixtures; a file DB under /tmp/RUN/ for every boot",
-          "scratch flows: a record-triggered flow writing current_user.id, on an object the MEMBER may update — the stock member's own set (showcase_member_default) grants showcase_task read + create, NOT edit, so a member's PATCH of showcase_task answers 403 PERMISSION_DENIED: either bind the member to the showcase_contributor position (showcase_contributor edits the tasks assigned to them; the search:qa-contributor-bound-member recipe), or trigger the flow on the member's own showcase_private_note (QA run #24558); an autolaunched runAs:\"system\" flow named qa_elevated (start → one create_record, e.g. a showcase_private_note → end), registered as the admin through POST /api/v1/automation; a decision node whose two edges are both true"
+          "scratch flows: a record-triggered flow writing current_user.id, on an object the MEMBER may update — the stock member's own set (showcase_member_default) grants showcase_task read + create, NOT edit, so a member's PATCH of showcase_task answers 403 PERMISSION_DENIED: either bind the member to the showcase_contributor position (showcase_contributor edits the tasks assigned to them; the search:qa-contributor-bound-member recipe), or trigger the flow on the member's own showcase_private_note (QA run #24558); an autolaunched runAs:\"system\" flow named qa_elevated (start → one create_record, e.g. a showcase_private_note → end), saved as the admin through PUT /api/v1/meta/flow/qa_elevated?package=com.example.showcase.custom (POST /api/v1/automation is retired: 404, #38174); a decision node whose two edges are both true"
         ]
       },
       "steps": [
@@ -2874,6 +2916,12 @@
           "date": "2026-11-15",
           "change": "acceptance[0].verify names `--reporter=tree`, the reporter that prints the one line per pin file this is scored on: in a runner's non-TTY shell vitest's default reporter prints the run's totals only (RUNNER.md's environment facts; QA run #33784's note 10, comment 6893243542). No clause or threshold changed. Card #33969",
           "ref": "#34068"
+        },
+        {
+          "revision": 6,
+          "date": "2026-12-22",
+          "change": "fixtures.requires[2]: qa_elevated is saved through PUT /api/v1/meta/flow, since POST /api/v1/automation retired (#38174). QA record #42764. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -3191,7 +3239,7 @@
       "title": "A package flow's by-name references resolve from its package: a subflow held by the flow's own package or one holder in its declared dependencies runs, one held only by the environment or an unrelated package is refused naming the holder and nothing runs",
       "since": "v18.4",
       "status": "active",
-      "revision": 3,
+      "revision": 4,
       "priority": "P2",
       "surface": "mixed",
       "personas": ["admin (the seeded admin): the trigger calls and the run reads"],
@@ -3199,7 +3247,7 @@
         "app": "showcase",
         "requires": [
           "two scratch packages, each its own scratch app directory (never the shared examples): qa_a (manifest id com.qa.addr-a, namespace qa_a) and qa_b (manifest id com.qa.addr-b, namespace qa_b), each a defineStack({ manifest: { id, namespace, version, type: 'app' }, … }) project compiled with `objectstack build` and installed into the boot with `os package install DIR/dist/objectstack.json` (admin credentials), so the registry holds every item under its package. Neither declares a dependency on the other unless a step says so. qa_a holds an autolaunched flow qa_a_child; qa_b holds two autolaunched flows: qa_b_parent with a subflow node naming qa_a_child, and qa_b_env with a subflow node naming qa_env_child. The flows declare no `status`, so they install as 'draft' (the flow schema's default, packages/spec/src/automation/flow.zod.ts) and stay enabled: a draft flow still fires, and the trigger door runs it (the automation plugin's boot line says 'draft flows still fire their triggers'), so no step needs them active",
-          "an environment flow qa_env_child saved with PUT /api/v1/meta/flow/qa_env_child and no ?package="
+          "an environment flow qa_env_child, held by no package. No public door makes one: a save of a new name that names no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174). Stage it on the run's own file database: save it with PUT /api/v1/meta/flow/qa_env_child?package=<a writable package>, stop the server, clear package_id on that one sys_metadata row, and boot again (QA run #42764 staged it so). A run that does not edit its database records the legs that need it blocked(fixture)"
         ]
       },
       "steps": [
@@ -3271,6 +3319,12 @@
           "date": "2026-11-14",
           "change": "fixtures.requires[0] says what status the scratch flows carry (none declared, so 'draft' by the flow schema's default, which still fires: packages/services/service-automation/src/plugin.ts boot line); automated.ref adds the two tests acceptance[4].verify already runs (template-loader.test.ts, declared-webhooks.test.ts). No clause changed. Read from source at base 87330e89. Source records: QA records #33048 (comment 6846028996) and #33096 (comment 6851700388) on #32908. Batch E of the #32908 close-out, card #33331",
           "ref": "#33331"
+        },
+        {
+          "revision": 4,
+          "date": "2026-12-22",
+          "change": "fixtures: an environment-held flow has no public door since a save naming no package is refused 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174); QA record #42764 staged it by clearing package_id on one saved row with the server stopped. Not re-run",
+          "ref": "#42853"
         }
       ]
     }
