@@ -27,7 +27,7 @@ export interface RelatedListImportTarget {
   insertOnly: boolean;
 }
 
-interface RelatedListImportInput {
+export interface RelatedListImportInput {
   childDef: { fields?: unknown };
   objectName: string;
   relationshipField: string | undefined;

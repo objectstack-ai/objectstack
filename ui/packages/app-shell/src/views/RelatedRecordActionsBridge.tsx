@@ -109,8 +109,8 @@ import { resolveRecordFormTarget } from '../utils/recordFormNavigation.js';
 import { opensInRecordDrawer, useRecordDrawer } from './recordDrawerContext.js';
 import { recordPagePushState } from './recordPagePush.js';
 import { usePhoneViewport } from '../hooks/usePhoneViewport.js';
-import { relatedListImportOf, type RelatedListImportTarget } from './relatedListImport.js';
-import { RelatedListImportWizard } from './RelatedListImportWizard.js';
+import type { RelatedListImportTarget } from './relatedListImport.js';
+import { RelatedListImportWizard, relatedListImportHandlers } from './RelatedListImportWizard.js';
 
 /**
  * Notify open related lists for `objectName` to refetch.
@@ -784,36 +784,19 @@ export function RelatedRecordActionsBridge({
             });
           };
         }
-        /**
-         * Import, beside New (objectstack#42538): offered where the child's own
-         * list page offers it, by the same `listImport` row (the object's
-         * `userActions.import`, its effective API operations and the caller's
-         * create grant), and only where an imported row would be linked to this
-         * parent (`relatedListImportOf`). Its toolbar predicates bind to the
-         * parent record and fail as the create ones above do: `visibleWhen`
-         * closed, `disabledWhen` soft.
-         */
-        const importVerdict = resolveAffordance('listImport', source);
-        const importPredicates: RowCrudPredicates | undefined = importVerdict.predicates;
-        const evalImport = (pred: unknown, label: string) =>
-          evalCreatePredicate(pred, parentRecord, predicateScope, label, parentObjectFields);
-        const listImport =
-          importVerdict.allowed && evalImport(importPredicates?.visibleWhen ?? true, 'builtin:import:visibleWhen')
-            ? relatedListImportOf({
-                childDef, objectName, relationshipField, parentId, pointerSeed, perms,
-                parentDef: objects.find((o: any) => o?.name === parentObjectName),
-                parentRecord, parentRecordId, parentTitle,
-              })
-            : undefined;
-        if (listImport) {
-          if (
-            importPredicates?.disabledWhen != null &&
-            evalImport(importPredicates.disabledWhen, 'builtin:import:disabledWhen')
-          ) {
-            handlers.importDisabled = true;
-          }
-          handlers.onImport = () => setImportTarget(listImport);
-        }
+        // Import, beside New (objectstack#42538): its predicates bind to the
+        // parent record, as the create ones above do.
+        Object.assign(handlers, relatedListImportHandlers({
+          source,
+          evaluate: (predicate, label) =>
+            evalCreatePredicate(predicate, parentRecord, predicateScope, label, parentObjectFields),
+          link: {
+            childDef, objectName, relationshipField, parentId, pointerSeed, perms,
+            parentDef: objects.find((o: any) => o?.name === parentObjectName),
+            parentRecord, parentRecordId, parentTitle,
+          },
+          open: setImportTarget,
+        }));
         if (aff.edit) {
           handlers.onEdit = (id) =>
             openChildForm({ objectName, recordId: String(id) });
