@@ -88,7 +88,7 @@ const EN = {
   'add.candidatesFailed': 'Could not read the people you can add: {reason}',
   'add.noCandidates': 'Everyone who can be added already holds this position.',
   'add.noMatch': 'Nobody matches.',
-  'add.truncated': 'Only the first {n} people are listed.',
+  'add.truncated': 'Only the first {n} {n|person is|people are} listed.',
   'add.pickDay': 'Pick today or a later day.',
   'add.done': 'Added {n} {n|person|people}, effective now',
   'add.someFailed': '{n} {n|person was|people were} not added:',
