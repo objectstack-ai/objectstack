@@ -706,7 +706,7 @@ these at startup: no `register*Hook` boilerplate. A string-named `handler` (depr
 import { defineStack } from '@objectstack/spec';
 
 export default defineStack({
-  hooks: [{ name: 'crm_h', object: 'account', events: ['beforeInsert'], handler: 'normalize' }],  // plus each hook file's export
+  hooks: [{ name: 'crm_h', object: 'account', events: ['beforeInsert'], handler: 'normalize' }],  // plus each hook's default export
   functions: { normalize: async (ctx) => { /* ... */ } },
 });
 ```
