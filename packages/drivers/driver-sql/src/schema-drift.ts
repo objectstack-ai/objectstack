@@ -3459,7 +3459,8 @@ function tenantScopedLegacyReplacements(args: {
  * index would drown the plan in false positives and invite `os migrate apply
  * --allow-destructive` to delete someone's carefully tuned index. Only the
  * shapes {@link buildIndexName} and the pre-#3696 `createColumn` could have
- * emitted are candidates.
+ * emitted are candidates. A UNIQUE index outside them is named, with no drop
+ * offered, by {@link undeclaredUniqueIndexes}.
  */
 export function isManagedIndexName(table: string, index: PhysicalIndex): boolean {
   const { name, columns, unique } = index;
@@ -3483,7 +3484,7 @@ export function isManagedIndexName(table: string, index: PhysicalIndex): boolean
  * NULL-safe organization key part (ADR-0120 D3) renders as its COALESCE form
  * so plan/warn messages describe the constraint that will actually exist.
  */
-function indexSignature(
+export function indexSignature(
   columns: string[],
   unique: boolean,
   nullSafeColumns?: ReadonlyArray<string> | null,
@@ -3556,15 +3557,8 @@ export function carriesNullSafeTenantKeyPart(physical: PhysicalIndex[], tenantFi
   return physical.some((p) => (enforcedIndexKey(p).nullSafeColumns ?? []).includes(tenantField));
 }
 
-/**
- * Diff a table's expected index set against the physical one.
- *
- * Presence is matched by NAME, not by column signature, because that is exactly
- * what `syncDeclaredIndexes` does when deciding whether to skip a create. Using
- * a different rule here would produce findings the reconciler could never
- * clear (or, worse, hide ones it will never fix on its own).
- */
-export function diffManagedIndexes(args: {
+/** What {@link diffManagedIndexes} reads: one table's declared index set and its physical one. */
+export interface ManagedIndexDiffInput {
   table: string;
   expected: ExpectedIndex[];
   legacy: LegacyUniqueReplacement[];
@@ -3593,7 +3587,38 @@ export function diffManagedIndexes(args: {
    * NULL-organization rows, where the two forms are different constraints.
    */
   tenantKeyCertified?: boolean;
-}): ManagedDriftEntry[] {
+}
+
+/**
+ * Diff a table's expected index set against the physical one.
+ *
+ * Presence is matched by NAME, not by column signature, because that is exactly
+ * what `syncDeclaredIndexes` does when deciding whether to skip a create. Using
+ * a different rule here would produce findings the reconciler could never
+ * clear (or, worse, hide ones it will never fix on its own).
+ */
+export function diffManagedIndexes(args: ManagedIndexDiffInput): ManagedDriftEntry[] {
+  return walkManagedIndexes(args).drift;
+}
+
+/**
+ * The UNIQUE indexes on a table that no declaration accounts for and that do not
+ * carry ObjectStack's generated naming, so {@link diffManagedIndexes} passes them
+ * over: one an app declared under its own `name` and no longer does, or one an
+ * operator made. The database holds nothing that tells the two apart, so they are
+ * for a person to read and ⛔ never a drift entry: a drift entry carries an op.
+ *
+ * Answered by the walk {@link diffManagedIndexes} makes, not by a second reading,
+ * so an index another arm accounts for (declared, superseded, kept) is never also
+ * listed here. A non-unique index refuses no row and is left out, and so is an
+ * index the runtime manages ({@link isRuntimeManagedIndex}).
+ */
+export function undeclaredUniqueIndexes(args: ManagedIndexDiffInput): PhysicalIndex[] {
+  return walkManagedIndexes(args).undeclaredUnique;
+}
+
+/** The one walk behind {@link diffManagedIndexes} and {@link undeclaredUniqueIndexes}. */
+function walkManagedIndexes(args: ManagedIndexDiffInput): { drift: ManagedDriftEntry[]; undeclaredUnique: PhysicalIndex[] } {
   const { table, expected, legacy, physical, runtimeCreated, tenantField, tenantKeyCertified } = args;
   // The comparison identity of a key: the NULL-safe tenant key part reads as
   // the plain column where the two are the same constraint (ADR-0131 D1).
@@ -3605,6 +3630,7 @@ export function diffManagedIndexes(args: {
         : nullSafeColumns,
     );
   const out: ManagedDriftEntry[] = [];
+  const undeclaredUnique: PhysicalIndex[] = [];
   const byName = new Map(physical.map((p) => [p.name, p]));
   /** Physical index names accounted for — either declared, or already reported. */
   const explained = new Set<string>();
@@ -3874,7 +3900,12 @@ export function diffManagedIndexes(args: {
   // ── 3. Orphans: an index WE generated that metadata no longer declares ──
   for (const p of physical) {
     if (p.primary || p.columns.length === 0 || explained.has(p.name)) continue;
-    if (!isManagedIndexName(table, p)) continue;
+    if (!isManagedIndexName(table, p)) {
+      // Ours under a declared name, or an operator's: nothing here can tell, so
+      // no drop is offered. A UNIQUE one still refuses rows, so it is named.
+      if (p.unique && !isRuntimeManagedIndex(p, runtimeCreated, tenantField)) undeclaredUnique.push(p);
+      continue;
+    }
     // "Generated naming" is a NAME heuristic; it cannot tell an index the sync
     // emitted from one the framework's runtime built under a similar name. The
     // orphan remedy is a DROP, so the claim has to be stronger than a prefix:
@@ -3917,5 +3948,5 @@ export function diffManagedIndexes(args: {
     });
   }
 
-  return out;
+  return { drift: out, undeclaredUnique };
 }

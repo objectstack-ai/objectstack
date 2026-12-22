@@ -1434,6 +1434,26 @@ Orphan detection is deliberately limited to indexes ObjectStack itself
 generated. A hand-rolled covering index you added in `psql` is never reported as
 drift, and `--allow-destructive` will not delete it.
 
+A `UNIQUE` index that no metadata declares is not drift either, but it refuses rows,
+so `os migrate plan` names it in a section of its own. It may be one you made, or one an
+app declared under its own `name` before you removed or changed that app. The database
+does not record which, so the plan proposes no change and prints the statement for you
+to run if you want it gone:
+
+```text
+ℹ 1 UNIQUE index(es) in the database are declared by no metadata. Each one refuses rows that repeat its columns:
+        • sys_user [qa_ix_role] UNIQUE (role)
+            ALTER TABLE "sys_user" DROP CONSTRAINT "qa_ix_role";
+      ObjectStack cannot tell who created them, so this plan proposes no change for them. If you made one, leave it. If an app you removed or changed declared it, drop it by hand with the statement under it.
+```
+
+The section adds nothing to the change count and does not change the exit code. Partial
+and expression indexes are not listed. Under `--json` it is the `undeclaredUniqueIndexes`
+field: `{ status: "read", indexes }`, where each index is
+`{ table, indexName, columns, definition, dropStatement, database? }`, or
+`{ status: "unreadable", detail }` when the plan could not read it. `indexes: []` means it
+read and found none.
+
 <Callout type="tip">
 **Dev self-heal.** `os dev` runs the SQL driver with `autoMigrate: 'safe'`, so
 safe changes (a `unique` field became organization-scoped) are applied to your
