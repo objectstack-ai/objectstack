@@ -96,6 +96,13 @@ export const DEFAULT_DEV_SEED_PASSWORD = 'admin123';
 export const OPERATOR_PASSWORD_RESET_COMMAND = 'os user set-password';
 
 /**
+ * `details.cause` on a refusal of the development seed password itself: the
+ * sign-in that submits it and the door that is asked to set it. Each shares its
+ * code with other refusals, so this is what a client branches on to word it.
+ */
+export const DEV_SEED_PASSWORD_CAUSE = 'dev_seed_password';
+
+/**
  * The refusal a password sign-in meets when it submits the development seed
  * password, on a server that is not in development mode.
  */
@@ -104,6 +111,7 @@ export const DEV_SEED_PASSWORD_REFUSAL = Object.freeze({
   message:
     'This password is the development seed password, and a server that is not in development mode does not '
     + `accept it. An operator sets a new password on the server with \`${OPERATOR_PASSWORD_RESET_COMMAND} <email>\`.`,
+  details: Object.freeze({ cause: DEV_SEED_PASSWORD_CAUSE }),
 });
 
 /**
@@ -127,6 +135,7 @@ export const DEV_SEED_PASSWORD_CHOICE_REFUSAL = Object.freeze({
   message:
     'This password is the development seed password, and a server that is not in development mode does not '
     + 'accept it. Choose a different password.',
+  details: Object.freeze({ cause: DEV_SEED_PASSWORD_CAUSE }),
 });
 
 /**
@@ -213,7 +222,8 @@ export async function refuseDevSeedPasswordSignIn(ctx: { path?: unknown; body?: 
   if (typeof ctx?.path !== 'string' || !PASSWORD_SIGN_IN_PATHS.has(ctx.path)) return;
   if (!isDevSeedPassword((ctx.body as { password?: unknown } | undefined)?.password)) return;
   const { APIError } = await import('better-auth/api');
-  throw new APIError('FORBIDDEN', { code: DEV_SEED_PASSWORD_REFUSAL.code, message: DEV_SEED_PASSWORD_REFUSAL.message });
+  const { code, message, details } = DEV_SEED_PASSWORD_REFUSAL;
+  throw new APIError('FORBIDDEN', { code, message, details });
 }
 
 // ── Rule 4: the seed password is never chosen ───────────────────────────────
@@ -239,7 +249,8 @@ export async function refuseDevSeedPasswordChoice(ctx: { path?: unknown; body?: 
   const refusal = devSeedPasswordChoiceRefusal(body?.password) ?? devSeedPasswordChoiceRefusal(body?.newPassword);
   if (!refusal) return;
   const { APIError } = await import('better-auth/api');
-  throw new APIError('BAD_REQUEST', { code: refusal.code, message: refusal.message });
+  const { code, message, details } = refusal;
+  throw new APIError('BAD_REQUEST', { code, message, details });
 }
 
 // ── Rule 2: the verifier ─────────────────────────────────────────────────────

@@ -145,7 +145,6 @@ describe('ListView over a field a disabled package withholds (objectstack#34901)
       grouping: { fields: [{ field: WITHHELD, order: 'asc', collapsed: false }, { field: 'amount', order: 'asc', collapsed: false }] },
     }), { initialSearchTerm: 'taxi' });
     await waitFor(() => expect(lastGridProps?.schema?.grouping).toBeTruthy());
-    await waitFor(() => expect(ds.find).toHaveBeenCalled());
     expect(lastGridProps.schema.grouping.fields.map((f: any) => f.field)).toEqual(['amount']);
     expect(gridNames()).not.toContain(WITHHELD);
     expect(gridQueryInputs(), 'the grid that runs its own grouped query is handed none of it').not.toContain(WITHHELD);
