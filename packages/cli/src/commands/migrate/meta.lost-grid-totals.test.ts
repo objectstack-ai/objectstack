@@ -101,6 +101,7 @@ describe('the human report', () => {
     const notices = text.indexOf('manual change(s) require your judgment');
     expect(list).toBeGreaterThan(-1);
     expect(notices).toBeGreaterThan(list);
-    expect(text).toContain(ENTRY);
+    // The notice itself, which says what a kept total is written as.
+    expect(text.slice(notices)).toContain('To keep the total, write `amountField` on that field group');
   });
 });
