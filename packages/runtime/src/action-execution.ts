@@ -3800,20 +3800,29 @@ export function summarizeActionParams(
 }
 
 /**
- * One input of a flow, as {@link summarizeFlowInputParams} lists it: already
- * projected for a tool schema, so `type` is the JSON type and `enum` holds the
- * option values. It is not an action param declaration, whose `type` is a field
- * type.
+ * One input of a flow, as {@link summarizeFlowInputParams} lists it. It is a
+ * summary, not an action param declaration: `type` is one of the four words
+ * below, never a field type, and the options are reduced to `enum`.
  */
 export interface FlowInputParamSummary {
     /** The flow variable's name: the key an invoker sends. */
     name: string;
+    /**
+     * The JSON type {@link jsonTypeOf} gives the collecting screen field's
+     * type, or the variable's own type when no screen field collects it. A type
+     * it does not know is `'string'`, and that includes a `list` or an `object`
+     * variable: for those two this is not the shape the flow expects.
+     */
     type: 'string' | 'number' | 'boolean' | 'array';
     /** Whether the screen field that collects the variable requires it. */
     required: boolean;
     /** The collecting screen field's label; absent when it has none. */
     description?: string;
-    /** The collecting screen field's option values; absent when it has none. */
+    /**
+     * The collecting screen field's option values that are strings. A number or
+     * boolean value is left out, so the list can be partial, and it is absent
+     * when no option value is a string.
+     */
     enum?: string[];
 }
 
@@ -3835,7 +3844,10 @@ export interface FlowInputParamSummary {
  * this exists to publish — just without the screen-only enrichments.
  *
  * Exported from the package entry (#41704), so a host that lists a flow
- * action's inputs elsewhere reads them as MCP `list_actions` does.
+ * action's inputs elsewhere reads the flow as MCP `list_actions` does. That
+ * listing asks the flow only when the action declares no `params` of its own;
+ * declared params win. This function sees the flow alone, so a host that wants
+ * the same list checks the action's `params` first.
  */
 export function summarizeFlowInputParams(flow: any): FlowInputParamSummary[] {
     const variables: any[] = Array.isArray(flow?.variables) ? flow.variables : [];

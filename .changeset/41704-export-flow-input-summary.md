@@ -7,4 +7,12 @@ feat(runtime): export `summarizeFlowInputParams`, the reader MCP `list_actions` 
 Clause-②: yes (widening)
 Metadata-protocol: none
 
-`@objectstack/runtime` now exports `summarizeFlowInputParams(flow)` and its row type `FlowInputParamSummary`. A host that offers a flow action as a tool of its own can list the same inputs MCP `list_actions` publishes, instead of keeping a copy of the reading that can drift from it. Each row is one `isInput` variable of the flow: its `name`, its JSON `type`, and `required`, plus `description` and `enum` when the screen field that collects it has a label or options. The rows are ready for a tool schema. They are not action param declarations, so do not resolve them as such. What `list_actions` answers does not change.
+`@objectstack/runtime` now exports `summarizeFlowInputParams(flow)` and its row type `FlowInputParamSummary`. A host that offers a flow action as a tool of its own can read the flow's inputs as MCP `list_actions` does, instead of keeping a copy of the reading that can drift from it. `list_actions` reads the flow only when the action declares no `params` of its own; declared params win. The function sees the flow alone, so a host checks the action's `params` first to list the same inputs.
+
+Each row is one `isInput` variable of the flow: `name`, `type` and `required`, plus `description` when the screen field that collects it has a label, and `enum` when that field has string option values.
+
+- `type` is `string`, `number`, `boolean` or `array`. A `list` or `object` variable that no screen field collects reads `string`, which is not the shape the flow expects.
+- `enum` holds the string option values only. Number and boolean values are left out, so the list can be partial or absent.
+- A row is not an action param declaration, so do not resolve it as one.
+
+What `list_actions` answers does not change.

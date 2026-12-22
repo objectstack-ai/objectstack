@@ -300,10 +300,11 @@ export type { ActionDispatchRequest, ActionDispatchAnswer, ActionDispatchPosture
 // `resume_run` gates.
 export { dispatchActionResume } from './action-dispatch.js';
 export type { ActionResumeRequest } from './action-dispatch.js';
-// [#41704] A flow action's inputs as MCP `list_actions` reads them (the flow's
-// `isInput` variables, with the label, `required` and options of the screen
-// field that collects each), for a host that offers the same action as a tool
-// of its own, so the host keeps no second copy of the reading.
+// [#41704] A flow's inputs as MCP `list_actions` reads them for a flow action
+// that declares no `params` of its own (declared params win): the flow's
+// `isInput` variables, with the label, `required` and string option values of
+// the screen field that collects each. For a host that offers the same action
+// as a tool of its own, so the host keeps no second copy of the reading.
 export { summarizeFlowInputParams } from './action-execution.js';
 export type { FlowInputParamSummary } from './action-execution.js';
 // [ADR-0109 amendment A10] The tool-record door: a host that runs a bound
