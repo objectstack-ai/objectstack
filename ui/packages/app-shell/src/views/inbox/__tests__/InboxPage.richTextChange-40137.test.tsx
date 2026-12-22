@@ -16,6 +16,8 @@
  * title put back on `a.description`, every cell but the CONTROL goes RED.
  */
 
+// The code under test loads this on demand; loading it here keeps that out of a case's time limit.
+import '@objectstack/formula/eval-permissions';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
