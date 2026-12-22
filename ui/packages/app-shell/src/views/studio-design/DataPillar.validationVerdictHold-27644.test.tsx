@@ -150,7 +150,7 @@ vi.mock('@object-ui/react', async (importOriginal) => {
 });
 
 import { DataPillar } from './StudioDesignSurface';
-import { StudioSaveHarness, pressStudioSave } from './__tests__/studioSaveHarness';
+import { StudioSaveHarness, pressStudioCancel, pressStudioSave } from './__tests__/studioSaveHarness';
 import { createEmptyDataSource, failOnAbsorbedFetchError } from './__tests__/emptyDataSource';
 import { registerBuiltinInspectors } from '../metadata-admin/inspectors';
 import { __setCelFormulaLoader } from '../metadata-admin/celAuthoring';
@@ -364,13 +364,16 @@ describe('a rename keeps the served verdict\'s hold on the rule (objectstack#274
  */
 describe('a refused Save with no draft left shows its reason at the rule and holds the next one (objectstack#42818)', () => {
   /** The gate's own spelling of the finding, rooted at its snapshot entry. */
-  const gateRefuses = (stillRefused: (rule: { condition?: unknown }, body: Record<string, unknown>) => boolean) => {
+  const gateRefuses = (
+    stillRefused: (rule: { condition?: unknown; active?: unknown }, body: Record<string, unknown>) => boolean,
+    pathOf = (_name: string, i: number) => `objects.showcase_task.validations[${i}].condition`,
+  ) => {
     vi.mocked(mockClient.publish as () => Promise<unknown>).mockImplementation(async () => {
       const body = server.draft ?? {};
-      const rules = (body.validations ?? []) as Array<{ condition?: unknown }>;
+      const rules = (body.validations ?? []) as Array<{ name: string; condition?: unknown }>;
       const issues = rules.flatMap((r, i) =>
         stillRefused(r, body)
-          ? [{ path: `objects.showcase_task.validations[${i}].condition`, message: REFUSAL, rule: 'expression-invalid' }]
+          ? [{ path: pathOf(r.name, i), message: REFUSAL, rule: 'expression-invalid' }]
           : [],
       );
       if (issues.length > 0) {
@@ -424,7 +427,9 @@ describe('a refused Save with no draft left shows its reason at the rule and hol
     editMessage('Amount is over the cap');
     await pressStudioSave();
     expect(server.sent).toHaveLength(1);
-    expect(screen.getByTestId('studio-held-message')).toHaveTextContent('Amount cap');
+    // One fault, one strip: the refusal's own names the rule.
+    expect(screen.getAllByTestId('studio-refusal')).toHaveLength(1);
+    expect(screen.queryByTestId('studio-held')).toBeNull();
   });
 
   it('it holds with the Validations tab left, and "Show me" comes back to the rule', async () => {
@@ -464,5 +469,42 @@ describe('a refused Save with no draft left shows its reason at the rule and hol
     await waitFor(() => expect(server.sent).toHaveLength(2), AUTOSAVE);
     expect(amountOf(server.sent[1]!)?.required).toBe(true);
     await waitFor(() => expect(screen.queryByTestId('studio-held')).toBeNull(), AUTOSAVE);
+  });
+
+  describe('a publish rule that spells the path by the rule\'s name', () => {
+    const byName = (name: string) => `objects.showcase_task.validations.${name}.condition`;
+
+    it('shows at the rule and holds the next Save too', async () => {
+      gateRefuses((r) => r.condition === REFUSED, byName);
+      await refuseOnce();
+      expect(await screen.findByTestId('cel-server-error')).toHaveTextContent(REFUSAL);
+      expect(screen.queryByText('Valid CEL')).toBeNull();
+      expect(screen.getByTestId('studio-refusal-message')).toHaveTextContent('Amount cap');
+      await pressStudioSave();
+      expect(server.sent).toHaveLength(1);
+    });
+
+    it('switching the rule off, which the server lets through, releases the hold', async () => {
+      gateRefuses((r) => r.condition === REFUSED && r.active !== false, byName);
+      await refuseOnce();
+      await screen.findByTestId('cel-server-error');
+      fireEvent.click(screen.getByLabelText(t('engine.studio.rules.enabled', 'en')));
+      await waitFor(() => expect(screen.queryByTestId('cel-server-error')).toBeNull());
+      await pressStudioSave();
+      await waitFor(() => expect(server.sent).toHaveLength(2), AUTOSAVE);
+      expect((server.sent[1]!.validations as Array<{ active?: boolean }>)[1]!.active).toBe(false);
+    });
+  });
+
+  it('Cancel drops the refusal with the edit: the same text typed again is asked again', async () => {
+    await refuseOnce();
+    await screen.findByTestId('cel-server-error');
+    await pressStudioCancel();
+    await waitFor(() => expect(screen.queryByTestId('studio-save')).toBeNull(), AUTOSAVE);
+    await waitFor(() => expect(screen.queryByTestId('studio-refusal')).toBeNull(), AUTOSAVE);
+    fireEvent.click(await screen.findByText('Amount cap'));
+    fireEvent.change(await rawGuard(), { target: { value: REFUSED } });
+    await pressStudioSave();
+    expect(server.sent).toHaveLength(2);
   });
 });

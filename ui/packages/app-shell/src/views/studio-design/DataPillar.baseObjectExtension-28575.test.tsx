@@ -43,7 +43,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // Module scope as well as in the `vi.mock` factory below: the cold transform is paid
 // during collection, which no test or hook timeout clocks (AGENTS.md, flaky-test discipline).
 import '@object-ui/components';
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 
@@ -163,7 +163,10 @@ vi.mock('@object-ui/plugin-view', async (importOriginal) => {
 
 // The console's preview and authoring code loads `@objectstack/lint` lazily;
 // warmed here so its first load is paid at import, not inside a test's clock.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import '@object-ui/plugin-detail';
 import { DataPillar, type StudioBaseCustomization } from './StudioDesignSurface';
 import { ObjectExtensionSchema } from '@objectstack/spec/data';
@@ -758,6 +761,74 @@ describe('the Validations tab of an installed object writes the customer’s rul
     expect(held).toHaveLength(1);
     expect(held[0]).toHaveTextContent(tFormat('engine.studio.rules.heldDoesNotRun', 'en', { name: 'name_present', package: BASE }));
     expect(mockClient.get).toHaveBeenCalledWith('object', OBJECT, { packageId: BASE });
+  });
+
+  /** objectstack#42818 — the refused half of the same Save. */
+  describe('a Save the server refuses over a customer rule (objectstack#42818)', () => {
+    const EDITED = "record.name == 'Acme Inc'";
+    const REASON = 'compares a field with an option label';
+    const guardRaw = () => screen.getAllByRole('combobox').find((el) => el.tagName === 'TEXTAREA') as HTMLTextAreaElement;
+
+    /** Types the guard in raw CEL, leaving the builder first when that is what shows. */
+    async function typeGuard(text: string) {
+      if (!guardRaw()) await userEvent.click(screen.getByText('Expression'));
+      fireEvent.change(guardRaw(), { target: { value: text } });
+    }
+
+    async function refuseOnce() {
+      srv.publishedExt = { extend: OBJECT, fields: { units__c: units }, validations: [CUSTOMER_RULE], _packageId: PAIR };
+      srv.served = {
+        ...(srv.served as Record<string, unknown>),
+        validations: [PACKAGE_RULE, CUSTOMER_RULE],
+        _validationRuleProvenance: [
+          { name: 'name_present', packageId: BASE, state: 'active' },
+          { name: 'tier_set', packageId: PAIR, state: 'active' },
+        ],
+      };
+      mockClient.reset.mockImplementationOnce(async () => {
+        srv.draftExt = null;
+        return {};
+      });
+      mockClient.publish.mockImplementationOnce(async () => {
+        throw Object.assign(new Error('refused'), {
+          status: 422, code: 'INVALID_METADATA',
+          issues: [{ rule: 'any', path: 'objectExtensions[0].validations.tier_set.condition', message: REASON }],
+        });
+      });
+      await renderBase();
+      await openValidations();
+      await userEvent.click(screen.getByText('tier_set'));
+      await typeGuard(EDITED);
+      await pressStudioSave();
+      expect(extensionSaves()).toHaveLength(1);
+      expect(await screen.findByTestId('cel-server-error', undefined, { timeout: 8000 })).toHaveTextContent(REASON);
+    }
+
+    it('shows the reason at the rule, in one strip, and holds the next Save until the text changes', async () => {
+      await refuseOnce();
+      expect(guardRaw().value).toBe(EDITED);
+      expect(screen.queryByText('Valid CEL')).toBeNull();
+      expect(screen.getAllByTestId('studio-refusal')).toHaveLength(1);
+      expect(screen.getByTestId('studio-refusal-message')).toHaveTextContent('tier_set');
+      expect(screen.queryByTestId('studio-held')).toBeNull();
+      await pressStudioSave();
+      expect(extensionSaves()).toHaveLength(1);
+
+      fireEvent.change(guardRaw(), { target: { value: 'record.units__c == 1' } });
+      await pressStudioSave();
+      await waitFor(() => expect(extensionSaves()).toHaveLength(2), { timeout: 8000 });
+      expect(extensionSaves()[1][2].validations).toEqual([{ ...CUSTOMER_RULE, condition: 'record.units__c == 1' }]);
+    });
+
+    it('Cancel drops the refusal with the edit', async () => {
+      await refuseOnce();
+      await pressStudioCancel();
+      await waitFor(() => expect(screen.queryByTestId('cel-server-error')).toBeNull(), { timeout: 8000 });
+      await userEvent.click(await screen.findByText('tier_set'));
+      await typeGuard(EDITED);
+      await pressStudioSave();
+      await waitFor(() => expect(extensionSaves()).toHaveLength(2), { timeout: 8000 });
+    });
   });
 
   it('CONTROL: walled, every rule is read-only, no New is offered, and nothing is written', async () => {

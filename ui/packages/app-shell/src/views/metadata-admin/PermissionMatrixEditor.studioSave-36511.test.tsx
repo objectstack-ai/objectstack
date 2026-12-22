@@ -244,11 +244,7 @@ describe('a refused Save shows its reason at the record scope rule and holds the
     fireEvent.change(screen.getByPlaceholderText(placeholder), { target: { value } });
   const openRules = () => fireEvent.click(screen.getByTestId('perm-tab-rls'));
 
-  /** A named policy on `a_account` with the refused USING, saved once and refused. */
-  async function refuseOnce(): Promise<void> {
-    door.refuseUsing = REFUSED;
-    await mount();
-    openRules();
+  async function saveRefusedPolicy(): Promise<void> {
     fireEvent.click(screen.getByRole('button', { name: t('perm.rls.add', 'en') }));
     edit(t('perm.rls.name', 'en'), 'hot_deals');
     edit(t('perm.rls.object', 'en'), 'a_account');
@@ -259,6 +255,22 @@ describe('a refused Save shows its reason at the record scope rule and holds the
     await waitFor(() => expect(writes.map((w) => w.method)).toEqual(['PUT', 'POST', 'DELETE']), LINTED);
     writes.length = 0;
   }
+
+  /** A named policy on `a_account` with the refused USING, saved once and refused. */
+  async function refuseOnce(): Promise<void> {
+    door.refuseUsing = REFUSED;
+    await mount();
+    openRules();
+    await saveRefusedPolicy();
+  }
+
+  it('Cancel drops the refusal with the edit: the same policy written again is asked again', async () => {
+    await refuseOnce();
+    await screen.findByTestId('cel-server-error');
+    await pressStudioCancel();
+    await waitFor(() => expect(screen.queryByTestId('studio-refusal')).toBeNull());
+    await saveRefusedPolicy();
+  });
 
   it('the edit stays, the clause says why instead of "Valid CEL", and the banner\'s Details are on the page', async () => {
     await refuseOnce();

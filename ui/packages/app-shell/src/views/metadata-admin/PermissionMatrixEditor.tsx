@@ -2017,6 +2017,8 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
     } catch {
       return;
     }
+    // objectstack#42818 — the refused edits are gone, so their findings are too.
+    setRefusedSave(null);
     setError(null);
     setDestructive(null);
   };

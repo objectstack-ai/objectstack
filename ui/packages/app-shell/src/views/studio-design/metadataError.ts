@@ -55,6 +55,7 @@ import {
 import { specRequiresField } from '../metadata-admin/inspectors/flow-required-keys.js';
 import { navEntryLabelText, type NavEntryLike } from '../metadata-admin/previews/navItemLabel.js';
 import { TARGET_INPUT_KEYS } from './actionPresets.js';
+import { publishIssuePath } from './publishIssuePath.js';
 
 /** A single failed draft from a publish response's `data.failed[]`. */
 export interface PublishFailure {
@@ -705,27 +706,6 @@ export function causalPublishFailures(failed: readonly PublishFailure[]): Publis
   return causal.length > 0 ? causal : failed.slice(0, 1);
 }
 
-/**
- * A publish issue's path as the save locators read it: item-relative, split
- * on `.`. `failed[].issues` are the runtime authoring gate's findings
- * (`PublishPackageDraftsResponseSchema`; the single-item door's 422 carries the
- * same element shape), whose path is rooted at the gate's snapshot entry for
- * the item (`RuntimeAuthoringIssueSchema.path`): `objects.NAME.…`, or
- * `flows[0].…`. Both spellings name the item in their first two segments, so
- * those are dropped and an index in brackets reads as the save paths spell it.
- * objectstack#42818 — a path the publish already wrote item-relative
- * (`rowLevelSecurity.0.using`, a spec refusal's) names neither, and is kept whole.
- */
-export function publishIssuePath(path: unknown, name: string): string[] {
-  const raw = String(path ?? '');
-  const segments = raw
-    .replace(/\[(\d+)\]/g, '.$1')
-    .split('.')
-    .filter((seg) => seg !== '');
-  const rooted = segments[1] === name || /^[A-Za-z_]+\[\d+\]/.test(raw);
-  return rooted ? segments.slice(2) : segments;
-}
-
 /** The locator for a draft of `type` whose stored body is `body`, as its pillar places a refused save. */
 function publishLocator(type: string, body: SentBody, locale: string): IssueLocator | undefined {
   if (type === 'object') {
@@ -778,7 +758,7 @@ export function publishRefusal(
   const detail = formatMetadataError({ message: failure.error, issues });
   const locate = body ? publishLocator(type, body, locale) : undefined;
   for (const issue of issues) {
-    const at = locate?.(publishIssuePath(issue.path, failure.name));
+    const at = locate?.(publishIssuePath(issue.path, failure.name, body));
     if (!at) continue;
     const raw = String(issue.message ?? '').trim();
     const own = translateValidationMessage(raw, locale);

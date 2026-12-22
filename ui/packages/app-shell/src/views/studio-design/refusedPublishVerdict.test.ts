@@ -8,6 +8,7 @@
 import { describe, expect, it } from 'vitest';
 import { serverHoldAt } from '../metadata-admin/draftVerdict';
 import type { PublishFailure } from './metadataError';
+import { publishIssuePath } from './publishIssuePath';
 import { refusedRules, refusedSaveOf, standingRefusal } from './refusedPublishVerdict';
 
 const REASON = 'reads a formula field the database cannot filter on';
@@ -36,7 +37,7 @@ describe('refusedSaveOf: the findings, item-relative, with the text each judged'
     ['permissions.sales_perms.rowLevelSecurity[0].using', 'the gate, by name'],
     ['rowLevelSecurity.0.using', 'already item-relative'],
   ])('%s (%s) is the clause\'s own path', (path) => {
-    const refused = refusedSaveOf(failureAt('sales_perms', path), set())!;
+    const refused = standingRefusal(refusedSaveOf(failureAt('sales_perms', path), set()), set())!;
     expect(refused.verdict).toEqual({ valid: false, errors: [{ path: 'rowLevelSecurity.0.using', message: REASON, code: 'rule-id' }] });
     expect(serverHoldAt(refused.verdict, refused.judged, 'rowLevelSecurity.0.using', 'record.dbl > 5')).toHaveLength(1);
     expect(serverHoldAt(refused.verdict, refused.judged, 'rowLevelSecurity.0.using', 'record.dbl > 6')).toHaveLength(0);
@@ -44,7 +45,7 @@ describe('refusedSaveOf: the findings, item-relative, with the text each judged'
 
   it('an expression stored as an envelope is judged by its source, the text its editor shows', () => {
     const sent = object({ condition: { dialect: 'cel', source: CONDITION } });
-    const refused = refusedSaveOf(failureAt('order', 'objects[0].validations[0].condition'), sent)!;
+    const refused = standingRefusal(refusedSaveOf(failureAt('order', 'objects[0].validations[0].condition'), sent), sent)!;
     expect(serverHoldAt(refused.verdict, refused.judged, 'validations.0.condition', CONDITION)).toHaveLength(1);
   });
 
@@ -64,24 +65,38 @@ describe('standingRefusal: a finding stands while the rule reads as the server j
   const ruleRefused = refusedSaveOf(failureAt('order', 'objects[0].validations[0].condition'), object());
 
   it.each([
-    ['its name', { name: 'hotter' }],
-    ['its switch', { enabled: false }],
+    ['its label', { label: 'Hot deals' }],
     ['its other clause', { check: 'record.amount > 5' }],
   ])('a policy with %s changed: stands', (_what, patch) => {
     expect(standingRefusal(policyRefused, set(patch))).not.toBeNull();
   });
   it.each([
     ['its text', { using: 'record.amount > 5' }],
+    ['its name', { name: 'hotter' }],
+    ['its switch', { enabled: false }],
     ['its object', { object: 'lead' }],
     ['its operation', { operation: 'all' }],
   ])('a policy with %s changed: lapses', (_what, patch) => {
     expect(standingRefusal(policyRefused, set(patch))).toBeNull();
   });
 
-  it('a validation rule reworded: stands, and is named as it now reads', () => {
-    const draft = object({ message: 'Over the cap', name: 'over_the_cap' });
-    const standing = standingRefusal(ruleRefused, draft);
-    expect([...refusedRules(standing, draft)]).toEqual([['over_the_cap', 1]]);
+  it('a validation rule reworded: stands', () => {
+    const draft = object({ message: 'Over the cap', label: 'Cap', priority: 5 });
+    expect([...refusedRules(standingRefusal(ruleRefused, draft), draft)]).toEqual([['cap', 1]]);
+  });
+  it('a validation rule switched off or renamed lapses: either can be the repair', () => {
+    expect(standingRefusal(ruleRefused, object({ active: false }))).toBeNull();
+    expect(standingRefusal(ruleRefused, object({ name: 'cap_2' }))).toBeNull();
+  });
+  it('a rule added or deleted before it moves the finding with its rule', () => {
+    const [cap] = object().validations;
+    const first = { name: 'first', type: 'script', condition: 'true' };
+    const sent = { ...object(), validations: [first, cap] };
+    const refused = refusedSaveOf(failureAt('order', 'objects[0].validations[1].condition'), sent);
+    const draft = object();
+    const standing = standingRefusal(refused, draft)!;
+    expect(serverHoldAt(standing.verdict, standing.judged, 'validations.0.condition', CONDITION)).toHaveLength(1);
+    expect([...refusedRules(standing, draft)]).toEqual([['cap', 1]]);
   });
   it('a validation rule with its text, its type or the object\'s fields changed: lapses', () => {
     expect(standingRefusal(ruleRefused, object({ condition: 'record.amount != null' }))).toBeNull();
@@ -102,5 +117,31 @@ describe('standingRefusal: a finding stands while the rule reads as the server j
   it('a finding elsewhere holds nothing here, nor does one whose rule is gone', () => {
     expect(standingRefusal(refusedSaveOf(failureAt('order', 'objects[0].fields.amount'), object()), object())).toBeNull();
     expect(standingRefusal(ruleRefused, { ...object(), validations: [] })).toBeNull();
+  });
+});
+
+describe('publishIssuePath: every producer spelling reads as the item-relative path by index', () => {
+  const inner = { name: 'inner', type: 'script', condition: CONDITION };
+  const body = {
+    name: 'order',
+    fields: { order: { type: 'text' } },
+    validations: [{ name: 'cap' }, { name: 'outer', type: 'conditional', then: inner }],
+  };
+  it.each([
+    ['objects.order.validations.cap.regex', 'validations.0.regex'],
+    ['objects.order.validations.outer.when', 'validations.1.when'],
+    ['objects.order.validations.outer.then.inner.condition', 'validations.1.then.condition'],
+    ['objects[0].validations[1].then.condition', 'validations.1.then.condition'],
+    ['objectExtensions[0].validations.cap.condition', 'validations.0.condition'],
+    ['objects.order.validations.cap.schema#/properties/a.b/format', 'validations.0.schema'],
+    ['validations[0].condition', 'validations.0.condition'],
+    ['fields.order.options', 'fields.order.options'],
+    ['objects.order.validations.gone.condition', 'validations.gone.condition'],
+  ])('%s', (path, read) => {
+    expect(publishIssuePath(path, 'order', body).join('.')).toBe(read);
+  });
+  it('a name two rules bear places nothing, and holds nothing', () => {
+    const twice = { ...object(), validations: [...object().validations, ...object().validations] };
+    expect(standingRefusal(refusedSaveOf(failureAt('order', 'objects.order.validations.cap.condition'), twice), twice)).toBeNull();
   });
 });

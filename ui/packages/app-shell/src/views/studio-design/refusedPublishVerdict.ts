@@ -20,7 +20,8 @@
 
 import { valueAtPath, type ServerDiagnosticEntry, type ServerDiagnostics } from '../metadata-admin/draftVerdict.js';
 import { expressionSource } from '../metadata-admin/inspectors/expression-envelope.js';
-import { publishIssuePath, type PublishFailure } from './metadataError.js';
+import type { PublishFailure } from './metadataError.js';
+import { publishIssuePath, RULE_LISTS } from './publishIssuePath.js';
 
 type Body = Record<string, unknown>;
 
@@ -30,6 +31,11 @@ export interface RefusedSave {
   verdict: ServerDiagnostics;
   /** The body the Save sent. */
   sent: Body;
+}
+
+/** The part of a refusal that still describes the page, at the paths its rules have there now. */
+export interface StandingRefusal {
+  verdict: ServerDiagnostics;
   /** For `DraftVerdictBodyContext`: the text each finding judged, at its path. */
   judged: Body;
 }
@@ -43,10 +49,10 @@ function isBody(value: unknown): value is Body {
  * expression stored as an envelope reads as its source, the text its editor
  * shows and compares.
  */
-function judgedTexts(sent: Body, errors: readonly ServerDiagnosticEntry[]): Body {
+function judgedTexts(body: Body, errors: readonly ServerDiagnosticEntry[]): Body {
   const judged: Body = {};
   for (const { path } of errors) {
-    const text = expressionSource(valueAtPath(sent, path));
+    const text = expressionSource(valueAtPath(body, path));
     if (text === '') continue;
     const keys = path.split('.');
     const last = keys.pop()!;
@@ -66,20 +72,21 @@ function judgedTexts(sent: Body, errors: readonly ServerDiagnosticEntry[]): Body
  */
 export function refusedSaveOf(failure: PublishFailure, sent: Body): RefusedSave | null {
   const errors = (failure.issues ?? []).map((issue): ServerDiagnosticEntry => ({
-    path: publishIssuePath(issue.path, failure.name).join('.'),
+    path: publishIssuePath(issue.path, failure.name, sent).join('.'),
     // The producer's own sentence, already in the request's language, when it sent one.
     message: issue.userMessage?.trim() ? issue.userMessage : issue.message,
     ...(issue.code ? { code: issue.code } : {}),
   }));
   if (errors.length === 0) return null;
-  return { verdict: { valid: false, errors }, sent, judged: judgedTexts(sent, errors) };
+  return { verdict: { valid: false, errors }, sent };
 }
 
-/** The lists whose entries are rules an author writes: an object's (or its extension's) and a permission set's. */
-const RULE_LISTS: ReadonlySet<string> = new Set(['validations', 'rowLevelSecurity']);
-
-/** Keys that word, order or switch a rule, and change nothing of what it asks. */
-const WORDING_KEYS = ['name', 'label', 'description', 'message', 'priority', 'active', 'enabled'];
+/**
+ * Keys that word or order a rule. ⛔ Not its `name` and not its switch: the
+ * repair a refusal asks for can be a new name, and some publish rules skip a
+ * rule switched off, so changing either is the server's to judge again.
+ */
+const WORDING_KEYS = ['label', 'description', 'message', 'priority'];
 
 /** A record policy's two clauses are judged each on its own. */
 const SIBLING_CLAUSE: Readonly<Record<string, string>> = { using: 'check', check: 'using' };
@@ -93,34 +100,49 @@ function readingOf(entry: Body, without: ReadonlySet<string>): string {
   );
 }
 
+/** Where the rule at `index` of the list `was` sits in `now`: by its name, so a rule added or removed before it moves nothing; an unnamed one by its place. */
+function indexNow(was: Body, index: number, now: unknown): number {
+  if (!Array.isArray(now)) return -1;
+  const same = now.flatMap((rule, at) => (isBody(rule) && rule.name === was.name ? [at] : []));
+  return same.includes(index) ? index : same.length === 1 ? same[0]! : -1;
+}
+
 /**
- * Whether the finding at `path` still describes `draft`: the rule it names
- * reads as the server judged it. Rewording the rule, or editing anything
- * beside it, changes nothing; editing its text, or what the text is judged
- * against (the policy's object or operation, the object's fields), makes it
- * the server's to judge again.
+ * The path the finding at `path` has in `draft`, or `null` when it no longer
+ * describes it. It does while the rule it names reads as the server judged it.
+ * Rewording the rule, or editing anything beside it, changes nothing; editing
+ * its text, its name, its switch, or what the text is judged against (the
+ * policy's object or operation, the object's fields), makes it the server's to
+ * judge again. Asking again is cheap; a hold that outlives its cause is not.
  */
-function stands(path: string, sent: Body, draft: Body): boolean {
-  const [list, index, slot] = path.split('.');
-  if (!RULE_LISTS.has(list ?? '') || index === undefined) return false;
+function pathNow(path: string, sent: Body, draft: Body): string | null {
+  const [list, index, ...slots] = path.split('.');
+  if (list === undefined || index === undefined || !RULE_LISTS.has(list)) return null;
   const was = valueAtPath(sent, `${list}.${index}`);
-  const now = valueAtPath(draft, `${list}.${index}`);
-  if (!isBody(was) || !isBody(now)) return false;
+  if (!isBody(was)) return null;
+  const at = indexNow(was, Number(index), draft[list]);
+  const now = valueAtPath(draft, `${list}.${at}`);
+  if (!isBody(now)) return null;
+  const slot = slots[0];
   const without = new Set(slot === undefined ? [] : [...WORDING_KEYS, SIBLING_CLAUSE[slot] ?? '']);
   if (slot !== undefined) without.delete(slot);
-  if (readingOf(was, without) !== readingOf(now, without)) return false;
-  return list !== 'validations' || JSON.stringify(sent.fields) === JSON.stringify(draft.fields);
+  if (readingOf(was, without) !== readingOf(now, without)) return null;
+  if (list === 'validations' && JSON.stringify(sent.fields) !== JSON.stringify(draft.fields)) return null;
+  return [list, String(at), ...slots].join('.');
 }
 
 /** The part of `refused` that still describes the rules of `draft`, or `null`. */
-export function standingRefusal(refused: RefusedSave | null, draft: Body): RefusedSave | null {
+export function standingRefusal(refused: RefusedSave | null, draft: Body): StandingRefusal | null {
   if (!refused) return null;
-  const errors = (refused.verdict.errors ?? []).filter((e) => stands(e.path, refused.sent, draft));
-  return errors.length > 0 ? { ...refused, verdict: { valid: false, errors } } : null;
+  const errors = (refused.verdict.errors ?? []).flatMap((error) => {
+    const path = pathNow(error.path, refused.sent, draft);
+    return path === null ? [] : [{ ...error, path }];
+  });
+  return errors.length > 0 ? { verdict: { valid: false, errors }, judged: judgedTexts(draft, errors) } : null;
 }
 
 /** The names of the validation rules a standing refusal is about, with its findings on each. */
-export function refusedRules(standing: RefusedSave | null, draft: Body): Map<string, number> {
+export function refusedRules(standing: StandingRefusal | null, draft: Body): Map<string, number> {
   const rules = new Map<string, number>();
   for (const { path } of standing?.verdict.errors ?? []) {
     const [list, index] = path.split('.');

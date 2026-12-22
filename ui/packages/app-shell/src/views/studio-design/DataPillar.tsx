@@ -637,6 +637,8 @@ export function DataPillar({
   // The open object's panel items whose verdict holds, and their summed count.
   const celHeldPanelItems: Array<{ tab: CelPanelTab; item: string }> = [];
   let panelCelBlocking = 0;
+  // The part of that count a standing refusal does not account for.
+  let panelCelOwn = 0;
   const celPanelPrefix = `${current?.name ?? ''}:`;
   for (const [key, kept] of Object.entries(panelCelVerdicts)) {
     if (!key.startsWith(celPanelPrefix)) continue;
@@ -644,6 +646,7 @@ export function DataPillar({
     if (kept.count > 0 && kept.stamp !== null && kept.stamp === panelItemCelStamp(objDraft, kept.tab, kept.item)) {
       celHeldPanelItems.push({ tab: kept.tab, item: kept.item });
       panelCelBlocking += kept.count;
+      panelCelOwn += kept.count;
     }
   }
   if (livePanel !== null && isCelPanelTab(viewMode)) {
@@ -651,6 +654,7 @@ export function DataPillar({
       if (count <= 0) continue;
       celHeldPanelItems.push({ tab: viewMode, item });
       panelCelBlocking += count;
+      panelCelOwn += Math.max(0, count - (viewMode === 'rules' ? (refusedRuleFindings.get(item) ?? 0) : 0));
     }
   }
   for (const [item, count] of refusedRuleFindings) {
@@ -1485,6 +1489,15 @@ export function DataPillar({
   }, [dirty, celHeldField, celHeldLabel, celHeldPanelTab, celHeldPanelItem, celHeldPanelLabel, locale]);
   // Only the open object's own buffer is held (objectui#11272).
   const objHeld = objLoaded ? (objIncomplete ?? objCelHeld) : null;
+  // objectstack#42818 — one fault, one strip: a rule held by nothing but the
+  // refusal is already named by the refusal's own strip.
+  const heldByShownRefusal =
+    objHeld !== null &&
+    objHeld === objCelHeld &&
+    celHeldField === null &&
+    panelCelOwn === 0 &&
+    error?.target?.kind === 'rule' &&
+    error.target.id === objHeld.target.id;
   // objectui#12725 — the copilot's mark on the selected field: its key path is
   // `["fields", NAME]` in the object body, and only a `copilot` write answers —
   // or, objectstack#27176, an `mcp` one: an agent through the MCP build door.
@@ -1604,13 +1617,24 @@ export function DataPillar({
         }
       : null,
   );
+  // objectstack#42818 — a refused rule of the extension is named, as the object's own is.
+  const extRefusedRule = pairRules ? ([...refusedRuleFindings.keys()][0] ?? null) : null;
+  const extRefusedRuleLabel =
+    pairRules && extRefusedRule !== null ? panelItemOf(pairRules.draft, 'rules', extRefusedRule)?.label : undefined;
   useStudioSaveEntry(
     current && extOpen !== null && extWritable
       ? {
           label: current.label || current.name,
           order: 1,
           dirty: extDirty,
-          held: saveBlocking > 0 ? tFormat('engine.studio.held.inspectorInvalid', locale, { item: current.label || current.name }) : null,
+          held:
+            extRefusedRule !== null
+              ? tFormat('engine.studio.held.celInvalidRule', locale, {
+                  rule: (typeof extRefusedRuleLabel === 'string' && extRefusedRuleLabel.trim()) || extRefusedRule,
+                })
+              : saveBlocking > 0
+                ? tFormat('engine.studio.held.inspectorInvalid', locale, { item: current.label || current.name })
+                : null,
           save: () => doSaveExt(),
           cancel: reloadExt,
         }
@@ -2191,7 +2215,7 @@ export function DataPillar({
                   className={cn('mb-2 px-3 py-1.5 text-[11px]', bodyFlush && 'mx-6 mt-3')}
                 />
               )}
-              {objHeld && (
+              {objHeld && !heldByShownRefusal && (
                 <StudioHeldNotice
                   held={objHeld}
                   locale={locale}
