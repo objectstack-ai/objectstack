@@ -333,7 +333,7 @@ export class AutomationEngine implements IAutomationService {
     }
 
     constructor(logger: Logger, store?: SuspendedRunStore, options?: AutomationEngineOptions) {
-        this.collaborators = new EngineCollaborators(logger, this);
+        this.collaborators = new EngineCollaborators(logger, this, options);
         this.slots = new FlowSlotsModule(
             this.collaborators,
             () => this.flows,
