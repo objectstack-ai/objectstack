@@ -864,12 +864,18 @@ describe('#42089 AgentTestPanel — web search, said before the run (ruling A)',
 });
 
 describe('#42606 AgentTestPanel — a disabled agent: the hint names the switch that is off', () => {
-  async function refusedHint(props: Partial<React.ComponentProps<typeof AgentTestPanel>>) {
-    fakeRunEndpoint(409, fail({ code: 'RESOURCE_CONFLICT', message: 'Agent is disabled', details: { reason: 'agent_disabled' } }));
-    renderPanel(props);
+  /** Both definitions on, unless a case says otherwise. */
+  const ON = { published: 'on', draft: 'on' } as const;
+
+  async function refusedHint(props: Partial<React.ComponentProps<typeof AgentTestPanel>>, version: 'published' | 'draft' = 'published') {
+    const calls = fakeRunEndpoint(409, fail({ code: 'RESOURCE_CONFLICT', message: 'Agent is disabled', details: { reason: 'agent_disabled' } }));
+    renderPanel({ definitionActive: ON, draftPending: version === 'draft', ...props });
+    if (version === 'draft') fireEvent.click(screen.getByRole('button', { name: /draft|草稿/i }));
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'T-0990' } });
     fireEvent.click(runButton());
-    return (await screen.findByTestId('agent-run-disabled-hint')).textContent ?? '';
+    const hint = (await screen.findByTestId('agent-run-disabled-hint')).textContent ?? '';
+    expect(calls.map((c) => (c.body as { version?: string }).version)).toEqual([version]);
+    return hint;
   }
 
   it("this page's switch off: that switch first, and the AI employees page if it is not enough", async () => {
@@ -902,5 +908,61 @@ describe('#42606 AgentTestPanel — a disabled agent: the hint names the switch 
     const hint = await refusedHint({ agentSwitch, locale: 'zh-CN' });
     for (const part of parts) expect(hint).toContain(part);
     expect(hint).not.toContain('清单');
+  });
+
+  // The definition's own `active: false` is refused with the same reason.
+  describe.each([
+    ['published', 'the published version', '已发布版本里'],
+    ['draft', 'the draft', '草稿里'],
+  ] as const)('a %s run of a definition that is itself inactive', (version, words, zhWords) => {
+    const definitionActive = { ...ON, [version]: 'off' } as const;
+
+    it.each(['on', undefined] as const)("this page's switch %s: Active in the form, and no other switch said to be off", async (agentSwitch) => {
+      const hint = await refusedHint({ agentSwitch, definitionActive }, version);
+      expect(hint).toContain(`“Active” is off in ${words}. Turn it on in the form`);
+      expect(hint).toContain('save and publish');
+      expect(hint).not.toMatch(/AI employees|Agent switch/);
+    });
+
+    it("this page's switch off as well: both are named", async () => {
+      const hint = await refusedHint({ agentSwitch: 'off', definitionActive }, version);
+      expect(hint).toContain(`“Active” is off in ${words}, and “Agent switch”`);
+      expect(hint).toMatch(/If it is still refused as switched off.*AI employees page/);
+    });
+
+    it('zh-CN: both states', async () => {
+      await loadStudioCatalogue('zh');
+      const alone = await refusedHint({ agentSwitch: 'on', definitionActive, locale: 'zh-CN' }, version);
+      expect(alone).toContain(`${zhWords}「启用」是关的。`);
+      expect(alone).toContain('打开「启用」，保存并发布');
+      expect(alone).not.toMatch(/AI 员工|启用开关/);
+      cleanup();
+      const both = await refusedHint({ agentSwitch: 'off', definitionActive, locale: 'zh-CN' }, version);
+      expect(both).toContain(`${zhWords}的「启用」，和本页「详情」顶部的「启用开关」`);
+    });
+
+    it('the other version being inactive says nothing about this run', async () => {
+      const other = version === 'draft' ? 'published' : 'draft';
+      const hint = await refusedHint({ agentSwitch: 'on', definitionActive: { ...ON, [other]: 'off' } }, version);
+      expect(hint).toMatch(/on the AI employees page\. Switch it back on there/);
+      expect(hint).not.toContain('“Active”');
+    });
+
+    it.each(['on', 'off', undefined] as const)("the definition not known, this page's switch %s: all three places, none said to be off", async (agentSwitch) => {
+      const hint = await refusedHint({ agentSwitch, definitionActive: { ...ON, [version]: undefined } }, version);
+      expect(hint).toMatch(/can be switched off in three places: “Active” in the form.*“Agent switch”.*AI employees page/);
+      expect(hint).not.toMatch(/It is switched off|it was switched off|is off/);
+    });
+  });
+
+  it('the hint keeps to the definition that was refused when the page then reads another', async () => {
+    fakeRunEndpoint(409, fail({ code: 'RESOURCE_CONFLICT', message: 'Agent is disabled', details: { reason: 'agent_disabled' } }));
+    const props = { agentName: 'ticket_summarizer', writeBack: WRITE_BACK, runsState: READY, agentSwitch: 'on' } as const;
+    const view = render(<AgentTestPanel {...props} definitionActive={{ published: 'off' }} />);
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'T-0990' } });
+    fireEvent.click(runButton());
+    await screen.findByTestId('agent-run-disabled-hint');
+    view.rerender(<AgentTestPanel {...props} definitionActive={{ published: 'on' }} />);
+    expect(screen.getByTestId('agent-run-disabled-hint').textContent).toContain('“Active” is off in the published version');
   });
 });
