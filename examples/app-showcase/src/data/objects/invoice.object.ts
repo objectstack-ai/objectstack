@@ -100,8 +100,10 @@ export const Invoice = ObjectSchema.create({
     { key: 'invoice', label: 'Invoice' },
     {
       key: 'lines',
-      // The table's heading, on the form and the record page (#41414: the
-      // placement's, not the line's master-detail field).
+      // The grid's heading on the New / Edit Invoice form (#41414). On the
+      // record page the same table is headed as every related list is: by the
+      // `label` of this object's `relatedLists` entry for the line, and with
+      // none declared by the line's plural label ("Invoice Lines").
       label: 'Line Items',
       relatedList: 'showcase_invoice_line',
       // Thin, high-volume line items → the editable grid form factor. The
@@ -165,9 +167,10 @@ export const Invoice = ObjectSchema.create({
       descriptionField: 'industry',
       // Read side: an "Invoices" list on the Account detail page, derived from
       // this lookup with NO hand-built page; the Account's field group
-      // `invoices` places it as a table in the details and titles it, and the
-      // Account's `relatedLists` entry names its columns (the parent's layout,
-      // objectstack#41415).
+      // `invoices` places it as a table in the details, and the Account's
+      // `relatedLists` entry names its columns (the parent's layout,
+      // objectstack#41415); it declares no `label`, so the list is titled by
+      // this object's plural label.
       lookupColumns: [
         'name',
         { field: 'industry', label: 'Industry', type: 'select' },
