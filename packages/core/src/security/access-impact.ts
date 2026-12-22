@@ -26,8 +26,8 @@
  *    proposal for the one position ({@link proposedPositionGrantedSets});
  *  - a permission set's definition is the catalog's (`resolve`, composed with
  *    the stored adjustment where the catalog composes it); the edited set's
- *    "after" is the adjustment door's derivation (`derivePermissionSetAdjustment`,
- *    then `keepStoredCells` over the stored row), handed in by the caller;
+ *    "after" is the adjustment door's derivation (`derivePermissionSetAdjustment`),
+ *    handed in by the caller;
  *  - each person's sets and where each comes from are the resolver's
  *    (`resolveUserAuthzGrants` with `withPermissionOrigins`) and the set
  *    bodies the data plane evaluates (the caller's `resolveSets`, the security

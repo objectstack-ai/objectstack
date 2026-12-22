@@ -40,9 +40,11 @@
  * An entry the app's set does not carry is also compared with what the edited
  * set would give without it, so that the set reads as the edit after the save:
  * an object entry stores `false` for a bit it closes that the set's `'*'`
- * entry gives, and a field entry stores a cell it closes that its object, as
- * edited, gives. A field entry that is stored spells each cell whose default
- * is not what the edit says.
+ * entry gives, and a field entry stores a cell that its object, as edited,
+ * gives otherwise. A field entry that is stored spells each cell whose default
+ * is not what the edit says. The row comes from the app's set and the edit
+ * alone, never from the set in force, so the same edit sent again gives the
+ * same row.
  *
  * Content a row cannot say is refused rather than guessed: an entry the
  * app's set carries and the edit leaves out (an extension never takes an
@@ -225,26 +227,6 @@ export function fieldValuesIn(set: { fields: Readonly<Definition>; objects: Read
   return { readable: objectPermissionGrants(entry, 'allowRead'), editable: objectPermissionGrants(entry, 'allowEdit') };
 }
 
-/**
- * The bits an edited object entry the app's set does not carry stores `false`
- * because the set's `'*'` entry, as edited, gives them (module doc): each one
- * the edit closes. An entry with nothing else to store (`alone`) that closes
- * none keeps the bits it spells `false` in the set in force, or spells what
- * the `'*'` entry gives, so it stays in the set and reads as the edit says.
- */
-function closedOverWildcard(entry: {
-  readonly want: Definition; readonly now: Definition | undefined; readonly spelled: unknown; readonly wildcard: unknown; readonly alone: boolean;
-}): Definition {
-  const gives = objectEntryValues(entry.wildcard);
-  const spelled = isRecord(entry.spelled) ? entry.spelled : {};
-  const bits = PERMISSION_EXTENSION_OBJECT_CELLS.filter((cell) => !SCOPE_CELLS.has(cell) && entry.want[cell] !== true);
-  const given = bits.filter((cell) => gives[cell] === true);
-  const closed = given.filter((cell) => entry.now?.[cell] === true);
-  const kept = bits.filter((cell) => spelled[cell] === false);
-  const stored = closed.length > 0 || !entry.alone || given.length === 0 ? closed : kept.length > 0 ? kept : given;
-  return Object.fromEntries(stored.map((cell) => [cell, false]));
-}
-
 const scopeOf = (entry: Definition, cell: string): string | undefined =>
   (typeof entry[cell] === 'string' ? entry[cell] as string : undefined);
 
@@ -335,6 +317,8 @@ export function derivePermissionSetAdjustment(input: {
     const inApp = Object.prototype.hasOwnProperty.call(appObjects, object);
     const appValues = objectEntryValues(appObjects[object]);
     const nowValues = objectEntryValues(inForceObjects[object]);
+    // What the edited set gives an object the app's set does not name, with no entry for it.
+    const wildcard = !inApp && object !== '*' && isRecord(editedObjects['*']) ? objectEntryValues(editedObjects['*']) : undefined;
     const changed: Definition = {};
     for (const cell of PERMISSION_EXTENSION_OBJECT_CELLS) {
       if (SCOPE_CELLS.has(cell)) {
@@ -349,12 +333,7 @@ export function derivePermissionSetAdjustment(input: {
         continue;
       }
       const wantBit = want[cell] === true;
-      if (wantBit !== (appValues[cell] === true)) changed[cell] = wantBit;
-    }
-    if (!inApp && object !== '*') {
-      Object.assign(changed, closedOverWildcard({
-        want, now: objectEntryIn(inForceObjects, object), spelled: inForceObjects[object], wildcard: editedObjects['*'], alone: Object.keys(changed).length === 0,
-      }));
+      if (wantBit !== (appValues[cell] === true) || (!wantBit && wildcard?.[cell] === true)) changed[cell] = wantBit;
     }
     widened.push(...objectWidenings(object, nowValues, want));
     if (Object.keys(changed).length === 0) continue;
@@ -366,7 +345,8 @@ export function derivePermissionSetAdjustment(input: {
     if (!inApp && hasPlatformObjectPrefix(object)) {
       return refusal('platform_object', `objects.${object}`,
         `'${object}' is a platform object, and the app's set carries no entry for it: an adjustment may change a platform `
-        + 'object entry the app ships, never add one. Grant access to a platform object through a set you create. Nothing was saved.');
+        + 'object entry the app ships, never add one, whether it gives access or closes it. Leave the entry out, and set access '
+        + 'to a platform object in a set you create. Nothing was saved.');
     }
     (cells.objects ??= {})[object] = changed;
   }
@@ -416,7 +396,7 @@ export function derivePermissionSetAdjustment(input: {
     const nowValues = fieldValuesIn({ fields: inForceFields, objects: inForceObjects }, key);
     const changed: Definition = {};
     for (const cell of FIELD_CELLS as ('readable' | 'editable')[]) {
-      if (want[cell] !== appValues[cell] || (!want[cell] && without?.[cell])) changed[cell] = want[cell];
+      if (want[cell] !== appValues[cell] || (without !== undefined && want[cell] !== without[cell])) changed[cell] = want[cell];
     }
     // Stored, the entry reads a cell it does not spell by its default.
     if (without !== undefined && Object.keys(changed).length > 0) {

@@ -219,6 +219,16 @@ describe('every cell kind', () => {
     ]);
   });
 
+  it('an object the app\'s set does not name: a cell that closes is compared with the \'*\' entry, one that grants is the customer\'s', () => {
+    const app = { ...V410, permissions: [{ name: 'crm_sales_user', objects: { '*': { allowRead: true, allowCreate: true, readScope: 'org' } } }] };
+    expect(classOf({ objects: { crm_case: { allowRead: true, allowCreate: false, allowExport: false, readScope: 'own' } } }, app)).toEqual([
+      ['objects.crm_case.allowRead', 'in_force_wider_than_app', false],
+      ['objects.crm_case.allowCreate', 'in_force_narrower_than_app', true],
+      ['objects.crm_case.readScope', 'in_force_narrower_than_app', 'org'],
+      ['objects.crm_case.allowExport', 'equal_to_app', false],
+    ]);
+  });
+
   it('record scopes, by depth (an unset scope reads as own)', () => {
     expect(classOf({ objects: { crm_account: { readScope: 'unit' } } })).toEqual([['objects.crm_account.readScope', 'in_force_wider_than_app', 'own']]);
     const app = { ...V410, permissions: [{ name: 'crm_sales_user', objects: { crm_account: { allowRead: true, readScope: 'org' } } }] };

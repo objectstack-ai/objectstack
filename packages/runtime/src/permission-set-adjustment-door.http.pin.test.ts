@@ -354,8 +354,11 @@ describe('[ADR-0168 D2] a stored cell stays the customer\'s through other saves 
     expect(kept.body?.data, JSON.stringify(kept.body)).toMatchObject({ outcome: 'saved', widened: [], composed: { objects: { [OBJECT]: { allowCreate: false } } } });
 
     // Sent as in force, the entry stays; left out, the holders gain what '*' gives.
-    const same = await as(adminToken, 'PUT', DOOR, { permissionSet: { objects: inForce } });
-    expect(same.body?.data, JSON.stringify(same.body)).toMatchObject({ outcome: 'unchanged', widened: [] });
+    // The first send spells what '*' gives now; the same request again changes nothing.
+    for (const outcome of ['saved', 'unchanged']) {
+      const same = await as(adminToken, 'PUT', DOOR, { permissionSet: { objects: inForce } });
+      expect(same.body?.data, JSON.stringify(same.body)).toMatchObject({ outcome, widened: [] });
+    }
     const without = { objects: { '*': DEAL } };
     const dropped = await as(adminToken, 'PUT', DOOR, { permissionSet: without });
     expect(dropped.status, JSON.stringify(dropped.body)).toBe(400);

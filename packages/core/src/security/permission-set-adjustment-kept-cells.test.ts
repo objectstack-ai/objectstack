@@ -138,10 +138,11 @@ describe('a save keeps every stored cell the request leaves alone', () => {
     const app = { ...APP, objects: { ...APP.objects, '*': { allowRead: true, allowCreate: true } } };
     const stored = row({ objects: { crm_case: { allowCreate: false }, crm_lead: { allowExport: false }, crm_account: { allowExport: false } } });
     const beside = save(stored, (c) => { c.objects.crm_account.allowEdit = false; }, app);
-    expect(beside.cells.objects).toEqual({ ...stored.objects, crm_account: { allowEdit: false, allowExport: false } });
+    const closed = { allowRead: false, allowCreate: false };
+    expect(beside.cells.objects).toEqual({ ...stored.objects, crm_case: closed, crm_account: { allowEdit: false, allowExport: false } });
     expect(beside.widened).toEqual([]);
     const cleaned = save(stored, () => {}, app);
-    expect(cleaned.cells).toEqual({ objects: { crm_case: { allowCreate: false }, crm_lead: { allowExport: false } } });
+    expect(cleaned.cells).toEqual({ objects: { crm_case: closed, crm_lead: { allowExport: false } } });
     expect(cleaned.widened).toEqual([]);
     const left = save(stored, (c) => { delete c.objects.crm_case; }, app);
     expect(left.cells.objects).toEqual({ crm_lead: { allowExport: false }, crm_account: { allowExport: false } });

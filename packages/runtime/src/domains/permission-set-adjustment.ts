@@ -536,7 +536,7 @@ export async function handlePermissionSetAdjustmentWrite(
         // to the app's value included (ADR-0168 D2). 「保持」 writes the stored row
         // again as it is, and compares the content sent as derived.
         const storedRow = entry.adjustment?.status === 'adjusted' && isRecord(entry.adjustment.extension) ? entry.adjustment.extension : undefined;
-        let derivation = storedRow !== undefined && request.acknowledge !== true
+        const derivation = storedRow !== undefined && request.acknowledge !== true
             ? keepStoredCells({ app, inForce: entry.definition, edited: request.permissionSet, stored: storedRow, derivation: derived.derivation })
             : derived.derivation;
 
@@ -611,8 +611,6 @@ export async function handlePermissionSetAdjustmentWrite(
                     [{ field: 'acknowledge', code: 'invalid_value', message: 'the content sent is not the adjusted set in force' }],
                 );
             }
-            // The stored row stays whole, so the set in force stays as it is.
-            derivation = { ...derivation, composed: entry.definition, widened: [] };
             const { basedOn: _previous, ...cells } = kept as PermissionExtensionParsed;
             row = {
                 ...cells,

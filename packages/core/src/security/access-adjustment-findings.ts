@@ -287,12 +287,21 @@ function renamedPosition(side: AppAccessSide, name: string): string | undefined 
   return undefined;
 }
 
-/** The app's value of one permission-set cell (unset bits grant nothing; an unlisted field is readable, and editable where the object is). */
-function appPermissionCell(set: Bag | undefined, section: 'objects' | 'fields' | 'tabPermissions', target: string, cell: string): unknown {
+/**
+ * The app's value of one permission-set cell (unset bits grant nothing; an
+ * unlisted field is readable, and editable where the object is). An object
+ * the set does not name is answered by its `'*'` entry, so a `value` that
+ * closes (a `false` bit, the `own` scope) is compared with what that entry
+ * gives. A `value` that grants is not: the evaluator withholds a plain `'*'`
+ * entry from a private object, where the customer's entry is the only grant.
+ */
+function appPermissionCell(set: Bag | undefined, section: 'objects' | 'fields' | 'tabPermissions', target: string, cell: string, value: unknown): unknown {
   if (!set) return undefined;
   if (section === 'tabPermissions') return (isBag(set.tabPermissions) ? set.tabPermissions[target] : undefined) ?? 'visible';
   if (section === 'objects') {
-    const entry = isBag(set.objects) && isBag(set.objects[target]) ? set.objects[target] as Bag : undefined;
+    const objects = isBag(set.objects) ? set.objects : {};
+    const answers = isBag(objects[target]) || !(value === false || value === 'own') ? objects[target] : objects['*'];
+    const entry = isBag(answers) ? answers : undefined;
     if (SCOPE_CELLS.has(cell)) return entry?.[cell] ?? 'own';
     return entry?.[cell] === true;
   }
@@ -433,8 +442,8 @@ function classifyPermissionRow(row: AccessAdjustmentRow, side: AppAccessSide, pr
   }
   const before = previous?.permissionSets.get(row.name);
   const scalar = (section: 'objects' | 'fields' | 'tabPermissions', target: string, cell: string, value: unknown, rank?: Readonly<Record<string, number>>) => {
-    const appValue = appPermissionCell(set, section, target, cell);
-    const appValueBefore = appPermissionCell(before, section, target, cell);
+    const appValue = appPermissionCell(set, section, target, cell, value);
+    const appValueBefore = appPermissionCell(before, section, target, cell, value);
     out.push(finding({
       ...base, class: scalarClass(compareGrant(value, appValue, rank)), cell: `${section}.${target}${cell ? `.${cell}` : ''}`, value, appValue,
       ...(before && appValueBefore !== appValue ? { appValueBefore } : {}),

@@ -24,8 +24,7 @@
  * that would save it judge it — the position must be one an installed app
  * ships and an adjustment may target (`adjustablePositionOwner`), the set
  * likewise (`adjustablePermissionSetOwner`, then `derivePermissionSetAdjustment`
- * refuses what the adjustment door refuses, and `keepStoredCells` keeps the
- * stored cells it keeps), the object one whose default
+ * refuses what the adjustment door refuses), the object one whose default
  * visibility takes an adjustment (`objectDefaultVisibilityEntry`) — and the
  * computation is `computeAccessImpact` (`@objectstack/core`): the one position
  * function and the composed catalog, never a second composition.
@@ -53,7 +52,6 @@ import {
     adjustablePositionOwner,
     computeAccessImpact,
     derivePermissionSetAdjustment,
-    keepStoredCells,
     positionGrantedSets,
     proposedPositionGrantedSets,
     securityCatalogReaderOf,
@@ -207,15 +205,9 @@ export async function handleAccessImpactRequest(
                     }),
                 };
             }
-            // The set the adjustment door would leave in force: it keeps the
-            // stored cells the request leaves alone.
-            const stored = entry.adjustment?.status === 'adjusted' && isRecord(entry.adjustment.extension) ? entry.adjustment.extension : undefined;
-            const derivation = stored !== undefined
-                ? keepStoredCells({ app, inForce: entry.definition, edited: content, stored, derivation: derived.derivation })
-                : derived.derivation;
             plan = {
                 kind: 'permission_set', name, packageId: entry.packageId ?? null, package: owner,
-                before: entry.definition, after: derivation.composed,
+                before: entry.definition, after: derived.derivation.composed,
             };
         } else {
             const { object, sharingModel } = request.sharingModel;
