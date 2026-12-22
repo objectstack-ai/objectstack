@@ -389,6 +389,13 @@ describe('[ADR-0168 D4.7] the closed set keeps its field denials beside another 
     expect(closed.objects).toEqual({});
   });
 
+  it('a tab the row names stays hidden too when its `tabPermissions` is a record; otherwise the app\'s hidden tab alone', async () => {
+    const tabsOf = async (tabPermissions: unknown) =>
+      (await served({ ...BASE, ...BAD_CELL, tabPermissions })).closed.tabPermissions;
+    expect(await tabsOf({ showcase_app: 'hidden' })).toEqual({ showcase_admin: 'hidden', showcase_app: 'hidden' });
+    expect(await tabsOf(['showcase_app'])).toEqual({ showcase_admin: 'hidden' });
+  });
+
   it('a set whose own bit reads every field keeps its reads and loses the edits; explain names the unreadable adjustment', async () => {
     const { node, readable, editable } = await served(
       { ...BASE, ...BAD_CELL }, { ops: { objects: { [OBJECT]: { allowRead: true, allowEdit: true, viewAllFields: true } } } },

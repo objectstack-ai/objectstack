@@ -269,11 +269,11 @@ describe('[ADR-0168 D4.7] an unreadable permission_extension row of the pair is 
         });
     }
 
-    it('a body that names no set but carries `fields`: its field names stand beside the mark, never a cell', async () => {
-        const { protocol, items } = boot([row('permission_extension', SET, PAIR, '{"fields":{"todo_task.cost":{"readable":false}}}')]);
+    it('a body that names no set but carries `fields` and `tabPermissions`: their names stand beside the mark, never a cell', async () => {
+        const { protocol, items } = boot([row('permission_extension', SET, PAIR, '{"fields":{"todo_task.cost":{"readable":false}},"tabPermissions":{"todo_app":"hidden"}}')]);
         expect(await protocol.loadMetaFromDb()).toMatchObject({ loaded: 1, invalid: 1, errors: 0 });
         expect(registered(items)).toEqual([
-            { name: SET, _unreadableBody: true, _unreadableFields: ['todo_task.cost'], _storedRow: true, _packageId: PAIR },
+            { name: SET, _unreadableBody: true, _unreadableFields: ['todo_task.cost'], _unreadableTabs: ['todo_app'], _storedRow: true, _packageId: PAIR },
         ]);
     });
 

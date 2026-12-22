@@ -248,8 +248,8 @@ export function permissionExtensionItemRefusal(
  * `extend`. A row bound to no package is never registered: the doors refuse
  * to write one.
  *
- * @param unreadableFields for a `body` that is not an object, the field names
- *   the stored body still carries ({@link unreadablePermissionExtensionFields}).
+ * @param unreadableNames for a `body` that is not an object, the names the
+ *   stored body still carries ({@link unreadablePermissionExtensionNames}).
  * @returns whether the row was registered. Throws `INVALID_METADATA` / 422
  *   for a row with no set to file it under.
  */
@@ -258,7 +258,7 @@ export function registerStoredPermissionExtension(
     body: unknown,
     packageId: string | null | undefined,
     rowName?: string,
-    unreadableFields?: readonly string[],
+    unreadableNames?: UnreadablePermissionExtensionNames,
 ): boolean {
     if (typeof packageId !== 'string' || packageId === '') return false;
     if (typeof registry?.registerItem !== 'function') return false;
@@ -277,7 +277,12 @@ export function registerStoredPermissionExtension(
     const item = isRecord(body)
         ? { ...record, name, _storedRow: true }
         // A body that is not an object at all: still the pair's row, unreadable.
-        : { name, _unreadableBody: true, ...(unreadableFields ? { _unreadableFields: [...unreadableFields] } : {}), _storedRow: true };
+        : {
+            name, _unreadableBody: true,
+            ...(unreadableNames?.fields ? { _unreadableFields: [...unreadableNames.fields] } : {}),
+            ...(unreadableNames?.tabs ? { _unreadableTabs: [...unreadableNames.tabs] } : {}),
+            _storedRow: true,
+        };
     // Replace the package's prior registration of the row, keeping every other package's.
     withdrawRegistered(registry, name, (pkg) => pkg === packageId);
     registry.registerItem(PERMISSION_EXTENSION_TYPE, item, 'name', packageId);
@@ -301,15 +306,27 @@ export function unreadableStoredPermissionExtensionReason(body: unknown): string
     return undefined;
 }
 
+/** The names a stored body that cannot be read still carries, each kind absent when it cannot be read. */
+export interface UnreadablePermissionExtensionNames {
+    /** The keys of its `fields`. */
+    readonly fields?: readonly string[];
+    /** The keys of its `tabPermissions`. */
+    readonly tabs?: readonly string[];
+}
+
 /**
- * [ADR-0168 D4.7] The field names a stored `permission_extension` body that
- * cannot be read still carries, or `undefined` when they cannot be read:
- * they count as read only when `fields` is present and is a record. Names
- * alone, never a cell: the closed set keeps each of them closed.
+ * [ADR-0168 D4.7] The field and tab names a stored `permission_extension`
+ * body that cannot be read still carries, or `undefined` when neither can be
+ * read: a kind counts as read only when its key (`fields`, `tabPermissions`)
+ * is present and is a record. Names alone, never a cell: the closed set keeps
+ * each of them closed.
  */
-export function unreadablePermissionExtensionFields(body: unknown): readonly string[] | undefined {
+export function unreadablePermissionExtensionNames(body: unknown): UnreadablePermissionExtensionNames | undefined {
     const stored = withoutProtectionEnvelope(body);
-    return isRecord(stored) && isRecord(stored.fields) ? Object.keys(stored.fields) : undefined;
+    if (!isRecord(stored)) return undefined;
+    const fields = isRecord(stored.fields) ? Object.keys(stored.fields) : undefined;
+    const tabs = isRecord(stored.tabPermissions) ? Object.keys(stored.tabPermissions) : undefined;
+    return fields || tabs ? { ...(fields ? { fields } : {}), ...(tabs ? { tabs } : {}) } : undefined;
 }
 
 /**
@@ -335,7 +352,7 @@ export function serveUnreadableStoredPermissionExtension(
     rowName: unknown,
     packageId: string | undefined,
     reason: string,
-    unreadableFields?: readonly string[],
+    unreadableNames?: UnreadablePermissionExtensionNames,
 ): { readonly closed: boolean; readonly line: string } {
     const name = typeof rowName === 'string' && rowName !== '' ? rowName : undefined;
     const row = `stored ${PERMISSION_EXTENSION_TYPE}/${name ?? '(no name)'}${packageId ? ` of package '${packageId}'` : ''}`;
@@ -347,8 +364,8 @@ export function serveUnreadableStoredPermissionExtension(
                 + 'closes nothing; the boot completes. The row is untouched in sys_metadata: delete it there.',
         };
     }
-    // The unreadable mark and the field names to keep closed, never a stored cell: no reader takes a cell from a body that names no set.
-    if (!registerStoredPermissionExtension(registry, 0, packageId, name, unreadableFields)) {
+    // The unreadable mark and the names to keep closed, never a stored cell: no reader takes a cell from a body that names no set.
+    if (!registerStoredPermissionExtension(registry, 0, packageId, name, unreadableNames)) {
         return {
             closed: false,
             line: `${head} It is not registered${packageId ? ' (there is no registry to serve it in)' : ': it is bound to no package, so it is no app\'s adjustment'}`
@@ -359,7 +376,7 @@ export function serveUnreadableStoredPermissionExtension(
         closed: true,
         line: `${head} Served closed (ADR-0168 D4.7): when '${packageId}' is the pair of the app that ships permission set `
             + `'${name}', the set grants nothing until the row is repaired or deleted, never the app's own cells, which `
-            + 'could widen, and the fields it hides or locks stay closed; who holds the set is unchanged. Correct it in Setup → Permission sets (only that page writes '
+            + 'could widen, and the fields and tabs it hides or locks stay closed; who holds the set is unchanged. Correct it in Setup → Permission sets (only that page writes '
             + 'the row): adjust the set again, or restore the app\'s default, which deletes the row and serves the app\'s '
             + 'set again.',
     };

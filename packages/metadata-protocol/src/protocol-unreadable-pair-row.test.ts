@@ -46,13 +46,17 @@ describe('[ADR-0168 D4.7] which stored pair rows are unreadable', () => {
     });
 });
 
-describe('[ADR-0168 D4.7] the field names of an unreadable permission_extension body', () => {
-    it('are read only when `fields` is present and is a record, and of that type only', () => {
-        expect(readStoredPairRowBody('permission_extension', '{"fields":{"a.b":{}}}')).toMatchObject({ readable: false, fields: ['a.b'] });
-        for (const body of ['{"fields":["a.b"]}', '{"fields":null}', '{"objects":{}}', '[1]', '{not json']) {
-            expect(readStoredPairRowBody('permission_extension', body), body).not.toHaveProperty('fields');
+describe('[ADR-0168 D4.7] the field and tab names of an unreadable permission_extension body', () => {
+    const read = (type: string, body: string) => readStoredPairRowBody(type, body) as { names?: unknown };
+
+    it('are each read only when their key is present and is a record, and of that type only', () => {
+        expect(read('permission_extension', '{"fields":{"a.b":{}}}').names).toEqual({ fields: ['a.b'] });
+        expect(read('permission_extension', '{"tabPermissions":{"t":"hidden"}}').names).toEqual({ tabs: ['t'] });
+        expect(read('permission_extension', '{"fields":{},"tabPermissions":{"t":1}}').names).toEqual({ fields: [], tabs: ['t'] });
+        for (const body of ['{"fields":["a.b"],"tabPermissions":["t"]}', '{"fields":null,"tabPermissions":null}', '{"objects":{}}', '[1]', '{not json']) {
+            expect(read('permission_extension', body), body).not.toHaveProperty('names');
         }
-        expect(readStoredPairRowBody('position_extension', '{"fields":{"a.b":{}}}')).not.toHaveProperty('fields');
+        expect(read('position_extension', '{"fields":{"a.b":{}},"tabPermissions":{"t":"hidden"}}')).not.toHaveProperty('names');
     });
 });
 

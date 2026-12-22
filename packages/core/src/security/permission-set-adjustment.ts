@@ -66,8 +66,8 @@
  *    UNREADABLE (D4.7): the set grants NOTHING — never the app's value, which
  *    could widen. The closed set keeps the app's name, labels and address,
  *    the app's row policies, which no difference touches, and what the set
- *    denies: closing field rows and the app's hidden tabs; nothing that grants
- *    ({@link closedPermissionSet}).
+ *    denies: closing field rows and hidden tabs, what the row names included;
+ *    nothing that grants ({@link closedPermissionSet}).
  */
 
 import {
@@ -340,19 +340,20 @@ function definedOnly(cells: Readonly<Record<string, unknown>>): Definition {
 }
 
 /**
- * The field names an unreadable row carries, or `undefined` when they cannot
- * be read: they count as read only when the row's `fields` is present and is
- * a record. A row registered under the unreadable mark carries its names
- * beside the mark (`_unreadableFields`, the metadata protocol's), never cells.
+ * The names an unreadable row carries under `key`, or `undefined` when they
+ * cannot be read: they count as read only when the row's `key` is present and
+ * is a record. A row registered under the unreadable mark carries its names
+ * beside the mark (`_unreadableFields`, `_unreadableTabs`, the metadata
+ * protocol's), never cells.
  */
-function fieldNamesOf(row: Readonly<Definition> | undefined): readonly string[] | undefined {
+function namesOf(row: Readonly<Definition> | undefined, key: 'fields' | 'tabPermissions'): readonly string[] | undefined {
   if (row === undefined) return undefined;
   if (row._unreadableBody === true) {
-    return Array.isArray(row._unreadableFields)
-      ? row._unreadableFields.filter((key): key is string => typeof key === 'string')
-      : undefined;
+    const names = key === 'fields' ? row._unreadableFields : row._unreadableTabs;
+    return Array.isArray(names) ? names.filter((name): name is string => typeof name === 'string') : undefined;
   }
-  return isRecord(row.fields) ? Object.keys(row.fields) : undefined;
+  const named = row[key];
+  return isRecord(named) ? Object.keys(named) : undefined;
 }
 
 /**
@@ -363,7 +364,7 @@ function fieldNamesOf(row: Readonly<Definition> | undefined): readonly string[] 
  */
 function closedFieldNames(app: Readonly<Definition>, row: Readonly<Definition> | undefined): Set<string> {
   const appFields = isRecord(app.fields) ? app.fields : {};
-  const named = fieldNamesOf(row);
+  const named = namesOf(row, 'fields');
   if (named === undefined) return new Set(Object.keys(appFields));
   const closes = (entry: unknown): boolean => {
     if (!isRecord(entry)) return true;
@@ -381,8 +382,10 @@ function closedFieldNames(app: Readonly<Definition>, row: Readonly<Definition> |
  * feature, shown tab or delegated-administration scope.
  *
  * What it denies: a closing row, `{ readable: false, editable: false }`, for
- * each field of {@link closedFieldNames}, and the app's `hidden` tabs: a
- * denial is kept as the row the field and tab merges read. A closing row
+ * each field of {@link closedFieldNames}, and `hidden` for each tab the app's
+ * set hides and each tab the row names (when those names cannot be read, the
+ * app's hidden tabs alone): a denial is kept as the row the field and tab
+ * merges read. A closing row
  * never votes a bit open, a locked field's read included: the set grants
  * nothing. Another held set's own vote on the field still counts, as beside
  * any set.
@@ -399,8 +402,9 @@ export function closedPermissionSet(app: Readonly<Definition>, row?: Readonly<De
   if (fields.size > 0) {
     closed.fields = Object.fromEntries([...fields].map((key) => [key, { readable: false, editable: false }]));
   }
-  const hiddenTabs = Object.entries(isRecord(app.tabPermissions) ? app.tabPermissions : {}).filter(([, value]) => value === 'hidden');
-  if (hiddenTabs.length > 0) closed.tabPermissions = Object.fromEntries(hiddenTabs);
+  const appTabs = isRecord(app.tabPermissions) ? app.tabPermissions : {};
+  const tabs = new Set([...Object.keys(appTabs).filter((key) => appTabs[key] === 'hidden'), ...(namesOf(row, 'tabPermissions') ?? [])]);
+  if (tabs.size > 0) closed.tabPermissions = Object.fromEntries([...tabs].map((key) => [key, 'hidden']));
   return closed;
 }
 

@@ -270,6 +270,20 @@ describe('[ADR-0168 D4.7] an unreadable row — the set grants NOTHING, never th
       }
     });
 
+    it('the tabs it keeps hidden: the app\'s hidden tabs, and every tab the row names when its `tabPermissions` is a record', () => {
+      const tabbed: Def = { name: 's', tabPermissions: { app_hidden: 'hidden', app_shown: 'visible' } };
+      const hiddenOf = (ext?: Def) => {
+        const tabs = closedPermissionSet(tabbed, ext).tabPermissions as Def;
+        expect(Object.values(tabs).every((v) => v === 'hidden')).toBe(true);
+        return Object.keys(tabs).sort();
+      };
+      expect(hiddenOf({ tabPermissions: { app_shown: 'hidden', other: 7 } })).toEqual(['app_hidden', 'app_shown', 'other']);
+      expect(hiddenOf({ _unreadableBody: true, _unreadableTabs: ['app_shown', 7] })).toEqual(['app_hidden', 'app_shown']);
+      for (const ext of [undefined, {}, { tabPermissions: {} }, { tabPermissions: null }, { tabPermissions: ['app_shown'] }, { _unreadableBody: true }]) {
+        expect(hiddenOf(ext), JSON.stringify(ext)).toEqual(['app_hidden']);
+      }
+    });
+
     it('a set that denies nothing gets no `fields` and no `tabPermissions`', () => {
       expect(closedPermissionSet({ name: 's', objects: { o: { allowRead: true } }, tabPermissions: { a: 'visible', b: 'default_off' } }))
         .toEqual({ name: 's', objects: {} });
