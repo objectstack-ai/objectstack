@@ -186,6 +186,9 @@ describe('zonedWallClockToUtcMs — a wall clock is not an instant until a zone 
     // Repeated 02:30: the first occurrence (CEST), not the second.
     expect(zonedWallClockToUtcMs({ year: 2026, month: 10, day: 25, hour: 2, minute: 30 }, BERLIN))
       .toBe(iso('2026-10-25T00:30:00Z'));
+    // A half-hour gap: skipped 02:15 is 15 minutes before it (01:45 at +10:30).
+    expect(zonedWallClockToUtcMs({ year: 2026, month: 10, day: 4, hour: 2, minute: 15 }, 'Australia/Lord_Howe'))
+      .toBe(iso('2026-10-03T15:15:00Z'));
   });
 
   it('the rule on every hour around a transition, against a search of the zone\'s own clock', () => {
