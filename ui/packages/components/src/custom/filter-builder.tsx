@@ -38,11 +38,15 @@ import {
 // both spellings resolve to the SAME function and the SAME dedupe set.
 import {
   ComponentRegistry,
+  fromDateTimeInputValue,
   isRealCalendarDate,
   isRetiredFieldType,
   referencedRecordTitle,
   reportRetiredFieldType,
+  toDateInputValue,
   toDateTimeInputValue,
+  toDisplayDay,
+  zonelessDateTimeAsUtc,
 } from "@object-ui/core"
 import { createSafeTranslation, useDisplayLocale, useLocalization } from "@object-ui/i18n"
 
@@ -764,9 +768,14 @@ function relativeDateKind(
   return undefined
 }
 
-/** `YYYY-MM-DDTHH:mm[:ss[.sss]]` with NO zone — what `datetime-local` emits. */
-const LOCAL_DATE_TIME_PATTERN =
-  /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?$/
+/**
+ * A date-time filter value: `YYYY-MM-DDTHH:mm[:ss[.sss]]` and the zone it is
+ * written in. A row filled in here holds an instant (`…Z`); one saved before
+ * objectstack#43017 holds no zone, and is read as UTC, as the server reads it
+ * (`zonelessDateTimeAsUtc`).
+ */
+const DATE_TIME_PATTERN =
+  /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})?$/
 /** `HH:mm[:ss]`, the form `<input type="time">` both renders and emits. */
 const CLOCK_TIME_PATTERN = /^(\d{2}):(\d{2})(?::(\d{2}))?$/
 
@@ -814,19 +823,20 @@ function isRealClockTime(hours: string, minutes: string, seconds?: string): bool
  *     boolean column (`"true"` / `"false"`, trimmed, case-insensitively).
  *     `1` / `0` / `"yes"` are conventions, not readings, so they clear.
  *   - **date / datetime / time** — only a value the target's own input can
- *     render as-is, plus the one truncation that loses nothing that input could
- *     have shown anyway (a zoneless timestamp → its date). Everything else
+ *     show, plus the one truncation that loses nothing that input could
+ *     have shown anyway (a timestamp → the day it is shown on). Everything else
  *     clears, which is the ruling's default:
- *       - `date` ← `"2024-03-05"` as-is, `"2024-03-05T14:30"` → `"2024-03-05"`;
- *       - `datetime` ← a zoneless `YYYY-MM-DDTHH:mm[:ss]` as-is. A bare date
- *         does NOT convert: appending midnight would invent the half of the
+ *       - `date` ← `"2024-03-05"` as-is; a timestamp → the day the row showed
+ *         it on, the display zone's (objectstack#43017);
+ *       - `datetime` ← a timestamp as-is, with a zone or without one. A bare
+ *         date does NOT convert: appending midnight would invent the half of the
  *         value the user never gave, and `equals 2024-03-05T00:00` is a filter
  *         that silently matches almost nothing — worse than an empty input;
  *       - `time` ← `HH:mm[:ss]` as-is. A timestamp does NOT convert: a
  *         time-of-day column asks a different question than an instant does.
- *     A zone-carrying string (`…Z`, `…+08:00`) clears everywhere: no input here
- *     can render it, and truncating it by hand is exactly the ambiguity the
- *     ruling says to refuse.
+ *     A zone-carrying string used to clear everywhere, because no input here
+ *     could render one. It is what a `datetime` row holds now, and it names one
+ *     moment, so its day in the display zone is a reading and not a guess.
  *   - **text** — holds everything, so nothing clears; a non-string is written
  *     out with `String()` so the row's value is typed for the column it now
  *     filters (`42` → `"42"`, `true` → `"true"`).
@@ -867,11 +877,10 @@ function convertScalarToFamily(
       // every date column holds as it stands: the query resolves it.
       if (dateMacroName(value) !== undefined) return value
       const trimmed = value.trim()
-      const local = LOCAL_DATE_TIME_PATTERN.exec(trimmed)
-      if (local) {
-        return isRealCalendarDate(local[1]) && isRealClockTime(local[2], local[3], local[4])
-          ? local[1]
-          : undefined
+      const written = DATE_TIME_PATTERN.exec(trimmed)
+      if (written) {
+        if (!isRealCalendarDate(written[1]) || !isRealClockTime(written[2], written[3], written[4])) return undefined
+        return toDateInputValue(toDisplayDay(new Date(zonelessDateTimeAsUtc(trimmed)))) || undefined
       }
       return isRealCalendarDate(trimmed) ? trimmed : undefined
     }
@@ -880,9 +889,9 @@ function convertScalarToFamily(
       if (typeof value !== "string") return undefined
       if (dateMacroName(value) !== undefined) return value
       const trimmed = value.trim()
-      const local = LOCAL_DATE_TIME_PATTERN.exec(trimmed)
-      if (!local) return undefined
-      return isRealCalendarDate(local[1]) && isRealClockTime(local[2], local[3], local[4])
+      const written = DATE_TIME_PATTERN.exec(trimmed)
+      if (!written) return undefined
+      return isRealCalendarDate(written[1]) && isRealClockTime(written[2], written[3], written[4])
         ? trimmed
         : undefined
     }
@@ -1565,6 +1574,25 @@ function displayScalarValue(value: FilterBuilderRow["value"]): string {
 }
 
 /**
+ * The native `<input type="datetime-local">` a `datetime` row falls back to
+ * when the host registered no date widget (objectstack#43017). The control
+ * holds a clock and no zone, so the row's instant is shown on the display
+ * zone's clock and what is typed there is written back as an instant, by the
+ * pair every date-time editor uses.
+ */
+const DATETIME_INPUT_TYPE = FILTER_INPUT_TYPE_BY_FAMILY.datetime
+
+function nativeInputText(value: FilterBuilderRow["value"], inputType: string): string {
+  return inputType === DATETIME_INPUT_TYPE
+    ? toDateTimeInputValue(zonelessDateTimeAsUtc(value))
+    : displayScalarValue(value)
+}
+
+function fromNativeInputText(text: string, inputType: string): string {
+  return inputType === DATETIME_INPUT_TYPE ? fromDateTimeInputValue(text) : text
+}
+
+/**
  * A scalar as a list or range ENTRY: the spec's list holds strings and numbers
  * only, so a boolean is written as its string spelling (`true` → `"true"`)
  * (#26348).
@@ -2138,8 +2166,8 @@ function FilterBuilder({
             aria-label={boundLabel}
             aria-invalid={boundInvalid(index)}
             aria-describedby={missingBound === index ? incompleteId : undefined}
-            value={displayScalarValue(bounds[index])}
-            onChange={(e) => setBound(index, e.target.value)}
+            value={nativeInputText(bounds[index], inputType)}
+            onChange={(e) => setBound(index, fromNativeInputText(e.target.value, inputType))}
           />
         )
       }
@@ -2268,7 +2296,7 @@ function FilterBuilder({
         // Ensure date is in YYYY-MM-DD format
         return condition.value.split('T')[0]
       }
-      return displayScalarValue(condition.value)
+      return nativeInputText(condition.value, inputType)
     }
 
     // Handle value change with proper type conversion
@@ -2284,7 +2312,7 @@ function FilterBuilder({
         // `newValue !== ""` guard is subsumed rather than dropped.
         convertedValue = convertScalarToFamily(newValue, "number") ?? ""
       } else if (dateLikeTypes.includes(field?.type || "")) {
-        convertedValue = newValue // Keep as ISO string
+        convertedValue = fromNativeInputText(newValue, inputType)
       }
 
       updateCondition(condition.id, { value: convertedValue })
@@ -2585,16 +2613,15 @@ interface TemporalValueEditorProps {
  * Renders the host's registered date widget as a filter row's value editor
  * (objectui#12743).
  *
- * ## The value written is the row's, unchanged
+ * ## The value written is the widget's
  *
- * - `date`: the widget writes `YYYY-MM-DD`, the value `<input type="date">`
- *   wrote.
- * - `datetime`: the widget writes an ISO instant (a field's stored shape);
- *   the row has always held the zoneless wall clock
- *   `<input type="datetime-local">` emits (`YYYY-MM-DDTHH:mm`). The instant is
- *   read back onto the clock it was typed on with `toDateTimeInputValue`, the adapter
- *   the widget itself reads with, so the filter keeps the shape every reader
- *   of it already handles.
+ * - `date`: `YYYY-MM-DD`, the value `<input type="date">` wrote.
+ * - `datetime`: an ISO instant, a field's stored shape (objectstack#43017). The
+ *   row used to turn it back into a clock with no zone, which the server reads
+ *   as UTC, so the bound moved by the workspace's whole offset. A row saved
+ *   that way keeps its text, and so its rows, until someone edits it: it is
+ *   only SHOWN as the moment the server compares with
+ *   (`zonelessDateTimeAsUtc`).
  *
  * ## It commits what was typed
  *
@@ -2636,8 +2663,7 @@ function TemporalValueEditor({
   }, [])
 
   const handleChange = (next: unknown) => {
-    const text = typeof next === "string" ? next : ""
-    onChange(family === "datetime" ? toDateTimeInputValue(text) : text)
+    onChange(typeof next === "string" ? next : "")
   }
 
   return (
@@ -2657,7 +2683,7 @@ function TemporalValueEditor({
         <Widget
           id={inputId}
           field={{ name: field.value, label: field.label, type: family }}
-          value={value === undefined ? "" : displayScalarValue(value)}
+          value={displayScalarValue(family === "datetime" ? zonelessDateTimeAsUtc(value) : value)}
           onChange={handleChange}
           error={error}
           className={cn("h-9 text-sm", className)}
