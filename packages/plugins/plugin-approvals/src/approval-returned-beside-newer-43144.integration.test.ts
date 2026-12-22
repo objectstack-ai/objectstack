@@ -21,7 +21,10 @@
  *  2. a newer approval is pending: the same, and the record stays locked;
  *  3. no newer approval: the record is put back;
  *  4. the newer request is of the same approval (one root run): the record is
- *     put back, since the approval as a whole is abandoned.
+ *     put back, since the approval as a whole is abandoned;
+ *  5. a newer approval that mirrors onto another status field, or onto none:
+ *     the values and that approval's field stay, and the old request's own
+ *     field reads what an abandoned request leaves.
  */
 
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -63,20 +66,22 @@ const MEMO = {
       name: 'approval_status', type: 'select' as const, defaultValue: 'draft',
       options: ['draft', 'pending', 'returned', 'approved', 'rejected', 'recalled'].map((value) => ({ label: value, value })),
     },
+    legal_status: text('legal_status'),
   },
 };
 
 const edge = (source: string, target: string, label?: string, type?: string) =>
   ({ id: `${source}_${target}`, source, target, ...(label ? { label } : {}), ...(type ? { type } : {}) });
-const SIGN_OFF = {
-  name: 'sign_off', label: 'Sign-off', type: 'autolaunched',
+/** A sign-off whose step mirrors onto `approvalStatusField`, or onto no field. */
+const signOff = (name: string, approvalStatusField?: string) => ({
+  name, label: 'Sign-off', type: 'autolaunched',
   nodes: [
     { id: 'start', type: 'start', label: 'Start' },
     {
       id: 'step', type: 'approval', label: 'Step',
       config: {
         approvers: [{ type: 'user', value: 'ann' }],
-        behavior: 'first_response', approvalStatusField: 'approval_status', maxRevisions: 3,
+        behavior: 'first_response', maxRevisions: 3, ...(approvalStatusField ? { approvalStatusField } : {}),
       },
     },
     { id: 'revise', type: 'approval_revise', label: 'Revise' },
@@ -86,7 +91,7 @@ const SIGN_OFF = {
     edge('start', 'step'), edge('step', 'end', 'approve'), { ...edge('step', 'end', 'reject'), id: 'step_end_reject' },
     edge('step', 'revise', 'revise'), edge('revise', 'step', 'resubmit', 'back'),
   ],
-};
+});
 
 let dir: string;
 let kernel: ObjectKernel;
@@ -125,7 +130,9 @@ beforeAll(async () => {
   svc.attachMessaging({ emit: async () => {} } as any);
   svc.attachAutomation(automation as any);
   registerApprovalNode(automation as any, svc, logger);
-  automation.registerFlow('sign_off', SIGN_OFF as any);
+  automation.registerFlow('sign_off', signOff('sign_off', 'approval_status') as any);
+  automation.registerFlow('legal_review', signOff('legal_review', 'legal_status') as any);
+  automation.registerFlow('no_field', signOff('no_field') as any);
 }, 60_000);
 
 afterAll(async () => {
@@ -136,11 +143,11 @@ afterAll(async () => {
 const memoOf = async (id: string) => (await ql.find('crm_memo', { where: { id }, context: SYS }) as any[])[0];
 const requestOf = async (id: string) => (await ql.find('sys_approval_request', { where: { id }, context: SYS }) as any[])[0];
 
-/** Save `amount` on the memo and start its approval off that save. */
-async function submit(memo: string, amount: number): Promise<{ id: string; run: string }> {
+/** Save `amount` on the memo and start its approval, by `flow`, off that save. */
+async function submit(memo: string, amount: number, flow = 'sign_off'): Promise<{ id: string; run: string }> {
   const previous = await memoOf(memo);
   await ql.update('crm_memo', { id: memo, amount }, { context: SYS });
-  await automation.execute('sign_off', {
+  await automation.execute(flow, {
     object: 'crm_memo', record: await memoOf(memo), previous, userId: 'owner', event: 'update',
   } as any);
   const [request] = await ql.find('sys_approval_request', {
@@ -210,6 +217,37 @@ describe.each(DOORS)('[#43144] a returned request closed by $door', ({ before, c
     await expect(ql.update('crm_memo', { id: memo, amount: 1 }, { context: as('owner') })).rejects.toThrow(/RECORD_LOCKED/);
     await svc.decide(newer.id, { decision: 'approve', actorId: 'ann' }, as('ann'));
     expect(await memoOf(memo)).toMatchObject({ approval_status: 'approved', amount: 900 });
+  });
+
+  it.each([
+    ['another status field', 'legal_review', 'approved'],
+    ['no status field', 'no_field', null],
+  ])('writes its own status field where a newer approval mirrors onto %s', async (_onto, flow, legal) => {
+    const { memo, old } = await sentBack();
+    await before(old);
+    const newer = await submit(memo, 900, flow);
+    await svc.decide(newer.id, { decision: 'approve', actorId: 'ann' }, as('ann'));
+    expect(await memoOf(memo)).toMatchObject({ approval_status: 'returned', legal_status: legal, amount: 900 });
+
+    await close(old);
+
+    expect(await requestOf(old.id)).toMatchObject({ status: 'recalled' });
+    expect(await requestOf(newer.id)).toMatchObject({ status: 'approved' });
+    expect(await memoOf(memo)).toMatchObject({ approval_status: 'recalled', legal_status: legal, amount: 900 });
+  });
+
+  it('leaves its status field where any newer approval mirrors onto it, not the newest alone', async () => {
+    const { memo, old } = await sentBack();
+    await before(old);
+    for (const flow of ['sign_off', 'legal_review']) {
+      const newer = await submit(memo, 900, flow);
+      await svc.decide(newer.id, { decision: 'approve', actorId: 'ann' }, as('ann'));
+    }
+
+    await close(old);
+
+    expect(await requestOf(old.id)).toMatchObject({ status: 'recalled' });
+    expect(await memoOf(memo)).toMatchObject({ approval_status: 'approved', legal_status: 'approved', amount: 900 });
   });
 
   it('puts the record back where no newer approval opened', async () => {

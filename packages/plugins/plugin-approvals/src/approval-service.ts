@@ -7599,11 +7599,13 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
   }
 
   /**
-   * [#43144] The id of a request another approval opened on `raw`'s record
-   * after `raw`; `undefined` for none. The record is that approval's from then
-   * on, whatever became of it, so {@link abandonForDeadRun} closes `raw` and
-   * writes nothing to the record. Asked for a `returned` request alone: it does
-   * not hold its record, and no request opens beside a `pending` one.
+   * [#43144] The requests other approvals opened on `raw`'s record after
+   * `raw`, each with the status field its own node mirrors onto; empty for
+   * none. The record's values are those approvals' from then on, whatever
+   * became of them, so {@link abandonForDeadRun} closes `raw` and puts none
+   * back; the status field is theirs where one of them mirrors onto it
+   * (ADR-0162 D5). Asked for a `returned` request alone: it does not hold its
+   * record, and no request opens beside a `pending` one.
    *
    * Another approval is one of another root run; where either request records
    * no root run, one of another run. A request of the same approval does not
@@ -7612,17 +7614,21 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * Read as the system, before the close's first write: a read that fails
    * fails the close with nothing written, and the next sweep tries again.
    */
-  private async newerApprovalOnRecord(raw: any): Promise<string | undefined> {
-    if (raw.status !== 'returned') return undefined;
+  private async newerApprovalsOnRecord(raw: any): Promise<Array<{ id: string; statusField: string | undefined }>> {
+    if (raw.status !== 'returned') return [];
     const rows = await this.engine.find('sys_approval_request', {
       where: { object_name: raw.object_name, record_id: raw.record_id, created_at: { $gt: raw.created_at } },
-      fields: ['id', 'flow_run_id', 'root_run_id'],
+      fields: ['id', 'flow_run_id', 'root_run_id', 'node_config_json'],
       orderBy: [{ field: 'created_at', order: 'desc' }], limit: 500, context: SYSTEM_CTX,
     });
-    const newer = (Array.isArray(rows) ? rows : []).find((r: any) => (r?.root_run_id && raw.root_run_id
-      ? String(r.root_run_id) !== String(raw.root_run_id)
-      : String(r?.flow_run_id ?? '') !== String(raw.flow_run_id ?? '')));
-    return newer ? String(newer.id) : undefined;
+    return (Array.isArray(rows) ? rows : [])
+      .filter((r: any) => (r?.root_run_id && raw.root_run_id
+        ? String(r.root_run_id) !== String(raw.root_run_id)
+        : String(r?.flow_run_id ?? '') !== String(raw.flow_run_id ?? '')))
+      .map((r: any) => ({
+        id: String(r.id),
+        statusField: parseJson<ApprovalNodeConfig>(r.node_config_json, { approvers: [] } as any).approvalStatusField,
+      }));
   }
 
   /**
@@ -7632,16 +7638,17 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
    * terminal, which is precisely why we are here.
    *
    * [#43144] A `returned` request whose record another approval opened on
-   * since is closed the same way, and the record is left as it is.
+   * since is closed the same way, and puts no value back; it writes its status
+   * field only where no such approval mirrors onto the same one.
    */
   private async abandonForDeadRun(raw: any, runId: string, runStatus: string): Promise<void> {
     const org = raw.organization_id ?? null;
     const nodeId: string | null = raw.flow_node_id ?? raw.current_step ?? null;
     const now = this.clock.now().toISOString();
-    const newerApproval = await this.newerApprovalOnRecord(raw);
+    const newerApprovals = await this.newerApprovalsOnRecord(raw);
     // [ADR-0019 R8 ▲9, #40399] A request swept in its revise window grows the
     // held set as a recall from the window does, and the restore reads it.
-    const windowHeld = raw.status === 'returned' && newerApproval === undefined
+    const windowHeld = raw.status === 'returned' && newerApprovals.length === 0
       ? await heldReadingsAtWindowClose(this.engine, raw, parseJson<any>(raw.node_config_json, {})?.approvalStatusField ?? null, this.logger)
       : undefined;
 
@@ -7677,7 +7684,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     const config = parseJson<ApprovalNodeConfig>(
       raw.node_config_json, { approvers: [], behavior: 'first_response' } as any,
     );
-    if (config.approvalStatusField && newerApproval === undefined) {
+    if (config.approvalStatusField && !newerApprovals.some((r) => r.statusField === config.approvalStatusField)) {
       // No human did this — a sweep did. Left user-less on purpose (#3783): a
       // flow that wants to react to a dead-run release declares runAs:'system'.
       // [#24577] It abandons the request, as a recall does: a field whose
@@ -7690,7 +7697,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // [ADR-0019 amendment R1 ▲11, #40399] The platform abandons the approval:
     // the record is put back, a request in its revise window as a recall from
     // the window puts it back. Nobody is at the door.
-    if (newerApproval === undefined) {
+    if (newerApprovals.length === 0) {
       await this.noticeRefusedRestore(raw, await this.restoreAt({
         request: windowHeld !== undefined ? { ...raw, prior_values_json: windowHeld } : raw, movedTest: raw.status !== 'returned', actorId: null,
       }, requestAgentChain(raw)));
@@ -7701,7 +7708,7 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
 
     this.logger?.warn?.('[approvals] released a record held by a dead approval run', {
       request: raw.id, run: runId, runStatus, object: raw.object_name, record: raw.record_id,
-      ...(newerApproval !== undefined ? { recordLeftTo: newerApproval } : {}),
+      ...(newerApprovals.length > 0 ? { valuesLeftTo: newerApprovals[0].id } : {}),
     });
   }
 

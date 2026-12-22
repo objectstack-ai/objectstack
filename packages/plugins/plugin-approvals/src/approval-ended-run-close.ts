@@ -70,7 +70,7 @@ export async function closeRequestForEndedRun(
  * the pause before it opens the next round. It is closed exactly as the
  * dead-run sweep closes a request of a dead run, and as the sweep's own
  * revise-window arm closes it where no release is told: the record put back,
- * unless another approval opened on it since the send-back ([#43144]).
+ * save what another approval that opened on it since holds ([#43144]).
  *
  * Nothing is written, and the answer says why, where:
  *  - `none`: the run opened no request;
