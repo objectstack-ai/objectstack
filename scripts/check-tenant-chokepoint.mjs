@@ -269,6 +269,7 @@ const DECLARED_WATCH_HINTS = [
   'packages/drivers/driver-sql/src/sql-driver-in-list-ceiling.ts',
   'packages/drivers/driver-sql/src/sql-driver-instant-grain.ts',
   'packages/drivers/driver-sql/src/sql-driver-internal-helpers.ts',
+  'packages/drivers/driver-sql/src/sql-driver-introspection-table.ts',
   'packages/drivers/driver-sql/src/sql-driver-introspection.ts',
   'packages/drivers/driver-sql/src/sql-driver-latest-per.ts',
   'packages/drivers/driver-sql/src/sql-driver-lifecycle.ts',
