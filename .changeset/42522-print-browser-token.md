@@ -1,5 +1,5 @@
 ---
-"@objectstack/service-print": minor
+"@objectstack/service-print": patch
 ---
 
 Clause-②: yes (widening)
