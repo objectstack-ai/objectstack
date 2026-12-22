@@ -26,13 +26,16 @@
 //     name the note they overwrote, so COLLISION keeps its red;
 //   - a line naming a file this PR does not modify or delete clears nothing and
 //     is reported, so a stale or mistyped line cannot read as a settlement;
-//   - a malformed line (no `.changeset/` path, no reason, or a placeholder
-//     left as printed: a path whose first word is `.changeset/FILE.md`, or a
-//     reason whose first word is the bare `REASON`, each compared with every
-//     surrounding quote, bracket and punctuation mark peeled) is ignored and
-//     reported, never guessed at: the gate prints the line with the file
-//     filled in, and quotes it back in its warnings, so no paste of any text
-//     the gate prints may settle the note it names;
+//   - a malformed line (no `.changeset/` path; no reason, or a reason with no
+//     letter or digit in it, such as a bare dash, `--` or punctuation alone;
+//     or a placeholder left as printed: a path whose first word is
+//     `.changeset/FILE.md`, or a reason whose first word is the bare `REASON`,
+//     each compared with every surrounding quote, bracket and punctuation mark
+//     peeled) is ignored and reported, never guessed at;
+//   - no message the gate prints carries the key followed by anything but the
+//     placeholder path `.changeset/FILE.md` (see "One invariant" below), so a
+//     paste of any printed text, from any key it shows, lands on the
+//     placeholder and is malformed: no printed text can settle a note;
 //   - no verdict of any other kind moves: `--diff-filter=MD`, `--no-renames`,
 //     the merge-base derivation and the two exemptions are untouched, and the
 //     empty-frontmatter rule still judges the corrected file.
@@ -48,6 +51,19 @@
 // Every string here that echoes body text quotes it with `JSON.stringify` and
 // strips the workflow-command metacharacters, because a body line is author
 // input and the runner reads `::` at the start of any stdout line as a command.
+//
+// ## One invariant: the key is printed only before the placeholder path
+//
+// A printed message that showed the key followed by a REAL path could be pasted
+// back into the body and settle that note on text the gate wrote. So, by
+// construction: the key with its colon is printed only inside
+// `CORRECTION_LINE_SHAPE`, whose path is the placeholder; a warning about a line
+// names the file and the problem in its own words and never quotes the line;
+// and every value that came from outside (a reason, a named file, a path in the
+// diff) is printed through `keyFree()`, which writes the colon after any
+// spelling of the key as the JSON escape for a colon, so author text cannot
+// print a key either. `check-empty-changeset.mjs --self-test` renders every
+// message for every class of author input and asserts the invariant directly.
 //
 // Kept apart from `check-empty-changeset.mjs` because that file is past the
 // size where a new concern goes into a sibling module; it adds only the calls.
@@ -89,8 +105,29 @@ const PLACEHOLDER_REASON_WORD = 'REASON';
 const PLACEHOLDER_FILE_WORD = peel('.changeset/FILE.md').toLowerCase();
 const isPlaceholderFile = (text) => firstWord(text).toLowerCase() === PLACEHOLDER_FILE_WORD;
 const isPlaceholderReason = (text) => firstWord(text) === PLACEHOLDER_REASON_WORD || peel(text).toLowerCase() === 'reason';
+// A reason is something a reviewer can read: a bare dash, `--`, a closing quote
+// or any run of punctuation carries no letter or digit, so it is no reason.
+const isEmptyReason = (text) => !/[\p{L}\p{N}]/u.test(String(text));
 
 const clip = (text, max = 160) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+
+// Any spelling of the key the reader would read as a key: the two words, one
+// space, tab or hyphen or nothing between them, then a colon.
+const KEY_WITH_COLON = /(changeset[ \t-]?correction[ \t]*):/gi;
+
+/**
+ * A value from outside the gate (a reason, a named file, a path in the diff),
+ * made safe to print: the colon after any spelling of the key is written as the
+ * JSON escape for a colon, so no printed message shows the key before a real
+ * path. Inside a `JSON.stringify` quote the escape decodes to the same text.
+ *
+ * @param {string} text
+ * @returns {string}
+ */
+export const keyFree = (text) => String(text).replace(KEY_WITH_COLON, '$1\\u003a');
+
+/** `JSON.stringify`, then {@link keyFree}: a quote of outside text that prints no key. */
+const quote = (text) => keyFree(JSON.stringify(String(text)));
 
 /**
  * Every `Changeset-correction:` line in a PR body.
@@ -102,13 +139,19 @@ const clip = (text, max = 160) => (text.length > max ? `${text.slice(0, max - 1)
  * nothing and the caller reports it.
  *
  * @param {string|null|undefined} body
- * @returns {{ entries: { file: string, reason: string }[], malformed: { line: string, why: string }[] }}
+ * A malformed entry carries the line's number in the body and the file it
+ * names (or `null`), never the line itself: a warning that quoted the author's
+ * line would print the key before a real path.
+ *
+ * @returns {{ entries: { file: string, reason: string }[], malformed: { lineNo: number, file: string|null, why: string }[] }}
  */
 export function readCorrectionLines(body) {
   const entries = [];
   const malformed = [];
   let fenced = false;
+  let lineNo = 0;
   for (const raw of String(body ?? '').split(/\r?\n/)) {
+    lineNo += 1;
     if (FENCE.test(raw)) {
       fenced = !fenced;
       continue;
@@ -116,27 +159,28 @@ export function readCorrectionLines(body) {
     if (fenced) continue;
     const key = KEY_LINE.exec(raw);
     if (!key) continue;
-    const line = clip(raw.trim());
+    const value = VALUE.exec(key[2].trim());
+    const placeholderPath = isPlaceholderFile(key[2]) || (value && isPlaceholderFile(value[1]));
+    const at = { lineNo, file: value && !placeholderPath ? value[1] : null };
     if (key[1] !== CORRECTION_KEY) {
-      malformed.push({ line, why: `the key is spelled ${JSON.stringify(key[1])}; only ${JSON.stringify(CORRECTION_KEY)} is read` });
+      malformed.push({ ...at, why: `the key is spelled ${JSON.stringify(key[1])}; only ${JSON.stringify(CORRECTION_KEY)} is read` });
       continue;
     }
-    const value = VALUE.exec(key[2].trim());
-    if (isPlaceholderFile(key[2]) || (value && isPlaceholderFile(value[1]))) {
-      malformed.push({ line, why: 'its path is the placeholder .changeset/FILE.md; name the corrected note itself' });
+    if (placeholderPath) {
+      malformed.push({ ...at, why: 'its path is the placeholder .changeset/FILE.md; name the corrected note itself' });
       continue;
     }
     if (!value) {
-      malformed.push({ line, why: 'it names no .changeset/FILE.md path right after the colon' });
+      malformed.push({ ...at, why: 'it names no .changeset/FILE.md path right after the colon' });
       continue;
     }
     const reason = REASON.exec(value[2]);
-    if (!reason) {
-      malformed.push({ line, why: 'it carries no REASON after a dash, and the reason is what the reviewer reads' });
+    if (!reason || isEmptyReason(reason[1])) {
+      malformed.push({ ...at, why: 'it carries no REASON after a dash (a dash or punctuation alone is none), and the reason is what the reviewer reads' });
       continue;
     }
     if (isPlaceholderReason(reason[1])) {
-      malformed.push({ line, why: 'its reason is the placeholder REASON, pasted as printed; say what this PR changed under the note' });
+      malformed.push({ ...at, why: 'its reason is the placeholder REASON, left as printed; say what this PR changed under the note' });
       continue;
     }
     if (!entries.some((e) => e.file === value[1])) entries.push({ file: value[1], reason: clip(reason[1].trim()) });
@@ -193,6 +237,8 @@ export function readEventBody(path) {
 
 // Workflow-command escaping for annotation data, the actions/toolkit rule.
 const escapeData = (text) => String(text).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
+// And for a property value (`file=`), where `:` and `,` are separators too.
+export const escapeProperty = (text) => escapeData(text).replace(/:/g, '%3A').replace(/,/g, '%2C');
 
 /**
  * The lines that report a reading: one notice per settled note, one warning per
@@ -200,22 +246,26 @@ const escapeData = (text) => String(text).replace(/%/g, '%25').replace(/\r/g, '%
  * them and the caller picks the stream.
  *
  * @param {{ settled: { file: string, status: string, reason: string }[], stray: { file: string }[] }} settlement
- * @param {{ line: string, why: string }[]} malformed
+ * @param {{ lineNo: number, file: string|null, why: string }[]} malformed
  * @param {{ annotate?: boolean }} [opts] `false` prints plain log lines instead of annotations
  * @returns {string[]}
  */
 export function renderCorrectionReading({ settled, stray }, malformed, { annotate = true } = {}) {
   const out = [];
   for (const { file, status, reason } of settled) {
-    const text = `${file} is a DELIBERATE CORRECTION of somebody else's pending release note (${status === 'D' ? 'deleted' : 'changed'} by this PR), named on this PR by its ${CORRECTION_KEY} line with the reason ${JSON.stringify(reason)}. It is settled here and refused no longer; any foreign changeset row the PR body does not name stays refused.`;
-    out.push(annotate ? `::notice file=${file}::${escapeData(text)}` : `Settled: ${text}`);
+    const text = `${keyFree(file)} is a DELIBERATE CORRECTION of somebody else's pending release note (${status === 'D' ? 'deleted' : 'changed'} by this PR), named on this PR by its ${CORRECTION_KEY} line with the reason ${quote(reason)}. It is settled here and refused no longer; any foreign changeset row the PR body does not name stays refused.`;
+    out.push(annotate ? `::notice file=${escapeProperty(file)}::${escapeData(text)}` : `Settled: ${text}`);
   }
   for (const { file } of stray) {
-    const text = `A ${CORRECTION_KEY} line names ${JSON.stringify(file)}, which this PR neither changes nor deletes against the merge base, so the line clears nothing. Correct the path, or delete the line.`;
+    const text = `A ${CORRECTION_KEY} line names ${quote(file)}, which this PR neither changes nor deletes against the merge base, so the line clears nothing. Correct the path, or delete the line.`;
     out.push(annotate ? `::warning::${escapeData(text)}` : `Not settled: ${text}`);
   }
-  for (const { line, why } of malformed) {
-    const text = `A ${CORRECTION_KEY} line was ignored because ${why}: ${JSON.stringify(line)}. The shape is ${JSON.stringify(CORRECTION_LINE_SHAPE)}, one line per corrected note.`;
+  // The line is named by its number and its file, never quoted: a quote of the
+  // author's line would print the key before a real path. The shape sentence
+  // shows the key before the placeholder path only.
+  for (const { lineNo, file, why } of malformed) {
+    const where = `on line ${lineNo} of the PR body${file ? `, naming ${quote(file)},` : ''}`;
+    const text = `A ${CORRECTION_KEY} line ${where} was ignored because ${why}. Write it as \`${CORRECTION_LINE_SHAPE}\` with FILE and REASON replaced, one line per corrected note.`;
     out.push(annotate ? `::warning::${escapeData(text)}` : `Ignored: ${text}`);
   }
   return out;

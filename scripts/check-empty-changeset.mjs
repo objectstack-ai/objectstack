@@ -251,7 +251,9 @@ import { fileURLToPath } from 'node:url';
 import {
   CORRECTION_KEY,
   CORRECTION_LINE_SHAPE,
+  escapeProperty,
   judgeCorrections,
+  keyFree,
   readCorrectionLines,
   readEventBody,
   renderCorrectionReading,
@@ -613,7 +615,7 @@ const FOREIGN_NOTE = {
 function reportForeign(rows) {
   console.error('This PR changes a changeset it did not add:\n');
   for (const { file, status } of rows) {
-    console.error(`   ${file}\n     ${FOREIGN_NOTE[status] ?? `status ${status} against the merge base`}`);
+    console.error(`   ${keyFree(file)}\n     ${FOREIGN_NOTE[status] ?? `status ${status} against the merge base`}`);
   }
   console.error(
     [
@@ -660,12 +662,12 @@ function reportForeign(rows) {
       'Do not ask the maintainer to confirm it, and do not wait for one.',
     ].join('\n'),
   );
-  // The ready line is the LAST thing in the annotation, and stays so: a paste
-  // from its key to the end is then the line and nothing more, which the reader
-  // refuses for its placeholder REASON. Text after it would ride into the reason.
+  // The note is named in a sentence; the line is shown with the placeholder
+  // path only (the invariant in changeset-correction-line.mjs). A paste from the
+  // key therefore lands on `.changeset/FILE.md`, which the reader refuses.
   for (const { file } of rows) {
     console.error(
-      `::error file=${file}::${file} exists on the merge base and was not added by this PR, so changing or deleting it silently replaces somebody else's release note (#17712). ${FOREIGN_TWO_CLASS_TEXT} For this file, write this line in the PR body with REASON replaced by what this PR changed under the note, because the line pasted as printed is ignored: ${CORRECTION_LINE_SHAPE.replace('.changeset/FILE.md', file)}`,
+      `::error file=${escapeProperty(file)}::${keyFree(file)} exists on the merge base and was not added by this PR, so changing or deleting it silently replaces somebody else's release note (#17712). ${FOREIGN_TWO_CLASS_TEXT} To settle ${keyFree(file)} as a correction, write \`${CORRECTION_LINE_SHAPE}\` in the PR body with FILE replaced by this note's name and REASON by what this PR changed under it.`,
     );
   }
 }
@@ -683,7 +685,7 @@ function reportForeign(rows) {
 export function renderRouteZeroRefusal(unsettled, foreignCount) {
   const out = unsettled.map(
     ({ file, status }) =>
-      `::error file=${file}::${file} is ${status === 'D' ? 'deleted' : 'changed'} by this PR and no ${CORRECTION_KEY} line in the PR body names it, so it is not settled.`,
+      `::error file=${escapeProperty(file)}::${keyFree(file)} is ${status === 'D' ? 'deleted' : 'changed'} by this PR and no ${CORRECTION_KEY} line in the PR body names it, so it is not settled. Write \`${CORRECTION_LINE_SHAPE}\` in the PR body with FILE and REASON replaced.`,
   );
   if (foreignCount === 0) out.push('This PR changes no changeset from the merge base either, so route 0 does not apply.');
   return out;
@@ -759,7 +761,7 @@ const SELF_TEST_BATTERIES = Object.freeze({
   '#6129, the other half: a base branch that DELETES': 2,
   "A' (#17712): a changeset the PR did not add is neither modified nor deleted": 29,
   'D (#18160): the refusal names BOTH classes, body and annotation pinned equal': 14,
-  'A (#42615): a Changeset-correction line settles exactly the notes it names': 67,
+  'A (#42615): a Changeset-correction line settles exactly the notes it names': 73,
   '#4690, one step later: no merge base at all is a failure': 1,
   'The consumer: this gate\'s own CI step (#6129)': 34,
   'The second consumer: where THIS SELF-TEST runs (#6509)': 12,
@@ -1682,23 +1684,24 @@ function selfTest() {
         assert(errors.length === 1 && errors[0].startsWith(`::error file=${OTHER}::`), 'A mix: the refusal annotates the unnamed note, and only it');
         assert(!refusal.some((l) => l.includes(THEIRS)), 'A mix: the settled note appears nowhere in the refusal');
         assert(
-          errors[0].includes(`Changeset-correction: ${OTHER} — REASON`),
-          'A mix: the refusal hands the author the exact line that would settle the unnamed note',
+          errors[0].includes(`To settle ${OTHER} as a correction, write \`${CORRECTION_LINE_SHAPE}\``) && !errors[0].includes(`Changeset-correction: ${OTHER}`),
+          'A mix: the refusal names the unnamed note in a sentence and shows the line with the placeholder path only',
         );
         // The refusal's own printed line, pasted back unedited, settles NOTHING:
-        // it names the note for the author, so the reason is the one thing left
-        // for them to supply (the ADR-0087 registration gate's EM-R6 shape).
-        // The ready line ENDS the annotation, so a paste from its key to the end
-        // carries nothing after it into the reason.
+        // the key is printed only before the placeholder path, so the paste names
+        // `.changeset/FILE.md`, which the reader refuses.
         const printed = errors[0].slice(errors[0].lastIndexOf('Changeset-correction: '));
-        assert(printed === `Changeset-correction: ${OTHER} — REASON`, 'A placeholder: CONTROL -- the annotation ends with the exact ready line, nothing after it');
+        assert(printed.startsWith(`${CORRECTION_LINE_SHAPE}\``), 'A placeholder: CONTROL -- the annotation\'s last key opens the placeholder shape');
         const pasted = judgeCorrections(foreign, bodyOf(line(THEIRS), printed));
         assert(
           pasted.unsettled.length === 1 && pasted.unsettled[0].file === OTHER && !pasted.settled.some((r) => r.file === OTHER) && !pasted.routeZeroSettles,
           'A placeholder: the annotation\'s line pasted back unedited leaves its row unsettled and route 0 red',
         );
         const warned = renderCorrectionReading(pasted, pasted.malformed).filter((l) => l.startsWith('::warning::'));
-        assert(pasted.malformed.length === 1 && warned.length === 1 && warned[0].includes('placeholder REASON'), 'A placeholder: and it is reported as a warning naming the placeholder');
+        assert(pasted.malformed.length === 1 && warned.length === 1 && warned[0].includes('placeholder .changeset/FILE.md'), 'A placeholder: and it is reported as a warning naming the placeholder');
+        // Filled in by the author, the shape settles: the placeholder is all that stops it.
+        const filled = judgeCorrections(foreign, bodyOf(line(THEIRS), CORRECTION_LINE_SHAPE.replace('.changeset/FILE.md', OTHER).replace('REASON', 'the note named a removed flag')));
+        assert(filled.routeZeroSettles && filled.malformed.length === 0, 'A placeholder: CONTROL -- the shape with FILE and REASON replaced settles the row');
         const shape = judgeCorrections(foreign, bodyOf(CORRECTION_LINE_SHAPE.replace('REASON', 'a real reason')));
         assert(shape.malformed.length === 1 && shape.stray.length === 0 && shape.settled.length === 0, 'A placeholder: the .changeset/FILE.md path placeholder is malformed too, never a stray name');
         // A paste from ANY key occurrence in the rendered annotation to its END
@@ -1819,14 +1822,15 @@ function selfTest() {
         assert(!/LEAVE THIS CHECK RED/i.test(yaml) && /Changeset-correction: \.changeset\/FILE\.md — REASON/.test(require), 'A consumer: route 0 tells the author to write the line, not to leave the check red');
       }
 
-      // 10. EVERY message this gate prints with the key in it, pasted from each
-      //     key occurrence to the end of the message and to the end of its line,
-      //     settles nothing and is reported. Three review rounds each found one
-      //     more printed text whose paste settled a row; this closes the family:
-      //     the messages are RENDERED by the real renderers (not copied here), the
-      //     warnings a paste draws are pasted again, and both the rendered count
-      //     and the source sites that print the key are pinned, so a new message
-      //     carrying the key reds this case until it is added to the loop.
+      // 10. THE INVARIANT, pinned directly: no message the gate prints shows
+      //     the key (any spelling the reader reads as one: the two words, then a
+      //     colon) before anything but the placeholder path `.changeset/FILE.md`.
+      //     Every message is RENDERED by the real renderers, for every class of
+      //     author input -- including every prefix of a ready line -- and for the
+      //     fixed templates; the rendered count of those templates and the source
+      //     sites that print the key are pinned, so a new message carrying the
+      //     key reds this case until it is rendered here. The paste-to-end loop
+      //     after it is the second layer: what the invariant implies, checked.
       {
         const GHOST = '.changeset/never-touched.md';
         const rows = [{ file: OTHER, status: 'M' }, { file: THEIRS, status: 'M' }];
@@ -1877,6 +1881,73 @@ function selfTest() {
           .filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l))
           .filter((l) => /CORRECTION_KEY|CORRECTION_LINE_SHAPE|FOREIGN_CORRECTION_REMEDY|FOREIGN_TWO_CLASS_(TEXT|LINES)|changeset[ \t-]?correction/i.test(l)).length;
         assert(sourceSites === KEY_SOURCE_SITES, `A every message: exactly ${KEY_SOURCE_SITES} source lines name the key or a text that carries it (read ${sourceSites}) -- render any new one above, then move this pin`);
+        const KEY_COLON = /changeset[ \t-]?correction[ \t]*:/gi;
+        const PLACEHOLDER_NEXT = /^[ \t]*`?\.changeset\/FILE\.md(?=$|[\s`'"\\.,;:)\]])/;
+        const breaches = (message) =>
+          [...message.matchAll(KEY_COLON)]
+            .filter((m) => !PLACEHOLDER_NEXT.test(message.slice(m.index + m[0].length)))
+            .map((m) => message.slice(m.index, m.index + 90));
+        assert(
+          breaches(`see ${line(OTHER)}`).length === 1 && breaches(`see ${CORRECTION_LINE_SHAPE}, or \`${CORRECTION_LINE_SHAPE}\``).length === 0,
+          'A invariant: CONTROL -- the predicate flags the key before a real path and passes it before the placeholder',
+        );
+        const LONG = `.changeset/${'a-long-changeset-name-'.repeat(9)}x.md`;
+        const KEYED_PATH = '.changeset/Changeset-correction:x.md';
+        const READY = `Changeset-correction: ${OTHER} — REASON`;
+        const FULL = line(OTHER, 'the note named a removed flag');
+        const prefixes = (text) => Array.from({ length: text.length }, (_, i) => text.slice(0, i + 1));
+        const authorLines = [
+          `Changeset-correction: ${OTHER}`,
+          `Changeset-correction: ${OTHER} the note was wrong`,
+          ...['—', '–', '-', '--', '— "', '— ...', '-- ?!', '— **'].map((tail) => `Changeset-correction: ${OTHER} ${tail}`),
+          CORRECTION_LINE_SHAPE,
+          'Changeset-correction: .changeset/FILE.md — the note was wrong',
+          READY,
+          line(GHOST),
+          line(LONG),
+          `Changeset-correction: ${LONG} — REASON`,
+          `Changeset-correction: ${LONG} —`,
+          `changeset-correction: ${OTHER} — the note was wrong`,
+          'Changeset-correction: plain-donkeys-repeat.md — the note was wrong',
+          line(OTHER, `see Changeset-correction: ${THEIRS} — a forged settlement`),
+          line(KEYED_PATH),
+          ...prefixes(READY),
+          ...prefixes(FULL),
+        ];
+        const driveRows = [...rows, { file: LONG, status: 'M' }, { file: KEYED_PATH, status: 'D' }];
+        const driven = [];
+        for (const authorLine of authorLines) {
+          for (const diffRows of [driveRows, []]) {
+            const j = judgeCorrections(diffRows, bodyOf(authorLine));
+            driven.push(
+              ...renderCorrectionReading(j, j.malformed),
+              ...renderCorrectionReading(j, j.malformed, { annotate: false }),
+              ...renderRouteZeroRefusal(j.unsettled, diffRows.length),
+            );
+            if (j.unsettled.length) driven.push(...renderRefusal(j.unsettled));
+          }
+        }
+        const reachedWhy = new Set(authorLines.flatMap((l) => readCorrectionLines(bodyOf(l)).malformed.map((m) => m.why)));
+        assert(
+          reachedWhy.size === 5
+            && driven.some((m) => m.startsWith('::notice file='))
+            && driven.some((m) => m.startsWith('::warning::') && m.includes('clears nothing'))
+            && driven.some((m) => m.startsWith('::error file=') && m.includes('exists on the merge base'))
+            && driven.some((m) => m.startsWith('::error file=') && m.includes('is not settled')),
+          `A invariant: CONTROL -- the author inputs reach the notice, the stray warning, all five malformed kinds (${reachedWhy.size}), the refusal and route 0`,
+        );
+        assert(
+          driven.some((m) => m.includes('Changeset-correction\\u003a .changeset/plain-donkeys-repeat.md')) && driven.some((m) => m.includes('.changeset/Changeset-correction\\u003ax.md')),
+          'A invariant: CONTROL -- a key inside a reason and inside a path reach the messages, and print with the escaped colon',
+        );
+        const allMessages = [...new Set([...rendered, ...driven].flatMap((m) => [m, decode(m)]))];
+        const found = allMessages.flatMap((m) => breaches(m));
+        const keyCount = allMessages.reduce((n, m) => n + [...m.matchAll(KEY_COLON)].length, 0);
+        assert(keyCount >= RENDERED_WITH_KEY, `A invariant: CONTROL -- the messages read carry the key (${keyCount} occurrences in ${allMessages.length} messages)`);
+        assert(
+          found.length === 0,
+          `A invariant: every key in every printed message, for every author input, is followed by the placeholder path${found.length ? ` -- ${found.length} breach(es), first: ${JSON.stringify(found[0])}` : ''}`,
+        );
         const seen = new Set();
         const queue = [];
         const enqueue = (message, depth) => {
@@ -1887,7 +1958,7 @@ function selfTest() {
             }
           }
         };
-        for (const message of rendered) enqueue(message, 0);
+        for (const message of [...rendered, ...driven]) enqueue(message, 0);
         const pastes = [];
         while (queue.length) {
           const { message, depth } = queue.shift();
