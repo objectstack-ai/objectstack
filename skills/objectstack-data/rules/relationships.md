@@ -244,9 +244,9 @@ tableColumns: ['product', 'amount'],  // read columns, by name
 amountField: 'amount',  // the column the form totals, never derived
 ```
 
-The child's field refuses `inlineEdit`, `inlineColumns`, `inlineAmountField`,
+The child field refuses `inlineEdit`, `inlineColumns`, `inlineAmountField`,
 `inlineTitle`, `relatedListTitle` and `relatedListColumns` (now the parent's
-`relatedLists[].columns`) since 19.1; `os migrate meta --from 18`
+`relatedLists[].columns`) since 19.1; `os migrate meta --from 19.0`
 moves them to the parent (stored rows: `--stored --apply`).
 
 **Modeling a `'grid'` line item for the full editor:**
