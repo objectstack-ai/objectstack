@@ -46,7 +46,7 @@ import { paramToField } from '../utils/paramToField';
 const LOADED_WIDGETS = new Set(
   [
     'text', 'textarea', 'number', 'boolean', 'select', 'color', 'file',
-    'date', 'datetime', 'time', 'lookup', 'permission-ref',
+    'date', 'datetime', 'time', 'lookup', 'master_detail', 'permission-ref',
   ].map((key) => getLazyFieldWidget(key)),
 );
 await Promise.all(
