@@ -15688,6 +15688,19 @@ export function runRecordUnmeasuredLabel(code) {
 }
 
 /**
+ * Does a second code recorded for one command replace the one already held?
+ *
+ * A code that reached no verdict always replaces a verdict, so neither line
+ * order can credit a run that did not finish. Between two codes that reached
+ * none, 3 and 99 win: each names why nothing was measured, a kill names only
+ * that it stopped. Two verdicts, or two kills, keep the first.
+ */
+function recordedExitDisplaces(held, code) {
+  if (runRecordUnmeasuredLabel(code) !== null) return true;
+  return runRecordKillLabel(code) !== null && runRecordUnmeasuredLabel(held) === null && runRecordKillLabel(held) === null;
+}
+
+/**
  * The `source` a NOT-MEASURED row carries when the runner recorded a KILL code
  * AND declared the family with a stated reason.
  *
@@ -15968,7 +15981,7 @@ export function runReconciliation({
           // reading that costs a rerun, never the one that costs a false green.
           // Two lines disagreeing about one family is a record defect either
           // way, and it is REPORTED — the resolution is not a repair.
-          if (runRecordUnmeasuredLabel(entry.exitCode)) recordedExits.set(entry.command, { code: entry.exitCode, line: entry.line });
+          if (recordedExitDisplaces(held.code, entry.exitCode)) recordedExits.set(entry.command, { code: entry.exitCode, line: entry.line });
         }
       }
       continue;
@@ -15976,6 +15989,8 @@ export function runReconciliation({
     if (entry.malformed) malformed.push({ line: entry.line, raw: entry.raw, why: entry.malformed, kind: entry.malformedKind ?? 'claim' });
     if (!unmeasuredClaims.has(entry.command)) unmeasuredClaims.set(entry.command, entry);
   }
+  // The code each contradiction SETTLED ON, read back once the whole record is in: a third line can still move it.
+  for (const c of exitContradictions) c.settled = recordedExits.get(c.command).code;
   // A command claimed BOTH ways is read as run — running it is the stronger
   // fact — and the contradiction is reported rather than resolved silently.
   const conflicts = [...unmeasuredClaims.keys()].filter((command) => ranClaims.has(command)).sort();
@@ -16240,10 +16255,10 @@ export function runReconciliationLines(recon, outside = {}) {
         : `  ⚠️ line ${line} claims ${marker} with ${why}: '${raw}'. Spelling: ${marker} <command>${RUN_RECORD_REASON_SEPARATOR}<reason>.`,
     );
   }
-  for (const { command, held, also, line } of recon.exitContradictions ?? []) {
+  for (const { command, held, also, line, settled } of recon.exitContradictions ?? []) {
     lines.push(
       `  ⚠️ '${command}' is recorded with TWO different exit codes (${held}, then ${also} on line ${line}).`
-        + ` Read as ${runRecordUnmeasuredLabel(also) ? also : held}`
+        + ` Read as ${settled}`
         + ' — the reading that costs a rerun rather than a false green; fix the record so it states one thing.',
     );
   }

@@ -15794,6 +15794,40 @@ export function selfTest({ tier = 'full' } = {}) {
       );
     }
 
+    // ── A kill code beside another code for the same command ────────────────
+    // A kill displaces a held verdict in either line order; 3 and 99 stay ahead
+    // of a kill; and the warning states the code the classes above it used.
+    const codesFor = (...codes) => runReconciliation({
+      derived: ['pnpm check:a'],
+      record: parseRunRecord(codes.map((code) => `pnpm check:a${sep}exit ${code}`).join('\n')),
+    });
+    const settledOn = (recon) => runReconciliationLines(recon).filter((l) => l.includes('TWO different exit codes')).map((l) => /Read as (\d+)/.exec(l)?.[1]).join(',');
+    const placeOf = (recon) => (recon.unrun.length ? 'unrun' : recon.notMeasured.length ? 'not-measured' : 'ran');
+    for (const [codes, place, settled] of [
+      [[0, 124], 'unrun', '124'],
+      [[124, 0], 'unrun', '124'],
+      [[1, 143], 'unrun', '143'],
+      [[3, 124], 'not-measured', '3'],
+      [[124, 3], 'not-measured', '3'],
+      [[0, 124, 3], 'not-measured', '3,3'],
+    ]) {
+      const got = codesFor(...codes);
+      t(
+        `⭐ one command recorded ${codes.join(' then ')} reads ${place}, and every warning says it settled on ${settled.split(',')[0]}`,
+        placeOf(got) === place && settledOn(got) === settled && got.ok === (place !== 'unrun'),
+        { place: placeOf(got), settled: settledOn(got), ok: got.ok },
+      );
+    }
+    const retriedThenKilled = runReconciliation({
+      derived: ['pnpm check:a'],
+      record: parseRunRecord([`pnpm check:a${sep}exit 0`, `pnpm check:a${sep}exit 124`, `${marker} pnpm check:a${sep}the cap ended the second run`].join('\n')),
+    });
+    t(
+      '…and with a stated reason beside them, the displaced verdict lands NOT-MEASURED from the kill claim, as a lone kill does',
+      retriedThenKilled.notMeasured[0]?.source === RUN_RECORD_NOT_MEASURED_KILL_SOURCE && retriedThenKilled.ok,
+    );
+    t('CONTROL: two verdicts still keep the first and read as run', placeOf(codesFor(0, 1)) === 'ran' && settledOn(codesFor(0, 1)) === '0' && settledOn(codesFor(1, 0)) === '1');
+
     // ── A KILL is not a verdict (#18074) ────────────────────────────────────
     // ⭐ The four readings on the card are four readings of ONE instrument: the
     // same command, the same derivation, and ONLY the record's spelling differs
