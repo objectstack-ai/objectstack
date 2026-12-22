@@ -786,6 +786,10 @@ export function FlowNodeConfigField({ field, value, onCommit, disabled, locale, 
           valueLabel: t('engine.inspector.flowNode.kv.value', locale),
           removeLabel: t('engine.inspector.flowNode.kv.remove', locale),
           emptyLabel: t('engine.inspector.flowNode.kv.empty', locale),
+          unsavedMessages: {
+            missingKey: t('engine.inspector.flowNode.kv.missingKey', locale),
+            duplicateKey: t('engine.inspector.flowNode.kv.duplicateKey', locale),
+          },
           scopeGroups,
           required,
           // objectui#7588 — the per-value text / expression toggle, offered
