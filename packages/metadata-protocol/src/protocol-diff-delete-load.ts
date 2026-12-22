@@ -58,7 +58,7 @@ import { boundPackageOf, servesSealedOverrideRow } from './protocol-package-bind
 import { OBJECT_EXTENSION_TYPE, serveUnreadableStoredObjectExtension, storedKernelObjectExtensionLine, storedObjectExtensionInvalidLine, storedObjectExtensionNotRegisteredLine, storedObjectExtensionRefusals, unreadableStoredObjectExtensionReason, type ObjectExtensionRegistry, type StoredObjectExtensionRefusal } from './protocol-object-extension-item.js';
 import { accessKeyServingPhrase } from './protocol-stored-access-key.js';
 import { POSITION_EXTENSION_TYPE, serveUnreadableStoredPositionExtension, unreadableStoredPositionExtensionReason, type PositionExtensionRegistry } from './protocol-position-extension-item.js';
-import { PERMISSION_EXTENSION_TYPE, serveUnreadableStoredPermissionExtension, unreadableStoredPermissionExtensionReason, type PermissionExtensionRegistry } from './protocol-permission-extension-item.js';
+import { PERMISSION_EXTENSION_TYPE, serveUnreadableStoredPermissionExtension, unreadablePermissionExtensionNames, unreadableStoredPermissionExtensionReason, type PermissionExtensionRegistry } from './protocol-permission-extension-item.js';
 import { isPairAdjustmentType } from './unreadable-pair-row-body.js';
 import { remainingRowsPhrase } from './protocol-authoring-refusals.js';
 import { memberOption, mutationEventMember, resolveBundleMemberSelector } from './protocol-bundle-members.js';
@@ -1634,7 +1634,7 @@ export class ProtocolDiffDeleteLoadFacet {
                             ? serveUnreadableStoredObjectExtension(registry, record.name, boundPackageOf(record.package_id), unreadable)
                             : normalizedType === POSITION_EXTENSION_TYPE
                                 ? serveUnreadableStoredPositionExtension(registry, data, record.name, boundPackageOf(record.package_id), unreadable)
-                                : serveUnreadableStoredPermissionExtension(registry, record.name, boundPackageOf(record.package_id), unreadable);
+                                : serveUnreadableStoredPermissionExtension(registry, record.name, boundPackageOf(record.package_id), unreadable, unreadablePermissionExtensionNames(data));
                     if (servedClosed !== undefined) {
                         console.error(servedClosed.line);
                         if (servedClosed.closed) {
