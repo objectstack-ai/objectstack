@@ -595,7 +595,8 @@ Where the deployment runs agents in the background, an administrator can catch t
 on the agent's page in Studio, at the foot of the **Background** tab, pick up to 500
 records of the `writeBack` object. Studio first says how many records there are, how many
 the AI service account cannot read, which fields are written, how many values are
-replaced, and about how long it takes. Nothing runs until you confirm.
+replaced, and about how long it takes. When past runs were measured, it also says how
+many credits one used on average. Nothing runs until you confirm.
 
 - The **published** agent runs once on each record, one at a time, as the bound AI
   service account. Runs started by a save go first. It needs no `trigger`.

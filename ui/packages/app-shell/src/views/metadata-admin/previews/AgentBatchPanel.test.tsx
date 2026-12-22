@@ -191,8 +191,9 @@ describe('#42990 AgentBatchPanel', () => {
     expect(screen.getByTestId('agent-batch-confirm-overwrites').textContent).toContain('2 already filled in');
     expect(screen.getByTestId('agent-batch-confirm-time').textContent).toContain('About 25 minutes to 2 hours, possibly longer');
     expect(screen.getByTestId('agent-batch-confirm-limits').textContent).toContain('within 24 hours');
-    // The host's credit average has no agreed wording, so it is not on the page.
-    expect(dialog.textContent).not.toMatch(/credit|4\.2/i);
+    expect(screen.getByTestId('agent-batch-confirm-credits').textContent).toBe(
+      'Past runs averaged 4.2 credits per record. Actual use depends on each run.',
+    );
 
     host.start = () => ok(AiAgentBatchSchema, batch());
     host.one = () => ok(AiAgentBatchSchema, batch({ done: 1, remaining: 2 }));
@@ -245,6 +246,19 @@ describe('#42990 AgentBatchPanel', () => {
     expect((await screen.findByTestId('agent-batch-notice')).textContent).toContain('the batch may have started');
     expect(screen.queryByTestId('agent-batch-confirm')).toBeNull();
     expect(await screen.findByTestId('agent-batch-stop')).toBeTruthy();
+  });
+
+  it.each([
+    [undefined, null],
+    [0.02, 'Past runs averaged 0.1 credits per record. Actual use depends on each run.'],
+    [1, 'Past runs averaged 1 credit per record. Actual use depends on each run.'],
+    [12.6, 'Past runs averaged 13 credits per record. Actual use depends on each run.'],
+  ])('shows a credit average of %s only as a measurement', async (averageCreditsPerRun, text) => {
+    host.preview = () => ok(AiAgentBatchPreviewSchema, { ...PREVIEW, averageCreditsPerRun });
+    open();
+    await pickAll();
+    await screen.findByTestId('agent-batch-start');
+    expect(screen.queryByTestId('agent-batch-confirm-credits')?.textContent ?? null).toBe(text);
   });
 
   it('says why a preview was refused, and starts nothing', async () => {

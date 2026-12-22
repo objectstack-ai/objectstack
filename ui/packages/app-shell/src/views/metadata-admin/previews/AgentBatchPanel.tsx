@@ -10,8 +10,8 @@
  *     select-all for each page.
  *   - **Confirm** from the host's preview, which starts nothing: how many
  *     records, how many cannot be read, the fields written, how many values
- *     are replaced, and how long it may take. The host's credit average is not
- *     shown.
+ *     are replaced, how long it may take and, when the host has measured it,
+ *     the credits a past run used on average.
  *   - **Progress** of the newest batch, read again while it runs, each failed
  *     or skipped record with its reason, and Stop. Older batches are listed
  *     below it.
@@ -53,6 +53,7 @@ import {
   type AiAgentBatchRefusalReason,
   type AiAgentRunFailureReason,
 } from '@objectstack/spec/api';
+import { formatCredits } from '../../../layout/aiUsageReading.js';
 import { t as tr, tFormat } from '../i18n.js';
 import { isZhLocale } from '../schema-field-label.js';
 import {
@@ -458,6 +459,18 @@ export function AgentBatchPanel({ agentName, writeBack, published, background, o
   );
 }
 
+/**
+ * The measured average, rounded as every credit amount in the console is: one
+ * decimal under 10, whole from 10 up. An average too small for that is shown as
+ * 0.1, so a run that costs something never reads as free.
+ */
+function averageCreditsText(average: number, displayLocale: string, locale?: string): string {
+  const credits = formatCredits(average > 0 ? Math.max(average, 0.1) : 0, displayLocale);
+  return credits === '1'
+    ? tr('engine.agentBatch.confirm.creditsAverageOne', locale)
+    : tFormat('engine.agentBatch.confirm.creditsAverage', locale, { credits });
+}
+
 function ConfirmDialog({
   confirm,
   count,
@@ -481,6 +494,7 @@ function ConfirmDialog({
 }) {
   const shown = confirm && 'preview' in confirm ? confirm.preview : null;
   const starting = confirm?.step === 'starting';
+  const displayLocale = useDisplayLocale();
   // The host's count, once there is one: it is what would run.
   const total = shown?.total ?? count;
   const rows: Array<{ label: string; value: React.ReactNode; note?: string; testId: string }> = shown
@@ -521,6 +535,16 @@ function ConfirmDialog({
           ].join(sentenceGap(locale)),
           testId: 'agent-batch-confirm-time',
         },
+        // Only a measured average: a host that has none says nothing about cost, which is not "free".
+        ...(shown.averageCreditsPerRun !== undefined
+          ? [
+              {
+                label: tr('engine.agentBatch.confirm.credits', locale),
+                value: averageCreditsText(shown.averageCreditsPerRun, displayLocale, locale),
+                testId: 'agent-batch-confirm-credits',
+              },
+            ]
+          : []),
       ]
     : [];
 
