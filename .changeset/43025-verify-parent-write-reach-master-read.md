@@ -5,7 +5,7 @@
 
 fix(verify): `os verify --parent-write-reach` judges a detail that declares `writeRequiresMasterRead` by read on its master
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 A `controlled_by_parent` detail that declares `sharing.controlledByParent.writeRequiresMasterRead: true` may be written by anyone who can read its master, under the detail's own permissions (ADR-0055 §3 as amended). `os verify --parent-write-reach` expected edit on the master for every detail, so it reported the correct writes of such a detail as `CONTRADICTED` and exited 1.
