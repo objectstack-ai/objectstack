@@ -35,7 +35,9 @@ derived from your own metadata:
   master chain, an edit, a delete and a create through the engine as that
   persona, each compared with that conjunction — the caller's effective grants
   on the detail, and its edit of the master MEASURED by an empty update of the
-  master.
+  master. A detail that declares
+  `sharing.controlledByParent.writeRequiresMasterRead: true` needs read on its
+  master instead of edit, measured by the persona's own read of it.
 - **Dashboard date windows** (opt-in) — *every widget a dashboard's `dateRange`
   binds counts, under each preset of the picker, the rows that window selects*:
   per bound widget and measure (a count, a sum, or a derived measure over
@@ -156,7 +158,7 @@ entry refuses the same write, naming no field either, so it may be the
 entry's rather than the field's own declaration.
 
 `--parent-write-reach` is opt-in, on a fresh boot of its own that registers
-the three verifier personas' permission sets (`parentWriteReachSecurity`). The
+the verifier personas' permission sets (`parentWriteReachSecurity`). The
 population is every object the spec's parse declares `controlled_by_parent`
 with exactly one `master_detail` field, and the chain of masters above it. The
 writes are made by three verifier personas — the root master by the
@@ -169,11 +171,19 @@ another principal owns and one it owns. The writes go through the engine as
 the persona (the insert, update and delete by id the REST data route makes,
 with the caller's context): there a refusal keeps the object and operation it
 names, while the REST envelope names the route's object whatever was refused.
+A detail that declares `writeRequiresMasterRead: true` is judged by read on its
+master, not edit, so the persona that reads the root and may not edit it is
+expected to be admitted. All three verifier personas read every root master, so
+an app with such a detail gets a fourth, `master-unreadable`: every verb on the
+details that declare the key, and nothing on the root. It runs only then, writes
+only those details, and every write that names a master is expected refused.
 A refusal holds only as the platform's `403 PERMISSION_DENIED` naming the
-detail and the operation; any other refusal (a rule, a hook's own code, a
-refusal on another object) is `unattributed`. The system door bypasses
-authorization and is not asked. A detail two levels below its root master is
-answered the same way: its write is admitted exactly when the caller holds the
+detail and the operation, or, for an edit or a delete under that key, as
+`404 RECORD_NOT_FOUND` where the persona's own read of the detail returned no row;
+any other refusal (a rule, a hook's own code, a refusal on another object) is
+`unattributed`. The system door bypasses
+authorization and is not asked. A detail two levels below its root master,
+with the key declared nowhere in the chain, is answered the same way: its write is admitted exactly when the caller holds the
 verb on the detail and may update the middle master directly, which also needs
 edit access to the root, and refused otherwise, so the family reports such a
 chain `proven`.
@@ -530,20 +540,24 @@ principal's, the persona's own): edit and delete of a detail another principal
 owns and of one the persona owns, and a create. Each is expected `allowed`
 exactly when the persona's effective grant on the detail (`/auth/me/permissions`,
 folded by `objectPermissionGrants`) holds the verb and the persona's empty
-update of the master was admitted:
+update of the master was admitted — or, for a detail that declares
+`writeRequiresMasterRead: true`, the persona's own read of the master returned
+it:
 
 | status | meaning |
 | --- | --- |
-| `proven` | every write met that conjunction: admitted where both halves hold, refused with `403 PERMISSION_DENIED` naming the detail and the operation where either does not |
-| `contradicted` | a write met the other answer — refused where the persona holds the verb and edits the master, admitted where it does not, or refused while the record shows it landed **(failure)** |
+| `proven` | every write met that conjunction: admitted where both halves hold, refused with `403 PERMISSION_DENIED` naming the detail and the operation (or, under the key, the `404` of a detail record the persona cannot read) where either does not |
+| `contradicted` | a write met the other answer — refused where the persona holds the verb and edits the master (reads it, under the key), admitted where it does not, or refused while the record shows it landed **(failure)** |
 | `failed` | a door faulted **(failure)** |
-| `inconclusive` | a refusal was not the platform's authorization refusal of this write (a rule, a hook's own code, a refusal on another object), a fixture could not be written, or a master's edit could not be measured (the reason is reported) |
+| `inconclusive` | a refusal was not the platform's authorization refusal of this write (a rule, a hook's own code, a refusal on another object), a fixture could not be written, or the persona's edit or read of a master could not be measured (the reason is reported) |
 | `excluded` | the declaration names no one master: no `master_detail` field, two of them, a master the app does not declare, a cycle, or a chain at the write gate's depth bound |
 | `not-derivable` | the detail or a master in its chain cannot be synthesized by the CRUD derivation |
 
 A master chain a persona cannot read is outside its reach and is counted, not
 probed (a write to a record the caller cannot read is the RLS family's
-subject). A persona whose `/auth/me/permissions` answer names no permission set
+subject) — except for a detail that declares `writeRequiresMasterRead: true`,
+where an unreadable master is the refusal the rule makes, so every write is
+probed and expected refused. A persona whose `/auth/me/permissions` answer names no permission set
 is reported not run: that empty answer is also the endpoint's when it could not
 compute one, so it is not read as "no grant anywhere". `summary.hardFailures` is
 `contradicted + failed` objects plus personas that could not be provisioned.

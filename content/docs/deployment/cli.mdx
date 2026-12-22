@@ -3411,7 +3411,10 @@ os verify --flow notify_on_new_case --flow-record '{"subject":"Printer jam"}'   
    (`/auth/me/permissions`); the
    second is measured, by an empty update of the master as the caller, which
    runs every write gate the master has — for a master that is itself
-   controlled by its parent, the gate above it too. The writes go through the
+   controlled by its parent, the gate above it too. A detail that declares
+   `sharing.controlledByParent.writeRequiresMasterRead: true` needs read on its
+   master instead of edit, measured by the caller's own read of the master, and
+   a master the caller cannot read must refuse the write. The writes go through the
    engine as the signed-in caller (the insert, update and delete by id the
    REST data route makes, with the caller's context), where a refusal keeps
    the object and the operation it names — the REST envelope names the
@@ -3421,11 +3424,15 @@ os verify --flow notify_on_new_case --flow-record '{"subject":"Printer jam"}'   
    (the master's root by the all-records grant `modifyAllRecords` with the
    detail's every verb; the master readable but not editable; the all-records
    grant with no detail delete) and by one persona per declared position, each
-   under a master chain another principal owns and one it owns. A write whose
+   under a master chain another principal owns and one it owns. Where a detail
+   declares `writeRequiresMasterRead`, a fourth verifier persona,
+   `master-unreadable`, writes those details with no grant on the root. A write whose
    answer disagrees fails the run, and so does a persona that could not be
    provisioned; a refusal that is not the platform's `403 PERMISSION_DENIED`
    naming the detail and the operation (a rule, a hook's own code, a refusal
-   on another object) is reported inconclusive, never proven. For an optional
+   on another object) is reported inconclusive, never proven; under that key,
+   the `404 RECORD_NOT_FOUND` of a detail record the persona cannot read counts
+   as a refusal too. For an optional
    master (its only `master_detail` declared `required: false`) the run also
    proves the records that name no master: such a record is its owner's, so
    its edit or delete is admitted exactly when the caller holds that verb on
@@ -3434,7 +3441,8 @@ os verify --flow notify_on_new_case --flow-record '{"subject":"Printer jam"}'   
    holds create on it; a null-master record the persona cannot read is not
    probed. An object with two `master_detail` fields, none, or a chain at the
    write gate's depth bound is reported `excluded`. A detail two levels below its root master (a
-   line under a quote under an account) is answered the same way: its write is
+   line under a quote under an account), with that key declared nowhere in the
+   chain, is answered the same way: its write is
    admitted exactly when the caller holds the verb on the detail and may update
    the middle master directly, which also needs edit access to the root, and
    refused otherwise, so such a chain is reported proven.
