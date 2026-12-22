@@ -60,7 +60,7 @@ describe('dogfood: a purge keeps the records people added under a sample record'
   let installBody: { manifest: Record<string, unknown> };
 
   const rows = (object: string, where?: Record<string, unknown>) => ql.find(object, { ...(where ? { where } : {}), context: SYS });
-  const call = async (method: 'GET' | 'POST', path: string, body?: unknown) => {
+  const call = async (method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown) => {
     const res = await stack.apiAs(token, method, path, body);
     const answer: any = await res.json().catch(() => null);
     expect(res.status, `${method} ${path}: ${JSON.stringify(answer)}`).toBeLessThan(300);
