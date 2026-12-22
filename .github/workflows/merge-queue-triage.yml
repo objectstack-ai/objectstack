@@ -211,8 +211,13 @@ name: Merge Queue Triage
 # and at the FIRST sighting files the key's anchor issue (limb ②'s own title,
 # marker and labels), then adds one comment per sighting with the case and the
 # reason line. That comment carries limb ②'s sighting marker with `|retried` at
-# its end, so a later ejection by the same file counts it, and says it was not
-# an ejection.
+# its end. A later ejection whose log names the same file counts it, and says it
+# was not an ejection. Vitest's log names the file; Playwright's does not, so
+# after a second failure ci.yml's step prints a FAIL line per file in the shape
+# the harvest below reads.
+#
+# A retried pass is a hit of its own and never the root of a speculative stack:
+# its group can land, and every later group is then built on it.
 #
 # ⚠️ A pass on retry is not a verdict on the test, and it does not lower the
 # card's grade: a timing failure reads as a flake, but an assertion about
@@ -223,7 +228,8 @@ name: Merge Queue Triage
 # The job that runs the pull request's code holds `contents: read` and only
 # uploads the record; the job that holds `issues: write` checks out the default
 # branch and reads the record as data (the run and the pull request come from
-# the event, never from the record).
+# the event, never from the record). The number of records it reads has a cap,
+# and it writes outside text as plain text.
 #
 # The triage job fires on conclusion == failure ONLY. 'cancelled' is the queue
 # evicting an entry because something AHEAD of it failed (or a manual cancel) —
@@ -798,16 +804,22 @@ jobs:
              * "cannot prove downstream" must read as INDEPENDENT, never as
              * same-stack. `unresolved` reports how many of those there were, so a
              * partial index cannot pass as a complete one.
+             *
+             * `passedOnRetry(runId)` names the runs that are no SOURCE of a stack
+             * (limb ⑤): an ejected group never lands, but one that passed on the
+             * queue's retry can, and then every later group's chain reaches its
+             * head. It is asked per RUN, so the same pull's real ejection still is.
              */
-            const stacksFor = (byPr) => {
+            const stacksFor = (byPr, passedOnRetry) => {
               const parent = new Map([...byPr.keys()].map((p) => [p, p]));
               const find = (x) => { while (parent.get(x) !== x) x = parent.get(x); return x; };
               const union = (a, b) => { const ra = find(a); const rb = find(b); if (ra !== rb) parent.set(ra, rb); };
 
-              // head sha -> the victim PRs that PRODUCED it.
+              // head sha -> the victim PRs that PRODUCED it, in a run that failed.
               const producers = new Map();
               for (const [pr, runs] of byPr) {
                 for (const id of runs) {
+                  if (passedOnRetry(id)) continue;
                   const e = stackEdges.get(String(id));
                   if (!e) continue;
                   if (!producers.has(e.head)) producers.set(e.head, new Set());
@@ -924,7 +936,7 @@ jobs:
             const aggregated = runKeys
               .map((key) => {
                 const prs = sightings.get(key) ?? new Map();
-                return { key, prs, ...stacksFor(prs) };
+                return { key, prs, ...stacksFor(prs, (id) => retriedSightings.has(`${key}|${id}`)) };
               })
               .filter((a) => a.prs.size >= 2)
               .sort((a, b) => b.prs.size - a.prs.size);

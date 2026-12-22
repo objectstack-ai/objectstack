@@ -55,6 +55,14 @@
 //     still reads unrelated. `CLASS_MARK` is the reader regex the
 //     workflow header documents, and battery 6 holds the header to it.
 //
+//   limb (5) (#43323) counts a file that passed on the queue's one retry as a
+//     sighting that ejected nobody. Its group can LAND, so every later group's
+//     base chain reaches its head: A19 holds that such a sighting is never a
+//     stack source, A20 that the same pull's real ejection still is, and A21
+//     that the lines the retry prints for a second Playwright failure give this
+//     job the key the retry's own record used. The marker and those lines come
+//     from the shipped `scripts/ci/queue-flake-retry.mjs`, never from a copy.
+//
 // So the subject here is the shipped bytes, driven twice where it matters, with
 // real logs on the input side and a full call ledger on the output side.
 //
@@ -152,6 +160,7 @@ import { join } from 'node:path';
 import { requireDependency } from './import-prerequisite.mjs';
 const { isMap, isSeq, parseDocument } = await requireDependency('yaml', () => import('yaml'), import.meta.url);
 import { isEntrypoint } from './invoked-as.mjs';
+import { failLines, sightingMarker } from './ci/queue-flake-retry.mjs';
 
 // ── The self-test's own battery roster and floor (#13489) ──────────────────
 //
@@ -592,6 +601,9 @@ const shardJob = (id, name = 'Test Core (3/3)') => ({
 const sightingComment = (key, pr, runId) =>
   `### merge queue build failed\n<!-- merge-queue-triage:${runId} -->\n<!-- queue-signature:${key}|pr=${pr}|run=${runId} -->`;
 
+/** The comment a pass on retry left on the file's anchor (limb (5)), with the marker the retry script writes. */
+const retriedComment = (key, pr, runId) => `Passed on retry\n${sightingMarker(key, pr, runId)}`;
+
 /**
  * A merge_group run as `listWorkflowRunsForRepo` returns it.
  *
@@ -644,6 +656,17 @@ const CHAIN = {
   head26210: pad('7122b0db'),  // #26210's GREEN group head — and #26198's base
   head26198: pad('d0d0cafe'),  // synthetic: #26198's own queue head
 };
+
+/**
+ * Limb (5)'s queue. #101 passed on retry and LANDED, so its head is `main` for
+ * the groups behind it; #102 landed on top without hitting the file; #103 and
+ * #104 were then ejected, each built on #102's head and neither on the other.
+ * Every sha is synthetic.
+ */
+const LANDED = {
+  mainTip: '1'.repeat(40), head101: '2'.repeat(40), head102: '3'.repeat(40), head103: '4'.repeat(40), head104: '5'.repeat(40),
+};
+const LIVE_KEY = 'e2e/live/studio-editor.spec.ts';
 
 /**
  * The anchor issue an earlier pair already produced.
@@ -1210,6 +1233,90 @@ function scenarios(root) {
             'both victims WERE placed, so the "unresolved" hedge does not appear'),
           t(postedBody(r).includes('同属 **1 条投机栈**'),
             "the victim's own triage comment carries the same reading as the anchor"),
+        ];
+      },
+    },
+    {
+      id: 'A19',
+      name: 'PASSED ON RETRY, then landed: two real ejections after it are still two independent hits',
+      world: () => base({
+        runId: 104, prNumber: 104, headSha: LANDED.head104,
+        headBranch: `gh-readonly-queue/main/pr-104-${LANDED.head102}`,
+        repoComments: [retriedComment(KEY_A, 101, 1), sightingComment(KEY_A, 103, 3)],
+        queueRuns: [
+          queueRun(1, 101, LANDED.mainTip, LANDED.head101, 'success'),
+          queueRun(2, 102, LANDED.head101, LANDED.head102, 'success'),
+          queueRun(3, 103, LANDED.head102, LANDED.head103),
+        ],
+      }),
+      check(r, t) {
+        const body = r.calls.issueCreate[0]?.body ?? '';
+        return [
+          t(r.calls.issueCreate.length === 1, `one anchor is filed, got ${r.calls.issueCreate.length}`),
+          t(/ejected \*\*2 pull requests\*\*/.test(body) && /\*\*3 independent hits\*\*/.test(body),
+            `two ejected, three independent hits, got: ${JSON.stringify(body.slice(0, 240))}`),
+          t([101, 103, 104].every((pr) => new RegExp(`\\|\\s*#${pr}\\s*\\|\\s*independent\\s*\\|`).test(body)),
+            `no row is a root or inherited, got: ${JSON.stringify(body)}`),
+          t(/#101 hit it too and was not ejected/.test(body) && body.includes('(passed on retry)'),
+            'and #101 is named as the pull the retry kept'),
+          t(!body.includes('Queue depth is not evidence') && !/could not be placed in a stack/.test(body),
+            'nobody is called a bystander, and every run was in the index'),
+          t(postedBody(r).includes('**3 个互相独立的 PR**'), "the victim's own comment carries the same count"),
+        ];
+      },
+    },
+    {
+      id: 'A20',
+      name: 'the retry rule is per RUN: a pull that passed on retry once and was EJECTED later is still the root of what stacked on it',
+      world: () => base({
+        runId: 104, prNumber: 104, headSha: LANDED.head104,
+        headBranch: `gh-readonly-queue/main/pr-104-${LANDED.head103}`,
+        repoComments: [retriedComment(KEY_A, 101, 1), sightingComment(KEY_A, 101, 3)],
+        queueRuns: [
+          queueRun(1, 101, LANDED.mainTip, LANDED.head101, 'cancelled'),
+          queueRun(3, 101, LANDED.head102, LANDED.head103),
+        ],
+      }),
+      check(r, t) {
+        const body = r.calls.issueCreate[0]?.body ?? '';
+        return [
+          t(/ejected \*\*2 pull requests\*\*/.test(body) && /\*\*1 independent hit\*\*/.test(body),
+            `one stack, one hit, got: ${JSON.stringify(body.slice(0, 240))}`),
+          t(/\|\s*#101\s*\|\s*S1 · root\s*\|/.test(body) && /\|\s*#104\s*\|\s*S1 · inherited\s*\|/.test(body),
+            `#101's ejection is the root, #104 inherited it, got: ${JSON.stringify(body)}`),
+        ];
+      },
+    },
+    {
+      id: 'A21',
+      name: 'a live spec that failed TWICE is keyed as its retry record was, so the earlier pass on retry is counted',
+      world: () => base({
+        runId: 104, prNumber: 104, headSha: LANDED.head104,
+        headBranch: `gh-readonly-queue/main/pr-104-${LANDED.head102}`,
+        jobs: [{ ...shardJob(111, 'Live E2E UI'), steps: [{ name: 'Run the live e2e specs', conclusion: 'failure' }] }],
+        // Playwright's own list line names the file in a shape no pattern here
+        // takes; the lines after it are the retry script's.
+        logs: {
+          111: asJobLog([
+            '  \u2718  1 [chromium] \u203a studio-editor.spec.ts:91:5 \u203a studio \u203a publishes (31.0s)',
+            ...failLines([{ file: LIVE_KEY, error: null, tests: [{ name: 'studio > publishes', state: 'failed', reason: 'TimeoutError: locator.click: Timeout 30000ms exceeded.' }] }]),
+          ].join('\n')),
+        },
+        repoComments: [retriedComment(LIVE_KEY, 101, 1)],
+        queueRuns: [
+          queueRun(1, 101, LANDED.mainTip, LANDED.head101, 'success'),
+          queueRun(2, 102, LANDED.head101, LANDED.head102, 'success'),
+        ],
+      }),
+      check(r, t) {
+        const body = r.calls.issueCreate[0]?.body ?? '';
+        return [
+          t(r.calls.issueCreate[0]?.title === `Queue-flake anchor: ${LIVE_KEY}`,
+            `the anchor is the record's own key, got ${JSON.stringify(r.calls.issueCreate.map((c) => c.title))}`),
+          t(/ejected \*\*1 pull request\*\*/.test(body) && /\*\*2 independent hits\*\*/.test(body),
+            `one ejected, two hits, got: ${JSON.stringify(body.slice(0, 240))}`),
+          t(excerptLines(r).some((l) => l.startsWith('↳ 失败原因: Error: TimeoutError:')),
+            `the reason line is read too, got: ${JSON.stringify(excerptLines(r))}`),
         ];
       },
     },
@@ -2094,6 +2201,22 @@ const MUTATIONS = [
     // stack test as a whole. A13 holds the other direction: a stopped walk can
     // only fuse less, never invent a stack.
     keepGreen: ['A12', 'A13'],
+  },
+  {
+    id: 'M45',
+    what: 'a run that passed on retry is a stack source, so every ejection after the group landed reads as its bystander',
+    from: '      if (passedOnRetry(id)) continue;',
+    to: '',
+    expect: ['A19', 'A21'],
+    keepGreen: ['A12', 'A18', 'A20'],
+  },
+  {
+    id: 'M46',
+    what: 'the retry rule is widened from the RUN to the PULL, so a real ejection of a pull that once passed on retry owns nothing',
+    from: '      if (passedOnRetry(id)) continue;',
+    to: '      if ([...runs].some(passedOnRetry)) continue;',
+    expect: ['A20'],
+    keepGreen: ['A12', 'A19'],
   },
   {
     id: 'M17',

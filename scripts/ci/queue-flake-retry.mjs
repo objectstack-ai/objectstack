@@ -44,7 +44,10 @@
 //                 `queue-retry-record-…`. The upload step has no `continue-on-error`: a lost record reds the job;
 //   the tracker   the file's queue-flake anchor issue, filed at the FIRST sighting (labels `finding` and
 //                 `queue-flake-anchor`), and one comment per sighting with the case and the reason line. The comment
-//                 carries merge-queue-triage's own sighting marker, so a later ejection by the same file counts it.
+//                 carries merge-queue-triage's own sighting marker, so a later ejection counts it when that job can
+//                 read the file's name from the log. It reads vitest's FAIL lines; Playwright prints none, so after a
+//                 second failure `judge` prints one per file (`failLines`), with the record's own key. The sighting
+//                 is a hit of its own, never the root of a later victim's speculative stack.
 //
 // ## What the turbo cache holds
 //
@@ -56,7 +59,8 @@
 //
 // `judge` runs in a job that runs the pull request's code, with `contents: read` and nothing more. The record it
 // uploads is therefore DATA: `fileRetriedPasses` runs from the default branch, takes the run and the pull request from
-// the event and never from the record, checks every key against a path grammar, and prints the rest as inert text.
+// the event and never from the record, and checks every key against a path grammar. It reads at most MAX_RECORDS
+// records and says so in what it writes when a run holds more. Outside text is written as plain text (`plain`).
 //
 // The default export is a vitest reporter. vitest's own `json` report does not carry the errors that belong to no
 // test, and without those a retry could hide one. It writes only when OS_TEST_RETRY_REPORT names a file.
@@ -86,7 +90,8 @@ export const sightingMarker = (key, pr, run) => `<!-- queue-signature:${key}|pr=
 const MAX_CASES = 20;
 const MAX_LINE = 300;
 const MAX_RECORD_BYTES = 256 * 1024;
-const MAX_ANCHOR_PAGES = 3;
+/** One record per job that retries: the 16 `Test UI` shards and `Live E2E UI`, so 34 test files at MAX_FILES each. */
+export const MAX_RECORDS = 17;
 const KEY = /^(?!.*\.\.)[\w@+-][\w.@+/-]{0,250}\.(?:test|spec)\.[cm]?[jt]sx?$/;
 
 const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g');
@@ -231,8 +236,17 @@ const tryReport = (runner, path) => {
 };
 /** GitHub's own escapes for a workflow command's message and for its properties. */
 const commandText = (s) => s.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
-/** Text inside a table cell or a fence: no tag, no comment, no mention, no fence and no column of its own. */
-export const inert = (s) => oneLine(s).replace(/</g, '\u2039').replace(/>/g, '\u203a').replace(/`/g, "'").replace(/\|/g, '\u00a6').replace(/@/g, '@\u200b');
+/** Outside text as plain text: one line, one code span. */
+export const plain = (s) => `\`${oneLine(s).replace(/</g, '\u2039').replace(/>/g, '\u203a').replace(/`/g, "'").replace(/\|/g, '\u00a6') || '(none)'}\``;
+/**
+ * The two lines merge-queue-triage reads a failed file from: vitest's `FAIL file > case` and the reason under it. Every
+ * reason opens with a word that job knows, so a `TimeoutError` is not read as a failure without a reason.
+ */
+export const failLines = (files) => files.flatMap((f) => {
+  const failed = f.tests.find((t) => t.state === 'failed') ?? { name: '(the file itself)', reason: f.error };
+  const reason = oneLine(failed.reason ?? f.error);
+  return [` FAIL  ${f.file} > ${oneLine(failed.name)}`, /^(?:AssertionError|Error): /.test(reason) ? reason : `Error: ${reason}`];
+});
 
 export async function judge({ runner, event, job, firstExit, reportPath, recordPath, command, env = process.env, seconds = RETRY_SECONDS, say = console.log }) {
   const first = firstExit === 1 ? tryReport(runner, reportPath) : { report: null, problem: null };
@@ -251,6 +265,7 @@ export async function judge({ runner, event, job, firstExit, reportPath, recordP
   const why = judgeRetry({ first: plan.files, exit, timedOut, report: second.report, reportProblem: second.problem });
   if (why !== null) {
     say(`::error title=Failed twice in the merge queue::${commandText(`${job}: ${why}. The first run's exit ${firstExit} stands.`)}`);
+    say(`The first failure of each file:\n${failLines(plan.files).join('\n')}`);
     return firstExit;
   }
   const record = {
@@ -276,20 +291,23 @@ export async function judge({ runner, event, job, firstExit, reportPath, recordP
   return 0;
 }
 
-const rowsOf = (files) => files.flatMap((f) => f.cases.map((c) => `| \`${f.file}\` | ${inert(c.name)} | ${inert(c.reason)} |`));
+const rowsOf = (files) => files.flatMap((f) => f.cases.map((c) => `| \`${f.file}\` | ${plain(c.name)} | ${plain(c.reason)} |`));
 const summaryOf = (record) => [
   '### ⚠️ Passed on retry', '',
-  `${inert(record.job)}: these test files failed, and passed when the merge queue ran them once more. A flaky test, or a defect that shows only sometimes.`,
+  `${plain(record.job)}: these test files failed, and passed when the merge queue ran them once more. A flaky test, or a defect that shows only sometimes.`,
   '', '| File | Case | First failure |', '|---|---|---|', ...rowsOf(record.files), '', '',
 ].join('\n');
 
 // ── `fileRetriedPasses`: the card, from the default branch ──────────────────────────────────────────────────────
 
-/** Every record under `dir`, checked as data. A record that does not parse is a problem, never a skip. */
+/** The first MAX_RECORDS records under `dir`, checked as data. One that does not parse, or is not read, is a problem, never a skip. */
 export function readRecords(dir) {
   const records = [];
   const problems = [];
-  const paths = existsSync(dir) ? readdirSync(dir, { recursive: true }).map(String).filter((p) => p.endsWith('.json')).sort() : [];
+  const all = existsSync(dir) ? readdirSync(dir, { recursive: true }).map(String).filter((p) => p.endsWith('.json')).sort() : [];
+  const paths = all.slice(0, MAX_RECORDS);
+  const cut = all.length > paths.length ? `Only ${paths.length} of this run's ${all.length} records were read.` : null;
+  if (cut) problems.push(cut);
   for (const p of paths) {
     try {
       if (statSync(join(dir, p)).size > MAX_RECORD_BYTES) throw new Error('larger than a record can be');
@@ -304,13 +322,14 @@ export function readRecords(dir) {
       problems.push(`${oneLine(p)}: ${oneLine(error?.message)}`);
     }
   }
-  return { records, problems };
+  return { records, problems, cut };
 }
 
 /**
- * Which issue a sighting goes to, by merge-queue-triage limb 2's own rules: the oldest OPEN anchor; else, when the
+ * Which issue a sighting goes to, in merge-queue-triage limb 2's own order: the oldest OPEN anchor; else, when the
  * newest closed one was closed as a duplicate, that one (a new anchor would only be closed as a duplicate again); else
- * a new anchor, naming the closed one it regressed from.
+ * a new anchor, naming the closed one it regressed from. `issues` is every issue with the identity label and every open
+ * one with `finding`, both read to the end.
  */
 export function anchorFor(key, issues) {
   const mine = issues.filter((i) => !i.pull_request && (String(i.body ?? '').includes(anchorMarker(key)) || i.title === anchorTitle(key)));
@@ -335,10 +354,11 @@ const anchorBody = ({ key, regressedFrom }) => [
   anchorMarker(key),
 ].join('\n');
 
-const sightingBody = ({ key, pr, run, entries }) => [
+const sightingBody = ({ key, pr, run, entries, cut }) => [
   `Passed on retry in queue build [${run.id}](${run.html_url}) of #${pr}. The pull request was not ejected by this file.`, '',
   '| Job | Case | First failure |', '|---|---|---|',
-  ...entries.flatMap((e) => e.cases.map((c) => `| ${inert(e.job)} | ${inert(c.name)} | ${inert(c.reason)} |`)), '',
+  ...entries.flatMap((e) => e.cases.map((c) => `| ${plain(e.job)} | ${plain(c.name)} | ${plain(c.reason)} |`)), '',
+  ...(cut ? [`⚠️ ${cut}`, ''] : []),
   sightingMarker(key, pr, run.id),
 ].join('\n');
 
@@ -347,35 +367,35 @@ export async function fileRetriedPasses({ github, context, core, dir }) {
   const { owner, repo } = context.repo;
   const run = context.payload.workflow_run;
   const pr = Number(/^gh-readonly-queue\/.+\/pr-(\d+)-[0-9a-f]{40}$/.exec(run.head_branch ?? '')?.[1]);
-  const { records, problems } = readRecords(dir);
+  const { records, problems, cut } = readRecords(dir);
   if (records.length === 0 && problems.length === 0) { core.info('No test file passed on retry in this run.'); return; }
   if (!pr) throw new Error(`run ${run.id} is not on a merge-queue branch, so its records have no pull request.`);
 
   const byKey = new Map();
   for (const r of records) for (const f of r.files) byKey.set(f.file, [...(byKey.get(f.file) ?? []), { job: r.job, cases: f.cases }]);
+  // Read to the end, once for the run: an anchor this read missed would get a second one. An unread list files nothing.
+  const issues = [];
+  try {
+    if (byKey.size > 0) {
+      for (const query of [{ state: 'all', labels: ANCHOR_IDENTITY_LABEL }, { state: 'open', labels: ANCHOR_LABEL }]) {
+        issues.push(...await github.paginate(github.rest.issues.listForRepo, { owner, repo, ...query, sort: 'created', direction: 'desc', per_page: 100 }));
+      }
+    }
+  } catch (error) {
+    problems.push(`${[...byKey.keys()].join(', ')}: the anchor list could not be read (${oneLine(error?.message)})`);
+    byKey.clear();
+  }
   for (const [key, entries] of byKey) {
     try {
-      const issues = [];
-      let whole = true;
-      for (const query of [{ state: 'all', labels: ANCHOR_IDENTITY_LABEL }, { state: 'open', labels: ANCHOR_LABEL }]) {
-        for (let page = 1; page <= MAX_ANCHOR_PAGES; page++) {
-          const { data } = await github.rest.issues.listForRepo({ owner, repo, ...query, sort: 'created', direction: 'desc', per_page: 100, page });
-          issues.push(...data);
-          if (data.length < 100) break;
-          if (page === MAX_ANCHOR_PAGES && query.state === 'all') whole = false;
-        }
-      }
       const found = anchorFor(key, issues);
       let number = found.number;
-      // Not found AND not fully looked for: a second anchor is what the marker exists to prevent.
-      if (!number && !whole) throw new Error(`the anchor list is longer than ${MAX_ANCHOR_PAGES} pages, so a new anchor could be a second one`);
       if (!number) {
         const created = await github.rest.issues.create({ owner, repo, title: anchorTitle(key), body: anchorBody({ key, regressedFrom: found.regressedFrom }), labels: [ANCHOR_LABEL, ANCHOR_IDENTITY_LABEL] });
         number = created.data.number;
       }
       const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number: number, per_page: 100 });
       if (comments.some((c) => String(c.body ?? '').includes(sightingMarker(key, pr, run.id)))) { core.info(`${key}: already recorded on #${number}.`); continue; }
-      await github.rest.issues.createComment({ owner, repo, issue_number: number, body: sightingBody({ key, pr, run, entries }) });
+      await github.rest.issues.createComment({ owner, repo, issue_number: number, body: sightingBody({ key, pr, run, entries, cut }) });
       core.info(`${key}: recorded on #${number}${found.number ? '' : ' (new)'}.`);
       if (found.closed) core.warning(`#${number}, the newest anchor for ${key}, is closed as a duplicate. The sighting is recorded there; take it to the issue that one points to.`, { title: 'Retried pass recorded on a closed anchor' });
     } catch (error) {
@@ -393,7 +413,7 @@ export async function fileRetriedPasses({ github, context, core, dir }) {
 
 /** The two tracked files the self-test reads: what this file and its callers must agree on. */
 const WORKFLOW_FILES = ['.github/workflows/ci.yml', '.github/workflows/merge-queue-triage.yml'];
-const SELF_TEST_BATTERIES = Object.freeze({ cases: 4, 'first run': 9, 'second run': 10, reports: 9, tracker: 12, wiring: 5 });
+const SELF_TEST_BATTERIES = Object.freeze({ cases: 4, 'first run': 9, 'second run': 12, reports: 9, tracker: 16, wiring: 6 });
 const SELF_TEST_BATTERY_FLOOR = 6;
 let selfTestReachedVerdict = false;
 
@@ -436,7 +456,7 @@ async function selfTest() {
 
     const pass = await step({ first: report(red, file(B, 'passed')), second: report(file(A, 'passed')) });
     check('cases', '1. fails then passes: green, only the failed file ran, and it is recorded in all four places', [
-      pass.code, pass.retried, pass.record?.files, pass.out, pass.summary.includes(`| \`${A}\` | suite › case | AssertionError: expected null to be truthy |`), /::warning title=Passed on retry[^\n]*A\.test\.tsx: suite > case -- first failure: AssertionError/.test(pass.said),
+      pass.code, pass.retried, pass.record?.files, pass.out, pass.summary.includes(`| \`${A}\` | \`suite › case\` | \`AssertionError: expected null to be truthy\` |`), /::warning title=Passed on retry[^\n]*A\.test\.tsx: suite > case -- first failure: AssertionError/.test(pass.said),
     ], [0, [A], [{ file: A, failed: 1, cases: [{ name: 'suite > case', reason: 'AssertionError: expected null to be truthy' }] }], 'retried=true\n', true, true]);
     const twice = await step({ first: report(red), second: report(red), exit: 1 });
     check('cases', '2. fails twice: red, nothing recorded', [twice.code, twice.retried, twice.record, twice.out, /::error title=Failed twice/.test(twice.said)], [1, [A], null, '', true]);
@@ -466,6 +486,16 @@ async function selfTest() {
     check('second run', 'the failed case absent the second time is red', again({ report: report({ ...file(A, 'passed'), tests: [{ name: 'suite > other', state: 'passed' }] }) }) === null, false);
     check('second run', 'another file ran instead: red', again({ report: report(file(B, 'passed')) }) === null, false);
     check('second run', 'no report, or an incomplete run: red', [again({ report: null }) === null, again({ report: { ...report(file(A, 'passed')), complete: false, why: 'x' } }) === null], [false, false]);
+    // What merge-queue-triage makes of a job log, with its own three patterns read out of it.
+    const triage = readFileSync(new URL(`../../${WORKFLOW_FILES[1]}`, import.meta.url), 'utf8');
+    const pattern = (name) => new RegExp(new RegExp(`const ${name} = /(.+)/;`).exec(triage)?.[1] ?? '(?!)');
+    const [FAIL_LINE, REASON_LINE, TEST_FILE] = ['FAIL_LINE', 'REASON_LINE', 'TEST_FILE'].map(pattern);
+    const keyed = (log) => log.split('\n').flatMap((l, i, all) => (FAIL_LINE.test(l) && TEST_FILE.test(l) ? [[TEST_FILE.exec(l)[1], REASON_LINE.test(all[i + 1] ?? '')]] : []));
+    const LIVE = 'e2e/live/studio-editor.spec.ts';
+    const live = (state) => file(LIVE, state, 'TimeoutError: locator.click: Timeout 30000ms exceeded.');
+    const liveTwice = await step({ first: report(live('failed'), red), second: report(live('failed')), exit: 1 });
+    check('second run', "failed twice: merge-queue-triage reads each file from the output, under the record's own key, with its reason", keyed(liveTwice.said), [[LIVE, true], [A, true]]);
+    check('second run', 'and a pass on retry prints no line it would read as a failure', keyed(pass.said), []);
     const slow = await step({ first: report(red), second: report(file(A, 'passed')), hang: true, seconds: 1 });
     check('second run', 'a retry still running at the wall is stopped and red', [slow.code, slow.record, /was stopped/.test(slow.said)], [1, null, true]);
     const lost = await step({ first: report(red), second: report(file(A, 'passed')), blockRecord: true });
@@ -499,14 +529,22 @@ async function selfTest() {
       const comments = new Map();
       const log = { created: [], failed: null, warned: 0 };
       const core = { info() {}, warning() { log.warned++; }, setFailed(m) { log.failed = m; } };
-      const listComments = () => {};
+      const listComments = async ({ issue_number }) => ({ data: comments.get(issue_number) ?? [] });
       const github = {
-        paginate: async (_fn, { issue_number }) => comments.get(issue_number) ?? [],
+        paginate: async (fn, params) => {
+          for (let page = 1, all = []; ; page++) {
+            const { data } = await fn({ ...params, page });
+            all = [...all, ...data];
+            if (data.length < params.per_page) return all;
+          }
+        },
         rest: { issues: {
           listComments,
-          listForRepo: async ({ state, labels, page }) => {
+          // As the endpoint serves it: newest first, one page at a time.
+          listForRepo: async ({ state, labels, per_page: size, page }) => {
             if (refuse) throw new Error('HTTP 503');
-            return { data: page > 1 ? [] : issues.filter((i) => (state === 'all' || i.state === state) && i.labels.includes(labels)) };
+            const found = issues.filter((i) => (state === 'all' || i.state === state) && i.labels.includes(labels)).sort((a, b) => b.number - a.number);
+            return { data: found.slice((page - 1) * size, page * size) };
           },
           create: async ({ title, body, labels }) => { const i = { number: 900 + issues.length, title, body, labels, state: 'open' }; issues.push(i); log.created.push(i); return { data: i }; },
           createComment: async ({ issue_number, body }) => { comments.set(issue_number, [...(comments.get(issue_number) ?? []), { body }]); },
@@ -523,7 +561,7 @@ async function selfTest() {
     await fileRetriedPasses({ ...w, dir: good });
     check('tracker', 'the FIRST sighting files the anchor, with both labels and its identity marker', [w.log.created.map((i) => [i.title, i.labels, i.body.includes(anchorMarker(KEYED))]), w.log.failed], [[[anchorTitle(KEYED), [ANCHOR_LABEL, ANCHOR_IDENTITY_LABEL], true]], null]);
     const said = w.comments.get(900)?.[0]?.body ?? '';
-    check('tracker', 'and one comment with the case, the reason line and the sighting marker', [said.includes('| Live E2E UI | studio › publishes | Error: not visible |'), said.endsWith(sightingMarker(KEYED, 43213, 77))], [true, true]);
+    check('tracker', 'and one comment with the case, the reason line and the sighting marker', [said.includes('| `Live E2E UI` | `studio › publishes` | `Error: not visible` |'), said.endsWith(sightingMarker(KEYED, 43213, 77))], [true, true]);
     await fileRetriedPasses({ ...w, dir: good });
     check('tracker', 'the same run delivered twice is written once', [w.log.created.length, w.comments.get(900)?.length], [1, 1]);
     w = world([issue(5), issue(9)]);
@@ -538,10 +576,13 @@ async function selfTest() {
     w = world([], { refuse: true });
     await fileRetriedPasses({ ...w, dir: good });
     check('tracker', 'a tracker that cannot be read is a red job, never silence', [w.log.created.length, /NOT on the tracker/.test(w.log.failed ?? '')], [0, true]);
-    w = world(Array.from({ length: 100 }, (_, i) => issue(i + 1, { title: 'another file' })));
-    w.github.rest.issues.listForRepo = async () => ({ data: Array.from({ length: 100 }, (_, i) => issue(i + 1, { title: 'another file' })) });
+    const newer = Array.from({ length: 450 }, (_, i) => issue(i + 10, { title: 'another file' }));
+    w = world([issue(5), ...newer]);
     await fileRetriedPasses({ ...w, dir: good });
-    check('tracker', 'an anchor list longer than the read files no second anchor', [w.log.created.length, /NOT on the tracker/.test(w.log.failed ?? '')], [0, true]);
+    check('tracker', 'the anchor is found behind 450 newer ones: the list is read to its end', [w.log.created.length, [...w.comments.keys()], w.log.failed], [0, [5], null]);
+    w = world([...newer]);
+    await fileRetriedPasses({ ...w, dir: good });
+    check('tracker', 'and a file with no anchor among 450 still gets its card', [w.log.created.map((i) => i.title), w.log.failed], [[anchorTitle(KEYED)], null]);
     w = world();
     await fileRetriedPasses({ ...w, dir: join(scratch, 'nothing-here') });
     check('tracker', 'a run with no record writes nothing and is green', [w.log.created.length, w.comments.size, w.log.failed], [0, 0, null]);
@@ -550,15 +591,34 @@ async function selfTest() {
       await fileRetriedPasses({ ...w, dir: put(`bad-${name.length}`, value) });
       check('tracker', `${name} files nothing and is red`, [w.log.created.length, w.log.failed !== null], [0, true]);
     }
+    const MARKUP = '<!-- x --> #1 GH-2 o/r#3 @someone [a](https://x.example) ![b](https://x.example/i.png) https://x.example www.x.example `c` | d\ne';
     w = world();
-    await fileRetriedPasses({ ...w, dir: put('hostile', rec({ files: [{ file: KEYED, cases: [{ name: '<!-- queue-signature:evil|pr=1|run=2 --> @maintainer', reason: 'a\nb | `c`' }] }] })) });
-    const hostile = w.comments.get(900)?.[0]?.body ?? '';
-    check('tracker', 'record text cannot forge a marker, a mention or a column', [(hostile.match(/<!--/g) ?? []).length, /@maintainer/.test(hostile), hostile.includes("a b ¦ 'c'")], [1, false, true]);
+    await fileRetriedPasses({ ...w, dir: put('markup', rec({ job: MARKUP, files: [{ file: KEYED, cases: [{ name: MARKUP, reason: MARKUP }, { name: '', reason: null }] }] })) });
+    const card = w.comments.get(900)?.[0]?.body ?? '';
+    const cell = "`‹!-- x --› #1 GH-2 o/r#3 @someone [a](https://x.example) ![b](https://x.example/i.png) https://x.example www.x.example 'c' ¦ d e`";
+    check('tracker', 'outside text reaches a card as plain text: every cell is one code span', card.split('\n').filter((l) => l.startsWith('| `')), [`| ${cell} | ${cell} | ${cell} |`, `| ${cell} | \`(none)\` | \`(none)\` |`]);
+    check('tracker', 'and the comment holds no marker but its own', (card.match(/<!--/g) ?? []).length, 1);
+    // One test file per record, so what was not read can be told from what was.
+    const manyRecords = (count) => {
+      const dir = join(scratch, `records-${count}`);
+      for (let i = 0; i < count; i++) {
+        mkdirSync(join(dir, `r-${String(i).padStart(3, '0')}`), { recursive: true });
+        writeFileSync(join(dir, `r-${String(i).padStart(3, '0')}`, 'record.json'), JSON.stringify(rec({ files: [{ file: `e2e/live/f${i}.spec.ts`, cases: [{ name: 'a', reason: 'b' }] }] })));
+      }
+      return dir;
+    };
+    const after = async (count) => {
+      const x = world();
+      await fileRetriedPasses({ ...x, dir: manyRecords(count) });
+      const bodies = [...x.comments.values()].flat().map((c) => c.body);
+      return [x.log.created.length, bodies.filter((b) => b.includes(`Only ${MAX_RECORDS} of this run's ${count} records were read.`)).length, x.log.failed !== null];
+    };
+    check('tracker', `${MAX_RECORDS} records are all read, and nothing is said about a cap`, await after(MAX_RECORDS), [MAX_RECORDS, 0, false]);
+    check('tracker', 'past the cap the list is cut, and every comment and the job say so', await after(MAX_RECORDS + 3), [MAX_RECORDS, MAX_RECORDS, true]);
 
     // What this file and the two workflows must agree on, read out of the workflows.
-    const [ciPath, triagePath] = WORKFLOW_FILES;
+    const [ciPath] = WORKFLOW_FILES;
     const workflow = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
-    const triage = workflow(triagePath);
     const literal = /const SIGHTING = \/(.+)\/g;/.exec(triage)?.[1];
     const hit = literal ? new RegExp(literal, 'g').exec(sightingMarker(KEYED, 43213, 77)) : null;
     check('wiring', 'merge-queue-triage reads this sighting marker as a retried sighting', hit && [...hit].slice(1), [KEYED, '43213', '77', '|retried']);
@@ -569,6 +629,9 @@ async function selfTest() {
     check('wiring', 'every step that calls `judge` keeps the first exit code and hands it over', callers.map((s) => /\|\| status=\$\?/.test(s) && /--first-exit "\$status"/.test(s) && !/continue-on-error/.test(s)), callers.map(() => true));
     const uploads = steps.filter((s) => /name: queue-retry-record-/.test(s));
     check('wiring', 'and has its own record upload, which can red the job', [callers.length > 0, uploads.length, uploads.every((s) => /if-no-files-found: error/.test(s) && !/continue-on-error/.test(s))], [true, callers.length, true]);
+    // The slots of `Test UI (k/16)`, read from its matrix, and one record for each other upload.
+    const slots = /shard: \$\{\{ fromJSON\(needs\.test-ui-plan\.outputs\.shards \|\| '(\[[\d, ]+\])'\)/.exec(workflow(ciPath))?.[1];
+    check('wiring', 'the cap holds one record for every job that can upload one', slots && JSON.parse(slots).length + uploads.length - 1, MAX_RECORDS);
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }

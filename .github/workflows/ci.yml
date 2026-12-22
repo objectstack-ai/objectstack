@@ -5684,7 +5684,7 @@ jobs:
   # one or two failed spec files are run once more, alone, by
   # scripts/ci/queue-flake-retry.mjs (8 of the week's 53 groups a retry would
   # have kept were red here). A pass on that run stays visible: a warning
-  # annotation, the job summary, the first run's trace and video, and a
+  # annotation, the job summary, the first run's video and screenshots, and a
   # sighting on the file's queue-flake anchor. Every other event reads red.
   #
   # Gated as Build & E2E UI is, OR'd with `core` (#27550). Build & E2E UI
@@ -5708,7 +5708,8 @@ jobs:
   # showcase app's) than the seven packages that job hands on, so it restores
   # Build Core's turbo seed instead.
   #
-  # BUDGET: the "Run the live e2e specs" step stays under 2 minutes. It took
+  # BUDGET: the "Run the live e2e specs" step stays under 2 minutes, plus at
+  # most 3 more in a queue run that runs a failed spec once more. It took
   # 14-24 s (median 21 s) over the 35 runs above, and 43-94 s (median 70 s)
   # in the 40 slowest jobs of the ceiling's population below. The widened
   # gate puts this step on most pull requests and on every queue entry, so a
