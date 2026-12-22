@@ -33,6 +33,10 @@ import { PrintServicePlugin } from '@objectstack/service-print';
 import { bootStack, type VerifyStack } from './harness.js';
 import { constructServedProviders } from './required-providers.js';
 import { warmUpBoot } from './boot-warm-up.testkit.js';
+// Pay the first transform of a dist-resolved dependency the boot reaches by a
+// dynamic import at MODULE LOAD, not inside a case's clock
+// (`check:test-source-alias`, the source-reach rule).
+import '@objectstack/service-automation';
 
 // The print cases read a deployment with no print engine, the one every
 // deployment that does not print runs as. Nothing here sets an engine, and an
