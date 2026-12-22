@@ -399,6 +399,7 @@ describe('deleting an SSO provider names what it removes, and removes what the p
         linkedUsers: 2,
         usersWithoutOtherSignIn: 1,
         apiKeysSuspended: 0,
+        calendarLinksDeleted: 0,
         authorizedAppsSuspended: 0,
         groupMappings: 2,
         projectedGrants: 2,
@@ -407,7 +408,8 @@ describe('deleting an SSO provider names what it removes, and removes what the p
           + 'It also removes 2 IdP group mappings and the 2 permission-set grants they gave. '
           + 'Every live session signed in through it ends, your own included if you signed in through it, as does every live '
           + 'session that records no sign-in provider. For that user, every session ends, 0 API keys are suspended (their owners '
-          + 'restore them after signing in again, or a platform administrator does), and the access of 0 authorized apps ends '
+          + 'restore them after signing in again, or a platform administrator does), 0 calendar links are deleted and cannot be '
+          + 'restored (their owners make new ones after signing in again), and the access of 0 authorized apps ends '
           + '(the next connect asks again). The SCIM credentials and OAuth applications that user registered are left as they are.',
       },
     });
@@ -446,13 +448,14 @@ describe('deleting an SSO provider names what it removes, and removes what the p
         removedGrants: 2,
         suspendedUsers: 1,
         suspendedApiKeys: 0,
+        deletedCalendarLinks: 0,
         endedAuthorizedApps: 0,
         dependentsRemoved: true,
         message:
           "Deleting SSO provider 'acme-okta' unlinked 2 users from it; 1 of them had no other sign-in method linked (no password, no other provider). "
           + 'It removed 2 IdP group mappings and the 2 permission-set grants they gave. It ended 0 live sessions signed in through it. '
           + 'For the 1 user left with no sign-in method, it ended 0 sessions, suspended 0 API keys (restored by the owner after '
-          + 'signing in again, or by a platform administrator) and ended the access of 0 authorized apps.',
+          + 'signing in again, or by a platform administrator), deleted 0 calendar links (not restorable) and ended the access of 0 authorized apps.',
       },
     });
 
@@ -585,12 +588,110 @@ describe('deleting an SSO provider suspends the access of every user it leaves w
     await residue(s.engine, 'sys_api_key', {
       id: 'key_mia_reset', name: 'mia reset key', user_id: mia, key: 'hash_mia_reset', revoked: true, revoked_reason: 'admin_password_reset',
     });
+    // Mia's calendar links in two organizations, and one of Ann's.
+    await calendarLink(s, 'cal_mia_acme', mia, ORG);
+    await calendarLink(s, 'cal_mia_globex', mia, 'org_globex_32085');
+    await calendarLink(s, 'cal_ann', ann, ORG);
     await residue(s.engine, 'sys_oauth_application', { id: 'app_mia', client_id: 'cli_mia_app', redirect_uris: 'https://mia.example/cb', user_id: mia, disabled: false });
     await residue(s.engine, 'sys_scim_connection_credential', { id: 'cred_mia', token_digest: 'digest_mia', active: true, connection_id: 'scim_conn_1', user_id: mia, organization_id: ORG });
     return { s, mia, ann };
   }
 
+  /** A calendar link `userId` owns in `org`, as the create door writes the row (a hash, never the token). */
+  const calendarLink = (s: Stage, id: string, userId: string, org: string) =>
+    residue(s.engine, 'sys_calendar_feed', {
+      id, user_id: userId, label: id, object_name: 'task', view_source: 'package', view_name: 'calendar',
+      token_prefix: 'osc_test00', token_hash: `hash_${id}`, organization_id: org,
+    });
+  const calendarLinks = async (s: Stage) => (await rows(s, 'sys_calendar_feed')).map((r) => String(r.id)).sort();
+
   const byId = async (s: Stage, object: string, id: string) => (await rows(s, object, { id }))[0];
+
+  it('the preflight counts the calendar links the delete ends apart from the keys, and says they cannot be restored', async () => {
+    const { s } = await arrange();
+    const res = await bridge(s, 'GET', `/admin/sso/delete-impact?providerId=${PROVIDER}`);
+    const body = (await res.json()) as any;
+    expect(res.status, JSON.stringify(body)).toBe(200);
+    expect(body.data).toMatchObject({ apiKeysSuspended: 1, calendarLinksDeleted: 2 });
+    expect(body.data.summary).toContain('2 calendar links are deleted and cannot be restored (their owners make new ones after signing in again)');
+    // A read: nothing moved.
+    expect(await calendarLinks(s)).toEqual(['cal_ann', 'cal_mia_acme', 'cal_mia_globex']);
+  }, 30_000);
+
+  it('the delete ends the calendar links of the stranded user in every organization; a user with a password keeps its own', async () => {
+    const { s } = await arrange();
+    const res = await postJson(s, '/sso/delete-provider', { providerId: PROVIDER });
+    const body = (await res.json()) as any;
+    expect(res.status, JSON.stringify(body)).toBe(200);
+    expect(body.data).toMatchObject({ suspendedApiKeys: 1, deletedCalendarLinks: 2, dependentsRemoved: true });
+    expect(body.data.message).toContain('deleted 2 calendar links (not restorable)');
+    expect(await calendarLinks(s)).toEqual(['cal_ann']);
+    expect(s.error).not.toHaveBeenCalled();
+  }, 30_000);
+
+  it('a calendar link that could not be deleted is said in the answer and once at error, and the keys are suspended all the same', async () => {
+    const { s, mia } = await arrange();
+    const del = s.engine.delete.bind(s.engine);
+    const spy = vi.spyOn(s.engine, 'delete').mockImplementation(async (object: string, ...rest: unknown[]) => {
+      if (object === 'sys_calendar_feed') throw new Error('calendar link delete refused (test)');
+      return (del as any)(object, ...rest);
+    });
+    try {
+      const res = await postJson(s, '/sso/delete-provider', { providerId: PROVIDER });
+      const body = (await res.json()) as any;
+      expect(res.status, JSON.stringify(body)).toBe(200);
+      expect(body.data).toMatchObject({ suspendedApiKeys: 1, deletedCalendarLinks: 0, dependentsRemoved: false });
+      expect(body.data.message).toContain('did NOT complete');
+    } finally {
+      spy.mockRestore();
+    }
+    expect((await byId(s, 'sys_api_key', 'key_mia')).revoked_reason).toBe('sso_provider_deleted');
+    expect(s.error).toHaveBeenCalledTimes(1);
+    expect(String(s.error.mock.calls[0][0])).toContain(mia);
+    expect(String(s.error.mock.calls[0][0])).toContain('sys_calendar_feed');
+  }, 30_000);
+
+  it('calendar links that cannot be counted refuse the delete 503, and nothing is deleted', async () => {
+    const { s } = await arrange();
+    const engine = s.engine as any;
+    const refuse = (method: 'find' | 'count') => {
+      const real = engine[method].bind(engine);
+      return vi.spyOn(engine, method).mockImplementation(async (object: unknown, ...rest: unknown[]) => {
+        if (object === 'sys_calendar_feed') throw new Error('calendar link table unreachable');
+        return real(object, ...rest);
+      });
+    };
+    const spies = [refuse('find'), refuse('count')];
+    try {
+      const res = await postJson(s, '/sso/delete-provider', { providerId: PROVIDER });
+      expect(res.status, await res.clone().text()).toBe(503);
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+    expect(await rows(s, 'sys_sso_provider', { provider_id: PROVIDER })).toHaveLength(1);
+    expect(await calendarLinks(s)).toEqual(['cal_ann', 'cal_mia_acme', 'cal_mia_globex']);
+  }, 30_000);
+
+  it('a database that never created the calendar link table still deletes the provider, counting no link', async () => {
+    const { s } = await arrange();
+    const engine = s.engine as any;
+    const absent = (method: 'find' | 'count') => {
+      const real = engine[method].bind(engine);
+      return vi.spyOn(engine, method).mockImplementation(async (object: unknown, ...rest: unknown[]) => {
+        if (object === 'sys_calendar_feed') throw Object.assign(new Error('no such table: sys_calendar_feed'), { code: 'SQLITE_ERROR' });
+        return real(object, ...rest);
+      });
+    };
+    const spies = [absent('find'), absent('count')];
+    try {
+      const res = await postJson(s, '/sso/delete-provider', { providerId: PROVIDER });
+      const body = (await res.json()) as any;
+      expect(res.status, JSON.stringify(body)).toBe(200);
+      expect(body.data).toMatchObject({ suspendedApiKeys: 1, deletedCalendarLinks: 0, dependentsRemoved: true });
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+  }, 30_000);
 
   it('the preflight counts the keys and the authorized apps the delete suspends, and says what ends and what is left', async () => {
     const { s } = await arrange();
@@ -657,6 +758,7 @@ describe('deleting an SSO provider suspends the access of every user it leaves w
     expect(res.status).toBe(200);
     vi.restoreAllMocks();
     expect(Boolean((await byId(s, 'sys_api_key', 'key_mia')).revoked)).toBe(false);
+    expect(await calendarLinks(s)).toEqual(['cal_ann', 'cal_mia_acme', 'cal_mia_globex']);
     expect((await byId(s, 'sys_session', 'ses_mia_other')).revoked_at ?? null).toBeNull();
   }, 30_000);
 
@@ -1769,6 +1871,7 @@ describe('a registered provider is edited in place, without unlinking anyone', (
       'linkedUsers',
       'usersWithoutOtherSignIn',
       'apiKeysSuspended',
+      'calendarLinksDeleted',
       'authorizedAppsSuspended',
     ]);
   });

@@ -45,10 +45,11 @@
  *     named by id before the vendor wrote ({@link suspendStrandedUsers}):
  *     every session of the user ends, its API keys are revoked with reason
  *     {@link SSO_PROVIDER_DELETED_REVOKE_REASON} (its owner restores one after
- *     signing in again, or a platform administrator does), and the apps it
- *     authorized lose their grants, so the next connect asks again; its SCIM
- *     credentials and the OAuth applications it registered are left as they
- *     are, and so is everything of a user who keeps another sign-in method;
+ *     signing in again, or a platform administrator does), its calendar links
+ *     are deleted for good (`sys_calendar_feed`; the owner makes new ones), and
+ *     the apps it authorized lose their grants, so the next connect asks
+ *     again; its SCIM credentials and the OAuth applications it registered are
+ *     left as they are, and so is everything of a user who keeps another sign-in method;
  *     then it adds the counts to the answer ({@link settleSsoProviderDelete}).
  *     The confirmation states that before anyone confirms
  *     ({@link ssoProviderDeleteSummary}).
@@ -119,6 +120,8 @@
 
 import { domainToUnicode } from 'node:url';
 import type { IDataEngine } from '@objectstack/core';
+import { isMissingTableError, isObjectAbsentError } from '@objectstack/types';
+import { CALENDAR_FEED_REVOKE_OBJECT } from './calendar-feed-revocation.js';
 import { withSystemContext } from './objectql-adapter.js';
 import {
   IDP_GROUP_MAPPING_OBJECT,
@@ -416,6 +419,11 @@ export interface SsoProviderDeleteImpact {
    * in again, or a platform administrator does.
    */
   apiKeysSuspended: number;
+  /**
+   * The calendar links of those users, in every organization: the delete
+   * deletes each one, and unlike a key it cannot be restored.
+   */
+  calendarLinksDeleted: number;
   /** The apps those users authorized (stored OAuth consents): the delete ends each, and the next connect asks again. */
   authorizedAppsSuspended: number;
   /** The provider's `sys_idp_group_mapping` rows. */
@@ -461,6 +469,20 @@ async function countFor(
 }
 
 /**
+ * How many calendar links `ids` own. A database that never created the table
+ * holds none, as `calendar-feed-revocation.ts` reads it, so a deployment without
+ * the feed can still delete a provider; any other failed read throws.
+ */
+async function countCalendarLinks(reader: IDataEngine, engine: IDataEngine, ids: string[]): Promise<number> {
+  try {
+    return await countFor(reader, engine, CALENDAR_FEED_REVOKE_OBJECT, 'user_id', ids);
+  } catch (error) {
+    if (isObjectAbsentError(error, CALENDAR_FEED_REVOKE_OBJECT) || isMissingTableError(error, CALENDAR_FEED_REVOKE_OBJECT)) return 0;
+    throw error;
+  }
+}
+
+/**
  * Count what deleting `providerId` removes, and name the users it leaves with
  * no sign-in method. Throws when a read fails: the caller decides what an
  * unreadable count means.
@@ -495,6 +517,7 @@ export async function countSsoProviderDelete(engine: IDataEngine, providerId: st
   const apiKeysSuspended = await countFor(reader, engine, API_KEY_OBJECT, 'user_id', strandedUserIds, {
     $or: [{ revoked: false }, { revoked: null }],
   });
+  const calendarLinksDeleted = await countCalendarLinks(reader, engine, strandedUserIds);
   const authorizedAppsSuspended = await countFor(reader, engine, OAUTH_CONSENT_OBJECT, 'user_id', strandedUserIds);
   return {
     impact: {
@@ -502,6 +525,7 @@ export async function countSsoProviderDelete(engine: IDataEngine, providerId: st
       linkedUsers: linked.size,
       usersWithoutOtherSignIn: strandedUserIds.length,
       apiKeysSuspended,
+      calendarLinksDeleted,
       authorizedAppsSuspended,
       groupMappings,
       projectedGrants,
@@ -529,8 +553,8 @@ function unlinkSentence(impact: SsoProviderDeleteImpact, done: boolean): string 
  * What the confirmation says before a delete about the access it ends: the
  * sessions signed in through the provider, the deleting administrator's own
  * included, and the sessions that record no sign-in; then, for the users left
- * with no sign-in method, every session, the keys suspended and the apps
- * whose access ends; and what is left.
+ * with no sign-in method, every session, the keys suspended, the calendar
+ * links deleted for good and the apps whose access ends; and what is left.
  */
 function accessSentence(impact: SsoProviderDeleteImpact): string {
   const sessions = 'Every live session signed in through it ends, your own included if you signed in through it, '
@@ -541,7 +565,11 @@ function accessSentence(impact: SsoProviderDeleteImpact): string {
     ? '1 API key is suspended (its owner restores it after signing in again, or a platform administrator does)'
     : `${plural(impact.apiKeysSuspended, 'API key')} are suspended (their owners restore them after signing in again, or a `
       + 'platform administrator does)';
-  return `${sessions} For ${one ? 'that user' : 'those users'}, every session ends, ${keys}, and the access of `
+  const links = impact.calendarLinksDeleted === 1
+    ? '1 calendar link is deleted and cannot be restored (its owner makes a new one after signing in again)'
+    : `${plural(impact.calendarLinksDeleted, 'calendar link')} are deleted and cannot be restored (their owners make new `
+      + 'ones after signing in again)';
+  return `${sessions} For ${one ? 'that user' : 'those users'}, every session ends, ${keys}, ${links}, and the access of `
     + `${plural(impact.authorizedAppsSuspended, 'authorized app')} ends (the next connect asks again). The SCIM credentials `
     + `and OAuth applications ${one ? 'that user' : 'they'} registered are left as they are.`;
 }
@@ -570,7 +598,7 @@ function suspensionSentence(suspended: StrandedUsersSuspended): string {
   if (suspended.users === 0) return '';
   return ` For the ${plural(suspended.users, 'user')} left with no sign-in method, it ended ${plural(suspended.sessions, 'session')}, `
     + `suspended ${plural(suspended.apiKeys, 'API key')} (restored by the owner after signing in again, or by a platform `
-    + `administrator) and ended the access of ${plural(suspended.authorizedApps, 'authorized app')}.`;
+    + `administrator), deleted ${plural(suspended.calendarLinks, 'calendar link')} (not restorable) and ended the access of ${plural(suspended.authorizedApps, 'authorized app')}.`;
 }
 
 /** Where the before-hook leaves the count for the after-hook, on the request's better-auth context. */
@@ -812,6 +840,8 @@ export interface StrandedUsersSuspended {
   sessions: number;
   /** Their API keys revoked, with reason {@link SSO_PROVIDER_DELETED_REVOKE_REASON}. */
   apiKeys: number;
+  /** Their calendar links deleted, in every organization; none can be restored. */
+  calendarLinks: number;
   /** The apps they authorized whose consent was deleted (their refresh tokens and stored access tokens with them). */
   authorizedApps: number;
   /** The users whose suspension did not complete: what was not ended still works. */
@@ -825,8 +855,8 @@ export interface StrandedUsersSuspended {
  * {@link SSO_PROVIDER_DELETED_REVOKE_REASON} (restored by the owner once
  * signed in again, or by a platform administrator: `api-key-restore-guard.ts`),
  * its OAuth grants are ended (consents, refresh tokens and stored access
- * tokens, so the next connect authorizes again), and every session of it is
- * ended, through the forced reset's own revocation
+ * tokens, so the next connect authorizes again), its calendar links are
+ * deleted for good, and every session of it is ended, through the forced reset's own revocation
  * (`forced-reset-revocation.ts`, `accessOnly`). Its linked sign-in accounts,
  * the OAuth applications it registered and the SCIM credentials it minted are
  * left as they are.
@@ -843,7 +873,7 @@ export async function suspendStrandedUsers(
   providerId: string,
   userIds: readonly string[],
 ): Promise<StrandedUsersSuspended> {
-  const suspended: StrandedUsersSuspended = { users: 0, sessions: 0, apiKeys: 0, authorizedApps: 0, incomplete: [] };
+  const suspended: StrandedUsersSuspended = { users: 0, sessions: 0, apiKeys: 0, calendarLinks: 0, authorizedApps: 0, incomplete: [] };
   const reader: IDataEngine = withSystemContext(engine);
   for (const userId of new Set(userIds)) {
     try {
@@ -864,6 +894,7 @@ export async function suspendStrandedUsers(
     suspended.users += 1;
     suspended.sessions += outcome.sessions;
     suspended.apiKeys += outcome.apiKeys;
+    suspended.calendarLinks += outcome.calendarLinks;
     suspended.authorizedApps += outcome.authorizedApps;
     if (!outcome.complete) suspended.incomplete.push(userId);
   }
@@ -883,6 +914,8 @@ export interface SsoProviderDeleteAnswer {
   suspendedUsers: number;
   /** Their API keys, revoked with reason {@link SSO_PROVIDER_DELETED_REVOKE_REASON}. */
   suspendedApiKeys: number;
+  /** Their calendar links, deleted; none can be restored. */
+  deletedCalendarLinks: number;
   /** The apps they authorized whose access ended. */
   endedAuthorizedApps: number;
   /**
@@ -946,15 +979,16 @@ export async function settleSsoProviderDelete(
     );
   }
   // The users the delete left with no sign-in method: every session of theirs
-  // ends, their keys are suspended and their apps' access ends. Run whether or
+  // ends, their keys are suspended, their calendar links are deleted and their
+  // apps' access ends. Run whether or
   // not the removal above landed: it is a separate way in.
   const suspended = await suspendStrandedUsers(engine, impact.providerId, staged.strandedUserIds);
   if (suspended.incomplete.length > 0) {
     logError(
       `[auth] SSO provider '${impact.providerId}' was DELETED, but suspending the access of ${plural(suspended.incomplete.length, 'user')} `
-        + 'it left with no sign-in method did NOT complete; what was not ended still works: their sessions, API keys or '
-        + `authorized apps. Users: ${suspended.incomplete.join(', ')}. Remedy: for each, revoke the live sys_session rows of `
-        + 'the user, revoke its unrevoked sys_api_key rows, and withdraw the apps it authorized (sys_oauth_consent, '
+        + 'it left with no sign-in method did NOT complete; what was not ended still works: their sessions, API keys, '
+        + `calendar links or authorized apps. Users: ${suspended.incomplete.join(', ')}. Remedy: for each, revoke the live sys_session rows of `
+        + 'the user, revoke its unrevoked sys_api_key rows, delete its sys_calendar_feed rows, and withdraw the apps it authorized (sys_oauth_consent, '
         + 'sys_oauth_refresh_token, sys_oauth_access_token); or force a password reset with revocation on '
         + '(POST /api/v1/auth/admin/set-user-password).',
     );
@@ -983,6 +1017,7 @@ export async function settleSsoProviderDelete(
     removedGrants: removed.removedGrants,
     suspendedUsers: suspended.users,
     suspendedApiKeys: suspended.apiKeys,
+    deletedCalendarLinks: suspended.calendarLinks,
     endedAuthorizedApps: suspended.authorizedApps,
     dependentsRemoved: dependentsRemoved && suspendedAll,
     message,

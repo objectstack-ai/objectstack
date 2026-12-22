@@ -1157,24 +1157,28 @@ Provider** (or `POST /api/v1/auth/sso/delete-provider` with
 - **suspends the access of every user it leaves with no other sign-in method**
   (no password and no other linked provider when the delete settles). For each
   such user, every live session ends, whatever it was signed in through; every
-  live API key is revoked with `revoked_reason` `sso_provider_deleted`; and every
-  authorized app's access ends (its refresh tokens and the user's consent, so
-  the next connect asks again). A key suspended this way is restorable: its
+  live API key is revoked with `revoked_reason` `sso_provider_deleted`; every
+  [calendar link](/docs/ui/calendar-subscriptions) the user made is deleted, in
+  every organization; and every authorized app's access ends (its refresh tokens
+  and the user's consent, so the next connect asks again). A key suspended this way is restorable: its
   owner restores it after signing in again, or a platform administrator does
   (**Restore API Key** on the API Keys list). A key revoked for any other
-  reason is not restored by this rule. The SCIM credentials and the OAuth
+  reason is not restored by this rule. A deleted calendar link cannot be
+  restored: its owner makes a new one after signing in again. The SCIM credentials and the OAuth
   applications such a user registered are left as they are. A user who keeps a
   password or another linked provider is not touched.
 
 Before the delete, the confirmation says that every session signed in through
 the provider ends, your own included if you signed in through it, and counts the
-API keys suspended (`apiKeysSuspended`) and the authorized apps whose access
-ends (`authorizedAppsSuspended`) for the users left with no other sign-in
+API keys suspended (`apiKeysSuspended`), the calendar links deleted for good
+(`calendarLinksDeleted`) and the authorized apps whose access ends
+(`authorizedAppsSuspended`) for the users left with no other sign-in
 method.
 
 The answer names each count: `unlinkedUsers`, `usersWithoutOtherSignIn`,
 `revokedSessions`, `removedGroupMappings`, `removedGrants`, and for the users
-left with no other sign-in method `suspendedUsers`, `suspendedApiKeys` and
+left with no other sign-in method `suspendedUsers`, `suspendedApiKeys`,
+`deletedCalendarLinks` and
 `endedAuthorizedApps`. When the cleanup after the delete fails, the answer says
 so (`dependentsRemoved: false`) and the failure is logged once at `error`.
 

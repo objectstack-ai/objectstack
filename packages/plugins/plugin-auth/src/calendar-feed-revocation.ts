@@ -1,7 +1,8 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * A reset of an account's password, or its directory's deactivation, ends the
+ * A reset of an account's password, its directory's deactivation, or the
+ * deletion of the SSO provider that was its only way to sign in, ends the
  * account's calendar links.
  *
  * A calendar link (`sys_calendar_feed`) reads a calendar view as its owner,
@@ -18,6 +19,11 @@
  * (`scim-deactivation-key-revocation.ts`): the ban it writes is the directory's
  * to lift, and a link does not ride it, so a re-activation restores none
  * ({@link endCalendarFeedsAtDirectoryDeactivation}).
+ *
+ * A deleted SSO provider ends the links of every user it leaves with no other
+ * sign-in method, in the step that suspends the user's API keys
+ * (`sso-provider-lifecycle.ts` `suspendStrandedUsers`). The keys can be restored;
+ * the links cannot. A user who keeps another sign-in method keeps its links.
  *
  * A password change keeps them, as it keeps the account's keys, and so does an
  * administrator's ban, while which the feed door refuses them.
