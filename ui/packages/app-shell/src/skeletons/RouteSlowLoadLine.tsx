@@ -21,7 +21,7 @@
  * boot's discovery retries, and once those are over an error state whose Retry
  * starts that connection again without a page reload. That error is final and
  * has done its own waiting, so it is drawn at once, threshold or not, in the
- * words of `LoadingScreen`'s error block, with what the connection reported
+ * words of `LoadingScreen`'s error block, with the sentence for what failed
  * (objectstack#42717).
  */
 
@@ -30,7 +30,8 @@ import { Button, DataErrorState } from '@object-ui/components';
 import { useAdapter } from '@object-ui/react';
 import { useObjectTranslation } from '@object-ui/i18n';
 import type { ConnectionState } from '@object-ui/types';
-import { useBootConnection, type BootConnectionSource } from '../providers/bootConnection.js';
+import { getStartupStrings } from '../chrome/LoadingScreen.js';
+import { bootFailureText, useBootConnection, type BootConnectionSource, type BootFailure } from '../providers/bootConnection.js';
 
 /** How long a route loads before its skeleton says so. */
 export const ROUTE_SLOW_LOAD_MS = 10_000;
@@ -45,7 +46,7 @@ export const ROUTE_SLOW_LOAD_MS = 10_000;
 function useAdapterConnectionState(): {
   state: ConnectionState | undefined;
   retry: () => void;
-  bootError: string | null;
+  bootError: BootFailure | null;
 } {
   const provided = useAdapter() as BootConnectionSource | null;
   const boot = useBootConnection();
@@ -98,7 +99,7 @@ export function RouteSlowLoadLine({ retrying }: { retrying: boolean }) {
  * `error` or the first connection has failed, the error state in its place.
  */
 export function RouteSlowLoad({ children }: { children: ReactNode }) {
-  const { t } = useObjectTranslation();
+  const { t, language } = useObjectTranslation();
   const slow = useSlowLoad();
   const { state, retry, bootError } = useAdapterConnectionState();
   if (bootError !== null || (slow && state === 'error')) {
@@ -113,7 +114,7 @@ export function RouteSlowLoad({ children }: { children: ReactNode }) {
                 defaultValue: 'The server did not answer, so this page could not be loaded.',
               })
         }
-        message={bootError ?? undefined}
+        message={bootError === null ? undefined : bootFailureText(bootError, getStartupStrings(language))}
       >
         <Button variant="outline" size="sm" data-testid="route-load-failed-retry" onClick={retry}>
           {t('common.retry', { defaultValue: 'Retry' })}

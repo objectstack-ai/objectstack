@@ -2750,6 +2750,7 @@ const fr = {
       },
     },
     initializing: "Ouverture de votre console…",
+    wakingEnvironment: "Réveil de votre environnement… La première ouverture peut prendre environ une demi-minute.",
     skipToContent: "Aller au contenu",
     breadcrumb: {
       system: "Système",
@@ -2909,6 +2910,10 @@ const fr = {
     error: {
       connectionFailed: "Impossible de se connecter au serveur",
       checkServer: "Veuillez vérifier votre connexion réseau ou que le backend est en cours d’exécution.",
+      notAnswering: "Après {{seconds}} secondes d’attente, l’environnement ne répond toujours pas.",
+      notAnsweringStatus: "Après {{seconds}} secondes d’attente, l’environnement ne répond toujours pas (HTTP {{status}}).",
+      refusedStatus: "Le serveur a refusé la requête (HTTP {{status}}).",
+      unreadable: "La réponse du serveur n’a pas pu être lue.",
     },
     actions: {
       retry: "Réessayer",

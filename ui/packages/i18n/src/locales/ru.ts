@@ -2828,6 +2828,7 @@ const ru = {
       },
     },
     initializing: "Открытие консоли…",
+    wakingEnvironment: "Среда пробуждается… Первое открытие может занять около полуминуты.",
     skipToContent: "Перейти к содержимому",
     breadcrumb: {
       system: "Система",
@@ -2989,6 +2990,10 @@ const ru = {
     error: {
       connectionFailed: "Не удаётся подключиться к серверу",
       checkServer: "Проверьте сетевое подключение или работает ли бэкенд.",
+      notAnswering: "Время ожидания: {{seconds}} с. Среда по-прежнему не отвечает.",
+      notAnsweringStatus: "Время ожидания: {{seconds}} с. Среда по-прежнему не отвечает (HTTP {{status}}).",
+      refusedStatus: "Сервер отклонил запрос (HTTP {{status}}).",
+      unreadable: "Не удалось прочитать ответ сервера.",
     },
     actions: {
       retry: "Повторить",

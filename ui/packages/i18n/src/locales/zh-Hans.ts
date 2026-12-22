@@ -2512,6 +2512,7 @@ const zh = {
     savedViewsRefused: "服务器拒绝了此请求，因此该列表为空是因为读取失败，而不是因为该对象没有已保存的视图。请重新登录，或联系管理员申请访问权限。",
     savedViewsUnreadable: "该列表为空是因为读取失败，而不是因为该对象没有已保存的视图。请重试；如果反复出现，请反馈此问题。",
     initializing: '正在打开你的控制台…',
+    wakingEnvironment: '环境正在唤醒，首次打开可能需要半分钟…',
     skipToContent: '跳到主要内容',
     search: '搜索…',
     breadcrumb: {
@@ -2709,6 +2710,10 @@ const zh = {
     error: {
       connectionFailed: '无法连接到服务器',
       checkServer: '请检查网络连接，或确认后端服务正在运行。',
+      notAnswering: '已等待 {{seconds}} 秒，环境仍没有响应。',
+      notAnsweringStatus: '已等待 {{seconds}} 秒，环境仍没有响应（HTTP {{status}}）。',
+      refusedStatus: '服务器拒绝了请求（HTTP {{status}}）。',
+      unreadable: '无法读取服务器的响应。',
     },
     actions: {
       retry: '重试',

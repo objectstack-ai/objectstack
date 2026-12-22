@@ -2962,6 +2962,7 @@ const ar = {
       },
     },
     initializing: "جارٍ فتح وحدة التحكم…",
+    wakingEnvironment: "جارٍ تنشيط بيئتك… قد يستغرق الفتح الأول نحو نصف دقيقة.",
     skipToContent: "الانتقال إلى المحتوى",
     breadcrumb: {
       system: "النظام",
@@ -3127,6 +3128,10 @@ const ar = {
     error: {
       connectionFailed: "تعذّر الاتصال بالخادم",
       checkServer: "يرجى التحقق من اتصال الشبكة أو من تشغيل الواجهة الخلفية.",
+      notAnswering: "مدة الانتظار: {{seconds}} ثانية، ولا تزال البيئة لا تستجيب.",
+      notAnsweringStatus: "مدة الانتظار: {{seconds}} ثانية، ولا تزال البيئة لا تستجيب (HTTP {{status}}).",
+      refusedStatus: "رفض الخادم الطلب (HTTP {{status}}).",
+      unreadable: "تعذّرت قراءة استجابة الخادم.",
     },
     actions: {
       retry: "إعادة المحاولة",

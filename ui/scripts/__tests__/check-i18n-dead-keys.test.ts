@@ -532,6 +532,15 @@ describe('both control groups from the card, measured on THIS repository (object
     key('actions', 'retrying'),
   ];
 
+  /** The failed first connection's sentences: LoadingScreen hands its resolved
+   *  `error` group to `bootFailureText()`, which reads them by property. */
+  const READ_BY_BOOT_FAILURE_TEXT = [
+    key('error', 'notAnswering'),
+    key('error', 'notAnsweringStatus'),
+    key('error', 'refusedStatus'),
+    key('error', 'unreadable'),
+  ];
+
   /** Sibling keys under the same namespace with no reader by any route. */
   const READ_BY_NOBODY = [key('error', 'serverUnreachable'), key('error', 'timeout')];
 
@@ -543,6 +552,15 @@ describe('both control groups from the card, measured on THIS repository (object
         `${k} is rendered by LoadingScreen.tsx through a local binding, and the property-chain leg ` +
           'is the only probe that can see that read',
       ).toContain('packages/app-shell/src/chrome/LoadingScreen.tsx (via property chain)');
+    }
+  });
+
+  it('POSITIVE: every connection-failure key names bootConnection.ts as a hit', () => {
+    const found = textFootprint(repoRoot, READ_BY_BOOT_FAILURE_TEXT);
+    for (const k of READ_BY_BOOT_FAILURE_TEXT) {
+      expect(found.get(k), `${k} is written by bootFailureText()`).toContain(
+        'packages/app-shell/src/providers/bootConnection.ts (via property chain)',
+      );
     }
   });
 

@@ -2682,6 +2682,7 @@ const ko = {
       },
     },
     initializing: "콘솔을 여는 중…",
+    wakingEnvironment: "환경을 깨우는 중입니다. 처음 열 때는 30초 정도 걸릴 수 있습니다…",
     skipToContent: "본문으로 건너뛰기",
     breadcrumb: {
       system: "시스템",
@@ -2839,6 +2840,10 @@ const ko = {
     error: {
       connectionFailed: "서버에 연결할 수 없습니다",
       checkServer: "네트워크 연결을 확인하거나 백엔드가 실행 중인지 확인하세요.",
+      notAnswering: "{{seconds}}초 동안 기다렸지만 환경이 아직 응답하지 않습니다.",
+      notAnsweringStatus: "{{seconds}}초 동안 기다렸지만 환경이 아직 응답하지 않습니다(HTTP {{status}}).",
+      refusedStatus: "서버가 요청을 거부했습니다(HTTP {{status}}).",
+      unreadable: "서버의 응답을 읽을 수 없습니다.",
     },
     actions: {
       retry: "재시도",

@@ -2512,6 +2512,7 @@ const zhHant = {
     savedViewsRefused: "伺服器拒絕了此請求，因此該列表為空是因為讀取失敗，而不是因為該物件沒有已儲存的檢視。請重新登入，或聯絡管理員申請訪問權限。",
     savedViewsUnreadable: "該列表為空是因為讀取失敗，而不是因為該物件沒有已儲存的檢視。請重試；如果反覆出現，請反饋此問題。",
     initializing: '正在開啟你的控制台…',
+    wakingEnvironment: '環境正在喚醒，首次開啟可能需要半分鐘…',
     skipToContent: '跳到主要內容',
     search: '搜尋…',
     breadcrumb: {
@@ -2709,6 +2710,10 @@ const zhHant = {
     error: {
       connectionFailed: '無法連線到伺服器',
       checkServer: '請檢查網路連線，或確認後端服務正在執行。',
+      notAnswering: '已等待 {{seconds}} 秒，環境仍沒有響應。',
+      notAnsweringStatus: '已等待 {{seconds}} 秒，環境仍沒有響應（HTTP {{status}}）。',
+      refusedStatus: '伺服器拒絕了請求（HTTP {{status}}）。',
+      unreadable: '無法讀取伺服器的響應。',
     },
     actions: {
       retry: '重試',

@@ -2754,6 +2754,7 @@ const es = {
       },
     },
     initializing: "Abriendo su consola…",
+    wakingEnvironment: "Activando su entorno… La primera apertura puede tardar alrededor de medio minuto.",
     skipToContent: "Saltar al contenido",
     breadcrumb: {
       system: "Sistema",
@@ -2913,6 +2914,10 @@ const es = {
     error: {
       connectionFailed: "No se puede conectar al servidor",
       checkServer: "Compruebe su conexión de red o que el backend esté en ejecución.",
+      notAnswering: "Tras {{seconds}} segundos de espera, el entorno sigue sin responder.",
+      notAnsweringStatus: "Tras {{seconds}} segundos de espera, el entorno sigue sin responder (HTTP {{status}}).",
+      refusedStatus: "El servidor rechazó la solicitud (HTTP {{status}}).",
+      unreadable: "No se pudo leer la respuesta del servidor.",
     },
     actions: {
       retry: "Reintentar",

@@ -28,10 +28,12 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { cleanup, render } from '@testing-library/react';
+import { en } from '@object-ui/i18n';
+import { zh } from '@object-ui/i18n/locales';
 import { ROUTE_SKELETON_KINDS, skeletonKindForPath, type SkeletonKind } from '../skeletonKindForPath';
 import { LAST_LANDING_KIND_KEY } from '../lastLandingKind';
 import { RouteMetadataSkeleton } from '../ConsoleBootShell';
-import { BOOT_PROGRESS_SLOT, BOOT_STEP, bootProgressSlot, markBootProgress } from '../../chrome/LoadingScreen';
+import { BOOT_PROGRESS_SLOT, BOOT_STEP, BOOT_WAKING_LINE_MS, bootProgressSlot, markBootProgress } from '../../chrome/LoadingScreen';
 
 // Seeded from this file (happy-dom's `URL` is not node's, so no `new URL(rel, import.meta.url)`).
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -313,6 +315,61 @@ describe('the cold frame: the mark and the progress bar (objectstack#39928)', ()
     const rule = css.match(/#boot-splash \.bs-progress \{([^}]*)\}/)?.[1] ?? '';
     expect(rule).toContain('opacity: 0');
     expect(rule).toMatch(/animation: bs-reveal 0s linear 300ms forwards/);
+  });
+});
+
+describe('the waking line in the static frame (objectstack#42717)', () => {
+  /** Draws the cold frame with `lang` kept and lets `ms` pass from its first paint. */
+  function drawAndWait(lang: string | null, ms: number) {
+    vi.useFakeTimers();
+    // Runs the frame callback at once: this frame's first paint is time 0 here.
+    vi.stubGlobal('requestAnimationFrame', (paint: (at: number) => void) => (paint(0), 0));
+    vi.spyOn(performance, 'now').mockReturnValue(0);
+    if (lang !== null) localStorage.setItem('os:boot:lang', lang);
+    const frame = drawAt('/home');
+    vi.advanceTimersByTime(ms);
+    return frame;
+  }
+  const shown = (frame: HTMLElement) => frame.querySelector('.bs-waking p')!.hasAttribute('data-shown');
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    ['en', en.console.wakingEnvironment],
+    ['en-US', en.console.wakingEnvironment],
+    ['zh', zh.console.wakingEnvironment],
+    ['zh-CN', zh.console.wakingEnvironment],
+    ['zh-Hans', zh.console.wakingEnvironment],
+  ])("last boot in %s: the pack's own sentence at 5 s, not before", (lang, line) => {
+    const frame = drawAndWait(lang, BOOT_WAKING_LINE_MS - 1);
+    expect(frame.textContent).toBe('');
+    vi.advanceTimersByTime(1);
+    expect(frame.textContent).toBe(line);
+    expect(shown(frame)).toBe(true);
+    expect(bootProgressSlot().waking, 'React would draw the line late').toBe(true);
+  });
+
+  it.each([null, 'ja', 'zh-Hant', 'zh-TW'])('last boot in %s: no text, and React is still told the boot is waking', (lang) => {
+    expect(drawAndWait(lang, 60_000).textContent).toBe('');
+    expect(bootProgressSlot().waking).toBe(true);
+  });
+
+  it('draws none once a step has landed within 5 s', () => {
+    const frame = drawAndWait('en', 4_000);
+    markBootProgress(BOOT_STEP.session);
+    vi.advanceTimersByTime(60_000);
+    expect(frame.textContent).toBe('');
+    expect(bootProgressSlot().waking).toBeUndefined();
+  });
+
+  it('says nothing to a later screen once React has replaced the frame', () => {
+    const frame = drawAndWait('en', 3_000);
+    frame.remove();
+    vi.advanceTimersByTime(60_000);
+    expect(bootProgressSlot().waking).toBeUndefined();
   });
 });
 

@@ -18,8 +18,8 @@ import { emitWriteWarning, type TranslateFn } from './writeWarningToast.js';
 import { emitSaveAdvisories } from './saveAdvisoryToast.js';
 import { emitMetadataReadWarning } from './metadataReadWarningToast.js';
 import type { ConnectionState } from '@object-ui/types';
-import { BootConnectionCtx, type BootConnection } from './bootConnection.js';
-import { readBootDiscovery } from './bootDiscovery.js';
+import { BootConnectionCtx, type BootConnection, type BootFailure } from './bootConnection.js';
+import { BootDiscoveryError, readBootDiscovery } from './bootDiscovery.js';
 
 export { useAdapter } from '@object-ui/react';
 
@@ -45,7 +45,7 @@ export function AdapterProvider({ children, adapter: externalAdapter }: AdapterP
   const [adapter, setAdapter] = useState<ObjectStackAdapter | null>(externalAdapter ?? null);
   // objectstack#40028 — where the first connection stands while it is out, and
   // the attempt number a retry bumps to run `init()` again with a new adapter.
-  const [connecting, setConnecting] = useState<{ state: ConnectionState; error: string | null } | null>(null);
+  const [connecting, setConnecting] = useState<{ state: ConnectionState; error: BootFailure | null } | null>(null);
   const [connectAttempt, setConnectAttempt] = useState(0);
   const retryConnect = useCallback(() => setConnectAttempt((n) => n + 1), []);
   // The warning listener is registered ONCE (the adapter outlives a language
@@ -144,7 +144,11 @@ export function AdapterProvider({ children, adapter: externalAdapter }: AdapterP
       } catch (err) {
         if (!abandoned.signal.aborted) {
           console.error('[Console] Failed to initialize:', err);
-          setConnecting({ state: 'error', error: err instanceof Error ? err.message : String(err) });
+          setConnecting({
+            state: 'error',
+            // Anything past the discovery read failed on what the server answered.
+            error: err instanceof BootDiscoveryError ? err.failure : { kind: 'unreadable' },
+          });
         }
       }
     }

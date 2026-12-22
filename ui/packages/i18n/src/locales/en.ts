@@ -2910,6 +2910,7 @@ const en = {
     savedViewsRefused: 'The server refused this request, so this list is empty because it could not be read — not because this object has no saved views. Sign in again, or ask an administrator for access.',
     savedViewsUnreadable: 'This list is empty because it could not be read, not because this object has no saved views. Try again, and report this if it keeps happening.',
     initializing: 'Opening your console…',
+    wakingEnvironment: 'Waking up your environment — the first open can take about half a minute…',
     skipToContent: 'Skip to content',
     search: 'Search…',
     breadcrumb: {
@@ -3194,6 +3195,10 @@ const en = {
     error: {
       connectionFailed: 'Cannot connect to server',
       checkServer: 'Please check your network connection or that the backend is running.',
+      notAnswering: 'Waited {{seconds}} seconds, and the environment is still not answering.',
+      notAnsweringStatus: 'Waited {{seconds}} seconds, and the environment is still not answering (HTTP {{status}}).',
+      refusedStatus: 'The server refused the request (HTTP {{status}}).',
+      unreadable: 'The server’s answer could not be read.',
     },
     actions: {
       retry: 'Retry',

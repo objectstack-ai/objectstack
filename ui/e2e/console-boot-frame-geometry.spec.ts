@@ -26,6 +26,11 @@ import { CONSOLE_BASE } from './helpers';
  * The app root, `/` and `/home` name no entry: from 768 px up both frames draw
  * the kind the last landing drew (`lastLandingKind`), so those cases keep one.
  *
+ * The COLD frame is compared too, in the state that writes text: the waking
+ * line a boot still at step 0 draws after 5 s (objectstack#42717). There one
+ * page is read on both sides of React taking over, because that is what the
+ * line must survive.
+ *
  * jsdom has no layout, so this lives in Playwright; the route-table half
  * (which slot kind each URL draws) is pinned in
  * `packages/app-shell/src/console/__tests__/bootFrame-39928.test.tsx`.
@@ -196,5 +201,107 @@ test.describe('Console warm boot frame: static boxes equal React first frame (ob
         react.bars.forEach((expected, i) => expectSameBox(drawn.bars[i], expected, `grey bar ${i}`));
       });
     }
+  }
+});
+
+/** What a cold frame draws: its mark, its bar, and the waking line with how it is written. */
+interface ColdFrame {
+  mark: Box;
+  bar: Box;
+  line: Box;
+  text: string;
+  type: { color: string; fontFamily: string; fontSize: string; fontWeight: string; lineHeight: string; letterSpacing: string };
+  /** `performance.now()` since the frame's first paint. */
+  age: number;
+}
+
+const COLD = { mark: '#boot-splash .bs-mark', bar: '#boot-splash .bs-progress', line: '#boot-splash .bs-waking p' };
+const REACT_COLD = { mark: '[data-boot-mark]', bar: '[data-boot-progress]', line: '[data-boot-waking]' };
+
+async function coldFrame(page: Page, at: typeof COLD): Promise<ColdFrame> {
+  // The line fades in over 300 ms; its box and colour do not move meanwhile.
+  await page.waitForFunction((line) => (document.querySelector(line)?.textContent ?? '') !== '', at.line);
+  return page.evaluate((selectors) => {
+    const box = (selector: string): [number, number, number, number] => {
+      const r = document.querySelector(selector)!.getBoundingClientRect();
+      return [r.x, r.y, r.width, r.height];
+    };
+    const line = document.querySelector(selectors.line)!;
+    const { color, fontFamily, fontSize, fontWeight, lineHeight, letterSpacing } = getComputedStyle(line);
+    const slot = (globalThis as unknown as Record<symbol, { shownAt: number }>)[Symbol.for('objectui.bootProgress')];
+    return {
+      mark: box(selectors.mark),
+      bar: box(selectors.bar),
+      line: box(selectors.line),
+      text: line.textContent ?? '',
+      // The quotes around a family name differ between the two stylesheets, not the font.
+      type: { color, fontFamily: fontFamily.replace(/["']/g, ''), fontSize, fontWeight, lineHeight, letterSpacing },
+      age: performance.now() - slot.shownAt,
+    };
+  }, at);
+}
+
+test.describe('Console cold boot frame: the waking line survives React taking over (objectstack#42717)', () => {
+  test.beforeEach(({ browserName }) => {
+    test.skip(browserName !== 'chromium', 'one engine is enough for a box comparison');
+  });
+
+  const CASES = [
+    { viewport: VIEWPORTS[0], lang: 'en', theme: 'light', text: 'Waking up your environment — the first open can take about half a minute…' },
+    { viewport: VIEWPORTS[0], lang: 'zh-Hans', theme: 'dark', text: '环境正在唤醒，首次打开可能需要半分钟…' },
+    { viewport: VIEWPORTS[2], lang: 'en', theme: 'dark', text: 'Waking up your environment — the first open can take about half a minute…' },
+    { viewport: VIEWPORTS[2], lang: 'zh-Hans', theme: 'light', text: '环境正在唤醒，首次打开可能需要半分钟…' },
+  ] as const;
+
+  for (const { viewport, lang, theme, text } of CASES) {
+    test(`${viewport.name}: ${lang}, ${theme}`, async ({ browser }) => {
+      const context = await browser.newContext({ viewport });
+      await context.addInitScript(([bootLang, bootTheme]) => {
+        window.localStorage.setItem('os:boot:lang', bootLang);
+        window.localStorage.setItem('objectui-locale', bootLang);
+        window.localStorage.setItem('object-ui-theme', bootTheme);
+      }, [lang, theme] as const);
+      try {
+        const page = await context.newPage();
+        await servedWithBaseHref(page);
+        // A sleeping environment: nothing answers, the session read included,
+        // and React mounts only once that one has.
+        let wakeSession!: () => void;
+        const sessionAwake = new Promise<void>((resolve) => {
+          wakeSession = resolve;
+        });
+        await page.route('**/api/**', async (route) => {
+          const url = route.request().url();
+          if (/\/(runtime\/config|auth\/me\/localization)\b/.test(url)) return route.fulfill({ status: 404, json: {} });
+          if (!url.includes('/auth/get-session')) return undefined;
+          await sessionAwake;
+          return route.fulfill({ json: SESSION });
+        });
+        await page.goto(`${CONSOLE_BASE}/home`);
+        await page.waitForSelector(COLD.bar);
+        const before = await page.locator(COLD.mark).boundingBox();
+        expect(await page.locator(COLD.line).textContent(), 'text on a frame that has just been drawn').toBe('');
+
+        const drawn = await coldFrame(page, COLD);
+        expect(drawn.text).toBe(text);
+        expect(drawn.age, 'the line came before 5 s').toBeGreaterThanOrEqual(4_999);
+        expect(drawn.mark, 'the line moved the mark').toEqual([before!.x, before!.y, before!.width, before!.height]);
+        expect(drawn.line[1] - (drawn.bar[1] + drawn.bar[3]), 'the gap under the bar').toBe(16);
+        expect(drawn.line[0]).toBeGreaterThanOrEqual(0);
+        expect(drawn.line[0] + drawn.line[2]).toBeLessThanOrEqual(viewport.width);
+
+        wakeSession();
+        await page.waitForSelector(REACT_COLD.mark);
+        await expect(page.locator('#boot-splash')).toHaveCount(0);
+        const react = await coldFrame(page, REACT_COLD);
+        expect(react.text).toBe(drawn.text);
+        expect(react.type).toEqual(drawn.type);
+        expectSameBox(drawn.mark, react.mark, 'mark');
+        expectSameBox(drawn.bar, react.bar, 'progress bar');
+        expectSameBox(drawn.line, react.line, 'waking line');
+      } finally {
+        await context.close();
+      }
+    });
   }
 });

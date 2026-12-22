@@ -2684,6 +2684,7 @@ const ja = {
       },
     },
     initializing: "コンソールを開いています…",
+    wakingEnvironment: "環境を起動しています。初回は 30 秒ほどかかることがあります…",
     skipToContent: "コンテンツへスキップ",
     breadcrumb: {
       system: "システム",
@@ -2841,6 +2842,10 @@ const ja = {
     error: {
       connectionFailed: "サーバーに接続できません",
       checkServer: "ネットワーク接続、またはバックエンドが稼働していることを確認してください。",
+      notAnswering: "{{seconds}} 秒待ちましたが、環境からまだ応答がありません。",
+      notAnsweringStatus: "{{seconds}} 秒待ちましたが、環境からまだ応答がありません（HTTP {{status}}）。",
+      refusedStatus: "サーバーがリクエストを拒否しました（HTTP {{status}}）。",
+      unreadable: "サーバーの応答を読み取れませんでした。",
     },
     actions: {
       retry: "再試行",
