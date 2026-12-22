@@ -1179,14 +1179,15 @@
       "title": "Notification center (bell / InboxPopover): badge counts distinct unread topics + pending approvals, repeats coalesce, per-group and global mark-read drop the badge",
       "since": "v16",
       "status": "active",
-      "revision": 7,
+      "revision": 8,
       "priority": "P1",
       "surface": "mixed",
       "personas": ["seeded admin (admin@objectos.ai / admin123)"],
       "fixtures": {
         "app": "showcase",
         "requires": [
-          "a recurring notification that produces many identical rows, so the topic-coalescing is exercised rather than assumed. The showcase_scheduled_digest flow (once a minute — the exact flood inboxGrouping.ts was written for) fires only on a boot that exports OS_AUTOMATION_SCHEDULED_WORK_ENABLED=1: by default a stock boot leaves packaged schedules unbound by deployment policy, so without the switch no digest row ever lands. Boot with it exported, or coalesce on the repeated rows the stock seed already delivers (QA run #23939 used the three seeded approval.requested rows) and record which. ⚠️ The stock seed alone cannot drive acceptance[4]: it holds one topic, so once steps[5] marks that group read nothing unread is left and 'Mark all read' is hidden. Mark the seeded group per steps[5] and take acceptance[4] on the digest rows (QA run #33853 did both on one boot with OS_AUTOMATION_SCHEDULED_WORK_ENABLED=1); a run without the digest records acceptance[4] blocked(fixture), never pass",
+          "a recurring notification that produces many identical rows, so the topic-coalescing is exercised rather than assumed. The showcase_scheduled_digest flow (once a minute — the exact flood inboxGrouping.ts was written for) fires only on a boot that exports OS_AUTOMATION_SCHEDULED_WORK_ENABLED=1: by default a stock boot leaves packaged schedules unbound by deployment policy, so without the switch no digest row ever lands. Boot with it exported. The seeded approval.requested rows are NOT a repeat fixture: each links its own request, so they are separate rows",
+          "mentions of the admin written by a second user: two or more comments on ONE record (a repeat with a fixed count, for steps[4] and steps[5]) and one comment on ANOTHER record (the same title, which must stay a row of its own). Leave at least one other unread notification for steps[6]: 'Mark all read' is hidden once nothing is unread",
           "at least one pending approval request (a sys_approval_request row in status pending whose approvers include the admin) so the approvals portion of the badge and the Approvals tab have something to show"
         ],
         "knownGaps": [
@@ -1195,11 +1196,11 @@
       },
       "steps": [
         "open the console as admin; the header bell's feed polls `sys_inbox_message` joined with `sys_notification_receipt` through the data API (objectui packages/app-shell/src/hooks/sharedUserFeeds.ts at the console pin), not GET /api/v1/notifications?view=mine — capture the initial inbox rows from those two reads. The approvals addend comes from a third poll, GET /api/v1/approvals/requests?status=pending&approverId=<the user's id, email and position:<p> identities>&limit=5, whose `total` is the count (useSharedPendingApprovalRequests in the same file), not from a sys_approval_request read",
-        "read the bell badge: it must equal distinct unread (topic,title) TOPICS + pending approvals, NOT raw row count (#2765) — the recurring digest producing many identical rows must not inflate it to 9+ off one topic",
-        "cross-check: count distinct unread (topic,title) groups from the payload (groupNotifications in inboxGrouping.ts) + pendingApprovalsCount and confirm it equals the rendered totalBadge",
+        "read the bell badge: it must equal distinct unread TOPICS (one topic, title and linked record or request) + pending approvals, NOT raw row count (#2765) — the recurring digest producing many identical rows must not inflate it to 9+ off one topic",
+        "cross-check: count distinct unread groups from the payload by topic, title and the record or request action_url names (groupNotifications in inboxGrouping.ts) + pendingApprovalsCount and confirm it equals the rendered totalBadge",
         "open the popover; confirm THREE tabs render: Notifications / Approvals / Activity",
-        "confirm coalescing: repeats of the same (topic,title) collapse into ONE expandable group with a ×N count pill; click the chevron to expand and reveal the members",
-        "per-group mark-read: click a group's 'Mark read' → capture POST /api/v1/notifications/read {ids:[...]} on the wire (ONE request for the whole group, not N); the group's unread dot clears and the badge drops by one topic. ⚠️ Mark a group that nothing is still adding to (the seeded approval.requested rows, or a topic raised a fixed number of times), never the live showcase_scheduled_digest group: on a boot with OS_AUTOMATION_SCHEDULED_WORK_ENABLED=1 the digest lands a fresh unread row every minute, and one landing between the mark-read and the badge read re-opens the group, so the badge does not drop and a correct mark-read reads as a FAIL",
+        "confirm coalescing: repeats of the same topic and title about one record collapse into ONE expandable group with a ×N count pill; click the chevron to expand and reveal the members. The mention on the other record is its own row, opens that record, and stays unread when the first record's mentions are opened",
+        "per-group mark-read: click a group's 'Mark read' → capture POST /api/v1/notifications/read {ids:[...]} on the wire (ONE request for the whole group, not N); the group's unread dot clears and the badge drops by one topic. ⚠️ Mark a group that nothing is still adding to (the mentions on one record, or a topic raised a fixed number of times), never the live showcase_scheduled_digest group: on a boot with OS_AUTOMATION_SCHEDULED_WORK_ENABLED=1 the digest lands a fresh unread row every minute, and one landing between the mark-read and the badge read re-opens the group, so the badge does not drop and a correct mark-read reads as a FAIL",
         "global mark-all-read: click 'Mark all read' → capture POST /api/v1/notifications/read/all; the notifications portion of the badge drops to 0; the approvals portion is unaffected",
         "Approvals tab: confirm it shows the pending count with a 'View approvals' link to the app's system/approvals page — the tab is a count and a link, not a list of requests (objectui packages/app-shell/src/layout/InboxPopover.tsx) — and pendingApprovalsCount equals the `total` of the bell's own approvals read (step 0). There is no door for the my_pending view's count (GET /api/v1/meta/view/sys_approval_request.my_pending answers 404 and ?view=my_pending on the data list door 400 INVALID_FIELD), so cross-check it with the my_pending view's filter replayed over the data API",
         "persistence: reload; read-state persists — the marked rows read read: true in the post-reload GET /notifications (sys_notification_receipt upsert, ADR-0030); a row that flips back is either synthetic (its sys_inbox_message row has no notification_id — knownGap) or the receipt bug"
@@ -1208,7 +1209,7 @@
         {
           "clause": "the badge counts distinct unread TOPICS + pending approvals, not raw rows — a recurring digest producing N identical rows contributes 1 to the badge (#2765)",
           "oracle": "network",
-          "verify": "distinct-(topic,title) unread group count from the inbox rows the bell polls (steps[0]: sys_inbox_message joined with sys_notification_receipt through the data API) + pendingApprovalsCount == the rendered totalBadge",
+          "verify": "distinct unread group count (topic, title and linked record or request) from the inbox rows the bell polls (steps[0]: sys_inbox_message joined with sys_notification_receipt through the data API) + pendingApprovalsCount == the rendered totalBadge",
           "evidence": "the payload + the badge value"
         },
         {
@@ -1218,7 +1219,7 @@
           "evidence": "popover screenshot"
         },
         {
-          "clause": "(topic,title) repeats COALESCE into one expandable group with a ×N pill; expanding reveals the members (a group of one renders as a plain row, no pill)",
+          "clause": "repeats of one topic and title about one record COALESCE into one expandable group with a ×N pill; expanding reveals the members (a group of one renders as a plain row, no pill). The same title about two records is two rows, and opening one leaves the other unread",
           "oracle": "dom",
           "verify": "after the screenshot confirms the popover rendered, assert the group row carries the ×N pill and the expanded list holds N members",
           "evidence": "collapsed + expanded screenshots + DOM excerpt"
@@ -1256,7 +1257,7 @@
       "traps": ["hydration-race", "single-datapoint"],
       "source": [
         "objectui packages/app-shell/src/layout/InboxPopover.tsx (totalBadge = unreadTopics + pendingApprovalsCount; three tabs; per-group markGroupRead + global onMarkAllRead)",
-        "objectui packages/app-shell/src/layout/inboxGrouping.ts (groupNotifications — (topic,title) coalescing, #2765)",
+        "objectui packages/app-shell/src/layout/inboxGrouping.ts (groupNotifications — coalescing by topic, title and linked record, #2765 and #42810)",
         "objectui packages/app-shell/src/layout/AppHeader.tsx (postMarkRead → POST /api/v1/notifications/read[/all]; poll GET /notifications?view=mine)",
         "packages/runtime/src/route-ledger.ts (GET /notifications, POST /notifications/read, POST /notifications/read/all)",
         "packages/runtime/src/domains/notifications.ts#handleNotificationRequest (markRead upserts sys_notification_receipt; a body without an `ids` string array (no ids, ids: 'n1', or the key misspelled) → 400 against MarkNotificationsReadRequestSchema (packages/spec/src/api/protocol.zod.ts), while an EMPTY ids array is valid and answers 200 readCount 0 (QA run #33853) — re-pointed #18104: markRead is a PROVIDER METHOD this file only calls off the inbox capability, a member access; the POST /notifications/read branch that validates the body and issues it is in handleNotificationRequest)",
@@ -1295,6 +1296,12 @@
           "date": "2026-11-15",
           "change": "source[4] and fixtures.requires[0] re-pointed (rows 124 and 125 of ledger 6896511848 on #33761; QA run #33853 at a557fa38). source[4] said empty ids answer 400: POST /notifications/read {\"ids\":[]} answers 200 readCount 0, since MarkNotificationsReadRequestSchema takes any string array; a body without ids is the 400. requires[0] offered the stock seed alone as a coalescing fixture, but with one topic nothing is left for mark-all-read after the per-group mark, so acceptance[4] needs the digest flood. No clause changed. Read from source at base 0ac112fc",
           "ref": "#34004"
+        },
+        {
+          "revision": 8,
+          "date": "2026-12-22",
+          "change": "The bell groups by topic, title and the record or request a row links to, no longer by topic and title alone: mentions on two records were one entry that opened only the newest and marked both read (QA run #42800). steps[1], steps[2], steps[4], acceptance[0].verify, acceptance[2] and source[1] state the new key; acceptance[2] also requires two records to be two rows. The seeded approval.requested rows each link their own request and no longer coalesce, so fixtures.requires and steps[5] use repeated mentions on one record instead",
+          "ref": "#42810"
         }
       ]
     },

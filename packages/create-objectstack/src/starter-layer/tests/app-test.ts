@@ -168,6 +168,9 @@ describe('who may do what: a member works with the records, a holder of the staf
     const granted = await stack.apiAs(admin, 'POST', '/data/sys_user_permission_set', {
       user_id: session.user.id,
       permission_set: StarterStaffPermissionSet.name,
+      // A set given to a person directly states when it ends and why.
+      valid_until: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+      reason: 'Export check',
     });
     expect(granted.status).toBe(201);
 

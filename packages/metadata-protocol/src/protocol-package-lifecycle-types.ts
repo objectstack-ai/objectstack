@@ -109,13 +109,22 @@ export interface PackageUninstallRecord {
 }
 
 /**
- * [ADR-0090 D5, ADR-0131 D4] The security-catalog names an uninstalled package
- * held. A grant names its set, and the package's sets are served from the
- * registry, not stored, so after the withdrawal nothing else knows them.
+ * [ADR-0090 D5, ADR-0131 D4] The names an uninstalled package declared, as the
+ * registry held them just before the withdrawal released them. A grant names
+ * its set, and an agent binding names its agent; the package's sets and agents
+ * are served from the registry, not stored, so after the withdrawal nothing
+ * else knows them. Each member is present only when the package declared at
+ * least one name of its type.
  */
 export interface UninstallDeclared {
     /** The permission-set names the package held. */
     permission?: string[];
+    /**
+     * The agent names the package declared, for a cleanup that keys on them
+     * (a host's agent-binding cleanup). Typed here, beside `permission`, so
+     * every uninstall door hands the same names through the one capture.
+     */
+    agent?: string[];
 }
 
 /**
@@ -125,40 +134,66 @@ export interface UninstallDeclared {
  * BEFORE `registry.uninstallPackage`, which releases the names. The withdrawal
  * still precedes the cleanups (#21576); only what they are handed grows.
  *
- * Two sources, unioned: the names the registry says the package holds (an
- * installed package's claims and item slots), and the `permission` rows of the
- * package's `sys_metadata` the door already read (`stored`). The second is
- * what names a writable base's sets (ADR-0070): an item authored into a base
- * is stored, and the registry holds it in the bare slot with no `_packageId`
- * (provenance `org`, measured), so the registry alone cannot attribute it to
- * the base.
+ * Two sources per type, unioned: the names the registry says the package
+ * holds, and the rows of the package's `sys_metadata` the door already read
+ * (`stored`). For `permission` the registry's answer is its security-catalog
+ * holding (claims and item slots); for `agent` it is the items registered
+ * under the package, a disabled package's included (it is still installed, and
+ * its agents are still bound). The stored rows are what name a writable base's
+ * items (ADR-0070): an item authored into a base is stored, and the registry
+ * holds it in the bare slot with no `_packageId` (provenance `org`, measured),
+ * so the registry alone cannot attribute it to the base.
  *
- * `undefined` when neither source names a set — so a package that declared
- * none hands its cleanups exactly the request they had before.
+ * `undefined` when no source names anything — so a package that declared
+ * neither a set nor an agent hands its cleanups exactly the request they had
+ * before; a member is present only when its type named at least one.
  */
 export function captureUninstallDeclared(
     registry: unknown,
     packageId: string,
     stored?: ReadonlyArray<{ type?: unknown; name?: unknown } | null | undefined>,
 ): UninstallDeclared | undefined {
-    const names = new Set<string>();
-    const held = (registry as { securityCatalogNamesHeldBy?: (id: string, type: 'permission') => unknown } | null | undefined)
-        ?.securityCatalogNamesHeldBy;
+    const reader = registry as {
+        securityCatalogNamesHeldBy?: (id: string, type: 'permission') => unknown;
+        listItems?: (type: string, packageId: string, options: { includeDisabledPackages: boolean }) => unknown;
+    } | null | undefined;
+    const permission = new Set<string>();
+    const held = reader?.securityCatalogNamesHeldBy;
     if (typeof held === 'function') {
         try {
             const fromRegistry = held.call(registry, packageId, 'permission');
             if (Array.isArray(fromRegistry)) {
-                for (const n of fromRegistry) if (typeof n === 'string' && n !== '') names.add(n);
+                for (const n of fromRegistry) if (typeof n === 'string' && n !== '') permission.add(n);
+            }
+        } catch { /* the registry could not say; the stored rows still can */ }
+    }
+    const agent = new Set<string>();
+    const listItems = reader?.listItems;
+    if (typeof listItems === 'function') {
+        try {
+            const fromRegistry = listItems.call(registry, 'agent', packageId, { includeDisabledPackages: true });
+            if (Array.isArray(fromRegistry)) {
+                for (const item of fromRegistry) {
+                    const name = (item as { name?: unknown } | null | undefined)?.name;
+                    if (typeof name === 'string' && name !== '') agent.add(name);
+                }
             }
         } catch { /* the registry could not say; the stored rows still can */ }
     }
     if (stored) {
         for (const row of stored) {
             const type = row?.type;
-            if ((type === 'permission' || type === 'permissions') && typeof row?.name === 'string' && row.name !== '') names.add(row.name);
+            const name = row?.name;
+            if (typeof name !== 'string' || name === '') continue;
+            if (type === 'permission' || type === 'permissions') permission.add(name);
+            else if (type === 'agent') agent.add(name);
         }
     }
-    return names.size > 0 ? { permission: [...names] } : undefined;
+    if (permission.size === 0 && agent.size === 0) return undefined;
+    return {
+        ...(permission.size > 0 ? { permission: [...permission] } : {}),
+        ...(agent.size > 0 ? { agent: [...agent] } : {}),
+    };
 }
 
 /** Per-cleanup outcome reported on the `deletePackage` response. */

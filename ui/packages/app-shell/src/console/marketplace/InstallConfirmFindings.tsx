@@ -14,12 +14,12 @@
 import { AlertTriangle } from 'lucide-react';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { SchemaUpgradeFindings } from './SchemaUpgradeFindings.js';
-import type { InstallConfirmRefusal } from './installConfirmations.js';
+import type { InstallConfirmDoor, InstallConfirmRefusal } from './installConfirmations.js';
 
 export function InstallConfirmFindings({ refusal, door = 'runtime' }: {
   refusal: InstallConfirmRefusal;
-  /** Who refused a schema upgrade: this runtime's install-local door (default), or the control plane. */
-  door?: 'controlPlane' | 'runtime';
+  /** Who refused: this runtime's install-local door (default), or the control plane. */
+  door?: InstallConfirmDoor;
 }) {
   const { t } = useObjectTranslation();
   if (refusal.family === 'schemaUpgrade') {
@@ -27,13 +27,14 @@ export function InstallConfirmFindings({ refusal, door = 'runtime' }: {
   }
   const prefix = refusal.family === 'uniqueScope' ? 'marketplace.install.uniqueScope' : 'marketplace.install.accessUpgrade';
   const testId = refusal.family === 'uniqueScope' ? 'unique-scope' : 'access-upgrade';
+  const refusedKey = refusal.family === 'accessUpgrade' && door === 'controlPlane' ? `${prefix}.refusedControlPlane` : `${prefix}.refused`;
   return (
     <div
       className="space-y-2 rounded-md border border-amber-500/30 bg-amber-500/5 p-3 text-sm"
       data-testid={`${testId}-findings`}
     >
       <p role="alert" className="text-sm text-destructive" data-testid={`${testId}-refused`}>
-        {t(`${prefix}.refused`)}
+        {t(refusedKey)}
       </p>
       <div className="flex items-start gap-2">
         <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0 text-amber-600" aria-hidden="true" />

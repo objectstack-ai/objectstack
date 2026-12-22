@@ -50,7 +50,9 @@ describe('a metadata-door permission save reaches the security catalog (ADR-0131
   });
 
   const grant = (id: string) =>
-    stack.apiAs(admin, 'POST', '/data/sys_user_permission_set', { id, user_id: userId, permission_set: SET });
+    stack.apiAs(admin, 'POST', '/data/sys_user_permission_set', {
+      id, user_id: userId, permission_set: SET, valid_until: '2099-01-01T00:00:00.000Z', reason: 'QA fixture grant',
+    });
 
   it('PRECONDITION: the name is held by nobody, so a grant naming it is refused', async () => {
     expect(userId).toBeTruthy();

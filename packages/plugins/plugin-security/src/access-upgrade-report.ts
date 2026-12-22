@@ -116,7 +116,9 @@
  * the step it suggests, and says so plainly when none of them needs the
  * reader's action ({@link accessUpgradeNotice}). Its title and body are keyed
  * text of this package's `messages` group (`translations/upgrade-report-topics.ts`),
- * rendered per recipient at delivery; the full findings are in the
+ * rendered per recipient at delivery. [#42617] An adjustment's cell and its
+ * values are said in the access vocabulary's words, Setup's, composed per
+ * recipient (`access-adjustment-cell-words.ts`). The full findings are in the
  * notification's event in Setup, which the body names. The log lines stay
  * for the operator; the notice never sends an administrator to them.
  *
@@ -124,6 +126,9 @@
  * adjustment row was written on the version installed now (each row's
  * `basedOn`), is not about an upgrade: its title and opening say the
  * customer's adjustments differ from the app (`securityAccessAdjustmentNotice*`).
+ * After an upgrade, a report whose only findings are adjustments keeps the
+ * upgrade's title, and its opening says the adjustments differ from the
+ * upgraded app or no longer apply (`securityAccessUpgradeAdjustmentNotice*`).
  * Every other report keeps the upgrade's title and opening. The choice is the
  * notice's wording alone: the findings, their classes and what they ask are
  * the same either way.
@@ -143,6 +148,7 @@ import {
   readAccessAdjustmentRows,
   type AccessAdjustmentFinding,
   type AccessAdjustmentRegistry,
+  type AccessAdjustmentRow,
   type SecurityCatalogEntry,
   type SecurityCatalogReader,
 } from '@objectstack/core';
@@ -161,6 +167,7 @@ import {
   type UpgradeReportLogger,
   type UpgradeReportNotifier,
 } from './upgrade-report-delivery.js';
+import { accessCellParam, accessValueParam, rawValueText, type AccessSentenceParam } from './access-adjustment-cell-words.js';
 import {
   enUpgradeReportTopicMessages as EN,
   type UpgradeReportTopicMessageId,
@@ -310,9 +317,19 @@ function grantsEditBit(entry: Record<string, unknown>): boolean {
  * (`position_extension`) and an object (`object_extension`) by API name, the
  * adjusted item and [#42617] the set an app adds and the position a rename
  * leads to; [#42617] a field (`field`) by `object.field`, the field a rename
- * leads to.
+ * leads to; and [#42617] what a cell names: the object or field of a
+ * permission-set cell, the set of a position cell.
  */
 export type AccessAdjustmentLabels = Partial<Record<AccessAdjustmentFinding['type'] | 'field', Record<string, string>>>;
+
+/** Item 6: an object whose stored extension row the registry refused, and whose default visibility the row sets is in force. */
+export interface KeptDefaultVisibility {
+  object: string;
+  /** The app's paired `.custom` package that holds the row. */
+  packageId: string;
+  /** The customer's value, served. */
+  sharingModel: string;
+}
 
 export interface AccessUpgradeReport {
   orphans: LedgerOrphan[];
@@ -324,6 +341,13 @@ export interface AccessUpgradeReport {
   adjustments: AccessAdjustmentFinding[];
   /** Item 6: the apps loaded from code with an adjusted position, for which only the plan lists S32. */
   planOnlyVendorAddedSets?: string[];
+  /**
+   * Item 6: the adjusted objects whose pair row the registry refused for
+   * another key (ADR-0168 D4.7): the customer's default visibility stays in
+   * force while the row's fields and arrangement are not served. The value
+   * itself is a finding of `adjustments` as any other. Absent when none.
+   */
+  keptDefaultVisibility?: KeptDefaultVisibility[];
   /**
    * Item 6: `true` when every adjustment row records the app version it was
    * written on (`basedOn`) and that version is the one installed now — no
@@ -694,7 +718,10 @@ function readBootAdjustments(
   report: AccessUpgradeReport,
   record: AccessUpgradeRecordReader | undefined,
 ): AccessAdjustmentFinding[] {
-  const registry = engine.registry as (AccessAdjustmentRegistry & { getPackage?: (id: string) => { manifest?: unknown } | undefined }) | undefined;
+  const registry = engine.registry as (AccessAdjustmentRegistry & {
+    getPackage?: (id: string) => { manifest?: unknown } | undefined;
+    getObjectContributors?: (name: string) => ReadonlyArray<{ packageId: string; ownership: string; definition?: unknown }>;
+  }) | undefined;
   if (typeof registry?.listItems !== 'function') {
     report.absent.push('registry');
     return [];
@@ -712,6 +739,8 @@ function readBootAdjustments(
     if (rows.length > 0 && rows.every((row) => typeof row.body?.basedOn === 'string' && row.body.basedOn === installedVersion(row.base))) {
       report.adjustedOnInstalledVersions = true;
     }
+    const kept = findings.flatMap((f) => keptDefaultVisibilityOf(registry, rows, f));
+    if (kept.length > 0) report.keptDefaultVisibility = kept;
     const labels = adjustmentLabelsOf(findings, (base) => manifestOf(base), engine);
     if (labels !== undefined) report.adjustmentLabels = labels;
     const adjusted = rows.filter((row) => row.type === 'position_extension');
@@ -732,6 +761,30 @@ function readBootAdjustments(
   } catch (e) {
     throw new ReportStop('adjustments-unreadable', 'the access adjustments in the registry', e);
   }
+}
+
+/** The finding classes whose value is in force: the customer's own answer is the one served. */
+const IN_FORCE_CLASSES: ReadonlySet<AccessAdjustmentFinding['class']> = new Set(['in_force_wider_than_app', 'in_force_narrower_than_app', 'equal_to_app']);
+
+/**
+ * Item 6: the finding's object, when its value is in force and the registry
+ * holds only the access key of the row (`_accessKeyOnly`, `serveStoredAccessKey`
+ * of `@objectstack/metadata-protocol`): the rest of the stored row was refused.
+ * Read from the findings, in their order: whether a value is in force is the
+ * classification's verdict, and an object the app no longer ships, or one that
+ * takes no adjustment, keeps nothing.
+ */
+function keptDefaultVisibilityOf(
+  registry: { getObjectContributors?: (name: string) => ReadonlyArray<{ packageId: string; ownership: string; definition?: unknown }> },
+  rows: readonly AccessAdjustmentRow[],
+  finding: AccessAdjustmentFinding,
+): KeptDefaultVisibility[] {
+  if (finding.type !== 'object_extension' || !IN_FORCE_CLASSES.has(finding.class)) return [];
+  const row = rows.find((r) => r.type === finding.type && r.name === finding.name && r.base === finding.package);
+  if (typeof row?.body?.sharingModel !== 'string') return [];
+  const held = registry.getObjectContributors?.(row.name)?.find((c) => c.ownership === 'extend' && c.packageId === row.pair)?.definition;
+  if (!isRecord(held) || held._accessKeyOnly !== true) return [];
+  return [{ object: row.name, packageId: row.pair, sharingModel: row.body.sharingModel }];
 }
 
 /** An object's served label; a read that throws names it by API name, never stops the report. */
@@ -788,6 +841,16 @@ function adjustmentLabelsOf(
       put(f.type, f.name, f.type === 'permission_extension' ? labelIn(manifest?.permissions, f.name)
         : f.type === 'position_extension' ? labelIn(manifest?.positions, f.name)
           : objectLabelOf(engine, f.name));
+    }
+    // [#42617] What the cell names: an object's or a field's label, a position's set.
+    const [head, ...rest] = (f.cell ?? '').split('.');
+    if ((head === 'objects' && rest.length === 2) || (head === 'fields' && rest.length === 3)) {
+      if (out.object_extension?.[rest[0]!] === undefined) put('object_extension', rest[0]!, objectLabelOf(engine, rest[0]!));
+      const key = `${rest[0]}.${rest[1]}`;
+      if (head === 'fields' && out.field?.[key] === undefined) put('field', key, fieldLabelOf(engine, key));
+    } else if ((head === 'addSets' || head === 'removeSets') && rest.length > 0) {
+      const set = rest.join('.');
+      if (out.permission_extension?.[set] === undefined) put('permission_extension', set, labelIn(manifest?.permissions, set));
     }
     // [#42617] The set the app adds, and the position or field a rename leads to.
     if (f.set !== undefined && out.permission_extension?.[f.set] === undefined) {
@@ -854,6 +917,8 @@ export function accessUpgradeSummary(report: AccessUpgradeReport): Record<string
     uncoveredDenies: report.uncoveredDenies,
     adjustments: report.adjustments,
     agentCeilingClamps: report.agentCeilingClamps,
+    // Only when there is one: the digest of every other finding set stays what it was.
+    ...(report.keptDefaultVisibility ? { keptDefaultVisibility: report.keptDefaultVisibility } : {}),
   };
 }
 
@@ -942,6 +1007,16 @@ function logReport(report: AccessUpgradeReport, logger?: AccessUpgradeReportLogg
         'target grants nothing). The customer\'s value stays in force and nothing was changed. Fix: review each in ' +
         'Setup — adopt the app\'s value, keep yours, or set it again.',
       { count: failOpen.length, adjustments: listed(failOpen) },
+    );
+  }
+  if (report.keptDefaultVisibility) {
+    logError(
+      logger,
+      `[security] ${report.keptDefaultVisibility.length} object(s) keep the default visibility the customer set while the ` +
+        'rest of their stored extension row was refused at this boot, so its fields and arrangement are not served: ' +
+        `${listed(report.keptDefaultVisibility).items.map((k) => `${k.object} (${k.sharingModel}, ${k.packageId})`).join(', ')}. ` +
+        'Access is as the customer set it. Fix: correct the row in Studio; the [metadata_extension_not_registered] line names why.',
+      { count: report.keptDefaultVisibility.length, keptDefaultVisibility: listed(report.keptDefaultVisibility) },
     );
   }
   const informational = report.adjustments.filter((f) => !failOpen.includes(f));
@@ -1038,7 +1113,9 @@ type AccessNoticeParam =
   | { object: string; fallback: string }
   | { permissionSet: string; fallback: string }
   | { position: string; fallback: string }
-  | { object: string; field: string; fallback: string };
+  | { object: string; field: string; fallback: string }
+  // [#42617] A cell: a catalog sentence with its own params (`access-adjustment-cell-words.ts`).
+  | AccessSentenceParam;
 
 /** One listed finding: its sentence, its params, and whether it asks the administrator to act. */
 interface AccessNoticeItem {
@@ -1096,7 +1173,6 @@ const ADJUSTMENT_KIND: Readonly<Record<AccessAdjustmentFinding['type'], UpgradeR
   permission_extension: 'securityAccessUpgradeKindPermissionSet',
 };
 
-const valueText = (value: unknown): string => (value === undefined ? '' : typeof value === 'string' ? value : JSON.stringify(value));
 
 /** A name the messaging service's typed label params take: it refuses any other shape at emit. */
 const NAME_SEGMENT = /^[A-Za-z0-9_-]+$/;
@@ -1155,9 +1231,11 @@ function adjustmentNoticeItem(f: AccessAdjustmentFinding, labels?: AccessAdjustm
   const params: Record<string, AccessNoticeParam> = {
     kind: { key: messageKey(kindId), fallback: EN[kindId] },
     name: adjustmentNameParam(f, labels),
-    cell: f.cell ?? '',
-    value: valueText(f.value),
-    appValue: valueText(f.appValue),
+    // [#42617] In the boot notice the cell and the values in the access
+    // vocabulary's words, per recipient; the plan's sentence keeps them as stored.
+    cell: labels === undefined ? f.cell ?? '' : accessCellParam(f, labels),
+    value: labels === undefined ? rawValueText(f.value) : accessValueParam(f, f.value),
+    appValue: labels === undefined ? rawValueText(f.appValue) : accessValueParam(f, f.appValue),
     missing: f.missing ?? '',
     renamedTo: adjustmentRenamedToParam(f, labels),
     reason: f.reason ?? '',
@@ -1250,14 +1328,20 @@ export function accessUpgradeNotice(report: AccessUpgradeReport): AccessUpgradeN
   }
   // Only adjustment findings, on apps not upgraded since they were written:
   // the notice speaks of adjustments that differ from the app, not of an upgrade.
-  const adjustmentsOnly = report.adjustedOnInstalledVersions === true && report.adjustments.length > 0
+  const onlyAdjustments = report.adjustments.length > 0
     && report.orphans.length + report.reEnablements.length + report.collisions.length + report.brokenReferences.length
       + report.uncoveredDenies.length + report.agentCeilingClamps.length === 0;
+  const adjustmentsOnly = onlyAdjustments && report.adjustedOnInstalledVersions === true;
   const needsAction = all.some((item) => item.needsAction);
   const titleId: UpgradeReportTopicMessageId = adjustmentsOnly ? 'securityAccessAdjustmentNoticeTitle' : 'securityAccessUpgradeNoticeTitle';
+  // [#42617] After a real upgrade whose only findings are adjustments, the
+  // opening says the adjustments differ from the upgraded app or no longer
+  // apply, never that the upgrade renamed, removed or collided with an item.
   const bodyId: UpgradeReportTopicMessageId = adjustmentsOnly
     ? (needsAction ? 'securityAccessAdjustmentNoticeBody' : 'securityAccessAdjustmentNoticeBodyNoAction')
-    : (needsAction ? 'securityAccessUpgradeNoticeBody' : 'securityAccessUpgradeNoticeBodyNoAction');
+    : onlyAdjustments
+      ? (needsAction ? 'securityAccessUpgradeAdjustmentNoticeBody' : 'securityAccessUpgradeAdjustmentNoticeBodyNoAction')
+      : (needsAction ? 'securityAccessUpgradeNoticeBody' : 'securityAccessUpgradeNoticeBodyNoAction');
   const list = shown.map((item) => ({ key: messageKey(item.id), params: item.params, fallback: fillNotice(EN[item.id], item.params) }));
   const separator = {
     key: messageKey('securityUpgradeImpactNoticeItemSeparator'),

@@ -28,16 +28,18 @@ import '@objectstack/metadata-core';
 import '@objectstack/formula/formula-return';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { SidebarProvider } from '@object-ui/components';
 import { I18nProvider } from '@object-ui/i18n';
+import { AdapterCtx } from '@object-ui/react';
 import { builtInLocales } from '@object-ui/i18n/locales';
 import { toast } from 'sonner';
 import type { SetupPermissionSetsData } from './useSetupPermissionSets.js';
 import type { ServedPermissionSetUsage } from './permissionSetsModel.js';
 import type { PackageFacts, ServedPosition } from '../positions/positionsModel.js';
 import { permissionSetsCopy } from './permissionSetsCopy.js';
+import { fill } from '../positions/positionsCopy.js';
 
 const held = vi.hoisted(() => ({ canWrite: true, locale: 'zh-CN' }));
 
@@ -574,5 +576,127 @@ describe('[#41608] the system-functions tab names a platform capability from the
     const tab = await screen.findByTestId('permission-set-system');
     expect(labels().manage_users).toBe(packLabel('en', 'manage_users'));
     expect(tab).not.toHaveTextContent('REGISTRY');
+  });
+});
+
+describe('[#42658] a refusal for a hierarchy record scope the deployment does not enforce', () => {
+  const RULE = 'hierarchy-scope-capability-required';
+  const SENTENCE = "[invalid_metadata] permission/south_export failed author-time validation: No hierarchy resolver is mounted on this runtime";
+  const refusal = (...rules: string[]) => Object.assign(new Error(SENTENCE), { issues: rules.map((rule) => ({ rule, message: SENTENCE })) });
+
+  async function editName(error: Error) {
+    writes.readSetForWrite.mockResolvedValue({
+      body: { name: 'south_export', label: '华南导出', objects: { crm_account: { allowRead: true, readScope: 'unit' } } },
+      pin: { ifMatch: 'v1' },
+      pendingDraft: false,
+    });
+    writes.writeSetLive.mockResolvedValueOnce({ kind: 'refused', error } as never);
+    mount('/south_export/objects');
+    fireEvent.click(screen.getByTestId('permission-set-edit'));
+    fireEvent.click(screen.getByTestId('permission-set-edit-submit'));
+    return within(screen.getByTestId('permission-set-edit-dialog')).findByRole('alert');
+  }
+
+  async function copyOf(error: Error) {
+    door.clonePermissionSet.mockRejectedValueOnce(error);
+    mount('/crm_sales_user/objects');
+    fireEvent.click(screen.getByTestId('permission-set-new-similar'));
+    fireEvent.click(screen.getByTestId('permission-set-new-submit'));
+    return screen.findByTestId('permission-set-new-error');
+  }
+
+  it.each(['zh-CN', 'en-US'])('editing the name says it in the reader\'s words, and names the set (%s)', async (locale) => {
+    held.locale = locale;
+    const alert = await editName(refusal(RULE, RULE));
+    expect(alert.textContent).toBe(fill(permissionSetsCopy(locale)['edit.scopeNotEnforced'], { set: '华南导出' }));
+  });
+
+  it.each(['zh-CN', 'en-US'])('a copy of the set says it in the reader\'s words, and names the source (%s)', async (locale) => {
+    held.locale = locale;
+    const alert = await copyOf(refusal(RULE));
+    expect(alert.textContent).toBe(fill(permissionSetsCopy(locale)['new.scopeNotEnforced'], { set: 'CRM 销售用户' }));
+  });
+
+  async function saveGrants(error: Error) {
+    writes.readSetForWrite.mockResolvedValue({ body: SETS[0], pin: { ifMatch: 'v1' }, pendingDraft: false });
+    writes.writeSetLive.mockResolvedValueOnce({ kind: 'refused', error } as never);
+    mount('/south_export/objects');
+    fireEvent.click(screen.getAllByTestId('permission-set-flag-allowCreate')[0]);
+    fireEvent.click(screen.getByTestId('permission-set-save'));
+    return screen.findByTestId('permission-set-save-error');
+  }
+
+  it.each(['zh-CN', 'en-US'])('saving the grants says it in the reader\'s words (%s)', async (locale) => {
+    held.locale = locale;
+    expect((await saveGrants(refusal(RULE))).textContent).toBe(permissionSetsCopy(locale)['save.scopeNotEnforced']);
+  });
+
+  it.each([
+    ['saving the grants', saveGrants],
+    ['editing', editName],
+    ['copying', copyOf],
+  ])('CONTROL — %s: a refusal that names another rule as well keeps the server\'s sentence', async (_name, act) => {
+    expect(await act(refusal(RULE, 'some-other-rule'))).toHaveTextContent('failed author-time validation');
+  });
+
+  it('CONTROL — a refusal with no findings keeps the server\'s sentence', async () => {
+    expect(await copyOf(new Error('the name is taken'))).toHaveTextContent('the name is taken');
+  });
+});
+
+describe('[#42658] an own set offers only the record scopes the deployment enforces', () => {
+  const ALL = ['own', 'own_and_reports', 'unit', 'unit_and_below', 'org'];
+  const enforced = (enabled: boolean) => async (): Promise<unknown> => ({ capabilities: { hierarchyScopes: { enabled } } });
+
+  /** `south_export` with edit on (so both scope selects are drawn), over an adapter whose discovery answers `discovery`. */
+  async function openSet(discovery: (() => Promise<unknown>) | null, scopes: Record<string, string> = {}) {
+    data = served({ sets: [{ ...SETS[0], objects: { crm_account: { allowRead: true, allowEdit: true, ...scopes } } }, ...SETS.slice(1)] });
+    const getDiscovery = discovery ? vi.fn(discovery) : null;
+    render(
+      <AdapterCtx.Provider value={(getDiscovery ? { getDiscovery } : null) as never}>
+        <MemoryRouter initialEntries={[`${BASE}/south_export/objects`]}>
+          <Routes>
+            <Route path={`${BASE}/*`} element={<SetupPermissionSetsPage />} />
+          </Routes>
+        </MemoryRouter>
+      </AdapterCtx.Provider>,
+    );
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    return getDiscovery;
+  }
+  const choices = (testId: string) => [...(screen.getByTestId(testId) as HTMLSelectElement).options].map((o) => o.value);
+
+  it('enforced: every scope, on both selects', async () => {
+    await openSet(enforced(true));
+    expect(choices('permission-set-read-scope')).toEqual(['', ...ALL]);
+    expect(choices('permission-set-write-scope')).toEqual(['', ...ALL]);
+  });
+
+  it.each<[string, (() => Promise<unknown>) | null]>([
+    ['`{ enabled: false }`', enforced(false)],
+    ['the key absent', async () => ({ capabilities: {} })],
+    ['an unreadable discovery', async () => { throw new Error('discovery unreachable'); }],
+    ['no adapter', null],
+  ])('%s: the object default, own and the whole organization, on both selects', async (_name, discovery) => {
+    await openSet(discovery);
+    expect(choices('permission-set-read-scope')).toEqual(['', 'own', 'org']);
+    expect(choices('permission-set-write-scope')).toEqual(['', 'own', 'org']);
+  });
+
+  it('a scope the set already stores stays listed and selected, on its own select only', async () => {
+    await openSet(enforced(false), { readScope: 'unit' });
+    expect(choices('permission-set-read-scope')).toEqual(['', 'own', 'unit', 'org']);
+    expect(screen.getByTestId('permission-set-read-scope')).toHaveValue('unit');
+    expect(choices('permission-set-write-scope')).toEqual(['', 'own', 'org']);
+    expect(screen.queryByTestId('permission-set-save-bar')).toBeNull();
+  });
+
+  it('a read-only admin sees the stored scope, and discovery is not asked', async () => {
+    held.canWrite = false;
+    const getDiscovery = await openSet(enforced(true), { readScope: 'unit' });
+    expect(screen.getByTestId('permission-set-read-scope')).toHaveValue('unit');
+    expect(getDiscovery).not.toHaveBeenCalled();
   });
 });

@@ -252,6 +252,8 @@ definition:
 await objectql.object('sys_user_permission_set').insert({
   user_id: 'user123',
   permission_set: 'crm_sales_user',
+  valid_until: '2027-03-31T00:00:00.000Z',
+  reason: 'Covers for the EMEA team this quarter',
 });
 
 // A position names the sets it distributes (everyone holding it gets them)
@@ -263,6 +265,27 @@ export const salesRep = definePosition({
   permissionSets: ['crm_sales_user'],
 });
 ```
+
+A direct grant is an exception to what a person's positions give, so it must say
+when it ends, in `valid_until`, and why it exists, in `reason`. A grant that
+leaves one out is refused `400` `VALIDATION_FAILED` with a `required` error at
+each one missing. A new grant whose `valid_until` has already passed is refused
+too (`invalid_value`), since it would give no access. The rule is the same on
+every write to the table: the data API, `/batch`, imports, flows that run as a
+user, and MCP.
+
+An update is refused when it clears either value. One that moves the grant to
+another user or another set is judged as a new grant. To end a grant early,
+update its `valid_until` to the current time: that write is accepted, and the
+row stays as history.
+
+Three kinds of grant can have no end date:
+
+- The set a new account starts with, given in **Create User** or **Add SSO
+  users**.
+- A grant the platform itself writes, such as the first administrator's.
+- A grant stored before this rule. It keeps working and can still be edited;
+  add an end date and a reason when you next review it.
 
 Each name in `permissionSets` is resolved in the environment's catalog when a
 holder's grants are resolved; a name the catalog does not hold confers nothing.

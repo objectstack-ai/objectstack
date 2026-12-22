@@ -63,6 +63,7 @@
 import * as React from 'react';
 import { AlertTriangle, Ban, CheckCircle2, ChevronsUpDown, CircleHelp, Globe, Loader2, Lock, Play, ServerOff, XCircle } from 'lucide-react';
 import { Button, Input, Switch, cn } from '@object-ui/components';
+import { formatDateTimeStamp } from '@object-ui/core';
 import { RecordPickerDialog } from '@object-ui/fields';
 import { useAdapter } from '@object-ui/react';
 import { useDisplayLocale } from '@object-ui/i18n';
@@ -94,6 +95,11 @@ export type { AgentWriteBack } from './agent-write-back-fields.js';
 
 export interface AgentTestPanelProps {
   agentName: string;
+  /**
+   * The package holding the agent (the served definition's `_packageId`),
+   * sent as the run door's `?package=`; absent for an agent no package holds.
+   */
+  packageId?: string;
   /** The agent's `writeBack`, as the form holds it; absent ⇒ the F6 prompt. */
   writeBack?: AgentWriteBack;
   /** The runs read: its `not_configured` answer is the panel's probe. */
@@ -124,6 +130,7 @@ export function buildRunRequest(version: Version, recordId: string, previewOnly:
 
 export function AgentTestPanel({
   agentName,
+  packageId,
   writeBack,
   runsState,
   onRunEnded,
@@ -172,7 +179,7 @@ export function AgentTestPanel({
     const id = recordId.trim();
     setRunning(true);
     setOutcome(null);
-    const result = await runAgent(agentName, buildRunRequest(version, id, previewOnly));
+    const result = await runAgent(agentName, buildRunRequest(version, id, previewOnly), undefined, packageId);
     setRunning(false);
     setOutcome({ result, recordId: id });
     setSpentUntil(result.kind === 'refused' ? allowanceSpentUntil(result.error) : null);
@@ -755,17 +762,16 @@ export function allowanceSpentUntil(error: AgentRunRefusal, now = Date.now()): n
 }
 
 /**
- * `resetsAt` as a date and time in the panel's locale, else the display locale
- * (`useDisplayLocale()`): never the machine's locale, which `undefined` would be.
+ * `resetsAt` in the display zone, on the face the Runs panels draw, in the
+ * panel's locale, else the display locale (`useDisplayLocale()`): never the
+ * machine's locale, which `undefined` would be.
  */
 export function formatAllowanceResetsAt(resetsAt: string, locale: string | undefined, displayLocale: string): string {
-  const at = new Date(resetsAt);
-  const options: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle: 'short' };
   try {
-    return at.toLocaleString(locale || displayLocale, options);
+    return formatDateTimeStamp(resetsAt, { locale: locale || displayLocale });
   } catch {
     // A malformed panel locale tag: the display locale answers instead.
-    return at.toLocaleString(displayLocale, options);
+    return formatDateTimeStamp(resetsAt, { locale: displayLocale });
   }
 }
 

@@ -21,7 +21,9 @@ import type { PrintSessionCookie } from './principal-session.js';
  *    loopback address cannot open it, and the open fails; it is never bound
  *    anywhere else instead.
  *  - **remote** — `chromium.connectOverCDP(endpoint)`, one connection per
- *    render. The context this render opened is closed first, so its cookies
+ *    render (and one for the probe). With a token configured, every such
+ *    connection carries `Authorization: Bearer <token>`; without one, the
+ *    call is exactly `connectOverCDP(endpoint, { timeout })`. The context this render opened is closed first, so its cookies
  *    leave the remote browser with it; then the connection is closed, which
  *    leaves the remote browser running. Each close waits at most
  *    {@link CLOSE_GRACE_MS}: playwright opens a CDP context with
@@ -112,7 +114,8 @@ interface ChromiumLauncher {
   /** `host` is required here so the local placement can never open its control socket on the library's default host. */
   launchServer(options: { executablePath: string; headless: boolean; timeout: number; host: string }): Promise<ServerHandle>;
   connect(wsEndpoint: string, options: { timeout: number }): Promise<BrowserHandle>;
-  connectOverCDP(endpoint: string, options: { timeout: number }): Promise<BrowserHandle>;
+  /** `headers` rides the WebSocket upgrade request; it is passed only when a token is configured. */
+  connectOverCDP(endpoint: string, options: { timeout: number; headers?: Record<string, string> }): Promise<BrowserHandle>;
 }
 
 /** How long each close in a cleanup may take before the driver stops waiting for it. */
@@ -228,6 +231,15 @@ class PlaywrightChromiumDriver implements ChromiumDriver {
     this.placement = resolved.placement;
   }
 
+  /**
+   * Every secret the placement holds: the target (a remote endpoint may carry
+   * a token in its query) and the header token. An engine error is redacted
+   * of each before it is passed on.
+   */
+  private placementSecrets(): string[] {
+    return this.resolved.token !== undefined ? [this.resolved.target, this.resolved.token] : [this.resolved.target];
+  }
+
   /** Where the engine is, as a log line may name it. */
   private where(): string {
     return this.placement === 'local'
@@ -239,7 +251,11 @@ class PlaywrightChromiumDriver implements ChromiumDriver {
     const chromium = await this.launcher();
     const grace = this.closeGraceMs;
     if (this.placement === 'remote') {
-      const browser = await chromium.connectOverCDP(this.resolved.target, { timeout: timeoutMs });
+      const { token } = this.resolved;
+      const browser = await chromium.connectOverCDP(
+        this.resolved.target,
+        token !== undefined ? { timeout: timeoutMs, headers: { Authorization: `Bearer ${token}` } } : { timeout: timeoutMs },
+      );
       return { browser, dispose: async () => void (await settlesWithin(browser.close(), grace)) };
     }
     const server = await chromium.launchServer({
@@ -272,7 +288,7 @@ class PlaywrightChromiumDriver implements ChromiumDriver {
       opened = await this.open(timeoutMs);
     } catch (err) {
       throw new Error(
-        `Chromium could not be reached at ${this.where()}: ${redact(String((err as Error)?.message ?? err), [this.resolved.target])}`,
+        `Chromium could not be reached at ${this.where()}: ${redact(String((err as Error)?.message ?? err), this.placementSecrets())}`,
       );
     }
     try {
@@ -283,7 +299,7 @@ class PlaywrightChromiumDriver implements ChromiumDriver {
   }
 
   async renderPdf(input: ChromiumRenderInput): Promise<Buffer> {
-    const secrets = [this.resolved.target, input.cookie.value];
+    const secrets = [...this.placementSecrets(), input.cookie.value];
     const started = Date.now();
     const remaining = (): number => Math.max(1, input.timeoutMs - (Date.now() - started));
     const grace = this.closeGraceMs;

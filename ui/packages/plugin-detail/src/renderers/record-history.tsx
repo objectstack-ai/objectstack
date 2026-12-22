@@ -20,8 +20,22 @@
 
 import React from 'react';
 import { useRecordContext } from '@object-ui/react';
-import { HistoryTimeline, type HistoryActionField, type HistoryEntry } from '../HistoryTimeline';
-import { activityActorName, activityImpersonatorName, composeImpersonatedActor, IMPERSONATED_ACTOR_FALLBACK } from './recordActivityFeed';
+import {
+  HistoryTimeline,
+  type AgentMarkedHistoryEntry,
+  type HistoryActionField,
+  type HistoryEntry,
+} from '../HistoryTimeline';
+import {
+  activityActorLine,
+  activityActorName,
+  activityAgentPerformer,
+  activityImpersonatorName,
+  composeImpersonatedActor,
+  AGENT_ACTOR_FALLBACK,
+  AGENT_RUN_FALLBACK,
+  IMPERSONATED_ACTOR_FALLBACK,
+} from './recordActivityFeed';
 import { useSafeTranslate } from '@object-ui/i18n';
 import { activityRowDetailsWithheld } from '@object-ui/core';
 
@@ -190,6 +204,12 @@ export const RecordHistoryRenderer: React.FC<RecordHistoryRendererProps> = ({
   const tt = useSafeTranslate();
   const impersonatedActorTemplate = tt('detail.impersonatedActor', IMPERSONATED_ACTOR_FALLBACK);
   const unknownUserLabel = tt('detail.unknownUser', 'Unknown');
+  const systemActorLabel = tt('detail.systemActor', 'System');
+  // An AI employee's write names the agent and the run in the reader's
+  // language, by the templates `record:activity` and the field history fill
+  // (objectstack#41776, objectstack#42232).
+  const agentActorTemplate = tt('detail.agentActor', AGENT_ACTOR_FALLBACK);
+  const agentRunTemplate = tt('detail.agentRun', AGENT_RUN_FALLBACK);
 
   const [fetched, setFetched] = React.useState<HistoryEntry[] | null>(null);
   const [selfLoading, setSelfLoading] = React.useState(false);
@@ -218,11 +238,12 @@ export const RecordHistoryRenderer: React.FC<RecordHistoryRendererProps> = ({
         // so no producer emits it at this `DataSource.find()` seam and the arm
         // was dead. Pinned by `record-history.contractEnvelope-6726.test.tsx`.
         const rows: any[] = res?.data ?? [];
-        const mapped: HistoryEntry[] = rows
+        const mapped: AgentMarkedHistoryEntry[] = rows
           .filter((r) => HISTORY_TYPES.has(r?.type))
           .map((r) => {
             let when = r.timestamp;
             if (!when || when === 'NOW()' || Number.isNaN(Date.parse(when))) when = r.created_at;
+            const byAgent = activityAgentPerformer(r) !== null;
             return {
               id: r.id,
               created_at: when,
@@ -234,6 +255,19 @@ export const RecordHistoryRenderer: React.FC<RecordHistoryRendererProps> = ({
               // A write made from an impersonation session names the
               // administrator beside the user: 「Dev Admin 代王工操作」.
               user_name: (() => {
+                // An AI employee's write: 「AI 员工 工单摘要员（以 Dev Admin
+                // 身份） · 运行 run_7」, the one line the activity feed shows.
+                // A subject it cannot name reads as the timeline's own face
+                // for that row: System with no actor id, else Unknown.
+                if (byAgent) {
+                  return activityActorLine(
+                    r,
+                    activityActorId(r) == null ? systemActorLabel : unknownUserLabel,
+                    impersonatedActorTemplate,
+                    unknownUserLabel,
+                    { actor: agentActorTemplate, run: agentRunTemplate },
+                  );
+                }
                 const name = activityActorName(r);
                 const admin = activityImpersonatorName(r, unknownUserLabel);
                 return admin
@@ -241,17 +275,31 @@ export const RecordHistoryRenderer: React.FC<RecordHistoryRendererProps> = ({
                   : name;
               })(),
               user_avatar: r.actor_avatar_url ?? null,
+              // The AI mark stands for the agent: the composed line above is
+              // not a name the timeline can take initials from.
+              ...(byAgent ? { agentActor: true } : {}),
               summary: r.summary ?? null,
               // A row served without its recorded details says so.
               ...(activityRowDetailsWithheld(r) ? { detailsWithheld: true } : {}),
-            } as HistoryEntry;
+            } as AgentMarkedHistoryEntry;
           });
         setFetched(mapped);
       })
       .catch(() => { if (!cancelled) setFetched([]); })
       .finally(() => { if (!cancelled) setSelfLoading(false); });
     return () => { cancelled = true; };
-  }, [canSelfFetch, dataSource, objectName, recordId, limit, impersonatedActorTemplate, unknownUserLabel]);
+  }, [
+    canSelfFetch,
+    dataSource,
+    objectName,
+    recordId,
+    limit,
+    impersonatedActorTemplate,
+    unknownUserLabel,
+    systemActorLabel,
+    agentActorTemplate,
+    agentRunTemplate,
+  ]);
 
   const entries: HistoryEntry[] = hostEntries ?? fetched ?? [];
   const loading = hostLoading ?? (canSelfFetch && fetched === null ? selfLoading || true : false);
