@@ -67,7 +67,7 @@ describe('validateRowTableActionRefs — a whole stack', () => {
         path: `${AT}[1].action`,
         message:
           'Row action runs action "send_invit", not an action of object "crm_contact" (defined nowhere in this '
-          + 'stack), so the table is replaced by an error panel. Did you mean "send_invite"?',
+          + 'stack), so no row offers it. Did you mean "send_invite"?',
         hint:
           'Define "send_invit" on "crm_contact", name one of "crm_contact"\'s own actions instead, or remove the row action',
       },
@@ -142,8 +142,8 @@ describe('validateRowTableActionRefs — the page save door', () => {
     expect(advisories).toHaveLength(1);
     expect(advisories[0].severity).toBe('warning');
     expect(advisories[0].message).toBe(
-      'Row action runs action "copy_invite_link", not an action of object "sys_invitation", so the table is '
-        + 'replaced by an error panel. Did you mean "copy_invitation_link"?',
+      'Row action runs action "copy_invite_link", not an action of object "sys_invitation", so no row '
+        + 'offers it. Did you mean "copy_invitation_link"?',
     );
   });
 
@@ -156,7 +156,7 @@ describe('validateRowTableActionRefs — the page save door', () => {
 describe('`os explain action-name-undefined` covers the row-table row action', () => {
   it('names the surface, what it resolves against and the save door\'s reading', () => {
     const text = explainRule(ACTION_NAME_UNDEFINED)!.paragraphs.find((p) => p.startsWith('A `row-table` row action'))!;
-    for (const fact of ['`type: \'object_action\'`', '`objectName`', 'error panel', 'not judged', 'warning']) {
+    for (const fact of ['`type: \'object_action\'`', '`objectName`', 'no row offers', 'not judged', 'warning']) {
       expect(text).toContain(fact);
     }
   });

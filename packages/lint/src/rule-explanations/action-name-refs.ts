@@ -42,7 +42,7 @@ export const ACTION_NAME_UNDEFINED_EXPLANATION: RuleExplanation = {
       'define is not judged: its actions live in another package.',
     'A `row-table` row action of `type: \'object_action\'` resolves against the object it names in ' +
       '`object`, in the same way: its own actions, or a `stack.actions` entry bound to it by ' +
-      '`objectName`, whatever their `locations`. A miss replaces the table with an error panel. An ' +
+      '`objectName`, whatever their `locations`. A miss means no row offers the entry. An ' +
       'object this stack does not define is not judged. Saving a page over the metadata API checks ' +
       'this name too, against the objects the server holds, and reports a miss as a warning: the ' +
       'action may be published in the same batch as the page.',

@@ -359,8 +359,10 @@ declares a `path` into one row, a `label`, and a `format` of `text`, `date`,
 `datetime`, `enum` or `badge`. It may also declare `rowActions`: each row draws a trailing
 "⋮" menu of the actions whose `visible` predicate (CEL over the row as
 `record`) admits it, each a `url` or `api` action run through the page's action
-runner with an optional `confirmText`, after which the page's bound lists read
-again; `variant: 'danger'` (the object action's own key and value) draws the
+runner with an optional `confirmText`, or an `object_action` (`object`, `action`
+and a `recordId` path into the row) that runs an action the object declares, with
+that action's own confirmation, inputs, result dialog and permissions; after it the
+page's bound lists read again; `variant: 'danger'` (the object action's own key and value) draws the
 entry in the destructive colour and asks its `confirmText` with a destructive
 confirm button. An `api` action's `params` (`text`, `textarea` or `tags` inputs) are
 filled in a dialog `confirmText` heads and sent beside its `values` (body keys

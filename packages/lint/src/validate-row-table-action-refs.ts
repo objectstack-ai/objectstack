@@ -9,8 +9,10 @@
  * (`{ object: 'crm_contact', action: 'send_invite', recordId: 'id' }`), and the
  * block takes that action's whole declaration (confirmation, inputs, result
  * dialog, permissions) from the object's metadata. An action the object does
- * not declare leaves the block nothing to run, so it draws its error panel in
- * place of the table. This walk moves that verdict to authoring time, under
+ * not declare leaves the block nothing to run, so no row offers the entry, and
+ * the page cannot say why: the server also leaves out of a served object an
+ * action that reads a field this caller may not, so a missing one is no proof
+ * of a wrong name there. Here it is, so this walk says it, under
  * {@link ACTION_NAME_UNDEFINED}, the id every other name-bound action reads.
  *
  * Resolution is `record:related_list`'s: the actions written on the object,
@@ -110,7 +112,7 @@ export function validateRowTableActionRefs(
           path: `${path}.properties.rowActions[${ri}].action`,
           message:
             `Row action runs action "${action}", not an action of object "${object}"${elsewhere}, ` +
-            'so the table is replaced by an error panel.' +
+            'so no row offers it.' +
             suggestName(action, [...declared.keys()].sort()),
           hint: `Define "${action}" on "${object}", name one of "${object}"'s own actions instead, or remove the row action`,
         });
