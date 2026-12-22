@@ -7,8 +7,8 @@
  */
 
 /**
- * objectstack#42609 — Studio's flow runs, agent runs and a job's next runs name a moment by
- * the clock a `datetime` cell names it by: the display zone's, or the viewer's
+ * objectstack#42609 — Studio's flow runs, agent runs, a job's next runs and the time a spent
+ * AI allowance frees up name a moment by the clock a `datetime` cell names it by: the display zone's, or the viewer's
  * own when the host declares none.
  *
  * A job's fire times are also moments first. A cron expression is read in the
@@ -24,12 +24,13 @@
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { AiAgentRun } from '@objectstack/spec/api';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { makeAiAgentRunErrorSchema, type AiAgentRun } from '@objectstack/spec/api';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { formatDateTimeCompactParts } from '@object-ui/core';
 import { I18nProvider, LocalizationProvider } from '@object-ui/i18n';
 import { t } from '../i18n';
 import { AgentRunsPanel } from './AgentRunsPanel';
+import { AgentTestPanel, formatAllowanceResetsAt } from './AgentTestPanel';
 import { FlowRunsPanel } from './FlowRunsPanel';
 import { JobPreview } from './JobPreview';
 
@@ -92,6 +93,22 @@ const agentRuns = (startedAt = INSTANT) => (
   <AgentRunsPanel variant="full" state={{ status: 'ready', runs: [{ ...AGENT_RUN, startedAt }], loadingMore: false }} />
 );
 
+/** A run refused because the week's AI allowance is spent until {@link INSTANT}. */
+const SPENT = makeAiAgentRunErrorSchema(['ACME_ALLOWANCE_EXHAUSTED'] as const).parse({
+  code: 'ACME_ALLOWANCE_EXHAUSTED',
+  message: '本周的 AI 额度已用完。',
+  details: { messageEn: 'Spent.', window: 'week', resetsAt: INSTANT },
+});
+
+const agentTest = () => (
+  <AgentTestPanel
+    agentName="ticket_summarizer"
+    writeBack={{ object: 'support_ticket', field: 'ai_summary' }}
+    runsState={{ status: 'ready', runs: [], loadingMore: false }}
+    onRunEnded={() => {}}
+  />
+);
+
 /** The five fire times of `schedule` at {@link NOW}, as the list shows them. */
 const NOW = '2026-12-21T21:30:00.000Z';
 function fires(schedule: Record<string, unknown>, timezone: string | undefined): string[] {
@@ -136,6 +153,19 @@ function displayZoneCases(browser?: string): void {
     expect(text()).toContain('12/22/2026, 5:04:05 AM');
     view.rerender(session(EAST, agentRuns('2026, some day')));
     expect(text()).toContain('2026, some day');
+  });
+
+  at('a spent allowance frees up at the same clock, and moves when the served zone arrives', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ success: false, error: SPENT }), { status: 429 })));
+    const view = render(session('Asia/Kolkata', agentTest()));
+    fireEvent.change(screen.getByLabelText(/support_ticket/i), { target: { value: 'T-1' } });
+    fireEvent.click(screen.getByRole('button', { name: /preview/i }));
+    const line = await screen.findByTestId('agent-run-allowance-resets');
+    expect(line.textContent!.replace(/\s+/g, ' ')).toContain('12/22/2026, 2:34:05 AM');
+    await act(async () => view.rerender(session(EAST, agentTest())));
+    expect(line.textContent!.replace(/\s+/g, ' ')).toContain('12/22/2026, 5:04:05 AM');
+    // A panel locale tag nothing can read: the display locale answers, in the same zone.
+    expect(formatAllowanceResetsAt(INSTANT, 'not a locale', 'en-US').replace(/\s+/g, ' ')).toBe('12/22/2026, 5:04:05 AM');
   });
 
   at('a one-off job runs at the display zone clock, as the datetime cell reads it', () => {
