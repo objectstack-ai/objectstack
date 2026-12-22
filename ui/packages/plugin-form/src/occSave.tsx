@@ -24,6 +24,12 @@
  *      the form, draft intact) or **Overwrite** (retry re-keyed to the
  *      server's `currentVersion` — "I know it changed, mine wins").
  *
+ * `saveBatchWithOcc` is the same guard for a host that saves a record with its
+ * child rows as ONE cross-object batch (MasterDetailForm): each update and
+ * delete carries its record's version as `expectedVersion`, a stale one
+ * refuses the whole batch with the same 409, and the same dialog decides
+ * (objectstack#42729).
+ *
  * Records without a string `updated_at` (older backends, objects without
  * timestamps) degrade gracefully: no token is sent and behaviour is unchanged.
  * The richer reload-and-compare resolution lives in the record page's inline
@@ -45,6 +51,8 @@ import {
 import { AlertTriangle } from 'lucide-react';
 import { createSafeTranslation, useDisplayLocale } from '@object-ui/i18n';
 import { declaredUserMessage } from '@object-ui/react';
+import { runBatchTransaction } from '@object-ui/core';
+import type { BatchTransactionOperation } from '@object-ui/types';
 
 // Localized strings for the conflict dialog. Falls back to English when no
 // i18n provider is mounted (createSafeTranslation handles that).
@@ -83,6 +91,33 @@ export function isConcurrentUpdateError(error: unknown): boolean {
   return e.code === 'CONCURRENT_UPDATE' || e.name === 'ConcurrentUpdateError';
 }
 
+/**
+ * What a host-owned `submitHandler` returns when the user chose **Keep editing**
+ * in the conflict dialog: nothing was written, and the form stays open with
+ * its draft. `ObjectForm` skips its success path on it (no baseline advance,
+ * no `onSuccess`), as it does for its own `cancelled` outcome.
+ */
+export const OCC_SAVE_KEPT_EDITING: unique symbol = Symbol.for('objectui.form.occSaveKeptEditing');
+
+/**
+ * The version a 409 CONCURRENT_UPDATE names, read where each producer puts
+ * it: on the error itself (the adapter's typed `ConcurrentUpdateError`, the
+ * single-record write) or in its `details` (the client's error for a refused
+ * batch, whose bag is the 409 body). The same two places `declaredUserMessage`
+ * reads the marking from.
+ */
+function conflictVersionOf(err: unknown): string | undefined {
+  const e = err as { currentVersion?: unknown; details?: { currentVersion?: unknown } } | null;
+  const v = e?.currentVersion ?? e?.details?.currentVersion;
+  return typeof v === 'string' && v.length > 0 ? v : undefined;
+}
+
+/** The operation a refused batch names (`failedOperation.index`), when it names one. */
+function failedOperationIndexOf(err: unknown): number | undefined {
+  const index = (err as { details?: { failedOperation?: { index?: unknown } } } | null)?.details?.failedOperation?.index;
+  return typeof index === 'number' && Number.isInteger(index) && index >= 0 ? index : undefined;
+}
+
 export type OccSaveOutcome =
   /** The write landed (guarded, or deliberately overwritten). */
   | { status: 'saved'; result: any }
@@ -103,6 +138,25 @@ export interface OccSaveArgs {
    */
   baseRecord?: unknown;
 }
+
+export interface OccBatchArgs {
+  dataSource: any;
+  /** The ordered cross-object operations, as `runBatchTransaction` takes them. */
+  operations: BatchTransactionOperation[];
+  /**
+   * Index-aligned with `operations`: for an `update` / `delete`, the record
+   * that operation addresses as the form read it, whose `updated_at` becomes
+   * the operation's `expectedVersion`. A missing entry, or a record without a
+   * string `updated_at`, leaves that operation unguarded, as `baseRecord` does
+   * for `saveWithOcc`.
+   */
+  baseRecords: ReadonlyArray<unknown>;
+}
+
+/** The batch committed, or the user kept editing after a conflict. */
+export type OccBatchOutcome =
+  | { status: 'saved'; result: { results: any[] } }
+  | { status: 'cancelled' };
 
 /**
  * What this hook remembers about its last successful write to one record.
@@ -186,6 +240,7 @@ function formatVersionTime(raw: string | undefined, locale: string): string | nu
  */
 export function useOccSave(): {
   saveWithOcc: (args: OccSaveArgs) => Promise<OccSaveOutcome>;
+  saveBatchWithOcc: (args: OccBatchArgs) => Promise<OccBatchOutcome>;
   conflictDialog: React.ReactNode;
 } {
   const { t } = useOccTranslation();
@@ -208,6 +263,23 @@ export function useOccSave(): {
   // "keep editing" so the awaiting submit never hangs.
   React.useEffect(() => () => decisionRef.current?.(false), []);
 
+  // Open the dialog for one 409 and wait for the user's choice. The refused
+  // write is the caller's; this only asks.
+  const askOverwrite = React.useCallback((err: unknown): Promise<boolean> => {
+    const currentVersion = conflictVersionOf(err);
+    // A 409 an author MARKED says something this dialog's canned copy
+    // cannot — which record, which team, what to do next. It used to be
+    // dropped here, so every conflict read identically no matter what the
+    // producer wrote (objectui#5902, inheriting objectui#5210's ruling).
+    // Everything unmarked still answers `null`, so objectstack#3821's
+    // protection is untouched.
+    const marked = declaredUserMessage(err);
+    return new Promise<boolean>((resolve) => {
+      decisionRef.current = resolve;
+      setConflict({ currentVersion, userMessage: marked ?? undefined });
+    });
+  }, []);
+
   const saveWithOcc = React.useCallback(
     async ({ dataSource, objectName, recordId, payload, baseRecord }: OccSaveArgs): Promise<OccSaveOutcome> => {
       const key = recordKey(objectName, recordId);
@@ -229,28 +301,12 @@ export function useOccSave(): {
         return { status: 'saved', result };
       } catch (err) {
         if (!isConcurrentUpdateError(err)) throw err;
-        const currentVersion = (err as { currentVersion?: unknown }).currentVersion;
-        // A 409 an author MARKED says something this dialog's canned copy
-        // cannot — which record, which team, what to do next. It used to be
-        // dropped here, so every conflict read identically no matter what the
-        // producer wrote (objectui#5902, inheriting objectui#5210's ruling).
-        // Everything unmarked still answers `null`, so objectstack#3821's
-        // protection is untouched.
-        const marked = declaredUserMessage(err);
-        const overwrite = await new Promise<boolean>((resolve) => {
-          decisionRef.current = resolve;
-          setConflict({
-            currentVersion: typeof currentVersion === 'string' ? currentVersion : undefined,
-            userMessage: marked ?? undefined,
-          });
-        });
+        const overwrite = await askOverwrite(err);
         if (!overwrite) return { status: 'cancelled' };
         // Re-key against the version the 409 reported: "apply my payload on
         // top of the record I now know about". Without one, fall back to an
         // unguarded write — the user explicitly chose to win.
-        const cv = typeof currentVersion === 'string' && currentVersion.length > 0
-          ? currentVersion
-          : undefined;
+        const cv = conflictVersionOf(err);
         const result = await dataSource.update(
           objectName, recordId, payload, cv ? { ifMatch: cv } : undefined,
         );
@@ -260,7 +316,62 @@ export function useOccSave(): {
         return { status: 'saved', result };
       }
     },
-    [],
+    [askOverwrite],
+  );
+
+  /**
+   * The batch form of {@link saveWithOcc}, for a host that saves a record and
+   * its child rows as one cross-object batch (objectstack#42729). Each
+   * `update` / `delete` carries `expectedVersion` from its base record (the
+   * same `versionToSend` rule, so a form that stays open sends the version its
+   * own last save returned). A `409 CONCURRENT_UPDATE` writes nothing on a
+   * transactional `/batch`, and opens the same dialog: **Keep editing** ends
+   * with `cancelled`; **Overwrite** sends the batch again with the refused
+   * operation re-keyed to the version the 409 named, every other operation
+   * keeping its own, so a second stale record is asked about in turn. A 409
+   * that names no operation (an adapter emulating the batch) re-sends it
+   * with every operation unguarded: the user chose to win, as `saveWithOcc`
+   * falls back to an unguarded write when the 409 names no version.
+   */
+  const saveBatchWithOcc = React.useCallback(
+    async ({ dataSource, operations, baseRecords }: OccBatchArgs): Promise<OccBatchOutcome> => {
+      const keyOf = (op: BatchTransactionOperation): string | undefined =>
+        (op.action === 'update' || op.action === 'delete') && op.id != null ? recordKey(op.object, op.id) : undefined;
+      const readVersions = operations.map((op, k) => (keyOf(op) ? occVersionOf(baseRecords[k]) : undefined));
+      const versions = operations.map((op, k) => {
+        const key = keyOf(op);
+        return key ? versionToSend(writtenRef.current.get(key), readVersions[k]) : undefined;
+      });
+      for (;;) {
+        const guarded = operations.map((op, k) => (versions[k] ? { ...op, expectedVersion: versions[k] } : op));
+        try {
+          const result = await runBatchTransaction(dataSource, guarded);
+          // The next save of each record sends what this batch returned for it.
+          const echoes = Array.isArray(result?.results) ? result.results : [];
+          operations.forEach((op, k) => {
+            const key = keyOf(op);
+            if (!key) return;
+            const version = op.action === 'update' ? occVersionOf(echoes[k]) : undefined;
+            const readVersion = readVersions[k];
+            if (readVersion && version) writtenRef.current.set(key, { readVersion, version });
+            else writtenRef.current.delete(key);
+          });
+          return { status: 'saved', result };
+        } catch (err) {
+          if (!isConcurrentUpdateError(err)) throw err;
+          const overwrite = await askOverwrite(err);
+          if (!overwrite) return { status: 'cancelled' };
+          const index = failedOperationIndexOf(err);
+          if (index !== undefined && index < versions.length) {
+            // No version named: that operation goes unguarded; the user chose to win.
+            versions[index] = conflictVersionOf(err);
+          } else {
+            versions.fill(undefined);
+          }
+        }
+      }
+    },
+    [askOverwrite],
   );
 
   const latestTime = formatVersionTime(conflict?.currentVersion, displayLocale);
@@ -317,5 +428,5 @@ export function useOccSave(): {
     </AlertDialog>
   );
 
-  return { saveWithOcc, conflictDialog };
+  return { saveWithOcc, saveBatchWithOcc, conflictDialog };
 }

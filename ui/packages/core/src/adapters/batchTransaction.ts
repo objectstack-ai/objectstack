@@ -102,13 +102,20 @@ export async function emulateBatchTransaction<T = any>(
             op.object,
             op.id,
             resolveRefs(op.data ?? {}, results) as Partial<T>,
+            // The operation's version token is the single write's `ifMatch`:
+            // dropping it here would run a guarded save unguarded.
+            ...(op.expectedVersion !== undefined ? [{ ifMatch: op.expectedVersion }] : []),
           ),
         );
       } else {
         if (op.id == null) {
           throw new Error(`batchTransaction: delete on "${op.object}" requires an id`);
         }
-        results.push(await dataSource.delete(op.object, op.id));
+        results.push(await dataSource.delete(
+          op.object,
+          op.id,
+          ...(op.expectedVersion !== undefined ? [{ ifMatch: op.expectedVersion }] : []),
+        ));
       }
     }
     return { results };

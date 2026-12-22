@@ -298,6 +298,17 @@ export type RestProtocol = DataProtocol & MetadataProtocol & {
      * it refuses nothing, as before.
      */
     packagelessLayeredReadRefusal?(request: { type: string; name: string; member?: string }): Promise<Error | undefined>;
+    /**
+     * [#42729] The version comparison of `updateData` / `deleteData` on its
+     * own, as a read that writes nothing (metadata-protocol's
+     * `assertRecordVersion`), equally optional: the cross-object batch asks it
+     * for each operation that carries `expectedVersion`, before the first one
+     * runs; a protocol without it refuses such a batch `501` rather than write
+     * it unguarded. Being a read, it is not atomic with the batch's writes as
+     * the single-record doors' check is: concurrent batches holding one
+     * version are not serialised.
+     */
+    assertRecordVersion?(request: { object: string; id: string; expectedVersion?: string; context?: unknown }): Promise<void>;
 };
 
 // [#23050 slice 10] `TransportScopedMetaRequest`, the meta doors' request envelope, moved to

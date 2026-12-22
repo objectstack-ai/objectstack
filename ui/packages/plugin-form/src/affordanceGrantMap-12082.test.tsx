@@ -633,6 +633,7 @@ const WRITE_HELPERS: Readonly<Record<string, Verb>> = {
   emulateBatchTransaction: 'batch',
   'recordDelete.run': 'delete',
   saveWithOcc: 'update',
+  saveBatchWithOcc: 'batch',
   claimQueuedRecord: 'update',
 };
 
@@ -955,6 +956,7 @@ const WRITE_SITES: Record<string, WriteSite> = {
   'packages/plugin-form/src/WizardForm.tsx :: WizardForm > handleStepSubmit :: create': mapped(['createFormFields'], FIELD_WRITE_GATE),
   'packages/plugin-form/src/WizardForm.tsx :: WizardForm > handleStepSubmit :: update': mapped(['editFormFields'], FIELD_WRITE_GATE),
   'packages/plugin-form/src/occSave.tsx :: useOccSave > saveWithOcc :: update': helper('saveWithOcc'),
+  'packages/plugin-form/src/occSave.tsx :: useOccSave > saveBatchWithOcc :: batch': helper('saveBatchWithOcc'),
   // ── plugin-gantt ──
   'packages/plugin-gantt/src/ObjectGantt.tsx :: ObjectGantt > handleTaskUpdateDefault :: update':
     mapped(['rowEdit'], OBJECT_GANTT),

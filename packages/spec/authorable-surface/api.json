@@ -645,6 +645,7 @@
     "api/CrossObjectBatchDroppedFields:reason",
     "api/CrossObjectBatchOperation:action",
     "api/CrossObjectBatchOperation:data",
+    "api/CrossObjectBatchOperation:expectedVersion",
     "api/CrossObjectBatchOperation:id",
     "api/CrossObjectBatchOperation:object",
     "api/CrossObjectBatchRequest:atomic",
