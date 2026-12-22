@@ -853,7 +853,7 @@ export class SummariesAndExpansionFacet {
    * @param depth - Current recursion depth (0-based)
    * @returns Records with expanded lookup fields (IDs replaced by full objects)
    */
-  static async expandRelatedRecords(this: Pick<SummariesAndExpansionHost, '_registry' | 'expandRelatedRecords' | 'find' | 'logger' | 'serveReferenceNames'>, objectName: string, records: any[], expand: Record<string, QueryAST>, depth: number = 0, execCtx?: ExecutionContext): Promise<any[]> {
+  static async expandRelatedRecords(this: Pick<SummariesAndExpansionHost, '_registry' | 'expandRelatedRecords' | 'find' | 'isClosedUnitHandle' | 'logger' | 'serveReferenceNames' | 'txStore'>, objectName: string, records: any[], expand: Record<string, QueryAST>, depth: number = 0, execCtx?: ExecutionContext): Promise<any[]> {
     if (!records || records.length === 0) return records;
     if (depth >= ObjectQL.MAX_EXPAND_DEPTH) return records;
 
@@ -867,8 +867,9 @@ export class SummariesAndExpansionFacet {
     // spelling still refuses the whole call. The second reads. A record page's
     // follow-up asks a dozen of these per related list, and the second pass used
     // to await one full `find` per field in series; it now runs the reads
-    // concurrently and reads a target ONCE for every field that asks it the
-    // same question (see `expansionReadKey`).
+    // concurrently (in series inside a transaction, see below) and reads a
+    // target ONCE for every field that asks it the same question (see
+    // `expansionReadKey`).
     const plans: Array<{ fieldName: string; fieldDef: any; referenceObject: string; nestedAST: QueryAST; uniqueIds: any[] }> = [];
     for (const [fieldName, nestedAST] of Object.entries(expand)) {
       // [#4371] The nested AST is caller-authored too: a wire spelling inside
@@ -966,7 +967,17 @@ export class SummariesAndExpansionFacet {
       else groups.set(key, { referenceObject: plan.referenceObject, nestedAST: plan.nestedAST, members: [plan] });
     }
 
-    await Promise.all(Array.from(groups.values()).map(async ({ referenceObject, nestedAST, members }) => {
+    // [objectstack#42686] Concurrent only outside a transaction. Every group's
+    // `find` runs on the caller's context, so inside a unit of work each one
+    // carries the same transaction handle to the driver — and a driver may not
+    // take two operations on one handle at once (MongoDB refuses parallel
+    // operations inside one transaction's ClientSession). Each group catches
+    // its own failure below, so that refusal would not surface: the expansion
+    // would silently fall back to bare ids. Inside a transaction the groups are
+    // read one after another, as before #42686; outside one they overlap. The
+    // transaction is read the way `buildDriverOptions` reads it
+    // (`writeTransactionOf`): the context's own open handle, else the ambient one.
+    const readGroup = async ({ referenceObject, nestedAST, members }: { referenceObject: string; nestedAST: QueryAST; members: typeof plans }): Promise<void> => {
       const uniqueIds = members.length === 1
         ? members[0].uniqueIds
         : [...new Set(members.flatMap((member) => member.uniqueIds))];
@@ -1131,7 +1142,14 @@ export class SummariesAndExpansionFacet {
           await this.serveReferenceNames(objectName, records, fieldName, referenceObject, execCtx);
         }
       }
-    }));
+    };
+
+    const groupList = Array.from(groups.values());
+    if (writeTransactionOf(this, execCtx) !== undefined) {
+      for (const group of groupList) await readGroup(group);
+    } else {
+      await Promise.all(groupList.map(readGroup));
+    }
 
     return records;
   }

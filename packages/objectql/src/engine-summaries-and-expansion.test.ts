@@ -14,7 +14,8 @@
  *  - fields that ask the same target the same question share ONE `id $in`
  *    read over the union of their ids;
  *  - fields whose sub-read differs (here, the projection) keep a read each;
- *  - reads of different targets are in flight together;
+ *  - reads of different targets are in flight together outside a
+ *    transaction, and one at a time inside one (one handle, one operation);
  *  - the merged read takes the referenced object's security exactly as the
  *    per-field reads did: one `find` through the middleware chain, tagged
  *    `__expandRead`, with the caller's context — and the answer the caller
@@ -220,6 +221,24 @@ describe('[objectstack#42686] expansion reads a target once, and every target at
     expect(findsOf(slow.log, 'sys_user')).toHaveLength(1);
     expect(findsOf(slow.log, 'xp_account')).toHaveLength(1);
     expect(slow.log.maxInFlight).toBe(2);
+  });
+
+  it('inside a transaction the groups are read one at a time: one handle takes one operation at once', async () => {
+    // MongoDB refuses parallel operations on one transaction's ClientSession;
+    // every group's read carries the caller's handle, and each group swallows
+    // its own failure, so overlapping them would silently leave bare ids.
+    const slow = await bootEngine({ delayMs: 25 });
+    const rows: any[] = await slow.engine.transaction((trxCtx: any) => slow.engine.find('xp_deal', {
+      expand: { owner_id: { object: 'owner_id' }, account_id: { object: 'account_id' } },
+      context: trxCtx,
+    }), CALLER);
+
+    expect(findsOf(slow.log, 'sys_user')).toHaveLength(1);
+    expect(findsOf(slow.log, 'xp_account')).toHaveLength(1);
+    expect(slow.log.maxInFlight).toBe(1);
+    const d1 = rows.find((r) => r.id === 'd1');
+    expect(d1.owner_id).toMatchObject({ id: 'u1', name: 'Ada' });
+    expect(d1.account_id).toMatchObject({ id: 'a1', name: 'Acme' });
   });
 
   it('a failed merged read keeps every member field\'s bare ids, and the parent read still answers', async () => {
