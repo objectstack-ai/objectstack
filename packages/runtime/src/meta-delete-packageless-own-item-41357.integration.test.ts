@@ -709,7 +709,7 @@ describe('[#42323] what follows the delete naming the shipping package acts on t
 
       expect(await p.del(CRM, { actor: 'u_admin', message: 'reset' })).toMatchObject({ success: true, reset: true });
 
-      const history = (await p.engine.find('sys_metadata_history', { where: { name: X } } as any)) as any[];
+      const history = (await p.engine.find('sys_metadata_history', { where: { name: X } })) as any[];
       const tombstones = history.filter((h) => h.operation_type === 'delete');
       expect(tombstones.map((h) => ({ package_id: h.package_id ?? null, change_note: h.change_note }))).toEqual([{ package_id: null, change_note: 'reset' }]);
       expect(events.map((e) => ({ state: e.state, packageId: e.packageId ?? null }))).toEqual([{ state: 'deleted', packageId: null }]);
@@ -770,7 +770,7 @@ describe('[#42323] the delete naming a package keeps its no-op where the read na
 
 describe('[#42323] a draft discard naming no package removes the environment\'s draft, never a disabled package\'s', () => {
   const drafts = async (p: Awaited<ReturnType<typeof boot>>) =>
-    ((await p.engine.find('sys_metadata', { where: { name: X, state: 'draft' } } as any)) as any[]).map((r) => r.package_id ?? null).sort();
+    ((await p.engine.find('sys_metadata', { where: { name: X, state: 'draft' } })) as any[]).map((r) => r.package_id ?? null).sort();
   for (const type of SERVED_TYPES) {
     for (const [kernel, environmentId] of KERNELS) {
       for (const order of ORDERS) {
