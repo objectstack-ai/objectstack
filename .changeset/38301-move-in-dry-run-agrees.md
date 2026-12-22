@@ -1,5 +1,6 @@
 ---
 '@objectstack/metadata-protocol': patch
+'@objectstack/spec': patch
 ---
 
 fix(metadata-protocol): the move-in door's dry run answers the permission-set refusal the move would meet, and a moved email template is the member you named
@@ -14,3 +15,4 @@ Who sees it: an administrator who moves loose items into a package (`POST /packa
 - **A pending draft is judged with its published version.** An item whose draft names a loose item the selection leaves behind is refused `REFERENCE_LEFT_BEHIND`, naming it. Before, only the published version was read, so the draft moved and publishing it left a reference nothing resolves. Add the named item to the selection.
 - **A row stored without a checksum is no longer moved over a newer edit.** An edit that lands while the move runs answers `METADATA_CONFLICT`, as it already did for every other row, instead of being lost.
 - The door now asks the store for the rows it needs, not for every stored metadata row with its body.
+- The published text of `dryRun` (the `MoveIntoPackageRequestSchema` description and its reference page) now names the permission-set owner among the judges a dry run asks. The schema accepts what it accepted.
