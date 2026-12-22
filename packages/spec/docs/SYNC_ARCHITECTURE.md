@@ -217,10 +217,10 @@ Complete, production-grade integration with external systems. Includes authentic
 > per page, as `connectorSource.paging` declares (once in all without it). For each page
 > it takes the array at `recordsPath`, projects it through `fieldMapping` and writes it
 > with the import door's runner — same coercion, same `mode` / `upsertKey` matching, same
-> per-row verdicts. A failure of the binding itself (a plugin-registered connector, an
-> `update` / `upsert` with no `upsertKey`, an unmapped `watermark.field`, a `paging` or a
-> `watermark` on an `insert` mapping, which would write every re-read record twice) is
-> refused before anything is read. A page that fails (an `ok: false` answer, a non-array
+> per-row verdicts. A failure of the binding itself (a plugin-registered connector, a
+> target not declared `managedBy: 'synced'`, an `update` / `upsert` with no `upsertKey`,
+> an unmapped `watermark.field`, a `paging` or a `watermark` on an `insert` mapping, which
+> would write every re-read record twice) is refused before anything is read. A page that fails (an `ok: false` answer, a non-array
 > at `recordsPath`) stops the pull there: the pages before it stay written, and no read
 > position is committed.
 > The input the call would send, the watermark parameter included, is judged against

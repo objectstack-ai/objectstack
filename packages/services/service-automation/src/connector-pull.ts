@@ -125,7 +125,7 @@ import { markSyncPullWrite } from '@objectstack/objectql';
 import { carriesSyncProvenanceColumns, mappedSyncProvenanceTarget, stampSyncProvenance } from './sync-provenance-stamp.js';
 import { incrementalSourceDeleteRefusal } from '@objectstack/spec/data';
 import { SyncDeleteMarker, syncDeletePolicyOf, syncDeletePolicyRefusal, type SyncDeletesNote } from './sync-delete-mark.js';
-import { addBatch, emptySummary, targetWithoutSyncColumns, type SyncPullDeletes } from './datasource-pull.js';
+import { addBatch, emptySummary, targetNotSynced, targetWithoutSyncColumns, type SyncPullDeletes } from './datasource-pull.js';
 import {
     SYNC_RUN_OBJECT,
     type SyncRunCounts,
@@ -879,11 +879,7 @@ async function pullOnce(
         schemaReadFailed = true;
     }
     // [ADR-0153 D4] The provenance columns are the pull's to stamp, never a
-    // mapping's to write. A `synced` target carries them (the plan injects
-    // them) and gets them stamped. One that withholds every injected column
-    // (`systemFields: false`), or a target of another bucket (refused at build:
-    // a sourced mapping targets a `synced` object), is written unstamped, as
-    // before; D3's delete marking, which needs the columns, judges it.
+    // mapping's to write.
     const mappedSync = mappedSyncProvenanceTarget(artifact.fieldMapping);
     if (mappedSync) {
         return refuse('VALIDATION_ERROR', 400, 'mapping_target_refused',
@@ -905,13 +901,18 @@ async function pullOnce(
                     + 'has the metadata service\'s own failure.'
                 : 'No object of that name is registered: register the object, then run the pull again.'));
     }
+    // [ADR-0153 D4] A sourced mapping targets a `synced` object. `defineStack`
+    // refuses any other; this judges the mapping no build saw.
+    if (schema.managedBy !== 'synced') {
+        return refuse('VALIDATION_ERROR', 400, 'mapping_target_refused',
+            `Mapping "${mappingName}": ${targetNotSynced(objectName, schema.managedBy)}`);
+    }
+    // A `synced` target carries the provenance columns (the plan injects them)
+    // and gets them stamped. One that withholds every injected column
+    // (`systemFields: false`) is written unstamped, and cannot carry a delete
+    // mark (D3).
     const stampsProvenance = carriesSyncProvenanceColumns(schema);
-    // [ADR-0153 D3] A `synced` target that withholds the columns cannot carry
-    // a mark. A target of another bucket is refused at build (a sourced
-    // mapping targets a `synced` object); one that reaches the pull unjudged is
-    // written as before, unstamped, and its deletes are not judged at all.
-    const synced = schema.managedBy === 'synced';
-    if (synced && deletePolicy.policy === 'mark' && !stampsProvenance) {
+    if (deletePolicy.policy === 'mark' && !stampsProvenance) {
         return refuse('VALIDATION_ERROR', 400, 'mapping_target_refused', `Mapping "${mappingName}": ${targetWithoutSyncColumns(objectName)}`);
     }
     const refusedTarget = refuseUnknownMappingTargets(artifact, objectName, schema);

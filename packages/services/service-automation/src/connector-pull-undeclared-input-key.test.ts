@@ -31,6 +31,7 @@ const silent = { debug() {}, info() {}, warn() {}, error() {} } as unknown as Co
 
 const contactObject = {
     name: 'contact',
+    managedBy: 'synced',
     fields: {
         external_id: { name: 'external_id', type: 'text' },
         name: { name: 'name', type: 'text' },

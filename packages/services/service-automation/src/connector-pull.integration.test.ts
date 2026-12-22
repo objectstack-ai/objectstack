@@ -39,6 +39,7 @@ import { installDefaultOrganization } from './default-organization.testkit.js';
 const CONTACT = {
     name: 'contact',
     label: 'Contact',
+    managedBy: 'synced',
     fields: {
         external_id: { name: 'external_id', label: 'External id', type: 'text' },
         name: { name: 'name', label: 'Name', type: 'text' },

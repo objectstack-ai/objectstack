@@ -392,7 +392,9 @@ export const OrdersPullJob = defineJob({
   removes one, the pull's own write included. A mapping whose `fieldMapping`
   targets one is refused when it runs, and so is a connector pull whose target
   object's definition cannot be read (the refusal says whether the object is not
-  registered or the metadata read failed). A `synced`
+  registered or the metadata read failed). A target that is not declared
+  `managedBy: 'synced'` is refused too (`400`, `mapping_target_refused`), whichever
+  source the mapping has, before anything is read. A `synced`
   target that declares `systemFields: false` has none of these columns, and its
   rows are written without them.
 - **A field the source dropped refuses the whole run.** Every source field

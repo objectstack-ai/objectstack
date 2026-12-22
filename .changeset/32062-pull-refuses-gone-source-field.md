@@ -18,6 +18,8 @@ Skills-docs: none — no published skill teaches a mapping's sources; `content/d
 
 Fix: restore the field at the source, name the field that replaced it, or remove the `fieldMapping` entry. A dotted source name such as `owner.name` never read into the record, and now refuses. A `rest` source that leaves an empty field out of every record has to send `null`.
 
+**BREAKING** A pull of a `connectorSource` refuses a `targetObject` that is not declared `managedBy: 'synced'` with `mapping_target_refused` (400 `VALIDATION_ERROR`), before the connector is called. `defineStack` refuses such a mapping, and a pull of a `datasourceSource` already did. Before, a connector pull wrote the rows without their `_sync_` columns. ADR-0153 D4. Fix: declare `managedBy: 'synced'` and a `sharingModel` on the target object, as the migration entry `sourced-mapping-upserts-into-synced-object` describes.
+
 Each pull's `sys_sync_run` row has a new field, `drift`: `judged`, or `unjudged, …` with the reason. `@objectstack/core` exports `importMappingEntrySources`, the source names one `fieldMapping` entry reads.
 
 <!-- adr-0087: registered mapping-source-field-gone-refuses-pull -->

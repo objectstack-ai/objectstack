@@ -262,10 +262,7 @@ export async function pullDatasourceSource(
         return invalid('mapping_target_refused', `targetObject '${targetObject}' is not a registered object`);
     }
     if (target.managedBy !== 'synced') {
-        return invalid('mapping_target_refused',
-            `targetObject '${targetObject}' is not managedBy: 'synced' (it is `
-            + `${target.managedBy === undefined ? 'unset' : `'${String(target.managedBy)}'`}). A pulled copy is read-only `
-            + "to members, so a member's edit is never kept or lost silently by the next pull; declare managedBy: 'synced' on it.");
+        return invalid('mapping_target_refused', targetNotSynced(targetObject, target.managedBy));
     }
     // [ADR-0153 D4] The provenance columns are the pull's to stamp, never a
     // mapping's to write. (A target that withholds them, `systemFields: false`,
@@ -539,6 +536,13 @@ export async function pullDatasourceSource(
         deletes: { note, marked: marker.marked, cleared: marker.cleared, skippedNullWatermark },
         drift: drift.note,
     };
+}
+
+/** [ADR-0153 D4] Why a pull, of either source, refuses a target that is not a `synced` object. */
+export function targetNotSynced(targetObject: string, managedBy: unknown): string {
+    return `targetObject '${targetObject}' is not managedBy: 'synced' (it is `
+        + `${managedBy === undefined ? 'unset' : `'${String(managedBy)}'`}). A pulled copy is read-only `
+        + "to members, so a member's edit is never kept or lost silently by the next pull; declare managedBy: 'synced' on it.";
 }
 
 /**
