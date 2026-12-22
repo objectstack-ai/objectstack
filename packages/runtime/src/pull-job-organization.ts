@@ -26,7 +26,10 @@
  *
  *  - the boot (`AppPlugin`, on `kernel:ready`) is refused
  *    ({@link PullJobOrganizationMissingError}), before any job of the app is
- *    armed;
+ *    armed. For an app `os plugin install` installed it also names the way out
+ *    ({@link refusalOfInstalledPlugin}): the install does not judge the rule,
+ *    because an artifact carries its jobs only inside its entry module, and
+ *    nothing of a plugin runs before the boot;
  *  - the install-local install route answers `422` before anything lands;
  *  - the install-local rehydrate does not arm the job and says so once at
  *    `error`: an entry an earlier build installed cannot be edited without
@@ -144,4 +147,18 @@ export class PullJobOrganizationMissingError extends Error {
         this.appId = appId;
         this.jobs = [...refusal.jobs];
     }
+}
+
+/**
+ * `error` for an app that is the installed plugin `installedId`: the operator
+ * reading it did not write the job, so it names what they can do instead.
+ */
+export function refusalOfInstalledPlugin(error: PullJobOrganizationMissingError, installedId: string): PullJobOrganizationMissingError {
+    const refusal = refusalOf(error.posture, error.jobs);
+    return new PullJobOrganizationMissingError(error.appId, {
+        ...refusal,
+        message: `${refusal.message} This app is the installed plugin '${installedId}', so that is its publisher's to declare: `
+            + `install a version that does, or remove it with \`os plugin uninstall ${installedId}\` `
+            + `(\`os plugin disable ${installedId}\` keeps it installed and does not load it).`,
+    });
 }
