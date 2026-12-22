@@ -13,6 +13,7 @@
  */
 
 import * as React from 'react';
+import { formatDateTimeCompactParts, getDisplayTimeZone, subscribeDisplayTimeZone } from '@object-ui/core';
 import type { MetadataClient, MetadataListOptions } from '@object-ui/data-objectstack';
 
 /** The instant `iso` names, in ms; `null` for none or one that does not parse. */
@@ -34,25 +35,35 @@ export function compareChangedAt(a: string | undefined, b: string | undefined, d
   return dir === 'desc' ? tb - ta : ta - tb;
 }
 
-const FORMATS = new Map<string, Intl.DateTimeFormat>();
+/** The texts already drawn in one locale and zone: a list asks for every item's on every render. */
+let drawn = { face: '', texts: new Map<string, string | null>() };
 
-/** The cell's text for `iso` in `locale`; `null` for no time. */
+/**
+ * The cell's text for `iso` in `locale`, on the face a `datetime` cell draws:
+ * to the minute, in the workspace's zone (objectstack#42972). `null` for no
+ * time.
+ */
 export function formatChangedAt(iso: string | undefined, locale: string): string | null {
-  const ms = changedAtTime(iso);
-  if (ms === null) return null;
-  let format = FORMATS.get(locale);
-  if (!format) {
-    format = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
-    FORMATS.set(locale, format);
+  if (!iso) return null;
+  const face = `${locale} ${getDisplayTimeZone() ?? ''}`;
+  if (drawn.face !== face) drawn = { face, texts: new Map() };
+  let text = drawn.texts.get(iso);
+  if (text === undefined) {
+    const parts = formatDateTimeCompactParts(iso, { locale });
+    text = parts && `${parts.date} ${parts.time}`;
+    drawn.texts.set(iso, text);
   }
-  return format.format(ms);
+  return text;
 }
 
 /**
  * The `changedAt` map of `type`'s list, read with the same request the list
  * page's items come from (`listResponse` and `list` share one in-flight GET).
  * `null` while unread; empty when the read fails or the server serves no
- * times — every cell is then empty, which is what an unknown time draws.
+ * times — every cell is then empty, which is what an unknown time draws. The
+ * caller is also drawn again when the display zone changes, because
+ * {@link formatChangedAt} reads it and the list may be on screen before the
+ * workspace's zone has arrived.
  */
 export function useListChangedAt(
   client: MetadataClient,
@@ -61,6 +72,7 @@ export function useListChangedAt(
   refreshKey: unknown,
 ): Readonly<Record<string, string>> | null {
   const [read, setRead] = React.useState<{ type: string; changedAt: Record<string, string> } | null>(null);
+  React.useSyncExternalStore(subscribeDisplayTimeZone, getDisplayTimeZone, getDisplayTimeZone);
   const include = options?.include;
   React.useEffect(() => {
     let cancelled = false;
