@@ -1839,6 +1839,13 @@ export class SecurityPlugin implements Plugin {
             return undefined;
           }
         },
+        i18n: () => {
+          try {
+            return ctx.getService<II18nService>('i18n');
+          } catch {
+            return undefined; // Optional: the check then says items by their authored labels.
+          }
+        },
       }),
     );
 

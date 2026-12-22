@@ -36,8 +36,17 @@
  * `environmentUsedThisMonth`. The server makes the parts add up; nothing here
  * sums or scales them.
  *
+ * While the balance is spent, `credits` may also carry `banner`
+ * (objectstack#43224, cloud#5835): the sentence, and for an administrator the
+ * button, of the banner the console draws on every page. The server picks the
+ * reader and writes the words; nothing here derives "stopped" from `balance`. A
+ * banner that is not the declared shape drops alone and the balance stands.
+ *
+ * Every caller shares one reading per address (`aiUsageStore.ts`), so the
+ * banner and the chat header cost one request between them.
+ *
  * Refetch triggers, cheap and event-driven (no busy polling):
- *   - on mount / apiBase change,
+ *   - on mount / apiBase change, unless the shared reading is still fresh,
  *   - on the `AI_USAGE_REFRESH_EVENT` the chat engine fires after a turn finishes
  *     or a send is rejected (429) — so the ring moves right after the user's action,
  *   - on tab re-focus (catches usage spent in another tab).
@@ -48,14 +57,8 @@
  * missing/!deployed endpoint degrades to no widget rather than a broken one.
  */
 import * as React from 'react';
-import { AI_USAGE_REFRESH_EVENT } from '@object-ui/plugin-chatbot/core';
-import { createAuthenticatedFetch } from '@object-ui/auth';
 import { AI_CREDIT_SOURCES, type AiCreditSource } from './aiCreditSources.js';
-
-/** The console's authenticated fetch: the stored bearer token beside the session cookie. */
-function authFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  return createAuthenticatedFetch()(input, init);
-}
+import { createAiUsageStore, type AiUsageSnapshot } from './aiUsageStore.js';
 
 /**
  * The binding window. `weekly` is the cloud quota policy's one rolling window
@@ -133,12 +136,27 @@ export interface AiUsageCredits {
    * (absent on the Developer Edition).
    */
   notice?: { messages: AiUsageCopy; actionLabels?: AiUsageCopy };
+  /** Present only while AI is stopped: what {@link AiStoppedNotice} says to this reader. */
+  banner?: AiStoppedNotice;
   /**
    * This ENVIRONMENT's own use this month, split by source and by member
    * (cloud#6014). Absent when the server sends no split (an older backend, a
    * failed read on its side) or one this reader cannot take.
    */
   split?: AiUsageCreditSplit;
+}
+
+/** The "AI has stopped" banner, already worded by the server for this reader (cloud#5835). */
+export interface AiStoppedNotice {
+  audience: 'admin' | 'member';
+  messages: AiUsageCopy;
+  /** The next step, where this reader has one: an administrator on a plan that can buy or upgrade. */
+  action?: {
+    kind: 'topUp' | 'upgrade';
+    labels: AiUsageCopy;
+    /** Absolute http(s), the one-click top-up. Absent: the console opens its own upgrade address. */
+    url?: string;
+  };
 }
 
 /** A source this build does not know counts under `other`, so the parts still add up. */
@@ -232,6 +250,32 @@ function readCopy(v: unknown): AiUsageCopy | null {
   return { en: n.en, zh: n.zh, ja: n.ja, es: n.es };
 }
 
+function isHttpUrl(v: unknown): v is string {
+  if (typeof v !== 'string') return false;
+  try {
+    const { protocol } = new URL(v);
+    return protocol === 'https:' || protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+/** `credits.banner` in exactly its declared shape, or `undefined`: it then drops on its own. */
+function readBanner(v: unknown): AiStoppedNotice | undefined {
+  if (!v || typeof v !== 'object') return undefined;
+  const { audience, messages: rawMessages, action } = v as Record<string, unknown>;
+  const messages = readCopy(rawMessages);
+  if ((audience !== 'admin' && audience !== 'member') || !messages) return undefined;
+  if (action === undefined) return { audience, messages };
+  if (!action || typeof action !== 'object') return undefined;
+  const { kind, labels: rawLabels, url } = action as Record<string, unknown>;
+  const labels = readCopy(rawLabels);
+  if ((kind !== 'topUp' && kind !== 'upgrade') || !labels) return undefined;
+  if (url === undefined) return { audience, messages, action: { kind, labels } };
+  // It becomes a link's target, so only an http(s) address is one.
+  return isHttpUrl(url) ? { audience, messages, action: { kind, labels, url } } : undefined;
+}
+
 function isCreditAmount(v: unknown): v is number {
   return typeof v === 'number' && Number.isFinite(v) && v >= 0;
 }
@@ -314,6 +358,8 @@ function readCredits(v: unknown): AiUsageCredits | undefined {
       out.notice = { messages, actionLabels };
     }
   }
+  const banner = readBanner(c.banner);
+  if (banner) out.banner = banner;
   const split = readSplit(c);
   if (split) out.split = split;
   return out;
@@ -344,71 +390,32 @@ function parseUsage(payload: unknown): AiUsageResponse | null {
   return out;
 }
 
+const store = createAiUsageStore(parseUsage);
+
+const NOT_READ: AiUsageSnapshot<AiUsageResponse> = { usage: null, loading: false, error: undefined };
+
 /**
- * Load the environment's AI usage headroom for the console indicator. See the file
- * header for the refetch triggers and fail-soft contract.
+ * Load the environment's AI usage headroom. See the file header for the shared
+ * reading, the refetch triggers and the fail-soft contract.
  */
 export function useAiUsage(options: UseAiUsageOptions = {}): UseAiUsageReturn {
   const { apiBase, enabled = true } = options;
-  const [usage, setUsage] = React.useState<AiUsageResponse | null>(null);
-  const [loading, setLoading] = React.useState(false);
-  const [error, setError] = React.useState<Error | undefined>(undefined);
-  const [reloadToken, setReloadToken] = React.useState(0);
-
-  const refetch = React.useCallback(() => setReloadToken((n) => n + 1), []);
-
-  const active = enabled && !!apiBase;
+  const url = enabled && apiBase ? `${apiBase.replace(/\/$/, '')}/usage` : undefined;
+  const [snapshot, setSnapshot] = React.useState(NOT_READ);
 
   React.useEffect(() => {
-    if (!active) {
-      setUsage(null);
-      setError(undefined);
-      setLoading(false);
-      return;
-    }
-    if (typeof fetch !== 'function') return; // non-browser env → stay inert (fail-soft)
-    let cancelled = false;
-    const url = `${apiBase!.replace(/\/$/, '')}/usage`;
-    setLoading(true);
-    authFetch(url, { method: 'GET', headers: { Accept: 'application/json' }, credentials: 'include' })
-      .then(async (res) => {
-        if (!res.ok) throw new Error(`Failed to load AI usage (${res.status})`);
-        return res.json();
-      })
-      .then((payload) => {
-        if (cancelled) return;
-        const parsed = parseUsage(payload);
-        setUsage(parsed);
-        setError(parsed ? undefined : new Error('Unrecognized AI usage response shape'));
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        // Fail-soft: keep no data; the indicator hides itself on null usage.
-        setUsage(null);
-        setError(err instanceof Error ? err : new Error(String(err)));
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
+    // Off, or a non-browser env: inert (fail-soft).
+    if (!url || typeof fetch !== 'function') return undefined;
+    const leave = store.join(url, setSnapshot);
     return () => {
-      cancelled = true;
+      leave();
+      setSnapshot(NOT_READ);
     };
-  }, [active, apiBase, reloadToken]);
+  }, [url]);
 
-  // Refetch on the chat engine's post-turn / 429 nudge, and on tab re-focus.
-  React.useEffect(() => {
-    if (!active || typeof window === 'undefined') return;
-    const onRefresh = () => refetch();
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') refetch();
-    };
-    window.addEventListener(AI_USAGE_REFRESH_EVENT, onRefresh);
-    document.addEventListener('visibilitychange', onVisible);
-    return () => {
-      window.removeEventListener(AI_USAGE_REFRESH_EVENT, onRefresh);
-      document.removeEventListener('visibilitychange', onVisible);
-    };
-  }, [active, refetch]);
+  const refetch = React.useCallback(() => {
+    if (url) store.refresh(url);
+  }, [url]);
 
-  return { usage, loading, error, refetch };
+  return { ...snapshot, refetch };
 }

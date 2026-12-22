@@ -2547,6 +2547,16 @@ export const PROVENANCE_WAIVERS: readonly ProvenanceWaiver[] = [
       'row\'s emitter, which imports the constant; a host\'s install door forwards the same verdict.',
   },
   {
+    package: '@objectstack/cli',
+    code: 'ACCESS_UPGRADE_CONFIRMATION_REQUIRED',
+    registeredUnder: '@objectstack/cloud-connection',
+    reason: 'Client-side synthesis: `os package publish --install` and `os deploy` read this refusal off a ' +
+      'control plane\'s answer, and when its dry run already reports the findings they stop before the install ' +
+      'and name the stop with the code the install would have answered (`utils/publish-access-upgrade.ts`), so ' +
+      'a script keyed on `refusal.code` matches either way. A CLI exit, no HTTP door; the serving door is ' +
+      'install-local\'s, which the cloud-connection row records.',
+  },
+  {
     package: '@objectstack/metadata-core',
     code: 'UPDATE_ID_MISMATCH',
     registeredUnder: '@objectstack/objectql',
