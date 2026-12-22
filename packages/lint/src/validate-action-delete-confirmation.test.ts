@@ -24,7 +24,7 @@ const deleteLine = (over: AnyRec = {}): AnyRec => ({
   locations: ['record_page'],
   confirmText: 'Delete this line?',
   variant: 'danger',
-  body: body("await ctx.api.object('invoice_line').delete(ctx.recordId);"),
+  body: body("await ctx.api.object('invoice_line').delete({ where: { id: ctx.recordId } });"),
   ai: { ...EXPOSED },
   ...over,
 });
@@ -71,8 +71,8 @@ describe('action-delete-unconfirmed', () => {
   it('reads `deleteMany`, a bound api and a bound handle, and names what the body calls', () => {
     const sources = [
       "await ctx.api.object('invoice_line').deleteMany({ where: { invoice: ctx.recordId } });",
-      "const { api } = ctx;\nawait api.object('invoice_line').delete(ctx.recordId);",
-      "const lines = ctx.api.object('invoice_line');\nawait lines.delete(ctx.recordId);",
+      "const { api } = ctx;\nawait api.object('invoice_line').delete({ where: { id: ctx.recordId } });",
+      "const lines = ctx.api.object('invoice_line');\nawait lines.delete({ where: { id: ctx.recordId } });",
     ];
     for (const source of sources) expect(judge(deleteLine({ body: body(source) })), source).toHaveLength(1);
     expect(judge(deleteLine({ body: body(sources[0]!) }))[0]!.message).toContain('deleteMany');
@@ -81,7 +81,7 @@ describe('action-delete-unconfirmed', () => {
   it('is silent for a body that deletes no record: other writes, a mention in text, a Map', () => {
     const sources = [
       "await ctx.api.object('capex_request').updateById(ctx.recordId, { status: 'cancelled' });",
-      "// ctx.api.object('x').delete(id)\nreturn \"ctx.api.object('x').delete(id)\";",
+      "// ctx.api.object('x').delete({})\nreturn \"ctx.api.object('x').delete({})\";",
       "const seen = new Map();\nseen.delete('x');\nreturn await ctx.api.object('x').find({});",
     ];
     for (const source of sources) expect(judge(deleteLine({ body: body(source) })), source).toEqual([]);

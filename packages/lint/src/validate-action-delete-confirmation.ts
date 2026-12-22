@@ -133,8 +133,7 @@ export function validateActionDeleteConfirmation(stack: AnyRec): ActionDeleteCon
       hint: declaredSafe
         ? 'If a person should confirm it, write `requiresConfirmation: true` in the action\'s `ai` block; ' +
           'if it is safe without one, nothing needs to change.'
-        : 'Add `requiresConfirmation: true` to the action\'s `ai` block (`confirmText` asks in the console only), ' +
-          'or write `false` there to state that it is safe without a person.',
+        : 'Add `requiresConfirmation: true` to the action\'s `ai` block; `confirmText` asks in the console only.',
     });
   };
 
