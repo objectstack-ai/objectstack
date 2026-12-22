@@ -79,7 +79,7 @@ import { externalPredicateWriteRefusal, isExternalDriverFloor } from './external
 import { ENGINE_UPDATE_REJECT_MESSAGE, engineUpdateDispatchRejectError, resolveEngineUpdateDispatch, scalarUpdateId } from './engine-update-dispatch.js';
 import type { EngineUpdateDispatchData, EngineUpdateDispatchInput } from './engine-update-dispatch.js';
 import { holdsOnlyFederatedAddress, withPayloadIdAsWhereReadsIt, withoutAddressOnFederatedWrite } from './engine-update-payload-id.js';
-import { assertExactPayloadId } from './exact-key-comparand.js';
+import { inexactPayloadIdRefusal } from './exact-key-comparand.js';
 import {
   ENGINE_UPDATE_OPTION_KEYS, ENGINE_WHERE_SLOTS, WRITE_PRECONDITION_OPTION, applyFormulaPlan, applyStoredExpressionsToPatch,
   computeStoredExpressions, declaredDatetimeLowering, foldEngineOptionAliases, formulaValuesFor, hydrateWriteFormulas,
@@ -261,7 +261,8 @@ export class UpdateFacet {
      // the `where` doors gave that one, so the engine's own rewrite is never
      // read below as two different rows.
      data = withPayloadIdAsWhereReadsIt(data, whereIdAsWritten, scalarUpdateId(options as EngineUpdateDispatchInput | undefined));
-     assertExactPayloadId(object, data);
+     const inexactId = inexactPayloadIdRefusal('update', object, this._registry.getObject(object), data);
+     if (inexactId) throw inexactId;
 
      // 1. Extract ID from data or where if it's a single update by ID.
      //    Only a SCALAR `where.id` means "update one row by primary key". An

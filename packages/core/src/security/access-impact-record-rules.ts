@@ -26,6 +26,12 @@
  * It names the object and the sets whose rules apply. It never evaluates a
  * rule, so it cannot say which records, or how many: a person MAY see fewer.
  *
+ * It says `*` in place of an object's name only where nothing but rules written
+ * for every object limits the person there, before the change and after it. An
+ * object with a rule of its own, its own default row scope included, is named
+ * even when the rule that comes or goes is written for every object: what
+ * happens there is not what happens to the others.
+ *
  * It decides no access. Applicability is read as the enforcement reads it
  * (`RLSCompiler.getApplicablePolicies` and the Layer 1 gate of
  * `computeLayeredRlsFilter`, `@objectstack/plugin-security`), and
@@ -44,7 +50,7 @@ const isRecord = (value: unknown): value is AnyRecord =>
 
 /** One object whose row-level rules a change alters for a person, and the sets that carry the rules involved. */
 export interface RecordRuleChange {
-  /** The object, or `*` where the rules are written for every object. */
+  /** The object, or `*` where only rules written for every object limit it, before and after. */
   readonly object: string;
   readonly permissionSets: string[];
 }
@@ -126,16 +132,22 @@ export interface RecordRuleComparison {
 
 const carriedBySets = (rules: Rules): boolean => [...rules.values()].some((r) => r.sets.size > 0);
 
+/** Every rule is written for every object: no rule of one object's own, nor its own default scope. */
+const allForEveryObject = (rules: Rules): boolean => [...rules.values()].every((r) => r.everyObject);
+
 /** Changes gathered per object, the sets of each merged. */
 class Changes {
   private readonly byObject = new Map<string, Set<string>>();
 
-  /** `rules` changed on `object`: names the sets that carry them, or, for the object's own scope, those of `cause`. */
-  add(object: string, rules: Rules, cause: Rules): void {
-    const carried = carriedBySets(rules);
-    const named = [...(carried ? rules : cause).values()];
+  /**
+   * `rules` changed on `object`: names the sets that carry them, or, for the
+   * object's own scope, those of `cause`. `across` is what limits the reads on
+   * the other side of the change.
+   */
+  add(object: string, rules: Rules, cause: Rules, across: Rules): void {
+    const named = [...(carriedBySets(rules) ? rules : cause).values()];
     if (named.length === 0) return;
-    const key = carried && named.every((r) => r.everyObject) ? '*' : object;
+    const key = allForEveryObject(rules) && allForEveryObject(across) ? '*' : object;
     const names = this.byObject.get(key) ?? new Set<string>();
     for (const rule of named) for (const name of rule.sets) names.add(name);
     this.byObject.set(key, names);
@@ -185,13 +197,13 @@ export function compareRecordRules(input: {
     const come = without(is.limits, was.limits);
     if (is.limits.size > 0 && (was.limits.size === 0 || gone.size > 0)) {
       const into = was.limits.size === 0 && carriedBySets(come) ? limited : reduced;
-      if (gone.size > 0) into.add(object, gone, is.held);
-      else into.add(object, come, was.held);
+      if (gone.size > 0) into.add(object, gone, is.held, is.limits);
+      else into.add(object, come, was.held, was.limits);
     }
     if (was.limits.size > 0 && (is.limits.size === 0 || come.size > 0)) {
       const into = is.limits.size === 0 && carriedBySets(gone) ? lifted : widened;
-      if (come.size > 0) into.add(object, come, was.held);
-      else into.add(object, gone, is.held);
+      if (come.size > 0) into.add(object, come, was.held, was.limits);
+      else into.add(object, gone, is.held, is.limits);
     }
   }
   return { limited: limited.list(), lifted: lifted.list(), reduced: reduced.list(), widened: widened.list() };
