@@ -30,6 +30,8 @@ import { assertEngineDeleteDispatch, assertEngineFindOnePredicate, assertEngineU
 import { inProcessSessionReadInput } from '@objectstack/types';
 import { AuthManager } from './auth-manager';
 import { runAtMountDoor } from './request-client-address';
+// Paid while the file is collected, not inside whichever case first reaches it.
+import '@objectstack/core/egress';
 
 const createMemoryEngine = () => {
   const tables = new Map<string, any[]>();
