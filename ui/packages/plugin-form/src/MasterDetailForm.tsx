@@ -33,7 +33,7 @@
 import React, { startTransition, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import type { BatchTransactionOperation, DataSource, GridFieldMetadata, I18nLabel } from '@object-ui/types';
-import { fieldReadOnlyByHand, resolveAffordance, runBatchTransaction } from '@object-ui/core';
+import { fieldReadOnlyByHand, resolveAffordance, type runBatchTransaction } from '@object-ui/core';
 import { isUntouchedNewRow, LineItemsField, preloadGridField, lookupAutofillByField, columnHelpByField, UNTOUCHED_NEW_ROW, useBooleanValueLabel, type BooleanValueLabel, type ColumnHelp, type GridColumn, type LookupAutofillByField } from '@object-ui/fields';
 import { Button, Card, CardContent, CardHeader, CardTitle, cn, toast } from '@object-ui/components';
 import {
@@ -65,6 +65,8 @@ import {
   type ChildSchema,
 } from './masterDetailTx';
 import { isSameStoredValue } from './sanitize';
+import { OCC_SAVE_KEPT_EDITING, useOccSave } from './occSave';
+import { masterDetailBaseRecords } from './masterDetailVersions';
 import { resolveInitialRecord } from './initialRecord';
 import { sectionEntryName } from './sectionFields';
 import { deriveDetail, lockColumnsByParentHandLock } from './deriveMasterDetail';
@@ -1951,6 +1953,9 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
     setSaving(false);
     clearSaveGuardTimer();
   }, [clearSaveGuardTimer]);
+  // objectstack#42729 — the batch carries each record's version, and a stale
+  // one opens the same conflict dialog the single-record forms open.
+  const { saveBatchWithOcc, conflictDialog } = useOccSave();
   /**
    * A batch is about to go out: hold the guard until its outcome. Also reached
    * by a submit that did not come through the Save button (an implicit
@@ -2416,7 +2421,30 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
         : 0;
       let res: Awaited<ReturnType<typeof runBatchTransaction>>;
       try {
-        res = await runBatchTransaction(dataSource, ops);
+        // objectstack#42729 — every update and delete carries the version of
+        // the record it addresses, as this form read it: a stale save is
+        // refused whole (409 CONCURRENT_UPDATE) instead of overwriting a newer
+        // one, and the conflict dialog decides. A create form reads nothing.
+        const outcome = await saveBatchWithOcc({
+          dataSource,
+          operations: ops,
+          baseRecords: editDetails
+            ? masterDetailBaseRecords(
+                ops,
+                parentIndex,
+                headerReadRef.current?.feed.record,
+                editDetails.map((d) => ({ childObject: d.input.childObject, original: d.input.original })),
+              )
+            : [],
+        });
+        // "Keep editing": nothing was written. The draft and every baseline
+        // stay as they were, the guard is released, and the header form skips
+        // its success path.
+        if (outcome.status === 'cancelled') {
+          releaseSave();
+          return OCC_SAVE_KEPT_EDITING;
+        }
+        res = outcome.result;
       } catch (err) {
         // A refusal on a placed collection marks the tab that holds it.
         const refused = refusedChildObjects(err, ops, parentIndex);
@@ -2464,7 +2492,7 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
       // create → parent is op 0; edit → echo the parent values back.
       return res?.results?.[0] ?? { ...parentData, id: schema.recordId };
     },
-    [dataSource, entries, schema.objectName, schema.recordId, isEdit, slotStore],
+    [dataSource, entries, schema.objectName, schema.recordId, isEdit, slotStore, saveBatchWithOcc, releaseSave],
   );
 
   /**
@@ -2795,6 +2823,7 @@ export const MasterDetailForm: React.FC<MasterDetailFormProps> = ({
           </div>
         </div>
       )}
+      {conflictDialog}
     </div>
     </UploadGateProvider>
   );

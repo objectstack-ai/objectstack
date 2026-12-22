@@ -250,6 +250,15 @@ export interface BatchTransactionOperation {
    * `{ $ref: <earlier op index> }` placeholder (see {@link BatchRef}).
    */
   data?: Record<string, any>;
+  /**
+   * `update` / `delete` only: the version token of the record as the caller
+   * read it (its `updated_at`), the batch's form of `update(..., { ifMatch })`.
+   * A stale token refuses the WHOLE batch with `409 CONCURRENT_UPDATE` and
+   * nothing is written; the refusal names the operation
+   * (`details.failedOperation.index`) and the record's `currentVersion`. Omit
+   * for an unguarded write. The server refuses it on a `create`.
+   */
+  expectedVersion?: string;
 }
 
 /**

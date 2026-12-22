@@ -305,6 +305,16 @@
         ""
       ]
     },
+    "api/CrossObjectBatchOperation": {
+      "sites": [
+        ""
+      ]
+    },
+    "api/CrossObjectBatchRequest": {
+      "sites": [
+        "operations.element"
+      ]
+    },
     "api/DatasetQueryBatchEntry": {
       "sites": [
         "options[0].data.drillScopes.valueType.lazy"

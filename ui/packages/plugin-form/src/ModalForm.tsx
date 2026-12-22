@@ -79,7 +79,7 @@ import { seedCreateValues } from './schemaDefaults';
 import { createWritePayload } from './writePayload';
 import { resolveInitialRecord } from './initialRecord';
 import { usePermissions } from '@object-ui/permissions';
-import { useOccSave } from './occSave';
+import { OCC_SAVE_KEPT_EDITING, useOccSave } from './occSave';
 import {
   NO_LOAD_FAILURES,
   RecordNotFoundError,
@@ -952,6 +952,8 @@ const ModalFormBody: React.FC<ModalFormProps> = ({
         // renderer `ObjectForm` routes to must check it FIRST, or a declared
         // host-owned write silently becomes an independent one (objectui#6176).
         result = await schema.submitHandler(writePayload);
+        // The host's conflict dialog ended in "Keep editing" (objectstack#42729).
+        if (result === OCC_SAVE_KEPT_EDITING) return;
       } else if (!dataSource) {
         // No route left: no host seam and no adapter. Refuse instead of reporting
         // success — the `catch` below hands this to `schema.onError` and rethrows.
