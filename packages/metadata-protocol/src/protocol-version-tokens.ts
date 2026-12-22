@@ -40,7 +40,7 @@ function simpleHash(str: string): string {
  * the version it compared then rides the write as the engine's `expect`, in the
  * UPDATE's or DELETE's own WHERE, so of several requests holding one token one
  * lands and the rest get this error. `versionPrecondition` and
- * `writeAtVersion` in `protocol-record-reads.ts` name the cases that still rest on the read alone.
+ * `settleLostVersion` in `protocol-record-reads.ts` name the cases that still rest on the read alone.
  * Versions compare at 1 ms, the grain a read of `updated_at` presents.
  */
 export class ConcurrentUpdateError extends Error {

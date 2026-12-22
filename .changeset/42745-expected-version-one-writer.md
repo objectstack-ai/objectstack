@@ -1,6 +1,6 @@
 ---
-'@objectstack/spec': minor
-'@objectstack/objectql': minor
+'@objectstack/spec': patch
+'@objectstack/objectql': patch
 '@objectstack/metadata-protocol': patch
 '@objectstack/plugin-security': patch
 ---

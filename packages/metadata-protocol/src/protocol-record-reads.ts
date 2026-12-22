@@ -25,7 +25,7 @@
  * since: `assertVersionOf`'s mismatch branch now hands a row the caller's own
  * read returns no row for to the write door instead of answering it (its
  * docblock in `protocol.ts` says why); a read that throws still propagates.
- * `versionPrecondition` and `writeAtVersion` (#42745) are new here, not moved.
+ * `versionPrecondition` and `settleLostVersion` (#42745) are new here, not moved.
  *
  * ## How the moved bodies reach the class
  *
@@ -268,7 +268,10 @@ export async function assertVersionMatch(
 /** The engine's by-id precondition as the data door sends it (`UpdatePreconditionOptions.expect`). */
 type VersionPrecondition = { readonly updated_at: string | number };
 
-/** The {@link ProtocolHost} members `versionPrecondition` and `writeAtVersion` read. */
+/** The parts of an `updateData` / `deleteData` request that name a record at a version. */
+type VersionedRequest = { object: string; id: string; expectedVersion?: string; context?: EngineQueryOptionsParsed['context'] };
+
+/** The {@link ProtocolHost} members `versionPrecondition` and `settleLostVersion` read. */
 type VersionPreconditionHost = Pick<ProtocolHost, 'assertVersionMatch' | 'engine' | 'getServicesRegistry' | 'probeRecord'>;
 
 /**
@@ -297,13 +300,11 @@ type VersionPreconditionHost = Pick<ProtocolHost, 'assertVersionMatch' | 'engine
  *    security layer refuses `expect` on it `403`, and this door has never
  *    refused such a caller's guarded write.
  */
-async function versionPrecondition(
+export async function versionPrecondition(
     host: VersionPreconditionHost,
-    object: string,
-    id: string,
-    expectedVersion: string | undefined,
-    context: EngineQueryOptionsParsed['context'],
+    request: VersionedRequest,
 ): Promise<VersionPrecondition | undefined> {
+    const { object, id, expectedVersion, context } = request;
     assertVersionTokenNotMalformed(expectedVersion);
     const expected = normaliseVersionToken(expectedVersion);
     if (!expected) return undefined;
@@ -330,15 +331,15 @@ async function versionPrecondition(
 }
 
 /**
- * [#42745] One by-id write under the caller's version token: `write` runs with
- * the {@link versionPrecondition}, or with none where there is nothing to
- * compare.
+ * [#42745] Settles a by-id write that failed under its {@link versionPrecondition}:
+ * throws the answer, or returns when the door is to issue the write once more,
+ * without the condition. Any error but the caller's lost compare is raised as it
+ * came.
  *
- * When the statement matched no row, the check is asked again, over the row as
- * it is now. The engine's refusal says only that the compare was lost; this
- * door's `409` also carries `currentVersion` and `currentRecord`, and the check
- * owns both. Where the check finds no conflict the request goes to the write
- * without the condition, which answers as it always has:
+ * The engine's refusal says only that the compare was lost; this door's `409`
+ * also carries `currentVersion` and `currentRecord`, and the check owns both, so
+ * the check is asked again over the row as it is now. Where it finds no conflict
+ * the write goes without the condition and answers as it always has:
  *
  *  - the row is gone, or out of the caller's sight: the write door's not-found;
  *  - the row still reads as the caller's version. Then nobody moved it, and its
@@ -346,27 +347,20 @@ async function versionPrecondition(
  *    stamped by an old release (`YYYY-MM-DD HH:MM:SS`, epoch milliseconds) is
  *    read as the ISO instant and stored as neither. A refusal here would never
  *    clear, since every reload reads that version again. The write stamps the
- *    canonical form, so it happens once per such row.
- *
- * `write` may therefore run twice, and the `before*` hooks with it.
+ *    canonical form, so it happens once per such row, and the `before*` hooks
+ *    run twice on it.
  */
-export async function writeAtVersion<T>(
+export async function settleLostVersion(
     host: VersionPreconditionHost,
-    request: { object: string; id: string; expectedVersion?: string; context?: EngineQueryOptionsParsed['context'] },
-    write: (expect: VersionPrecondition | undefined) => Promise<T>,
-): Promise<T> {
-    const { object, id, expectedVersion, context } = request;
-    const expect = await versionPrecondition(host, object, id, expectedVersion, context);
-    try {
-        return await write(expect);
-    } catch (e) {
-        // `precondition` tells the caller's compare from the engine's own claims,
-        // which share the code (objectql's `ConcurrentUpdateError`).
-        const lost = e as { code?: unknown; precondition?: unknown; recordId?: unknown } | null | undefined;
-        if (!expect || lost?.code !== 'CONCURRENT_UPDATE' || lost.precondition !== 'changed' || lost.recordId !== String(id)) throw e;
-        await host.assertVersionMatch(object, id, expectedVersion, context);
-        return write(undefined);
-    }
+    request: VersionedRequest,
+    expect: VersionPrecondition | undefined,
+    error: unknown,
+): Promise<void> {
+    // `precondition` tells the caller's compare from the engine's own claims,
+    // which share the code (objectql's `ConcurrentUpdateError`).
+    const lost = error as { code?: unknown; precondition?: unknown; recordId?: unknown } | null | undefined;
+    if (!expect || lost?.code !== 'CONCURRENT_UPDATE' || lost.precondition !== 'changed' || lost.recordId !== String(request.id)) throw error;
+    await host.assertVersionMatch(request.object, request.id, request.expectedVersion, request.context);
 }
 
 /** The body of `ObjectStackProtocolImplementation#readAsCaller`; the method's docblock there is its contract. */
