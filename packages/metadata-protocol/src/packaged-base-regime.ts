@@ -57,10 +57,7 @@
  *    `POST /security/permission-sets/:name/clone`, under a new name. Spelled as
  *    `plugin-security`'s own lock refusal spells that same path
  *    (`packaged-permission-set-lock.ts`), so one condition reads one way at
- *    every door. Then the in-place adjustment ADR-0168 D3.3 added: an
- *    administrator changes cells of an installed app's set in Setup, whose one
- *    write is `PUT /security/permission-sets/:name/adjustment`. It is no
- *    `clone` or `switchOff`, so it is the row's `adjust`;
+ *    every door;
  *  - `sharing_rule` — both (ADR-0131 D6 charts it under regime C): the clone is
  *    an organization rule under a new name, `POST /sharing/rules`, and the
  *    switch is the activation ledger's row, `POST /security/_activation/sharing_rule/:name`,
@@ -99,6 +96,11 @@
  *    `PUT /security/positions/:name/adjustment`, the only write of a
  *    `position_extension` row; the generic item doors refuse one, so the item
  *    type is not named.
+ *
+ * Both keep the clause that limb's own sentence says about the
+ * `OS_METADATA_WRITABLE` hatch, that it does not open a managed item: an
+ * operator who set it reads why it did nothing. They cite no ADR, which would
+ * not fit the REST door's bound beside it.
  *
  * ## The one origin-gated row
  *
@@ -184,12 +186,8 @@ export type PackagedBaseRegime = 'C' | 'origin-gated';
  * those: the union refuses a row naming neither.
  */
 export type PackagedBaseRegimeCRoutes =
-    & (
-        | { readonly clone: string; readonly switchOff?: string }
-        | { readonly clone?: string; readonly switchOff: string }
-    )
-    /** [ADR-0168 D3.3] The type's in-place adjustment, a whole sentence after the paths. */
-    & { readonly adjust?: string };
+    | { readonly clone: string; readonly switchOff?: string }
+    | { readonly clone?: string; readonly switchOff: string };
 
 /**
  * One type's row: its regime, and what that regime names for it — a Regime C
@@ -240,7 +238,6 @@ export const PACKAGED_BASE_REGIME: Readonly<Record<string, PackagedBaseRegimeRow
         routes: {
             clone: 'the "Save as new" action on the permission set, '
                 + 'or POST /api/v1/security/permission-sets/:name/clone with a new name',
-            adjust: "An installed app's set can also be adjusted in place, in Setup.",
         },
     },
     sharing_rule: {
@@ -276,10 +273,10 @@ const PACKAGED_BASE_DIFFERENCE: Readonly<Record<string, string>> = {
     object: "To add fields or validation rules (names ending in `__c`) to an installed app's object, or relabel it, "
         + "save an `object_extension` under its name in the app's paired `.custom` package "
         + '(PUT /api/v1/meta/object_extension/:name, body {extend, fields}). Kernel objects take none. '
-        + 'See docs/adr/0126-packaged-metadata-customization-model.md.',
+        + 'OS_METADATA_WRITABLE does not open a managed item.',
     position: "To change which permission sets an installed app's position grants, adjust the position in Setup "
         + '(PUT /api/v1/security/positions/:name/adjustment, body {addSets, removeSets}). '
-        + 'See docs/adr/0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md.',
+        + 'OS_METADATA_WRITABLE does not open a managed item.',
 };
 
 /** The type's row, read on the canonical type, or `undefined` when it declares no regime. */
@@ -308,7 +305,7 @@ function regimeCPrescription(routes: PackagedBaseRegimeCRoutes): string {
     const prescription = paths
         .map(([opening, following, rest], i) => (i === 0 ? opening : following) + rest)
         .join(', or ');
-    return `${prescription}. ${routes.adjust ? `${routes.adjust} ` : ''}See ${REGIME_C_ADR}.`;
+    return `${prescription}. See ${REGIME_C_ADR}.`;
 }
 
 /** [ADR-0126 §2] The decision record every Regime C sentence cites. */
@@ -384,7 +381,7 @@ export function isOriginGatedType(type: string): boolean {
  * (`truncateClientMessage`, `packages/rest/src/error-response.ts`), past which
  * the tail is truncated. Characters outside the item's name, save / removal:
  * `flow` 395 / 388, `action` 315 / 308 ([#30065] its declared-override save 398
- * with a 22-character pair id), `permission` 384 / 377,
+ * with a 22-character pair id), `permission` 301 / 294,
  * `datasource` 192 / 193, `sharing_rule` 390 / 383 — so a name of up to 88
  * characters arrives whole for every row (pinned). [#21944] A row's `hostOwned` name is a fixed, short name
  * with its own remedy (`default`: under 300 characters whole).

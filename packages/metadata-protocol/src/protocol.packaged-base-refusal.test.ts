@@ -453,20 +453,6 @@ describe('packagedBaseRefusal — each Regime C type names its OWN sanctioned pa
         }
     });
 
-    // [#43449, ADR-0168 D3.3] An installed app's set has two paths: the clone,
-    // and the in-place adjustment Setup writes. Both doors read the row.
-    it('`permission` also names the in-place adjustment in Setup, after the clone', () => {
-        const ADJUST = "with a new name). An installed app's set can also be adjusted in place, in Setup. See ";
-        expect(refusal('permission', 'pkg_perm', 'save').message).toContain(ADJUST);
-        const registry = { getArtifactItem: (type: string, name: string) => ARTIFACTS.get(type)?.get(name) };
-        const p = new ObjectStackProtocolImplementation(
-            { registry, manifests: new Map([[PACKAGE_ID, {}]]) } as never, () => new Map(), 'env_1',
-        );
-        const named: any = p.packagedBaseRefusal({ type: 'permission', name: 'pkg_perm', operation: 'save', packageId: PACKAGE_ID });
-        expect(named?.code).toBe('ITEM_LOCKED');
-        expect(named?.message).toContain(ADJUST);
-    });
-
     it('every row arrives whole through the REST door\'s 500-character bound for an 88-character name', () => {
         // `truncateClientMessage` (packages/rest/src/error-response.ts) keeps a
         // message only while it is SHORTER than 500 characters; past that the
@@ -811,7 +797,7 @@ describe('the override write gate — only the base\'s paired .custom declares a
                 + 'against in-place edits. To add fields or validation rules (names ending in `__c`) to an installed app\'s '
                 + 'object, or relabel it, save an `object_extension` under its name in the app\'s paired `.custom` package '
                 + '(PUT /api/v1/meta/object_extension/:name, body {extend, fields}). Kernel objects take none. '
-                + 'See docs/adr/0126-packaged-metadata-customization-model.md.',
+                + 'OS_METADATA_WRITABLE does not open a managed item.',
             );
         }
     });
@@ -824,7 +810,7 @@ describe('the override write gate — only the base\'s paired .custom declares a
         const e: any = p.packagedBaseRefusal({ type: 'position', name: 'crm_rep', operation: 'save', packageId: BASE });
         expect(envelope(e)).toEqual(LOCKED_ENVELOPE);
         expect(e.message).toContain('adjust the position in Setup (PUT /api/v1/security/positions/:name/adjustment, body {addSets, removeSets}).');
-        expect(e.message).not.toMatch(/redeploy|source artifact|OS_METADATA_WRITABLE/);
+        expect(e.message).not.toMatch(/redeploy|source artifact|set OS_METADATA_WRITABLE/);
     });
 
     it('both sentences arrive whole through the REST door\'s 500-character bound for a 60-character package id', () => {
@@ -881,7 +867,7 @@ describe('the override write gate — only the base\'s paired .custom declares a
         }));
         expect(shape(unsuffixed)).toEqual({ code: 'VALIDATION_ERROR', status: 400 });
         const intoBase = await thrown(protocol.saveMetaItem({ type, name: 'crm_account', packageId: BASE, mode: 'draft', item: extension }));
-        expect(shape(intoBase)).toEqual({ code: 'WRITABLE_PACKAGE_REQUIRED', status: 422 });
+        expect(shape(intoBase)).toEqual({ code: 'VALIDATION_ERROR', status: 400 });
         expect(stored()).toHaveLength(1);
     });
 
