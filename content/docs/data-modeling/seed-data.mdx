@@ -73,7 +73,7 @@ customer has since edited.
 |:-----|:---------|:---------|
 | `ignore` | **Default.** Create-only: insert a record whose row is missing (a boot or organization replay skips one a person [deleted](#a-deleted-seed-row-stays-deleted)), leave an existing row exactly as it is | Business and starter data the customer owns once it is loaded |
 | `upsert` | Create if new (a boot or organization replay skips one a person [deleted](#a-deleted-seed-row-stays-deleted)), and on **every** replay write each declared column back onto the matched row | Reference data the package must keep current |
-| `update` | Update only, skip if not found | Migration patches on existing rows |
+| `update` | Update only, skip if not found. A column another `upsert` or `update` dataset also sets on the same key must hold one value: see [the patch advice](#leave-mode-unset-for-data-the-customer-owns) | Migration patches on existing rows |
 
 Every mode matches on `externalId`, so a replay finds the row an earlier load wrote.
 Every record carries a value for each `externalId` field (`name` when the dataset
@@ -924,6 +924,19 @@ The default, `ignore`, is idempotent and never overwrites an edit. Declare a mod
 when the use case requires it — `upsert` for reference data the package keeps current
 (with `applyOn: 'create'` on the columns the customer or a job owns), or `update`
 for a migration patch on rows that already exist.
+
+A patch dataset may fill columns the seeding dataset leaves unset, and may run over
+rows an `ignore` dataset created. A column that an `upsert` dataset, or another
+`update` dataset, also sets on the same key is different: set it in one of the two
+only, or give both the same value. Two values never settle, because every load would
+write the row once with each, so wherever the load compares the two values it refuses
+the later record (`seed-record-key-repeated`), and `os validate` reports the pair
+first when both datasets are in the stack it reads. That holds inside one package and
+between two: there the record of the package later in the load order is the one
+refused, and a `secret` or `password` column both packages set on the key is refused
+whatever the two values are, so set that one in one package only. A reference column
+is not compared: two targets there are not refused, and the row is rewritten on every
+load.
 
 ### Declare a dependency no field expresses
 

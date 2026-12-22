@@ -60,13 +60,19 @@ it published.
 
 | Mode | Behavior | Use for |
 |:-----|:---------|:--------|
-| `ignore` (default) | Create-only: insert a missing row, leave a matched row as is. | Data the customer owns |
+| `ignore` (default) | Insert a missing row, leave a matched row as is. | Data the customer owns |
 | `upsert` | Insert if missing; every replay writes declared columns back. | Reference data kept current |
-| `update` | Update only existing rows; never create. | Patching existing config |
+| `update` | Update only existing rows. | Patching existing config |
 
 `insert` / `replace` are refused (every replay re-inserted each record). With
 no single natural key, keep the default mode and set a composite `externalId`
 (`['team', 'project']`), or `'id'` when the records carry their own ids.
+
+An `update` patch may set columns the seeding dataset leaves unset, or run over
+an `ignore` dataset's rows. A column an `upsert` or another `update` dataset
+also sets on that key: set it in one only, or (not `secret` / `password`) to one
+value in both, else the load refuses the later record where it compares them
+(`seed-record-key-repeated`).
 
 A seed replays on each boot, install and re-publish. AppPlugin's boot and organization
 replays (not a publish or package install) do not re-insert a keyed row a
@@ -95,17 +101,12 @@ defineSeed(Invoice, {
 **Never use `id`** for generated UUIDs — they
 differ across environments.
 
-Every record carries a value for each `externalId` field (each field of a
-list). One left blank (no value, `null` or
-`''`; whitespace is a value) fails `os validate` / `os build` and is refused
-at load in every mode: the result names
-the object, record index, field and fix, and the other records still load.
+Every record carries a value for each `externalId` field. One left blank (no
+value, `null` or `''`; whitespace is a value) fails `os validate` / `os build`
+and is refused at load in every mode: the result names the object, record
+index, field and fix, and the other records still load.
 
-| Scenario | Key |
-|:---------|:----|
-| Named entities (country, currency) | `'code'` / `'slug'` |
-| Users / contacts | `'email'` |
-| Externally sourced | `'external_id'` |
+Externally sourced rows key on `'external_id'`.
 
 ### Relationship references
 
@@ -149,9 +150,8 @@ never stored (a warning per dataset); the child rows compute it.
 ### Dynamic values (CEL)
 
 Any field value may be a CEL expression evaluated at install time against
-a single per-load pinned `now`. The **only** correct way to author time-based
-or identity-derived values: `new Date()` ships the author's clock to every
-customer.
+a single per-load pinned `now`. Never `new Date()`: it ships the author's
+clock to every customer.
 
 ```typescript
 import { cel } from '@objectstack/spec';
@@ -167,9 +167,8 @@ defineSeed(Opportunity, {
 });
 ```
 
-Stdlib in seed context: `now()`, `today()`, `daysFromNow(n)`, `daysAgo(n)`,
-`isBlank(v)`, `coalesce(v, fallback)`. Scope: `os.user`, `os.org`, `os.env`.
-See **objectstack-formula** for the full contract.
+Scope: `os.user`, `os.org`, `os.env`. Functions and the full contract:
+**objectstack-formula**.
 
 **Determinism gate:** two `os build` runs with no source change must
 produce byte-identical `dist/objectstack.json`.
