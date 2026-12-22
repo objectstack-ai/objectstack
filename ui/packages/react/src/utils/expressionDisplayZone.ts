@@ -19,13 +19,16 @@
  * that load on that identity would answer with a second request.
  */
 
-import { isValidElement, useSyncExternalStore } from 'react';
+import { useSyncExternalStore } from 'react';
 import { getDisplayTimeZone, subscribeDisplayTimeZone } from '@object-ui/core';
 
 /** Answers per authored object; an object still being walked answers `false`, which ends a cycle. */
 const answers = new WeakMap<object, boolean>();
 
-/** Whether any text in `value`, at any depth of its arrays and plain objects, names `DATEFORMAT`. */
+/**
+ * Whether any text in `value`, at any depth of its arrays and plain objects, names `DATEFORMAT`.
+ * A React element is not walked. `in` tells one without reading a member off an authored entry.
+ */
 function namesDateFormat(value: unknown): boolean {
   if (typeof value === 'string') return value.includes('DATEFORMAT');
   if (!value || typeof value !== 'object') return false;
@@ -33,7 +36,7 @@ function namesDateFormat(value: unknown): boolean {
   if (known !== undefined) return known;
   answers.set(value, false);
   const proto = Object.getPrototypeOf(value);
-  const authored = Array.isArray(value) || ((proto === Object.prototype || proto === null) && !isValidElement(value));
+  const authored = Array.isArray(value) || ((proto === Object.prototype || proto === null) && !('$$typeof' in value));
   const named = authored && Object.values(value).some(namesDateFormat);
   if (named) answers.set(value, true);
   return named;
