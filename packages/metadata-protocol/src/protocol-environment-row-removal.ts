@@ -16,9 +16,11 @@
  *    request naming the package could reset it ({@link environmentRowServedAt}).
  *
  * Both ask the read itself ({@link ProtocolHost.readMetaItemFace}) which stored
- * row it serves ({@link servedStoredRowOf}); no judgment of the holders, of a
- * disable or of a sealed type is restated here. Where the read refuses,
- * withholds or serves anything else, the delete answers as it did.
+ * row it serves ({@link servedStoredRowOf}). At the shipping package's address
+ * nothing is removed where the read refuses or serves anything else. Naming no
+ * package, one more case removes the package-less row though the read serves
+ * another item or none: only disabled packages hold rows beside it, and an
+ * enabled package ships the item ({@link bareRemovalTakesEnvironmentRow}).
  *
  * The removal at the shipping package's address runs the delete door once more
  * on the environment's row ({@link asEnvironmentRowRemoval}), so the version

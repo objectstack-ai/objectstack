@@ -254,8 +254,8 @@ type DeleteMetaItemRequest = {
      * {@link packagelessRowHeldBaseAddress}: there it removes the base's row,
      * as naming the base does), and with none removes the package-unbound
      * row ({@link packagelessAddress}). [#42323] Beside a disabled package's
-     * row it removes the package-unbound row, never the disabled package's
-     * ({@link bareRemovalTakesEnvironmentRow}).
+     * row, while an enabled package ships the item, it removes the
+     * package-unbound row, not the disabled package's ({@link bareRemovalTakesEnvironmentRow}).
      * [#23495] A draft discard naming none removes the draft a draft save
      * naming none writes ({@link packagelessDraftAddress}), the one the
      * per-item publish naming none promotes.

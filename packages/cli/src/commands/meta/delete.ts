@@ -202,7 +202,8 @@ export default class MetaDelete extends Command {
         + 'two or more packages hold the item: without it the server refuses with 409 '
         + 'RESOURCE_CONFLICT and names the packages. Other packages\' rows are left in place. '
         + 'When the package ships the item and stores no row of it, the environment\'s own '
-        + 'customization of the item is removed, if that is what the package\'s address serves.',
+        + 'customization of the item is removed, if that is what the package\'s address serves. '
+        + 'For a read-only package nothing is removed there: name its <package>.custom package.',
     }),
   };
 

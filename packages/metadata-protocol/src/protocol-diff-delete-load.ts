@@ -778,8 +778,9 @@ export class ProtocolDiffDeleteLoadFacet {
                 let draftAddress = request.packageId == null && targetState === 'draft'
                     ? await host.packagelessDraftAddress(singularTypeForRepo, request.name, member)
                     : undefined;
-                // [#42323] …and beside a disabled package's row or draft, the
-                // package-unbound draft, never the disabled package's
+                // [#42323] …and beside a disabled package's row or draft, while
+                // an enabled package ships the item, the package-unbound
+                // draft, not the disabled package's
                 // ({@link bareRemovalTakesEnvironmentRow}).
                 if (draftAddress !== undefined) {
                     const drafts = draftAddress.kind === 'ambiguous'

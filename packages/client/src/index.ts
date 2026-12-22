@@ -1271,7 +1271,10 @@ export interface DeleteMetaItemOptions {
      * prescribes. A named package that holds no row removes nothing
      * (`reset: false`), unless it ships the item and the read naming it serves
      * the environment's own customization of it: that row is then removed
-     * (`reset: true`), and the receipt's `message` says so.
+     * (`reset: true`), and the receipt's `message` says so. Where that package
+     * is read-only, its customizations belong to `<package>.custom` and nothing
+     * is removed: name that package instead, once `os migrate
+     * packageless-overlays` has moved the row there.
      *
      * Same member name, same `package` query key and same truthy guard as
      * {@link SaveMetaItemOptions.packageId}, the save door's address for the
