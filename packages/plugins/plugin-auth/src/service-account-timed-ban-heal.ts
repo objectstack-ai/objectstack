@@ -129,7 +129,9 @@ const idOf = (v: unknown): string | undefined => (typeof v === 'string' && v.len
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /**
- * The suspension cause for an account whose owner is not accountable in
+ * Why an account whose owner is not accountable is suspended, as the closed
+ * code it records (`sys_user.ban_cause`, #42235; the name predates the code):
+ * the suspension cause for an account whose owner is not accountable in
  * `organizationId`, the account's organization, or `undefined` when the owner
  * is: the cause the door that disabled the owner, or the owner's leaving,
  * writes today. Judged as the resume door judges it: a member of the
@@ -138,7 +140,7 @@ const errorText = (e: unknown): string => (e instanceof Error ? e.message : Stri
  * (`isDirectoryDeactivationBan`: its cause, or its English reason on a row
  * written before the cause existed).
  */
-export async function ownerSuspensionCause(
+export async function ownerSuspensionReason(
   engine: TimedBanHealEngine,
   ownerId: string | undefined,
   organizationId: string,
@@ -203,7 +205,7 @@ export async function healServiceAccountTimedBans(
           summary.retired.push(accountId);
           continue;
         }
-        const cause = await ownerSuspensionCause(engine, idOf(account.accountable_user_id), organizationId, nowMs);
+        const cause = await ownerSuspensionReason(engine, idOf(account.accountable_user_id), organizationId, nowMs);
         if (cause === undefined) {
           summary.leftLapsed.push(accountId);
           continue;

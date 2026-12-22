@@ -25,7 +25,7 @@
  *    holds now in the account's organization, or disabled by an administrator
  *    or the directory): suspended, with the cause the owner's state names
  *    (`sys_user.ban_cause`, no reason), judged by the one function the
- *    timed-ban re-judgement judges an owner with (`ownerSuspensionCause`,
+ *    timed-ban re-judgement judges an owner with (`ownerSuspensionReason`,
  *    `service-account-timed-ban-heal.ts`), the
  *    resume door's two checks in the same order. Each suspended account is
  *    named in one `warn` line; an administrator names a new owner
@@ -68,7 +68,7 @@ import {
 import { activeMemberships } from './service-account-doors.js';
 import { AGENT_PRINCIPAL_KIND, isAgentAccountRow } from './service-account-identity.js';
 import type { OwnerSuspensionCause } from './service-account-owner-leaves.js';
-import { ownerSuspensionCause, type TimedBanHealEngine } from './service-account-timed-ban-heal.js';
+import { ownerSuspensionReason, type TimedBanHealEngine } from './service-account-timed-ban-heal.js';
 
 /** Ledger row id of the one-time sweep. */
 export const SERVICE_ACCOUNT_DISABLED_OWNER_SWEEP_MIGRATION_ID = 'adr-0151-service-account-disabled-owner-sweep';
@@ -154,7 +154,7 @@ export async function sweepServiceAccountsOfDisabledOwners(
           summary.retired.push(accountId);
           continue;
         }
-        const cause = await ownerSuspensionCause(engine, idOf(account.accountable_user_id), organizationId, nowMs);
+        const cause = await ownerSuspensionReason(engine, idOf(account.accountable_user_id), organizationId, nowMs);
         if (cause === undefined) {
           summary.leftRunning += 1;
           continue;
