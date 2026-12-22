@@ -260,7 +260,7 @@ export interface AvatarSchema extends BaseSchema {
    * `packages/plugin-chatbot/src/renderer.tsx` is the kind of prefix hit grep
    * scores. Every read is filed under the TYPE of the object it is read from;
    * this declaration carries none. What the renderer DOES read off this node:
-   * `alt`, `fallback`, `src` (in
+   * `alt`, `fallback`, `shape`, `size`, `src` (in
    * `packages/components/src/renderers/data-display/avatar.tsx`).
    *
    * Before objectui#9256 tombstoned them here, `body` and `children` were both
@@ -286,7 +286,7 @@ export interface AvatarSchema extends BaseSchema {
    * `packages/plugin-chatbot/src/renderer.tsx` is the kind of prefix hit grep
    * scores. Every read is filed under the TYPE of the object it is read from;
    * this declaration carries none. What the renderer DOES read off this node:
-   * `alt`, `fallback`, `src` (in
+   * `alt`, `fallback`, `shape`, `size`, `src` (in
    * `packages/components/src/renderers/data-display/avatar.tsx`).
    *
    * Before objectui#9256 tombstoned them here, `body` and `children` were both

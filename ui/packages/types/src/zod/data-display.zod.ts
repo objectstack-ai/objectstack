@@ -156,14 +156,14 @@ export const AvatarSchema = BaseSchema.extend({
     + 'TypeScript type checker across all 24 registering packages, no renderer read consumes `body` or '
     + '`children` for this node, and `SchemaRenderer` strips both out of the props bag it spreads. An '
     + 'authored value therefore rendered NOTHING — no render-time error or warning and no element; only the parser tier\'s `not-a-container` warning (objectui#9910) noticed it. '
-    + 'What it renders instead: `alt`, `fallback`, `src`.',
+    + 'What it renders instead: `alt`, `fallback`, `shape`, `size`, `src`.',
   ),
   children: retirementTombstone(
     'REFUSED (objectui#9256, ADR-0049) — `avatar` reads NEITHER content channel: measured with the '
     + 'TypeScript type checker across all 24 registering packages, no renderer read consumes `body` or '
     + '`children` for this node, and `SchemaRenderer` strips both out of the props bag it spreads. An '
     + 'authored value therefore rendered NOTHING — no render-time error or warning and no element; only the parser tier\'s `not-a-container` warning (objectui#9910) noticed it. '
-    + 'What it renders instead: `alt`, `fallback`, `src`.',
+    + 'What it renders instead: `alt`, `fallback`, `shape`, `size`, `src`.',
   ),
 });
 
