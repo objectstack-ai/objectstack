@@ -58,8 +58,12 @@ export default defineAgent({
   `free_plan`, `agent_disabled`, `agent_inactive`, `no_trigger` (none
   published), `no_account`, `account_suspended`, `account_retired`,
   `no_seat`, `paused`; `free_plan` and `no_seat` are the host's.
+- **Existing records** ☁️. A trigger never reaches records saved before it. At
+  the foot of the **Background** tab an administrator picks up to 500 of them
+  and the published agent runs once on each, one at a time, as the bound
+  account. It needs `writeBack`, an account and the switch, and no `trigger`.
 - **The Runs tab** ☁️ shows each run's `trigger`: `record_create` or
-  `record_update` in the background. A run a check stopped is `skipped`,
+  `record_update` in the background, `batch` for picked existing records. A run a check stopped is `skipped`,
   called no model and carries a `skipReason`; for a bound that is
   `same_agent`, `chain_cap` or `rate`, and `chainRootRunId` names the chain's
   first run.

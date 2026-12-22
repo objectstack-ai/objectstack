@@ -1,5 +1,6 @@
 import type { LookupColumnDef } from '@object-ui/types';
 import { isSystemManagedField } from '@object-ui/types';
+import type { RecordPickerFilterColumn } from './RecordPickerDialog.js';
 
 /**
  * Field types that don't render usefully as a compact picker column (large
@@ -105,6 +106,32 @@ export function deriveLookupColumns(
 
   const ordered = dedupe([displayField, ...candidates]);
   return ordered.slice(0, max).map(toCol);
+}
+
+/** The filter input each column type gets; a type not named here is not filterable. */
+const FILTER_TYPE_BY_COLUMN_TYPE: Readonly<Record<string, RecordPickerFilterColumn['type']>> = {
+  text: 'text',
+  number: 'number',
+  currency: 'number',
+  percent: 'number',
+  select: 'select',
+  status: 'select',
+  date: 'date',
+  datetime: 'date',
+  boolean: 'boolean',
+};
+
+/** The Record Picker's filter-bar columns for its typed picker columns, in their order. */
+export function deriveFilterColumns(
+  columns: ReadonlyArray<string | LookupColumnDef> | undefined,
+): RecordPickerFilterColumn[] {
+  const out: RecordPickerFilterColumn[] = [];
+  for (const column of columns ?? []) {
+    if (typeof column === 'string' || !column.type) continue;
+    if (!Object.hasOwn(FILTER_TYPE_BY_COLUMN_TYPE, column.type)) continue;
+    out.push({ field: column.field, label: column.label, type: FILTER_TYPE_BY_COLUMN_TYPE[column.type]! });
+  }
+  return out;
 }
 
 /**

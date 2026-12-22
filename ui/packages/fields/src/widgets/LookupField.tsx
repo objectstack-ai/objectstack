@@ -34,7 +34,7 @@ import type { RecordPickerFilterColumn } from './RecordPickerDialog.js';
 import { PeoplePicker } from './PeoplePicker.js';
 import { useRecordQuery } from './useRecordQuery.js';
 import { objectResolvesSearch } from './searchOffer.js';
-import { deriveLookupColumns, lookupRowFieldCandidates, pickLookupRowFields } from './deriveLookupColumns.js';
+import { deriveFilterColumns, deriveLookupColumns, lookupRowFieldCandidates, pickLookupRowFields } from './deriveLookupColumns.js';
 import { readFileValue } from './file-value.js';
 import { buildExpandFields, declaredNameField, getRecordDisplayName, mergeFilterNodes, resolveAffordance, resolveNameField, toPredicateRecord, withoutDeniedFields } from '@object-ui/core';
 import { getRecentLookupIds, pushRecentLookupId } from './recentLookups.js';
@@ -282,27 +282,6 @@ function parseReferenceObjectString(v: any): Record<string, any> | null {
   } catch {
     return null;
   }
-}
-
-/**
- * Map a LookupColumnDef.type to a filter input type for the filter bar.
- * Returns undefined if the field type is not filterable.
- */
-function mapFieldTypeToFilterType(
-  fieldType: string,
-): RecordPickerFilterColumn['type'] | undefined {
-  const mapping: Record<string, RecordPickerFilterColumn['type']> = {
-    text: 'text',
-    number: 'number',
-    currency: 'number',
-    percent: 'number',
-    select: 'select',
-    status: 'select',
-    date: 'date',
-    datetime: 'date',
-    boolean: 'boolean',
-  };
-  return mapping[fieldType];
 }
 
 /**
@@ -825,14 +804,7 @@ export function LookupField({ value, onChange, field, readonly, error: fieldErro
 
   // Derive filter-bar columns from any typed picker columns.
   const filterColumns = useMemo<RecordPickerFilterColumn[] | undefined>(() => {
-    if (!pickerColumns) return undefined;
-    const cols: RecordPickerFilterColumn[] = [];
-    for (const c of pickerColumns) {
-      if (typeof c === 'object' && c.type) {
-        const filterType = mapFieldTypeToFilterType(c.type);
-        if (filterType) cols.push({ field: c.field, label: c.label, type: filterType });
-      }
-    }
+    const cols = deriveFilterColumns(pickerColumns);
     return cols.length > 0 ? cols : undefined;
   }, [pickerColumns]);
 

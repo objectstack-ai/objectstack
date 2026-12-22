@@ -66,6 +66,7 @@ const TRIGGER_KEY: Record<NonNullable<AiAgentRun['trigger']>, string> = {
   test_panel: 'engine.agentRun.runs.trigger.testPanel',
   record_create: 'engine.agentRun.runs.trigger.recordCreate',
   record_update: 'engine.agentRun.runs.trigger.recordUpdate',
+  batch: 'engine.agentRun.runs.trigger.batch',
 };
 
 /** The skip reasons a bound of ADR-0165 D6 gives: their rows link to the chain's first run. */
@@ -224,6 +225,18 @@ export function failureReasonText(reason: AiAgentRunFailureReason, locale?: stri
   return tr(FAILURE_KEY[reason], locale);
 }
 
+/** The words that name the save a run started on; a batch's run started on none (#42990). */
+const BATCH_SKIP_KEY: Partial<Record<AiAgentRunSkipReason, string>> = {
+  agent_changed: 'engine.agentBatch.reason.agentChanged',
+  expired: 'engine.agentBatch.reason.expired',
+};
+
+/** {@link skipReasonText} for a run a batch over existing records started. */
+export function batchSkipReasonText(reason: AiAgentRunSkipReason, locale?: string): string {
+  const key = BATCH_SKIP_KEY[reason];
+  return key ? tr(key, locale) : skipReasonText(reason, locale);
+}
+
 /**
  * The reason line under a failed or skipped run, or null. A failed run reads
  * its failure word in the display language; with no word (a producer that
@@ -231,7 +244,9 @@ export function failureReasonText(reason: AiAgentRunFailureReason, locale?: stri
  * producer's own sentence, `error.message`.
  */
 function reasonOf(run: AiAgentRun, locale?: string): string | null {
-  if (run.status === 'skipped' && run.skipReason) return skipReasonText(run.skipReason, locale);
+  if (run.status === 'skipped' && run.skipReason) {
+    return (run.trigger === 'batch' ? batchSkipReasonText : skipReasonText)(run.skipReason, locale);
+  }
   if (run.status === 'failed' && run.error?.reason) return failureReasonText(run.error.reason, locale);
   if (run.status === 'failed' && run.error?.message) return run.error.message;
   return null;

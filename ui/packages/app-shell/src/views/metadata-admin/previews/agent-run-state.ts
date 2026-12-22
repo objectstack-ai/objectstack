@@ -19,9 +19,9 @@ export const AGENT_RUNS_PAGE_SIZE = 50;
  * The filter chips of the runs list, each one a server-side filter of the
  * runs route (no chip narrows only the rows already loaded).
  */
-export type AgentRunsFilter = 'all' | 'background' | 'test_panel' | 'written' | 'skipped' | 'failed';
+export type AgentRunsFilter = 'all' | 'background' | 'batch' | 'test_panel' | 'written' | 'skipped' | 'failed';
 
-export const AGENT_RUNS_FILTERS: readonly AgentRunsFilter[] = ['all', 'background', 'test_panel', 'written', 'skipped', 'failed'];
+export const AGENT_RUNS_FILTERS: readonly AgentRunsFilter[] = ['all', 'background', 'batch', 'test_panel', 'written', 'skipped', 'failed'];
 
 /** What the runs list asks the route for: a chip, and optionally one agent chain. */
 export interface AgentRunsSelection {
@@ -36,6 +36,9 @@ export function runsQueryFor(selection: AgentRunsSelection): AiAgentRunsQuery {
   switch (selection.filter) {
     case 'background':
       query.trigger = 'background';
+      break;
+    case 'batch':
+      query.trigger = 'batch';
       break;
     case 'test_panel':
       query.trigger = 'test_panel';

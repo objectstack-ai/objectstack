@@ -133,6 +133,14 @@ export type AgentBatchesState =
   /** `current` is the newest batch, with its problems once they were read. */
   | { status: 'ready'; batches: readonly AgentBatchSummary[]; current: AiAgentBatch | null };
 
+/**
+ * Whether a batch's counts can still change: while it runs, and after a stop
+ * while the record that was running then has not ended.
+ */
+export function isBatchLive(batch: AgentBatchSummary): boolean {
+  return batch.status === 'running' || batch.running > 0;
+}
+
 /** Install one batch's newest reading over the list's row of it, or as its first row. */
 function withBatch(state: AgentBatchesState, batch: AiAgentBatch): AgentBatchesState {
   const { problems: _problems, ...summary } = batch;
@@ -147,10 +155,10 @@ function withBatch(state: AgentBatchesState, batch: AiAgentBatch): AgentBatchesS
 
 /**
  * The agent's batches: the list once, then the newest batch with its problems,
- * read again every {@link AGENT_BATCH_POLL_MS} while it runs. A poll that
+ * read again every {@link AGENT_BATCH_POLL_MS} while it is live. A poll that
  * fails keeps what is shown and is tried again. `reload` reads the list
  * again; `install` puts in the batch a start or a stop answered. `onEnded` is
- * called when a batch seen running has ended.
+ * called when a batch seen live no longer is.
  */
 export function useAgentBatches(
   agentName: string,
@@ -189,7 +197,7 @@ export function useAgentBatches(
   }, [agentName, reloadKey]);
 
   const current = state.status === 'ready' ? state.current : null;
-  const runningId = current?.status === 'running' ? current.id : null;
+  const runningId = current && isBatchLive(current) ? current.id : null;
   React.useEffect(() => {
     if (!runningId) return;
     const controller = new AbortController();
@@ -200,7 +208,7 @@ export function useAgentBatches(
       if (controller.signal.aborted) return;
       if (one.kind === 'ok' && installs.current === startedAfter) {
         setState((prev) => withBatch(prev, one.data));
-        if (one.data.status !== 'running') {
+        if (!isBatchLive(one.data)) {
           onEndedRef.current?.();
           return;
         }

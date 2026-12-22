@@ -588,6 +588,24 @@ defineAgent({
   record and any budget are the deployment's). Give each agent a `condition` the
   other's answer leaves false.
 
+### Running an agent on records that already exist
+
+A trigger starts on a save, so records saved before it was published stay as they were.
+Where the deployment runs agents in the background, an administrator can catch them up:
+on the agent's page in Studio, at the foot of the **Background** tab, pick up to 500
+records of the `writeBack` object. Studio first says how many records there are, how many
+the AI service account cannot read, which fields are written, how many values are
+replaced, and about how long it takes. Nothing runs until you confirm.
+
+- The **published** agent runs once on each record, one at a time, as the bound AI
+  service account. Runs started by a save go first. It needs no `trigger`.
+- You can leave the page. It shows how many records are done, failed, skipped and left,
+  and the reason for each one that failed or was skipped.
+- **Stop** keeps the records not started yet from being run. What was written stays
+  written, and the record running at that moment may still be written.
+- One batch runs at a time for each agent. A record whose turn does not come before the
+  batch's time runs out is skipped.
+
 <Callout type="warn">
 **The open-source framework runs no agent in the background.** The trigger is valid
 metadata there and stays idle: with no background runner registered, no trigger is
