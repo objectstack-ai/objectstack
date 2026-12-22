@@ -61,10 +61,9 @@ export function servedCustomizationOf(
 }
 
 /** The package list as listed, or `null` while it is read or when the read failed. */
-export function useListedPackageManifests(enabled: boolean): ReadonlyMap<string, ListedPackageManifest> | null {
+function useListedPackageManifests(): ReadonlyMap<string, ListedPackageManifest> | null {
   const [listed, setListed] = React.useState<ReadonlyMap<string, ListedPackageManifest> | null>(null);
   React.useEffect(() => {
-    if (!enabled) return;
     let cancelled = false;
     fetchListedPackageManifests().then(
       (manifests) => {
@@ -76,9 +75,17 @@ export function useListedPackageManifests(enabled: boolean): ReadonlyMap<string,
     return () => {
       cancelled = true;
     };
-  }, [enabled]);
-  return enabled ? listed : null;
+  }, []);
+  return listed;
 }
+
+/**
+ * The mark in a page's header row: not on a phone, where no item is designed
+ * (the design mode is not offered, and Studio is built for a desktop screen)
+ * and the row holds the title and one action; above that it shortens before
+ * it pushes the header's actions.
+ */
+export const PAGE_HEADER_MARK = 'hidden min-w-0 shrink md:inline-flex';
 
 /** The metadata client calls Restore makes. */
 export type RestoreClient = Pick<MetadataClient, 'getDraft' | 'reset'>;
@@ -114,6 +121,7 @@ export function PackagedItemCustomizationMark({
   client,
   unsavedEdit = false,
   disabled = false,
+  className,
   onRestored,
 }: {
   type: string;
@@ -128,12 +136,14 @@ export function PackagedItemCustomizationMark({
   unsavedEdit?: boolean;
   /** A save is on the wire. */
   disabled?: boolean;
+  /** How the mark sits in the host's row; {@link PAGE_HEADER_MARK} in a page's header. */
+  className?: string;
   /** The shipped item is served again: re-read what the page draws. */
   onRestored?: () => void;
 }): React.ReactElement {
   const locale = useMetadataLocale();
   const walled = useCustomizeDoorWalled();
-  const listed = useListedPackageManifests(true);
+  const listed = useListedPackageManifests();
   const [asking, setAsking] = React.useState<{ hasDraft: boolean } | null>(null);
   const [busy, setBusy] = React.useState(false);
   const { base, basedOn } = customization;
@@ -173,6 +183,7 @@ export function PackagedItemCustomizationMark({
         locale={locale}
         onRestore={walled ? undefined : () => void ask()}
         restoreDisabled={busy || disabled}
+        className={className}
       />
       <StudioRestoreOriginalDialog
         open={asking !== null}

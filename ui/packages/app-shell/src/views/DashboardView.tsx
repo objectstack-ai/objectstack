@@ -54,7 +54,7 @@ import {
 import { StudioReturnButton, useStudioReturnPath } from './StudioReturnButton.js';
 import { useInSetupApp } from '../console/setupApp.js';
 import { useCustomizeDoorWalled } from './studio-design/customizeOverride.js';
-import { PackagedItemCustomizationMark, servedCustomizationOf } from './PackagedItemCustomizationMark.js';
+import { PAGE_HEADER_MARK, PackagedItemCustomizationMark, servedCustomizationOf } from './PackagedItemCustomizationMark.js';
 import { readDashboardEditArrival, withoutDashboardEditArrival } from '../layout/designModeArrival.js';
 
 /**
@@ -434,6 +434,7 @@ export function DashboardView({ dataSource }: { dataSource?: any }) {
       client={metadataClient}
       unsavedEdit={edit.dirty}
       disabled={designMode?.saving ?? false}
+      className={PAGE_HEADER_MARK}
       onRestored={edit.reopen}
     />
   );

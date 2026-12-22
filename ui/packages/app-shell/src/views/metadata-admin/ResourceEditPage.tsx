@@ -86,9 +86,8 @@ import {
   PackagedItemReadOnlyBanner,
   packagedItemReadOnlyOwner,
   packagedItemReadOnlyReason,
-  useListedPackageLabel,
 } from './packagedItemReadOnly.js';
-import { PackagedItemCustomizationMark, servedCustomizationOf } from '../PackagedItemCustomizationMark.js';
+import { PAGE_HEADER_MARK, PackagedItemCustomizationMark, servedCustomizationOf } from '../PackagedItemCustomizationMark.js';
 import {
   ItemToolTabPanel,
   ItemToolTabStrip,
@@ -2123,7 +2122,6 @@ function MetadataResourceEditPageImpl({
     binding: readActivePackageBinding(),
     layered,
   });
-  const packagedOwnerName = useListedPackageLabel(packagedOwner);
   const canWrite = itemWritable && canAuthor && !walled && !hostReadOnly && packagedOwner === null && !draftRefused;
   // Auto-enable design mode for designer-capable types. We do this once
   // per (type,name) navigation so the user lands in the productive
@@ -3240,6 +3238,7 @@ function MetadataResourceEditPageImpl({
       label={itemLabel}
       customization={customization}
       client={client}
+      className={PAGE_HEADER_MARK}
       onRestored={() => setReloadKey((k) => k + 1)}
     />
   );
@@ -3270,13 +3269,16 @@ function MetadataResourceEditPageImpl({
           apiName={createMode ? undefined : name}
           typeLabel={translateMetadataType(type, locale, entry?.label ?? type)}
           packageLabel={packageLabel}
-          meta={
-            <>
-              <WritabilityBadge entry={entry} readOnly={hostReadOnly || packagedOwner !== null} locale={locale} compact readOnlyHint={hostReadOnlyHint} />
-              {customizationMark}
-            </>
+          meta={<WritabilityBadge entry={entry} readOnly={hostReadOnly || packagedOwner !== null} locale={locale} compact readOnlyHint={hostReadOnlyHint} />}
+          // The mark leads the actions, where Studio's own item editor draws it.
+          primaryAction={
+            extras.actions || customizationMark ? (
+              <div className="flex items-center gap-1">
+                {customizationMark}
+                {extras.actions}
+              </div>
+            ) : undefined
           }
-          primaryAction={extras.actions ? <div className="flex items-center gap-1">{extras.actions}</div> : undefined}
           tabs={extras.tabs}
           // objectstack#36892 — the header's Esc is document-wide and yields
           // only to an event already handled. The canvas fullscreen is no
@@ -3408,7 +3410,7 @@ function MetadataResourceEditPageImpl({
     if (isLocked) return [lockBannerTitle(layered?.lock, locale), lockReason].filter(Boolean).join(' ');
     if (declarationOnly) return t(`engine.catalog.declaredOnly.hint.${type}`, locale);
     if (!canAuthor) return t('engine.edit.capabilityReadOnly', locale);
-    if (packagedOwner !== null) return packagedItemReadOnlyReason(packagedOwnerName.label, locale);
+    if (packagedOwner !== null) return packagedItemReadOnlyReason(packagedOwner, locale);
     if (showArtifactLockedBanner) return tFormat('engine.edit.artifactLockedBanner', locale, { type });
     return tFormat('engine.edit.readOnlyTypeBanner', locale, { flag: 'OS_METADATA_WRITABLE', type });
   })();
@@ -3853,8 +3855,6 @@ function MetadataResourceEditPageImpl({
                 type={type}
                 name={name}
                 packageId={packagedOwner}
-                packageLabel={packagedOwnerName.label}
-                listed={packagedOwnerName.listed}
                 locale={locale}
               />
             )}

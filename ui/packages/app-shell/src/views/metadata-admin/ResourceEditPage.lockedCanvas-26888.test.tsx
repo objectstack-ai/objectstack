@@ -97,10 +97,14 @@ registerBuiltinDesigners();
 afterEach(() => {
   cleanup();
   layered.editable = true;
+  window.history.replaceState(null, '', '/');
 });
 
 async function openObject(editable: boolean) {
   layered.editable = editable;
+  // Bound to the customization package: with no package bound, a packaged item
+  // is read-only here whatever its lock (objectstack#42831).
+  window.history.replaceState(null, '', '/?package=app.objectstack.hotcrm.custom');
   render(
     <MemoryRouter initialEntries={['/metadata/object/crm_account']}>
       <MetadataResourceEditPage type="object" name="crm_account" />

@@ -46,7 +46,7 @@ import '@objectstack/lint';
 import '@objectstack/metadata-core';
 import '@objectstack/formula/formula-return';
 import '@objectstack/formula/eval-permissions';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import type { RichMetadataTypeEntry } from './useMetadata';
@@ -158,9 +158,16 @@ function StubPreview({ editing }: MetadataPreviewProps) {
 registerMetadataPreview('agent', StubPreview);
 registerMetadataPreview('view', StubPreview);
 
+// Bound to the customization package, as the page is where a packaged item is
+// written: with no package bound the editor is read-only whatever these gates
+// answer (objectstack#42831, `ResourceEditPage.packagelessWriteClosed-28576`).
+beforeEach(() => {
+  window.history.replaceState(null, '', `/?package=${PKG}.custom`);
+});
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  window.history.replaceState(null, '', '/');
 });
 
 /** `agent` for the hatch cases (no runtime create, as the registry declares); `view` for the CONTROL. */

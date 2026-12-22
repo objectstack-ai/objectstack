@@ -25,7 +25,6 @@
 import * as React from 'react';
 import { Link } from 'react-router-dom';
 import { Lock } from 'lucide-react';
-import { useListedPackageManifests } from '../PackagedItemCustomizationMark.js';
 import { studioMetadataItemAddress } from '../studio-design/studioAddress.js';
 import { t, tFormat } from './i18n.js';
 
@@ -49,34 +48,27 @@ export function packagedItemReadOnlyOwner({ packaged, binding, layered }: Packag
   return typeof owner === 'string' && owner ? owner : null;
 }
 
-/** Why the page saves nothing, as the sentence the notice and the panels give. */
-export function packagedItemReadOnlyReason(packageLabel: string, locale: string): string {
-  return tFormat('engine.edit.packagedReadOnlyHint', locale, { package: packageLabel });
-}
-
-/** The package's name as the package list has it, its id until then; `listed` once the list holds it. */
-export function useListedPackageLabel(packageId: string | null): { label: string; listed: boolean } {
-  const manifest = useListedPackageManifests(packageId !== null)?.get(packageId ?? '');
-  return { label: manifest?.name ?? packageId ?? '', listed: manifest !== undefined };
+/**
+ * Why the page saves nothing, as the sentence the notice and the panels give.
+ * The package is called by its id, as this page's header calls it.
+ */
+export function packagedItemReadOnlyReason(packageId: string, locale: string): string {
+  return tFormat('engine.edit.packagedReadOnlyHint', locale, { package: packageId });
 }
 
 /**
  * The notice: the package that ships the item, and the way to its page in
- * that package. No link to a package Studio does not list: its page would not open.
+ * that package, the page a row of the cross-package list opens.
  */
 export function PackagedItemReadOnlyBanner({
   type,
   name,
   packageId,
-  packageLabel,
-  listed,
   locale,
 }: {
   type: string;
   name: string;
   packageId: string;
-  packageLabel: string;
-  listed: boolean;
   locale: string;
 }): React.ReactElement {
   return (
@@ -85,16 +77,14 @@ export function PackagedItemReadOnlyBanner({
       className="text-xs text-amber-800 border border-amber-300/70 bg-amber-50/70 rounded-md px-3 py-2.5 dark:text-amber-200 dark:border-amber-700/40 dark:bg-amber-950/20 flex items-start gap-2"
     >
       <Lock className="h-3.5 w-3.5 mt-0.5 shrink-0" aria-hidden="true" />
-      <span className="min-w-0 flex-1">{packagedItemReadOnlyReason(packageLabel, locale)}</span>
-      {listed && (
-        <Link
-          to={studioMetadataItemAddress(packageId, type, name)}
-          data-testid="packaged-item-open-package"
-          className="shrink-0 font-medium underline underline-offset-2 hover:no-underline"
-        >
-          {t('engine.edit.packagedReadOnlyOpen', locale)}
-        </Link>
-      )}
+      <span className="min-w-0 flex-1">{packagedItemReadOnlyReason(packageId, locale)}</span>
+      <Link
+        to={studioMetadataItemAddress(packageId, type, name)}
+        data-testid="packaged-item-open-package"
+        className="shrink-0 font-medium underline underline-offset-2 hover:no-underline"
+      >
+        {t('engine.edit.packagedReadOnlyOpen', locale)}
+      </Link>
     </div>
   );
 }

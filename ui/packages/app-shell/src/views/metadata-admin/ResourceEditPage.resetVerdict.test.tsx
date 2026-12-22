@@ -161,6 +161,7 @@ async function clickAndConfirm(btn: HTMLElement) {
 
 afterEach(() => {
   cleanup();
+  window.history.replaceState(null, '', '/');
   vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
@@ -170,7 +171,9 @@ afterEach(() => {
  * Every fixture carries a non-null `overlay` — the button only renders for
  * an entry that HAS a customization to reset or delete.
  */
-async function mountWithEnvelope(layered: Record<string, unknown>) {
+async function mountWithEnvelope(layered: Record<string, unknown>, binding?: string) {
+  // The package the page's writes name, read off the window's address.
+  if (binding) window.history.replaceState(null, '', `${START_PATH}?package=${binding}`);
   layeredImpl.current = vi.fn(async () => layered);
   render(editorUnderRoute());
   await waitFor(() => expect(mockClient.layered).toHaveBeenCalled());
@@ -199,6 +202,12 @@ const ORG_OWN_SENTINEL = {
   deletable: true,
   resettable: false,
 };
+
+/**
+ * The customization package a packaged item's overlay is removed from: with no
+ * package bound the page offers no Reset on one (objectstack#42831).
+ */
+const PAIR = 'com.example.showcase.custom';
 
 /** A genuine packaged artifact carrying an environment overlay on top. */
 const PACKAGED_WITH_OVERLAY = {
@@ -240,7 +249,7 @@ describe('ResourceEditPage — one server verdict drives icon, confirm and branc
   it('resettable:true — renders Reset overlay, ASKS reset, and stays put', async () => {
     // The other half of the same verdict: a baseline exists, so the overlay
     // is peeled and the code default remains — the page must survive.
-    const btn = await mountWithEnvelope(PACKAGED_WITH_OVERLAY);
+    const btn = await mountWithEnvelope(PACKAGED_WITH_OVERLAY, PAIR);
 
     expect(btn).toHaveAttribute('title', 'Reset overlay');
     expect(screen.getByTestId('reset-icon')).toBeInTheDocument();
@@ -248,7 +257,7 @@ describe('ResourceEditPage — one server verdict drives icon, confirm and branc
 
     await clickAndConfirm(btn);
 
-    await waitFor(() => expect(mockClient.reset).toHaveBeenCalledWith('object', 'showcase_account', {}));
+    await waitFor(() => expect(mockClient.reset).toHaveBeenCalledWith('object', 'showcase_account', { packageId: PAIR }));
     expect(confirmMessages).toEqual([
       'Reset the overlay on Object "Account (customized)"?',
       'Your customization of object/showcase_account is removed and its code-defined version applies again.',
@@ -264,7 +273,7 @@ describe('ResourceEditPage — one server verdict drives icon, confirm and branc
     // invent one — the page falls back to its own artifact tier, which for a
     // genuine packaged item is "reset", i.e. exactly the legacy rendering.
     const { resettable: _omitted, ...noVerdict } = PACKAGED_WITH_OVERLAY;
-    const btn = await mountWithEnvelope(noVerdict);
+    const btn = await mountWithEnvelope(noVerdict, PAIR);
 
     expect(btn).toHaveAttribute('title', 'Reset overlay');
 

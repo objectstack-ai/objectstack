@@ -1,35 +1,38 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * objectstack#28576 (ADR-0146 D11) — Setup's item page over a PACKAGED item
- * shows the server's refusal of its package-less write as sent.
+ * objectstack#42831 (ADR-0146 D11, objectstack#28576) — the item page over a
+ * PACKAGED item with no package bound offers no write that names no package.
  *
- * The server closed the package-less write onto an item a code package ships:
- * a save or a reset naming no package is refused `403 NOT_OVERRIDABLE`, and
- * the sentence names the base's paired `.custom` package and the
- * `os migrate packageless-overlays` ceremony — the two things the
- * administrator can do. Setup's overlay page stays until its route retires
- * (Studio is the editor), so what it owes is to relay that sentence whole, in
- * the server's words: its error line leads with the first sentence and keeps
- * the full text behind "More" (objectui#13332).
+ * The server refuses a package-less save or reset of an item a code package
+ * ships (`403 NOT_OVERRIDABLE`), while its layered read keeps saying
+ * `editable`: that flag is about the item, which a write into the
+ * customization package still changes. The page opened such an item (from
+ * `/studio/~all/metadata/...`) as "Writable", with an enabled Save and a
+ * "Reset overlay" that always came back 403.
  *
  * Pinned over the REAL page and a REAL `MetadataClient`, whose transport is an
- * in-memory server answering the `/meta` doors as the framework does after
- * the close: the packaged item's layers, and a `403` for each write that names
- * no package. Both the Save (a `PUT` with no `package`) and the Reset (a
- * `DELETE` with no `package`) are asserted to have reached the server with no
- * `package` key, so the refusal read back is the one that write was given.
+ * in-memory server answering the `/meta` and `/packages` doors as the
+ * framework does after the close:
+ *
+ *  - no Save, no Reset overlay, no editable input; the notice names the
+ *    package and links to the item in it;
+ *  - a customized item carries the mark, and its Restore deletes the draft and
+ *    then the row, both naming the customization package;
+ *  - CONTROL: bound to the customization package, the same item is editable.
  */
 
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { z } from 'zod';
 import { ComponentRegistry } from '@object-ui/core';
 import { DocSchema } from '@objectstack/spec/system';
 import { MetadataClient } from '@object-ui/data-objectstack';
+// Paid at collection: the ensure door's answer is parsed by a schema this loads on demand.
+import '../../specApiSchemas';
 
 const toasts = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() }));
 vi.mock('sonner', () => ({ toast: toasts }));
@@ -37,22 +40,18 @@ vi.mock('sonner', () => ({ toast: toasts }));
 const NAME = 'shipped_guide';
 const BASE = 'com.acme.handbook';
 const PAIR = `${BASE}.custom`;
+const BASE_NAME = 'Acme Handbook';
 
 const doc = (content: string) => ({ name: NAME, label: NAME, content, group: 'reference' });
 
-/** The server's sentences, worded as the framework words them; read back verbatim below. */
-const CLOSED =
-  'A write naming no package is closed where `os migrate packageless-overlays` can move its row (ADR-0146 D11); ' +
-  `a package-less row stored before it is served until that command moves it into '${PAIR}'.`;
-const SAVE_CLOSED =
-  `'doc/${NAME}' ships in '${BASE}': save it into '${PAIR}' (?package=${PAIR}), declaring ` +
-  `overrides: { package: '${BASE}', basedOn }. ${CLOSED}`;
-const RESET_CLOSED = `'doc/${NAME}' ships in '${BASE}': remove its customization from '${PAIR}' (?package=${PAIR}). ${CLOSED}`;
+/** The shipped item, and this deployment's customization of it as the reads serve one. */
+const SHIPPED = { ...doc('# Shipped'), _packageId: BASE, _provenance: 'package' };
+const CUSTOMIZED = { ...doc('# Customized'), overrides: { package: BASE, basedOn: '1.2.0' } };
 
 const server = {
-  /** The packaged item's stored package-less row, as an unmigrated deployment holds it. */
-  overlay: doc('# Customized') as Record<string, unknown>,
-  writes: [] as Array<{ method: string; query: URLSearchParams }>,
+  /** The customization package's row, `null` when the item is not customized. */
+  overlay: null as Record<string, unknown> | null,
+  writes: [] as Array<{ method: string; query: string }>,
 };
 
 const json = (status: number, body: unknown) =>
@@ -62,30 +61,36 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
   const method = (init?.method ?? 'GET').toUpperCase();
   const url = new URL(String(input), 'http://console.test');
   const q = url.searchParams;
+  const packages = [
+    { manifest: { id: BASE, name: BASE_NAME, version: '1.2.0' }, writable: false },
+    { manifest: { id: PAIR, name: `${BASE_NAME} (custom)`, version: '0.1.0' }, writable: true },
+  ];
+  if (url.pathname === '/api/v1/packages') return json(200, { success: true, data: { packages } });
+  if (url.pathname === `/api/v1/packages/${BASE}/ensure-customization`) {
+    return json(200, { success: true, data: { basePackageId: BASE, packageId: PAIR, namespace: 'handbook_custom', dependencyRange: '^1', created: false, writable: true } });
+  }
   const meta = url.pathname.match(/^\/api\/v1\/meta\/(.+)$/);
   if (!meta) return json(200, []);
   const seg = meta[1].split('/').map(decodeURIComponent);
   if (seg[0] === '_drafts') return json(200, { drafts: [] });
   if (seg.length === 1) return json(200, { items: [] });
   if (seg.length === 3 && seg[2] === 'layers') {
-    const code = { ...doc('# Shipped'), _packageId: BASE, _provenance: 'package' };
     return json(200, {
-      code, overlay: server.overlay, overlayScope: 'env', effective: server.overlay,
+      code: SHIPPED, overlay: server.overlay, overlayScope: server.overlay ? 'env' : null, effective: server.overlay ?? SHIPPED,
       provenance: 'package', packageId: BASE, editable: true, deletable: true, resettable: true, lock: 'none',
     });
   }
   if (seg.length === 3 && seg[2] === 'references') return json(200, []);
   if (seg.length === 2 && (method === 'PUT' || method === 'DELETE')) {
-    server.writes.push({ method, query: new URLSearchParams(q) });
+    server.writes.push({ method, query: q.toString() });
     // After the close: a write naming no package onto this packaged item is refused.
-    if (!q.get('package')) {
-      return json(403, { error: method === 'PUT' ? SAVE_CLOSED : RESET_CLOSED, code: 'NOT_OVERRIDABLE' });
-    }
+    if (!q.get('package')) return json(403, { error: { code: 'NOT_OVERRIDABLE', message: 'names no package' } });
+    if (method === 'DELETE' && q.get('state') !== 'draft') server.overlay = null;
     return json(200, { success: true });
   }
   if (seg.length === 2) {
     if (q.get('state') === 'draft') return json(404, { error: { code: 'NO_DRAFT', message: 'absent' } });
-    return json(200, { type: seg[0], name: seg[1], item: server.overlay });
+    return json(200, { type: seg[0], name: seg[1], item: server.overlay ?? SHIPPED });
   }
   return json(200, {});
 }
@@ -114,6 +119,8 @@ import { registerBuiltinPreviews } from './previews';
 
 const DOC_JSON_SCHEMA = z.toJSONSchema(DocSchema as unknown as z.ZodType) as Record<string, unknown>;
 client.current = new MetadataClient({ baseUrl: '', fetch: vi.fn(serve) as unknown as typeof fetch });
+// The package list and the ensure door are read outside the metadata client.
+vi.stubGlobal('fetch', vi.fn(serve));
 
 registerDefaultMetadataSchemas();
 registerBuiltinPreviews();
@@ -130,7 +137,7 @@ afterAll(() => {
 });
 
 beforeEach(() => {
-  server.overlay = doc('# Customized');
+  server.overlay = null;
   server.writes = [];
   for (const fn of Object.values(toasts)) fn.mockClear();
   window.localStorage.setItem('metadata-admin:autosave', '0');
@@ -147,51 +154,71 @@ async function settle() {
   });
 }
 
-async function open() {
-  const path = `/metadata/doc/${NAME}`;
+async function open(search = '') {
+  const path = `/metadata/doc/${NAME}${search}`;
   window.history.replaceState(null, '', path);
   render(
     <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route path="/metadata/doc/:name" element={<MetadataResourceEditPage type="doc" name={NAME} />} />
-        <Route path="/metadata/doc" element={<span data-testid="list-view">list</span>} />
       </Routes>
     </MemoryRouter>,
   );
-  const source = await screen.findByRole('textbox', { name: 'Markdown source' }, { timeout: 8000 });
+  await screen.findByTestId('markdown-render', {}, { timeout: 8000 });
   await settle();
-  return source;
 }
 
-/** The page's error line, opened whole: the server's sentence as sent. */
-async function refusalShown(): Promise<string> {
-  fireEvent.click(await screen.findByTestId('refusal-more'));
-  return screen.getByTestId('refusal-detail').textContent ?? '';
-}
+describe('a packaged item with no package bound (objectstack#42831)', () => {
+  it('offers no Save, no Reset overlay and no input to edit, names the package, and links to the item in it', async () => {
+    await open();
 
-describe('Setup shows the server\'s refusal of a package-less write onto a packaged item as sent (objectstack#28576)', () => {
-  it('Save: the PUT names no package, and the refusal is the page\'s error line, word for word', async () => {
-    const source = await open();
-    fireEvent.change(source, { target: { value: '# Customized again' } });
-    fireEvent.click(screen.getByRole('button', { name: /Save \(⌘S\)/ }));
+    expect(screen.queryByTestId('resource-save')).toBeNull();
+    expect(screen.queryByTestId('reset-or-delete-button')).toBeNull();
+    for (const box of screen.queryAllByRole('textbox')) expect(isReadOnlyBox(box)).toBe(true);
+    expect(screen.queryByText('Writable', { exact: true })).toBeNull();
 
-    await waitFor(() => expect(server.writes.filter((w) => w.method === 'PUT')).toHaveLength(1));
-    await settle();
-    expect(server.writes[0]!.query.has('package')).toBe(false);
-    expect(await refusalShown()).toBe(SAVE_CLOSED);
-    expect(toasts.success).not.toHaveBeenCalled();
+    expect(screen.getByTestId('packaged-item-readonly-banner')).toHaveTextContent(BASE);
+    expect(screen.getByTestId('packaged-item-open-package')).toHaveAttribute('href', `/studio/${BASE}/metadata/doc/${NAME}`);
+    // The type-level notice would name the wrong reason.
+    expect(screen.queryByTestId('readonly-banner')).toBeNull();
+    expect(screen.queryByTestId('studio-override-chip')).toBeNull();
+    expect(server.writes).toEqual([]);
   });
 
-  it('Reset: the DELETE names no package, and the refusal is the page\'s error line, word for word; the page stays', async () => {
+  it('a customized one carries the mark, and Restore names the customization package: its draft, then its row', async () => {
+    server.overlay = { ...CUSTOMIZED };
     await open();
-    fireEvent.click(screen.getByTestId('reset-or-delete-button'));
-    const dialog = await screen.findByRole('alertdialog');
-    fireEvent.click(within(dialog).getByTestId('resource-edit-confirm-action'));
+    expect(screen.queryByTestId('resource-save')).toBeNull();
+    expect(screen.queryByTestId('reset-or-delete-button')).toBeNull();
+    await waitFor(() => expect(screen.getByTestId('studio-override-chip')).toHaveTextContent(BASE_NAME));
 
-    await waitFor(() => expect(server.writes.filter((w) => w.method === 'DELETE')).toHaveLength(1));
-    await settle();
-    expect([...server.writes[0]!.query.keys()]).toEqual([]);
-    expect(await refusalShown()).toBe(RESET_CLOSED);
-    expect(screen.queryByTestId('list-view')).toBeNull();
+    fireEvent.click(screen.getByTestId('studio-override-chip'));
+    fireEvent.click(await screen.findByTestId('studio-override-restore'));
+    fireEvent.click(await screen.findByTestId('studio-restore-original-confirm'));
+
+    await waitFor(() =>
+      expect(server.writes).toEqual([
+        { method: 'DELETE', query: `state=draft&package=${PAIR}` },
+        { method: 'DELETE', query: `package=${PAIR}` },
+      ]),
+    );
+    // Read again: the shipped item, no longer marked.
+    await waitFor(() => expect(screen.queryByTestId('studio-override-chip')).toBeNull());
+    expect(screen.getByTestId('markdown-render')).toHaveTextContent('# Shipped');
+    expect(toasts.success).toHaveBeenCalledTimes(1);
+    expect(toasts.error).not.toHaveBeenCalled();
+  });
+
+  it('CONTROL: bound to the customization package, the same item is editable', async () => {
+    await open(`?package=${PAIR}`);
+    expect(screen.getByTestId('resource-save')).toBeInTheDocument();
+    expect(screen.queryByTestId('packaged-item-readonly-banner')).toBeNull();
+    const source = screen.getByRole('textbox', { name: 'Markdown source' });
+    expect(isReadOnlyBox(source)).toBe(false);
   });
 });
+
+/** A box nothing can be typed into: disabled, or read-only. */
+function isReadOnlyBox(box: HTMLElement): boolean {
+  return (box as HTMLInputElement).disabled || (box as HTMLInputElement).readOnly || box.getAttribute('contenteditable') === 'false';
+}

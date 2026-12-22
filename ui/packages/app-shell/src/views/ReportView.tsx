@@ -24,7 +24,7 @@ import { preferLocal } from '../utils/preferLocal.js';
 import { useAdapter } from '../providers/AdapterProvider.js';
 import { useMetadataClient } from './metadata-admin/useMetadata.js';
 import { useCustomizeDoorWalled } from './studio-design/customizeOverride.js';
-import { PackagedItemCustomizationMark, servedCustomizationOf } from './PackagedItemCustomizationMark.js';
+import { PAGE_HEADER_MARK, PackagedItemCustomizationMark, servedCustomizationOf } from './PackagedItemCustomizationMark.js';
 import { servedPackageId } from '@object-ui/core';
 import type { DataSource } from '@object-ui/types';
 import type { DatasetDrillArgs } from '@object-ui/plugin-report';
@@ -445,6 +445,7 @@ export function ReportView({ dataSource }: { dataSource?: DataSource }) {
       client={metadataClient}
       unsavedEdit={edit.dirty}
       disabled={designMode?.saving ?? false}
+      className={PAGE_HEADER_MARK}
       onRestored={() => {
         edit.reopen();
         void refresh();

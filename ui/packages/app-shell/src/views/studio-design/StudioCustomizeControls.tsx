@@ -253,10 +253,13 @@ export function StudioOverrideChip({
   locale,
   onRestore,
   restoreDisabled = false,
+  className,
 }: {
   baseLabel: string;
   basedOn: string;
   locale: string;
+  /** How the mark sits in the host's row (an app page's header lets it shorten, objectstack#42831). */
+  className?: string;
   /** Opens the host's Restore confirmation; omitted, the popover states the facts alone. */
   onRestore?: () => void;
   restoreDisabled?: boolean;
@@ -275,10 +278,13 @@ export function StudioOverrideChip({
           onClick={keepInside}
           // Open, a pointer over the mark does not move the focus to an enclosing menu item.
           onPointerMove={open ? keepInside : undefined}
-          className="inline-flex h-[22px] shrink-0 items-center gap-1 rounded-[5px] bg-sky-500/10 px-2 text-[11px] font-medium text-sky-700 hover:bg-sky-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-sky-500/20 dark:text-sky-300"
+          className={cn(
+            'inline-flex h-[22px] shrink-0 items-center gap-1 rounded-[5px] bg-sky-500/10 px-2 text-[11px] font-medium text-sky-700 hover:bg-sky-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-sky-500/20 dark:text-sky-300',
+            className,
+          )}
         >
           <Layers className="h-3 w-3 shrink-0" aria-hidden="true" />
-          {tFormat('engine.studio.customize.overrides', locale, { package: baseLabel })}
+          <span className="truncate">{tFormat('engine.studio.customize.overrides', locale, { package: baseLabel })}</span>
         </button>
       </PopoverTrigger>
       <PopoverContent
