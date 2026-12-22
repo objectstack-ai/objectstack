@@ -128,5 +128,13 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         label: "عمليات التسليم الأخيرة"
       }
     }
+  },
+  sys_http_delivery: {
+    fields: {
+      webhook_id: {
+        label: "خطاف ويب",
+        help: "خطاف الويب الذي أرسل هذا التسليم. فارغ عند الاستدعاء من تدفق، وعند خطاف ويب مُعرَّف في الشيفرة لأنه لا يملك سجلًا خاصًا به."
+      }
+    }
   }
 };

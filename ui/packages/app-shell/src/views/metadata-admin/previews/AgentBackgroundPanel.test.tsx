@@ -807,3 +807,46 @@ describe('#41777 AgentBackgroundBindDialog — registering a new AI service acco
     expect(screen.queryByTestId('agent-background-bind-failed')).toBeNull();
   });
 });
+
+describe('#42606 AgentBackgroundPanel — a disabled agent: the strip names the switch that is off', () => {
+  function strip(over: Partial<AgentBackgroundPanelProps>) {
+    renderPanel(ready(background({ switch: { enabled: true }, notRunningReason: 'agent_disabled' })), over);
+    return screen.getByTestId('agent-background-reason-agent_disabled').textContent ?? '';
+  }
+
+  it("this page's switch off: that switch first, and the AI employees page if it is not enough", () => {
+    const words = strip({ agentSwitch: 'off' });
+    expect(words).toMatch(/“Agent switch”, at the top of the Details tab on this page/);
+    expect(words).toMatch(/If this tab still says it is disabled.*AI employees page/);
+  });
+
+  it("this page's switch on: the AI employees page, and never this page's switch as the fix", () => {
+    const words = strip({ agentSwitch: 'on' });
+    expect(words).toMatch(/“Agent switch” on this page is on/);
+    expect(words).toMatch(/on the AI employees page: switch it back on there/);
+    expect(words).not.toMatch(/Details tab/);
+  });
+
+  it('the switch not read: both places, and neither said to be off', () => {
+    const words = strip({});
+    expect(words).toMatch(/two places/);
+    expect(words).toMatch(/Details tab on this page/);
+    expect(words).toMatch(/AI employees page/);
+    expect(words).not.toMatch(/This one is switched off|was switched off/);
+  });
+
+  it.each([
+    ['off', ['本页「详情」顶部的「启用开关」', '还要到「AI 员工」页重新启用']],
+    ['on', ['本页的「启用开关」是打开的', '到「AI 员工」页重新启用']],
+    [undefined, ['有两处可以停用它', '本页「详情」顶部的「启用开关」', '「AI 员工」页']],
+  ] as const)('zh-CN, this page’s switch %s', (agentSwitch, parts) => {
+    const words = strip({ agentSwitch, locale: 'zh-CN' });
+    for (const part of parts) expect(words).toContain(part);
+    expect(words).not.toContain('清单');
+  });
+
+  it('another reason keeps its own words whatever the switch reads', () => {
+    renderPanel(ready(background({ switch: { enabled: true }, notRunningReason: 'agent_inactive' })), { agentSwitch: 'off' });
+    expect(screen.getByTestId('agent-background-reason-agent_inactive').textContent).not.toMatch(/Agent switch|AI employees/);
+  });
+});

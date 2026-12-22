@@ -805,7 +805,37 @@ export function metadataReadFailureError(cause: unknown): Error {
     // non-string `userMessage` is not a declaration here either.
     const marked = declaredUserMessage(cause);
     if (marked !== undefined) return markedApplicationRefusalError(cause, marked);
+    if (isRefusedConditionValue(cause)) return refusedMetadataNameError(cause);
     return metadataStoreUnavailableError(cause);
+}
+
+/**
+ * [#42834] Did the store answer that a CONDITION VALUE of this read cannot be
+ * compared? The shape of every `sys_metadata` read is fixed by this package, so
+ * the only thing in it that a driver can refuse as a filter is a value the
+ * caller supplied: the name, type or package id in the request.
+ */
+function isRefusedConditionValue(cause: unknown): boolean {
+    const refusal = cause as { code?: unknown; status?: unknown } | null | undefined;
+    return refusal?.code === 'INVALID_FILTER' && refusal?.status === 400;
+}
+
+/**
+ * [#42834] The 400 for {@link isRefusedConditionValue}. PostgreSQL cannot
+ * compare a NUL character, so `GET /meta/app/NAME` with one in the name used to
+ * answer the 503 above, and a caller retried a request that could never
+ * succeed. Nothing of the cause's own text crosses here either: it rides on
+ * `cause` for the operator.
+ */
+function refusedMetadataNameError(cause: unknown): Error {
+    const err = new Error(
+        'The metadata store cannot look up the name in this request: it holds a character the '
+        + 'database does not accept. Correct the name and send the request again.',
+    ) as Error & { code?: string; status?: number; cause?: unknown };
+    err.code = 'INVALID_FILTER';
+    err.status = 400;
+    err.cause = cause;
+    return err;
 }
 
 /**

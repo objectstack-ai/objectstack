@@ -6,10 +6,10 @@
  * read position the next pull starts from.
  *
  * `pullConnectorSource` (`./connector-pull.ts`) opens a run before it reads
- * the mapping and closes it when the pull ends; the datasource pull
- * (`./datasource-pull.ts`) describes it, reads the last committed position
- * through it and commits through it at each window's end (ADR-0153 D2,
- * invariant 8). The plugin closes the runs a stopped server left `running`
+ * the mapping and closes it when the pull ends. Both pulls describe it, read
+ * the last committed position through it and commit through it: the datasource
+ * pull (`./datasource-pull.ts`) at each window's end (ADR-0153 D2, invariant
+ * 8), a connector source's once, after its last page. The plugin closes the runs a stopped server left `running`
  * at its next boot ({@link closeInterruptedSyncRuns}).
  *
  * Every read and write runs under a system context: the record is written by
@@ -68,7 +68,7 @@ export interface SyncRunEnd {
 /** The read position the latest committed run of a mapping stored. */
 export interface SyncRunPosition {
     runId: string;
-    /** The source the position was read from (the federated object). */
+    /** The source the position was read from (the federated object, or the connector instance). */
     source?: string;
     watermarkField?: string;
     /** The target the run that committed it wrote. */
@@ -128,7 +128,7 @@ export interface SyncRunLedger {
     /** The position the latest committed run of `scope` stored, if any. */
     lastCommitted(scope: SyncRunScope): Promise<SyncRunPosition | undefined>;
     /**
-     * Store the position the run reached at a window's end. The row also takes
+     * Store the position the run reached. The row also takes
      * the read position over from every run of the scope that committed
      * earlier, so retention keeps the run committed last.
      */
@@ -291,7 +291,7 @@ export class ObjectStoreSyncRunLedger implements SyncRunLedger {
 /**
  * [ADR-0153 D7] Close every run a stopped server left `running`: `failed`,
  * with the reason {@link SYNC_RUN_INTERRUPTED}. Its committed position is
- * untouched, so the next pull starts from the last window it finished.
+ * untouched, so the next pull starts from the last position it stored.
  *
  * Called once at the automation plugin's boot. A run still live on another
  * replica of a cluster is closed too: its own end rewrites the row when it
@@ -304,7 +304,7 @@ export async function closeInterruptedSyncRuns(engine: SyncRunLedgerEngine, logg
         status: 'failed',
         failure_reason: SYNC_RUN_INTERRUPTED,
         failure: 'The server stopped while this pull was running. Rows it wrote stay written, and the next pull '
-            + 'starts from the position it committed at its last finished window.',
+            + 'starts from the last position a pull of the mapping stored.',
         ended_at: new Date().toISOString(),
     }, { where: { status: 'running' }, multi: true, context: SYSTEM_CONTEXT });
     const closed = affectedRows(result);

@@ -862,9 +862,23 @@ describe('operation message catalog — not found, unreadable query field, deleg
 });
 
 describe('operation message catalog — the print door\'s own 5xx sentences', () => {
-  const KEYS = ['print_engine_unavailable', 'print_timed_out', 'print_failed', 'print_caller_unresolved'] as const;
+  const KEYS = [
+    'print_engine_unconfigured',
+    'print_engine_unavailable',
+    'print_timed_out',
+    'print_failed',
+    'print_caller_unresolved',
+  ] as const;
 
-  it('every locale defines all four, placeholder-free', () => {
+  it('a never-configured engine is not "temporarily" unavailable: the sentence says to ask an administrator', () => {
+    const en = BUILTIN_OPERATION_MESSAGES.en.print_engine_unconfigured;
+    expect(en).not.toMatch(/right now|temporar/i);
+    expect(en).toMatch(/administrator/);
+    expect(BUILTIN_OPERATION_MESSAGES['zh-CN'].print_engine_unconfigured).not.toContain('暂时');
+    expect(BUILTIN_OPERATION_MESSAGES['zh-CN'].print_engine_unconfigured).toContain('管理员');
+  });
+
+  it('every locale defines all five, placeholder-free', () => {
     for (const [locale, catalog] of Object.entries(BUILTIN_OPERATION_MESSAGES)) {
       for (const key of KEYS) {
         expect(catalog[key], `${locale} defines ${key}`).toBeTypeOf('string');
