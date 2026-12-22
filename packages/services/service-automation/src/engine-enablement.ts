@@ -36,6 +36,7 @@
 import type { FlowParsed } from '@objectstack/spec/automation';
 import type { AutomationContext, FlowUnboundCause, Logger } from '@objectstack/spec/contracts';
 import { describeUnboundReason, hydrateFlowActivations, toggleFlow } from './flow-definitions.js';
+import { FlowSwitchOrder } from './flow-switch-order.js';
 import {
     describeDisabledFlow,
     subflowTargets,
@@ -156,6 +157,14 @@ export class EnablementModule {
      * a flip rather than reporting a durability it does not have.
      */
     private flowActivationStore: FlowActivationStore | null = null;
+
+    /**
+     * The one line every write to {@link flowActivationStore} takes its turn in,
+     * with the projection and trigger changes that follow it: two switches sent
+     * together, or a switch and a {@link bindPackagelessActivation}, never
+     * interleave, so the row and the running state end on the same one.
+     */
+    private readonly flowSwitchOrder = new FlowSwitchOrder();
 
     /** [#31696] The ledger binds {@link bindPackagelessActivation} has begun and not yet settled. */
     private readonly pendingFlowActivationBinds = new Set<Promise<void>>();
@@ -650,28 +659,31 @@ export class EnablementModule {
 
     /** `AutomationEngine#toggleFlow`; the method's docblock there is its contract. */
     toggleFlow(name: string, enabled: boolean, caller?: Pick<AutomationContext, 'userId'>): Promise<void> {
-        // [#31696] A name two packages hold is refused (409, naming both):
-        // {@link toggleFlowSlot} switches one package's flow. [#33386] Over
-        // the served holders: one served holder's flow is switched, none is
-        // not found ({@link servedBareFlowKey}).
-        let key: string | undefined;
-        try {
-            key = this.servedBareFlowKey(name);
-        } catch (err) {
-            return Promise.reject(err);
-        }
-        if (key === undefined) return Promise.reject(new Error(`Flow '${name}' not found`));
-        return this.toggleFlowKey(key, enabled, caller);
+        // In turn ({@link flowSwitchOrder}), and the name is resolved at that
+        // turn: the slot it means can move while the switch waits.
+        return this.flowSwitchOrder.run(async () => {
+            // [#31696] A name two packages hold is refused (409, naming both):
+            // {@link toggleFlowSlot} switches one package's flow. [#33386] Over
+            // the served holders: one served holder's flow is switched, none is
+            // not found ({@link servedBareFlowKey}).
+            const key = this.servedBareFlowKey(name);
+            if (key === undefined) throw new Error(`Flow '${name}' not found`);
+            await this.toggleFlowKey(key, enabled, caller);
+        });
     }
 
     /** `AutomationEngine#toggleFlowSlot`; the method's docblock there is its contract. */
     toggleFlowSlot(packageId: string, name: string, enabled: boolean, caller?: Pick<AutomationContext, 'userId'>): Promise<void> {
-        const key = this.flowSlots.keyOf(name, packageId);
-        if (key === undefined) return Promise.reject(new Error(`Flow '${name}' of package '${packageId}' not found`));
-        return this.toggleFlowKey(key, enabled, caller);
+        // In turn, and resolved at that turn, as {@link toggleFlow}.
+        return this.flowSwitchOrder.run(async () => {
+            const key = this.flowSlots.keyOf(name, packageId);
+            if (key === undefined) throw new Error(`Flow '${name}' of package '${packageId}' not found`);
+            await this.toggleFlowKey(key, enabled, caller);
+        });
     }
 
-    toggleFlowKey(name: string, enabled: boolean, caller?: Pick<AutomationContext, 'userId'>): Promise<void> {
+    /** One switch, by slot key. Only ever run as a turn of {@link flowSwitchOrder}. */
+    private toggleFlowKey(name: string, enabled: boolean, caller?: Pick<AutomationContext, 'userId'>): Promise<void> {
         // The body lives in ./flow-definitions.ts (#25222).
         const readFlowActivationStore = () => this.flowActivationStore;
         const host: ThisParameterType<typeof toggleFlow> = {
@@ -1086,11 +1098,22 @@ export class EnablementModule {
      * once that write lands. Until then the row keeps every holder off
      * ({@link FlowActivationProjection}); a failed write leaves it so (past a
      * restart too), said once. A row read over two holders is never bound.
+     * The write takes its turn behind any switch already under way; when that
+     * switch wrote the holder's own row, that row is its switch and nothing is
+     * bound over it.
      * {@link flowActivationBinds} settles once the write has.
      */
     bindPackagelessActivation(name: string, holder: string): void {
         if (!this.flowLedgerDisabled.canBindPackageless(name, holder)) return;
         const store = this.flowActivationStore;
+        // The other holders were held off while the row named no package.
+        const armHeldOff = () => {
+            for (const key of this.flowSlots.keysOf(name)) {
+                if (!this.flows.has(key) || this.flowLedgerDisabled.has(key)) continue;
+                this.activateFlowTrigger(key);
+                this.rejudgeSubflowCallers(key);
+            }
+        };
         const bound = () => {
             this.flowLedgerDisabled.bindPackageless(name, holder);
             this.logger.info(
@@ -1099,29 +1122,36 @@ export class EnablementModule {
                     + 'the name alone.',
                 { flow: name, packageId: holder },
             );
-            // The other holders were held off while the row named no package.
-            for (const key of this.flowSlots.keysOf(name)) {
-                if (!this.flows.has(key) || this.flowLedgerDisabled.has(key)) continue;
-                this.activateFlowTrigger(key);
-                this.rejudgeSubflowCallers(key);
-            }
+            armHeldOff();
         };
         if (!store) {
             bound();
             return;
         }
         this.flowLedgerDisabled.beginBindPackageless(name);
-        const write = Promise.resolve()
-            .then(() => store.setActive({ name, packageId: holder, active: false }, { adoptPackageless: true }))
-            .then(bound, (err: unknown) => {
-                this.flowLedgerDisabled.failBindPackageless(name);
-                this.logger.warn(
-                    `[Automation] The flow "${name}" is switched off by an activation row that names no package, and a `
-                        + `second package now holds a flow of that name. Writing that row as package "${holder}"'s own `
-                        + 'row failed, so the row still names no package and keeps every package\'s flow of that name '
-                        + 'off. To turn one on, switch that package\'s flow: that writes its own row.',
-                    { flow: name, packageId: holder, ...describeThrownForLog(err) },
-                );
+        const write = this.flowSwitchOrder
+            .run(async () => {
+                // Off the placement's own call stack, whether or not a switch is under way.
+                await Promise.resolve();
+                if (this.flowLedgerDisabled.hasOwnRow(name, holder)) {
+                    this.flowLedgerDisabled.endBindPackageless(name);
+                    armHeldOff();
+                    return;
+                }
+                try {
+                    await store.setActive({ name, packageId: holder, active: false }, { adoptPackageless: true });
+                } catch (err) {
+                    this.flowLedgerDisabled.failBindPackageless(name);
+                    this.logger.warn(
+                        `[Automation] The flow "${name}" is switched off by an activation row that names no package, and a `
+                            + `second package now holds a flow of that name. Writing that row as package "${holder}"'s own `
+                            + 'row failed, so the row still names no package and keeps every package\'s flow of that name '
+                            + 'off. To turn one on, switch that package\'s flow: that writes its own row.',
+                        { flow: name, packageId: holder, ...describeThrownForLog(err) },
+                    );
+                    return;
+                }
+                bound();
             })
             .finally(() => this.pendingFlowActivationBinds.delete(write));
         this.pendingFlowActivationBinds.add(write);
