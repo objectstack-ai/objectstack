@@ -15,7 +15,7 @@
  * exactly. What differs is where each client rounds:
  *
  *  - PostgreSQL, SQL Server: the client answers text; only this driver's own
- *    numeric read coercion rounded it ({@link presentRecordKey}).
+ *    numeric read coercion rounded it (`presentRecordKey`).
  *  - MySQL: `mysql2` rounds unless asked not to ({@link withExactMysqlIntegers}).
  *  - SQLite: `better-sqlite3` rounds unless asked not to
  *    ({@link withExactSqliteIntegers}); `driver-sqlite-wasm` reads the cell itself.
@@ -27,17 +27,10 @@
  * module lets through back into a number for it.
  */
 
-import { exactNumberOf } from '@objectstack/core';
+/** The rule for the `id` column. It lives in core because the analytics group key applies it too. */
+export { presentRecordKey } from '@objectstack/core';
 
 const INTEGER_TEXT = /^-?\d+$/;
-
-/**
- * A stored `id` as a row presents it: a number while a number names it
- * exactly, else its text. A value that is not decimal text is returned as given.
- */
-export function presentRecordKey(value: unknown): unknown {
-  return typeof value === 'string' ? exactNumberOf(value.trim()) ?? value : value;
-}
 
 /**
  * The text of a SQL number as a client that parses it itself would answer it:

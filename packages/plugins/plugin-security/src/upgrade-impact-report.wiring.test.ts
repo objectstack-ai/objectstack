@@ -95,7 +95,40 @@ const ADDON_MANIFEST = {
   navigationContributions: [{ app: 'u3_crm', group: 'u3_tools', items: [{ id: 'u3_addon_quotes', type: 'url', label: 'Quotes', url: '/quotes' }] }],
 };
 
-async function boot(posture: 'single' | 'isolated', upgraded: boolean) {
+const APP = 'u3_crm';
+const TOOLS_GROUP = { id: 'u3_tools', type: 'group', label: 'Tools', children: [] };
+
+/**
+ * [#43361] A deployment whose apps vary: what the add-on declares, an app of
+ * the shipped name, and whether that app reaches the registry before the
+ * vendor's or after it. The listing, and so the reads that raise the
+ * navigation diagnostics, follow that order.
+ */
+interface AppSetup {
+  /**
+   * The navigation of an app stored under the shipped name in the customer's
+   * own package. It stands beside the shipped app when the two packages
+   * declare two namespaces (ADR-0150 D2), so each declares one.
+   */
+  own?: { navigation: unknown[]; loaded: 'before the vendor' | 'after the vendor' };
+  /** The add-on's declared dependencies. */
+  addonDependencies?: Record<string, string>;
+  /** Code packages registered after the add-on. */
+  morePackages?: Array<Record<string, unknown>>;
+  disabled?: string[];
+}
+
+/** Store the own app and load it as a boot does, through the protocol's hydration. */
+async function loadOwnApp(engine: ObjectQL, protocol: ObjectStackProtocolImplementation, navigation: unknown[]) {
+  (engine as any).registry.installPackage({ id: CUSTOMER, name: 'u3_customer', namespace: 'u3own', version: '1.0.0', type: 'app' }, 'authored');
+  await engine.insert('sys_metadata', {
+    id: 'md_u3_app', type: 'app', name: APP, package_id: CUSTOMER, state: 'active', scope: 'platform',
+    metadata: JSON.stringify({ name: APP, label: 'Own CRM', navigation }),
+  }, { context: SYS } as any);
+  await protocol.loadMetaFromDb();
+}
+
+async function boot(posture: 'single' | 'isolated', upgraded: boolean, setup: AppSetup = {}) {
   const walled = posture !== 'single';
   if (walled) process.env[POSTURE_ENV] = posture;
   process.env[OWNER_ENV] = OPERATOR;
@@ -115,13 +148,20 @@ async function boot(posture: 'single' | 'isolated', upgraded: boolean) {
       SysMetadataObject, SysMetadataHistoryObject, SysMetadataCommitObject, SysMetadataAuditObject, SysWebhookStub,
     ],
   } as any);
-  engine.registerApp(vendorManifest(upgraded) as any);
-  engine.registerApp(ADDON_MANIFEST as any);
-  await engine.syncSchemas();
   engines.push(engine);
+  const protocol = new ObjectStackProtocolImplementation(engine as never, () => new Map(), undefined);
+  if (setup.own?.loaded === 'before the vendor') {
+    await engine.syncSchemas();
+    await loadOwnApp(engine, protocol, setup.own.navigation);
+  }
+  engine.registerApp({ ...vendorManifest(upgraded), ...(setup.own ? { namespace: 'u3' } : {}) } as any);
+  engine.registerApp({ ...ADDON_MANIFEST, ...(setup.addonDependencies ? { dependencies: setup.addonDependencies } : {}) } as any);
+  for (const manifest of setup.morePackages ?? []) engine.registerApp(manifest as any);
+  await engine.syncSchemas();
+  if (setup.own?.loaded === 'after the vendor') await loadOwnApp(engine, protocol, setup.own.navigation);
+  for (const id of setup.disabled ?? []) (engine as any).registry.disablePackage(id);
 
   const metadata = { get: async () => null, list: async () => [] };
-  const protocol = new ObjectStackProtocolImplementation(engine as never, () => new Map(), undefined);
   const emit = vi.fn(async () => ({ notificationId: 'n1' }));
   // The settings registry after (or before) the upgrade renamed `sender_address`.
   const settings = {
@@ -186,7 +226,7 @@ async function boot(posture: 'single' | 'isolated', upgraded: boolean) {
 
   for (const handler of hooks.get('kernel:bootstrapped') ?? []) await handler();
   const upgradeInput = (emit.mock.calls as any[]).map(([input]) => input).find((input) => input.topic === UPGRADE_IMPACT_TOPIC);
-  return { emit, logger, upgradeInput };
+  return { emit, logger, upgradeInput, engine };
 }
 
 const lines = (logger: { error: { mock: { calls: any[] } } }) => logger.error.mock.calls.map(([m]: any[]) => String(m));
@@ -293,4 +333,77 @@ describe('[#24447] the upgrade impact report, wired at kernel:bootstrapped', () 
       expect(logger.info.mock.calls.some(([m]: any[]) => String(m).includes('[security] upgrade impact report: every flow'))).toBe(true);
     });
   }
+});
+
+// [#43361] The registry keeps a relocated contribution by app NAME, and merges
+// a contribution into every app of the name. The report answers for the app the
+// entry was added to, once, whatever other app of the name the environment holds.
+describe('[#43361] a relocated navigation entry is reported once, for the app it was added to', () => {
+  const ROW = { app: APP, group: 'u3_tools', packageId: ADDON, relocated: ['u3_addon_quotes'] };
+  const relocated = ({ upgradeInput, logger }: Awaited<ReturnType<typeof boot>>) => {
+    // No notice is an answer only when the report ran to its end and says it found nothing.
+    if (!upgradeInput) {
+      expect(logger.info.mock.calls.some(([m]: any[]) => String(m).includes('[security] upgrade impact report: every flow'))).toBe(true);
+      return { rows: [], count: 0 };
+    }
+    return { rows: upgradeInput.payload.findings.relocatedNavContributions, count: upgradeInput.payload.counts.relocatedNavContributions };
+  };
+  const listedApps = (engine: ObjectQL) => ((engine as any).registry.listItems('app') as any[])
+    .filter((app) => app.name === APP).map((app) => app._packageId);
+  const LOADED = ['before the vendor', 'after the vendor'] as const;
+
+  for (const upgraded of [true, false]) {
+    const vendor = upgraded ? 'vendor upgraded, the group is gone' : 'vendor not upgraded, the group is there';
+    const expected = upgraded ? { rows: [ROW], count: 1 } : { rows: [], count: 0 };
+
+    it(`${vendor}; no own app`, async () => {
+      const r = await boot('single', upgraded);
+      expect(listedApps(r.engine)).toEqual([VENDOR]);
+      expect(relocated(r)).toEqual(expected);
+    });
+
+    for (const [own, navigation] of [['without', []], ['with', [TOOLS_GROUP]]] as const) {
+      for (const loaded of LOADED) {
+        it(`${vendor}; an own app ${own} the group, loaded ${loaded}`, async () => {
+          const r = await boot('single', upgraded, { own: { navigation: [...navigation], loaded } });
+          expect(listedApps(r.engine)).toEqual(loaded === 'before the vendor' ? [CUSTOMER, VENDOR] : [VENDOR, CUSTOMER]);
+          expect(relocated(r)).toEqual(expected);
+        });
+      }
+    }
+  }
+
+  // Which app an entry was added to, beyond the six cells: the one rule for a
+  // bare name (ADR-0150 D3) asked from the package that added it.
+  const RIVAL = 'com.beta.u3rival';
+  const rival = (navigation: unknown[]) => ({
+    id: RIVAL, name: 'u3_rival', namespace: 'u3rival', version: '1.0.0', type: 'app', scope: 'system',
+    apps: [{ name: APP, label: 'Rival CRM', navigation }],
+  });
+  const OWN = { navigation: [], loaded: 'after the vendor' as const };
+
+  it('two vendor packages ship the name: the app the add-on declares a dependency on answers', async () => {
+    const declared = { addonDependencies: { [VENDOR]: '^1.0.0' } };
+    const kept = await boot('single', false, { ...declared, morePackages: [rival([])] });
+    expect(listedApps(kept.engine)).toEqual([VENDOR, RIVAL]);
+    expect(relocated(kept)).toEqual({ rows: [], count: 0 });
+    expect(relocated(await boot('single', true, { ...declared, morePackages: [rival([TOOLS_GROUP])] }))).toEqual({ rows: [ROW], count: 1 });
+  });
+
+  it('two vendor packages ship the name and the add-on declares neither: one row while either app lacks the group', async () => {
+    expect(relocated(await boot('single', false, { morePackages: [rival([])], own: OWN }))).toEqual({ rows: [ROW], count: 1 });
+    expect(relocated(await boot('single', false, { morePackages: [rival([TOOLS_GROUP])], own: OWN }))).toEqual({ rows: [], count: 0 });
+  });
+
+  it('an add-on that declares the customer\'s own package is answered for the own app', async () => {
+    const declared = { addonDependencies: { [CUSTOMER]: '*' }, own: OWN };
+    expect(relocated(await boot('single', false, declared))).toEqual({ rows: [ROW], count: 1 });
+    expect(relocated(await boot('single', true, { ...declared, own: { ...OWN, navigation: [TOOLS_GROUP] } }))).toEqual({ rows: [], count: 0 });
+  });
+
+  it('a disabled vendor package: its entry is not reported against the own app that is left', async () => {
+    const r = await boot('single', false, { own: OWN, disabled: [VENDOR] });
+    expect(listedApps(r.engine)).toEqual([CUSTOMER]);
+    expect(relocated(r)).toEqual({ rows: [], count: 0 });
+  });
 });

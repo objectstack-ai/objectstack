@@ -30,7 +30,9 @@
  *     named, while that conversion's other sites are written.
  *  8. A write that did not stand (restored, or refused before any file changed)
  *     lists nothing under `written` in `--json`: each of its sites, and the
- *     declared range, is left with the reason.
+ *     declared range, is left with the reason and with the `file` and `line` the
+ *     plan wrote it at. A site the re-check alone put back keeps its place too,
+ *     and the text output prints it. A site no plan placed carries neither.
  *  9. A config in JSON's own layout (no trailing commas) is written.
  *
  * In-process over the real command (`MigrateMeta.run`), against temp projects
@@ -416,6 +418,12 @@ describe('the re-check over the written sources puts back only what it disagrees
     expect(run.exitCode, run.stderr).toBe(1);
     expect(plans).toBe(2);
     const out = json(run);
+    // The two renames put back keep the place the first plan wrote them at; the pair, never written, has none.
+    const actions = SOURCES['src/actions.ts']!;
+    const place = (name: string) => ({ file: 'src/actions.ts', line: lineOf(actions, `name: '${name}'`) });
+    expect(out.write.manual.filter((m: any) => 'file' in m || 'line' in m)
+      .map((m: any) => [m.path, { file: m.file, line: m.line }]))
+      .toEqual([['actions[3].locations', place('open_task')], ['actions[4].locations', place('print_order')]]);
     expect(out.write.status).toBe('written');
     const unverified = out.write.manual.filter((m: any) => m.kind === 'unverified');
     expect(sites(unverified)).toEqual([`actions[3].locations (${RENAME})`, `actions[4].locations (${RENAME})`]);
@@ -429,6 +437,60 @@ describe('the re-check over the written sources puts back only what it disagrees
       "target: 'https://example.com/ship_order', locations: ['selection'] }",
     );
     expect(snapshot(dir)).toEqual(expected);
+  }, RUN_TIMEOUT);
+});
+
+describe('a site a write did not keep still says where it is, in the text output', () => {
+  const actions = SOURCES['src/actions.ts']!;
+
+  it('put back by the re-check: the place is printed under the site; a site no plan placed prints none', async () => {
+    let plans = 0;
+    hooks.afterPlan = (plan) => {
+      if (plans++ > 0) return;
+      const rewrite = plan.rewrites.find((r) => r.file === 'src/actions.ts')!;
+      rewrite.after = rewrite.before;
+    };
+    let run: Run;
+    try {
+      run = await runMeta(writeProject(SOURCES), ['--write']);
+    } finally {
+      hooks.afterPlan = undefined;
+    }
+    const group = writeGroup(run.stdout);
+    const left = group.slice(group.findIndex((l) => /mechanical change\(s\) left for you to apply by hand/.test(l)));
+    const under = (path: string) => {
+      const at = left.findIndex((l) => l.startsWith(`• ${path}:`));
+      const next = left.findIndex((l, i) => i > at && (l.startsWith('•') || l === ''));
+      return left.slice(at, next).filter((l) => /^(at|found at) /.test(l));
+    };
+    expect(under('actions[3].locations')).toEqual([`at src/actions.ts:${lineOf(actions, "name: 'open_task'")}`]);
+    expect(under('actions[4].locations')).toEqual([`at src/actions.ts:${lineOf(actions, "name: 'print_order'")}`]);
+    expect(under('actions[1].locations').filter((l) => l.startsWith('at '))).toEqual([]);
+  }, RUN_TIMEOUT);
+
+  it('undone whole, or refused before any file changed: every planned place is listed, the range among them', async () => {
+    const written = [
+      `• manifest.engines.protocol (declared protocol range) → objectstack.config.ts:${lineOf(SOURCES['objectstack.config.ts']!, "protocol: '^18'")}`,
+      `• actions[3].locations (${RENAME}) → src/actions.ts:${lineOf(actions, "name: 'open_task'")}`,
+    ];
+    // Undone: the re-load of the written sources fails. Refused: a file changed on disk while the write was planned.
+    const undone = (plan: AuthoredSourceWritePlan) => { plan.rewrites[0]!.after = "throw new Error('unloadable');\n"; };
+    const refused = (plan: AuthoredSourceWritePlan) => { plan.rewrites[0]!.before += ' '; };
+    for (const [act, says] of [[undone, 'was restored to its previous bytes'], [refused, '--write wrote nothing']] as const) {
+      hooks.afterPlan = act;
+      let run: Run;
+      try {
+        run = await runMeta(writeProject(SOURCES), ['--write']);
+      } finally {
+        hooks.afterPlan = undefined;
+      }
+      expect(run.exitCode, run.stderr).toBe(1);
+      expect(run.stdout + run.stderr).toContain(says);
+      const lines = run.stdout.split('\n').map((l) => l.trim());
+      const head = lines.findIndex((l) => /place\(s\) it planned to edit, left for you to edit by hand:$/.test(l));
+      expect(head, run.stdout).toBeGreaterThan(-1);
+      expect(lines.slice(head + 1)).toEqual(expect.arrayContaining(written));
+    }
   }, RUN_TIMEOUT);
 });
 
@@ -468,10 +530,10 @@ describe('what `--json` lists for a write that did not stand', () => {
       written: [],
       manual: [
         { conversionId: RENAME, path: 'actions[1].locations', kind: 'helper', reason: 'r' },
-        { conversionId: RENAME, path: 'actions[0].locations', ...left },
+        { conversionId: RENAME, path: 'actions[0].locations', file: 'a.ts', line: 3, ...left },
       ],
       unexplained: [],
-      range: { status: 'manual', path: 'manifest.engines.protocol', from: '^18', to: '^19', ...left },
+      range: { status: 'manual', path: 'manifest.engines.protocol', from: '^18', to: '^19', file: 'a.ts', line: 1, ...left },
       error: 'why',
     });
   });

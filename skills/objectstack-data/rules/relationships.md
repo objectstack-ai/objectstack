@@ -6,10 +6,12 @@
 - [Inline Editing (Master-Detail Entry)](#inline-editing-master-detail-entry) · [Detail-page related lists](#detail-page-related-lists-the-read-side-mirror)
 - [Incorrect vs Correct](#incorrect-vs-correct)
 
+`check:skill-examples` skips the unmarked blocks, all key fragments.
+
 ## Relationship Types
 
 | Type | Lifecycle | Required | Sharing | Roll-ups | Use Case |
-|:-----|:----------|:---------|:--------|:---------|:---------|
+|:-|:-|:-|:-|:-|:-|
 | `lookup` | Independent | Optional by default | Independent | Via `summary` | "Related to" |
 | `master_detail` | Coupled | Forced only under `controlled_by_parent`, unless the optional master (below); else lint-warned | Inherits parent; read-on-master opt-ins (below) | Via `summary` | "Owned by" |
 | `tree` | Self-reference | Optional — and so is `reference`, which when written must name this object itself; any other object is refused at parse, not lint-warned | N/A | Not available | Hierarchical |
@@ -18,13 +20,15 @@
 
 ### One-to-Many: master_detail
 
-```typescript
+<!-- os:check -->
+```ts
+import { ObjectSchema } from '@objectstack/spec/data';
+
 export const InvoiceLineItem = ObjectSchema.create({
   name: 'invoice_line_item',
   sharingModel: 'controlled_by_parent',
   fields: {
     invoice_id: { type: 'master_detail', reference: 'invoice', deleteBehavior: 'cascade', required: true },
-    amount: { type: 'currency', required: true },
   }
 });
 ```
@@ -34,11 +38,7 @@ export const InvoiceLineItem = ObjectSchema.create({
 A `controlled_by_parent` detail row naming a master inherits its access: reads are scoped
 to accessible masters and, by default, **every write needs edit on the master**.
 An opt-in on the detail asks *read* on it instead:
-
-```typescript
-sharingModel: 'controlled_by_parent',
-sharing: { controlledByParent: { writeRequiresMasterRead: true } },  // or ownerMayEdit
-```
+`sharing: { controlledByParent: { writeRequiresMasterRead: true } }` (or `ownerMayEdit`).
 
 - `ownerMayEdit: true` widens only the row owner's (`owner_id`) by-id update; every
   other write, on-behalf-of included, still needs master edit.
@@ -58,10 +58,7 @@ other `sharingModel` and one level up (`sharing.KEY`).
 "A rep sees the contacts of the accounts they own; a contact need not have an
 account": the detail's **only** `master_detail` declared `required: false`, never
 an owner field copied by hooks:
-
-```typescript
-account: { type: 'master_detail', reference: 'account', required: false },
-```
+`account: { type: 'master_detail', reference: 'account', required: false }`.
 
 A row with no master is its owner's: the owner or View All on the
 detail reads it, the owner or Modify All writes it (no owner: View All / Modify
@@ -81,7 +78,10 @@ has, or a scoping field the caller cannot read or the engine cannot filter by
 
 ### Many-to-Many: Junction Object
 
-```typescript
+<!-- os:check -->
+```ts
+import { ObjectSchema } from '@objectstack/spec/data';
+
 export const ProjectAssignment = ObjectSchema.create({
   name: 'project_assignment',
   sharingModel: 'public_read_write',
@@ -99,12 +99,14 @@ export const ProjectAssignment = ObjectSchema.create({
 
 ### Hierarchical: tree (Self-Reference)
 
-```typescript
+<!-- os:check -->
+```ts
+import { ObjectSchema } from '@objectstack/spec/data';
+
 export const Category = ObjectSchema.create({
   name: 'category',
   sharingModel: 'public_read',
   fields: {
-    name: { type: 'text', required: true },
     parent_category: { type: 'tree', reference: 'category' },
   }
 });
@@ -116,7 +118,7 @@ Configure `deleteBehavior` on `master_detail` — `cascade` or `restrict` **only
 an authored `set_null` is refused at publish.
 
 | Behavior | Effect | Use Case |
-|:---------|:-------|:---------|
+|:-|:-|:-|
 | `cascade` | Delete all child records | Invoice → Line Items |
 | `restrict` | Prevent parent deletion if children exist | Department → Employees |
 
@@ -216,7 +218,7 @@ entry form (below the form's fields when its sections name no field group),
 and parent + children save in **one atomic transaction**. A parent or child
 declaring `enable.apiMethods` must list `'bulk'`, or that save is refused `405 OBJECT_API_METHOD_NOT_ALLOWED`.
 
-```typescript
+```ts
 // PARENT `invoice`: the group holds no fields; its `label` heads the grid
 fieldGroups: [{ key: 'lines', label: 'Line Items', relatedList: 'invoice_line', initialRows: 1 }],
 fieldTabs: [{ key: 'lines', groups: ['lines'] }],  // when asked
@@ -234,7 +236,7 @@ The rendering side: objectstack-ui → Master-Detail Forms, Record Page.
 
 #### The placed table's keys
 
-```typescript
+```ts
 // on the `lines` group; each optional
 inlineEdit: 'form',  // rows open the child's FULL form; omitted: 'grid'
 formColumns: [{ name: 'product' }, { name: 'quantity' }],  // entry columns
@@ -249,19 +251,19 @@ moves them to the parent (stored rows: `--stored --apply`).
 
 **Modeling a `'grid'` line item for the full editor:**
 
-```typescript
+```ts
 // PARENT `invoice`
 tax_rate: Field.number({ label: 'Tax Rate (%)' }),  // → live Subtotal/Tax/Total stack
 total: Field.summary({ summaryOperations: {
   object: 'invoice_line', field: 'amount', function: 'sum' } }),
 // CHILD `invoice_line`
-invoice:  Field.masterDetail('invoice'),
+invoice: Field.masterDetail('invoice'),
 position: Field.number({ defaultValue: 0 }),
-product:  Field.lookup('product', { required: true }),
+product: Field.lookup('product', { required: true }),
 description: Field.text(),
 quantity: Field.number({ required: true, defaultValue: 1 }),
 unit_price: Field.currency(),
-amount:   Field.currency({ expression: 'record.quantity * record.unit_price' }),
+amount: Field.currency({ expression: 'record.quantity * record.unit_price' }),
 ```
 
 - **Computed column** — a *stored* `currency`/`number` field with an `expression`
@@ -290,7 +292,7 @@ amount:   Field.currency({ expression: 'record.quantity * record.unit_price' }),
 On the parent's record page every child relationship is a **related list**,
 **by default** a tab with its count, a `master_detail` child too:
 
-```typescript
+```ts
 // PARENT `project`
 relatedLists: [
   { list: 'task', label: 'Tasks', columns: ['title', 'due_date'] },

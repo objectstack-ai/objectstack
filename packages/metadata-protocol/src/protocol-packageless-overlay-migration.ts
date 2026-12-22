@@ -777,7 +777,10 @@ export interface PackagelessWriteSubject {
  *    kernel objects are not customizable in this version, naming no pair.
  *
  * Registry reads first; the one store read (the item's rows) only for a name
- * the registry has not already left open.
+ * the registry has not already left open. [#42036] A package-less row or draft
+ * among those rows, at the member the write addresses, is carried on the
+ * subject (`OverlayWriteClose.storedPackageless`): whether it is hidden with a
+ * disabled holder decides the refusal's sentence, never whether it is refused.
  */
 export async function packagelessCloseSubject(
     this: PackagelessCloseHost,
@@ -821,5 +824,17 @@ export async function packagelessCloseSubject(
 
     // Step 2's gate: the declared body, into the pair.
     if (!overlayPairFixAdmits(this, fix, { type, name: request.name, body, member })) return null;
-    return fix.kernelScope === undefined ? { base, pair: fix.pair } : { base, pair: fix.pair, kernelScope: fix.kernelScope };
+    return {
+        base,
+        pair: fix.pair,
+        ...(fix.kernelScope === undefined ? {} : { kernelScope: fix.kernelScope }),
+        ...(ofItem.some(isUnbound)
+            ? {
+                storedPackageless: {
+                    member: member ?? undefined,
+                    boundTo: [...new Set(ofItem.filter((row) => !isUnbound(row)).map((row) => String(row.package_id)))],
+                },
+            }
+            : {}),
+    };
 }
