@@ -264,6 +264,32 @@ describe('door 2 — the MCP `run_action` bridge', () => {
     });
 });
 
+describe('the MCP `list_actions` listing', () => {
+    const listedVia = async (h: ReturnType<typeof boot>) => {
+        // The listing asks the engine which handlers are registered.
+        h.ql.listRegisteredActions = () => [{ objectName: OBJECT, actionName: SCRIPT_ACTION.target }];
+        const bridge = (h.dispatcher as any).buildMcpBridge(CTX());
+        return (await bridge.listActions()).find((row: any) => row.name === SCRIPT_ACTION.name);
+    };
+
+    it('lists a DISABLED action marked with the refusal `run_action` answers', async () => {
+        const row = await listedVia(boot({ disabled: [SCRIPT_ACTION.name] }));
+
+        expect(row?.unavailable).toEqual({
+            code: 'ACTION_DISABLED',
+            reason: new ActionActivationProjection().describeDisabled(SCRIPT_ACTION.name),
+        });
+    });
+
+    it('leaves an ENABLED action, and one on an engine with no projection, unmarked', async () => {
+        for (const h of [boot({ disabled: ['some_other_action'] }), boot({ legacyEngine: true })]) {
+            const row = await listedVia(h);
+            expect(row?.name).toBe(SCRIPT_ACTION.name);
+            expect(row).not.toHaveProperty('unavailable');
+        }
+    });
+});
+
 describe('the shared guard itself', () => {
     it('is silent for an engine that cannot answer, and for a nameless declaration', () => {
         const deps: any = {};

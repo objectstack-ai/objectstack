@@ -1734,7 +1734,10 @@ export function buildMcpBridge(
                 // (`visible`'s registry-booked flag, read by spec's one predicate):
                 // the AI-door call refuses it in the admission sequence, ahead of
                 // the confirmation gate, so it is the refusal the mark carries.
+                // …then one an administrator switched off for this deployment
+                // (`409 ACTION_DISABLED`), the consult that follows it there.
                 const refusal = actionDeploymentGateRefusal(action, objectName)
+                    ?? actionExec.disabledActionRefusal(deps, listingEngine, action)
                     ?? confirmation ?? actionExec.apiForwardCredentialRefusal(context, action)
                     ?? membershipReachRefusal(action, actionExec.isObjectLessActionKey(objectName) ? undefined : objectName, ec);
                 // [ADR-0106 D1] Summarised against the object as this caller is
