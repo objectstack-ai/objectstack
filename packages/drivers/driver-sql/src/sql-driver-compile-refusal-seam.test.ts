@@ -446,18 +446,25 @@ describe('[#20039] the filter-compile refusal class is closed — enumeration', 
     }
   });
 
-  it('only three functions build the envelope WITHOUT the seam, none of them on the compile path', () => {
+  it('only four functions build the envelope WITHOUT the seam, none of them on the compile path', () => {
     // - `withheldFilterError`: the seam itself;
     // - `SqlDriver.resolveWithheldFilterRefusal`: the `'author'` re-issue, after
     //   the verdict;
     // - `unresolvableFilterColumnError`: raised from a dialect error AFTER the
     //   statement ran, with its own by-name provenance
-    //   (`unresolvableColumnProvenance`, #20020).
+    //   (`unresolvableColumnProvenance`, #20020);
+    // - `unreadableComparandError`: raised from a dialect error AFTER the
+    //   statement ran too, with a fixed text that names no field and no value.
     // A NEW name here is a compile refusal that decides by omission what the
     // wire may name. Route it through `withheldFilterError` with the node it
     // was raised from, and give it a row in DOORS.
     expect([...found.directCallers].sort()).toEqual(
-      ['SqlDriver.resolveWithheldFilterRefusal', 'unresolvableFilterColumnError', 'withheldFilterError'].sort(),
+      [
+        'SqlDriver.resolveWithheldFilterRefusal',
+        'unreadableComparandError',
+        'unresolvableFilterColumnError',
+        'withheldFilterError',
+      ].sort(),
     );
     // And nothing hand-rolls the envelope beside the one constructor.
     expect([...found.codeWriters]).toEqual(['unsupportedFilterError']);

@@ -54,6 +54,10 @@ function makeEngine() {
         if (!(v as any).$in.includes(rv)) return false;
         continue;
       }
+      if (v != null && typeof v === 'object' && '$contains' in (v as any)) {
+        if (!String(rv ?? '').includes((v as any).$contains)) return false;
+        continue;
+      }
       if (v != null && typeof v === 'object' && '$ne' in (v as any)) {
         if (rv === (v as any).$ne) return false;
         continue;
@@ -367,6 +371,22 @@ describe('SharingRuleService', () => {
     expect(engine._tables.sys_record_share.every(s => s.record_id === 'opp2')).toBe(true);
   });
 
+  it('evaluateAllForRecord revokes every grant of a record that has more of them than one read returns', async () => {
+    const r = await rules.defineRule({
+      name: 'hv', label: 'HV', object: 'opportunity',
+      criteria: { amount: { $gte: 100000 } },
+      recipientType: 'team', recipientId: 'sales',
+    }, SYS);
+    engine._tables.sys_record_share = Array.from({ length: 1001 }, (_, i) => ({
+      id: `s_${String(i).padStart(4, '0')}`, object_name: 'opportunity', record_id: 'opp1',
+      recipient_type: 'user', recipient_id: `u_${i}`, access_level: 'read', source: 'rule', source_id: r.id,
+    }));
+    engine._tables.opportunity[0].amount = 5;
+    const res = await rules.evaluateAllForRecord('opportunity', 'opp1', SYS);
+    expect(res[0].grantsRevoked).toBe(1001);
+    expect(engine._tables.sys_record_share).toHaveLength(0);
+  });
+
   it('deleteRule drops rule + all its grants', async () => {
     const r = await rules.defineRule({
       name: 'hv', label: 'HV', object: 'opportunity',
@@ -536,6 +556,18 @@ describe('SharingRuleService', () => {
     const res = await rules.evaluateRule(r.id, SYS);
     expect(res.grantsRevoked).toBe(4);
     expect(engine._tables.sys_record_share).toHaveLength(0);
+  });
+
+  it('listEveryRule reads every rule, inside the caller\'s organization when it names one; listRules is bounded', async () => {
+    const row = (i: number, organization_id: string) => ({
+      id: `r_${organization_id}_${String(i).padStart(4, '0')}`, name: `r_${organization_id}_${String(i).padStart(4, '0')}`, object_name: 'opportunity',
+      criteria_json: '{}', recipient_type: 'user', recipient_id: 'u', access_level: 'read', active: true, organization_id,
+    });
+    engine._tables.sys_sharing_rule = [...Array.from({ length: 1001 }, (_, i) => row(i, 'org1')), row(0, 'org2')];
+    expect(await rules.listEveryRule({}, { isSystem: true } as any)).toHaveLength(1002);
+    expect(await rules.listEveryRule({}, SYS)).toHaveLength(1001);
+    expect((await rules.listEveryRule({}, { isSystem: true, tenantId: 'org2' } as any)).map((r) => r.id)).toEqual(['r_org2_0000']);
+    expect(await rules.listRules({}, { userId: 'admin', organizationId: 'org1', systemPermissions: ['manage_sharing'] } as any)).toHaveLength(1000);
   });
 
   it('listRules filters by object + activeOnly', async () => {
@@ -1786,6 +1818,19 @@ describe('#8710 — a deactivated position confers no sharing-rule shares', () =
     };
     const rule = await rules.defineRule(RULE, SYS);
     expect(await rules.evaluateRule(rule.id, SYS)).toMatchObject({ expandedUsers: 1, grantsCreated: 1 });
+  });
+
+  it('a ledger read that fails rejects a withdrawal that asks for it, and withdraws nothing either way', async () => {
+    const rule = await rules.defineRule(RULE, SYS);
+    await rules.evaluateRule(rule.id, SYS);
+    const find = engine.find.bind(engine);
+    (engine as any).find = async (object: string, opts?: any) => {
+      if (object === 'sys_metadata_activation') throw new Error('ledger unreachable');
+      return find(object, opts);
+    };
+    expect(await rules.revokeRuleGrantsForRetiredRecipients(rule)).toBe(0);
+    await expect(rules.revokeRuleGrantsForRetiredRecipients(rule, { onFailedLedgerRead: 'refuse' })).rejects.toThrow(/ledger unreachable/);
+    expect(shareRecipients()).toEqual(['u_cfo']);
   });
 
   it('a composition that registers no ledger object issues no ledger read, and the position still shares', async () => {

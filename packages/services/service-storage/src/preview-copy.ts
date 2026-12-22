@@ -20,7 +20,9 @@ export type PreviewRefusalCode =
   | 'PREVIEW_CONVERSION_FAILED'
   | 'PREVIEW_CONVERTER_BUSY'
   | 'PREVIEW_CONVERTER_TIMEOUT'
-  | 'PREVIEW_CONVERTER_UNREACHABLE';
+  | 'PREVIEW_CONVERTER_UNREACHABLE'
+  /** objectstack#42570 — the redirecting route alone: the copy is being made, so there is no link yet. */
+  | 'PREVIEW_GENERATING';
 
 type PreviewCopy = Record<PreviewRefusalCode, string>;
 
@@ -33,6 +35,7 @@ const EN: PreviewCopy = {
   PREVIEW_CONVERTER_BUSY: 'The preview service is busy. Try again in a moment, or download the file.',
   PREVIEW_CONVERTER_TIMEOUT: 'Preparing the preview took too long. Download the file to open it.',
   PREVIEW_CONVERTER_UNREACHABLE: 'The preview service is not reachable right now. Try again later, or download the file.',
+  PREVIEW_GENERATING: 'The preview is being generated. Try again in a few seconds.',
 };
 
 const ZH_CN: PreviewCopy = {
@@ -44,6 +47,7 @@ const ZH_CN: PreviewCopy = {
   PREVIEW_CONVERTER_BUSY: '预览服务繁忙，请稍后重试，或下载文件。',
   PREVIEW_CONVERTER_TIMEOUT: '生成预览超时，请下载后查看。',
   PREVIEW_CONVERTER_UNREACHABLE: '预览服务暂时无法连接，请稍后重试，或下载文件。',
+  PREVIEW_GENERATING: '正在生成预览，请过几秒再试。',
 };
 
 const TABLES: Partial<Record<CopyLocale, PreviewCopy>> = { en: EN, 'zh-CN': ZH_CN };

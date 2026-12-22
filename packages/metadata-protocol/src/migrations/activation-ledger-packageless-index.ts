@@ -402,7 +402,7 @@ function reportDegradation(
                 `that key, so ${consequence}; for a package's item, the activation ledger backfill's line names the ` +
                 `package that holds it. They are administrators' switches, so no row is discarded ` +
                 `automatically and this migration keeps refusing until an operator deletes the one that should not ` +
-                `apply. List them with: ${duplicateQuery} — or run "os migrate duplicates" — then restart (ADR-0120 D4).`,
+                `apply. List them with: ${duplicateQuery} — or run "os migrate duplicates" — then run "os migrate apply" or restart (ADR-0120 D4).`,
             detail,
         );
         return;
@@ -412,7 +412,7 @@ function reportDegradation(
         logger,
         `[metadata-protocol] could not build '${ACTIVATION_LEDGER_PACKAGELESS_INDEX_NAME}' on ` +
             `"${ACTIVATION_LEDGER_TABLE}", so ${key} is not enforced and ${consequence}, while everything else ` +
-            'looks healthy. Fix the cause below and restart.',
+            'looks healthy. Fix the cause below, then run "os migrate apply" or restart.',
         detail,
     );
 }

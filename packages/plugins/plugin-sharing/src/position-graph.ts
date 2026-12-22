@@ -3,7 +3,7 @@
 import { isGrantActive } from '@objectstack/core';
 
 import type { SharingEngine } from './sharing-service.js';
-import { TeamGraphService, holdsRole, readMembershipToCompletion } from './team-graph.js';
+import { TeamGraphService, holdsRole, readMembershipToCompletion, readRoleHoldings } from './team-graph.js';
 
 /**
  * The `sys_user_position` predicate "assignments of `positionName`", scoped to
@@ -20,6 +20,45 @@ function positionAssignmentPredicate(positionName: string, scopeOrg: string | nu
 
 /** The columns both reads project: the holder and the ADR-0091 D2 validity window. */
 const ASSIGNMENT_FIELDS = ['user_id', 'valid_from', 'valid_until'];
+
+/** One person's holding of a position in one organization (`null`: the row carries none). */
+export interface PositionHolding {
+  userId: string;
+  organizationId: string | null;
+}
+
+/**
+ * Which of `userIds` hold `positionName`, in which organizations: the two
+ * sources and the ADR-0091 D2 window of
+ * {@link PositionGraphService.expandPositionUsers}, for every organization at
+ * once and narrowed to the users asked about. For the boot's recipient check,
+ * whose read count must not grow with organizations; a failed read refuses, as
+ * the expansion's does.
+ *
+ * ⛔ Not exported from the package index.
+ */
+export async function readPositionHoldings(
+  engine: SharingEngine,
+  positionName: string,
+  userIds: readonly string[],
+): Promise<PositionHolding[]> {
+  if (!positionName || userIds.length === 0) return [];
+  const assignments = await readMembershipToCompletion(engine, {
+    object: 'sys_user_position',
+    where: { ...positionAssignmentPredicate(positionName, null), user_id: { $in: [...userIds] } },
+    fields: [...ASSIGNMENT_FIELDS, 'organization_id'],
+    subject: `the assignments of position '${positionName}'`,
+  });
+  const nowMs = Date.now();
+  const rows = [
+    ...(assignments ?? []).filter((r) => isGrantActive(r as any, nowMs)),
+    ...(await readRoleHoldings(engine, positionName, userIds)),
+  ];
+  return rows.map((r) => ({
+    userId: String(r.user_id ?? ''),
+    organizationId: r.organization_id == null || r.organization_id === '' ? null : String(r.organization_id),
+  }));
+}
 
 /**
  * [#29503] Page size of the user-scoped assignment read — the bound it always

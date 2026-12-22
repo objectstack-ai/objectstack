@@ -18,10 +18,12 @@ import { METADATA_ACTIVATION_TABLE, createMemoryI18n } from '@objectstack/core';
 import { assertEngineDeleteDispatch, assertEngineUpdateDispatch } from '@objectstack/metadata-core';
 import { OwnershipQueueService, specsReadBusinessUnits } from './ownership-queue-service.js';
 import { SharingService } from './sharing-service.js';
+import type { RuleSelection } from './sharing-rule-service.js';
 import {
   bindQueueGuards,
   bindQueueRecipientRecompute,
   recomputeQueueRecipientRules,
+  recomputeRuleRecipients,
   reportShadowedAuthoredQueues,
   QueueValidationError,
   QUEUE_GUARD_PACKAGE,
@@ -491,6 +493,19 @@ describe('[ADR-0142 D2 as amended] OwnershipQueueService — onFailedRead \'refu
     expect(await svc.isMember('u_b', 'support_tier1', 'org_a', REFUSE)).toBe(true);
     expect(warn.mock.calls.some(([line]) => /treated as switched ON/.test(String(line)))).toBe(true);
   });
+
+  it('a caller that asks for it is refused when the activation ledger cannot be read, whatever onFailedRead says', async () => {
+    const svc = service(makeEngine({ declared: SUPPORT_DECLARED, tables: BASE_TABLES(), failOn: [METADATA_ACTIVATION_TABLE] }), { warn: vi.fn() });
+    for (const options of [{ onFailedLedgerRead: 'refuse' }, { ...REFUSE, onFailedLedgerRead: 'refuse' }] as const) {
+      await expect(svc.expandMembers('support_tier1', 'org_a', options)).rejects.toThrow(/position 'support_agent' is switched on could not be read from sys_metadata_activation/);
+    }
+  });
+
+  it('queuesNaming rejects on a failed member read under refuse, and answers what it has by default', async () => {
+    const svc = service(makeEngine({ declared: SUPPORT_DECLARED, tables: BASE_TABLES(), failOn: ['sys_queue_member'] }), { warn: vi.fn() });
+    expect(await svc.queuesNaming('position', new Set(['support_agent']), 'org_a')).toEqual(['support_tier1']);
+    await expect(svc.queuesNaming('position', new Set(['support_agent']), 'org_a', REFUSE)).rejects.toThrow(/sys_queue_member/);
+  });
 });
 
 describe('[ADR-0131 D4] OwnershipQueueService.hasAnyQueue — the session payload\'s one boolean', () => {
@@ -718,11 +733,11 @@ describe('[ADR-0142 D1] sys_queue / sys_queue_member guards', () => {
 describe('[ADR-0142 D7] queue-recipient rules recompute on a queue-membership write', () => {
   function ruleService() {
     return {
-      listRules: vi.fn(async () => [
+      listEveryRule: vi.fn(async ({ recipientType, recipientIds }: RuleSelection) => [
         { id: 'r1', name: 'tier1_reads', recipient_type: 'queue', recipient_id: 'support_tier1' },
         { id: 'r2', name: 'billing_reads', recipient_type: 'queue', recipient_id: 'billing' },
         { id: 'r3', name: 'team_reads', recipient_type: 'team', recipient_id: 'support_tier1' },
-      ] as any[]),
+      ].filter((r) => r.recipient_type === recipientType && (recipientIds?.has(r.recipient_id) ?? true)) as any[]),
       revokeRuleGrantsForRetiredRecipients: vi.fn(async () => 0),
       evaluateRule: vi.fn(async () => ({})),
     };
@@ -736,6 +751,21 @@ describe('[ADR-0142 D7] queue-recipient rules recompute on a queue-membership wr
     await ruleRegrantQueue.whenIdle();
     expect(svc.evaluateRule).toHaveBeenCalledWith('r1', expect.anything());
     expect(svc.evaluateRule).toHaveBeenCalledTimes(1);
+  });
+
+  it('one queued pass serves two recomputes of a rule, and refuses an unreadable ledger when either asked it to', async () => {
+    const svc = ruleService();
+    const [rule] = await svc.listEveryRule({ recipientType: 'queue' });
+    const source = { cause: 'test', object: 'sys_queue_member', event: 'afterInsert' };
+    // Hold the shared queue, so both recomputes meet the same pending pass.
+    let release!: () => void;
+    ruleRegrantQueue.enqueue(() => new Promise<void>((resolve) => { release = resolve; }), () => {});
+    await recomputeRuleRecipients(svc, [rule], undefined, source, { onFailedLedgerRead: 'refuse' });
+    await recomputeRuleRecipients(svc, [rule], undefined, source);
+    release();
+    await ruleRegrantQueue.whenIdle();
+    expect(svc.evaluateRule).toHaveBeenCalledTimes(1);
+    expect(svc.evaluateRule).toHaveBeenCalledWith('r1', expect.anything(), { onFailedLedgerRead: 'refuse' });
   });
 
   it('a member-row write recomputes the queue before and after the write', async () => {
@@ -756,7 +786,7 @@ describe('[ADR-0142 D7] queue-recipient rules recompute on a queue-membership wr
     const engine = makeEngine();
     const warn = vi.fn();
     bindQueueRecipientRecompute(engine as any, {
-      listRules: async () => { throw new Error('down'); },
+      listEveryRule: async () => { throw new Error('down'); },
       revokeRuleGrantsForRetiredRecipients: async () => 0,
       evaluateRule: async () => ({}),
     }, { warn });

@@ -255,6 +255,12 @@ export interface InlineFieldInputProps {
    * watched record.
    */
   dependentValues?: Record<string, unknown>;
+  /**
+   * The input is drawn in one cell of a field grid, so a file field draws its
+   * one-button upload control instead of the full-size dropzone. No other
+   * editor reads it: each already fits a cell.
+   */
+  compact?: boolean;
 }
 
 /**
@@ -312,6 +318,7 @@ export const InlineFieldInput: React.FC<InlineFieldInputProps> = ({
   autoFocus,
   error,
   dependentValues,
+  compact,
 }) => {
   const editType = field.type;
   // Per-field widget override (ADR-0056 P1) — honor a `widget` hint before the
@@ -405,7 +412,7 @@ export const InlineFieldInput: React.FC<InlineFieldInputProps> = ({
     return <SignatureField field={field as any} value={value} onChange={(v: any) => onChange(v)} error={error} />;
   }
   if (editType === 'file' || editType === 'video' || editType === 'audio') {
-    return <FileField field={field as any} value={value} onChange={(v: any) => onChange(v)} error={error} />;
+    return <FileField field={field as any} value={value} onChange={(v: any) => onChange(v)} error={error} compact={compact} />;
   }
   // Markdown and textarea → `TextAreaField`, the fields package's multi-line
   // widget, the one a `textarea` field edits with in the record form and in a
@@ -581,7 +588,7 @@ export const InlineFieldInput: React.FC<InlineFieldInputProps> = ({
       // No widget sits behind this branch to honour the #3222 slot, so the
       // refusal marking is applied to the element itself.
       aria-invalid={error ? true : undefined}
-      className="w-full px-2 py-1.5 text-sm border rounded-md bg-background focus:outline-none focus:ring-2 focus:ring-ring"
+      className="w-full min-h-[44px] sm:min-h-10 px-2 py-1.5 text-sm border rounded-md bg-background focus:outline-none focus:ring-2 focus:ring-ring"
       value={inputValue}
       onChange={(e) => onChange(e.target.value)}
     />
