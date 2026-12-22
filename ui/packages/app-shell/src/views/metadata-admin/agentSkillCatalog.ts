@@ -13,13 +13,14 @@
  * `GET /packages` serves. ⛔ The rule is not restated here: a disagreement
  * with the rule itself is fixed in metadata-core, where both callers get it.
  *
- * The picker can still differ from the door, because it reads less. The
- * served list hides a platform skill behind a same-named package's own stored
- * row, and the door also reads the platform's rows unfolded. In that case the
- * picker may offer a name the door refuses as two holders, or flag a name the
- * door admits (resolving to the platform skill) as not available to this app.
- * The door and the run agree; the picker is advice. Follow-up:
- * objectstack#41812.
+ * That list hides a platform skill behind a same-named package's own stored
+ * row, so the picker also reads the platform's own skills, unfolded, as the
+ * door does ({@link PLATFORM_SKILLS_PACKAGE}, objectstack#41812), and hands
+ * both to the rule. ⛔ Leave that read out and the picker offers a name the
+ * door refuses as two holders, and flags a built-in skill the door admits.
+ * A server that predates the read answers it with an empty list, and one that
+ * cannot answer it leaves the served list alone to judge by: the picker is
+ * advice, and the publish door decides.
  *
  * The module is imported lazily, as the other in-browser rule callers in this
  * package do, so the Console's first chunk does not carry it.
@@ -28,6 +29,24 @@
 import type { AgentSkillUnresolvedReason, PackageClosureRegistry } from '@objectstack/metadata-core';
 import type { RegistryItemOption } from './widgets.js';
 import type { ListedPackageManifest } from '../studio-design/packages-io.js';
+import { createConsoleMetadataClient } from './metadataClientFactory.js';
+
+/**
+ * The `?package=` value `GET /meta/skill` lists the platform's own skills at
+ * (`PLATFORM_SKILLS_ADDRESS`, `protocol-agent-skill-platform-rows.ts` in
+ * `@objectstack/metadata-protocol`). No installed package can have this id.
+ */
+const PLATFORM_SKILLS_PACKAGE = '_platform';
+
+/** The platform's own skills, by the read the module doc names; none when the server cannot answer it. */
+async function fetchPlatformSkills(): Promise<unknown[]> {
+  try {
+    return await createConsoleMetadataClient().list('skill', { packageId: PLATFORM_SKILLS_PACKAGE });
+  } catch (error) {
+    console.warn('[agent skill picker] could not read the built-in skills; skills are judged by the served list alone:', error);
+    return [];
+  }
+}
 
 /** Where an offered skill comes from, for the second line under it. */
 export type AgentSkillSource =
@@ -97,18 +116,24 @@ export function agentSkillCatalogOf(
   return { options, sources, refused, labels };
 }
 
-/** Read the two lists and the rule, then {@link agentSkillCatalogOf}. A failed read rejects: the picker shows it. */
+/**
+ * Read the skill list, the platform's own skills, the package list and the
+ * rule, then {@link agentSkillCatalogOf}. A failed read of the skill list or
+ * the package list rejects: the picker shows it.
+ */
 export async function loadAgentSkillCatalog(
   listSkills: () => Promise<unknown[]>,
   packageId: string | undefined,
   deps: {
     fetchManifests?: () => Promise<ReadonlyMap<string, ListedPackageManifest>>;
     loadRule?: () => Promise<RuleModule>;
+    fetchPlatformRows?: () => Promise<readonly unknown[]>;
   } = {},
 ): Promise<AgentSkillCatalog> {
   const fetchManifests =
     deps.fetchManifests ?? (async () => (await import('../studio-design/packages-io.js')).fetchListedPackageManifests());
   const loadRule = deps.loadRule ?? (() => import('@objectstack/metadata-core'));
-  const [rows, manifests, rule] = await Promise.all([listSkills(), fetchManifests(), loadRule()]);
-  return agentSkillCatalogOf(rule, Array.isArray(rows) ? rows : [], manifests, packageId);
+  const fetchPlatformRows = deps.fetchPlatformRows ?? fetchPlatformSkills;
+  const [rows, platformRows, manifests, rule] = await Promise.all([listSkills(), fetchPlatformRows(), fetchManifests(), loadRule()]);
+  return agentSkillCatalogOf(rule, [...(Array.isArray(rows) ? rows : []), ...platformRows], manifests, packageId);
 }
