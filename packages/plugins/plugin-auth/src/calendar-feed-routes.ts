@@ -37,15 +37,22 @@
  *     bans), the rule the API-key door applies (`isUserBanInForce`);
  *  4. the owner is no longer a member of the link's organization
  *     (`vetOrganizationClaim`, the membership rule every credential meets);
- *  5. the view is gone, is no longer a calendar view, or is out of the owner's
+ *  5. an `account`-scope authentication policy holds the owner in the link's
+ *     organization (ADR-0069, `accountScopeAuthGate`), the rule the API-key
+ *     door applies: a hold, not a revocation, so the link serves again once
+ *     the owner meets the policy;
+ *  6. the view is gone, is no longer a calendar view, or is out of the owner's
  *     reach; or the read of its records is refused.
  * Each is judged on every read, so no removal path needs a hook to revoke a
- * link. A store that cannot be read answers `503`, never an empty calendar.
+ * link. A store or a policy that cannot be read answers `503`, never an empty
+ * calendar.
  */
 
 import { createHash, randomBytes } from 'node:crypto';
 
 import {
+  accountScopeAuthGate,
+  AuthzStoreUnavailableError,
   evaluateAuthGate,
   isAuthzStoreUnavailableError,
   isUserBanInForce,
@@ -53,6 +60,7 @@ import {
   resolveRequestExecutionContext,
   resolveUserSecurityContext,
   shouldDenyAnonymous,
+  userAuthGateSourceOf,
   vetOrganizationClaim,
   ANONYMOUS_DENY_CODE,
   ANONYMOUS_DENY_MESSAGE,
@@ -149,7 +157,7 @@ export interface CalendarFeedRoutesDeps {
    * answers none. ⛔ Never derived from the request.
    */
   getPublicOrigin(): string | undefined;
-  /** The auth service sessions are read through. */
+  /** The auth service sessions, and the policies that hold a link's owner, are read through. */
   getAuth(): RequestAuthService | undefined;
   tenancy: TenancyServiceResolver | undefined;
   /** The caller resolution of the delete door (session or API key). */
@@ -439,6 +447,24 @@ function notFound(res: IHttpResponse): void {
 }
 
 /**
+ * Does an `account`-scope authentication policy hold `userId` in
+ * `organizationId`? The question the API-key door asks of a key's owner
+ * (`resolveApiKeyAdmission`), asked of the same computation: a
+ * `credential`-scope posture (an expired password) holds password sign-in
+ * alone, and a service that computes none holds no one. A computation that
+ * rejects is no admission: it throws the branded outage, answered `503`.
+ */
+async function ownerHeld(deps: CalendarFeedRoutesDeps, userId: string, organizationId: string): Promise<boolean> {
+  const gatesOf = userAuthGateSourceOf(deps.getAuth());
+  if (!gatesOf) return false;
+  try {
+    return accountScopeAuthGate(await gatesOf(userId, { organizationId })) !== null;
+  } catch (err) {
+    throw new AuthzStoreUnavailableError('auth_gate', err);
+  }
+}
+
+/**
  * What the feed door reads for one token, or `undefined` when the link does
  * not serve. Throws only on a store that cannot be read.
  */
@@ -479,7 +505,10 @@ export async function readCalendarFeed(
   const ownerContext = await resolveUserSecurityContext(engine, userId, { tenantId: organizationId, nowMs: now.getTime() });
   if (vetOrganizationClaim(organizationId, (ownerContext.accessible_org_ids as string[] | undefined) ?? []) === undefined) return undefined;
 
-  // ⑤ The view, and its records, as the owner reads them.
+  // ⑤ No account-scope authentication policy holds the owner there.
+  if (await ownerHeld(deps, userId, organizationId)) return undefined;
+
+  // ⑥ The view, and its records, as the owner reads them.
   const metadata = deps.getMetadata();
   const view = await resolveCalendarView({
     source: row.view_source === 'personal' ? 'personal' : 'package',

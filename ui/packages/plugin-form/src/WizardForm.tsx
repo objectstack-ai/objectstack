@@ -486,7 +486,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
   const { userId: currentUserId } = perms;
   // ADR-0144 D8 rule 4 — the organization currency a record-currency code
   // field opens on in create mode.
-  const { currency: homeCurrency, timezone: homeTimeZone } = useLocalization();
+  const { currency: homeCurrency, organizationTimezone: homeTimeZone } = useLocalization();
   const { t } = useWizardTranslation();
   // Upload-in-flight gate (objectui#10166). Scoped to the FINAL commit, not to
   // step navigation: moving between steps writes nothing, and blocking Next

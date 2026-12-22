@@ -1976,7 +1976,12 @@ export const CEILINGS = new Map([
   // paragraphs under the `'bulk'` rule). (`main` had moved the file 17274 -> 17276 under the
   // same token count.) 17276 -> 17461 bytes -> 4366 tokens, pinned AT the measurement.
   //   ceil($(wc -c < skills/objectstack-data/rules/relationships.md) / 4) == ceil(17461 / 4)
-  ['skills/objectstack-data/rules/relationships.md', 4366],
+  // 4366 -> 4346: LOWERED. § Detail-page related lists declares the list's columns on the
+  // parent's `relatedLists` entry (`columns`); the child FK that carried the retired
+  // `relatedListColumns` leaves the example. 17461 -> 17383 bytes; the row follows the
+  // measurement down.
+  //   ceil($(wc -c < skills/objectstack-data/rules/relationships.md) / 4) == ceil(17383 / 4)
+  ['skills/objectstack-data/rules/relationships.md', 4346],
   // NEW FILE (#14296 item 1 = A, condition (b)): the entry's Security & Access
   // Control block moved here whole. Pinned at its landed count — no headroom,
   // because a split that arrives with budget is a raise wearing a new path.
@@ -3494,7 +3499,18 @@ export const CEILINGS = new Map([
   // remainder is raised at the measurement under ruling 6513306068 letter B
   // 「A:先削重复,余额按实测提高」: 4248 -> 5267 bytes (+1019) -> 1317 tokens, zero headroom.
   //   ceil($(wc -c < skills/objectstack-ai/references/agents.md) / 4) == ceil(5267 / 4)
-  ['skills/objectstack-ai/references/agents.md', 1317],
+  // LOWERED 1317 -> 1312 (#42580): the `writeBack` bullet now teaches `fields` (1 to 5, the
+  // six field types, `allowedValues`, the publish refusals by `agent-write-back-*` id) in
+  // place of the one-text-field rule; its refusal list names only what the type rules above
+  // it do not already say. Paid for by deleting restatement on the same page: the
+  // `access` / `permissions` bullet's "with its own message", the chat bullet's "skills still
+  // extend those two" (SKILL.md's "Skills extend chat" says it), and the trigger bullet's
+  // "With no trigger, only a person runs the agent" (SKILL.md: "by hand or by `trigger`").
+  // Contract review 7921780497 kept "for an object they can see" and made the hosted note
+  // name the one text-like `field` a hosted run writes; paid by shortening the `description`
+  // and "Never overridden" bullets. 5267 -> 5248 bytes.
+  //   ceil($(wc -c < skills/objectstack-ai/references/agents.md) / 4) == ceil(5248 / 4)
+  ['skills/objectstack-ai/references/agents.md', 1312],
 
   // ── 2026-10-26 the objectui bundle joins the catalog — decision C, #25832 ──
   // The maintainer ruled (decision C, 2026-10-25, recorded as item 17d of the

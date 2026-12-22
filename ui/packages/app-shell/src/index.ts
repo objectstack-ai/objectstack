@@ -286,6 +286,10 @@ export {
   // objectui#5522. (Replaces `isClientErrorReportingAllowed`, removed with the
   // permission boolean it read — objectstack#12681.)
   getClientErrorReporting,
+  // objectstack#42495 — the host (the cloud control plane) declares that
+  // instants render in the viewer's own zone; the console's localization
+  // provider reads it.
+  isViewerTimeZoneDeclared,
   // `resetRuntimeConfigForTesting` is test-only and stays off the barrel
   // (objectui#13453); tests import it from `runtime-config` directly.
 } from './runtime-config.js';

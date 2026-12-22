@@ -59,6 +59,7 @@ import { ConfirmWriteDialog, usePositionImpactLabels } from './ConfirmWriteDialo
 import { deletePosition, draftUnreadableSentence, refusalSentence, restoreAppDefault } from './positionWrites.js';
 import { overviewReturnOf } from './overviewReturn.js';
 import { useShellSidebarExpandSlot } from '../../../layout/shellPageActionsSlot.js';
+import { UpgradeNoticeBanner } from '../upgradeNotices/UpgradeNoticeBanner.js';
 
 function introOf(
   position: ServedPosition,
@@ -294,7 +295,9 @@ export function PositionPage(): React.ReactElement {
           ))}
         </nav>
       </div>
-      <div className="p-4 sm:p-6">
+      <div className="space-y-3 p-4 sm:p-6">
+        {/* objectstack#41804 — the app's upgrade touched this position's adjustment. */}
+        <UpgradeNoticeBanner type="position_extension" name={position.name} enabled={canWrite && source.kind === 'app'} />
         <Routes>
           <Route index element={<Navigate to={`${paths.position}/${tabs[0].id}`} replace />} />
           {tabs.map((tab) => (

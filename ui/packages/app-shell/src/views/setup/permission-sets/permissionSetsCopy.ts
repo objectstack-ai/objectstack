@@ -156,6 +156,7 @@ const EN = {
   'usage.people': 'People',
   'usage.none': 'No position uses it yet. Add it on a position with “Add permission set”.',
   'ex.title': 'Personal exceptions ({n})',
+  'ex.titleNoCount': 'Personal exceptions',
   'ex.hint': 'Given directly to a person, not through a position. For temporary needs; a new one must have an end date.',
   'ex.person': 'Member',
   'ex.until': 'Ends',
@@ -174,6 +175,7 @@ const EN = {
   'ex.none': 'No personal exceptions.',
   'ex.loading': 'Loading personal exceptions',
   'ex.readFailed': 'Couldn’t read the personal exceptions: {reason}',
+  'ex.notShown': 'Personal exceptions are not shown here: you cannot read grant records.',
   'ex.truncated': 'Only the first {n} are shown.',
   'ex.noEdit': 'You can add personal exceptions but not end them or set their end date: changing an existing one needs the edit permission on these records.',
   'ex.readOnly': 'You can view the personal exceptions but not add, end or change them: that needs the matching admin permission.',
@@ -336,6 +338,12 @@ const EN = {
   'adj.save.widenIntro': 'This change gives the holders more than they have now:',
   'adj.save.saved': 'Adjustment saved',
   'adj.save.unchanged': 'Nothing differs from what is in force; nothing was saved.',
+  'adj.audienceFloor.everyone':
+    'this permission set is in Every member, and adjusted it would hold access everyone may not have. Leave that change out, or grant it through a set held by fewer people',
+  'adj.audienceFloor.guest':
+    'this permission set is in Visitors, and adjusted it would hold access visitors may not have. Leave that change out, or grant it through a set held by fewer people',
+  'adj.audienceFloor':
+    'a public page requests this permission set for visitors, and adjusted it would hold access visitors may not have. Leave that change out, or grant it through a set held by fewer people',
   'adj.save.refusedAt': 'Refused here: {reason}',
 
   'adj.history.empty': 'No adjustments yet. Every save and restore is listed here.',
@@ -489,6 +497,7 @@ const ZH: Record<PermissionSetsCopyKey, string> = {
   'usage.people': '人数',
   'usage.none': '还没有岗位使用。到岗位上「添加权限集」。',
   'ex.title': '个人例外（{n}）',
+  'ex.titleNoCount': '个人例外',
   'ex.hint': '不通过岗位、直接给某个人。用于临时情况，新加的必须填到期时间。',
   'ex.person': '成员',
   'ex.until': '到期',
@@ -507,6 +516,7 @@ const ZH: Record<PermissionSetsCopyKey, string> = {
   'ex.none': '没有个人例外。',
   'ex.loading': '正在读取个人例外',
   'ex.readFailed': '读取个人例外失败：{reason}',
+  'ex.notShown': '这里没有显示个人例外：你无权查看授权记录。',
   'ex.truncated': '只显示了前 {n} 条。',
   'ex.noEdit': '你可以添加个人例外，但不能提前结束或补填到期：修改已有的个人例外需要这些记录的编辑权限。',
   'ex.readOnly': '你可以查看个人例外，但不能添加、结束或修改：这需要相应的管理权限。',
@@ -668,6 +678,9 @@ const ZH: Record<PermissionSetsCopyKey, string> = {
   'adj.save.widenIntro': '这次改动让持有人比现在多出：',
   'adj.save.saved': '已保存调整',
   'adj.save.unchanged': '和现在生效的没有不同，没有保存。',
+  'adj.audienceFloor.everyone': '这个权限集在「全体成员」中，调整后会含有全体成员不能持有的权限。去掉这处改动，或通过范围更小的权限集授予',
+  'adj.audienceFloor.guest': '这个权限集在「访客」中，调整后会含有访客不能持有的权限。去掉这处改动，或通过范围更小的权限集授予',
+  'adj.audienceFloor': '有公开页面为访客请求这个权限集，调整后会含有访客不能持有的权限。去掉这处改动，或通过范围更小的权限集授予',
   'adj.save.refusedAt': '这里不能保存：{reason}',
 
   'adj.history.empty': '还没有调整。每次保存和恢复都会列在这里。',

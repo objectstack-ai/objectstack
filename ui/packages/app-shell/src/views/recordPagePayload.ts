@@ -315,6 +315,86 @@ export function recordPageOpenTabOf(objectName: string, pane: boolean, addressed
 /** Test seam: forget every remembered tab. */
 export function _resetRecordPageShownTabs(): void {
   shownRecordPageTabs.clear();
+  pendingFollowUps.clear();
+}
+
+/**
+ * objectstack#42591 — the follow-ups of record opens whose first request has
+ * not answered yet, by record: the lists each still asks can widen.
+ */
+const pendingFollowUps = new Map<string, Set<(tab: string) => void>>();
+
+const pendingFollowUpKey = (objectName: string, recordId: string) => `${objectName}|${recordId}`;
+
+/**
+ * objectstack#42591 — an open's follow-up request (objectstack#41788), built
+ * when it goes out (once the first request answered) rather than when the page
+ * asked its payload. The first open of an object after a page load has no
+ * remembered tab ({@link recordPageOpenTabOf}) when the page asks: the page
+ * knows its tab only once it has laid out, which is after it asked (the payload
+ * goes out in the commit that draws the loading skeleton). Where the page lays
+ * the tab out while the first request is still out, {@link openRecordPageTab}
+ * asks that list at the tab's window in the follow-up still to go and seeds the
+ * store with it, so the tab joins the follow-up instead of reading its first
+ * window beside it. The follow-up never waits for the layout: where the first
+ * request answers before the page has laid out (a fast server, or a list that
+ * asked it on the press), it goes out with the compact rows and the tab reads
+ * its own window, as before.
+ *
+ * `parts` settles as the follow-up answers, or as the first does where the
+ * plan asks nothing more (`null` for a record the first answered no row for).
+ */
+export function askRecordPageFollowUp(args: {
+  objectName: string;
+  recordId: string;
+  plan: RecordPagePlan;
+  /** The open's first request. */
+  first: Promise<RecordPagePayload | null>;
+  /** Sends a request of the record's page (`DataSource.getRecordPage`). */
+  ask: (request: RecordPageRequest) => Promise<RecordPagePayload | null>;
+}): Promise<RecordPagePayload | null> {
+  const { objectName, recordId, plan, first, ask } = args;
+  if (!recordPageFollowUpRequestOf(plan)) return first;
+  let related = plan.related;
+  const key = pendingFollowUpKey(objectName, recordId);
+  let parts: Promise<RecordPagePayload | null> | null = null;
+  const widen = (tab: string) => {
+    const next = recordPageRelatedWithOpenTab(related, tab);
+    if (next === related || !parts) return;
+    const before = related;
+    related = next;
+    next.forEach((list, index) => {
+      if (list !== before[index]) seedRecordPageRelatedList(parts!, recordId, list, index);
+    });
+  };
+  const pending = pendingFollowUps.get(key) ?? new Set();
+  pending.add(widen);
+  pendingFollowUps.set(key, pending);
+  const settle = () => {
+    pending.delete(widen);
+    if (pending.size === 0 && pendingFollowUps.get(key) === pending) pendingFollowUps.delete(key);
+  };
+  parts = first.then(
+    (page) => {
+      settle();
+      return page ? ask(recordPageFollowUpRequestOf({ ...plan, related })!) : null;
+    },
+    (error) => {
+      settle();
+      throw error;
+    },
+  );
+  return parts;
+}
+
+/**
+ * objectstack#42591 — the page laid out on `tab` (an `object.field` related
+ * list id, or any other tab id, which changes nothing): every open of the
+ * record whose follow-up has not gone out asks that list at the tab's window.
+ */
+export function openRecordPageTab(objectName: string, recordId: string, tab: string): void {
+  const pending = pendingFollowUps.get(pendingFollowUpKey(objectName, recordId));
+  if (pending) for (const widen of Array.from(pending)) widen(tab);
 }
 
 /** The request body for a page's plan: its lists lowered to the route's filter syntax. */
@@ -677,6 +757,29 @@ export function recordPageTimeline(
   }, () => null);
 }
 
+/** The answer `followUp` carries for the page's `index`th related list, as the store's read of that list. */
+function seedRecordPageRelatedList(
+  followUp: Promise<RecordPagePayload | null>,
+  recordId: string,
+  list: RecordPageRelatedList,
+  index: number,
+): void {
+  const read = followUp.then((page) => {
+    const answer = page?.related?.[index];
+    if (!page || !answer || answer.error) throw refusal(answer?.error, `No answer for ${list.object}`);
+    return { total: answer.total ?? 0, rows: answer.records ?? [] };
+  });
+  RelatedCountStore.seed(
+    list.object,
+    list.field,
+    recordId,
+    list.filter as any,
+    list.top,
+    read,
+    list.sort ? JSON.stringify(list.sort) : undefined,
+  );
+}
+
 /**
  * Hand each part of the payload to the reader that asks it. Call it before any
  * reader's effect runs (a layout effect of the page), so each reader joins its
@@ -715,22 +818,7 @@ export function seedRecordPageReaders(args: {
     part.catch(() => undefined);
     return part;
   };
-  args.related.forEach((list, index) => {
-    const read = followUp.then((page) => {
-      const answer = page?.related?.[index];
-      if (!page || !answer || answer.error) throw refusal(answer?.error, `No answer for ${list.object}`);
-      return { total: answer.total ?? 0, rows: answer.records ?? [] };
-    });
-    RelatedCountStore.seed(
-      list.object,
-      list.field,
-      recordId,
-      list.filter as any,
-      list.top,
-      read,
-      list.sort ? JSON.stringify(list.sort) : undefined,
-    );
-  });
+  args.related.forEach((list, index) => seedRecordPageRelatedList(followUp, recordId, list, index));
   for (const operation of args.explain) {
     const decision = quiet(followUp.then((page) => {
       const answer = page?.explain?.[operation];

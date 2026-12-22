@@ -8,7 +8,7 @@
 
 /**
  * objectui#10993 (batch 4) — an `object-view`'s `table.title` is `I18nLabel`,
- * and a locale map paints the viewer's entry in the REAL grid's caption.
+ * and a locale map paints the viewer's entry in the REAL grid's title.
  *
  * The view's `table` slot takes `ObjectGridSchema`'s keys
  * (`ObjectGridSlotKey` in `@object-ui/types`, and the zod slot rebuilt from
@@ -86,29 +86,32 @@ function mountIn(language: string, title: unknown) {
   );
 }
 
-/** The grid's table caption, once its row is on screen (reachability first). */
-async function captionOf(container: HTMLElement): Promise<string> {
+/** The grid's title, once its row is on screen (reachability first). */
+async function titleOf(container: HTMLElement): Promise<string> {
   await waitFor(() => expect(container.textContent ?? '').toContain('Alice'));
   expect(container.textContent ?? '').not.toContain('failed to render');
   expect(container.textContent ?? '').not.toContain('[object Object]');
-  const caption = container.querySelector('caption');
-  expect(caption, 'the grid rendered no table caption').not.toBeNull();
-  return caption?.textContent ?? '';
+  // objectstack#42612 — drawn as the grid's title above its rows, no longer a
+  // `caption` under the last one.
+  const title = container.querySelector('[data-testid="object-grid-title"]');
+  expect(title, 'the grid rendered no title').not.toBeNull();
+  expect(container.querySelector('caption'), 'the title is drawn once, not again as a caption').toBeNull();
+  return title?.textContent ?? '';
 }
 
 describe('object-view table.title — a locale map reaches the real grid resolved (objectui#10993)', () => {
-  it('zh: the caption paints the zh-CN entry', async () => {
+  it('zh: the grid title paints the zh-CN entry', async () => {
     const { container } = mountIn('zh', TITLE);
-    expect(await captionOf(container)).toBe('客户');
+    expect(await titleOf(container)).toBe('客户');
   });
 
-  it('en: the caption paints the en entry', async () => {
+  it('en: the grid title paints the en entry', async () => {
     const { container } = mountIn('en', TITLE);
-    expect(await captionOf(container)).toBe('Accounts');
+    expect(await titleOf(container)).toBe('Accounts');
   });
 
   it('CONTROL: a plain-string table.title renders exactly as authored, under zh', async () => {
     const { container } = mountIn('zh', 'Accounts');
-    expect(await captionOf(container)).toBe('Accounts');
+    expect(await titleOf(container)).toBe('Accounts');
   });
 });

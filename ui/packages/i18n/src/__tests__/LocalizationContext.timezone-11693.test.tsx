@@ -82,4 +82,20 @@ describe('LocalizationProvider hands the time zone to the date faces (objectui#1
     renderWith({ timezone: 'Middle/Earth' });
     expect(screen.getByTestId('probe')).toHaveTextContent('∅|Sep 2, 2026, 03:00 AM');
   });
+
+  // objectstack#42495: a host may show another zone than the organization's.
+  describe('the organization\'s zone beside the shown one', () => {
+    function OrganizationProbe() {
+      const { timezone, organizationTimezone } = useLocalization();
+      return <span data-testid="org">{`${timezone ?? '∅'}|${organizationTimezone ?? '∅'}`}</span>;
+    }
+    it.each<[string, LocalizationValue, string]>([
+      ['not stated: it is the shown zone', { timezone: WEST }, `${WEST}|${WEST}`],
+      ['stated: each reads back as given', { timezone: WEST, organizationTimezone: 'UTC' }, `${WEST}|UTC`],
+      ['stated as not known yet: the shown zone does not stand in for it', { timezone: WEST, organizationTimezone: undefined }, `${WEST}|∅`],
+    ])('%s', (_label, value, expected) => {
+      render(<LocalizationProvider value={value}><OrganizationProbe /></LocalizationProvider>);
+      expect(screen.getByTestId('org')).toHaveTextContent(expected);
+    });
+  });
 });

@@ -85,6 +85,7 @@ const EN = {
   'readBeforeFailed': 'the current adjustment could not be read',
 
   'banner.set': 'The app’s upgrade touched this set’s adjustment: {n} notice(s).',
+  'banner.position': 'The app’s upgrade touched this position’s adjustment: {n} notice(s).',
   'banner.object': '{n} upgrade notice(s)',
   'banner.open': 'Open upgrade notices',
 };
@@ -158,6 +159,7 @@ const ZH: Record<UpgradeNoticesCopyKey, string> = {
   'readBeforeFailed': '读不到当前的调整',
 
   'banner.set': '应用升级碰到了这个权限集的调整：{n} 条提示。',
+  'banner.position': '应用升级碰到了这个岗位的调整：{n} 条提示。',
   'banner.object': '{n} 条升级提示',
   'banner.open': '查看升级提示',
 };

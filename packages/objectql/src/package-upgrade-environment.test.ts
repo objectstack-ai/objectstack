@@ -505,6 +505,11 @@ describe('the access adjustments of an upgraded app (ADR-0168 D2, D4)', () => {
       ['orphan_harmless', 'permission_extension', 'crm_sales_user', 'fields.crm_account.fax.readable', false],
       ['vendor_added_set', 'position_extension', 'crm_sales_rep', 'crm_quote_user', false],
     ]);
+    // The set the customer added to the sales rep is wider than 4.0.0 too: this upgrade does not change it. The
+    // legacy set was shipped by 4.0.0, so its orphan is this upgrade's.
+    expect(environment.accessAdjustments?.filter((f) => f.unchanged).map((f) => [f.name, f.cell])).toEqual([
+      ['crm_sales_rep', 'addSets.showcase_contributor'],
+    ]);
     const byName = (name: string, cell?: string) => environment.accessAdjustments!.find((f) => f.name === name && (cell === undefined || f.cell === cell));
     expect(byName('crm_account')).toMatchObject({ value: 'public_read', appValue: 'private', appValueBefore: 'public_read_write' });
     expect(byName('sales_manager')).toMatchObject({ missing: 'sales_manager', renamedTo: 'crm_sales_manager' });
@@ -517,6 +522,7 @@ describe('the access adjustments of an upgraded app (ADR-0168 D2, D4)', () => {
     const engine = await installed();
     const { environment } = await planPackageUpgrade(engine, V400, structuredClone(V400));
     expect(environment.accessAdjustments?.some((f) => f.class === 'vendor_added_set')).toBe(false);
+    expect(environment.accessAdjustments?.every((f) => f.unchanged === true)).toBe(true);
     expect(environment.accessAdjustments?.find((f) => f.name === 'crm_account')).toMatchObject({ class: 'in_force_narrower_than_app', appValue: 'public_read_write' });
   });
 
