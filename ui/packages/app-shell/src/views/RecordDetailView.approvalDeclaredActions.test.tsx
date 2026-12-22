@@ -231,7 +231,7 @@ const SYS_APPROVAL_REQUEST_DEF = {
       name: 'approval_remind', label: 'Send reminder', type: 'api', method: 'POST',
       target: '/api/v1/approvals/requests/{id}/remind',
       params: [{ name: 'comment', label: 'Note', type: 'textarea', required: false }],
-      visible: 'record.status == "pending" && record.viewer.is_submitter',
+      visible: 'record.status == "pending" && record.viewer.is_submitter && record.pending_approvers.exists(slot, !slot.contains(":"))',
       locations: ['record_section'],
       successMessage: 'Reminder sent.', refreshAfter: true,
     },
@@ -645,7 +645,7 @@ describe('record header — the approval is the ONE button group (objectstack#35
   });
 
   it('my submission pending: 撤回 and 催办 lead, no decisions, ⋮ holds the record ops', async () => {
-    stubApprovalsApi(pendingRequest({ can_act: false, is_submitter: true, can_override: false }));
+    stubApprovalsApi({ ...pendingRequest({ can_act: false, is_submitter: true, can_override: false }), pending_approvers: ['u_director'] });
     renderRecordPage();
 
     await waitFor(() => expect(decisionButton('approval_recall')).toBeTruthy());
@@ -687,6 +687,44 @@ describe('record header — the approval is the ONE button group (objectstack#35
 
     await screen.findByTestId('declared-actions-override-menu');
     expect(screen.getByTestId('stub-record-row')).toBeTruthy();
+  });
+
+  // objectstack#42901 — the step has no approver at all: no reminder, and the
+  // header gives the one next step this reader has.
+  it('no approver on the step, the submitter: no 催办, 撤回 leads, and the tag says whom to ask', async () => {
+    stubApprovalsApi({ ...pendingRequest({ can_act: false, is_submitter: true, can_override: false }), pending_approvers: [] });
+    renderRecordPage();
+
+    await waitFor(() => expect(decisionButton('approval_recall')).toBeTruthy());
+    expect(decisionButton('approval_remind')).toBeNull();
+    expect(decisionButton('approval_reassign')).toBeNull();
+    expect((await screen.findByTestId('record-approval-tag')).textContent).toBe('No approver · ask an administrator');
+  });
+
+  it.each([
+    ['another member\'s request', false],
+    ['their own request', true],
+  ])('no approver on the step, an administrator on %s: 转签 is a header button, and the tag says to reassign', async (_whose, isSubmitter) => {
+    stubApprovalsApi({ ...pendingRequest({ can_act: false, is_submitter: isSubmitter, can_override: true }), pending_approvers: [] });
+    renderRecordPage();
+
+    await waitFor(() => expect(decisionButton('approval_reassign')).toBeTruthy());
+    expect(decisionButton('approval_reassign')?.tagName).toBe('BUTTON');
+    // Still the marked administrator override, and only moved out of its menu.
+    expect(decisionButton('approval_reassign')?.getAttribute('data-override-decision')).toBe('true');
+    expect(decisionButton('approval_remind')).toBeNull();
+    expect((await screen.findByTestId('record-approval-tag')).textContent).toBe('No approver · reassign it');
+    fireEvent.pointerDown(screen.getByTestId('declared-actions-override-menu'), { button: 0, ctrlKey: false, pointerType: 'mouse' });
+    await waitFor(() => expect(decisionButton('approval_reject')?.getAttribute('role')).toBe('menuitem'));
+    expect(screen.getAllByTestId('declared-action-approval_reassign')).toHaveLength(1);
+  });
+
+  it('CONTROL: an approver on the step, an administrator: 转签 stays in the override menu', async () => {
+    stubApprovalsApi({ ...pendingRequest({ can_act: false, is_submitter: false, can_override: true }), pending_approvers: ['u_director'] });
+    renderRecordPage();
+
+    await screen.findByTestId('declared-actions-override-menu');
+    expect(decisionButton('approval_reassign')).toBeNull();
   });
 
   it('no pending request: the record row, no tag', async () => {

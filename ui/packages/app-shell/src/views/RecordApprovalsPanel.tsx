@@ -21,6 +21,7 @@ import {
   type ApprovalRequestLite,
 } from '../hooks/useRecordApprovals.js';
 import { isActingApprover } from '../utils/approvalDecisionFold.js';
+import { reminderReachesSomeone, waitsOnNoOne } from '../utils/approvalOverride.js';
 import {
   approverCopyFrom,
   approverDisplay,
@@ -271,7 +272,7 @@ export function waitsOnAdministratorsOnly(request: ApprovalRequestLite | null | 
 /**
  * May this viewer hand the request on: one of its approvers (an administrator
  * the empty step opened it on), or an administrator the server lets override
- * it. The server's `viewer` block decides, strictly; the levers themselves are
+ * it (the only one who can when it waits on no one). The server's `viewer` block decides, strictly; the levers themselves are
  * the server-declared actions, authorized server-side.
  */
 function mayHandOn(request: ApprovalRequestLite): boolean {
@@ -281,8 +282,26 @@ function mayHandOn(request: ApprovalRequestLite): boolean {
 type TagTranslate = (key: string, opts: Record<string, unknown>) => unknown;
 
 /**
- * The record header's approval tag on a request {@link waitsOnAdministratorsOnly}
- * flags, or `undefined` for any other request (the header keeps its own tag).
+ * The record header's approval tag on a request that waits on no one
+ * (`waitsOnNoOne`, objectstack#42901): that no one can approve it, and the one
+ * next step this viewer has. An administrator who may hand it on reads to
+ * reassign it, the submitter reads whom to ask, and any other reader reads the
+ * fact alone.
+ */
+function noApproverTagText(t: TagTranslate, request: ApprovalRequestLite): string {
+  if (mayHandOn(request)) {
+    return String(t('detail.approvalNoApproverHandOn', { defaultValue: 'No approver · reassign it' }));
+  }
+  return request.viewer?.is_submitter === true
+    ? String(t('detail.approvalNoApproverAsk', { defaultValue: 'No approver · ask an administrator' }))
+    : String(t('detail.approvalNoApprover', { defaultValue: 'No approver yet' }));
+}
+
+/**
+ * The record header's approval tag on a request whose step has no approver of
+ * its own, or `undefined` for any other request (the header keeps its own
+ * tag). One that waits on no one reads {@link noApproverTagText}; the rest of
+ * this is a request {@link waitsOnAdministratorsOnly} flags.
  * The acting administrator reads that the step's approvers were not found; every
  * other reader, the submitter included, reads that the request went to the
  * administrators, after the step it waits at when there is one.
@@ -292,7 +311,9 @@ export function adminRescueTagText(
   request: ApprovalRequestLite | null | undefined,
   step: string,
 ): string | undefined {
-  if (!request || !waitsOnAdministratorsOnly(request)) return undefined;
+  if (!request) return undefined;
+  if (waitsOnNoOne(request)) return noApproverTagText(t, request);
+  if (!waitsOnAdministratorsOnly(request)) return undefined;
   if (isActingApprover(request)) {
     return String(t('detail.approvalAdminRescueYours', { defaultValue: 'Awaiting your approval · approvers not found' }));
   }
@@ -547,6 +568,39 @@ export const RecordApprovalsPanel: React.FC<RecordApprovalsPanelProps> = ({
           </div>
         )}
 
+        {/* objectstack#42901 — no one is on the step's slate, so no reminder
+            is offered: the notice says so to every reader, then the one next
+            step this reader has. An administrator hands the request on (the
+            record header leads with Reassign); the submitter reads whom to
+            ask. */}
+        {pendingRequest && waitsOnNoOne(pendingRequest) && (
+          <div
+            role="status"
+            data-testid="approval-no-approver-notice"
+            className="flex gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300"
+          >
+            <UserRoundX className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <div className="min-w-0 space-y-1">
+              <p>{tr('noApproverNotice', 'No one can approve this request yet.')}</p>
+              {mayHandOn(pendingRequest) ? (
+                <p data-testid="approval-no-approver-next">
+                  {tr(
+                    'noApproverHandOn',
+                    'Hand it to someone who can approve it with Reassign. If no member can, add one to the organization first.',
+                  )}
+                </p>
+              ) : isSubmitter ? (
+                <p data-testid="approval-no-approver-next">
+                  {tr(
+                    'noApproverAsk',
+                    'Ask an administrator of your organization to reassign it to someone who can approve it.',
+                  )}
+                </p>
+              ) : null}
+            </div>
+          </div>
+        )}
+
         {/* Who the pending step waits on — THE read this panel exists for:
             server-resolved names (group approvers labeled with their group),
             visible to every record reader, not just approvers. */}
@@ -583,7 +637,7 @@ export const RecordApprovalsPanel: React.FC<RecordApprovalsPanelProps> = ({
                   )}
                 </Badge>
               ))}
-              {isSubmitter && (
+              {isSubmitter && reminderReachesSomeone(pendingRequest) && (
                 <Button
                   variant="outline"
                   size={isMobile ? 'lg' : 'sm'}
