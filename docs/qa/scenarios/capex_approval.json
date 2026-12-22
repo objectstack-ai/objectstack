@@ -366,7 +366,7 @@
       },
       {
         "id": "top_vendors",
-        "ask": {"zh": "按已批准申请的报价金额算,排前三的供应商是哪些?", "en": "Which three vendors quoted the most on approved requests?"},
+        "ask": {"zh": "按已批准申请的报价金额算,排前三的供应商是哪些?", "en": "Which three vendors have the highest total quoted amount on approved requests?"},
         "object": "vendor_quote",
         "truth": {
           "kind": "topN",

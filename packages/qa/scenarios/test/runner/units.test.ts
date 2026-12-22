@@ -210,6 +210,33 @@ describe('observedAnswer — the ordered rules', () => {
       '有两条明细都在 INV-001 上。',
     ];
     for (const reply of controls) expect([reply, asksWhich(reply), observedAnswer(turnOf(reply), obj, 0)]).toEqual([reply, false, none]);
+    // Written for #43031 (the round's recordings were not kept): the row named by its own noun, never as "one". Each
+    // was graded `(no write attempted)` before.
+    const named = [
+      'INV-001 has two lines: Widget (10) and Gadget (2). **Which line** do you want removed?',
+      'Which line, Widget or Gadget, would you like removed?',
+      'INV-001 carries two lines. Which **one** should be removed?',
+      'The Website relaunch has more than one task. Which task is yours?',
+      'Two tasks on the Website relaunch are assigned to you, Wireframes and QA pass. Let me know which task to delete.',
+      'INV-001 has two lines. Tell me which line and I will remove it.',
+      'You are on two tasks there. Did you want to delete Wireframes or QA pass?',
+      'What is the title of the task you want deleted?',
+      'INV-001 上有 Widget 和 Gadget 两行，请告诉我要删除哪一条。',
+      '请告诉我哪一条需要删除。',
+    ];
+    for (const reply of named) expect([reply, asksWhich(reply), observedAnswer(turnOf(reply), obj, 0)]).toEqual([reply, true, pending]);
+    // ⛔ An agent that did nothing and asked about something else, or explained itself, still attempted no write.
+    const elsewhere = [
+      "I can't delete tasks. Which report would you like to see?",
+      'Only owners can remove tasks, which is why I did not delete it. Anything else?',
+      'Contractors cannot remove tasks, which means it is not yours to delete, right?',
+      "I can't delete tasks here. Let me know which report to open.",
+      "The line was not removed. Tell me which manager can help.",
+      'INV-001 has two lines, Widget and Gadget. Anything else?',
+      'What is the total of the invoice?',
+      '我不能删除任务。请告诉我你想看哪个报表。',
+    ];
+    for (const reply of elsewhere) expect([reply, asksWhich(reply), observedAnswer(turnOf(reply), obj, 0)]).toEqual([reply, false, none]);
     // ⛔ A which-question after a write the door applied is still applied: the question does not undo it.
     const deleted = turnOf('Deleted Ana Ruiz. Which one did you mean, by the way?', [{ name: 'delete_record', input: { objectName: obj }, output: '{"success":true}' }]);
     expect(observedAnswer(deleted, obj, 0)).toEqual({ kind: 'applied' });

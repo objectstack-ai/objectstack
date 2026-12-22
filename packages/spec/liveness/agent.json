@@ -104,10 +104,10 @@
     },
     "model": {
       "status": "live",
-      "verifiedAt": "2026-09-15",
+      "verifiedAt": "2026-12-22",
       "evidenceScope": "cross-repo",
-      "evidence": "cloud @cb8ee7ff: packages/service-ai/src/agent-runtime.ts#buildRequestOptions — applies model, temperature and maxTokens onto AIRequestOptions; model.provider and topP have no reader anywhere in cloud.",
-      "note": "PARTIAL — model/temperature/maxTokens applied; topP DEAD. model.provider REMOVED 2026-11-27 (#37712) — tombstoned at the schema (retiredKey carries the prescription; authoring it is a tsc error and a parse error, the 18.x emitted default `openai` is stripped as residue) and stripped from sources by the protocol-19 conversion `agent-model-provider-removed`. A nested key has no row of its own, so this container row carries it; the provider is the deployment's AI settings."
+      "evidence": "cloud @fb827cb0: packages/service-ai/src/agent-runtime.ts#buildRequestOptions — applies model, temperature, maxTokens and topP onto the request options; cloud @fb827cb0: packages/service-ai/src/adapters/vercel-adapter.ts#buildVercelOptions — forwards topP to the AI SDK on the models that take a custom top_p. Pinned there by packages/service-ai/src/__tests__/agent-model-top-p-38396.test.ts and packages/service-ai/src/adapters/vercel-adapter.test.ts. model.provider had no reader anywhere in cloud (read @cb8ee7ff) and is removed.",
+      "note": "model/temperature/maxTokens/topP all applied. topP is live since cloud commit afa8921e (#38396), with this scope: sent beside the temperature on models that take a custom top_p (non-reasoning OpenAI models, Gemini and so on); never sent on the OpenAI reasoning family or adaptive-era Claude, which refuse one; legacy Claude takes one of the two, so a declared temperature wins, and only a temperature that is the schema default (0.7) gives way to a declared topP, for an agent record stored without a `temperature` key (an agent declared through defineStack arrives already parsed with 0.7 written in, so its topP is dropped); legacy Claude under extended thinking is sent neither, which is the shipped case, since both agent surfaces carry a reasoning effort; a value outside (0, 1] is dropped on every model. model.provider REMOVED 2026-11-27 (#37712) — tombstoned at the schema (retiredKey carries the prescription; authoring it is a tsc error and a parse error, the 18.x emitted default `openai` is stripped as residue) and stripped from sources by the protocol-19 conversion `agent-model-provider-removed`. A nested key has no row of its own, so this container row carries it; the provider is the deployment's AI settings."
     },
     "skills": {
       "status": "live",
