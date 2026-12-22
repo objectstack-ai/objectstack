@@ -112,6 +112,17 @@ export function DatePickerField(props: FieldWidgetComponentProps<string>) {
  * one quiet style for all of them, text in the muted colour with a background
  * on hover only, 28px high. Below `sm` they keep the phone's touch height.
  */
+/** The popover's distance from the window's edges, in px. */
+const POPOVER_COLLISION_PADDING = 8;
+
+/**
+ * Whether `el` sits in a dialog (a param dialog, a sheet, a confirm), whose
+ * footer holds its primary button below the fields.
+ */
+function isInDialog(el: Element | null): boolean {
+  return !!el?.closest('[role="dialog"], [role="alertdialog"]');
+}
+
 const QUICK_PICK = cn('h-7 px-2 font-normal text-muted-foreground hover:text-foreground', PHONE_TOUCH_HEIGHT);
 
 /** The `datetime` face of {@link DatePickerField}. */
@@ -138,6 +149,10 @@ function TemporalPicker({
   // Whether the popover was opened by a click in the text box, which keeps
   // the focus there, rather than by the calendar button.
   const [openedFromBox, setOpenedFromBox] = React.useState(false);
+  // Whether the picker sits in a dialog, read when the popover opens. In one
+  // the calendar opens above the box: below it, it covered the dialog's
+  // footer and its primary button, which took a click elsewhere to reach.
+  const [inDialog, setInDialog] = React.useState(false);
   const panelId = React.useId();
   const boxRef = React.useRef<HTMLInputElement>(null);
   const hourRef = React.useRef<HTMLButtonElement>(null);
@@ -310,6 +325,7 @@ function TemporalPicker({
         domProps.onClick?.(e);
         if (open || disabled) return;
         setOpenedFromBox(true);
+        setInDialog(isInDialog(boxRef.current));
         setOpen(true);
       } : domProps.onClick}
       disabled={disabled}
@@ -419,7 +435,10 @@ function TemporalPicker({
             open={open}
             onOpenChange={(next) => {
               // Only the calendar button and a dismissal come through here.
-              if (next) setOpenedFromBox(false);
+              if (next) {
+                setOpenedFromBox(false);
+                setInDialog(isInDialog(boxRef.current));
+              }
               setOpen(next);
             }}
           >
@@ -441,6 +460,11 @@ function TemporalPicker({
               id={panelId}
               className="w-auto p-0"
               align="end"
+              // Collision-aware: kept off the window's edges, and flipped to
+              // the other side when the preferred one has no room.
+              side={inDialog ? 'top' : 'bottom'}
+              avoidCollisions
+              collisionPadding={POPOVER_COLLISION_PADDING}
               onOpenAutoFocus={(e) => {
                 if (openedFromBox) e.preventDefault();
               }}
