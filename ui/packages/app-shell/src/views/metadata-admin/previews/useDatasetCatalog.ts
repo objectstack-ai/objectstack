@@ -57,6 +57,7 @@
 import * as React from 'react';
 import { resolveI18nLabel } from '@objectstack/spec/browser-safe';
 import type { I18nLabel } from '@objectstack/spec/ui';
+import { columnIdentity } from '@object-ui/core';
 import { useMetadataClient } from '../useMetadata.js';
 import { t, useMetadataLocale } from '../i18n.js';
 import { useDatasetFieldCatalog, type DatasetFieldOption } from '../inspectors/useDatasetFields.js';
@@ -301,7 +302,8 @@ export function withSourceFieldLabels<M extends { label?: string; field?: string
 
 /**
  * Give each dimension the declared type of the object field it reads (its
- * `field`, else its name) as `fieldType`, from the base object's field
+ * `field`, else its name: `columnIdentity()`, the one reader the
+ * column-identity ratchet allows) as `fieldType`, from the base object's field
  * catalog. A dimension whose field the catalog does not list, or lists with no
  * type, is returned as it is. Pure; the dimensions are never mutated.
  */
@@ -313,7 +315,7 @@ export function withSourceFieldTypes<D extends { name: string; field?: string; f
   const byPath = new Map<string, string>();
   for (const o of fieldOptions) if (o.type) byPath.set(o.value, o.type);
   return dimensions.map((d) => {
-    const fieldType = byPath.get(d.field ?? d.name);
+    const fieldType = byPath.get(columnIdentity(d) ?? d.name);
     return fieldType ? { ...d, fieldType } : d;
   });
 }
