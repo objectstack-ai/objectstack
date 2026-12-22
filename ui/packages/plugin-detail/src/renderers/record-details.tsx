@@ -13,11 +13,11 @@
  */
 
 import React from 'react';
-import { useRecordContext, useHighlightFieldNames, useSafeFieldLabel, usePredicateScope, usePrintPage } from '@object-ui/react';
+import { useRecordContext, useHighlightFieldNames, useInlineEdit, useSafeFieldLabel, usePredicateScope, usePrintPage, resolveApprovalLock } from '@object-ui/react';
 import { useFieldPermissions, usePermissions } from '@object-ui/permissions';
 import { useObjectTranslation, pickLocalized } from '@object-ui/i18n';
 import type { RecordDetailsComponentProps } from '@object-ui/types';
-import { SECTION_HEADING_COUNT_HOLE } from '@objectstack/spec/browser-safe';
+import { SECTION_HEADING_COUNT_HOLE, isSectionGroupsRemainder } from '@objectstack/spec/browser-safe';
 import {
   columnIdentity,
   declaredNameField,
@@ -36,6 +36,7 @@ import { EmptySectionsLineContext, FieldTabTitledGroupContext } from '../default
 import { RecordPageProvenanceContext } from '../recordPageProvenance';
 import { RecordFieldAccessForRecord } from '../recordFieldAccess';
 import { deriveFieldGroupDetailEntries, type FieldGroupDetailEntry } from '../synth/buildDefaultPageSchema';
+import { deriveRemainderEntries } from '../synth/remainderSections';
 import { useRecordAriaProps } from './recordComponentAria';
 import { recordBindingBlock } from './recordBinding';
 import { dropFieldPredicateHidden, fieldGroupPredicateVisible, lazyPredicateRecord } from '../fieldPredicateVisibility';
@@ -229,6 +230,31 @@ function sectionPredicateVisible(
 }
 
 /**
+ * Would `DetailView` draw anything in its approval band here
+ * (objectstack#43131)? Asked only by a body with no field left to draw: a band
+ * the reader would see keeps the body, everything else lets it go. The same
+ * facts in the same order as the band itself: an approval runs on the record,
+ * and the host has not already drawn all of the band's parts (its status tag,
+ * its recall lever, its tally).
+ */
+function approvalBandHasContent(
+  inline: ReturnType<typeof useInlineEdit>,
+  recordStatus: unknown,
+  canRecall: boolean,
+): boolean {
+  const hostLocked = inline?.locked ?? false;
+  const { pending, locked } = resolveApprovalLock({
+    readAnswered: inline?.approvalReadAnswered === true,
+    openApproval: inline?.approvalPending || hostLocked ? { locked: hostLocked } : null,
+    recordStatus,
+  });
+  if (!pending) return false;
+  const drawsTag = !(locked && inline?.approvalTagDrawnByHost);
+  const drawsRecall = canRecall && !inline?.approvalRecallDrawnByHost && inline?.approvalIsSubmitter !== false;
+  return drawsTag || drawsRecall || !!inline?.approvalProgress;
+}
+
+/**
  * Fold a declared pointer pair's TYPE half into its id half's card
  * (objectui#13102).
  *
@@ -357,7 +383,7 @@ const RecordDetailsBody: React.FC<RecordDetailsRendererProps> = ({
   const perms = usePermissions();
   const { readableFields } = useFieldPermissions(objectName);
   const { sectionLabel } = useSafeFieldLabel();
-  const { language } = useObjectTranslation();
+  const { language, t } = useObjectTranslation();
   // The host predicate scope (`current_user`, `features`, …) a section's
   // `visibleWhen` binds beside `record` — the hook the entry form reads for the
   // same predicate (objectui#11630). Called here with the other hooks because
@@ -376,6 +402,9 @@ const RecordDetailsBody: React.FC<RecordDetailsRendererProps> = ({
   // same context, here with the other hooks because the returns below are
   // conditional.
   const isPrintPage = usePrintPage() !== null;
+
+  // The page's approval state, read by the empty-body check below only.
+  const inline = useInlineEdit();
 
   // Inline-edit save + OCC now live in the record-level <InlineEditSaveBar>
   // (objectui#2407 P1): it commits the whole draft in ONE atomic
@@ -941,6 +970,50 @@ const RecordDetailsBody: React.FC<RecordDetailsRendererProps> = ({
     }
   }
 
+  /** Does this group's own `visibleWhen`, if it declares one, admit it on this record? */
+  const groupVisible = (key: string, entry: FieldGroupDetailEntry): boolean =>
+    entry.visibleWhen == null ||
+    sectionPredicateVisible(
+      entry.visibleWhen as FieldRulePredicate,
+      predicateRecord(),
+      predicateScope,
+      `group '${key}' of record:details on object '${objectName}'`,
+    );
+
+  // objectstack#43131 — `{ group: '*' }`, the rest: what no other section of
+  // this block draws. What the others draw is read off what the author WROTE,
+  // before any filter: a group its own `visibleWhen` hides, or a field the
+  // reader may not read, stays the other section's and is never drawn (or
+  // hinted at) here instead.
+  const holdsRemainder = authoredSections.some(isSectionGroupsRemainder);
+
+  /**
+   * The sections `{ group: '*' }` stands for, in its place. Each group keeps
+   * its own heading, layout and `visibleWhen`; the bucket of ungrouped fields
+   * gets its heading below, once it is known whether the block draws anything
+   * else.
+   *
+   * `hideEmpty: false`, as on the default record page: the author cannot write
+   * the key beside `'*'`, so a section of added fields nobody has filled is
+   * named in the line that closes the body (`EmptySectionsLine`), never
+   * dropped without a trace.
+   */
+  const remainderSections = (): any[] => {
+    const others = authoredSections.filter((s) => !isSectionGroupsRemainder(s));
+    const claimed = {
+      groups: new Set<string>(others.map((s) => s?.group).filter((g) => typeof g === 'string')),
+      fields: new Set<string>(
+        others
+          .flatMap((s) => (typeof s?.group !== 'string' && Array.isArray(s?.fields) ? s.fields : []))
+          .map(fieldName)
+          .filter((n): n is string => !!n),
+      ),
+    };
+    return deriveRemainderEntries(objSchema, claimed)
+      .filter((entry) => entry.key === undefined || groupVisible(entry.key, entry))
+      .map((entry) => ({ ...entry.section, hideEmpty: false, ...(entry.key === undefined ? { ungroupedRest: true } : {}) }));
+  };
+
   /**
    * Resolve one authored entry to the section the body renders, or `null` when
    * a `group` reference names no declared group — or names a group whose
@@ -970,21 +1043,19 @@ const RecordDetailsBody: React.FC<RecordDetailsRendererProps> = ({
       reportUnresolvedSectionGroup(objectName, s.group);
       return null;
     }
-    if (entry.visibleWhen != null) {
-      const shown = sectionPredicateVisible(
-        entry.visibleWhen as FieldRulePredicate,
-        predicateRecord(),
-        predicateScope,
-        `group '${s.group}' of record:details on object '${objectName}'`,
-      );
-      if (!shown) return null;
-    }
+    if (!groupVisible(s.group, entry)) return null;
     const { group: _group, ...authored } = s;
     return { ...entry.section, ...authored };
   };
 
   const filteredSections = Array.isArray(schema.sections)
-    ? (schema.sections as any[]).map(resolveSectionGroup).filter((s) => s != null).map((s) => {
+    ? (schema.sections as any[]).flatMap((s, index) => {
+        // Written once by contract; a stored repeat draws nothing.
+        if (isSectionGroupsRemainder(s)) {
+          return index === authoredSections.findIndex(isSectionGroupsRemainder) ? remainderSections() : [];
+        }
+        return [resolveSectionGroup(s)];
+      }).filter((s) => s != null).map((s) => {
         // Authored labels may carry inline translations (`{ en, 'zh-CN' }`) —
         // resolve via pickLocalized before any convention-based lookup.
         //
@@ -1114,6 +1185,31 @@ const RecordDetailsBody: React.FC<RecordDetailsRendererProps> = ({
   // every other fold, so it reads the rows this body actually draws.
   const body = foldPointerTypeHalves(filteredFields, filteredSections, objSchemaFields);
 
+  /**
+   * Is a field of this list left for the reader? `DetailView` drops a denied
+   * field after every fold above, by this same answer (`gatedSchema`), so what
+   * is decided here must ask it too.
+   */
+  const drawsField = (list: unknown): boolean =>
+    Array.isArray(list) &&
+    list.some((e) => {
+      const n = fieldName(e);
+      return !n || !objectName || !perms.isLoaded || perms.checkField(objectName, n, 'read');
+    });
+
+  if (holdsRemainder && Array.isArray(body.sections)) {
+    // The rest's ungrouped fields under the default page's own heading for
+    // them. Untitled below another section they would read as its members;
+    // alone in the block there is nothing to tell them from.
+    const sections: any[] = body.sections;
+    body.sections = sections.map((s) => {
+      const { ungroupedRest, ...section } = s;
+      return ungroupedRest && sections.some((other) => other !== s && drawsField(other.fields))
+        ? { ...section, title: t('common.ungroupedSection', { defaultValue: 'Other' }), showBorder: true }
+        : section;
+    });
+  }
+
   // Inline-edit by default, but gated by the object's lifecycle: system /
   // Engine-owned system / append-only / better-auth objects are not
   // user-editable, so the per-field double-click / pencil affordances must not
@@ -1139,6 +1235,21 @@ const RecordDetailsBody: React.FC<RecordDetailsRendererProps> = ({
     perms,
   }).allowed;
   const inlineEditDefault = (schema.inlineEdit ?? true) && objectInlineEditable && provisionalRow === null;
+
+  // objectstack#43131 — a block that holds `{ group: '*' }` and has nothing to
+  // draw draws no element at all: `'*'` is written for fields that may not
+  // exist, and this block's own root, empty, would keep its cell of the page
+  // open. A block without `'*'` is drawn as it always was.
+  if (
+    holdsRemainder &&
+    !schema.showHeader &&
+    !(body.sections as any[]).some((s) => drawsField(s.fields)) &&
+    !((body.sections as any[]).length === 0 && drawsField(body.fields)) &&
+    !(inlineEditDefault && !isPrintPage &&
+      approvalBandHasContent(inline, shownRecord?.approval_status, !!ctx.dataSource?.cancelPendingApproval))
+  ) {
+    return null;
+  }
 
   const synthesized: any = {
     type: 'detail-view',

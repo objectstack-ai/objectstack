@@ -309,6 +309,7 @@
     "src/ui/bulk-confirm-roots.ts",
     "src/ui/list-view-default-page-size.ts",
     "src/ui/section-heading-count-hole.ts",
+    "src/ui/section-groups-remainder.ts",
     "CHANGELOG.md",
     "api-surface",
     "spec-changes.json",

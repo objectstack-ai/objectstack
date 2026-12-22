@@ -329,6 +329,7 @@ export {
   type ViewFilterOperator,
 } from '../ui/view-filter-operators';
 export { isViewFilterOrGroup } from '../ui/view-filter-or-group';
+export { SECTION_GROUPS_REMAINDER, isSectionGroupsRemainder } from '../ui/section-groups-remainder';
 export { SECTION_HEADING_COUNT_HOLE } from '../ui/section-heading-count-hole';
 export { thankYouRecordFieldNames } from '../ui/view-submit-record-tokens';
 export { VIEW_CONSOLE_ROUND_TRIP_KEYS } from '../ui/view-console-round-trip-keys';

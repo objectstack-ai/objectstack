@@ -757,6 +757,15 @@ Rules:
   prompt notice that the lease ended. A rejected `holdLease` (the store is
   unreachable) proves nothing: do not start the work. A lost lease may already
   be another holder's slot: stop before the next protected step.
+- The lease's deadline does not count time the host spends suspended. It runs on
+  the process's monotonic clock, which on Linux stops during a host suspend (and
+  can stop while a VM is paused), while the TTL on a remote store such as Redis
+  keeps running. After a suspend longer than `ttlMs`, another holder may have the
+  slot while `isHeld()` still answers `true`, until the next renewal is answered:
+  normally within `ttlMs / 3` plus one round trip after the resume. A process
+  that only stalls (a long garbage collection, `SIGSTOP`) is not affected.
+  Where hosts can suspend, let the protected resource check `lease.fencingToken`
+  (below) as well.
 - Work under several bounds takes several leases (an environment slot, then
   the agent's). When a later one is refused, release the ones already held
   before the work waits, or the held slots idle while it waits.

@@ -343,6 +343,7 @@ const EXTRA_ENTRIES = {
     'src/ui/bulk-confirm-roots.ts': SPEC_ZOD_FREE_HELPER_REASON,
     'src/ui/list-view-default-page-size.ts': SPEC_ZOD_FREE_HELPER_REASON,
     'src/ui/section-heading-count-hole.ts': SPEC_ZOD_FREE_HELPER_REASON,
+    'src/ui/section-groups-remainder.ts': SPEC_ZOD_FREE_HELPER_REASON,
     'api-surface':
       'Export snapshot used by downstream compatibility checks — one file per published entry point since #5837.',
     'spec-changes.json': 'Machine-readable spec change log driving the upgrade guide.',
