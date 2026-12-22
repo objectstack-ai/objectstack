@@ -1386,7 +1386,7 @@ describe('Send back for revision (ADR-0044)', () => {
 
         expect(await offered(req.id)).toEqual([false, false]);
         await expect(service.sendBack(req.id, { actorId: 'u1', comment: 'rework' }, asUser('u1')))
-          .rejects.toThrow(/no 'revise' out-edge/);
+          .rejects.toThrow(/no 'revise' out-edge.* serves requests opened after it\./);
         await expectUntouched(req.id, runId);
 
         expect((await service.decide(req.id, { decision: 'approve', actorId: 'u1' }, asUser('u1'))).resumed).toBe(true);
@@ -1433,6 +1433,21 @@ describe('Send back for revision (ADR-0044)', () => {
         unread.mockRestore();
       }
       await expectRoundTrip(req.id, runId);
+    });
+
+    it('an engine without the read: judged on the registered flow, and said once per service', async () => {
+      const warned = vi.spyOn(noopLogger, 'warn');
+      Object.defineProperty(automation, 'suspendedRunFlow', { value: undefined, configurable: true });
+      try {
+        register({ revise: true });
+        const { req } = await startFlow();
+        expect(await offered(req.id)).toEqual([true, true]);
+        expect(await offered(req.id)).toEqual([true, true]);
+        expect((warned.mock.calls as unknown[][]).filter(([message]) => /has no `suspendedRunFlow`/.test(String(message)))).toHaveLength(1);
+      } finally {
+        delete (automation as { suspendedRunFlow?: unknown }).suspendedRunFlow;
+        warned.mockRestore();
+      }
     });
 
     describe('continuing a restored resubmit names the window of the same body', () => {

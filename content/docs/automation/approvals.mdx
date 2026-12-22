@@ -1080,7 +1080,11 @@ flow's `revise` edge. The submitter reworks the record and `resubmit`s (a fresh
 round opens for all approvers) or `recall`s (abandons it). Past the node's
 `maxRevisions` budget (default 3) a send-back **auto-rejects** instead. The
 flow's approval node must declare a `revise` edge, and that edge must target an
-`approval_revise` node, for send-back to be available. A record that is in one
+`approval_revise` node, for send-back to be available. A request that is already
+waiting is judged on the flow its own run goes on in, the version that run
+started on: changing and publishing the flow decides for the requests opened
+afterwards. While that version cannot be read, send-back answers
+`409 INVALID_STATE` and records nothing. A record that is in one
 of its object's [closed states](/docs/data-modeling/closed-states) through
 another field stays closed in the revise window, and the submitter cannot rework
 it ([An approval that does not mirror onto the closing field](#an-approval-that-does-not-mirror-onto-the-closing-field)). A recall from the revise
@@ -1117,8 +1121,9 @@ so the pause it parks on declares `resumeAuthority: 'service'` and the generic
 ADR-0044 D3 originally prescribed a `wait` here; its 2026-07-28 amendment
 reversed that (#3823). A flow still carrying the old shape publishes with an
 error (`flow-approval-revise-target-not-service-owned`) and its `revise` verb is
-refused at runtime until the node's `type` is changed — approve/reject are
-unaffected.
+refused at runtime. Changing the node's `type` opens `revise` for the requests
+opened after the change is published; a request already waiting keeps the refusal.
+Approve and reject are unaffected.
 
 ### Acting on requests in the console
 
