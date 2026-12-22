@@ -30,7 +30,7 @@
 2. **Two source keys, one binding home.** `mapping.connectorSource` (a `rest` / `openapi` connector) stays; a sibling `mapping.datasourceSource { object, watermark: { field, start }, full? }` makes a federated object a pull source, a warehouse table included, when its `columnMap` maps a source key onto `id`; exactly one source per mapping. Both read paths cut windows `lo <= field < hi` on canon-aligned bounds. A bounded window ends at or below a value the source has already shown the run, and only the run's last window is open above. A built-in driver reads each window whole with no cap, paged by that key. A floored plugin driver reads each window through the engine's external-driver floor and halves one that comes back over the cap. That costs more round trips, needs both bounds pushed down, and lifts nothing in ruling `6487532394`. Snowflake and BigQuery drivers move from the engine child to plugin packages outside this repository, per ruling `6731568115` (a departure from the epic's row) ([D1](#d1--pull-sources-a-sibling-datasourcesource-beside-connectorsource)).
 3. **A pull reads every page.** A declared `paging { style, param, nextPath }` on the connector source; aligned windows on the datasource source; a position is **committed** only at a window's end, at the canon-step floor of the smaller of the largest watermark value written and the window's high-water value, and the next pull starts there ([D2](#d2--paging-every-page-is-read-the-watermark-advances-only-when-committed)).
 4. **A source delete is marked, never applied.** `deletePolicy: 'mark' | 'ignore'`, default `mark`, stamping `_sync_deleted_at` ([D3](#d3--deletes-mark-or-ignore-never-a-physical-delete)).
-5. **`managedBy: 'synced'`** marks the object: read-only to members at every mechanism ADR-0103 guards a bucket with, five platform columns under the reserved `_sync_` prefix, no person owner, and an authored `sharingModel` like any custom object (ADR-0090 D1). A mapping that carries a source must target a `synced` object ([D4](#d4--provenance-the-synced-bucket-and-the-_sync_-columns)).
+5. **`managedBy: 'synced'`** marks the object: read-only to members at every mechanism ADR-0103 guards a bucket with, six platform columns under the reserved `_sync_` prefix (five until the 2026-12-22 note under D4), no person owner, and an authored `sharingModel` like any custom object (ADR-0090 D1). A mapping that carries a source must target a `synced` object ([D4](#d4--provenance-the-synced-bucket-and-the-_sync_-columns)).
 6. **Write-back is a declared action** that calls the source; the next pull brings the change home. No bidirectional sync, no merge, no overlay ([D5](#d5--write-back-only-through-declared-actions)).
 7. **Drift refuses the pull**, judged against the federation catalog, the OpenAPI operation's declared response, or the records themselves ([D6](#d6--drift-a-mapped-source-column-that-is-gone-refuses-the-pull)).
 8. **One run record per pull**, `sys_sync_run`, organization-owned, beside the job ledger ([D7](#d7--the-run-record-sys_sync_run-beside-sys_job_run)).
@@ -512,64 +512,95 @@ is a decision of its own record.
   2026-07-20 addendum: the server-side guard refuses the write whatever the client renders, and the Console's bucket
   union is closed (`ui/packages/types/src/managed-by.ts#ManagedByBucket`), so the P2 spec card carries its row.
 
-**Record level: five platform columns under the reserved prefix `_sync_`**, injected by the plan in
+**Record level: six platform columns under the reserved prefix `_sync_`** (five until the 2026-12-22 note under
+this table), injected by the plan in
 `packages/spec/src/data/injected-system-columns.ts#resolveInjectedSystemColumns` on a `synced` object only:
 
 | Column | Holds |
 |:--|:--|
-| `_sync_source` | the `mapping` that wrote the row, named with its holder: `PACKAGE/NAME`, or `_env/NAME` for a mapping no package holds *(amended 2026-12-22, see the note under this table)* |
+| `_sync_source` | the name of the `mapping` that wrote the row |
+| `_sync_source_package` | the package that holds that mapping: its package id, or `_env` for a mapping no package holds; null on a row written before this column *(added 2026-12-22, see the note under this table)* |
 | `_sync_external_id` | the row's key in the source: the source values `upsertKey`'s target fields are copied from, as text |
 | `_sync_pulled_at` | when a pull last wrote the row |
 | `_sync_run_id` | the `sys_sync_run` row of that pull ([D7](#d7--the-run-record-sys_sync_run-beside-sys_job_run)); text, not a lookup, so run retention never cascades into data |
 | `_sync_deleted_at` | [D3](#d3--deletes-mark-or-ignore-never-a-physical-delete)'s mark |
 
 > **Amendment note (2026-12-22, #43154; item [`7151120322`](https://github.com/objectstack-ai/objectstack/issues/32062#issuecomment-7151120322)
-> on #32062) — `_sync_source` names the mapping's holder beside its name.** The row above read "the name of the
-> `mapping` that wrote the row".
+> on #32062) — a sixth column, `_sync_source_package`, holds the package of the mapping that wrote the row.**
+> `_sync_source` does not change: it holds the mapping's name, as it has since a pull first stamped it (`1d284058`).
 >
 > **Why the name alone is not enough.** ADR-0150 addresses a mapping by `(package, name)` (its D1, bucket 2), so two
 > packages may each hold a mapping of one name, and both may target one `synced` object. A full pull marks the rows of
-> its mapping that it did not read (D3), and it finds its mapping's rows by this column. On `main` at `11a513d1` a pull
-> stamps the name alone, so each package's full pull marks the other package's rows deleted, and the other's next pull
-> clears the marks again. The header of `packages/services/service-automation/src/sync-delete-mark.ts` names the case,
-> and it was measured on that code for the card.
+> its mapping that it did not read (D3), and it finds its mapping's rows by `_sync_source`. On `main` at `11a513d1` a
+> pull stamps the name alone, so each package's full pull marks the other package's rows deleted, and the other's next
+> pull clears the marks again. The header of `packages/services/service-automation/src/sync-delete-mark.ts` names the
+> case, and it was measured on that code for the card.
 >
-> **The value.** The column holds the holder and the name:
+> **The column.** ADR-0150 D8 gives each stored by-name reference to such an item a package column beside the name:
+> two facts, two columns, and never the package written into the name's value. `_sync_source` is such a reference,
+> and this column is its package column. It holds:
 >
-> - **`PACKAGE/NAME`** for a mapping a package holds. `PACKAGE` is the package id, as ADR-0150 D2 has every stored
->   package column hold it. The holder is the one the pull resolved: the package that holds the mapping, which is not
->   always the package of the job that pulls it. It is the holder the run record names and the read position is kept
->   by (D7; `mapping_package` in `packages/services/service-automation/src/sys-sync-run.object.ts#SysSyncRun`).
-> - **`_env/NAME`** for a mapping no package holds. `_env` is the segment ADR-0150 D5 reserves for an environment item
+> - **the package id** of the mapping's holder, as ADR-0150 D2 has every stored package column hold it. The holder is
+>   the one the pull resolved: the package that holds the mapping, which is not always the package of the job that
+>   pulls it. It is the holder the run record names and the read position is kept by (D7; `mapping_package` in
+>   `packages/services/service-automation/src/sys-sync-run.object.ts#SysSyncRun`).
+> - **`_env`** for a mapping no package holds. `_env` is the segment ADR-0150 D5 reserves for an environment item
 >   (`packages/spec/src/kernel/address-grammar.ts#ENVIRONMENT_ADDRESS_SEGMENT`). No package id spells it, since a
->   package id admits no underscore (`#MANIFEST_ID_PATTERN`). Such a mapping is qualified too, so that a bare name has
->   one meaning for good: a row written before this note's rule.
+>   package id admits no underscore (`#MANIFEST_ID_PATTERN`).
+> - **null** on a row written before this column, and on no other row.
 >
-> A mapping name admits no `/`, so the last `/` splits the value.
+> **One deliberate difference from ADR-0150 D8.** D8 leaves the package column null for an environment-authored item.
+> Here the rows of an environment's mapping carry `_env`, so that null has one meaning for good. D8's null would have
+> two readings on a row, and both fail. Read as "the environment's mapping", it gives an environment's mapping of a
+> name the rows a package's mapping of that name wrote before this column, and its full pull marks them deleted. Read
+> by the run record, like a row written before, it takes an environment mapping's own rows away from it when their
+> run record is removed. It is still two facts in two columns. The run record keeps D8's form: its `mapping_package`
+> is empty for a mapping no package holds.
 >
-> **Rows written before.** A row that carries a bare name belongs to the mapping whose holder ran the pull that the
-> row's `_sync_run_id` names, as that `sys_sync_run` row records the holder: a package, or none. A pull writes the
-> holder to its run record before it writes a row, and the run record has carried the holder since before any row was
-> stamped (`ed95466e`, then `1d284058`).
+> **A mapping's rows** are the rows that carry its name in `_sync_source` and its package in `_sync_source_package`.
+> Every place in this record that speaks of a mapping's rows is read so: D3's mark and its clearing, and the purge
+> above. The index below stays (`organization_id`, `_sync_source`, `_sync_external_id`). It narrows to the rows of
+> one name in one organization, and the package filters what it returns. That is more than the mapping's own rows
+> only where two packages' mappings of one name write one object.
+>
+> **Rows written before.** A row whose `_sync_source_package` is null belongs to the mapping of its `_sync_source`
+> name whose holder ran the pull that the row's `_sync_run_id` names, as that `sys_sync_run` row records the holder: a
+> package, or none. A pull writes the holder to its run record before it writes a row, and the run record has carried
+> the holder since before any row was stamped (`ed95466e`, then `1d284058`).
 >
 > - **A row whose run record is gone, or that names no run, belongs to no mapping.** D7's retention removes a run
 >   record (after 30 days on `main`, except the one that holds a mapping's read position), and a pull that ran with no
->   run record stamped no `_sync_run_id`. No pull marks such a row. The platform does not guess its mapping from the
->   mappings that exist now, not even where one mapping of the name is left, because the package that wrote the row may
->   have been uninstalled.
-> - **A pull that reads the row again stamps the full value**, and so does a pull that marks it deleted.
+>   run record stamped no `_sync_run_id`. No pull marks such a row.
+> - **No backfill from the mappings that exist now.** D8 fills a new package column from the one package that holds
+>   the name when the migration runs. That is not done here, not even where one mapping of the name is left. The
+>   package that wrote the row may have been uninstalled, and a wrong guess gives the row to a mapping whose full pull
+>   marks it deleted and whose purge removes it. These are an organization's business rows. D8 itself leaves null a
+>   reference whose name two packages held, and never rewires it on a guess.
+> - **A pull that reads the row again stamps the package**, and so does a pull that marks it deleted.
 > - So an old row that no pull reads again or marks while its run record is kept belongs to no mapping from then on.
->   The organization delete above still counts it, and a purge of one mapping's rows does not name it. What the purge
->   does with such a row is its PR's to state, with who may run it (an open point below).
+>   The organization delete above still counts it, and a purge of one mapping's rows does not name it. The answer
+>   above for synced rows is "a way to remove them, not an exemption", and it holds for such a row: the purge's PR
+>   leaves a way to remove the rows of one organization that belong to no mapping. How, and who may run it, are that
+>   PR's to state (an open point below).
 >
-> **Where the code stands.** On `main` at `11a513d1` the pull still stamps the bare name. The engine child's change
-> is slice 10 part B of #32062, which is not merged at this note's date and does not merge before this note. As
-> written there, it stamps the value above, attributes a bare row by its run record as above, and rewrites no existing
-> row when it lands.
+> **A changed holder is another mapping.** A mapping moved into a package, or made again in the environment after its
+> package was uninstalled, does not take the rows the earlier one wrote. They stay the earlier holder's, each until a
+> pull of the new one reads it again and stamps it.
 >
-> *Considered and not taken:* refusing the second package's mapping at registration, the other fix the item offered.
-> It forbids two packages that are each valid on their own, and it does not tell apart the rows two such mappings have
-> already written.
+> **Where the code stands.** On `main` at `11a513d1` the plan injects five columns and a pull stamps the name alone.
+> The engine child's change is slice 10 part B of #32062, and it lands after this note. The new column's name is
+> under the prefix this record already reserves, so it takes no field name an author could have used. The engine's
+> refusal of any other write goes by that prefix too, so the pull is this column's only writer, as it is for the
+> other five.
+>
+> *Considered and not taken:*
+>
+> - **`PACKAGE/NAME` in the one column `_sync_source`.** ADR-0150 D8 rules it out. It would also change the value of
+>   a column that pulls already stamp, and that a filter or a report may already read: one column would hold two
+>   spellings for as long as an old row lives.
+> - **Refusing the second package's mapping at registration**, the other fix the item offered. It forbids two
+>   packages that are each valid on their own, and it does not tell apart the rows two such mappings have already
+>   written.
 >
 > **This closes the open point "two mappings on one target object"**, which this note removes from
 > [What this record does not decide](#what-this-record-does-not-decide): they are not refused, and each marks and
@@ -916,7 +947,8 @@ already parses. The runtime job door proves the bridge against a stored pull job
 **Open points left to the engine child**, each to be decided in its PR and said there:
 
 - the first window width, how it grows, and how often the open-above window is tried (D2);
-- who may run the purge of a mapping's rows in one organization (D4);
+- who may run the purge of a mapping's rows in one organization, and how it removes the rows that belong to no
+  mapping (D4, with its 2026-12-22 note);
 - a compound window (the watermark, then a second field) for a value that holds more rows than the cap (D2);
 - rows that reach the source with a watermark below a position already committed (late writes): whether a window
   trails the present by a declared settle time (D2);
