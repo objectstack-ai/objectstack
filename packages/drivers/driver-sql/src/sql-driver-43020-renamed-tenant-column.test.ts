@@ -30,6 +30,7 @@ import {
   MSSQL_FEDERATION_CELL,
   ORACLE_CELL,
   declareDialectCell,
+  type FederationDialectCell,
 } from './live-dialect-matrix.testkit.js';
 
 /** The remote table: no column of it is spelled as the field that reads it. */
@@ -58,8 +59,16 @@ const idsOf = (rows: any[]) => rows.map((r) => String(r.id)).sort();
 const refusalOf = (run: () => Promise<unknown>): Promise<any> =>
   run().then((value) => expect.fail(`expected a refusal, got ${JSON.stringify(value)}`), (e) => e);
 
-for (const cell of [...DIALECT_CELLS, MSSQL_FEDERATION_CELL, ORACLE_CELL]) {
-  declareDialectCell(cell as (typeof DIALECT_CELLS)[number], '#43020 renamed tenant column', () => {
+/**
+ * SQL Server answers to its own expectation flag, as Oracle does: the CI job
+ * that provisions PostgreSQL and MySQL does not provision it.
+ */
+const MSSQL_CELL = {
+  ...MSSQL_FEDERATION_CELL, expectEnv: 'OS_EXPECT_MSSQL_FEDERATION', live: true,
+} as unknown as FederationDialectCell;
+
+for (const cell of [...DIALECT_CELLS, MSSQL_CELL, ORACLE_CELL]) {
+  declareDialectCell(cell, '#43020 renamed tenant column', () => {
     describe(`[#43020] an external object whose columnMap renames its tenant column (${cell.label})`, () => {
       const isOracle = cell.label.toLowerCase().includes('oracle');
       let driver: SqlDriver;
@@ -205,7 +214,7 @@ for (const cell of [...DIALECT_CELLS, MSSQL_FEDERATION_CELL, ORACLE_CELL]) {
       });
 
       // The query builder has no merging insert for SQL Server or Oracle, on any object.
-      it.skipIf(isOracle || cell === MSSQL_FEDERATION_CELL)('upsert merges an own row, and is refused on another tenant’s', async () => {
+      it.skipIf(isOracle || cell === MSSQL_CELL)('upsert merges an own row, and is refused on another tenant’s', async () => {
         expect(await driver.upsert('ext_order', { id: 'a1', label: 'again' }, undefined, A)).toMatchObject({ id: 'a1', label: 'again' });
         expect(await refusalOf(() => driver.upsert('ext_order', { id: 'b1', label: 'stolen' }, undefined, A)))
           .toMatchObject({ code: 'UNIQUE_VIOLATION' });
