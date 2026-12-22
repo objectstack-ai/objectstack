@@ -2,7 +2,7 @@
 '@objectstack/spec': minor
 '@objectstack/lint': minor
 '@object-ui/plugin-detail': minor
-'@object-ui/types': minor
+'@object-ui/types': patch
 ---
 
 feat(spec,plugin-detail): a `record:details` section accepts `{ group: '*' }`, which draws the fields no other section of the block draws
@@ -24,4 +24,4 @@ An authored record page lists its fields, so a field another package adds to the
 
 It follows `'*'` in `relatedLists`: any position, at most once, and with no other key beside it. A second one, or a key beside it, is refused at that key with what to write instead. A form section does not take it. `page-section-group-unknown` accepts it. `@objectstack/spec/ui` exports `SECTION_GROUPS_REMAINDER` and `isSectionGroupsRemainder`.
 
-A block that holds `'*'` and has no field left to draw for the reader takes no space on the page; one that would show the record's approval status keeps that status. A page without `'*'` is drawn as before.
+A block that holds `'*'` and has no field left to draw for the reader takes no space on the page, unless `showHeader` is on or the record has an approval status to show. A page without `'*'` is drawn as before.

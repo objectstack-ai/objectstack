@@ -166,11 +166,11 @@ name it: placed, where you put it; unplaced, at `'*'` when the target's list hol
 the end of the tabs.
 
 **On a record page its author laid out**, the fields you add show only where that page asks
-for them. A `record:details` block asks with a section `{ group: '*' }`, written once and
-alone: it draws every field no other section of the block draws, each group under its own
-heading, then the fields in no group. So a field you placed shows under its group, a group of
-yours under its own heading, and a field you did not place comes last. A page without that
-section shows the fields it lists and no others.
+for them. A section that names a group, `{ group: 'basic' }`, shows a field you placed in that
+group. A section `{ group: '*' }`, written once and alone in a `record:details` block, asks
+for the rest: every group no other section of the block names, each under its own heading,
+then the fields in no group. So a group of yours shows under its own heading, and a field you
+did not place comes last. Sections that only list fields by name show those fields and no others.
 
 **You place only what you bring.** A field of the target or of another package (also one
 you redeclare to relabel it), a group key the target already declares, or a list (or a
