@@ -183,6 +183,7 @@ const EXPECTED_RELEVANCE: Readonly<Record<string, readonly string[]>> = {
   '19:object-extension-field-rules-judged': ['objectExtensions'],
   '19:object-extension-placing-group-judged-at-save': ['objectExtensions'],
   '19:object-extension-placing-group-not-body-refused': ['objectExtensions'],
+  '19:object-extension-stops-sign-up-refused': ['objectExtensions'],
   '19:transfer-cascade-never-offered-refused': ['objects', 'objectExtensions'],
   '19:transfer-cascade-publish-door-refused': ['objects', 'objectExtensions'],
   '19:translation-form-tails-move-to-forms': ['translations'],

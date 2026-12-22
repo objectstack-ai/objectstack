@@ -413,6 +413,8 @@ import {
     type InstallRenameRefusal,
     type InstallRenameTable,
 } from './marketplace-install-declared-renames.js';
+// [#42788] The insert path's verdict on supplied values, for the sign-up judge.
+import { validateInsertValues } from '@objectstack/objectql';
 // [#35390] The engine's capture of one object's stored computed fields, and
 // the report of its fill — the walk `os migrate stored-expressions` runs.
 // Types only: the door asks the data engine it is handed, by member.
@@ -471,9 +473,12 @@ import { judgeOverrideWrite, overrideWriteIdentityOf, overrideWriteItemsOf, type
 // [ADR-0146 D10, #28564] The `__c` extension-field reservation's one judge, step 1c'', and
 // the arrangement judge beside it (step 1c-arrangement).
 import {
+    extensionSignUpInstallMessage,
     judgeExtensionFieldSuffix,
+    judgeExtensionSignUp,
     judgeRedeclaredOwnerFields,
     redeclaredOwnerFieldInstallMessage,
+    type ExtensionSignUpFinding,
     type ObjectOwnerDeclaration,
     type RedeclaredOwnerFieldRefusal,
 } from '@objectstack/metadata-protocol';
@@ -4347,6 +4352,22 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             }, UNRUNNABLE_REFUSAL_STATUS);
         }
 
+        // 2e''. [#42788] ⭐ AN EXTENSION THAT WOULD STOP PEOPLE FROM SIGNING UP:
+        //     a field or unique index on a table the sign-in library writes,
+        //     which that library's own writes cannot satisfy. Refused in the
+        //     same envelope, before any write; the judge is `os validate`'s.
+        const signUpRefusals = this.extensionSignUpRefusalsOf(ctx, converted, manifestId);
+        if (signUpRefusals.length > 0) {
+            return c.json({
+                success: false,
+                error: {
+                    code: UNRUNNABLE_REFUSAL_CODE,
+                    message: extensionSignUpInstallMessage(manifestId, signUpRefusals),
+                    details: { refusals: signUpRefusals },
+                },
+            }, UNRUNNABLE_REFUSAL_STATUS);
+        }
+
         // 2f. [cloud#3652 D3, #30885] Carry each declared rename step 2c″
         //     planned: the old column renamed to the new key, values and all,
         //     one call per table through the driver (one transaction, or one
@@ -6236,7 +6257,36 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         ctx: PluginContext,
         converted: Record<string, any>,
         manifestId: string,
-    ): RedeclaredOwnerFieldRefusal[] => {
+    ): RedeclaredOwnerFieldRefusal[] => this.objectExtensionSubjectsOf(ctx, converted, manifestId).flatMap((subject) => judgeRedeclaredOwnerFields(subject));
+
+    /**
+     * [#42788] Step 2e'' of {@link handleInstall}: the same bodies and owners as
+     * {@link redeclaredOwnerFieldRefusalsOf}, judged by
+     * `@objectstack/metadata-protocol`'s `judgeExtensionSignUp`. Its warnings go
+     * to the log, one line each: the install stands, and a hook of the package
+     * or this environment's boot decides whether sign-up does.
+     */
+    private extensionSignUpRefusalsOf = (
+        ctx: PluginContext,
+        converted: Record<string, any>,
+        manifestId: string,
+    ): ExtensionSignUpFinding[] => this.objectExtensionSubjectsOf(ctx, converted, manifestId).flatMap((subject) => {
+        const { refusals, warnings } = judgeExtensionSignUp({ ...subject, checkValues: validateInsertValues });
+        for (const warning of warnings) {
+            ctx.logger?.warn?.(`[MarketplaceInstallLocal] ${manifestId}: ${warning.path}: ${warning.message}`);
+        }
+        return refusals;
+    });
+
+    /** What an `objectExtensions` judge is asked per package body: its id, its extensions and hooks, its path prefix, the owner of an object by name. */
+    private objectExtensionSubjectsOf = (
+        ctx: PluginContext,
+        converted: Record<string, any>,
+        manifestId: string,
+    ): Array<{
+        packageId: string | undefined; objectExtensions: unknown; hooks: unknown; at: string;
+        ownerOf: (name: string) => ObjectOwnerDeclaration | undefined;
+    }> => {
         const bodies: Array<{ id: string | undefined; body: Record<string, any>; prefix: string }> = Array.isArray(converted.packages)
             ? converted.packages.flatMap((entry: unknown, index: number) => {
                 if (!isPlainObject(entry) || !isPlainObject(entry.manifest)) return [];
@@ -6263,8 +6313,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             const installed = registry?.getObjectOwner?.(name);
             return installed ? { packageId: installed.packageId, definition: installed.definition } : undefined;
         };
-        return bodies.flatMap(({ id, body, prefix }) => judgeRedeclaredOwnerFields({
-            packageId: id, objectExtensions: body.objectExtensions, ownerOf, at: prefix,
+        return bodies.map(({ id, body, prefix }) => ({
+            packageId: id, objectExtensions: body.objectExtensions, hooks: body.hooks, ownerOf, at: prefix,
         }));
     };
 
@@ -6975,7 +7025,7 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                 { problems: [...plan.problems], ...(versionGap ? { versionGap } : {}) });
         }
 
-        // 2. The managed install's 2d and 2e, before any write.
+        // 2. The managed install's 2d, 2e, 2e' and 2e'', before any write.
         const overrideGate = await this.evaluateOverrideWriteGate(ctx, manifestId, converted);
         if (overrideGate.refusals.length > 0) return c.json(overrideGateRefusalBody(manifestId, overrideGate.refusals), 403);
         const patchTargetRefusals = this.fieldPatchTargetRefusalsOf(ctx, converted);
@@ -6991,6 +7041,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         if (redeclaredRefusals.length > 0) {
             return refuse(UNRUNNABLE_REFUSAL_STATUS, UNRUNNABLE_REFUSAL_CODE,
                 redeclaredOwnerFieldInstallMessage(manifestId, redeclaredRefusals), { refusals: redeclaredRefusals });
+        }
+        const signUpRefusals = this.extensionSignUpRefusalsOf(ctx, converted, manifestId);
+        if (signUpRefusals.length > 0) {
+            return refuse(UNRUNNABLE_REFUSAL_STATUS, UNRUNNABLE_REFUSAL_CODE,
+                extensionSignUpInstallMessage(manifestId, signUpRefusals), { refusals: signUpRefusals });
         }
 
         // 3. The pair here: declared as the ensure door writes it, writable.

@@ -112,6 +112,9 @@ export { SERVED_VALIDATION_RULE_PROVENANCE, servedValidationRuleProvenanceOf, ty
 // owner's field beyond the display-property whitelist: one judge, asked by the
 // save doors here and by `os validate` and the marketplace install outside.
 export { judgeRedeclaredOwnerFields, redeclaredFieldChanges, redeclaredOwnerFieldRefusalError, redeclaredOwnerFieldInstallMessage, type RedeclaredOwnerFieldRefusal, type RedeclaredOwnerFieldSubject, type ObjectOwnerDeclaration } from './protocol-extension-redeclared-owner-field.js';
+// [#42788] An object extension that would stop people from signing up: one
+// judge, asked by `os validate`, `os build` and the marketplace install.
+export { extensionSignUpInstallMessage, judgeExtensionSignUp, SIGN_UP_ROWS, type ExtensionSignUpFinding, type ExtensionSignUpRule, type ExtensionSignUpVerdict, type SignUpRefusalSubject } from './protocol-extension-sign-up-refusal.js';
 
 // The probe-first replacement's shared vocabulary: the raw-SQL seam type the
 // exported migrations below take, and the dialect classifier their reports
