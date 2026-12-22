@@ -646,7 +646,7 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
   // Apply auto-layout: infer columns and auto-span wide fields
   const { fields: layoutFields, columns: rawColumns } = applyDetailAutoLayout(
     visibleFields,
-    section.columns ?? inferDetailColumns(layoutFieldCount),
+    section.columns ?? (heldFieldCount > 1 ? inferDetailColumns(heldFieldCount) : undefined),
     undefined,
     objectSchema?.fields,
   );
