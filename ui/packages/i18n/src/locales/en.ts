@@ -4127,6 +4127,8 @@ const en = {
         invalidOrigin: "This system does not accept sign-in from the address this page was opened at. Open this page at {{url}} and try again.",
         invalidOriginNoUrl: "This system does not accept sign-in from the address this page was opened at. Open it at the address your administrator gave you and try again.",
         accountDisabled: "Your account has been disabled, so you cannot sign in. Ask your administrator to enable it again.",
+        // objectstack#43135 — `503 SERVICE_UNAVAILABLE`: the server could not reach what a sign-in needs.
+        serviceUnavailable: "Sign-in is temporarily unavailable because of a problem on the server. Wait a moment and try again. If it keeps happening, contact your administrator.",
         passwordTooShort: "This password is shorter than this system's minimum length. Choose a longer password, or ask your administrator what the minimum is.",
         passwordTooLong: "This password is longer than this system allows. Choose a shorter password.",
       },
