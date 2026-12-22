@@ -1941,7 +1941,7 @@ export class SharingRuleService implements ISharingRuleService {
       grantScope: ruleGrantScope,
       deploymentWide: isDeploymentWideSharingRule,
       deleteGrants: async (where) => {
-        await this.engine.delete('sys_record_share', { where, multi: true, context: SYSTEM_CTX } as any);
+        await this.engine.delete('sys_record_share', { where, multi: true, context: SYSTEM_CTX });
       },
       shouldStop: options.shouldStop,
     }, projections);
