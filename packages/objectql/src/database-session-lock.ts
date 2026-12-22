@@ -30,7 +30,10 @@ import { createHash, randomUUID } from 'node:crypto';
  * number rounds it on the way to the bind.
  *
  * ⛔ Never derived from anything but the name: every version that takes a lock
- * must take the SAME one, or an old and a new process run side by side.
+ * must take the SAME one, or an old and a new process run side by side. The
+ * database is no part of it because an advisory lock is database-wide already;
+ * MySQL, where a lock name is server-wide, adds it to the name
+ * ({@link databaseSessionLockMysqlName}).
  */
 export function databaseSessionLockPgKey(name: string): string {
   return BigInt.asIntN(64, BigInt(`0x${createHash('sha256').update(name).digest('hex').slice(0, 16)}`)).toString();

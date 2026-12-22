@@ -11,6 +11,6 @@ A server boot and `os migrate apply` take one lock before they change the schema
 
 The MySQL lock name now carries a digest of the database's name (`objectstack:schema-migrate:` and 32 hex digits, 59 characters, inside MySQL's 64). Two databases on one server migrate at the same time, and two boots on one database still wait for each other. The refusal prints the name of the lock it waited for, so it can be found in `performance_schema.metadata_locks`. On Postgres nothing changes: an advisory lock belongs to one database already, and its key is the same.
 
-**Upgrading a MySQL deployment.** A process on an earlier version still takes the old name, so for this one upgrade an old and a new process do not wait for each other. Do not start or restart an old replica while the first new one boots. From this version on, every process on one database takes the same lock.
+**Upgrading on MySQL, this once.** An earlier version still takes the old lock name, so an old and a new process do not wait for each other. Stop every process of the old version before you start the new one, or let one process do the migration (`os migrate apply`, or a job with `OS_MIGRATE_AND_EXIT=1`) while no other starts. After this upgrade a rolling restart is safe again, because every process on one database takes the same lock. Postgres and SQLite need nothing.
 
 `acquireDatabaseSessionLock` gains the option that does this, `perDatabase`, and hands `refuse` the name the lock was asked for by. A caller that passes neither sees no change.
