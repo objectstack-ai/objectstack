@@ -32,6 +32,8 @@ import {
   useHasExpressionScope,
 } from '../ExpressionProvider';
 import { useNavVisibility } from '../../hooks/useNavMemberGates';
+// The source's `import()` target, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 
 /** HotCRM's two gate shapes, as the server serves them (CEL envelopes). */
 const NOT_SALES_REP = { dialect: 'cel', source: '!("sales_rep" in current_user.positions)' };

@@ -35,6 +35,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // The page reaches a dynamic `@objectstack/lint` import; its first load is paid
 // here, at collection, never inside a case's clock (`check:test-source-alias`).
 import '@objectstack/lint';
+// The source's `import()` targets, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/metadata-core';
 import React from 'react';
 import { render, screen, waitFor, act } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useLocation } from 'react-router-dom';

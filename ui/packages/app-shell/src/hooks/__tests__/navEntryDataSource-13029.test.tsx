@@ -48,6 +48,9 @@ import { CommandPalette } from '../../chrome/CommandPalette';
 import { CommandPaletteProvider } from '../../context/CommandPaletteProvider';
 import { useNavMemberGates } from '../useNavMemberGates';
 import '../../views/nav-menu-renderer';
+// The source's `import()` targets, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
+import '@object-ui/plugin-detail';
 
 type Surface = 'sidebar' | 'nav:menu' | 'palette';
 const SURFACES: Surface[] = ['sidebar', 'nav:menu', 'palette'];
