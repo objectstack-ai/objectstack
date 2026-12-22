@@ -210,8 +210,8 @@ export const NOT_PLATFORM_ROWS: readonly { readonly concept: string; readonly ru
 /** Carded, not shipped. Each row is **not available**; the shipping PR moves it into the main table. Capped at a few rows. */
 export const PLANNED_ROWS: readonly { readonly concept: string; readonly state: string; readonly link: string }[] = [
   {
-    concept: 'Unit display, totals and conversion',
-    state: 'contract accepted; a quantity shows and sums as a bare number',
+    concept: 'Unit totals and conversion',
+    state: 'contract accepted; a quantity sums as a bare number',
     link: 'https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0158-units-of-measure-standard-unit-table-org-units-quantity-unit-declaration-base-quantity.md',
   },
 ];

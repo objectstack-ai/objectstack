@@ -159,4 +159,4 @@ meanwhile, marked `// PLATFORM-CANDIDATE:` with the link.
 
 | Concept | State | Contract |
 |:--|:--|:--|
-| Unit display, totals and conversion | **not available** (contract accepted; a quantity shows and sums as a bare number) | https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0158-units-of-measure-standard-unit-table-org-units-quantity-unit-declaration-base-quantity.md |
+| Unit totals and conversion | **not available** (contract accepted; a quantity sums as a bare number) | https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0158-units-of-measure-standard-unit-table-org-units-quantity-unit-declaration-base-quantity.md |
