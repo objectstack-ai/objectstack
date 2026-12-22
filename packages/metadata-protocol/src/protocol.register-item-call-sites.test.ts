@@ -202,6 +202,15 @@ const SITES: ReadonlyArray<Site & {
         viewOnlyBy: 'if (row.canonicalType !== \'view\') return;',
     },
     {
+        file: 'protocol-lent-envelope-heal.ts', member: 'layWithheldExpansions', args: 'row.type, item, \'name\'',
+        disposition: 'yes, view only: skips a name another package ships',
+        path: '[#42191] the uninstall heal (healLentEnvelopes, from the registry\'s onPackageUninstalled), for a view container row on record that this uninstall does not hand back',
+        why: 'an expansion of the stored container, as the reconcile expands it (the host\'s expandRuntimeViewContainer, asked tenant-authored), '
+            + 'only on a name nothing answers, which the reconcile had left to the package that has now gone; a name another installed '
+            + 'package ships is skipped, as the reconcile skips it',
+        viewOnlyBy: 'if (row.canonicalType !== \'view\' || row.expanded === undefined) continue;',
+    },
+    {
         // [#23198] Moved from hydrateExpandedViewItems into the one reconcile, which that hydration calls.
         // [#30147] The reconcile's body moved to its facet module by the codemod's members pass; the disposition is unchanged.
         file: 'protocol-registry-hydration.ts', member: 'reconcileViewExpansions', args: 'type, item, \'name\' as any',
