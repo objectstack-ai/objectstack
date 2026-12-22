@@ -44,3 +44,15 @@ describe('ActionParamSchema.checkAsCaller', () => {
     expect(ActionParamSchema.safeParse({ name: 'p', type: 'lookup', reference: 'x', checkAsCaller: 'no' }).success).toBe(false);
   });
 });
+
+describe('InlineActionSchema params[].checkAsCaller (#40212 L2 S3)', () => {
+  it('is refused: an inline action\'s own params never reach the door that reads it', async () => {
+    const { InlineActionSchema } = await import('./action.zod');
+    const base = { type: 'script', name: 'enroll', params: [{ name: 'campaign', type: 'lookup', reference: 'crm_campaign' }] };
+    expect(InlineActionSchema.safeParse(base).success).toBe(true);
+    const r = InlineActionSchema.safeParse({ ...base, params: [{ ...base.params[0], checkAsCaller: false }] });
+    expect(r.success).toBe(false);
+    if (r.success) return;
+    expect(r.error.issues.map((i) => i.path.join('.'))).toContain('params.0.checkAsCaller');
+  });
+});

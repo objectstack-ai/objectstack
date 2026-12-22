@@ -818,13 +818,29 @@ async function admitResolvedAction(
     // carry, with the same read, in the caller's own scope, on every arm,
     // unless the param declares `checkAsCaller: false`. The system principal
     // reads every row anyway, so it is not read.
-    const paramReads = wiring.ec?.isSystem === true
-        ? undefined
-        : await actionExec.loadActionParamCallerReads(
-            await actionExec.actionParamCallerReads(actionDef, actionSchema, objectName, params, async (name) =>
-                actionExec.resolveWriteResponseSchema(deps, requestContext, ql, name, wiring.envId)),
+    let paramReads: actionExec.ActionParamReadLoad | undefined;
+    if (wiring.ec?.isSystem !== true) {
+        let reads: actionExec.ActionParamCallerRead[];
+        try {
+            reads = await actionExec.actionParamCallerReads(actionDef, actionSchema, objectName, params, async (name) =>
+                actionExec.resolveWriteResponseSchema(deps, requestContext, ql, name, wiring.envId),
+                typeof declaration?.ownerKey === 'string' ? declaration.ownerKey : undefined);
+        } catch (error) {
+            // [#40212 L2 M1/S1] A param value that is no id is a 400; a param
+            // whose object cannot be resolved declines 503. Neither runs unread.
+            const failure = validationFailureDetails(error);
+            if (failure) {
+                const message = (error as Error).message;
+                return refuse({ message: `Invalid action body — ${message}`, status: VALIDATION_FAILED_STATUS, details: failure as unknown as ActionRefusal['details'] });
+            }
+            if (actionExec.isActionParamUnverifiableError(error)) return refuse(refusalOfThrown(error));
+            throw error;
+        }
+        paramReads = await actionExec.loadActionParamCallerReads(
+            reads,
             (object, id) => wiring.callData('get', { object, id }, wiring.driver, wiring.envId, wiring.ec),
         );
+    }
     return {
         actionDef, actionType, recordId, params, subject, handOff,
         ...(typeof browserTimeZone === 'string' && browserTimeZone !== '' ? { browserTimeZone } : {}),

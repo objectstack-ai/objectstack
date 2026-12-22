@@ -5088,28 +5088,42 @@ export async function actionParamCallerReads(
     objectName: string,
     params: Record<string, unknown>,
     objectOf: (name: string) => Promise<any>,
+    ownerKey?: string,
 ): Promise<ActionParamCallerRead[]> {
     const out: ActionParamCallerRead[] = [];
+    // An object-less declaration is reachable under any object's name, so the
+    // routed object is the caller's choice: it names no field and no tree.
+    const routedOwns = !isObjectLessActionDeclaration(action, obj, ownerKey);
     for (const p of (Array.isArray(action?.params) ? action.params : [])) {
         if (!p || typeof p !== 'object' || p.checkAsCaller === false) continue;
         const fieldRef: unknown = p.field;
         const name: unknown = p.name ?? fieldRef;
         if (typeof name !== 'string' || name === '') continue;
         const value = params[name];
-        const ids = (Array.isArray(value) ? value : [value])
-            .filter((v): v is string | number => (typeof v === 'string' && v !== '') || (typeof v === 'number' && Number.isFinite(v)))
-            .map(String);
-        if (ids.length === 0) continue;
+        if (value === undefined || value === null || value === '' || (Array.isArray(value) && value.length === 0)) continue;
         let field: any;
+        let ownerName: string | undefined = routedOwns && !isObjectLessActionKey(objectName) ? objectName : undefined;
         if (typeof fieldRef === 'string' && fieldRef !== '') {
             const override: unknown = p.objectOverride;
-            const owner = typeof override === 'string' && override !== '' && override !== objectName
-                ? await objectOf(override)
-                : obj;
+            const overridden = typeof override === 'string' && override !== '' && override !== objectName;
+            if (overridden) ownerName = override as string;
+            const owner = overridden ? await objectOf(override as string) : routedOwns ? obj : undefined;
             field = owner?.fields?.[fieldRef];
+            // [#40212 L2 S1] A field the door cannot resolve leaves the param's
+            // type unknown, and an unknown type is not "not a reference":
+            // declined, as ADR-0110 D3 declines an unanswerable declaration.
+            if (p.type === undefined && (!field || typeof field !== 'object')) throw actionParamUnverifiableError(name);
         }
         const type: unknown = p.type ?? field?.type;
         if (typeof type !== 'string' || !REFERENCE_VALUE_TYPES.has(type)) continue;
+        // [#40212 L2 M1] Every element must be an id: a shape the read cannot
+        // take (an object, a boolean, a nested list) is refused, never dropped
+        // and handed to the body unread.
+        const ids = (Array.isArray(value) ? value : [value]).map((v) => {
+            if ((typeof v === 'string' && v !== '') || (typeof v === 'number' && Number.isFinite(v))) return String(v);
+            const message = `The param \`${name}\` names a record, so it must carry the record's id.`;
+            throw validationFailure(message, [{ field: name, code: 'invalid_type', message }]);
+        });
         const reference: unknown = p.reference ?? field?.reference;
         let target: string | undefined;
         try {
@@ -5117,11 +5131,33 @@ export async function actionParamCallerReads(
         } catch {
             target = undefined;
         }
-        if (!target && type === 'tree' && !isObjectLessActionKey(objectName)) target = objectName;
-        if (!target) continue;
+        // A bare `tree` names its owner's own object.
+        if (!target && type === 'tree') target = ownerName;
+        if (!target) throw actionParamUnverifiableError(name);
         out.push({ param: name, object: target, ids: [...new Set(ids)] });
     }
     return out;
+}
+
+/**
+ * [#40212 L2 S1] The door could not tell which object a param's ids name (its
+ * field or its target did not resolve): `503`, refusing rather than running
+ * the action with the ids unread.
+ */
+function actionParamUnverifiableError(param: string): Error & { status: number; code: string } {
+    const error = new Error(
+        `Cannot verify the records the param \`${param}\` names: the object they belong to could not be resolved. ` +
+        'Refusing rather than running the action with them unread.',
+    ) as Error & { status: number; code: string; actionParamUnverifiable: true };
+    error.status = 503;
+    error.code = standardErrorCodeForHttpStatus(503);
+    error.actionParamUnverifiable = true;
+    return error;
+}
+
+/** Is `error` the {@link actionParamCallerReads} 503 decline? */
+export function isActionParamUnverifiableError(error: unknown): error is Error & { status: number; code: string } {
+    return error instanceof Error && (error as { actionParamUnverifiable?: unknown }).actionParamUnverifiable === true;
 }
 
 /**

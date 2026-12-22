@@ -80,6 +80,14 @@ const ENROLL_OVERRIDE = {
     name: 'enroll_override', label: 'Enroll (member field)', objectName: OBJECT, type: 'script', target: 'enroll_override',
     params: [{ name: 'campaign', field: 'campaign_ref', objectOverride: 'crm_member' }], ai: ai('Enroll via the member field.'),
 };
+const ENROLL_GHOST_OBJECT = {
+    name: 'enroll_ghost_object', label: 'Enroll (unresolved object)', objectName: OBJECT, type: 'script', target: 'enroll_ghost_object',
+    params: [{ name: 'campaign', field: 'campaign_ref', objectOverride: 'crm_nowhere' }], ai: ai('Enroll via an unresolved object.'),
+};
+const ENROLL_GHOST_FIELD = {
+    name: 'enroll_ghost_field', label: 'Enroll (unresolved field)', objectName: OBJECT, type: 'script', target: 'enroll_ghost_field',
+    params: [{ name: 'campaign', field: 'campaign_nowhere' }], ai: ai('Enroll via an unresolved field.'),
+};
 const ASSIGN = {
     name: 'assign', label: 'Assign', objectName: OBJECT, type: 'script', target: 'assign',
     params: [{ name: 'assignee', label: 'Assignee', type: 'user' }], ai: ai('Assign.'),
@@ -91,7 +99,7 @@ const OBJECT_DEF = {
         status: { name: 'status', type: 'text' },
         campaign_id: { name: 'campaign_id', type: 'lookup', reference: CAMPAIGN },
     },
-    actions: [ENROLL, ENROLL_MANY, ENROLL_EXEMPT, ENROLL_FLOW, SET_CAMPAIGN, ENROLL_API, ENROLL_OVERRIDE, ASSIGN],
+    actions: [ENROLL, ENROLL_MANY, ENROLL_EXEMPT, ENROLL_FLOW, SET_CAMPAIGN, ENROLL_API, ENROLL_OVERRIDE, ENROLL_GHOST_OBJECT, ENROLL_GHOST_FIELD, ASSIGN],
 };
 const MEMBER_DEF = { name: 'crm_member', fields: { campaign_ref: { name: 'campaign_ref', type: 'lookup', reference: CAMPAIGN } } };
 const OBJECTS: Record<string, any> = { [OBJECT]: OBJECT_DEF, crm_member: MEMBER_DEF };
@@ -322,11 +330,54 @@ describe('[#40212] the target a param names', () => {
     });
 });
 
+describe('[#40212 L2 M1/S1] a reference param the door cannot read is refused, never run unread', () => {
+    it('a value that is not an id (an operator object) is refused 400 on a field-backed `objectOverride` param, and no body', async () => {
+        const { response, ql } = await rest(OWNER, 'enroll_override', { campaign: { $ne: null } });
+        expect(response.status).toBe(400);
+        expect(ql.executeAction).not.toHaveBeenCalled();
+    });
+
+    it('a non-id element beside a readable id is refused, not dropped', async () => {
+        await expect(actionParamCallerReads(
+            { name: 'enroll', objectName: OBJECT, params: [{ ...campaignParam, multiple: true }] }, OBJECT_DEF, OBJECT,
+            { campaign: [OPEN_CAMPAIGN_ID, { $ne: null }] }, async (n) => OBJECTS[n],
+        )).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
+    });
+
+    it('an `objectOverride` object that does not resolve declines 503, and no body', async () => {
+        const { response, ql } = await rest(OWNER, 'enroll_ghost_object', { campaign: CAMPAIGN_ID });
+        expect(response.status).toBe(503);
+        expect(ql.executeAction).not.toHaveBeenCalled();
+    });
+
+    it('a field the action object does not declare declines 503, and no body', async () => {
+        const { response, ql } = await rest(OWNER, 'enroll_ghost_field', { campaign: CAMPAIGN_ID });
+        expect(response.status).toBe(503);
+        expect(ql.executeAction).not.toHaveBeenCalled();
+    });
+
+    it('an object-less declaration takes no field and no tree from the object it is routed under', async () => {
+        const objectLess = { name: 'pick', params: [{ name: 'campaign', field: 'campaign_id' }] };
+        await expect(actionParamCallerReads(objectLess, OBJECT_DEF, OBJECT, { campaign: CAMPAIGN_ID }, async (n) => OBJECTS[n], 'global'))
+            .rejects.toMatchObject({ status: 503 });
+        const bareTree = { name: 'pick', params: [{ name: 'parent', type: 'tree' }] };
+        await expect(actionParamCallerReads(bareTree, OBJECT_DEF, OBJECT, { parent: CASE_ID }, async (n) => OBJECTS[n], 'global'))
+            .rejects.toMatchObject({ status: 503 });
+    });
+
+    it('an absent value on an unresolvable param reads nothing and declines nothing', async () => {
+        const { response, ql } = await rest(OWNER, 'enroll_ghost_object', {});
+        expect(response.status).toBe(200);
+        expect(ql.executeAction).toHaveBeenCalledTimes(1);
+    });
+});
+
 describe('[#40212] which params are read', () => {
     const objectOf = async (n: string) => OBJECTS[n];
 
     it('reference params only, deduplicated, exemptions and empty values left out', async () => {
         const action = {
+            name: 'enroll', objectName: OBJECT,
             params: [
                 { name: 'title', type: 'text' },
                 { ...campaignParam, multiple: true },
@@ -337,7 +388,7 @@ describe('[#40212] which params are read', () => {
             ],
         };
         const reads = await actionParamCallerReads(action, OBJECT_DEF, OBJECT, {
-            title: 'x', campaign: [CAMPAIGN_ID, CAMPAIGN_ID, ''], owner: PEER, other: CAMPAIGN_ID, empty: '', parent: CASE_ID,
+            title: 'x', campaign: [CAMPAIGN_ID, CAMPAIGN_ID], owner: PEER, other: CAMPAIGN_ID, empty: '', parent: CASE_ID,
         }, objectOf);
 
         expect(reads).toEqual([
