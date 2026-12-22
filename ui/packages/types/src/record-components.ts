@@ -164,6 +164,10 @@ export interface RecordDetailsComponentProps {
      * every key the group itself declares; a page keeps only `columns`,
      * `showBorder` and `headerColor`, which describe how THIS page lays the
      * section out.
+     *
+     * `{ group: '*' }`, written once and with no other key, is the rest: every
+     * field no other section of the block draws, a field another package adds
+     * to the object included (objectstack#43131).
      */
     group?: string;
     /**

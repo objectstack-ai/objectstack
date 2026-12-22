@@ -171,6 +171,32 @@ describe('row-table row actions through the console runtime (objectstack#40180)'
   });
 });
 
+describe('row-table row action successMessage through the console runtime (objectstack#41403)', () => {
+  const SENT = { ...COPY, successMessage: { en: 'Copied {{ record.name }} as {{ result.code }}', 'zh-CN': '已复制 {{ record.name }}' } };
+
+  it('toasts the authored sentence on success, its holes filled from the row and the answer', async () => {
+    renderPage({ ok: true, status: 200, body: { success: true, data: { code: 'ACME-2' } } }, [SENT]);
+    await runCopyOnFirstRow();
+    await waitFor(() => expect((toast as any).success).toHaveBeenCalledTimes(1));
+    expect((toast as any).success.mock.calls[0][0]).toBe('Copied Acme as ACME-2');
+  });
+
+  it('keeps the line naming the label when none is authored', async () => {
+    renderPage({ ok: true, status: 200, body: { success: true } });
+    await runCopyOnFirstRow();
+    await waitFor(() => expect((toast as any).success).toHaveBeenCalledTimes(1));
+    expect(String((toast as any).success.mock.calls[0][0])).toContain('Copy company');
+  });
+
+  it('leaves the refusal toast the server\'s sentence', async () => {
+    renderPage({ ok: false, status: 400, body: { success: false, error: { code: 'VALIDATION_FAILED', message: SENTENCE } } }, [SENT]);
+    await runCopyOnFirstRow();
+    await waitFor(() => expect((toast as any).error).toHaveBeenCalled());
+    expect(String((toast as any).error.mock.calls[0][0])).toContain(SENTENCE);
+    expect((toast as any).success).not.toHaveBeenCalled();
+  });
+});
+
 describe('row-table row action variant through the console runtime (objectstack#41480)', () => {
   const ask = (extra: Record<string, unknown>) => ({ ...COPY, label: 'Remove', confirmText: 'Remove this company?', ...extra });
 
