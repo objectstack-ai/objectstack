@@ -26,7 +26,7 @@ const refusal = (message: string, status: number, code?: string) =>
     Object.assign(new Error(message), { status, ...(code ? { code } : {}) });
 
 /** One question the door put to the store. */
-interface RowsQuery { where: Record<string, unknown>; fields?: readonly string[]; context?: unknown }
+interface RowsQuery { where: Record<string, unknown>; fields?: readonly string[]; limit?: number; context?: unknown }
 
 /** Whether a stored row answers a filter: equality (an absent column is null), `$in` and `$or`, the shapes this door asks. */
 function rowAnswers(row: Record<string, unknown>, where: Record<string, unknown>): boolean {
@@ -43,9 +43,10 @@ function rowAnswers(row: Record<string, unknown>, where: Record<string, unknown>
     });
 }
 
-/** The rows a store answers `query` with: filtered, and only the columns it names. */
+/** The rows a store answers `query` with: filtered, bounded, and only the columns it names. */
 function answerRows(rows: ReadonlyArray<Record<string, unknown>>, query: RowsQuery): Array<Record<string, unknown>> {
-    const hits = rows.filter((row) => rowAnswers(row, query.where));
+    const matched = rows.filter((row) => rowAnswers(row, query.where));
+    const hits = typeof query.limit === 'number' ? matched.slice(0, query.limit) : matched;
     const { fields } = query;
     return fields === undefined ? hits : hits.map((row) => Object.fromEntries(fields.map((f) => [f, row[f] ?? null])));
 }
@@ -512,8 +513,10 @@ describe('[#38301] a read-only, a disabled and a `.custom` target', () => {
                 getItem: () => undefined,
                 listItems: () => [],
             },
-            find: async (table: string, query: RowsQuery) => (table === 'sys_metadata' ? answerRows(rows, query) : []),
-            findOne: async () => null,
+            find: async (table: string, query: RowsQuery) => {
+                const hits = table === 'sys_metadata' ? answerRows(rows, { ...query, limit: undefined }) : [];
+                return typeof query?.limit === 'number' ? hits.slice(0, query.limit) : hits;
+            },
         };
         return new ObjectStackProtocolImplementation(engine as never).moveIntoPackage({ targetPackageId, items, dryRun: true });
     };
