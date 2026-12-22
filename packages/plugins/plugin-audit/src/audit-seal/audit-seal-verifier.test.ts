@@ -340,6 +340,70 @@ describe('every window up to the last sealed one is judged, once and in order', 
     expect(await s.verifyNow({ from: new Date(at(9, 0)) })).toMatchObject({ ok: true, rows: [], uncovered: [] });
   });
 
+  describe('a checkpoint answers only for the row it is judged against', () => {
+    const FROM_9 = { from: new Date(at(9, 0)) };
+    /** Row `id` moved to the archive as it is; the hot store's copy goes. */
+    const archive = (s: Awaited<ReturnType<typeof sealedLedger>>, id: string) => {
+      const [moved] = s.ledger.splice(s.ledger.findIndex((r) => r.id === id), 1);
+      s.archive.table('ledger_probe').push({ ...moved });
+      return moved;
+    };
+
+    it('reads another row under a listed id late and unsealed, with a range and without one', async () => {
+      const s = await sealedLedger();
+      archive(s, 'r1');
+      s.ledger.push({ ...row('r1', at(9, 15)), payload: '{"v":"other"}' });
+      for (const range of [{}, FROM_9]) {
+        const report = await s.verifyNow(range);
+        expect(report.rows).toEqual([{ object: 'ledger_probe', chain: 'org:org_a', row: 'r1', verdict: 'late', sealed: false, sequence: null }]);
+        expect(report.ok).toBe(false);
+      }
+      expect((await s.verifyNow()).totals).toMatchObject({ unmodified: 5, late: 1, unsealed: 1 });
+      // The run that ends before the other row stands judges the listed one alone.
+      expect(await s.verifyNow({ to: new Date(at(9, 0)) })).toMatchObject({ ok: true, totals: { unmodified: 3 } });
+    });
+
+    it.each([
+      ['in the same window', at(8, 40)],
+      ['before the first window a checkpoint names', at(5, 10)],
+      ['in a later window a checkpoint names', at(10, 40)],
+    ])('reads the archive\'s other row under a listed id late and unsealed: %s', async (_where, created) => {
+      const s = await sealedLedger();
+      s.archive.table('ledger_probe').push({ ...row('r1', created), payload: '{"v":"other"}' });
+      const report = await s.verifyNow();
+      expect(verdicts(report)).toEqual({ r1: 'late!' });
+      expect(report).toMatchObject({ ok: false, totals: { unmodified: 5, unsealed: 1 } });
+    });
+
+    it('counts another row under a listed id past the last sealed window among the uncovered', async () => {
+      const s = await sealedLedger();
+      archive(s, 'r1');
+      s.ledger.push({ ...row('r1', at(13, 10)), payload: '{"v":"other"}' });
+      s.clock.now = DAY0 + 20 * H;
+      for (const range of [{}, FROM_9]) {
+        expect((await s.verifyNow(range)).uncovered).toEqual([{ object: 'ledger_probe', chain: 'org:org_a', rows: 1, oldest_window: at(13, 0) }]);
+      }
+    });
+
+    it('finds nothing in a row both stores hold alike, whatever form each keeps its values in', async () => {
+      const s = await sealedLedger();
+      // Copied to the archive and not yet deleted from the hot store.
+      for (const r of s.ledger) s.archive.table('ledger_probe').push({ ...r, created_at: new Date(r.created_at as string) });
+      for (const range of [{}, FROM_9, { to: new Date(at(9, 0)) }]) expect(await s.verifyNow(range)).toMatchObject({ ok: true, rows: [] });
+      expect((await s.verifyNow()).totals.unmodified).toBe(5);
+    });
+
+    it('leaves a row changed in place to the checkpoint that lists it, also when both stores hold the changed row', async () => {
+      const s = await sealedLedger();
+      s.ledger.find((r) => r.id === 'r1')!.created_at = at(9, 15);
+      for (const copied of [false, true]) {
+        if (copied) s.archive.table('ledger_probe').push({ ...s.ledger.find((r) => r.id === 'r1')! });
+        expect(verdicts(await s.verifyNow())).toEqual({ r1: 'modified' });
+        expect(await s.verifyNow(FROM_9)).toMatchObject({ ok: true, rows: [] });
+      }
+    });
+  });
+
   it('leaves no row to a checkpoint outside the run\'s range that nothing vouches for', async () => {
     const s = await sealedLedger();
     s.ledger.find((r) => r.id === 'r4')!.created_at = at(5, 5);

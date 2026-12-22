@@ -160,15 +160,16 @@ class BundleObjectCheck extends ChainCheck<BundleCheck> {
     for (const { row, head } of judged.sort((a, b) => judgingOrder(a.head, b.head))) {
       await this.judgeCheckpoint(row, head, async (body) => this.leavesOf(head, body));
     }
-    const elsewhere = this.listedOutsideRange(this.source.checkpoints);
     const reported = new Set<string>();
     const unsealed = (chain: string, row: string) => {
-      if (!this.check.inScope(chain) || this.held.has(row) || elsewhere.has(row) || reported.has(row)) return;
+      if (!this.check.inScope(chain)) return;
       reported.add(row);
       this.check.judge({ object: this.name, chain, row, verdict: 'late', sealed: false, sequence: null });
     };
+    // The live run's statement, taken whole: a checkpoint here may list the same id and answer for another row.
     for (const { chain, row } of this.source.unsealed) unsealed(chain, row);
-    for (const [row, chain] of this.unholding) unsealed(chain, row);
+    const elsewhere = this.listedOutsideRange(this.source.checkpoints);
+    for (const [row, chain] of this.unholding) if (!this.held.has(row) && !elsewhere.has(row) && !reported.has(row)) unsealed(chain, row);
   }
 
   private leavesOf(head: CheckpointHead, body: CheckpointSignedBody): readonly AuditProofBundleLeaf[] | string {

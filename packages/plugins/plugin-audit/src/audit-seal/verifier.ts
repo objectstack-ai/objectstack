@@ -3,7 +3,7 @@
 import { parseLifecycleDuration } from '@objectstack/objectql';
 import type { IAuditCheckpointSigner, ICryptoProvider } from '@objectstack/spec/contracts';
 import { isMissingTableError } from '@objectstack/types';
-import { CanonicalFormError, canonicalDatetime, chainValueOf, leafHash, leafInput, rowIdOf, sealChainFieldOf, type SealedFieldTypes } from './canonical.js';
+import { CanonicalFormError, canonicalDatetime, canonicalValue, chainValueOf, leafHash, leafInput, rowIdOf, sealChainFieldOf, type SealedColumnSet, type SealedFieldTypes } from './canonical.js';
 import { AUDIT_AMENDMENT_OBJECT, AUDIT_CHECKPOINT_OBJECT, AUDIT_SIGNING_KEY_OBJECT, checkpointSeedContext, columnSaltsOf, decodeCheckpointSeed } from './seed.js';
 import { AUDIT_SEAL_OVERDUE_MS, AUDIT_SEAL_WINDOW_MS } from './sealer.js';
 import {
@@ -308,6 +308,17 @@ const namesAnotherHour = (row: Row, start: number): boolean => {
   } catch {
     return false;
   }
+};
+/** Whether two rows hold the same canonical value in each of `columns`; a value with no canonical form is compared as it stands. */
+const sameContent = (a: Row, b: Row, columns: SealedColumnSet, types: SealedFieldTypes): boolean => {
+  const valueOf = (row: Row, column: string): string => {
+    try {
+      return leafHash({ value: canonicalValue(row[column], types[column]) }).toString('hex');
+    } catch {
+      return `as stored: ${String(row[column])}`;
+    }
+  };
+  return [...columns.clear, ...columns.committed].every((column) => valueOf(a, column) === valueOf(b, column));
 };
 const messageOf = (err: unknown): string => String((err as Error)?.message ?? err);
 
@@ -637,8 +648,8 @@ export abstract class ChainCheck<C extends VerdictLedger = VerdictLedger> {
   private readonly honoured = new Map<string, ExpiryAmendmentBody[]>();
   /** Trusted redactions by chain, checkpoint sequence and row (D7). */
   private readonly redactions = new Map<string, Array<RedactionAmendmentBody & { id: string }>>();
-  /** Rows a checkpoint holds. */
-  protected readonly held = new Set<string>();
+  /** The ids a checkpoint holds, each with that checkpoint. */
+  protected readonly held = new Map<string, CheckpointHead>();
 
   constructor(protected readonly check: C, protected readonly name: string) {}
 
@@ -647,17 +658,17 @@ export abstract class ChainCheck<C extends VerdictLedger = VerdictLedger> {
   }
 
   /**
-   * The rows that trusted checkpoints among `rows` list for a window outside
-   * the run's range. Such a row is left to its checkpoint, wherever a store
-   * places it now. A checkpoint of a chain out of scope takes no row from a
+   * The ids that trusted checkpoints among `rows` list for a window outside
+   * the run's range, each with its checkpoint. Such a row is left to that
+   * checkpoint, wherever a store places it now. A checkpoint of a chain out of scope takes no row from a
    * chain in scope: that row reads `late` and unsealed (ADR-0154 D10 note).
    */
-  protected listedOutsideRange(rows: Iterable<Row>): Set<string> {
-    const listed = new Set<string>();
+  protected listedOutsideRange(rows: Iterable<Row>): Map<string, CheckpointHead> {
+    const listed = new Map<string, CheckpointHead>();
     for (const row of rows) {
       const head = this.heads.get(String(row.id));
       if (!head || !this.isOutsideRange(head)) continue;
-      for (const id of checkpointBodyFromRow(row).row_ids) listed.add(id);
+      for (const id of checkpointBodyFromRow(row).row_ids) listed.set(id, head);
     }
     return listed;
   }
@@ -863,7 +874,7 @@ export abstract class ChainCheck<C extends VerdictLedger = VerdictLedger> {
     } else if (covering) {
       // D8: a row a checkpoint inside an honoured range lists is expired, gone or not yet gone.
       for (const id of body.row_ids) {
-        this.held.add(id);
+        this.held.set(id, head);
         this.check.judge({ ...at, row: id, verdict: 'expired', sealed: true, sequence: body.sequence });
       }
       return;
@@ -896,7 +907,7 @@ export abstract class ChainCheck<C extends VerdictLedger = VerdictLedger> {
     const redactions = this.redactions.get(this.key(head.chain, body.sequence)) ?? [];
     for (const [i, id] of body.row_ids.entries()) {
       if (again.has(id)) continue;
-      this.held.add(id);
+      this.held.set(id, head);
       const leaf = leaves[i];
       if (leaf === null) {
         this.check.judge({ ...at, row: id, verdict: 'missing', sealed: true, sequence: body.sequence });
@@ -965,6 +976,13 @@ function jsonColumn(value: unknown): unknown {
   }
 }
 
+/** A row where a store placed it. An id both stores hold is two of these. */
+interface PlacedRow {
+  readonly id: string;
+  readonly row: Row;
+  readonly store: SealStorageDriver;
+}
+
 /** One sealed object's chains and rows, read live. */
 class ObjectCheck extends ChainCheck<LedgerCheck> {
   private readonly types: SealedFieldTypes;
@@ -975,11 +993,12 @@ class ObjectCheck extends ChainCheck<LedgerCheck> {
   /** The object's highest trusted `sealed_through`, and the windows a trusted `window` checkpoint names. */
   private watermark = Number.NEGATIVE_INFINITY;
   private readonly sealedWindows = new Set<number>();
-  /** Rows only a checkpoint holding nothing lists, and rows of a sealed window nothing holds. */
+  /** Rows only a checkpoint holding nothing lists. */
   private readonly listedByFaulted = new Set<string>();
-  private readonly unheld = new Map<string, string>();
+  /** Rows of a sealed window that no checkpoint of it answered for, by store and id. */
+  private readonly unheld = new Map<string, { readonly id: string; readonly chain: string; readonly store: SealStorageDriver }>();
   /** {@link listedElsewhere}, once a row asked for it. */
-  private elsewhere: Promise<ReadonlySet<string>> | null = null;
+  private elsewhere: Promise<ReadonlyMap<string, CheckpointHead>> | null = null;
   /** The bundle entry of each checkpoint copied, by id: its `leaves` are added when its rows are read. */
   private readonly bundled = new Map<string, Row>();
 
@@ -1041,10 +1060,10 @@ class ObjectCheck extends ChainCheck<LedgerCheck> {
   }
 
   /** The rows checkpoints outside the range list ({@link listedOutsideRange}): read again, and only when a row no checkpoint of the run holds asks. */
-  private listedElsewhere(): Promise<ReadonlySet<string>> {
+  private listedElsewhere(): Promise<ReadonlyMap<string, CheckpointHead>> {
     return this.elsewhere ??= [...this.heads.values()].some((h) => this.isOutsideRange(h))
       ? readAll(this.checkpointDriver()!, AUDIT_CHECKPOINT_OBJECT, { sealed_object: this.name }).then((rows) => this.listedOutsideRange(rows))
-      : Promise.resolve(new Set<string>());
+      : Promise.resolve(new Map<string, CheckpointHead>());
   }
 
   private async readAmendments(): Promise<void> {
@@ -1094,13 +1113,43 @@ class ObjectCheck extends ChainCheck<LedgerCheck> {
     }
   }
 
+  /** The row `store` holds under `id`; with `window`, only when it places the row there. */
+  private async rowIn(store: SealStorageDriver, id: string, window?: number): Promise<Row | undefined> {
+    const where = window === undefined ? { id } : { id, created_at: { $gte: iso(window), $lt: iso(window + AUDIT_SEAL_WINDOW_MS) } };
+    // Ordered, so a driver that did not create the table (an archive) reads it deterministically.
+    return (await this.find(store, { where, orderBy: [{ field: 'id', order: 'asc' }], limit: 1 }))[0];
+  }
+
   private async rowById(id: string): Promise<Row | undefined> {
     for (const store of this.stores()) {
-      // Ordered, so a driver that did not create the table (an archive) reads it deterministically.
-      const [row] = await this.find(store, { where: { id }, orderBy: [{ field: 'id', order: 'asc' }], limit: 1 });
+      const row = await this.rowIn(store, id);
       if (row) return row;
     }
     return undefined;
+  }
+
+  /**
+   * Whether a checkpoint answers for the row `store` holds under `id`. It
+   * answers for the one row it is judged against ({@link readLeaves}): the one
+   * a store places in its window, else the one of that id, the hot store first.
+   * The other store's row is answered for only when it holds the same content:
+   * the archiver copied it and has not deleted it yet.
+   */
+  private async isAnswered(id: string, store: SealStorageDriver): Promise<boolean> {
+    const head = this.held.get(id) ?? (await this.listedElsewhere()).get(id);
+    if (!head) return false;
+    const copies: PlacedRow[] = [];
+    for (const each of this.stores()) {
+      const row = await this.rowIn(each, id);
+      if (row) copies.push({ id, row, store: each });
+    }
+    const own = copies.find((copy) => copy.store === store);
+    if (!own || copies.length === 1) return true; // moved since it was read, or the only row of that id
+    let judged = copies[0];
+    for (const copy of [...copies].reverse()) if (await this.rowIn(copy.store, id, windowOf(head.windowStart))) judged = copy;
+    if (judged === own) return true;
+    const [checkpoint] = await this.checkpointDriver()!.find(AUDIT_CHECKPOINT_OBJECT, { where: { id: head.id }, orderBy: [{ field: 'id', order: 'asc' }], limit: 1 });
+    return checkpoint !== undefined && sameContent(own.row, judged.row, checkpointBodyFromRow(checkpoint).columns, this.types);
   }
 
   /**
@@ -1137,7 +1186,7 @@ class ObjectCheck extends ChainCheck<LedgerCheck> {
   }
 
   /** The rows the stores place in `[from, to)`, in their order, page by page; `from` may be `-Infinity`. A row both hold comes twice. */
-  private async *rowsPlacedIn(from: number, to: number): AsyncGenerator<Row> {
+  private async *rowsPlacedIn(from: number, to: number): AsyncGenerator<PlacedRow> {
     const range = { created_at: Number.isFinite(from) ? { $gte: iso(from), $lt: iso(to) } : { $lt: iso(to) } };
     for (const store of this.stores()) {
       // Keyset paging on (created_at, id), as the sealer reads (S2).
@@ -1150,21 +1199,18 @@ class ObjectCheck extends ChainCheck<LedgerCheck> {
           orderBy: [{ field: 'created_at', order: 'asc' }, { field: 'id', order: 'asc' }],
           limit: PAGE_SIZE,
         });
-        yield* page;
+        for (const row of page) yield { id: rowIdOf(row), row, store };
         if (page.length < PAGE_SIZE) break;
         after = page[page.length - 1];
       }
     }
   }
 
-  /** The rows the stores place in window `start`, each once, keyed by id, whatever hour its `created_at` names. */
-  private async windowRows(start: number): Promise<Map<string, Row>> {
-    const rows = new Map<string, Row>();
-    for await (const row of this.rowsPlacedIn(start, start + AUDIT_SEAL_WINDOW_MS)) {
-      const id = rowIdOf(row);
-      if (!rows.has(id)) rows.set(id, row);
-    }
-    return rows;
+  /** The rows the stores place in window `start`, whatever hour their `created_at` names. */
+  private async windowRows(start: number): Promise<PlacedRow[]> {
+    const placed: PlacedRow[] = [];
+    for await (const row of this.rowsPlacedIn(start, start + AUDIT_SEAL_WINDOW_MS)) placed.push(row);
+    return placed;
   }
 
   private async judgeRows(): Promise<void> {
@@ -1184,7 +1230,7 @@ class ObjectCheck extends ChainCheck<LedgerCheck> {
     // checkpoint names that window: it is read where it stands, whatever hour its `created_at` names or hides.
     const firstWindow = Math.min(firstNamed, rowsTo);
     if (cursor < firstWindow) {
-      for await (const row of this.rowsPlacedIn(cursor, firstWindow)) this.leaveUnheld(rowIdOf(row), row);
+      for await (const placed of this.rowsPlacedIn(cursor, firstWindow)) this.leaveUnheld(placed);
       cursor = firstWindow;
     }
     let w = 0;
@@ -1198,9 +1244,12 @@ class ObjectCheck extends ChainCheck<LedgerCheck> {
       await this.judgeWindow(start);
       cursor = start + AUDIT_SEAL_WINDOW_MS;
     }
-    for (const [id, chain] of this.unheld) {
-      // Listed by a checkpoint of another window (its created_at moved), in the run's range or outside it.
-      if (this.held.has(id) || (await this.listedElsewhere()).has(id)) continue;
+    const reported = new Set<string>();
+    for (const { id, chain, store } of this.unheld.values()) {
+      // A checkpoint of another window may answer for it (its created_at moved), in the run's range or outside it.
+      const key = `${chain}\u0000${id}`;
+      if (reported.has(key) || (await this.isAnswered(id, store))) continue;
+      reported.add(key);
       this.check.judge({ object: this.name, chain, row: id, verdict: 'late', sealed: false, sequence: null });
       this.bundle?.unsealed.push({ chain, row: id });
     }
@@ -1225,11 +1274,13 @@ class ObjectCheck extends ChainCheck<LedgerCheck> {
         const next = await this.firstRowAt(cursor, to, false);
         if (next === null) return;
         const start = windowOf(next);
-        const rows = await this.windowRows(start);
-        for (const [id, row] of rows) if (namesAnotherHour(row, start)) throw orderedElsewhere(id);
-        for (const [id, row] of rows) {
+        const placed = await this.windowRows(start);
+        for (const { id, row } of placed) if (namesAnotherHour(row, start)) throw orderedElsewhere(id);
+        const counted = new Set<string>();
+        for (const { id, row, store } of placed) {
           const chain = chainKeyOf(chainValueOf(row, this.chainField));
-          if (!this.check.inScope(chain) || this.held.has(id) || this.unheld.has(id) || (await this.listedElsewhere()).has(id)) continue;
+          if (!this.check.inScope(chain) || counted.has(id) || this.unheld.has(this.keyIn(store, id)) || (await this.isAnswered(id, store))) continue;
+          counted.add(id);
           this.check.leaveUncovered(this.name, chain, start);
         }
         cursor = start + AUDIT_SEAL_WINDOW_MS;
@@ -1240,7 +1291,9 @@ class ObjectCheck extends ChainCheck<LedgerCheck> {
   }
 
   private async judgeWindow(start: number): Promise<void> {
-    const rows = await this.windowRows(start);
+    const placed = await this.windowRows(start);
+    const rows = new Map<string, Row>();
+    for (const { id, row } of placed) if (!rows.has(id)) rows.set(id, row);
     const driver = this.checkpointDriver();
     let checkpoints: Row[] = [];
     if (driver) {
@@ -1260,15 +1313,21 @@ class ObjectCheck extends ChainCheck<LedgerCheck> {
     const sealedWindow = start + AUDIT_SEAL_WINDOW_MS <= this.watermark
       || this.sealedWindows.has(start)
       || start <= this.newestSealedWindow();
-    for (const [id, row] of rows) {
-      if (sealedWindow || this.listedByFaulted.has(id)) this.leaveUnheld(id, row);
+    for (const each of placed) {
+      const holder = this.held.get(each.id);
+      if (holder && windowOf(holder.windowStart) === start && rows.get(each.id) === each.row) continue; // the row it was judged against
+      if (sealedWindow || this.listedByFaulted.has(each.id)) this.leaveUnheld(each);
     }
   }
 
-  /** Keep row `id` of a sealed window as one nothing holds, unless a checkpoint does, or its chain is out of scope. */
-  private leaveUnheld(id: string, row: Row): void {
+  /** Keep a row of a sealed window until every checkpoint of the run is judged, unless its chain is out of scope. */
+  private leaveUnheld({ id, row, store }: PlacedRow): void {
     const chain = chainKeyOf(chainValueOf(row, this.chainField));
-    if (this.check.inScope(chain) && !this.held.has(id)) this.unheld.set(id, chain);
+    if (this.check.inScope(chain)) this.unheld.set(this.keyIn(store, id), { id, chain, store });
+  }
+
+  private keyIn(store: SealStorageDriver, id: string): string {
+    return `${store === this.hot ? 'hot' : 'archive'}\u0000${id}`;
   }
 
   /**

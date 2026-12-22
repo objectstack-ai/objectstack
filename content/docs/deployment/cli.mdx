@@ -821,7 +821,8 @@ Each row a checkpoint lists reads as one of:
 A row in a sealed window that no checkpoint lists is reported `late` and **unsealed**: on
 the host alone it cannot be told from a forged insert. A row belongs to the window it is
 stored in, whatever form its `created_at` has, and every window before the first one a
-checkpoint names counts as sealed too.
+checkpoint names counts as sealed too. A checkpoint answers only for the row it is judged
+against, so every other row gets a verdict of its own.
 
 Rows later than the last sealed window have no verdict yet. Those whose hour ended more
 than 70 minutes before the check should have been sealed by then, so the report counts
