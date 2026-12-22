@@ -35,6 +35,8 @@
  */
 
 import { describe, it, expect, afterEach, afterAll } from 'vitest';
+// The auth manager's SSO discovery loads this lazily; paid here, at collection, not inside a clocked case.
+import '@objectstack/core/egress';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { ADMIN_FULL_ACCESS } from '@objectstack/spec/identity';
