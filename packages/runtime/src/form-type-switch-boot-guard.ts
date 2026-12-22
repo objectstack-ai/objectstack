@@ -104,6 +104,14 @@ import { resolveRuntimeVersion } from './runtime-version.js';
  * it. A composition with no engine, or one where no store serves either
  * `sys_migration` or `sys_metadata`, has nothing to judge and the guard is
  * inert there.
+ *
+ * ## What it says, and decides nothing on
+ *
+ * A database that was switched can still hold a stored `view` body whose form
+ * content nobody can read; every public link it names is closed (ADR-0159 D6
+ * rule 7). The boot says so once at `error`, naming the row and `os migrate
+ * stored-forms` ({@link reportUnreadableForms}). That line refuses nothing
+ * and is no part of the judgment above.
  */
 
 /**
@@ -664,6 +672,40 @@ async function refuseBeforeWrites(ctx: ProbeContext, engine: GuardEngine, opts: 
   if (refusal) throw refusal;
 }
 
+/** The protocol's reader of the stored bodies rule 7 closes; it prints its own line, once per row and process. */
+interface UnreadableFormReader {
+  getUnreadableFormBodies?: () => Promise<unknown>;
+}
+
+/**
+ * [ADR-0159 D6 rule 7] Have the boot say which stored `view` bodies carry form
+ * content that cannot be read. The words, the `error` level and "once per
+ * process" are the protocol reader's own, the one the public form doors ask on
+ * each request, so a later request repeats nothing. A composition with no
+ * `protocol` service, or one whose protocol does not offer the reader, says
+ * nothing. Never throws: a report must not fail the boot it reports on, so a
+ * read that fails is one warning. A metadata table that does not exist yet
+ * holds no row, and the reader answers that itself, quietly.
+ */
+async function reportUnreadableForms(ctx: PluginContext): Promise<void> {
+  let protocol: UnreadableFormReader | undefined;
+  try {
+    protocol = ctx.getService('protocol') as UnreadableFormReader | undefined;
+  } catch {
+    return; // no protocol service: no stored form is served here
+  }
+  if (typeof protocol?.getUnreadableFormBodies !== 'function') return;
+  try {
+    await protocol.getUnreadableFormBodies();
+  } catch (error) {
+    ctx.logger.warn(
+      '[form-type-switch] the stored forms could not be read at start-up, so a stored form that cannot be served, if ' +
+        `there is one, was not reported (${error instanceof Error ? error.message : String(error)}). Run ` +
+        "'os migrate stored-forms' to list them.",
+    );
+  }
+}
+
 /**
  * Refuse a composition in which another plugin carries the guard's name.
  *
@@ -723,6 +765,12 @@ export class FormTypeSwitchBootGuardPlugin implements Plugin {
    * sync. A handler's throw propagates out of the engine's `start()` and
    * fails the boot with the refusal down the `cause` chain, as `start()`'s
    * own does. A context with no hook bus leaves the judgment to `start()`.
+   *
+   * [ADR-0159 D6 rule 7] And {@link reportUnreadableForms} to
+   * `kernel:bootstrapped`: the line names the way out by whether the row's
+   * package accepts saves, and packages still register until every
+   * `kernel:ready` handler has settled (an installed package's rehydrate is
+   * one). The server opens its port only after it, at `kernel:listening`.
    */
   async init(ctx: PluginContext): Promise<void> {
     if (typeof (ctx as { hook?: unknown }).hook !== 'function') return;
@@ -730,6 +778,7 @@ export class FormTypeSwitchBootGuardPlugin implements Plugin {
       if (!engine || typeof (engine as GuardEngine).getDriverForObject !== 'function') return;
       await refuseBeforeWrites(ctx as unknown as ProbeContext, engine as GuardEngine, this.options);
     });
+    ctx.hook('kernel:bootstrapped', () => reportUnreadableForms(ctx));
   }
 
   /** [ADR-0159 D7] Judges here, not at `kernel:ready`: a `start()` that throws stops the boot before the next plugin starts. */
