@@ -2527,6 +2527,9 @@ const STUDIO_EN: Record<string, string> = {
   'engine.externalDatasource.import.doneNext':
     'Review its binding and run validation to confirm it matches the remote table.',
   'engine.externalDatasource.import.objectName': 'Object name',
+  // Shown whatever the datasource's package is, so it states the condition.
+  'engine.externalDatasource.import.landing':
+    'If this datasource’s package is read-only, the object is saved in that package’s customization package, and its name starts with the customization package’s prefix.',
   'engine.externalDatasource.import.reviewOne': '{count} column need review',
   'engine.externalDatasource.import.reviewOther': '{count} columns need review',
   'engine.externalDatasource.import.source': 'Generated source',

@@ -2280,6 +2280,8 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.externalDatasource.import.done': '已导入对象 {name}。',
   'engine.externalDatasource.import.doneNext': '请复查其绑定并运行校验，确认它与远程表一致。',
   'engine.externalDatasource.import.objectName': '对象名称',
+  'engine.externalDatasource.import.landing':
+    '如果此数据源所属的软件包是只读的，对象会保存到该软件包的定制包中，名称以定制包的前缀开头。',
   'engine.externalDatasource.import.reviewOne': '{count} 个列需要复查',
   'engine.externalDatasource.import.reviewOther': '{count} 个列需要复查',
   'engine.externalDatasource.import.source': '生成的源码',

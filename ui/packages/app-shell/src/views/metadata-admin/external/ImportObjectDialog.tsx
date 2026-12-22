@@ -10,13 +10,14 @@
  *   2. Show the suggested object name, any `// REVIEW:` columns the
  *      type-compat matrix flagged as lossy/unknown, and the generated
  *      source.
- *   3. "Import as Object" PUTs the draft's definition to the metadata
- *      store (`/meta/object/:name`) and reports success. The object is
+ *   3. "Import as Object" POSTs `…/tables/:remote/import` and reports the
+ *      object the server saved. The server picks the package, so the saved
+ *      name may carry another prefix than the draft's. The object is
  *      read-only unless the author ticks "Allow writes", offered only when
  *      the datasource itself allows writes (ADR-0015 Gate 3 needs both).
  *
  * The dialog never mutates the remote schema — it only reads the draft and
- * writes a local Object definition.
+ * asks for a local Object definition.
  */
 
 import * as React from 'react';
@@ -33,8 +34,7 @@ import {
 } from '@object-ui/components';
 import {
   generateObjectDraft,
-  importObjectDraft,
-  withWriteOptIn,
+  importRemoteTable,
   ExternalServiceUnavailableError,
   type ObjectDraft,
   type RemoteTable,
@@ -59,12 +59,17 @@ export interface ImportObjectDialogProps {
 type Phase = 'loading' | 'ready' | 'importing' | 'done' | 'error';
 
 /**
- * The draft request met a server without federation. Held as this marker
+ * A request met a server without federation. Held as this marker
  * rather than as a sentence, so the words are read in the designer locale at
  * render and follow a language switch (objectui#10862); every other failure
  * is the server's own message and is shown as it came.
  */
 const UNAVAILABLE = Symbol('external-service-unavailable');
+
+const failureOf = (err: unknown): string | typeof UNAVAILABLE => {
+  if (err instanceof ExternalServiceUnavailableError) return UNAVAILABLE;
+  return err instanceof Error ? err.message : String(err);
+};
 
 export function ImportObjectDialog({
   datasource,
@@ -81,6 +86,8 @@ export function ImportObjectDialog({
   const [draft, setDraft] = React.useState<ObjectDraft | null>(null);
   const [error, setError] = React.useState<string | typeof UNAVAILABLE | null>(null);
   const [writable, setWritable] = React.useState(false);
+  /** The name the server saved the object under. */
+  const [importedName, setImportedName] = React.useState('');
 
   // Load the draft whenever the dialog opens for a (new) table.
   React.useEffect(() => {
@@ -100,13 +107,7 @@ export function ImportObjectDialog({
         setPhase('ready');
       } catch (err) {
         if (cancelled) return;
-        setError(
-          err instanceof ExternalServiceUnavailableError
-            ? UNAVAILABLE
-            : err instanceof Error
-              ? err.message
-              : String(err),
-        );
+        setError(failureOf(err));
         setPhase('error');
       }
     })();
@@ -116,18 +117,19 @@ export function ImportObjectDialog({
   }, [open, table, datasource]);
 
   const handleImport = React.useCallback(async () => {
-    if (!draft) return;
+    if (!table) return;
     setPhase('importing');
     setError(null);
     try {
-      await importObjectDraft(withWriteOptIn(draft, allowWrites === true && writable));
+      const object = await importRemoteTable(datasource, table, { writable: allowWrites === true && writable });
+      setImportedName(object.name);
       setPhase('done');
-      onImported?.(draft.name);
+      onImported?.(object.name);
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(failureOf(err));
       setPhase('ready');
     }
-  }, [draft, onImported, allowWrites, writable]);
+  }, [datasource, table, onImported, allowWrites, writable]);
 
   const remoteLabel = table ? [table.schema, table.name].filter(Boolean).join('.') : '';
   const errorText = error === UNAVAILABLE ? tr('engine.externalDatasource.unavailable', locale) : error;
@@ -160,12 +162,12 @@ export function ImportObjectDialog({
           </div>
         )}
 
-        {phase === 'done' && draft && (
+        {phase === 'done' && (
           <div className="flex flex-col items-center gap-2 py-8 text-center">
             <CheckCircle2 className="h-8 w-8 text-emerald-500" />
             <div className="text-sm">
               {withNodes(tr('engine.externalDatasource.import.done', locale), {
-                name: <span className="font-mono font-medium">{draft.name}</span>,
+                name: <span className="font-mono font-medium break-all">{importedName}</span>,
               })}
             </div>
             <div className="text-xs text-muted-foreground">
@@ -176,9 +178,12 @@ export function ImportObjectDialog({
 
         {(phase === 'ready' || phase === 'importing') && draft && (
           <div className="space-y-3">
-            <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
-              <span className="text-muted-foreground">{tr('engine.externalDatasource.import.objectName', locale)}</span>
-              <span className="font-mono font-medium">{draft.name}</span>
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
+                <span className="text-muted-foreground">{tr('engine.externalDatasource.import.objectName', locale)}</span>
+                <span className="font-mono font-medium">{draft.name}</span>
+              </div>
+              <p className="text-xs text-muted-foreground">{tr('engine.externalDatasource.import.landing', locale)}</p>
             </div>
 
             {errorText && (
