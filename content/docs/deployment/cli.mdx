@@ -3113,7 +3113,7 @@ the rules a JSON Schema can express and names the rest under
 - `--dry-run` — Preview without writing files
 - `--object <object>` — The object a `flow`, `action`, `app`, `permission`, `dataset` or `form` binds; default: the stack's only object
 - `--flow <flow>` — The flow an `action` runs; default: the stack's only flow
-- `--notify` — `form` only (refused on any other type): also writes a flow that starts on `record-after-create` of the form's object and puts one inbox message in front of the record's owner, or the organization's owners (`role:owner`) while it has none; a record its own creator owns tells nobody. It writes no assignment rule and names no user: who owns a submission is chosen in Setup > Assignment Rules, which the command's next-step line names. The flow needs `requires: ['automation', 'triggers']`, like any `os g flow`
+- `--notify` — `form` only (refused on any other type): also writes a flow that starts on `record-after-create` of the form's object and puts one inbox message in front of the record's owner, or the organization's owners while it has none; a record its own creator owns tells nobody. It writes no assignment rule and names no user: who owns a submission is chosen in Setup > Assignment Rules, which the command's next-step line names. The flow needs `requires: ['automation', 'triggers']`, like any `os g flow`
 
 **What it does:**
 1. For a type that names an object (`object`, `view`, `action`, `flow`, `app`, `permission`, `dataset`, `form`), reads `manifest.namespace` from the project config (`objectstack.config.ts`, `.js` or `.mjs`) and prefixes the object name with it, and resolves every object or flow the scaffold binds against the stack that config loads (see above)
