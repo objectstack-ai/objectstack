@@ -57,7 +57,7 @@ There is no `/bulk` route and no `GET …/aggregate`.
   `applyOn` (default `'always'`): `'create'` writes the column only when the row is
   created, so a re-run `upsert` keeps a value an admin set since.
 
-## API Methods
+## API Methods (Operations)
 
 `apiMethods` whitelists the six authorable primitives (`ApiMethod`): `get`, `list`,
 `create`, `update`, `delete`, `bulk` (the `/batch` route); unset is all, `[]` none. Every
@@ -134,13 +134,13 @@ rejected: compute the value in a flow or a formula field.
    `fix` are developer English: show `userMessage`, never `message`, and with none your own
    generic sentence. A flow door's `400 FLOW_FAILED`: `userMessage`, then
    `details.innerRefusal` (`api/automation-api.zod.ts`), then `message`.
-7. **Sign-in is the deployment's**: an endpoint has `authRequired`, no nested `auth`
-   block. `api/auth.zod.ts` has `AuthProvider` (`local`, `google`, `github`, `microsoft`,
+7. **Sign-in is the deployment's**: an endpoint has `authRequired`, no `auth` block.
+   `api/auth.zod.ts` has `AuthProvider` (`local`, `google`, `github`, `microsoft`,
    `ldap`, `saml`) and `LoginRequestSchema`. Social providers are configuration:
    `os serve` reads `GOOGLE_CLIENT_ID` + `GOOGLE_CLIENT_SECRET` and `GITHUB_CLIENT_ID` +
    `GITHUB_CLIENT_SECRET`; a stack's own `AuthPlugin` (`@objectstack/plugin-auth`) takes
    `socialProviders`, keyed by provider id: `{ github: { clientId, clientSecret } }`,
-   each read from `process.env`, never a literal. Password login stays on.
+   read from `process.env`, never literal. Password login stays on.
 
 ## Where to go
 
