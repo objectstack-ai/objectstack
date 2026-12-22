@@ -30,7 +30,8 @@ import type { DatasetTermNamedField } from './dataset-term-matcher.js';
  * Both sentences are composed from the answer the caller is served and from
  * nothing else: `nextStep` from that answer's catalogue entries (their
  * `matches`, and the labels of the members they list) and its `candidates`,
- * `sourceLine` from the answer's `provenance`. A withheld member, an
+ * `sourceLine` from the answer's `provenance` (and, for the fields its filter
+ * names, the labels of the dimensions the caller may use). A withheld member, an
  * `internal`-field member and a dataset the caller may not query are not in
  * that answer, so no sentence can name them (ADR-0149 D2, ADR-0100). The
  * caller's own terms are quoted back as sent.
@@ -320,6 +321,8 @@ interface DatasetToolCopy {
   /** After a `one_measure` or `candidates_only` note: the left-out words with no measure and no reading fall back, labelled. */
   readonly leftFallbackTail: string;
   readonly source: (measures: readonly string[], dataset: string, dimensions: readonly string[]) => string;
+  /** [#42678] After `source`: the caller's runtime filter, its own separator included. */
+  readonly sourceFilter: (filter: string) => string;
 }
 
 const COPY: Readonly<Record<NextStepLocale, DatasetToolCopy>> = {
@@ -351,6 +354,7 @@ const COPY: Readonly<Record<NextStepLocale, DatasetToolCopy>> = {
     leftCandidateTail: 'For each word above with possible readings that is the user\'s own, ask the user which one is meant before using it; do not pick one.',
     leftFallbackTail: 'For those words, use the object query tools (query_records, aggregate_records) and say in the answer that no governed metric was used for them.',
     source: (ms, ds, dims) => `${ms.length === 1 ? 'Metric' : 'Metrics'}: ${ms.join(', ')} (dataset: ${ds})${dims.length > 0 ? `; grouped by: ${dims.join(', ')}` : ''}`,
+    sourceFilter: (f) => `; filter: ${f}`,
   },
   'zh-Hans': {
     sentenceGap: '',
@@ -380,6 +384,7 @@ const COPY: Readonly<Record<NextStepLocale, DatasetToolCopy>> = {
     leftCandidateTail: '上面有候选的词，如果就是用户的原话，先问用户指的是哪一个再使用；不要替用户选。',
     leftFallbackTail: '这些词改用对象查询工具（query_records、aggregate_records），并在回答中注明它们未使用治理指标（非指标口径）。',
     source: (ms, ds, dims) => `指标：${ms.join('、')}（数据集：${ds}）${dims.length > 0 ? `；维度：${dims.join('、')}` : ''}`,
+    sourceFilter: (f) => `；筛选条件：${f}`,
   },
   'zh-Hant': {
     sentenceGap: '',
@@ -409,6 +414,7 @@ const COPY: Readonly<Record<NextStepLocale, DatasetToolCopy>> = {
     leftCandidateTail: '上面有候選的詞，如果就是使用者的原話，先問使用者指的是哪一個再使用；不要替使用者選。',
     leftFallbackTail: '這些詞改用物件查詢工具（query_records、aggregate_records），並在回答中註明它們未使用治理指標（非指標口徑）。',
     source: (ms, ds, dims) => `指標：${ms.join('、')}（資料集：${ds}）${dims.length > 0 ? `；維度：${dims.join('、')}` : ''}`,
+    sourceFilter: (f) => `；篩選條件：${f}`,
   },
   ja: {
     sentenceGap: '',
@@ -438,6 +444,7 @@ const COPY: Readonly<Record<NextStepLocale, DatasetToolCopy>> = {
     leftCandidateTail: '候補のある上記の語がユーザー自身の書いた語であれば、使う前にどれを指しているかユーザーに確認してください。代わりに選ばないでください。',
     leftFallbackTail: 'これらの語にはオブジェクトのクエリツール（query_records、aggregate_records）を使い、管理された指標を使っていないことを回答に明記してください。',
     source: (ms, ds, dims) => `指標：${ms.join('、')}（データセット：${ds}）${dims.length > 0 ? `；ディメンション：${dims.join('、')}` : ''}`,
+    sourceFilter: (f) => `；条件：${f}`,
   },
 };
 
@@ -766,20 +773,83 @@ export function composeDatasetNextStep(source: DatasetNextStepSource): DatasetNe
 }
 
 /**
+ * [#42678] The longest `sourceLine` a filter may bring it to, the object
+ * tools' budget for the same line (`SOURCE_LINE_MAX`, `@objectstack/mcp`). Only
+ * the filter is shortened to keep to it; the metrics, the dataset and the
+ * groupings are written whole, as they are without a filter.
+ */
+const FILTERED_SOURCE_LINE_MAX = 280;
+
+/**
  * [ADR-0149 M1 note] `query_dataset`'s `sourceLine`: the answer's
  * `provenance` as one line to cite — each measure's label and the dataset's
- * label, then each dimension's label — in the caller's language. Composed from
- * `provenance` alone, which names only the members the selection asked for and
- * the service answered, after the query ran.
+ * label, then each dimension's label, then the caller's own runtime filter —
+ * in the caller's language. Composed from `provenance`, which names only the
+ * members the selection asked for and the service answered, after the query ran.
+ *
+ * [#42678] The filter is the caller's own condition as compact JSON, the form
+ * the object tools' source line writes: operators, values and relative-date
+ * tokens exactly as sent, so the clause says the same thing in every language.
+ * Only a field name is shown differently, by its label in `fieldLabels`. No
+ * filter, or an empty one, leaves the line as it was. A filter too long for
+ * the line is cut and ends in `…`; `provenance.runtimeFilter` carries it whole.
+ *
+ * The line does not say whether row-level access narrowed the rows behind the
+ * figure: `provenance` does not carry that.
  */
 export function composeDatasetSourceLine(
   provenance: DatasetProvenance,
   locales: readonly (string | undefined)[],
+  fieldLabels: ReadonlyMap<string, string> = new Map(),
 ): string {
   const copy = COPY[datasetToolSentenceLocale(locales)];
-  return copy.source(
+  const line = copy.source(
     provenance.measures.map((m) => m.label),
     provenance.dataset.label,
     (provenance.dimensions ?? []).map((d) => d.label),
   );
+  const filter = provenance.runtimeFilter;
+  if (!isPlainRecord(filter) || Object.keys(filter).length === 0) return line;
+  const text = JSON.stringify(withFieldLabels(filter, unambiguousLabels(filter, fieldLabels)));
+  const room = FILTERED_SOURCE_LINE_MAX - Array.from(line + copy.sourceFilter('')).length;
+  return line + copy.sourceFilter(cutText(text, room));
+}
+
+/** `text` in at most `max` code points, a cut one ending in `…`; never less than that mark. */
+function cutText(text: string, max: number): string {
+  const chars = Array.from(text);
+  return chars.length <= max ? text : `${chars.slice(0, Math.max(0, max - 1)).join('')}…`;
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** The field names a filter's conditions are keyed by, through `$and` / `$or` / `$not`. */
+function filterFieldNames(filter: unknown): string[] {
+  if (Array.isArray(filter)) return filter.flatMap(filterFieldNames);
+  if (!isPlainRecord(filter)) return [];
+  return Object.entries(filter).flatMap(([key, value]) => (key.startsWith('$') ? filterFieldNames(value) : [key]));
+}
+
+/**
+ * The labels this filter may be written with: none when two of the fields it
+ * names would read the same, so a line never merges two conditions into one.
+ */
+function unambiguousLabels(filter: unknown, labels: ReadonlyMap<string, string>): ReadonlyMap<string, string> {
+  const names = new Set(filterFieldNames(filter));
+  const shown = new Set([...names].map((name) => labels.get(name) ?? name));
+  return shown.size === names.size ? labels : new Map();
+}
+
+/**
+ * `filter` with each condition's field written by its label. A condition's
+ * value is left as sent: it is the comparison, not a name.
+ */
+function withFieldLabels(filter: unknown, labels: ReadonlyMap<string, string>): unknown {
+  if (Array.isArray(filter)) return filter.map((item) => withFieldLabels(item, labels));
+  if (!isPlainRecord(filter)) return filter;
+  return Object.fromEntries(Object.entries(filter).map(([key, value]) => (
+    key.startsWith('$') ? [key, withFieldLabels(value, labels)] : [labels.get(key) ?? key, value]
+  )));
 }
