@@ -15,6 +15,11 @@
  * Whether the app list is known at all is a separate question, answered
  * before the policy runs — see {@link isAppListConclusive} (objectui#4233).
  *
+ * One arrival comes before that order (objectstack#42893): the tab signed out
+ * through an identity provider with a page to come back to
+ * (`signOut({ returnTo })`, the invitation another account could not accept),
+ * and the sign-in that followed landed on `/`. That page is opened, once.
+ *
  * NOTE: this gives `isDefault` ROUTING semantics; it was previously a
  * display-only badge. (A deploy-time ops override is intentionally kept
  * server-side, not read here — the metadata declaration is the source of
@@ -37,6 +42,7 @@ import {
   usePhoneViewport,
 } from '@object-ui/app-shell';
 import type { LandingPreference, MetadataTypeStatus } from '@object-ui/app-shell';
+import { useAuth } from '@object-ui/auth';
 import { usePermissions } from '@object-ui/permissions';
 
 /** Minimal shape this resolver needs off each App metadata record. */
@@ -275,6 +281,13 @@ export interface RootLandingRedirectProps {
 export function RootLandingRedirect({ home }: RootLandingRedirectProps = {}) {
   const { apps, loading, getTypeStatus, refresh } = useMetadata();
   const location = useLocation();
+  // Taken over at mount and dropped from the provider, so it is followed once;
+  // the state keeps it for the renders until this route has been left.
+  const { signOutReturnTo, clearSignOutReturnTo } = useAuth();
+  const [returnTo] = useState(() => (home === undefined ? signOutReturnTo : null));
+  useEffect(() => {
+    if (returnTo) clearSignOutReturnTo();
+  }, [returnTo, clearSignOutReturnTo]);
   // The landing chooses only among the apps the member's permission sets show
   // (`/me/apps`, the answer every launcher surface reads): a set-hidden app —
   // the workbench included — is never the landing. That answer is held under
@@ -327,6 +340,7 @@ export function RootLandingRedirect({ home }: RootLandingRedirectProps = {}) {
   // `/` (a sign-in, the SSO callback) goes to `/home`, the one resolver, which
   // sits inside the `/me/apps` provider — at every width.
   if (home === undefined) {
+    if (returnTo) return <RedirectWithSplash to={returnTo} replace />;
     return <RedirectWithSplash to={`/home${location.search}${location.hash}`} replace state={location.state} />;
   }
   if (loading || unresolved) return <LoadingFallback />;
