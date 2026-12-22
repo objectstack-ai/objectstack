@@ -1030,18 +1030,20 @@ export async function settleSsoProviderDelete(
     );
   }
   // The users the delete left with no sign-in method: every session of theirs
-  // ends, their keys are suspended, their calendar links are deleted and their
-  // apps' access ends. Run whether or
-  // not the removal above landed: it is a separate way in.
+  // ends, their keys are suspended, their calendar links are deleted (unless
+  // they can still sign in with no linked account) and their apps' access
+  // ends. Run whether or not the removal above landed: it is a separate way in.
   const suspended = await suspendStrandedUsers(engine, impact.providerId, staged.strandedUserIds, ways);
   if (suspended.incomplete.length > 0) {
     logError(
       `[auth] SSO provider '${impact.providerId}' was DELETED, but suspending the access of ${plural(suspended.incomplete.length, 'user')} `
         + 'it left with no sign-in method did NOT complete; what was not ended still works: their sessions, API keys, '
         + `calendar links or authorized apps. Users: ${suspended.incomplete.join(', ')}. Remedy: for each, revoke the live sys_session rows of `
-        + 'the user, revoke its unrevoked sys_api_key rows, delete its sys_calendar_feed rows, and withdraw the apps it authorized (sys_oauth_consent, '
-        + 'sys_oauth_refresh_token, sys_oauth_access_token); or force a password reset with revocation on '
-        + '(POST /api/v1/auth/admin/set-user-password).',
+        + 'the user, revoke its unrevoked sys_api_key rows, and withdraw the apps it authorized (sys_oauth_consent, '
+        + 'sys_oauth_refresh_token, sys_oauth_access_token). Delete its sys_calendar_feed rows only if it has no way left to sign in: '
+        + 'no phone number that can be texted a sign-in code and no address that can be mailed a sign-in link; a deleted link cannot '
+        + 'be restored. Or force a password reset with revocation on (POST /api/v1/auth/admin/set-user-password), which ends all of '
+        + 'these, calendar links included.',
     );
   }
   const suspendedAll = suspended.incomplete.length === 0;

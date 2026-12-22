@@ -15,4 +15,4 @@ GHSA-2mc8-pmvm-pwcx. Deleting an SSO provider (Setup's **Delete SSO Provider**, 
 
 - When a count cannot be read, the `503` that refuses the delete names which one.
 
-A user who keeps a password or another linked provider keeps their links. So does one who can still sign in with no linked account: with a verified phone number where texted sign-in codes are on and deliverable, or with an email address of their own where emailed sign-in links are on and mail is delivered. That user's API keys are suspended as before, since a key can be restored.
+A user who keeps a password or another linked provider keeps their links. So does one who can still sign in with no linked account: with a phone number where texted sign-in codes are on and deliverable, or with an email address of their own where emailed sign-in links are on and mail is delivered. That user's API keys are suspended as before, since a key can be restored.
