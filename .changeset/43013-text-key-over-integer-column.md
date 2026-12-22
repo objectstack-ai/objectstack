@@ -17,7 +17,9 @@ On an external object that declares `id` as text over an integer key, the databa
 - FROM an id with a fraction, an exponent, or more digits than 64 bits hold reaching a row of a table whose key column is an integer, or answering 500, TO `400`, with nothing read or written: `INVALID_FILTER` from a filter, and `VALIDATION_FAILED` naming `id` where a row is created or the driver is called by id. The fix is to send the key as its digits.
 - `"1.0"` and `"1e0"` are refused there too. They reached row `1` on SQLite and MySQL.
 - A filter on a lookup whose remote column is an integer follows the same rule.
-- Over a decimal or floating-point key column, only a fraction or an exponent that no JavaScript number holds is refused, on SQLite and MySQL, and for floating-point keys on PostgreSQL.
+- On MySQL, which reads the number a text starts with, `"9007199254740993.5x"` is refused like `"9007199254740993.5"`.
+- Over a floating-point key column, and over a decimal one on SQLite, only a fraction or an exponent that no JavaScript number holds is refused. A SQLite decimal declared with no fraction digits follows the integer rule.
+- A decimal key on MySQL and PostgreSQL is unchanged. The database compares it exactly, so `"1.00"` names the key 1.00.
 - A table whose key is really text is unchanged: `"1.0"` and `"7e22"` are ordinary keys there. So are the platform's own tables, and SQL Server and Oracle.
 
 The driver reads the column types from the database's catalog, once per table, the first time a request carries such a text.

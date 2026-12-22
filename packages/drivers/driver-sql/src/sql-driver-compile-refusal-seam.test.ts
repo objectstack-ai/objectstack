@@ -316,7 +316,7 @@ const DOORS: readonly Door[] = [
     builder: 'assertExactKeyText',
     where: () => ({ [KEY_COL]: KEY_TEXT }),
     secrets: [KEY_COL],
-    klass: 'a number with a fraction, an exponent or more digits than the 64-bit key can hold',
+    klass: 'a number with a fraction, an exponent or more digits than the key can hold',
     // `deal` again, read from an external table whose lookup column is a bigint.
     setup: async (driver) => {
       await driver.getKnex().raw(`create table deal_ext (id text primary key, stage text, ${KEY_COL} bigint)`);

@@ -150,6 +150,54 @@ for (const cell of DIALECT_CELLS) {
         }
       });
 
+      it('a digit text past the column\'s 64 bits reaches no row, and is no fault of the database', async () => {
+        const past = '9223372036854775808';
+        if (c.label.includes('postgres')) {
+          await expect(titles(NUMBERS, { id: past })).rejects.toMatchObject(refusedFilter);
+          await expect(driver.delete(NUMBERS, past, BYPASS)).rejects.toMatchObject(refusedWrite);
+        } else {
+          expect(await titles(NUMBERS, { id: past })).toEqual([]);
+          expect(await driver.delete(NUMBERS, past, BYPASS)).toBe(false);
+        }
+        expect(await titles(NUMBERS)).toEqual(all);
+      });
+
+      if (c.label.includes('mysql')) {
+        it('MySQL: a number followed by other characters is judged by the number', async () => {
+          for (const id of [`${ODD}.5x`, '1.0abc', '1e0 x']) {
+            await expect(titles(NUMBERS, { id }), id).rejects.toMatchObject(refusedFilter);
+            await expect(driver.delete(NUMBERS, id, BYPASS), id).rejects.toMatchObject(refusedWrite);
+          }
+          expect(await titles(NUMBERS)).toEqual(all);
+        });
+
+        it('MySQL: a decimal key is reached by the spelling its record answers, at any size', async () => {
+          for (const [type, keys] of [
+            ['decimal(30,0)', [EVEN, ODD, '99999999999999999998', '99999999999999999999']],
+            ['decimal(30,2)', [`${EVEN}.00`, `${ODD}.00`, `${ODD}.50`]],
+          ] as const) {
+            await driver.getKnex().raw(`drop table if exists ${NUMBERS}`);
+            await driver.getKnex().raw(`create table ${NUMBERS} (id ${type} primary key, title varchar(50))`);
+            for (const key of keys) await driver.getKnex().raw(`insert into ${NUMBERS} (id, title) values ('${key}', '${key}')`);
+            // A new driver: this one may hold the column types of the table it replaced.
+            const fresh = new SqlDriver({ ...c.config(), schemaMode: 'external' });
+            try {
+              fresh.registerExternalObject({
+                name: NUMBERS, external: { remoteName: NUMBERS }, fields: { id: { type: 'text' }, title: { type: 'text' } },
+              });
+              for (const id of keys) {
+                expect(await fresh.find(NUMBERS, { where: { id } } as never, BYPASS), `${type} ${id}`).toEqual([{ id, title: id }]);
+                expect(await fresh.update(NUMBERS, id, { title: `${id}!` }, BYPASS), `${type} ${id}`).toMatchObject({ id, title: `${id}!` });
+              }
+              expect(await fresh.delete(NUMBERS, keys[1], BYPASS)).toBe(true);
+              expect((await fresh.find(NUMBERS, {} as never, BYPASS)).map((row) => row.id).sort()).toEqual(keys.filter((key) => key !== keys[1]).sort());
+            } finally {
+              await fresh.disconnect();
+            }
+          }
+        });
+      }
+
       it('a text that is no key is compared as before', async () => {
         expect(await titles(NUMBERS, { title: '1.0' })).toEqual([]);
         expect(await titles(CHILDREN, { title: { $ne: `${ODD}.5` } })).toEqual(all);

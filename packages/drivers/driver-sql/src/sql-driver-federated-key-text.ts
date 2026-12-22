@@ -19,9 +19,12 @@
  *
  * | The key's column | Refused |
  * |:---|:---|
- * | an integer, or a decimal declared with no fraction digits | a fraction, an exponent, an integer outside 64 bits |
- * | another number type the database compares as a double | a fraction or an exponent no JavaScript number holds |
- * | anything else (text, a uuid, PostgreSQL's exact `numeric`) | nothing |
+ * | an integer; on SQLite also a decimal declared with no fraction digits | a fraction, an exponent, an integer outside 64 bits |
+ * | another number type the database compares as a double (SQLite's other decimals, a float) | a fraction or an exponent no JavaScript number holds |
+ * | anything else (text, a uuid, PostgreSQL's `numeric` and MySQL's `decimal`, which are exact) | nothing |
+ *
+ * MySQL reads the number a text starts with, so there `'9007199254740993.5x'` is
+ * judged as `'9007199254740993.5'`.
  *
  * A column whose type was not read refuses nothing, as before.
  *
@@ -57,32 +60,58 @@ import { withheldFilterError } from './sql-driver-top-level.js';
 import type { SqlDriver } from './sql-driver.js';
 
 /** How a number column compares a text: see the table in the module docblock. */
-type KeyColumnKind = 'integer' | 'rounding';
+interface KeyColumn {
+  /** Holds integers only, so a fraction or an exponent never names one of its keys. */
+  readonly whole: boolean;
+  /** The largest integer the column's comparison takes exactly. */
+  readonly largest: bigint;
+  /** MySQL reads the number a text starts with and drops the rest: `'1.5x'` is 1.5. */
+  readonly readsPrefix: boolean;
+}
 
-/** A number with a fraction or an exponent, as a database's own text conversion takes one. */
-const FRACTION_OR_EXPONENT = /^\s*[+-]?(?:\d+\.\d*(?:e[+-]?\d+)?|\.\d+(?:e[+-]?\d+)?|\d+e[+-]?\d+)\s*$/i;
-const INTEGER = /^\s*[+-]?\d+\s*$/;
-/** The smallest signed and the largest unsigned 64-bit integer. */
+/** The smallest and largest signed, and the largest unsigned, 64-bit integers. */
 const SMALLEST = -(2n ** 63n);
-const LARGEST = 2n ** 64n - 1n;
+const LARGEST_SIGNED = 2n ** 63n - 1n;
+const LARGEST_UNSIGNED = 2n ** 64n - 1n;
 
-/** Whether `text` spells a number a 64-bit integer column cannot be sure to compare exactly. */
+const PG_INTEGER: KeyColumn = { whole: true, largest: LARGEST_SIGNED, readsPrefix: false };
+const PG_FLOAT: KeyColumn = { ...PG_INTEGER, whole: false };
+const SQLITE_INTEGER: KeyColumn = { whole: true, largest: LARGEST_UNSIGNED, readsPrefix: false };
+const SQLITE_FRACTION: KeyColumn = { ...SQLITE_INTEGER, whole: false };
+const MYSQL_INTEGER: KeyColumn = { whole: true, largest: LARGEST_UNSIGNED, readsPrefix: true };
+const MYSQL_FLOAT: KeyColumn = { ...MYSQL_INTEGER, whole: false };
+
+/** The number with a fraction or an exponent a text starts with, and what follows it. */
+const FRACTION_OR_EXPONENT = /^\s*([+-]?(?:\d+\.\d*(?:e[+-]?\d+)?|\.\d+(?:e[+-]?\d+)?|\d+e[+-]?\d+))(.*)$/is;
+const INTEGER = /^\s*[+-]?\d+\s*$/;
+
+/** The integer `text` spells, when it is long enough to pass 64 signed bits. */
+function longInteger(text: string): bigint | undefined {
+  // 18 digits always fit; shorter text needs no BigInt.
+  return text.length < 19 || !INTEGER.test(text) ? undefined : BigInt(text.trim().replace(/^\+/, ''));
+}
+
+/** Whether some number column would not compare `text` exactly, so its type has to be read. */
 function isSuspect(text: unknown): text is string {
   if (typeof text !== 'string') return false;
   if (FRACTION_OR_EXPONENT.test(text)) return true;
-  // 19 digits always fit; shorter text needs no BigInt.
-  if (text.length < 19 || !INTEGER.test(text)) return false;
-  const value = BigInt(text.trim().replace(/^\+/, ''));
-  return value < SMALLEST || value > LARGEST;
+  const value = longInteger(text);
+  return value !== undefined && (value < SMALLEST || value > LARGEST_SIGNED);
 }
 
-function reachesAnother(text: unknown, kind: KeyColumnKind): boolean {
-  if (!isSuspect(text)) return false;
-  return kind === 'integer' || (FRACTION_OR_EXPONENT.test(text) && exactNumberOf(text.trim().replace(/^\+/, '')) === undefined);
+function reachesAnother(text: unknown, column: KeyColumn): boolean {
+  if (typeof text !== 'string') return false;
+  const [, number, rest] = FRACTION_OR_EXPONENT.exec(text) ?? [];
+  if (number !== undefined) {
+    if (rest!.trim() !== '' && !column.readsPrefix) return false;
+    return column.whole || exactNumberOf(number.replace(/^\+/, '')) === undefined;
+  }
+  const value = column.whole ? longInteger(text) : undefined;
+  return value !== undefined && (value < SMALLEST || value > column.largest);
 }
 
 /** A table's number columns. SQLite and MySQL match a column name in any case, so theirs are kept in lower case. */
-type KeyColumns = ReadonlyMap<string, KeyColumnKind>;
+type KeyColumns = ReadonlyMap<string, KeyColumn>;
 
 /** What was read through one knex client. */
 interface Readings {
@@ -101,7 +130,7 @@ export interface KeyColumnHost {
 
 type AddressedBuilder = Knex.QueryBuilder & { _single?: { table?: unknown; schema?: unknown } };
 
-type ColumnReader = (runner: Pick<Knex, 'raw'>, path: string[]) => Promise<Array<[string, KeyColumnKind | undefined]>>;
+type ColumnReader = (runner: Pick<Knex, 'raw'>, path: string[]) => Promise<Array<[string, KeyColumn | undefined]>>;
 
 /** By the dialect knex compiles for; one that is not listed is not read. */
 const COLUMN_READERS: Readonly<Record<string, ColumnReader>> = {
@@ -112,7 +141,7 @@ const COLUMN_READERS: Readonly<Record<string, ColumnReader>> = {
 };
 
 /** `to_regclass` resolves the name as the statement does; a domain answers as the type under it. */
-async function postgresColumns(runner: Pick<Knex, 'raw'>, path: string[]): Promise<Array<[string, KeyColumnKind | undefined]>> {
+async function postgresColumns(runner: Pick<Knex, 'raw'>, path: string[]): Promise<Array<[string, KeyColumn | undefined]>> {
   const { rows } = (await runner.raw(
     `WITH RECURSIVE col AS (
        SELECT a.attname::text AS name, a.atttypid AS oid FROM pg_catalog.pg_attribute a
@@ -123,33 +152,34 @@ async function postgresColumns(runner: Pick<Knex, 'raw'>, path: string[]): Promi
      SELECT col.name, t.typname::text AS type FROM col JOIN pg_catalog.pg_type t ON t.oid = col.oid WHERE t.typtype <> 'd'`,
     [path.map((part) => `"${part.replace(/"/g, '""')}"`).join('.')],
   )) as unknown as { rows: Array<{ name: string; type: string }> };
-  return rows.map(({ name, type }) => [name, /^int[248]$/.test(type) ? 'integer' : /^float[48]$/.test(type) ? 'rounding' : undefined]);
+  return rows.map(({ name, type }) => [name, /^int[248]$/.test(type) ? PG_INTEGER : /^float[48]$/.test(type) ? PG_FLOAT : undefined]);
 }
 
-async function mysqlColumns(runner: Pick<Knex, 'raw'>, path: string[]): Promise<Array<[string, KeyColumnKind | undefined]>> {
+/** A `decimal` is left out: MySQL compares one with a text as a decimal, exactly, so `'1.00'` names the key 1.00. */
+async function mysqlColumns(runner: Pick<Knex, 'raw'>, path: string[]): Promise<Array<[string, KeyColumn | undefined]>> {
   const [rows] = (await runner.raw(
-    'SELECT COLUMN_NAME AS name, DATA_TYPE AS type, NUMERIC_SCALE AS scale FROM information_schema.COLUMNS ' +
+    'SELECT COLUMN_NAME AS name, DATA_TYPE AS type FROM information_schema.COLUMNS ' +
       'WHERE TABLE_SCHEMA = COALESCE(?, DATABASE()) AND TABLE_NAME = ?',
     [path.length > 1 ? path[path.length - 2]! : null, path[path.length - 1]!],
-  )) as unknown as [Array<{ name: string; type: string; scale: number | null }>];
-  return rows.map(({ name, type, scale }) => {
-    if (/int$/i.test(type) || (/^decimal$/i.test(type) && Number(scale) === 0)) return [name, 'integer'];
-    return [name, /^(?:decimal|float|double)$/i.test(type) ? 'rounding' : undefined];
-  });
+  )) as unknown as [Array<{ name: string; type: string }>];
+  return rows.map(({ name, type }) => [
+    name,
+    /^(?:tiny|small|medium|big)?int$/i.test(type) ? MYSQL_INTEGER : /^(?:float|double)$/i.test(type) ? MYSQL_FLOAT : undefined,
+  ]);
 }
 
 /** SQLite compares by the affinity its rules read from the declared type (https://sqlite.org/datatype3.html, 3.1). */
-async function sqliteColumns(runner: Pick<Knex, 'raw'>, path: string[]): Promise<Array<[string, KeyColumnKind | undefined]>> {
+async function sqliteColumns(runner: Pick<Knex, 'raw'>, path: string[]): Promise<Array<[string, KeyColumn | undefined]>> {
   const rows = (await runner.raw('SELECT name, type FROM pragma_table_info(?, ?)', [
     path[path.length - 1]!, path.length > 1 ? path[path.length - 2]! : 'main',
   ])) as unknown as Array<{ name: string; type: string | null }>;
   return rows.map(({ name, type }) => [name, sqliteKind(type ?? '')]);
 }
 
-function sqliteKind(type: string): KeyColumnKind | undefined {
-  if (/int/i.test(type)) return 'integer';
+function sqliteKind(type: string): KeyColumn | undefined {
+  if (/int/i.test(type)) return SQLITE_INTEGER;
   if (type === '' || /char|clob|text|blob/i.test(type)) return undefined;
-  return /^\s*(?:decimal|numeric)\s*\(\s*\d+\s*(?:,\s*0\s*)?\)\s*$/i.test(type) ? 'integer' : 'rounding';
+  return /^\s*(?:decimal|numeric)\s*\(\s*\d+\s*(?:,\s*0\s*)?\)\s*$/i.test(type) ? SQLITE_INTEGER : SQLITE_FRACTION;
 }
 
 /** `object`'s number columns, read once per table and knex client; `undefined` when the catalog did not answer. */
@@ -181,7 +211,7 @@ async function tableColumns(builder: Knex.QueryBuilder, byTable: Map<string, Key
     // wait on a pool the transaction holds.
     const rows = await read((options?.transaction ?? client) as Pick<Knex, 'raw'>, path);
     if (rows.length === 0) return undefined;
-    const columns = new Map<string, KeyColumnKind>();
+    const columns = new Map<string, KeyColumn>();
     for (const [name, kind] of rows) {
       if (kind !== undefined) columns.set(dialect === 'sqlite3' || dialect === 'mysql' ? name.toLowerCase() : name, kind);
     }
@@ -192,7 +222,7 @@ async function tableColumns(builder: Knex.QueryBuilder, byTable: Map<string, Key
   }
 }
 
-function kindOf(columns: KeyColumns | undefined, column: string): KeyColumnKind | undefined {
+function kindOf(columns: KeyColumns | undefined, column: string): KeyColumn | undefined {
   return columns?.get(column) ?? columns?.get(column.toLowerCase());
 }
 
@@ -236,7 +266,7 @@ export async function primeKeyColumnTypes(
 const COMPARISONS = new Set(['=', '$eq', '$ne', '$in', '$nin', '$gt', '$gte', '$lt', '$lte', '$between']);
 
 const WHY =
-  'is a number with a fraction, an exponent or more digits than the 64-bit key can hold. ' +
+  'is, or starts with, a number with a fraction, an exponent or more digits than the key can hold. ' +
   'The database would round it, so it could reach another record.';
 const REMEDY = 'Send the key as a string of its digits, the way the record answers it.';
 
