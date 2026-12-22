@@ -9,7 +9,7 @@
 perf(console): Setup's installed-apps page asks the server how many items belong to no package, instead of downloading every writable metadata type whole
 
 Clause-②: yes (widening)
-Metadata-protocol: none
+Metadata-protocol: added
 
 A new read, `GET /api/v1/meta/_loose-counts`, answers per metadata type how many items belong to no package: `counts` holds one `{ type, count }` for every type that takes a runtime write, a zero included, and `uncounted` names each type whose list could not be built or that the caller may not list. It is declared as `GetLooseItemCountsResponseSchema` in `@objectstack/spec/api`, mounted by the REST server behind `metadata.endpoints.maintenance`, and answered in the shared `{ success, data }` envelope. A count is the number of rows the caller's own `GET /api/v1/meta/:type` list holds that belong to no package, so an item the caller may not open is not in it. The read has the admission of every `/meta` route and refuses any query parameter `400 VALIDATION_ERROR`. A metadata store that is down answers `503`, never a zero.
 
