@@ -28,15 +28,14 @@
 - 三事实:失败文件 import 闭包与 diff 不相交、队列基座同 shard 绿、首错是超时非断言。
 - 每次处置留审计评论,重投写签名与台账依据或三行回执;同签名再弹即停,交下一席重诊。
 - 插队(中继 `pr_enqueue_front`)限 ACCEPT 后三因之一,⛔ 不为图快越过同事:
-- (a) 它带着正把**他人** PR 踢出队列的签名之修复;(b) 它是他车道 PR/卡具名前置
-  (`Blocked-by`/串行行),该线经维护者或账户主人定为最高优先;(c) 账户主人点名要它插队。
+- (a) 它带着正把**他人** PR 踢出队列的签名之修复;(b) 它是他车道 PR/卡具名前置(`Blocked-by`/串行行),该线经维护者或账户主人定为最高优先;(c) 账户主人点名要它插队。
 - 送出前先在 PR 贴审计评论点名字母与依据;一笔一 PR,同仓同时至多一个插队者在队。
 - 中继另拒 draft、head 已移、受管面与发版 PR;读回非队首即 FAILED,⛔ 不重发,报维护者。
 - 逾 3,000 行须授权批准在现 head,或维护者非席位签名评论点名现 head 承接(`approval_comment`)。
-- 出队(中继 `pr_dequeue`)限三因:(a) 与基座冲突;(b) 自身改动致队列构建红,三事实判非 flake;
-  (c) PR 正文签名尾行之席以签名评论自请。审计评论在先,回读离队且仍开未合才落地。
+- 出队(中继 `pr_dequeue`)限三因:(a) 与基座冲突;(b) 自身改动致队列构建红,三事实判非 flake;(c) PR 正文签名尾行之席以签名评论自请。审计评论在先,回读离队且仍开未合才落地。
 - 该 op 实测离队见 `readings-queue.md`;在队受管面 PR 亦由落地席发(Prime Directive #14)。
 - 谁入队谁看护;退回(自因红、FAIL/前两级、维护者要改)⇒同笔撤挂摘 `pm:awaiting-merge`,一轮内修;复审过再挂、入队,其间不补四件;flake/缺批准被踢不摘。
+- 授权账号早先入队在案即批准(任一 head,其后该号要求修改即失效),踢出/变基同法。
 - PR 侧红(非队列)同在本窗口处置:义务与三步只住 `readings-ci.md`「红检查先读日志」。
 - 挂 auto-merge/入队前读 K(PRBASE 至 origin/main 首父提交数)与任何 K 两腿,读 `landing-k.mjs --pr N`。
 - PRBASE = 末次绿 PR 跑 Test Core 所印 `Affected-set diff base`,⛔ 不取该跑起始时刻。
@@ -57,8 +56,7 @@
 
 - 车道 PM 的权责三件:验收(L1 清单)、首次入队、确认 MERGED;落地执行在案判决,非自批。
 - 首次入队:ACCEPT 后挂 6–9 分钟 flip 定点,到点核门禁 job 结论。
-- 绿即落地评论与 `pr_ready`+`automerge_enable` 一笔中继:`label-write --land`;未绿按阶梯重挂定点。
-  `--land` 拒 `!`/`(narrowing)` PR,除非 head 上 dogfood 泳道(`needs:dogfood-battery`)为 success。
+- 绿即落地评论与 `pr_ready`+`automerge_enable` 一笔中继:`label-write --land`;未绿按阶梯重挂定点。`--land` 拒 `!`/`(narrowing)` PR,除非 head 上 dogfood 泳道(`needs:dogfood-battery`)为 success。
 - 写节流拒(exit 10) ⇒ 待 `node scripts/pm/write-pace.mjs --status` 现空槽再重试。
 - CI success webhook 不可靠:⛔ 不坐等,也 ⛔ 不忙轮询;定点文本照定时器写法纪律。
 - undraft 429 ⇒ 卡记 `resets at`,到点一次重试裸 op(`rest-channel.md`),⛔ 不重发评论、不报阻塞。
@@ -73,22 +71,19 @@
 - 零 `enqueued` 事件按序查三条:① `mergeable_state` 是否 `dirty`。
 - ② enable-auto-merge 调用根本没落地,重发与效果验证序列见 `readings-queue.md`。
 - ③ PR 碰 `.github/workflows/**`:令牌常驻 `workflows: write`,仍拒即授权漂移。
-- MERGED 同笔收口:`Fixes` 卡代关亦摘标;`Part of` 卡剩余物落其车道一态并清 assignee;
-  测量剩余物落测量 hold,hold 评论具名测量席与到期日,⛔ 不留无主停放;
-  唯维护者能测者例外,照 awaiting 节立维护者卡(皆见 `state-machine.md`)。
+- MERGED 同笔收口:`Fixes` 卡代关亦摘标;`Part of` 卡剩余物落其车道一态并清 assignee;测量剩余物落测量 hold,hold 评论具名测量席与到期日,⛔ 不留无主停放;唯维护者能测者例外,照 awaiting 节立维护者卡(皆见 `state-machine.md`)。
 - 一态 = `pm:queue`/`pm:blocked`+`Blocked-by:`/hold+`Restart-when:`。
 - 同笔评论写清交付了什么、剩余归谁;摘态不补态写门拒收(`state-machine.md` 跨状态通则)。
-- 每次合并后重拉车道盘点对账预期状态,⛔ 不留给下轮巡检。
+- 每次合并后重拉车道盘点对账预期状态。
 - 预期外从 open 消失的即被闭合关键词静默误关的卡;每次合并读 `sweep-closed-cards.mjs --pr N`。
 - 落地后再核一次落地判据本身:队列的合并同样走 os-regen,A 的静默吞并一样能发生。
 - 验收要 staging 读数:合并后经中继派 cloud `deploy-staging.yml` 一次,同合并仅一次,卡记运行号。
 - MERGED 不是终点:发版后义务见 `release-aftercare.md`。
 - PR 至 MERGED 每看一眼(唤醒/巡检/报告前)读检查与 `mergeable_state`,`unknown` 重读:`pr-state.mjs`。
-- `dirty` ⇒ 当即合 `origin/main` 推新提交,⛔ 不等冲突通知;未见非 `dirty` ⛔ 不报无需你做。
-  这一移 head 的撤挂与重挂照 `contract-review.md` head 后移例外条。
+- `dirty` ⇒ 当即合 `origin/main` 推新提交,⛔ 不等冲突通知;未见非 `dirty` ⛔ 不报无需你做。这一移 head 的撤挂与重挂照 `contract-review.md` head 后移例外条。
 - MERGED 或关闭即退订,同刻把 `mode:cloud` 派的会话 `archive_session`。
-- 触发条件是卡终局且报告已过 L1;⛔ 合并前不归档,误归档可 unarchive 但容器现场已失。
-- 暂停或交接时把在挂订阅清点进座位贴,⛔ 不留孤儿订阅。
+- 触发条件是卡终局且报告已过 L1;⛔ 合并前不归档。
+- 暂停或交接时把在挂订阅清点进座位贴。
 - main-red 约定①:见主干/队列全量红的席位先找锚卡,无则立 p0 锚卡(门类 ①),域随失败面。
 - 认领并派止血,⛔ 不等分诊首触、不等维护者。
 - 首道止血 = 回退引入红的提交(主干末绿与首红之间找),根因另立卡。
