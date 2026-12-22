@@ -717,7 +717,7 @@ function edgesClaimingBranch(outEdges: readonly FlowEdgeParsed[], branchLabel: s
  */
 export function branchesNotNaming(flow: FlowParsed, node: FlowNodeParsed, branchLabel: string): string[] | undefined {
     const outEdges = flow.edges.filter(e => e.source === node.id && e.type !== 'fault');
-    const labels = outEdges.flatMap(e => (e.label ? [e.label] : []));
+    const labels = [...new Set(outEdges.flatMap(e => (e.label ? [e.label] : [])))];
     return labels.length > 0 && edgesClaimingBranch(outEdges, branchLabel).length === 0 ? labels : undefined;
 }
 

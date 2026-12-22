@@ -1,5 +1,6 @@
 ---
 '@objectstack/service-automation': patch
+'@objectstack/spec': patch
 ---
 
 fix(automation)!: a resume names a branch the parked node has
@@ -12,6 +13,8 @@ Metadata-protocol: none
 **BREAKING** accept-set narrowing of the run resume. A resume that names a branch the parked node does not have is refused; name one of its branches, or none.
 
 When the out-edges of the node a run is parked on carry labels and none of them is the `branchLabel` the resume names, `AutomationEngine.resume` answers `INVALID_SIGNAL` and lists the node's branches. No node runs and the run stays parked, so a corrected resume continues it. `POST /automation/:name/runs/:runId/resume` answers it as `400`. A node whose out-edges carry no label, or that has none, declares no branches: a resume of it goes on whatever it names.
+
+The contract text of `ResumeSignal.branchLabel` and of the `INVALID_SIGNAL` code states the rule; no type or schema changes.
 
 Migration, for callers: a caller that sends `branchLabel` sends one of the labels on the parked node's out-edges, or leaves it out.
 

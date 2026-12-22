@@ -71,6 +71,12 @@ describe('a resume names a branch the parked node has', () => {
     expect(ran).toEqual(['yes']);
   });
 
+  it('two out-edges that carry one label are one branch in the refusal', async () => {
+    const runId = await park([{ target: 'yes', label: 'approve' }, { target: 'also', label: 'approve' }]);
+    const refused = await engine.resume(runId, { branchLabel: 'reject' });
+    expect(refused.error).toContain("(its branches: 'approve')");
+  });
+
   it('one labelled out-edge is one branch: naming another is refused', async () => {
     const runId = await park([{ target: 'yes', label: 'approve' }]);
     expect(await engine.resume(runId, { branchLabel: 'reject' })).toMatchObject({ success: false, code: 'INVALID_SIGNAL' });
