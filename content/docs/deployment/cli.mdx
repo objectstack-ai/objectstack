@@ -818,17 +818,17 @@ Each row a checkpoint lists reads as one of:
 | `missing` | The row is in neither the hot store nor the archive |
 
 A row in a sealed window that no checkpoint lists is reported `late` and **unsealed**: on
-the host alone it cannot be told from a forged insert.
+the host alone it cannot be told from a forged insert. Every window before the first one a
+checkpoint names counts as sealed too, so the same holds for each row stored there,
+whatever form its `created_at` has.
 
 Rows later than the last sealed window have no verdict yet. Those whose hour ended more
 than 70 minutes before the check should have been sealed by then, so the report counts
 them per chain with their oldest hour: a warning in the text output, `uncovered` in
 `--json`. They mean sealing is behind or stopped, not that a row was changed, and they do
 not change the verdict or the exit code. If the count cannot finish, for example at a row
-whose `created_at` does not parse, the report says which hours it left out and why
-(`uncovered_incomplete` in `--json`), and the verdict and the exit code stand. The same
-line appears when the stored form of the oldest row's `created_at` hides which hour the
-ledger starts in: the check then starts at the first hour a checkpoint names. The count is
+whose `created_at` does not parse, the report says where it stopped and why
+(`uncovered_incomplete` in `--json`), and the verdict and the exit code stand. The count is
 `null` for `--bundle`, because a bundle does not carry these rows.
 
 A checkpoint removed from a chain shows as a gap in the chain's links, unless it was the

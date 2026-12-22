@@ -368,7 +368,7 @@ describe('os audit verify over a sealed ledger and its archive (ADR-0154 D9)', (
 
   it('2b. a row past the sealed windows whose time does not parse stops the count, not the verdict: the report says where and why', () => {
     const { report } = doc(runs.tampered);
-    expect(report.uncovered_incomplete).toEqual([{ object: LEDGER, from: expect.any(String), to: null, message: expect.stringContaining('unread.created_at') }]);
+    expect(report.uncovered_incomplete).toEqual([{ object: LEDGER, from: expect.any(String), message: expect.stringContaining('unread.created_at') }]);
     expect(doc(runs.clean).report.uncovered_incomplete).toEqual([]);
   });
 
