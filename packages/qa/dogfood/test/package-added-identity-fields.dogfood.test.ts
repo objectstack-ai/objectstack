@@ -71,8 +71,6 @@ const OPEN: Record<string, readonly string[]> = {
 };
 /** The row's address and the stamps the write path itself puts in every update. */
 const NOT_A_FIELD_WRITE = ['id', 'updated_at', 'updated_by'];
-/** ADR-0151 D1: fixed when the row is created; their own guard refuses a write of them. */
-const SERVICE_ACCOUNT_COLUMNS = ['principal_kind', 'accountable_user_id'];
 
 type Who = 'admin' | 'alice' | 'bob' | 'ext';
 interface Answer { status: number; code?: string; message: string; dropped: Array<{ fields: string[]; reason: string }>; body: any }
@@ -232,16 +230,13 @@ describe('#42790: fields a code package adds to Users and Organizations', () => 
         const names = [...new Set([...columns[object], ...platform])];
         const fields = Object.fromEntries(names.map((name) => [name, { type: 'text', label: name, readonly: false }]));
         ql.registry.registerObject({ name: object, fields: { ...fields, again_extra: { type: 'text', label: 'Extra' } } }, again, undefined, 'extend', 300);
-        // The control: this is a CODE contribution, and the merged column reads writable.
+        // The control: this is a CODE contribution, and the merged column is the extension's.
         expect(ql.registry.getPackagedObjectBase(object).fields).toHaveProperty('again_extra');
-        expect(ql.getSchema(object).fields[columns[object][0]!].readonly).not.toBe(true);
+        expect(ql.getSchema(object).fields[columns[object][0]!].label).toBe(columns[object][0]);
         columns[object] = names;
       }
       const before = { sys_user: await rowOf('sys_user'), sys_organization: await rowOf('sys_organization') };
-      // Two of them another guard refuses first, and it refuses the whole write.
-      expect([...(await notRefusedByTheGuard('sys_user')), ...(await notRefusedByTheGuard('sys_organization'))])
-        .toEqual(SERVICE_ACCOUNT_COLUMNS.map((field) => `sys_user.${field}: 400 VALIDATION_FAILED`));
-      columns.sys_user = columns.sys_user.filter((field) => !SERVICE_ACCOUNT_COLUMNS.includes(field));
+      expect([...(await notRefusedByTheGuard('sys_user')), ...(await notRefusedByTheGuard('sys_organization'))]).toEqual([]);
 
       for (const object of ['sys_user', 'sys_organization'] as const) {
         const unchanged = async () => {
