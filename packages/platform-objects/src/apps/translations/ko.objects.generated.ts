@@ -437,6 +437,17 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         confirmText: "이 AI 서비스 계정을 재개할까요? API 키가 즉시 다시 작동하며 계정 자체의 권한으로 동작합니다. 책임자는 여전히 소속 조직의 활성 구성원이어야 합니다.",
         successMessage: "AI 서비스 계정이 재개되었습니다"
       },
+      set_service_account_owner: {
+        label: "책임자 지정",
+        description: "이 AI 서비스 계정의 책임자로 다른 사람을 지정합니다. 계정 자체의 권한과 API 키는 그대로 유지됩니다. 일시 중지된 계정은 재개할 때까지 일시 중지 상태로 유지됩니다.",
+        successMessage: "책임자가 업데이트되었습니다",
+        params: {
+          ownerId: {
+            label: "책임자",
+            helpText: "계정이 속한 조직의 활성 구성원이어야 합니다. 그 외의 사람은 거부됩니다."
+          }
+        }
+      },
       update_my_profile: {
         label: "프로필 업데이트",
         successMessage: "프로필 업데이트됨"
