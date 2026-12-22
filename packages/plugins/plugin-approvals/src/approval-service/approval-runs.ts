@@ -144,7 +144,8 @@ export class ApprovalRuns {
    * one slot filed under that key. `undefined` when the engine cannot say,
    * or nothing names exactly one slot: the bare name is all a reader has,
    * and the bare read refuses a name two packages hold, naming every holder.
-   * ⛔ Never a pick between holders.
+   * ⛔ Never a pick between holders. The run is read only where its key can
+   * change the answer ({@link lonePackagelessSlot}).
    *
    * [ADR-0150 D8 row R7, #32647] A request stamped with a package belongs to
    * that package's flow and to no other: when the stamped package holds no
@@ -169,12 +170,40 @@ export class ApprovalRuns {
     }
     let key = request.runKey;
     if (key === undefined && typeof request.runId === 'string' && request.runId !== '') {
+      const lone = await this.lonePackagelessSlot(name, slots);
+      if (lone) return lone;
       try {
         key = (await automation.suspensionOf?.(request.runId))?.flowName ?? (await automation.getRun?.(request.runId))?.flowName;
       } catch { /* unread: the bare name decides */ }
     }
     const filed = slots.filter((slot) => slot.key === key);
     return filed.length === 1 ? filed[0] : undefined;
+  }
+
+  /**
+   * [#42344] The one slot of `name` when no run's key can change the answer,
+   * so a request that names no package needs no run read (a list read asks
+   * per row): the name has one slot, no package holds it, and the bare read of
+   * the name serves that slot's own body. The slot is then keyed by the bare
+   * name, so whatever the run's key says, {@link requestFlowSlot}'s callers
+   * read the same body under the same key, by the slot or by the bare name.
+   * `undefined` otherwise, and the run is read: two slots, a package's slot, or
+   * a name the bare read refuses or answers differently (the registry holds it
+   * under two packages while the engine holds only this slot).
+   */
+  private async lonePackagelessSlot(
+    name: string,
+    slots: ReadonlyArray<{ packageId: string | null; key: string }>,
+  ): Promise<{ packageId: string | null; key: string } | undefined> {
+    const automation = this.automation;
+    if (slots.length !== 1 || slots[0].packageId !== null || slots[0].key !== name) return undefined;
+    if (typeof automation?.getFlow !== 'function' || typeof automation.getFlowSlot !== 'function') return undefined;
+    try {
+      const body = automation.getFlowSlot(null, name);
+      return body && body === (await automation.getFlow(name)) ? slots[0] : undefined;
+    } catch {
+      return undefined; // The bare read refuses the name: the run's key decides.
+    }
   }
 
   /**
