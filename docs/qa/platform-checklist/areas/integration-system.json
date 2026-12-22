@@ -457,7 +457,7 @@
         }
       ],
       "negative": [
-        "any file ref that RESOLVES outside the declaring package root and is read is a security FAIL whatever the error text — the confinement, not the message, is the contract. The ref is judged by the path it resolves to, not by where a symlink sitting inside the root points: the package's own author placed that link, and the guard documents it (resolveInsidePackageRoot)",
+        "any read of a file ref whose normalized path lands OUTSIDE the declaring package root is a security FAIL whatever the error text — the confinement, not the message, is the contract. The guard checks the normalized path, not the realpath: a symlink inside the root is judged by where it sits, not by where it points (packages/services/service-automation/src/plugin.ts#resolveInsidePackageRoot)",
         "a missing spec producing a silently-actionless connector (instead of the loud failure) is a FAIL"
       ],
       "source": [
@@ -488,7 +488,7 @@
         {
           "revision": 4,
           "date": "2026-12-22",
-          "change": "negative[0] says what 'outside' means: a file ref is judged by where it sits, not by where a symlink points, as resolveInsidePackageRoot documents. QA record #42775 read it. Not re-run",
+          "change": "negative[0] says what 'outside' means: the guard checks the normalized path, not the realpath, so a symlink inside the root is judged by where it sits, as resolveInsidePackageRoot documents. QA record #42775 read it. Not re-run",
           "ref": "#42853"
         }
       ]
@@ -3100,7 +3100,7 @@
         {
           "revision": 2,
           "date": "2026-12-22",
-          "change": "acceptance[0].verify, steps[0] and steps[1]: the message counts the issues and the federation-only sentence is in details.hint; the create names a writable package, or that refusal answers first. QA record #42775 read it. Not re-run",
+          "change": "acceptance[0].verify, steps[0] and steps[1]: the message counts the issues and the federation-only sentence is in details.hint; the create names a writable package, as a datasource create must (ADR-0070 D1); the driver refusal this item reads is asked before the save that asks for one (packages/services/service-datasource/src/datasource-admin-service.ts). QA record #42775 read it. Not re-run",
           "ref": "#42853"
         }
       ]

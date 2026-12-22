@@ -3854,7 +3854,7 @@
         {
           "clause": "an explicit sign-out carries no return link, so the next person lands on their own home",
           "oracle": "dom",
-          "verify": "the login URL after sign-out carries no ?redirect=; the member's sign-in lands on the member's own root landing (the deployment's isDefault app, else the workbench, else its first product app, and /home only where there is none of these: ui/apps/console/src/components/RootLandingRedirect.tsx), not on the admin's record (ui/apps/console/src/components/ProtectedRoute.tsx#LoginRedirect, sessionEndedBySignOut)",
+          "verify": "the login URL after sign-out carries no ?redirect=; the member's sign-in lands on the member's own root landing (the first of these the member can open: the deployment's isDefault app; an app a held permission set marks default_on; the last app this member opened; the workbench; the first product app; and /home only where there is none. The member's own landing choice can put the workbench ahead of the last app: ui/apps/console/src/components/RootLandingRedirect.tsx#resolveLandingPath), not on the admin's record (ui/apps/console/src/components/ProtectedRoute.tsx#LoginRedirect, sessionEndedBySignOut)",
           "evidence": "the two URLs"
         },
         {
@@ -3914,7 +3914,7 @@
         {
           "revision": 5,
           "date": "2026-12-22",
-          "change": "steps[1], acceptance[0].verify, acceptance[1].verify and acceptance[2].verify: a dragged width is kept for a related list on its own full tab and not for one embedded among the details; a never-signed-in visit writes os:boot:lang too (ui/apps/console/src/main.tsx); the root landing puts the workbench ahead of /home (#39872, ui/apps/console/src/components/RootLandingRedirect.tsx). QA record #42815 read it. Not re-run",
+          "change": "steps[1], acceptance[0].verify, acceptance[1].verify and acceptance[2].verify: a dragged width is kept for a related list on its own full tab and not for one embedded among the details; a never-signed-in visit writes os:boot:lang too (ui/apps/console/src/main.tsx); the root landing's order is isDefault, a default_on app, the last app, the workbench, the first product app, then /home (#39872, ui/apps/console/src/components/RootLandingRedirect.tsx). QA record #42815 read it. Not re-run",
           "ref": "#42853"
         }
       ]

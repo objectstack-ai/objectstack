@@ -332,7 +332,7 @@
       ],
       "traps": ["stale-console-bundle", "hydration-race"],
       "source": [
-        "packages/spec/src/ui/view.zod.ts#listViews (container keys list/form/listViews/formViews; the 'read by getViewsByObject() / GET /meta/view?object=' binding; guidance map for wrong-layer keys)",
+        "packages/spec/src/ui/view.zod.ts#listViews (container keys list/listViews, with form/formViews refused by name since ADR-0159 D7; the 'read by getViewsByObject() / GET /meta/view?object=' binding; guidance map for wrong-layer keys)",
         "packages/spec/src/api/protocol.zod.ts#SaveMetaItemResponse (SaveMetaItemResponse: state draft|active, 'staged only — not served until published')",
         "docs/audits/2026-07-studio-package-create-ux-dogfood.md (publish→live launcher/list inside one server session)"
       ],
@@ -342,7 +342,7 @@
         { "revision": 3, "date": "2026-10-19", "change": "personas[1], fixtures.requires[0] and steps[3] corrected from QA run #24571 (18.0 sweep, 5b14b7f3; carried by #24604), re-read at objectstack f89d29e382: a runtime object needs `sharingModel` to publish (security-owd-unset is error tier in validate-security-posture.ts, though the draft PUT answers 200), the authored form view shows in the New / Edit dialogs rather than on the opened record's page, and a non-admin list render of a runtime object needs a grant. No clause changed. Wave anchor #24579 §3", "ref": "#24671" },
         { "revision": 4, "date": "2026-10-27", "change": "fixtures.requires[1] added and steps[0] annotated (checklist-accuracy finding of the Data card of QA run #26715, at 3fcafcd3; re-read at 43731031): a second view container on an object that already has one is refused 400 VALIDATION_ERROR by the container name-collision check (protocol.ts viewContainerNameCollisionRefusal), which the run met before it moved to a fresh object. The fixture now asks for an object with no stored container, and the step says how to recognise the collision. No clause changed", "ref": "#26715" },
         { "revision": 5, "date": "2026-10-31", "change": "fixtures.requires[0] lists the sharingModel values. The object schema takes only private, public_read, public_read_write and controlled_by_parent (packages/spec/src/data/object.zod.ts, the canonical four of ADR-0090 D4), and QA run #27441 met a 422 for read_write. Accuracy finding of QA run #27441. No clause changed. Wave anchor #27377, wave-3 accuracy slice S2; read at base a0f865491d", "ref": "#27441" },
-        { "revision": 6, "date": "2026-12-22", "change": "steps[0]: the view container is saved into the package that owns its object. A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts). steps[0], steps[2], steps[3], steps[4], acceptance[2], acceptance[3].verify, fixtures.requires[1]: a view container holds list views only, and a form is an item of its own type (ADR-0159 D7; packages/spec/src/ui/view.zod.ts refuses form and formViews by name), opened at /forms/NAME; an object's own New and Edit dialogs are laid out by its field groups. QA record #42827 drove both halves so. Not re-run", "ref": "#42853" }
+        { "revision": 6, "date": "2026-12-22", "change": "steps[0]: the view container is saved into the package that owns its object. A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts). steps[0], steps[2], steps[3], steps[4], acceptance[2], acceptance[3].verify, fixtures.requires[1], source[0]: a view container holds list views only, and a form is an item of its own type (ADR-0159 D7; packages/spec/src/ui/view.zod.ts refuses form and formViews by name), opened at /forms/NAME; an object's own New and Edit dialogs are laid out by its field groups. QA record #42827 drove both halves so. Not re-run", "ref": "#42853" }
       ]
     },
     {
@@ -651,7 +651,7 @@
         ]
       },
       "steps": [
-        "POST /api/v1/packages/com.example.showcase/ensure-customization once: every PUT of this item names that package, because a create naming none answers 422 WRITABLE_PACKAGE_REQUIRED before anything else is judged. Attempt PUT /api/v1/meta/object/qa_invalid_probe?mode=draft&package=com.example.showcase.custom with a field MISSING its type; capture the status and full error body",
+        "POST /api/v1/packages/com.example.showcase/ensure-customization once: every PUT of this item names that package, because an otherwise valid create naming none answers 422 WRITABLE_PACKAGE_REQUIRED (the schema check, the authoring rules and the authoring gate are asked first). Attempt PUT /api/v1/meta/object/qa_invalid_probe?mode=draft&package=com.example.showcase.custom with a field MISSING its type; capture the status and full error body",
         "attempt PUT /api/v1/meta/view/qa_invalid_views?mode=draft&package=com.example.showcase.custom with `type`/`columns` at the CONTAINER level (the flat-list-view mistake) BESIDE a container key (e.g. `list: {…}`), so the body is container-shaped and the container's guidance answers; capture the guidance error. Bind the body's `object` to an object that holds NO stored view container (a fresh scratch object): against one that already has a container, the container name-collision check answers 400 VALIDATION_ERROR naming the other owner first and masks the guidance (protocol.ts viewContainerNameCollisionRefusal; QA run #26715 met it). A body of `type`/`columns` alone is judged as an inline view config instead and refused as naming no `object`/`viewKind` — the same 'Wrap it: defineView({ list: … })' remedy, different first sentence (packages/spec/src/ui/view.zod.ts INLINE_VIEW_OBJECT_REQUIRED / INLINE_VIEW_KIND_REQUIRED)",
         "after each rejection, GET the name back and record what the store holds",
         "drive one invalid shape through the browser door that reaches the server gate — the metadata editor's Source tab on Studio's All metadata item page (/_console/studio/~all/metadata/object/NAME; the Setup URL it was reached by, /_console/apps/setup/metadata/object/NAME, redirects there since #28818, ADR-0146 D1), whose Save (data-testid resource-save) PUTs it — and capture the surfaced error. The package leg's object designer holds an incomplete shape client-side and never sends it ('Not ready to save: …'), so it does not exercise the 422 — it must locate the offending field, not say a generic 'save failed'",
@@ -729,7 +729,7 @@
         {
           "revision": 9,
           "date": "2026-12-22",
-          "change": "steps[0] and steps[1]: the scratch item is saved into the showcase's customization pair (POST /api/v1/packages/com.example.showcase/ensure-customization once, then ?package=com.example.showcase.custom). A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts), so without a package that refusal answers in place of the shape check this item reads. Not re-run",
+          "change": "steps[0] and steps[1]: the scratch item is saved into the showcase's customization pair (POST /api/v1/packages/com.example.showcase/ensure-customization once, then ?package=com.example.showcase.custom). A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts), asked after the schema check, the authoring rules and the authoring gate (packages/metadata-protocol/src/protocol-save.ts), so without a package the corrected body meets that refusal instead of being stored. Not re-run",
           "ref": "#42853"
         }
       ]
@@ -2346,7 +2346,7 @@
         "app": "showcase",
         "requires": [
           "a fresh boot of the showcase: `pnpm dev -- --fresh -p PORT --seed-admin` (ephemeral DB; the seeded admin is printed)",
-          "scratch names only (qa_*) so nothing shipped is touched, saved into the showcase's writable pair (POST /api/v1/packages/com.example.showcase/ensure-customization once; every PUT of this item carries ?package=com.example.showcase.custom, because a create naming no package answers 422 WRITABLE_PACKAGE_REQUIRED before any rule runs; an object there is named showcase_custom_qa_…); view/page are written on stock showcase, a new object goes into the pair as the others do; no scratch app is needed"
+          "scratch names only (qa_*) so nothing shipped is touched, saved into the showcase's writable pair (POST /api/v1/packages/com.example.showcase/ensure-customization once; every PUT of this item carries ?package=com.example.showcase.custom, because an otherwise valid create naming no package answers 422 WRITABLE_PACKAGE_REQUIRED, so a control save could not be stored; an object there is named showcase_custom_qa_…); view/page are written on stock showcase, a new object goes into the pair as the others do; no scratch app is needed"
         ]
       },
       "steps": [
@@ -2439,7 +2439,7 @@
         {
           "revision": 7,
           "date": "2026-12-22",
-          "change": "fixtures.requires[1]: the scratch item is saved into the showcase's customization pair (POST /api/v1/packages/com.example.showcase/ensure-customization once, then ?package=com.example.showcase.custom). A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts), so without a package that refusal answers in place of the rule each step reads. The object leg uses a scratch package whose namespace prefixes the object. Not re-run",
+          "change": "fixtures.requires[1]: the scratch item is saved into the showcase's customization pair (POST /api/v1/packages/com.example.showcase/ensure-customization once, then ?package=com.example.showcase.custom). A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts), asked after the schema check, the authoring rules and the authoring gate (packages/metadata-protocol/src/protocol-save.ts), so without a package a body the rules pass meets that refusal instead of being stored. The object leg uses a scratch package whose namespace prefixes the object. Not re-run",
           "ref": "#42853"
         }
       ]
@@ -5751,7 +5751,7 @@
         "app": "showcase",
         "requires": [
           "a fresh boot of the showcase: `pnpm dev -- --fresh -p PORT --seed-admin` (ephemeral DB; the seeded admin is printed)",
-          "the base body every variant edits: { name: 'qa_pf_base', label: 'QA preflight base', objectName: 'showcase_task', operation: 'update', execution: 'perRecord', locations: ['record_page'], params: [{ name: 'estimate_hours', label: 'Estimate (h)', type: 'number', required: true }, { name: 'notes', label: 'Notes', type: 'textarea', required: true }], preflight: { read: { url: '/api/v1/data/showcase_task/${ctx.recordId}' }, path: 'record', fields: [{ path: 'title', label: 'Title' }, { path: 'status', label: 'Status' }], seed: [{ param: 'notes', path: 'title' }] } }. Scratch names only (qa_pf_*), so nothing shipped is touched. Save them into the showcase's writable pair: POST /api/v1/packages/com.example.showcase/ensure-customization once, then every PUT of this item carries ?package=com.example.showcase.custom (a create naming no package answers 422 WRITABLE_PACKAGE_REQUIRED before any preflight rule runs)"
+          "the base body every variant edits: { name: 'qa_pf_base', label: 'QA preflight base', objectName: 'showcase_task', operation: 'update', execution: 'perRecord', locations: ['record_page'], params: [{ name: 'estimate_hours', label: 'Estimate (h)', type: 'number', required: true }, { name: 'notes', label: 'Notes', type: 'textarea', required: true }], preflight: { read: { url: '/api/v1/data/showcase_task/${ctx.recordId}' }, path: 'record', fields: [{ path: 'title', label: 'Title' }, { path: 'status', label: 'Status' }], seed: [{ param: 'notes', path: 'title' }] } }. Scratch names only (qa_pf_*), so nothing shipped is touched. Save them into the showcase's writable pair: POST /api/v1/packages/com.example.showcase/ensure-customization once, then every PUT of this item carries ?package=com.example.showcase.custom (an otherwise valid create naming no package answers 422 WRITABLE_PACKAGE_REQUIRED, so a control save could not be stored)"
         ]
       },
       "steps": [
@@ -5823,7 +5823,7 @@
         {
           "revision": 3,
           "date": "2026-12-22",
-          "change": "fixtures.requires[1]: the scratch item is saved into the showcase's customization pair (POST /api/v1/packages/com.example.showcase/ensure-customization once, then ?package=com.example.showcase.custom). A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts), so without a package that refusal answers in place of the preflight rules. Not re-run",
+          "change": "fixtures.requires[1]: the scratch item is saved into the showcase's customization pair (POST /api/v1/packages/com.example.showcase/ensure-customization once, then ?package=com.example.showcase.custom). A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts), asked after the schema check, the authoring rules and the authoring gate (packages/metadata-protocol/src/protocol-save.ts), so without a package a body the preflight rules pass meets that refusal instead of being stored. Not re-run",
           "ref": "#42853"
         }
       ]
@@ -6097,7 +6097,7 @@
         {
           "revision": 3,
           "date": "2026-12-22",
-          "change": "steps[0]: the scratch item is saved into the showcase's customization pair (POST /api/v1/packages/com.example.showcase/ensure-customization once, then ?package=com.example.showcase.custom). A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts), so without a package that refusal answers in place of the vocabulary rules. Not re-run",
+          "change": "steps[0]: the scratch item is saved into the showcase's customization pair (POST /api/v1/packages/com.example.showcase/ensure-customization once, then ?package=com.example.showcase.custom). A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts), asked after the schema check, the authoring rules and the authoring gate (packages/metadata-protocol/src/protocol-save.ts), so without a package a body the vocabulary rules pass meets that refusal instead of being stored. Not re-run",
           "ref": "#42853"
         }
       ]

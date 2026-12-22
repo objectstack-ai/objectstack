@@ -232,9 +232,12 @@ contradicts it, and correct it here when it does.
   console renders is a *different* gate (see `access-security.readonly-package-locks-studio`).
 
 - **A metadata save of a new name names a package, always; and `POST /api/v1/automation`
-  is retired.** Without `?package=`, any `PUT /api/v1/meta/TYPE/NAME` that would create an
-  item answers **422 `WRITABLE_PACKAGE_REQUIRED`** (ADR-0070 D1, #38174;
-  `packages/metadata-protocol/src/protocol-packageless-create.ts`). Two packages serve a
+  is retired.** Without `?package=`, an otherwise valid `PUT /api/v1/meta/TYPE/NAME` that
+  would create an item answers **422 `WRITABLE_PACKAGE_REQUIRED`** (ADR-0070 D1, #38174;
+  `packages/metadata-protocol/src/protocol-packageless-create.ts`). It is asked after the
+  schema check, the authoring rules and the authoring gate
+  (`packages/metadata-protocol/src/protocol-save.ts`), so a body one of those refuses answers
+  with that refusal, package or not. Two packages serve a
   run: the showcase's pair, after `POST
   /api/v1/packages/com.example.showcase/ensure-customization`, with
   `?package=com.example.showcase.custom` (a new OBJECT there is named
@@ -250,7 +253,9 @@ contradicts it, and correct it here when it does.
   `formViews` are refused 422 by name. An object's own New and Edit forms are laid out by
   its field groups; a named form opens where an action or `/forms/NAME` asks for it.
 
-- **The console from 768 px up draws no top bar inside an app** (#36112). Search, the bell
+- **The console from 768 px up draws no top bar inside an app** (#36112), except while the
+  design mode is on: its own bar then takes the top slot, on every route of the app (#36362,
+  `ui/packages/app-shell/src/layout/DesignModeBar.tsx`). Search, the bell
   and the account menu are in the sidebar, a collapsed sidebar is hidden rather than an icon
   rail, and header crumbs exist only from 640 to 767 px. The bell opens the inbox as a page;
   the inbox panel is the narrow screen's (#36741). A list row's actions are its right-click
