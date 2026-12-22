@@ -343,6 +343,25 @@ function sourceLabel(source: string | undefined): string {
 }
 
 /**
+ * [#39769] What two packages can do about a clash. A masked column both set is
+ * refused without comparing the values ({@link clashingColumns}), so giving it
+ * the same value is offered for the plain columns alone.
+ */
+function crossSourceRemedy(columns: readonly SeedClashColumn[]): string {
+  const plain = columns.filter(({ masked }) => !masked);
+  if (plain.length === columns.length) {
+    return "Keep one value: one of the two packages stops setting the column on this record, gives it the same value, " +
+      "or makes its dataset 'ignore'.";
+  }
+  if (plain.length === 0) {
+    return "Keep one value: one of the two packages stops setting the column on this record, or makes its dataset 'ignore'.";
+  }
+  const names = plain.map(({ column }) => `'${column}'`).join(', ');
+  return 'Keep one value per column: one of the two packages stops setting the column on this record, or makes its ' +
+    `dataset 'ignore'. Giving both the same value settles ${names} only: a masked column is refused whatever its values.`;
+}
+
+/**
  * The refusal of seed record `recordIndex` of the dataset at position
  * `dataset` (an `upsert` or `update` dataset of `objectName`), whose key an
  * earlier writing dataset of the same object already wrote, in this load or
@@ -414,9 +433,9 @@ export function crossDatasetSeedKeyRefusal(
       `Two packages' seed data write the row that key finds, so every load would write it twice, once with each ` +
       `value. The value of ${there} stays: it stands earlier in this environment's load order (the configured ` +
       `apps in their order, then the installed packages), and a restart or a configuration reorder that puts the ` +
-      `two the other way round keeps the other value once, then stays. Keep one value: one of the two packages ` +
-      `stops setting the column on this record, gives it the same value, or makes its dataset 'ignore'. data[n] ` +
-      `is the dataset's position in this load's list of datasets, counted from 0.`,
+      `two the other way round keeps the other value once, then stays. ` +
+      `${crossSourceRemedy(conflict.columns)} data[n] is the dataset's position in this load's list of datasets, ` +
+      `counted from 0.`,
   };
 }
 
