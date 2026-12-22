@@ -534,33 +534,6 @@ export const ElementApiDataSourceSchema = lazySchema(() => strictObject(API_DATA
 }).describe('API binding of a page element: `{ provider: \'api\', read: { url }, path?, face? }` reads one same-origin endpoint with the console\'s signed-in fetch and binds the selected value, which the element reads as `data` in its expression holes and its `visibleWhen`. The console renders it on every page element: the value is `data` on that element and on every element nested inside it, the element\'s `visibleWhen` is decided once the read answers, and while the read is in flight, or when the binding is refused or the read fails, the element draws a loading or error panel instead, or an inline dash with `face: \'quiet\'`. The console\'s generic `stat`, `usage-bar` and `checklist` blocks are built to take it.'));
 
 /**
- * The API binding of a navigation entry (`dataSource` on the shared nav base,
- * `app.zod.ts`): {@link ElementApiDataSourceSchema} without `face` (#41811).
- *
- * `face` says what a page element draws in its own place before the binding
- * answers. A navigation entry draws nothing for its binding: it is hidden until
- * the read answers, and its `visible` then reads the value. Accepting the key
- * there would be a declaration nothing enforces (ADR-0049), so this door refuses
- * it, with the reason.
- *
- * The rest is DERIVED, never restated: every other key is the page element's own
- * schema node, so both doors take and refuse the same `provider`, `read` and
- * `path`, and a key added to the element's binding flows in here. A key only a
- * page element can honour is dropped here as `face` is. The error map is rebuilt
- * over the narrowed shape, because the one `.omit()` inherits would still offer
- * `face` as a suggestion (`ObjectUserFiltersSchema` in `view.zod.ts` does the same).
- */
-export const NavItemApiDataSourceSchema = lazySchema(() => strictObject({
-  ...API_DATA_SOURCE_AUTHORING,
-  guidance: {
-    ...API_DATA_SOURCE_AUTHORING.guidance,
-    face: '`face` says what a page element draws while its binding loads or after it fails. A navigation '
-      + 'entry draws nothing for its binding: it stays hidden until the read answers. Delete `face`.',
-  },
-}, ElementApiDataSourceSchema.omit({ face: true }).shape)
-  .describe('API binding of a navigation entry: `{ provider: \'api\', read: { url }, path? }` reads one same-origin endpoint with the console\'s signed-in fetch and binds the selected value, which the entry\'s `visible` reads as `data`. The page element\'s API binding without `face`: the entry is hidden while the read is pending, after it fails, or when `path` selects nothing, so it draws no face.'));
-
-/**
  * Page Component Schema
  * A configured instance of a UI component.
  *
@@ -817,6 +790,33 @@ export const PageComponentSchema = lazySchema(() => strictObject({
   /** ARIA accessibility attributes */
   aria: AriaPropsSchema.optional().describe('ARIA accessibility attributes'),
 }));
+
+/**
+ * The API binding of a navigation entry (`dataSource` on the shared nav base,
+ * `app.zod.ts`): {@link ElementApiDataSourceSchema} without `face` (#41811).
+ *
+ * `face` says what a page element draws in its own place before the binding
+ * answers. A navigation entry draws nothing for its binding: it is hidden until
+ * the read answers, and its `visible` then reads the value. Accepting the key
+ * there would be a declaration nothing enforces (ADR-0049), so this door refuses
+ * it, with the reason.
+ *
+ * The rest is DERIVED, never restated: every other key is the page element's own
+ * schema node, so both doors take and refuse the same `provider`, `read` and
+ * `path`, and a key added to the element's binding flows in here. A key only a
+ * page element can honour is dropped here as `face` is. The error map is rebuilt
+ * over the narrowed shape, because the one `.omit()` inherits would still offer
+ * `face` as a suggestion (`ObjectUserFiltersSchema` in `view.zod.ts` does the same).
+ */
+export const NavItemApiDataSourceSchema = lazySchema(() => strictObject({
+  ...API_DATA_SOURCE_AUTHORING,
+  guidance: {
+    ...API_DATA_SOURCE_AUTHORING.guidance,
+    face: '`face` says what a page element draws while its binding loads or after it fails. A navigation '
+      + 'entry draws nothing for its binding: it stays hidden until the read answers. Delete `face`.',
+  },
+}, ElementApiDataSourceSchema.omit({ face: true }).shape)
+  .describe('API binding of a navigation entry: `{ provider: \'api\', read: { url }, path? }` reads one same-origin endpoint with the console\'s signed-in fetch and binds the selected value, which the entry\'s `visible` reads as `data`. The page element\'s API binding without `face`: the entry is hidden while the read is pending, after it fails, or when `path` selects nothing, so it draws no face.'));
 
 /**
  * The ONE row an app page is about — {@link PageSchema}'s `record` key.
