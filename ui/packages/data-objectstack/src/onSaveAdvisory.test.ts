@@ -312,3 +312,37 @@ describe('the enumerated callers are covered without a per-site edit', () => {
     expect(events[0]).toMatchObject({ type: 'app', name: 'crm' });
   });
 });
+
+/**
+ * objectstack#42532: a dashboard save naming no package is refused 409 where
+ * two packages hold the name, and the refusal's remedy is to name the package
+ * (`?package=`). `updateDashboard` could not carry one.
+ */
+describe('updateDashboard names the package it saves into (objectstack#42532)', () => {
+  const SCHEMA = { name: 'sales_overview', widgets: [] };
+
+  it('sends options.packageId as ?package=, with the schema as the body', async () => {
+    const { ds, fetchImpl } = makeAdapter(CLEAN_BODY);
+
+    await ds.updateDashboard('sales_overview', SCHEMA, { packageId: 'com.acme.crm' });
+
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchImpl.mock.calls[0]!;
+    expect(String(url)).toBe('http://test.local/api/v1/meta/dashboard/sales_overview?package=com.acme.crm');
+    expect(init?.method).toBe('PUT');
+    expect(JSON.parse(String(init?.body))).toEqual(SCHEMA);
+  });
+
+  it('sends no query when no package is named', async () => {
+    const { ds, fetchImpl } = makeAdapter(CLEAN_BODY);
+
+    await ds.updateDashboard('sales_overview', SCHEMA);
+    await ds.updateDashboard('sales_overview', SCHEMA, {});
+
+    expect(fetchImpl.mock.calls.map(([url]) => String(url))).toEqual([
+      'http://test.local/api/v1/meta/dashboard/sales_overview',
+      'http://test.local/api/v1/meta/dashboard/sales_overview',
+    ]);
+    expect(fetchImpl.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))).toEqual([SCHEMA, SCHEMA]);
+  });
+});

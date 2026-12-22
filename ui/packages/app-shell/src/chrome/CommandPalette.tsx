@@ -85,7 +85,8 @@ import { useNavTargetColor } from '../hooks/useNavTargetIcon.js';
 
 import { useAuth } from '@object-ui/auth';
 import { matchesPaletteQuery } from './paletteMatch.js';
-import { fetchPackages, type PkgEntry } from '../views/studio-design/packages-io.js';
+import { fetchPackageSummaries } from '../views/studio-design/packageSummaryRead.js';
+import type { PkgEntry } from '../views/studio-design/packages-io.js';
 import { isPackageLessItem, packageLessItemPath } from '../views/studio-design/studioScope.js';
 import { studioItemPath } from '../views/studio-design/studioAddress.js';
 import { studioPackageOverviewPath } from '../views/studio-design/studioOverviewAddress.js';
@@ -1216,8 +1217,8 @@ const NO_STUDIO_ENTRIES: StudioPaletteEntries = { packages: [], objects: [], flo
  * scope). The package list is read again each time it opens; until that read
  * answers, the previous answer is shown.
  *
- * - **Packages** come from `fetchPackages`, the list the Studio landing and its
- *   package switcher read; kernel packages are already left out there. Each
+ * - **Packages** come from `fetchPackageSummaries`, the slim form of the list
+ *   the Studio landing and its package switcher read; kernel packages are already left out there. Each
  *   opens its 概览 Overview, where every door into a package lands
  *   (objectstack#38392).
  * - **Objects** come from the metadata cache (`useMetadata().objects`), each
@@ -1247,7 +1248,7 @@ function useStudioPaletteEntries(enabled: boolean, crossPackageItems = true): St
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
-    fetchPackages().then(
+    fetchPackageSummaries().then(
       (list) => {
         if (!cancelled) setPackages(list);
       },

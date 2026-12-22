@@ -94,22 +94,26 @@
  * name carries the request id (`run-name: fleet-write <request_id>`), then
  * polls that run until it completes:
  *
- *   `OS_FLEET_DISPATCH_START_MS`    how long a run may take to APPEAR (default 150 s, `NEVER_STARTED_AFTER_MS`);
- *   `OS_FLEET_DISPATCH_TIMEOUT_MS`  how long, from the dispatch, it may take to COMPLETE (default 5 min);
+ *   `OS_FLEET_DISPATCH_START_MS`    how long a run may take to APPEAR (default 390 s, `DECLARED_NEVER_STARTED_AFTER_MS`);
+ *   `OS_FLEET_DISPATCH_TIMEOUT_MS`  how long, from the dispatch, it may take to COMPLETE (default 8 min);
  *   `OS_FLEET_DISPATCH_POLL_MS`     the poll interval (default 5 s).
  *
- * On either ceiling the answer is `UNCONFIRMED` with the run URL when there is
- * one, exit `EXIT_UNCONFIRMED` (6): ⛔ never silent, ⛔ never auto-retried — a
- * retry of a dispatch that may still run is a double write.
+ * While it waits it prints one progress line a minute (`waitProgressText`), so
+ * a runner backlog reads as a wait, not a hang. On either ceiling the answer is
+ * `UNCONFIRMED` with the run URL when there is one, exit `EXIT_UNCONFIRMED`
+ * (6): ⛔ never silent, ⛔ never auto-retried — a retry of a dispatch that may
+ * still run is a double write.
  *
  * Unless the run can no longer run: the relay DEAD-LETTERS a run whose job
- * starts more than `DEAD_LETTER_MS` after the dispatch (zero writes), judged on
- * the payload's `dispatched_at` — which `sendFleetWrite` stamps with the very
+ * starts more than the payload's limit after the dispatch (zero writes) — the
+ * `dead_letter_ms` `packRequest` declares (`DECLARED_DEAD_LETTER_MS`, 6 min),
+ * or the legacy `DEAD_LETTER_MS` for a payload that declares none — judged on
+ * the payload's `dispatched_at`, which `sendFleetWrite` stamps with the very
  * clock reading it measures from, after the pace turn is held and immediately
  * before the fetch. So a no-run on a run-list page that is not full
  * (`RUN_LIST_PAGE`), or a run still unstarted (`NOT_STARTED_RUN_STATUSES`), READ at least
- * `NEVER_STARTED_AFTER_MS` after the dispatch (the limit plus `CLOCK_SKEW_MS`)
- * is a run that will never write: the result carries `neverStarted: true` and
+ * the SENT payload's never-started point after the dispatch (its limit plus
+ * `CLOCK_SKEW_MS`: 390 s declared, 150 s undeclared) is a run that will never write: the result carries `neverStarted: true` and
  * `unconfirmedText` says NEVER STARTED, a resend is safe. The exit stays 6 —
  * nothing was written, and a sender that reads exit codes reads one ladder. A
  * run that started is never covered, and an unreadable run list is no reading.
@@ -152,8 +156,11 @@
  *     as told;
  *   - the job cannot stretch: `RELAY_JOB_TIMEOUT_MS` (the relay job's
  *     `timeout-minutes`, pinned to the workflow by the self-test) less
- *     `DEFAULT_CEILING_MS`, the allowance an ordinary stroke already has from
- *     dispatch to completion, is what pacing may spend. `packRequest` REFUSES
+ *     `ORDINARY_STROKE_RUN_MS`, the allowance an ordinary stroke has AFTER its
+ *     job starts, is what pacing may spend. Both are job-runtime bounds that
+ *     start with the job; the completion ceiling starts at the dispatch and
+ *     carries the runner wait, so it is never subtracted here — raising it for
+ *     a backlog leaves the batch budget where it was. `packRequest` REFUSES
  *     a stroke whose pacing is over it — every sender, before anything leaves
  *     — naming the per-op doors (`BATCH_DOORS`) that pace a batch one card per
  *     stroke behind one seat-side `--announce-batch`; the executor refuses it
@@ -680,9 +687,9 @@ import {
   openAdvisoryRead,
   sealAdvisoryNote,
 } from './ops.mjs';
-import { EVENT_PATH_ENV, refusalText, validatePayload } from './validate.mjs';
+import { EVENT_PATH_ENV, main as validateMain, refusalText, validatePayload } from './validate.mjs';
 import { VERSION_PR_RUNS_OP, VERSION_PR_RUNS_SEAT_BATTERY, versionPrRunsSeatBattery, versionPrRunsSeatRows } from './version-pr-runs.mjs';
-import { DEAD_LETTER_SEAT_BATTERY, DISPATCHED_AT_KEY, NEVER_STARTED_AFTER_MS, deadLetterSeatBattery, dispatchStamp, neverStarted, neverStartedText } from './dead-letter.mjs';
+import { DEAD_LETTER_MS_KEY, DEAD_LETTER_SEAT_BATTERY, DECLARED_DEAD_LETTER_MS, DECLARED_NEVER_STARTED_AFTER_MS, DISPATCHED_AT_KEY, deadLetterSeatBattery, dispatchStamp, neverStarted, neverStartedAfterMs, neverStartedText, relayLimitMs } from './dead-letter.mjs';
 
 const SELF_PATH = fileURLToPath(import.meta.url);
 const DEFAULT_API = 'https://api.github.com';
@@ -714,10 +721,20 @@ export const RELAY_LIVE_OVERRIDE_ENV = 'OS_FLEET_RELAY_LIVE';
 
 /** The run list's page size; a page this full is no proof of a no-run (`sendFleetWrite`, `dead-letter.mjs`). */
 export const RUN_LIST_PAGE = 100;
-/** How long a run may take to appear: exactly the reading point from which a no-run is a never-started one (`dead-letter.mjs`). */
-export const DEFAULT_START_MS = NEVER_STARTED_AFTER_MS;
-export const DEFAULT_CEILING_MS = 5 * 60 * 1000;
+/** How long a run may take to appear: exactly the reading point from which a no-run of a declared payload is a never-started one (`dead-letter.mjs`). */
+export const DEFAULT_START_MS = DECLARED_NEVER_STARTED_AFTER_MS;
+/** Dispatch to completion: past the declared never-started point, and inside the foreground command's cap of about 10 minutes. */
+export const DEFAULT_CEILING_MS = 8 * 60 * 1000;
 export const DEFAULT_POLL_MS = 5_000;
+/** The poller's progress line comes once per this, while it waits (`waitProgressText`). */
+export const WAIT_PROGRESS_MS = 60_000;
+
+/**
+ * What an ordinary stroke's job may run for AFTER it starts — the job-runtime allowance the batch budget leaves it
+ * (`strokePacing`). Its own number, never the completion ceiling: that one is measured from the dispatch and carries
+ * the runner wait, which the job's `timeout-minutes` never sees.
+ */
+export const ORDINARY_STROKE_RUN_MS = 5 * 60 * 1000;
 
 /**
  * The relay job's `timeout-minutes` (`RELAY_WORKFLOW_PATH`, job `relay`) in ms — the hard bound on a run: past it
@@ -1345,7 +1362,8 @@ export function packRequest({ repo, session, actions, requestId = null, now = Da
   // `dispatched_at` is stamped here so the packed payload is whole; `sendFleetWrite` re-stamps it after the pace turn, just
   // before the fetch (header).
   const at = now();
-  const payload = { request_id: requestId ?? newRequestId(at), repo, session, actions, [DISPATCHED_AT_KEY]: dispatchStamp(at) };
+  // The limit this checkout's poller is built on travels with the payload, so the relay judges it at that one (`dead-letter.mjs`).
+  const payload = { request_id: requestId ?? newRequestId(at), repo, session, actions, [DISPATCHED_AT_KEY]: dispatchStamp(at), [DEAD_LETTER_MS_KEY]: DECLARED_DEAD_LETTER_MS };
   const judged = validatePayload(payload);
   if (!judged.ok) return { ok: false, payload: null, errors: judged.errors };
   const pacing = strokePacing(judged.payload);
@@ -1379,7 +1397,7 @@ export function unconfirmedText(result, tool = 'fleet-write') {
   const what = result.state === 'no-run' ? `no run named after request ${result.requestId} appeared within ${result.startMs} ms of the dispatch` : `run ${result.run?.id ?? '?'} had not completed ${result.ceilingMs} ms after the dispatch (last status: ${result.run?.status ?? '?'})`;
   // A run read unstarted past the relay's dead-letter point will never write (`dead-letter.mjs`): say so, and that a
   // resend is safe — the one case the "do not re-run" sentence below does not cover.
-  if (result.neverStarted === true) return `${tool}: UNCONFIRMED, NEVER STARTED — ${what}.${where}\n${neverStartedText(EXIT_UNCONFIRMED)}`;
+  if (result.neverStarted === true) return `${tool}: UNCONFIRMED, NEVER STARTED — ${what}.${where}\n${neverStartedText(EXIT_UNCONFIRMED, result.deadLetterMs)}`;
   return (
     `${tool}: UNCONFIRMED — ${what}.${where}\n` +
     `  The dispatch was ACCEPTED (HTTP ${result.status}) and may still run. Go READ the run and the target; ⛔ do not re-run this\n` +
@@ -2277,8 +2295,9 @@ export const CONTENT_CREATING_OPS = Object.freeze(OP_NAMES.filter((op) => create
  *   batchWrites     when batched, the writes from the stroke's first through its last content-creating one — the
  *                   count the executor announces, so every content-creating write is a batch gap from its neighbour;
  *   pacingMs        what that adds: (batchWrites − 1) × `DEFAULT_BATCH_GAP_MS`, 0 when not batched;
- *   budgetMs        what pacing may spend: the job's `RELAY_JOB_TIMEOUT_MS` less `DEFAULT_CEILING_MS`, the allowance
- *                   an ordinary stroke has from dispatch to completion;
+ *   budgetMs        what pacing may spend: the job's `RELAY_JOB_TIMEOUT_MS` less `ORDINARY_STROKE_RUN_MS`, the
+ *                   allowance an ordinary stroke's job has after it starts (never the completion ceiling, which
+ *                   carries the runner wait);
  *   maxBatchWrites  the most batched writes that budget holds;
  *   fits            pacingMs ≤ budgetMs.
  */
@@ -2303,7 +2322,7 @@ export function strokePacing(payload) {
   const batched = creating >= threshold;
   const batchWrites = batched ? lastCreating : 0;
   const pacingMs = batched ? (batchWrites - 1) * gapMs : 0;
-  const budgetMs = RELAY_JOB_TIMEOUT_MS - DEFAULT_CEILING_MS;
+  const budgetMs = RELAY_JOB_TIMEOUT_MS - ORDINARY_STROKE_RUN_MS;
   return { creating, writes, threshold, gapMs, batched, batchWrites, pacingMs, budgetMs, maxBatchWrites: Math.floor(budgetMs / gapMs) + 1, fits: pacingMs <= budgetMs };
 }
 
@@ -2316,7 +2335,7 @@ export function strokeBudgetRefusal(p) {
     `this stroke carries ${p.creating} content-creating action(s) (${CONTENT_CREATING_OPS.join(', ')}), at or above write-pace's batch ` +
     `threshold of ${p.threshold}, so the runner paces its first ${p.batchWrites} write(s) ${fmtDuration(p.gapMs)} apart (rule ⑤): ` +
     `${fmtDuration(p.pacingMs)} of pacing, over the ${fmtDuration(p.budgetMs)} the relay job can spend on it (its ${fmtDuration(RELAY_JOB_TIMEOUT_MS)} ` +
-    `timeout less the ${fmtDuration(DEFAULT_CEILING_MS)} an ordinary stroke is allowed) — one stroke holds at most ${p.maxBatchWrites} batched ` +
+    `timeout less the ${fmtDuration(ORDINARY_STROKE_RUN_MS)} an ordinary stroke's job is allowed) — one stroke holds at most ${p.maxBatchWrites} batched ` +
     `write(s). Send a batch through the per-op doors (${BATCH_DOORS.map((d) => `scripts/pm/${d}`).join(', ')}), one card per call, behind ONE ` +
     '`node scripts/pm/write-pace.mjs --announce-batch N`; a direct dispatch.mjs stroke is for landing. ⛔ Never a shorter gap to make it fit'
   );
@@ -2672,7 +2691,9 @@ export async function sendFleetWrite(payload, deps = {}) {
   const ceilingMs = ceilings.ceilingMs + pacing.pacingMs;
   const t = { fetch: deps.fetch, token: deps.token, pace: deps.pace };
   const requestId = payload.request_id;
-  const base = { requestId, startMs, ceilingMs, run: null };
+  // The limit the SENT payload declared (`undefined`: none, the legacy one): the never-started point is its own (`dead-letter.mjs`).
+  const deadLetterMs = payload[DEAD_LETTER_MS_KEY];
+  const base = { requestId, startMs, ceilingMs, run: null, deadLetterMs };
 
   // The age the relay dead-letters by is THIS reading, taken after the pace turn is held and immediately before the
   // fetch, and stamped into the payload: the relay and the poller below measure one interval from one instant
@@ -2691,6 +2712,14 @@ export async function sendFleetWrite(payload, deps = {}) {
   }
   log(`fleet-write: dispatched request ${requestId} to ${RELAY_REPO} (HTTP 204) — ${payload.actions.length} action(s) for ${payload.repo}; waiting for its run.`);
   if (pacing.batched) log(`fleet-write: ${batchedStrokeText(pacing, ceilingMs)}`);
+  // One progress line a minute while the run is awaited, so a runner backlog reads as a wait and not a hang.
+  let nextProgressAt = dispatchedAt + WAIT_PROGRESS_MS;
+  const progress = (runNow) => {
+    const at = now();
+    if (at < nextProgressAt) return;
+    while (nextProgressAt <= at) nextProgressAt += WAIT_PROGRESS_MS;
+    log(waitProgressText({ elapsedMs: at - dispatchedAt, run: runNow, neverStartedAtMs: neverStartedAfterMs(relayLimitMs(deadLetterMs)), ceilingMs }));
+  };
 
   // ── find the run ──────────────────────────────────────────────────────────
   const since = new Date(dispatchedAt - 60_000).toISOString();
@@ -2719,22 +2748,24 @@ export async function sendFleetWrite(payload, deps = {}) {
         log(`fleet-write: ${listFailure.call} -> HTTP ${listFailure.status}${listFailure.detail ? ` (${listFailure.detail})` : ''} — the run list could not be read, so the run cannot be found.`);
         return { ...base, state: 'no-run', ok: false, status: 204, verdict: 'ok', dispatchedAt, detail: `run list HTTP ${listFailure.status}`, listUnreadable: true, neverStarted: false };
       }
-      return { ...base, state: 'no-run', ok: false, status: 204, verdict: 'ok', dispatchedAt, detail: listFull ? `no run appeared on a FULL page of ${RUN_LIST_PAGE}` : 'no run appeared', neverStarted: !listFull && neverStarted({ dispatchedAtMs: dispatchedAt, readAtMs: readAt, noRun: true }) };
+      return { ...base, state: 'no-run', ok: false, status: 204, verdict: 'ok', dispatchedAt, detail: listFull ? `no run appeared on a FULL page of ${RUN_LIST_PAGE}` : 'no run appeared', neverStarted: !listFull && neverStarted({ dispatchedAtMs: dispatchedAt, readAtMs: readAt, noRun: true, deadLetterMs }) };
     }
+    progress(null);
     await sleep(pollMs);
   }
   log(`fleet-write: run ${run.id} found (${run.status})${run.url ? ` ${run.url}` : ''}.`);
 
   // ── wait for it ───────────────────────────────────────────────────────────
   while (run.status !== 'completed') {
-    if (now() - dispatchedAt >= ceilingMs) return { ...base, run, state: 'timeout', ok: false, status: 204, verdict: 'ok', dispatchedAt, detail: `run ${run.id} ${run.status}`, neverStarted: neverStarted({ dispatchedAtMs: dispatchedAt, readAtMs: readAt, runStatus: run.status }) };
+    if (now() - dispatchedAt >= ceilingMs) return { ...base, run, state: 'timeout', ok: false, status: 204, verdict: 'ok', dispatchedAt, detail: `run ${run.id} ${run.status}`, neverStarted: neverStarted({ dispatchedAtMs: dispatchedAt, readAtMs: readAt, runStatus: run.status, deadLetterMs }) };
+    progress(run);
     await sleep(pollMs);
     const at = now();
     const one = await rest(api, `/repos/${RELAY_REPO}/actions/runs/${run.id}`, {}, t);
     if (one.status === 200 && one.json) {
       run = { id: run.id, url: one.json.html_url ?? run.url, status: one.json.status ?? run.status, conclusion: one.json.conclusion ?? null };
       // Only an answer that NAMES a status is a reading of it: a status-less 200 keeps the old status, and dating that
-      // old status to this later request would let a run read `queued` once count as unstarted at 150 s (`neverStarted`).
+      // old status to this later request would let a run read `queued` once count as unstarted at its never-started point (`neverStarted`).
       if (one.json.status != null) readAt = at;
     }
   }
@@ -2771,6 +2802,12 @@ export async function sendFleetWrite(payload, deps = {}) {
     return { ...done, state: 'unverified', ok: false, readBack, runs, annotations, reads, notes: noted, detail: `conclusion success, but UNVERIFIED — action ${first.action} (${first.op}): ${first.why ?? first.cls}` };
   }
   return { ...done, state: 'success', ok: true, readBack, runs, annotations, reads, notes: noted, detail: `conclusion ${run.conclusion}` };
+}
+
+/** The poller's once-a-minute line while it waits (`WAIT_PROGRESS_MS`): elapsed, what it sees, and when it stops. Pure. */
+export function waitProgressText({ elapsedMs, run, neverStartedAtMs, ceilingMs }) {
+  const what = run ? `run ${run.id} ${run.status ?? '?'}` : 'no run listed yet';
+  return `fleet-write: still waiting — ${Math.round(elapsedMs / 1000)} s since the dispatch, ${what}; NEVER STARTED reads at ${Math.round(neverStartedAtMs / 1000)} s, the ceiling ${Math.round(ceilingMs / 1000)} s (reads only; ⛔ the dispatch is not re-sent).`;
 }
 
 /** The exit a tool takes from a result that is not `success`. */
@@ -3093,7 +3130,7 @@ export async function selfTest() {
     t('the request id carries the UTC instant and a random tail', id, 'fw-20260922T090400Z-abc123');
     t('…and is under the cap', id.length <= MAX_REQUEST_ID_CHARS);
     const packed = packRequest({ repo: 'objectstack-ai/objectstack', session: SESSION, actions: ACTIONS, now: () => NOW });
-    t('a stroke packs to a valid payload with the five keys', [packed.ok, Object.keys(packed.payload)], [true, ['request_id', 'repo', 'session', 'actions', 'dispatched_at']]);
+    t('a stroke packs to a valid payload with the six keys — the declared limit last', [packed.ok, Object.keys(packed.payload)], [true, ['request_id', 'repo', 'session', 'actions', 'dispatched_at', 'dead_letter_ms']]);
     t('a given request id is kept', packRequest({ repo: 'objectstack-ai/objectstack', session: SESSION, actions: ACTIONS, requestId: 'given-1' }).payload.request_id, 'given-1');
     const bad = packRequest({ repo: 'someone/else', session: SESSION, actions: [{ op: 'merge' }] });
     t('a bad stroke is refused by the SHARED validator with every reason', [bad.ok, bad.errors.length >= 2], [false, true]);
@@ -3289,9 +3326,9 @@ export async function selfTest() {
       const mixed = strokePacing(stroke([...pulls, { op: 'labels_add', issue: 1, labels: ['x'] }, { op: 'labels_add', issue: 2, labels: ['x'] }]));
       t("every write request counts — a pull's label leg included — and the batch runs THROUGH the last content-creating write, not past it", [mixed.creating, mixed.writes, mixed.batchWrites, mixed.pacingMs], [T, 2 * T + 2, 2 * T - 1, (2 * T - 2) * GAP]);
       t(
-        "the budget is the job's timeout less an ordinary stroke's allowance, and it holds at least a threshold-sized batch — so rule ⑤ on the runner is reachable at all",
-        [atT.budgetMs, atT.maxBatchWrites >= T, strokePacing(stroke(comments(atT.maxBatchWrites))).fits, strokePacing(stroke(comments(atT.maxBatchWrites + 1))).fits],
-        [RELAY_JOB_TIMEOUT_MS - DEFAULT_CEILING_MS, true, true, false],
+        "the budget is the job's timeout less an ordinary stroke's AFTER-START allowance — its own number, never the completion ceiling, which carries the runner wait (raised past 5 minutes, the budget stays 5) — and it holds at least a threshold-sized batch, so rule ⑤ on the runner is reachable at all",
+        [atT.budgetMs, RELAY_JOB_TIMEOUT_MS - ORDINARY_STROKE_RUN_MS, DEFAULT_CEILING_MS > ORDINARY_STROKE_RUN_MS, atT.maxBatchWrites >= T, strokePacing(stroke(comments(atT.maxBatchWrites))).fits, strokePacing(stroke(comments(atT.maxBatchWrites + 1))).fits],
+        [5 * 60_000, 5 * 60_000, true, true, true, false],
       );
       const over = packRequest({ repo: 'objectstack-ai/objectstack', session: SESSION, actions: comments(atT.maxBatchWrites + 1), requestId: 'fw-test-1' });
       t(
@@ -3693,7 +3730,7 @@ export async function selfTest() {
     }
 
     // ── the dead-letter at the seat — `dead-letter.mjs`'s battery ─────────────
-    await deadLetterSeatBattery({ t, battery, packRequest, drive, RUN, DISPATCH, T0, unconfirmedText, exitForResult, DEFAULT_START_MS, DEFAULT_CEILING_MS, RUN_LIST_PAGE, EXIT_UNCONFIRMED, REPO: 'objectstack-ai/objectstack', SESSION, ACTIONS, paceWrite, TOKEN, freshPaceFile: () => join(dir, `pace-dl-${paceCase++}.jsonl`) });
+    await deadLetterSeatBattery({ t, battery, packRequest, drive, RUN, DISPATCH, T0, unconfirmedText, exitForResult, DEFAULT_START_MS, DEFAULT_CEILING_MS, RUN_LIST_PAGE, EXIT_UNCONFIRMED, EXIT_OK, validateMain, REPO: 'objectstack-ai/objectstack', SESSION, ACTIONS, paceWrite, TOKEN, freshPaceFile: () => join(dir, `pace-dl-${paceCase++}.jsonl`) });
 
     // ── the Version Packages runs approval at the seat — `version-pr-runs.mjs`'s battery ──
     await versionPrRunsSeatBattery({ t, battery, main, packRequest, writeFileSync, join, dir, TOKEN, SESSION, SESSION_ENV, EXIT_OK, EXIT_USAGE, EXIT_PREREQUISITE });
