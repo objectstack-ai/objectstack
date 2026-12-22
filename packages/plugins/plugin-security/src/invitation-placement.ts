@@ -117,7 +117,7 @@ export interface InvitationPlacementDeps {
   /** ObjectQL engine handle. */
   ql: any;
   /** The live `DelegatedAdminGate` (ADR-0090 D12). */
-  gate: { assert(opCtx: unknown): Promise<void> };
+  gate: { assert(opCtx: unknown, options?: { inviteePending?: boolean }): Promise<void> };
   logger?: { info?: (msg: string, meta?: any) => void; warn?: (msg: string, meta?: any) => void };
 }
 
@@ -160,9 +160,10 @@ export function createInvitationPlacementService(
         : null;
 
       // Dry-run the REAL gate against the REAL operation shape. No user_id is
-      // supplied — the invitee may not even have an account yet, and
-      // `assertAssignmentWrite` judges the unit + the positions' bound sets,
-      // never the target principal. A principal-less call passes an empty
+      // supplied — the invitee may not even have an account yet — so the call
+      // says so (`inviteePending`), and `assertAssignmentWrite` judges the unit
+      // + the positions' bound sets; an assignment write that names no user is
+      // refused everywhere else. A principal-less call passes an empty
       // context on purpose: the gate owns that refusal too, so there is exactly
       // one place an issuance can be denied.
       await gate.assert({
@@ -172,7 +173,7 @@ export function createInvitationPlacementService(
         context: grants
           ? { ...grants, userId, ...(organizationId ? { tenantId: organizationId } : {}) }
           : {},
-      });
+      }, { inviteePending: true });
     },
 
     async apply({ intent, userId, organizationId, grantedBy }) {

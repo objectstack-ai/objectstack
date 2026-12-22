@@ -48,8 +48,10 @@ import {
 } from './protocol-position-extension-item.js';
 import {
     serveUnreadableStoredPermissionExtension,
+    unreadablePermissionExtensionNames,
     unreadableStoredPermissionExtensionReason,
     type PermissionExtensionRegistry,
+    type UnreadablePermissionExtensionNames,
 } from './protocol-permission-extension-item.js';
 import { bodyDoesNotParseReason, unreadableStoredBodyReason } from './unreadable-pair-row-body.js';
 
@@ -62,7 +64,12 @@ const PERMISSION_EXTENSION_TYPE = 'permission_extension';
 /** A stored pair row's body as read: the body, or why it cannot be read. */
 export type StoredPairRowReading =
     | { readonly readable: true; readonly body: unknown }
-    | { readonly readable: false; readonly reason: string };
+    | {
+        readonly readable: false;
+        readonly reason: string;
+        /** A `permission_extension` body's field and tab names, when they can still be read ({@link unreadablePermissionExtensionNames}). */
+        readonly names?: UnreadablePermissionExtensionNames;
+    };
 
 /**
  * Read a stored pair row's body (`metadata`: the column, a string or an
@@ -86,7 +93,9 @@ export function readStoredPairRowBody(type: string, metadata: unknown): StoredPa
         : type === POSITION_EXTENSION_TYPE ? unreadableStoredPositionExtensionReason(body)
             : type === PERMISSION_EXTENSION_TYPE ? unreadableStoredPermissionExtensionReason(body)
                 : undefined;
-    return reason === undefined ? { readable: true, body } : { readable: false, reason };
+    if (reason === undefined) return { readable: true, body };
+    const names = type === PERMISSION_EXTENSION_TYPE ? unreadablePermissionExtensionNames(body) : undefined;
+    return { readable: false, reason, ...(names ? { names } : {}) };
 }
 
 /** The door that repairs each type's row, as the sentence names it. */
@@ -114,8 +123,8 @@ function closedValue(type: string): string {
     }
 }
 
-/** The stand-ins {@link unreadablePairRowItem} made, asked by identity, each with its reason. */
-const UNREADABLE_ITEMS = new WeakMap<object, string>();
+/** The stand-ins {@link unreadablePairRowItem} made, asked by identity, each with its reason and the names read beside it. */
+const UNREADABLE_ITEMS = new WeakMap<object, { readonly reason: string; readonly names?: UnreadablePermissionExtensionNames }>();
 
 /**
  * The item the list and item reads serve for a stored pair row whose body
@@ -134,9 +143,9 @@ export function unreadablePairRowItem(type: string, name: string, packageId: str
     }, reason);
 }
 
-/** Mark `item` (an {@link unreadablePairRowItem} or a bound copy of one) as the stand-in, with its reason; returns it. */
-export function markUnreadablePairRowItem<T>(item: T, reason: string): T {
-    if (typeof item === 'object' && item !== null) UNREADABLE_ITEMS.set(item, reason);
+/** Mark `item` (an {@link unreadablePairRowItem} or a bound copy of one) as the stand-in, with its reason and the names read beside it; returns it. */
+export function markUnreadablePairRowItem<T>(item: T, reason: string, names?: UnreadablePermissionExtensionNames): T {
+    if (typeof item === 'object' && item !== null) UNREADABLE_ITEMS.set(item, { reason, ...(names ? { names } : {}) });
     return item;
 }
 
@@ -147,7 +156,12 @@ export function isUnreadablePairRowItem(item: unknown): boolean {
 
 /** Why the stand-in `item` stands in for a row that cannot be read (`''` for any other item). */
 export function unreadablePairRowReason(item: unknown): string {
-    return typeof item === 'object' && item !== null ? UNREADABLE_ITEMS.get(item) ?? '' : '';
+    return typeof item === 'object' && item !== null ? UNREADABLE_ITEMS.get(item)?.reason ?? '' : '';
+}
+
+/** The field and tab names the row the stand-in `item` stands in for still carries, `undefined` when they were not read. */
+export function unreadablePairRowNames(item: unknown): UnreadablePermissionExtensionNames | undefined {
+    return typeof item === 'object' && item !== null ? UNREADABLE_ITEMS.get(item)?.names : undefined;
 }
 
 /** The registry the closed serving writes to: the union of the three types' registries. */
@@ -158,7 +172,7 @@ export type UnreadablePairRowRegistry = ObjectExtensionRegistry & PositionExtens
  * the boot serves it: an object extension of a `.custom` package as the
  * pair's unreadable difference (the object `private`), a position extension
  * as the position's unreadable row (no set), a permission extension as the
- * set's unreadable row (nothing granted). Which target it may close is the
+ * set's unreadable row (nothing granted, `names` kept closed). Which target it may close is the
  * fold's and the catalog's to judge, as at boot. Never the app's value.
  *
  * @returns whether a closed row was registered.
@@ -169,6 +183,7 @@ export function serveUnreadablePairRowClosed(
     name: string,
     packageId: string | undefined,
     reason: string,
+    names?: UnreadablePermissionExtensionNames,
 ): boolean {
     if (!registry || packageId === undefined || packageId === '') return false;
     switch (type) {
@@ -177,7 +192,7 @@ export function serveUnreadablePairRowClosed(
         case POSITION_EXTENSION_TYPE:
             return serveUnreadableStoredPositionExtension(registry as PositionExtensionRegistry, undefined, name, packageId, reason).closed;
         case PERMISSION_EXTENSION_TYPE:
-            return serveUnreadableStoredPermissionExtension(registry as PermissionExtensionRegistry, name, packageId, reason).closed;
+            return serveUnreadableStoredPermissionExtension(registry as PermissionExtensionRegistry, name, packageId, reason, names).closed;
         default:
             return false;
     }
