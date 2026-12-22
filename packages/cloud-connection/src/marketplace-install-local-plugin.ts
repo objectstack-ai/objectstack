@@ -368,6 +368,7 @@ import {
 } from './local-manifest-source.js';
 import { ConnectionCredentialStore } from './connection-credential-store.js';
 import { readJsonRequestBody } from './request-json-body.js';
+import { unchangedAdjustmentsIn, unchangedAdjustmentsOf } from './marketplace-install-local-adjustment-record.js';
 import { InstallProgressBoard, installProgressPhasesFor, INSTALL_PROGRESS_QUERY_PARAMS } from './marketplace-install-local-progress.js';
 import { countSeedRows, matchSeedRows, purgeSeedRows, seedDatasetOfReceiptItem, type PurgeSeedDataset } from './marketplace-install-local-purge.js';
 import { noSampleDataInstallError } from './marketplace-install-local-config-app-refusal.js';
@@ -863,26 +864,33 @@ function vendorAddedSetsOf(
 }
 
 /**
- * [ADR-0168 D2, S32] The sets the last install of `packageId` added to a
- * position the customer adjusted, off the ledger: its own entry, or, for a
+ * [ADR-0168 D2] The ledger entry that installed `packageId`: its own, or, for a
  * member of a multi-package artifact, the entry of the artifact that carries
  * it (the members are registered under their own ids, the ledger keys the
  * artifact). `undefined` when no entry installed it: an app loaded from code.
  */
+function accessUpgradeEntryOf(
+    ledger: Pick<LocalManifestSource, 'read' | 'list'>,
+    packageId: string,
+): { entry: InstalledManifestEntry; ownId: string } | undefined {
+    const own = ledger.read(packageId).entry;
+    if (own) return { entry: own, ownId: packageId };
+    for (const entry of ledger.list().entries) {
+        const members = Array.isArray(entry?.manifest?.packages) ? entry.manifest.packages : [];
+        if (members.some((m: any) => m?.manifest?.id === packageId)) return { entry, ownId: entry.manifestId };
+    }
+    return undefined;
+}
+
+/** [ADR-0168 D2, S32] The sets the last install of `packageId` added to a position the customer adjusted; `undefined`: no entry. */
 function accessUpgradeRecordOf(
     ledger: Pick<LocalManifestSource, 'read' | 'list'>,
     packageId: string,
 ): Array<{ position: string; set: string }> | undefined {
-    const pick = (entry: InstalledManifestEntry, ownId: string) => (entry.accessUpgradeVendorAddedSets ?? [])
-        .filter((s) => (s.package ?? ownId) === packageId)
+    const held = accessUpgradeEntryOf(ledger, packageId);
+    return held && (held.entry.accessUpgradeVendorAddedSets ?? [])
+        .filter((s) => (s.package ?? held.ownId) === packageId)
         .map(({ position, set }) => ({ position, set }));
-    const own = ledger.read(packageId).entry;
-    if (own) return pick(own, packageId);
-    for (const entry of ledger.list().entries) {
-        const members = Array.isArray(entry?.manifest?.packages) ? entry.manifest.packages : [];
-        if (members.some((m: any) => m?.manifest?.id === packageId)) return pick(entry, entry.manifestId);
-    }
-    return undefined;
 }
 
 /** The check's answer, as this door reads it (`access-upgrade-check.ts` declares it). */
@@ -2369,6 +2377,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         ctx.registerService?.(ACCESS_UPGRADE_RECORD_SERVICE, {
             vendorAddedSets: (packageId: string): Array<{ position: string; set: string }> | undefined =>
                 accessUpgradeRecordOf(this.ledger, packageId),
+            // [ADR-0168 D2] The adjusted cells its upgrade left as they were.
+            unchangedAdjustments: (packageId: string) => {
+                const held = accessUpgradeEntryOf(this.ledger, packageId);
+                return held && unchangedAdjustmentsIn(held.entry, held.ownId, packageId);
+            },
         });
 
         // [#31801, cloud#3862] The declared-rename planner, read-only, as its
@@ -4532,6 +4545,8 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
             // to an adjusted position, as step 2c listed them: the boot report
             // replays them until the next install replaces this entry.
             ...vendorAddedSetsOf(accessAdjustments, manifestId),
+            // [ADR-0168 D2] And the adjustments it left as they were, for Setup's upgrade notices.
+            ...unchangedAdjustmentsOf(accessAdjustments, manifestId, previousEntry),
         };
         try {
             this.ledger.write(entry);

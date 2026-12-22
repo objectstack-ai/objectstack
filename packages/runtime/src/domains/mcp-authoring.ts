@@ -361,6 +361,8 @@ const READ_TOOLS: readonly AIToolDefinition[] = Object.freeze([
             + 'version it read: without `state`, the pending draft\'s when it says `draft: true` and the published '
             + 'version\'s otherwise. It carries none when the item changed while it was read: read it again. '
             + '`version: null` means save without `ifMatch`. '
+            + 'Pass `package` to read one package\'s item: where two packages hold the name, a read without it is '
+            + 'refused `409` naming them. '
             + 'A flow\'s answer also carries `runtimeState.enabled`: `false` means the flow is switched off and '
             + 'does not run, whatever its `status` reads.',
         parameters: {
@@ -372,6 +374,7 @@ const READ_TOOLS: readonly AIToolDefinition[] = Object.freeze([
                     ...STATE_PARAMETER,
                     description: 'Omit to read a pending draft where one exists and the published version otherwise; `draft` or `active` reads that version only.',
                 },
+                package: { type: 'string', minLength: 1, description: 'The id of the package whose item to read.' },
             },
             required: ['type', 'name'],
             additionalProperties: false,
@@ -966,6 +969,11 @@ export function createOpenAuthoringRegistry(opts: {
                         const type = canonicalTypeOf(input.type);
                         const name = requiredString(input.name);
                         if (!type || !name) return refuse(VALIDATION_ERROR, 'Name the item as `type` and `name`.', 400);
+                        const pkg = input.package === undefined ? undefined : requiredString(input.package);
+                        if (input.package !== undefined && !pkg) return refuse(VALIDATION_ERROR, '`package` is a package id.', 400);
+                        // [#42666] Every read below names the same package, so the
+                        // served item and its token are read at one address.
+                        const address = { type, name, ...(pkg ? { packageId: pkg } : {}) };
                         const typeRefused = await typeReadRefusal(type);
                         if (typeRefused) return typeRefused;
                         // [#38982] A read without `state` serves the pending draft
@@ -986,7 +994,7 @@ export function createOpenAuthoringRegistry(opts: {
                         if (state === undefined) {
                             let pending: { item?: unknown; version?: unknown } | undefined;
                             try {
-                                pending = await protocol.getMetaItem({ type, name, state: 'draft' });
+                                pending = await protocol.getMetaItem({ ...address, state: 'draft' });
                             } catch (error) {
                                 // No pending draft: the strict draft read's 404.
                                 if ((error as { code?: unknown } | null)?.code !== 'NO_DRAFT') throw error;
@@ -994,16 +1002,15 @@ export function createOpenAuthoringRegistry(opts: {
                             if (pending?.item !== undefined && pending.item !== null) {
                                 servedTokens = pending.version !== undefined ? { draft: pending.version } : {};
                             } else {
-                                const published = await protocol.getMetaItem({ type, name });
+                                const published = await protocol.getMetaItem(address);
                                 servedTokens = published?.version !== undefined ? { active: published.version } : {};
                             }
                         }
                         const read = await protocol.getMetaItem({
-                            type,
-                            name,
+                            ...address,
                             ...(state === 'draft' ? { state: 'draft' as const } : state === 'active' ? {} : { previewDrafts: true }),
                         });
-                        const notFound = () => refuse(RESOURCE_NOT_FOUND, `No '${type}' item named '${name}' in this environment.`, 404);
+                        const notFound = () => refuse(RESOURCE_NOT_FOUND, `No '${type}' item named '${name}' in ${pkg ? `package '${pkg}'` : 'this environment'}.`, 404);
                         const stored = read?.item;
                         if (stored === undefined || stored === null) return notFound();
                         // The `/meta` item gate, as the doors that serve a stored version
@@ -1350,7 +1357,15 @@ export function createOpenAuthoringRegistry(opts: {
                     // trims its message to a headline because the face carries
                     // `issues[]` (`specValidationFindings`), so they are relayed here.
                     const issues = (error as { issues?: unknown } | null)?.issues;
-                    return refuse(code as ErrorCode, error instanceof Error ? error.message : String(error), status, Array.isArray(issues) ? issues : undefined);
+                    const message = error instanceof Error ? error.message : String(error);
+                    // [#42666] A name several packages hold, read naming none: the
+                    // protocol's sentence names the holders and its own doors'
+                    // spelling of the remedy, so this tool's spelling is added.
+                    const reason = (error as { refusal?: { reason?: unknown } } | null)?.refusal?.reason;
+                    const remedy = toolCall.toolName === 'get_metadata_item' && input.package === undefined && reason === 'ambiguous-in-environment'
+                        ? ' With `get_metadata_item`, pass the id of one of these packages as `package`.'
+                        : '';
+                    return refuse(code as ErrorCode, `${message}${remedy}`, status, Array.isArray(issues) ? issues : undefined);
                 }
                 (opts.logger ?? console).warn?.(`${logPrefix} ${toolCall.toolName} failed`, {
                     error: error instanceof Error ? error.message : String(error),

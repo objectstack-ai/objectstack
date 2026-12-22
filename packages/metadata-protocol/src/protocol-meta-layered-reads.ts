@@ -21,6 +21,7 @@
  * not move.
  */
 
+import { judgeAmbiguousDraftHolders } from './protocol-draft-holders.js';
 import {
     itemDiscriminator,
     // [#21059] The tenant marker the hydrator writes on every stored row it
@@ -816,8 +817,8 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
     // at the same address: the requested package's draft when one is named,
     // else the draft {@link strictDraftReadAddress} names (the address the
     // draft save, the per-item publish and the discard naming none act on),
-    // with that read's best-effort first match when two or more packages hold
-    // drafts and none is package-unbound. Read as the `overlay` layer is read:
+    // judged as that read judges it when two or more packages hold drafts and
+    // none is package-unbound ({@link judgeAmbiguousDraftHolders}). Read as the `overlay` layer is read:
     // the stored body through the conversion chain and nothing else. ⛔ Not
     // governed (no injected columns), not translated, no `_packageId` stamp:
     // an edit buffer built from it and saved back writes what the author
@@ -844,13 +845,24 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
                     : draftAddress ? { packageId: draftAddress.packageId } : {}),
                 ...memberOption(member),
             }))?.row;
+            // [#42667] Two or more packages and no package-unbound draft:
+            // the strict draft read's judgment ({@link
+            // judgeAmbiguousDraftHolders}): two or more enabled draft
+            // holders refused naming them, one served at its address, none
+            // (only disabled packages hold drafts) no pending draft. Before,
+            // the layer took the first draft row of any package.
             if (!draftRow && draftAddress?.bestEffort) {
-                draftRow = (await host.findServedOverlayRow({
-                    type: request.type,
-                    name: request.name,
-                    state: 'draft',
-                    ...memberOption(member),
-                }))?.row;
+                const judged = await judgeAmbiguousDraftHolders(host, request.type, request.name, member);
+                if (judged.kind === 'refused') throw judged.error;
+                if (judged.kind === 'served') {
+                    draftRow = (await host.findServedOverlayRow({
+                        type: request.type,
+                        name: request.name,
+                        state: 'draft',
+                        packageId: judged.packageId,
+                        ...memberOption(member),
+                    }))?.row;
+                }
             }
             // ADR-0160 D7: a draft row the stored seam yields no item of (an
             // action row of the retired type) is no pending draft.
