@@ -1096,6 +1096,40 @@ These properties are available on **all** field types:
 
 ---
 
+## What the database column can hold
+
+A field's own rules (`maxLength`, `min`, `max`, `required`) are checked first and are the same on
+every database. PostgreSQL and MySQL columns have limits of their own on top of that, and SQLite,
+the development default, has almost none. A value that a record write stores on SQLite can
+therefore be refused in production. These are the limits, for a table the platform created:
+
+| Field types | PostgreSQL | MySQL |
+|:---|:---|:---|
+| `text`, `textarea`, `markdown`, `html`, `richtext`, `code`, `signature`, `qrcode` | No length limit | 65,535 **bytes** in UTF-8: 65,535 English letters, about 21,800 Chinese characters |
+| `email`, `url`, `phone`, `password` | 255 characters, or the field's `maxLength` | 255 characters, or the field's `maxLength` |
+| `select`, `radio`, `color`, `lookup`, `user`, `master_detail`, `tree`, and the record `id` | 255 characters | 255 characters |
+| `number`, `currency`, `percent`, `slider`, `progress` | Less than 10<sup>35</sup>, with 30 decimal places | Less than 10<sup>35</sup>, with 30 decimal places |
+| `rating` | A whole number from -2,147,483,648 to 2,147,483,647 | The same |
+| `date`, `datetime`, `time` | A date or time, or `null`. The column refuses an empty string and a boolean; a record write stores an empty string as `null` | The same for `date` and `datetime` |
+| Every text value | Cannot hold the NUL character (`U+0000`) | Holds it |
+
+A `text`-family field that an index or a `unique` rule covers and that declares a `maxLength` of
+768 or less gets a column of exactly that length.
+
+Declare a `maxLength` to get one answer on every database. On MySQL, a `maxLength` of 21,845 is
+the most that a long-text field can promise for any language without emoji, and 16,383 with emoji.
+
+**What a caller sees.** A record write with a value the column cannot hold answers `400` with
+`code: "VALIDATION_FAILED"`, and `fields[]` names the field. Nothing is written. PostgreSQL reports a
+text that is too long without saying which column refused it, so when a table's columns are not the
+ones the platform created and several texts are over the limit, `fields[]` is empty. A query that
+compares a field with a value its column cannot read answers `400` with `code: "INVALID_FILTER"`:
+the NUL character on PostgreSQL, an empty string on a date or datetime, or, on PostgreSQL, a
+boolean on a date, a datetime or a time and a number past the range of a `rating`. To find records
+with no value, compare with `null`.
+
+---
+
 ## How the Console renders a field
 
 ### Metadata keys and widget props

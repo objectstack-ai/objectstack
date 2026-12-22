@@ -42,6 +42,7 @@ import { oracleUuidReadForm } from './sql-driver-oracle-dialect.js';
 import { StandardErrorCode } from '@objectstack/spec/api';
 import { latestPerDirectiveOf, latestPerIdSubquery } from './sql-driver-latest-per.js';
 import { primeFixedReadLeafKeyTypes } from './fixed-read-leaf-key-type.js';
+import { writeValueRefusal } from './sql-driver-value-refusal.js';
 import { assignInsertKey, insertKeySource, insertLearningKeys } from './sql-driver-federated-key.js';
 import { instantColumnsRetyped, orderAtPresentedInstant, presentedInstantColumns } from './sql-driver-instant-order.js';
 
@@ -125,6 +126,7 @@ export interface CrudHost {
   stampInsertTimestamps: SqlDriver['stampInsertTimestamps'];
   temporalFieldKind: SqlDriver['temporalFieldKind'];
   unresolvableFilterColumnRefusal: SqlDriver['unresolvableFilterColumnRefusal'];
+  readonly valueShapeFields: SqlDriver['valueShapeFields'];
 }
 
 /** The bodies of the "CRUD — IDataDriver core" section of `SqlDriver`: a stateless facet, called by the class's stubs. */
@@ -345,7 +347,7 @@ export class CrudFacet {
   }
 
   /** The body of `SqlDriver#create`; the method's docblock there is its contract. */
-  static async create(this: Pick<CrudHost, 'applyWriteColumnMap' | 'auditMissingTenant' | 'collidingAutoNumberReservations' | 'decorateHashShadowDuplicate' | 'fillAutoNumberFields' | 'formatInput' | 'formatOutput' | 'getBuilder' | 'injectTenantOnInsert' | 'insertReturnsStoredRows' | 'isMssql' | 'isOracle' | 'primeOracleRawUuidColumns' | 'readBackInsertedRows' | 'remoteColumn' | 'resyncSequenceToDataMax' | 'rotationWriteTarget' | 'stampInsertTimestamps'>, object: string, data: Record<string, any>, options?: DriverOptions): Promise<Record<string, unknown>> {
+  static async create(this: Pick<CrudHost, 'applyWriteColumnMap' | 'auditMissingTenant' | 'collidingAutoNumberReservations' | 'decorateHashShadowDuplicate' | 'fillAutoNumberFields' | 'formatInput' | 'formatOutput' | 'getBuilder' | 'injectTenantOnInsert' | 'insertReturnsStoredRows' | 'isMssql' | 'isOracle' | 'primeOracleRawUuidColumns' | 'readBackInsertedRows' | 'remoteColumn' | 'resyncSequenceToDataMax' | 'rotationWriteTarget' | 'stampInsertTimestamps' | 'valueShapeFields'>, object: string, data: Record<string, any>, options?: DriverOptions): Promise<Record<string, unknown>> {
     // [#31390] On Oracle a federated object's RAW(16) uuid columns are read from
     // the remote catalog before a comparand or a written value is bound.
     if (this.isOracle) await this.primeOracleRawUuidColumns(object);
@@ -413,6 +415,9 @@ export class CrudFacet {
           formatted,
           error,
         );
+        // [#42834] A value the database would not store is the caller's to fix.
+        const refused = writeValueRefusal(this, object, [formatted], error);
+        if (refused) throw refused;
         if (!mayRetry || attempt >= AUTONUMBER_COLLISION_RETRIES) throw shadowed;
         const colliding = await this.collidingAutoNumberReservations(error, reservations, options);
         if (colliding.length === 0) throw shadowed;
