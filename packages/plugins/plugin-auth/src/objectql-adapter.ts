@@ -1538,6 +1538,9 @@ const WHOLE_SET_MODELS: ReadonlySet<string> = new Set([
   'organizationRole',
 ]);
 
+/** A limit no set of rows reaches: the largest 32-bit signed integer, which every driver takes as a limit. */
+const WHOLE_SET_LIMIT = 2_147_483_647;
+
 /**
  * A read of one of {@link WHOLE_SET_MODELS} answers every row it selects when
  * its caller asks for no limit.
@@ -1549,25 +1552,17 @@ const WHOLE_SET_MODELS: ReadonlySet<string> = new Set([
  * the whole set.
  *
  * So exactly those models, and only when the caller passed no `limit`, are
- * read as `count(where)` then `findMany` with that count as an explicit limit:
- * the same factory pipeline (model/field mapping, output transforms, this
- * adapter's read seams), no `sortBy` added — the order a `.find` picks its
- * first match from is the one it always was — and no other model's bound
- * moves. A row written between the two reads is missed exactly as a row
- * written after a single read would be.
+ * read with {@link WHOLE_SET_LIMIT} as an explicit limit: one read, no count
+ * before it, through the same factory pipeline (model/field mapping, output
+ * transforms, this adapter's read seams), no `sortBy` added — the order a
+ * `.find` picks its first match from is the one it always was — and no other
+ * model's bound moves.
  */
-function readWholeSetWhenUnbounded<A extends {
-  findMany: (args: any) => Promise<any>;
-  count: (args: any) => Promise<number>;
-}>(adapter: A): A {
+function readWholeSetWhenUnbounded<A extends { findMany: (args: any) => Promise<any> }>(adapter: A): A {
   const boundedFindMany = adapter.findMany.bind(adapter);
-  adapter.findMany = (async (args: { model: string; where?: unknown; limit?: number }) => {
-    if (args.limit !== undefined || !WHOLE_SET_MODELS.has(args.model)) {
-      return boundedFindMany(args);
-    }
-    const rows = await adapter.count({ model: args.model, where: args.where });
-    return boundedFindMany({ ...args, limit: Math.max(rows, 1) });
-  }) as A['findMany'];
+  adapter.findMany = ((args: { model: string; where?: unknown; limit?: number }) => boundedFindMany(
+    args.limit === undefined && WHOLE_SET_MODELS.has(args.model) ? { ...args, limit: WHOLE_SET_LIMIT } : args,
+  )) as A['findMany'];
   return adapter;
 }
 
