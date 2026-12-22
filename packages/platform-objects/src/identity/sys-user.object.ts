@@ -1483,7 +1483,7 @@ export const SysUser = ObjectSchema.create({
       name: 'banned',
       label: 'Banned',
       data: { provider: 'object', object: 'sys_user' },
-      columns: ['name', 'email', 'banned', 'ban_reason', 'ban_expires'],
+      columns: ['name', 'email', 'banned', 'ban_cause', 'ban_reason', 'ban_expires'],
       filter: [{ field: 'banned', operator: 'equals', value: true }],
       sort: [{ field: 'updated_at', order: 'desc' }],
       pagination: { pageSize: 50 },
@@ -1578,6 +1578,32 @@ export const SysUser = ObjectSchema.create({
       readonly: true, // ADR-0092 — written by the Ban User action
       maxLength: 255,
       group: 'Admin',
+    }),
+
+    // #42235 — why the platform placed the ban, as a closed code labelled in
+    // every locale (the `sys_api_key.revoked_reason` precedent, ADR-0090),
+    // beside `ban_reason`, which holds only the words a person typed. Written
+    // by plugin-auth's ban writers through the data engine (better-auth is
+    // oblivious to this column — like `ai_access`): the AI service account
+    // family's suspensions (`service-account-lifecycle.ts`,
+    // `service-account-owner-leaves.ts`) and the directory's (SCIM)
+    // deactivation (`user-ban-write.ts`). An administrator's ban carries none.
+    // The cause decides who may lift an AI service account's stop and which
+    // ban the directory lifts, so it is never generically editable.
+    ban_cause: Field.select({
+      label: 'Ban Cause',
+      required: false,
+      readonly: true, // ADR-0092 — written only by the platform's ban writers
+      group: 'Admin',
+      options: [
+        { label: 'AI service account suspended', value: 'service_account_suspended' },
+        { label: 'Accountable owner left the organization', value: 'owner_left' },
+        { label: 'Accountable owner deactivated by the directory', value: 'owner_deactivated' },
+        { label: 'Accountable owner banned by an administrator', value: 'owner_banned' },
+        { label: 'Deactivated by the directory', value: 'scim_deactivated' },
+      ],
+      description:
+        'Why the platform disabled this user, when it did. AI service account suspended: the account was suspended, and the ban reason holds the words it was suspended with, if any. Accountable owner left the organization, deactivated by the directory, or banned by an administrator: the account was suspended because of its accountable owner. Deactivated by the directory: the organization\'s directory (SCIM) deactivated or deleted the user. Empty for a ban an administrator placed, whose reason is the ban reason.',
     }),
 
     ban_expires: Field.datetime({

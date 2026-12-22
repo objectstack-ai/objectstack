@@ -1269,7 +1269,13 @@ export interface DeleteMetaItemOptions {
      * RESOURCE_CONFLICT`, naming the packages and deleting nothing, when two
      * or more hold the item. Naming one of them here is what that refusal
      * prescribes. A named package that holds no row removes nothing
-     * (`reset: false`).
+     * (`reset: false`), unless it ships the item and the read naming it serves
+     * the environment's own customization of it: that row is then removed
+     * (`reset: true`), and the receipt's `message` says so. Not where the
+     * same delete naming no package is refused `403 NOT_OVERRIDABLE`: nothing
+     * is removed there. For a read-only package that takes customizations, `os
+     * migrate packageless-overlays` moves the row into `<package>.custom`, and
+     * naming that package removes it; a kernel package has none.
      *
      * Same member name, same `package` query key and same truthy guard as
      * {@link SaveMetaItemOptions.packageId}, the save door's address for the
