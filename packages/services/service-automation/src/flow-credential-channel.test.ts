@@ -542,6 +542,48 @@ describe('a credential stored before it belonged to one package', () => {
         await expect(alone.resolve(NAME, 'begin', 'secret')).rejects.toBeInstanceOf(FlowCredentialUnresolvableError);
     });
 
+    it('goes with the stored flow it was saved on, and the package that ships the name does not get it', async () => {
+        // The stored flow names no package, or is the shipping package's own customization.
+        for (const packageId of [null, P1, `${P1}.custom`]) {
+            for (const named of [null, P1]) {
+                const ql = await boot();
+                await earlier(ql, named, { hook: HOOK, sign: SIGN });
+                const shipped = channelFor(ql, P1);
+                // One position saved again since: a row of each kind stands at the same flow.
+                await shipped.store({ name: NAME, packageId, state: 'active', body: inbound({ hook: ROTATED }) });
+                expect(await shipped.resolve(NAME, 'callout', 'signingSecret', P1)).toBe(SIGN);
+                const held = await channelRows(ql);
+                const at = `deleted ${packageId}, row names ${named}`;
+                expect(await shipped.prune({ name: NAME, packageId, liveStates: new Set() }), at).toBe(held.length);
+                expect(await channelRows(ql), at).toEqual([]);
+                expect(shipped.holds(NAME, 'begin', 'secret', P1), at).toBe(false);
+                expect(await shipped.resolve(NAME, 'begin', 'secret', P1), at).toBeUndefined();
+                expect(await shipped.resolve(NAME, 'callout', 'signingSecret', P1), at).toBeUndefined();
+            }
+        }
+    });
+
+    it('of a draft goes with that draft, and the live one stays', async () => {
+        const ql = await boot();
+        await earlier(ql, null, { hook: HOOK });
+        const live = await channelRows(ql);
+        await earlier(ql, null, { hook: DRAFTED }, 'draft');
+        const shipped = channelFor(ql, P1);
+        expect(await shipped.prune({ name: NAME, packageId: null, deletedState: 'draft', liveStates: new Set(['active']) })).toBe(1);
+        expect(await channelRows(ql)).toEqual(live);
+        expect(await shipped.resolve(NAME, 'begin', 'secret', P1)).toBe(HOOK);
+    });
+
+    it('that names a package missing now is not removed with another package\'s flow', async () => {
+        const ql = await boot();
+        await earlier(ql, P2, { hook: HOOK });
+        const alone = channelFor(ql, P1);
+        expect(await alone.prune({ name: NAME, packageId: null, liveStates: new Set() })).toBe(0);
+        expect(await channelRows(ql)).toHaveLength(1);
+        await expect(alone.resolve(NAME, 'begin', 'secret', P1)).rejects.toBeInstanceOf(FlowCredentialUnresolvableError);
+        expect(await channelFor(ql, P2).resolve(NAME, 'begin', 'secret', P2)).toBe(HOOK);
+    });
+
     it('left with no owner, answers the package an operator binds it to', async () => {
         const ql = await boot();
         await earlier(ql, null, { hook: HOOK });

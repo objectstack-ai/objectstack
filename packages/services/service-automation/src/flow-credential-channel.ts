@@ -894,8 +894,10 @@ export class FlowCredentialChannel implements FlowCredentialSource {
     /**
      * A stored row was deleted: drop its package's channel rows of every state
      * that package no longer stores, so a credential never outlives the flow it
-     * belonged to — and a later flow of the same name never inherits it. The
-     * last holder's delete drops every row of the name.
+     * belonged to — and a later flow of the same name never inherits it. An
+     * `earlier` row that stands as that package's own goes with them: the flow
+     * that remains under the name is not the one it was saved on. The last
+     * holder's delete drops every row of the name.
      *
      * `deletedState: 'draft'` says that only a draft went. Its package was no
      * holder of the live name by it, so the live rows stay as they are. Absent:
@@ -917,10 +919,12 @@ export class FlowCredentialChannel implements FlowCredentialSource {
             const last = holders === undefined || holders.length === 0;
             if (state === 'active' && args.deletedState === 'draft' && !last) continue;
             // The deleted flow held the name beside whoever holds it now.
-            const rows = await this.marked(engine, args.name, state, owner === undefined ? holders : [...new Set([...holders ?? [], owner])]);
-            for (const row of rows) {
-                if (!last && (owner === undefined || row.flow_package !== owner || row.claim === 'earlier')) continue;
-                if (!last && owner === '' && row.claim === 'unplaced') continue;
+            const among = owner === undefined ? holders : [...new Set([...holders ?? [], owner])];
+            for (const row of await this.marked(engine, args.name, state, among)) {
+                const ofOwner = owner !== undefined && (row.claim === 'unplaced'
+                    ? owner !== '' && row.flow_package === owner
+                    : standingOf(row, owner, among) === 'own');
+                if (!last && !ofOwner) continue;
                 await this.deleteRow(engine, row);
                 removed++;
             }

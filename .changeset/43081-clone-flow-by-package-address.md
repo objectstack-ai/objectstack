@@ -5,7 +5,7 @@
 
 fix(runtime): "Save as new" copies the flow its address names when two packages hold the name
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 When two packages each hold a flow of one name, `POST /api/v1/automation/NAMESPACE/NAME/clone` answered `409 RESOURCE_CONFLICT` and told the caller to address the flow by its package, which the caller had done. It now copies that package's own flow. Trigger, toggle, read and run history already worked at such an address.
