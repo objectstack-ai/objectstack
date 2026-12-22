@@ -240,7 +240,9 @@ describe('DataPillar — the CEL hold belongs to the draft, not to the open insp
     const box = label.parentElement!.querySelector('[role="combobox"]') as HTMLTextAreaElement;
     expect(box.value).toBe('record.est_hours *');
     fireEvent.change(box, { target: { value: 'record.est_hours * 2' } });
-    expect(screen.queryByTestId('studio-held')).toBeNull();
+    // A reopened field that has already reported keeps its own verdict until its
+    // next check of the text, so the release is waited for, never read at once.
+    await waitFor(() => expect(screen.queryByTestId('studio-held')).toBeNull(), { timeout: 3000 });
     await pressStudioSave();
     await waitFor(() => expect(mockClient.save).toHaveBeenCalled(), { timeout: 4000 });
   });
