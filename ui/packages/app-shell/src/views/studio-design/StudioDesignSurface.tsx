@@ -257,7 +257,7 @@ function StudioDesignSurfaceBody({ aiSlot, area }: StudioDesignSurfaceProps): Re
     slotHandle,
     titleRowAssistant,
     rightSlot,
-  } = useStudioSurfaceRightSlot({ aiSlot, packageId, pkgMissing, locale });
+  } = useStudioSurfaceRightSlot({ aiSlot, packageId, pkgMissing, section: tab, locale });
 
   const { requestSurface, reenterPillar, showMenu, paletteSurface, paletteHosted } = useStudioSurfaceNavigation({
     scopeSegment,
