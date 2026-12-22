@@ -1034,8 +1034,9 @@ function MarketplacePackagePageBody() {
       // The note itself says what the run did, its failures included.
       const loaded = sampleRecordsLoaded(result);
       const outcome = sampleDataOutcome(result);
-      if (result.seeded?.earlierSampleData && result.seeded.earlierSampleData.count > 0) {
-        setEarlierPrompt({ manifestId: result.manifestId, name, earlier: result.seeded.earlierSampleData });
+      const earlier = result.seeded?.earlierSampleData;
+      if (earlier && (earlier.count > 0 || earlier.kept)) {
+        setEarlierPrompt({ manifestId: result.manifestId, name, earlier });
       }
       const withSampleData = outcome !== null ? { sampleData: { count: loaded, reinstall, outcome } } : {};
       if (loaded !== null) {

@@ -23,7 +23,10 @@
 //   4. a comment a person put on a sample record is never deleted, and does not
 //      keep the sample record: it names its record in a text, not a relation;
 //   5. an ordinary sample install holds nothing: with the line item gone, the
-//      next purge deletes the rest.
+//      next purge deletes the rest;
+//   6. an install that asks about an earlier install's sample rows answers the
+//      number its clear then deletes, with the kept ones beside it, and still
+//      asks when every one of them would stay.
 //
 // The per-relation pins are on a real engine in
 // `packages/cloud-connection/src/marketplace-install-local-purge-guard.test.ts`.
@@ -54,6 +57,7 @@ describe('dogfood: a purge keeps the records people added under a sample record'
   let storageDir: string;
   let ql: IObjectQLEngine;
   let token: string;
+  let installBody: { manifest: Record<string, unknown> };
 
   const rows = (object: string, where?: Record<string, unknown>) => ql.find(object, { ...(where ? { where } : {}), context: SYS });
   const call = async (method: 'GET' | 'POST', path: string, body?: unknown) => {
@@ -73,7 +77,8 @@ describe('dogfood: a purge keeps the records people added under a sample record'
     token = await stack.signIn();
     const { artifact } = buildShapedArtifact(crmStack as unknown as Record<string, unknown>);
     const { id, version } = artifact.manifest as { id?: string; version?: string };
-    await call('POST', '/marketplace/install-local', { manifest: { ...artifact, id, version } });
+    installBody = { manifest: { ...artifact, id, version } };
+    await call('POST', '/marketplace/install-local', installBody);
     expect(await sampleRowsLeft()).toBe(SEED_TOTAL);
   }, 300_000);
 
@@ -117,5 +122,42 @@ describe('dogfood: a purge keeps the records people added under a sample record'
       manifestId: CRM, deleted: 2, skipped: SEED_TOTAL - 2, errors: 0, withSampleData: false,
     });
     expect(await sampleRowsLeft()).toBe(0);
+  });
+
+  describe('an install that asks about an earlier install\'s sample rows', () => {
+    const DELETABLE = SEED_TOTAL - 2;
+    const KEPT = { count: 2, holdingRecords: 1, needed: 1 };
+    /** Uninstall (which keeps every record), then install again, asking first. */
+    const reinstallAsking = async () => {
+      await call('DELETE', DOOR);
+      return (await call('POST', '/marketplace/install-local', { ...installBody, earlierSampleData: 'ask' })).data.seeded;
+    };
+
+    it('the number offered for deletion is the number the clear deletes, and the added record stays', async () => {
+      await call('POST', `${DOOR}/reseed-sample-data`, {});
+      expect(await sampleRowsLeft()).toBe(SEED_TOTAL);
+      const [deal] = await rows('crm_opportunity', { name: DEAL });
+      await call('POST', '/data/crm_opportunity_line_item', { opportunity: deal.id, product: 'Mine too', quantity: 1, unit_price: 5 });
+
+      const { mode, reason, earlierSampleData } = await reinstallAsking();
+      expect({ mode, reason }).toEqual({ mode: 'skipped', reason: 'earlier-sample-data' });
+      expect(earlierSampleData).toMatchObject({ count: DELETABLE, kept: KEPT });
+      expect(await sampleRowsLeft()).toBe(SEED_TOTAL); // asked, nothing deleted
+      // The ledger records what was found, the kept rows included.
+      expect(new LocalManifestSource(storageDir).read(CRM).entry?.sampleDataNotLoaded?.count).toBe(SEED_TOTAL);
+
+      // The console's "clear" is this door.
+      expect((await call('POST', `${DOOR}/purge-sample-data`, {})).data).toMatchObject({
+        deleted: earlierSampleData.count, errors: 0, kept: KEPT,
+      });
+      expect((await rows('crm_opportunity_line_item')).map((r) => [r.product, r.opportunity])).toEqual([['Mine too', deal.id]]);
+    });
+
+    it('with nothing left that could be deleted, it still asks: count 0 and the rows that stay', async () => {
+      const { reason, earlierSampleData } = await reinstallAsking();
+      expect(reason).toBe('earlier-sample-data');
+      expect(earlierSampleData).toMatchObject({ count: 0, kept: KEPT });
+      expect(await sampleRowsLeft()).toBe(2);
+    });
   });
 });

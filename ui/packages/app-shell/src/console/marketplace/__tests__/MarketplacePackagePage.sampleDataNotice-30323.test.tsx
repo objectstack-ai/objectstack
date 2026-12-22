@@ -546,7 +546,35 @@ describe('an earlier install\'s sample rows: the install asks, and a restored ap
     const dialog = await screen.findByTestId('earlier-sample-data-dialog');
     expect(within(dialog).getByTestId('earlier-sample-data-count')).toHaveTextContent('count=239');
     expect(within(dialog).getByTestId('earlier-sample-data-clear')).toHaveTextContent('«marketplace.earlierSampleData.clear|count=239»');
+    expect(dialog).not.toHaveTextContent('purgeKept');
     expect(posts(RESEED)).toHaveLength(0);
+    expect(posts(PURGE)).toHaveLength(0);
+  });
+
+  it('rows that stay (objectstack#43160): the text counts all that are here, the delete only what goes', async () => {
+    const kept = { count: 2, holdingRecords: 1, needed: 1 };
+    await boot({ ...MANAGED, seeded: { ...EARLIER, earlierSampleData: { count: 237, locales: ['en'], kept } } });
+    await install();
+
+    const dialog = await screen.findByTestId('earlier-sample-data-dialog');
+    const text = within(dialog).getByTestId('earlier-sample-data-count');
+    expect(text).toHaveTextContent('count=239');
+    expect(text).toHaveTextContent('«marketplace.detail.purgeKept|count=2»');
+    expect(within(dialog).getByTestId('earlier-sample-data-clear')).toHaveTextContent('«marketplace.earlierSampleData.clear|count=237»');
+  });
+
+  it('every row stays: it still asks, and offers no delete of 0 records', async () => {
+    const kept = { count: 2, holdingRecords: 1, needed: 1 };
+    await boot({ ...MANAGED, seeded: { ...EARLIER, earlierSampleData: { count: 0, locales: ['en'], kept } } });
+    await install();
+
+    const dialog = await screen.findByTestId('earlier-sample-data-dialog');
+    expect(within(dialog).getByTestId('earlier-sample-data-count')).toHaveTextContent('«marketplace.detail.purgeKept|count=2»');
+    expect(within(dialog).queryByTestId('earlier-sample-data-clear')).not.toBeInTheDocument();
+    expect(within(dialog).getByTestId('earlier-sample-data-none')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByTestId('earlier-sample-data-keep'));
+
+    await waitFor(() => expect(posts(RESEED)).toHaveLength(1));
     expect(posts(PURGE)).toHaveLength(0);
   });
 
