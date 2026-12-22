@@ -50,6 +50,10 @@ export function databaseSessionLockPgKey(name: string): string {
  * case while a server on a case-sensitive file system keeps `App` and `app`
  * apart. `name` may be up to 31 characters.
  *
+ * `database` is the name as the server folds it: in lower case where
+ * `lower_case_table_names` is not 0, as `scopeToDatabase` asks for it. A tool
+ * that passes another spelling there computes a name no session holds.
+ *
  * ⛔ Never derived from anything else: every process on one database must
  * arrive at the same name.
  */
