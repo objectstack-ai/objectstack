@@ -1,12 +1,15 @@
 ---
 '@objectstack/lint': minor
+'@objectstack/spec': minor
 ---
 
 feat(lint)!: an action or hook body that hands `update` its fields as the second argument is refused with body-update-fields-as-options
 
 Clause-②: yes (narrowing)
 Metadata-protocol: narrowed
-Skills-docs: follow-up owed — content/docs/automation/hook-bodies.mdx (its `send_quote` artifact example calls `update(input.id, { … })`, the refused form) and content/docs/deployment/validating-metadata.mdx (its rule table has no row for this rule); the pages under skills/ already teach `update({ id, … })` and `updateById(id, { … })`
+Skills-docs: updated here — content/docs/automation/hook-bodies.mdx, content/docs/deployment/validating-metadata.mdx; the pages under skills/ already teach `update({ id, … })` and `updateById(id, { … })`
+
+<!-- adr-0087: registered body-update-fields-as-options-refused -->
 
 **BREAKING** accept-set narrowing at the metadata write doors and on the CLI.
 
@@ -21,3 +24,5 @@ Skills-docs: follow-up owed — content/docs/automation/hook-bodies.mdx (its `se
 | `await ctx.api.object('deal').update(id, { stage })` | `await ctx.api.object('deal').update({ id, stage })` |
 
 FROM → TO: `update(id, { …fields })` → `update({ id, …fields })` or `updateById(id, { …fields })`. Fix: move the fields into the first argument with the record's id, or call `updateById`.
+
+`os migrate meta` lists the entry `body-update-fields-as-options-refused`.
