@@ -21,7 +21,7 @@
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { AccessImpactAnswerSchema, type AccessImpactAnswer, type AccessImpactPerson } from '@objectstack/spec/security';
 
 const held = vi.hoisted(() => ({ locale: 'zh-CN', fetch: vi.fn() }));
@@ -542,7 +542,7 @@ describe('[#43096] the save dialog keeps its title and buttons outside its one s
         </label>
       </ConfirmWriteDialog>,
     );
-    await vi.waitFor(() => expect(screen.getByTestId('access-impact')).toHaveAttribute('data-state', 'ready'));
+    await waitFor(() => expect(screen.getByTestId('access-impact')).toHaveAttribute('data-state', 'ready'));
     return { content: screen.getByTestId('full'), body: screen.getByTestId('position-confirm-body') };
   }
 
@@ -571,7 +571,7 @@ describe('[#43096] the save dialog keeps its title and buttons outside its one s
     expect(screen.getByTestId('access-impact')).not.toHaveClass('overflow-y-auto');
     cleanup();
     render(<AccessImpactPanel change={CHANGE} labels={labels} read={async () => ({ ok: true, answer: AccessImpactAnswerSchema.parse(S23) })} />);
-    await vi.waitFor(() => expect(screen.getByTestId('access-impact')).toHaveClass('max-h-[40vh]', 'overflow-y-auto'));
+    await waitFor(() => expect(screen.getByTestId('access-impact')).toHaveClass('max-h-[40vh]', 'overflow-y-auto'));
   });
 
   it('the scrolling region takes the keyboard and has a name; focus still opens on Cancel', async () => {
