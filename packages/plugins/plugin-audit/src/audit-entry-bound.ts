@@ -2,8 +2,7 @@
 
 /**
  * Every audited write leaves a `sys_audit_log` row, whatever its size: an entry
- * wider than the column that stores it is written in a bounded form, never
- * refused.
+ * wider than the column that stores it is written in a bounded form.
  *
  * ## The rule
  *
@@ -60,6 +59,9 @@ export const TRUNCATED_KEY = '$truncated';
  */
 const TEXT_COLUMN_BYTES: ReadonlyMap<unknown, number> = new Map([['mysql', 65_535]]);
 
+/** Hooks run in ascending priority: after every other before-insert hook on the ledger, whenever it was registered. */
+const BOUND_PRIORITY = Number.MAX_SAFE_INTEGER;
+
 const byteLength = (text: string): number => Buffer.byteLength(text, 'utf8');
 
 /** What stands in for a value that was cut: its size and digest. */
@@ -110,14 +112,15 @@ export function boundEntryText(text: string, maxBytes: number): string {
 
 /** The engine slice the hook registers on, and asks which store holds the ledger. */
 export interface AuditEntryBoundEngine {
-  registerHook(event: string, handler: (ctx: any) => void | Promise<void>, options?: { object?: string; packageId?: string }): void;
+  registerHook(event: string, handler: (ctx: any) => void | Promise<void>, options?: { object?: string; packageId?: string; priority?: number }): void;
   getDriverForObject?(object: string): unknown;
 }
 
 /**
  * Install the ledger's before-insert hook that keeps every entry within its
- * column. The store is asked on every insert, never cached: a driver may be
- * registered after this hook.
+ * column. It runs last ({@link BOUND_PRIORITY}), so it bounds the entry every
+ * other hook left. The store is asked on every insert, never cached: a driver
+ * may be registered after this hook.
  */
 export function installAuditEntryBound(engine: AuditEntryBoundEngine, packageId: string): void {
   engine.registerHook(
@@ -135,6 +138,6 @@ export function installAuditEntryBound(engine: AuditEntryBoundEngine, packageId:
         }
       }
     },
-    { object: LEDGER_OBJECT, packageId },
+    { object: LEDGER_OBJECT, packageId, priority: BOUND_PRIORITY },
   );
 }

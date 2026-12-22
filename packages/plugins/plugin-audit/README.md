@@ -178,9 +178,11 @@ digest:
 `bytes` and `sha256` are of the value's UTF-8 text (of its JSON text when it is not a string), so
 a copy held elsewhere can be shown to be the value recorded. A mark is served to the readers the
 field's value is served to. An entry with too many fields to fit even so keeps the ones that do
-and counts the rest in a `$truncated` member of its own (`fields_omitted`). Entries on PostgreSQL
-and SQLite, and entries that fit, are stored whole. `os audit verify` reads a bounded entry like
-any other: the seal covers what is stored.
+and counts the rest in a `$truncated` member of its own (`fields_omitted`); a reader served only
+some of the fields is not served that count. An entry that is not a JSON object is stored as an
+array of one mark: `[{ "$truncated": { "bytes": 90112, "sha256": "9f86d0…" } }]`. Entries on
+PostgreSQL and SQLite, and entries that fit, are stored whole. `os audit verify` reads a bounded
+entry like any other: the seal covers what is stored.
 
 **`ip_address` / `user_agent` are populated on auth events only.** Neither the
 record-level writer nor the record-view writer stamps them: a `create` / `update` /

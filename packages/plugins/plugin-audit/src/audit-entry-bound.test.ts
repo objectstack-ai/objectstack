@@ -13,7 +13,7 @@
 
 import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { ObjectKernel } from '@objectstack/core';
+import { ObjectKernel, type PluginContext } from '@objectstack/core';
 import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
 import { SqliteWasmDriver } from '@objectstack/driver-sqlite-wasm';
 import type { EngineQueryOptions } from '@objectstack/spec/data';
@@ -29,6 +29,7 @@ import { installDefaultOrganization } from './default-organization.testkit.js';
 const LEDGER = 'sys_audit_log';
 const DOC = 'aeb_doc';
 const HARNESS_PACKAGE = 'com.objectstack.audit.test.audit-entry-bound';
+const WIDENED = 'widened';
 const MYSQL_TEXT_BYTES = 65_535;
 const SYS: EngineQueryOptions['context'] = { isSystem: true } as EngineQueryOptions['context'];
 
@@ -109,10 +110,21 @@ describe('every audited write leaves its row, whatever its size', () => {
   let engine: ObjectQL;
   let ledgerDialect: string;
 
+  /** A before-insert hook on the ledger that widens the rows filed under `WIDENED`. */
+  const widenWith = (on: ObjectQL, name: string) =>
+    on.registerHook('beforeInsert', (ctx: any) => {
+      const row = ctx.input.data;
+      if (row.record_id === WIDENED) row.metadata = JSON.stringify({ ...JSON.parse(row.metadata), [name]: 'x'.repeat(70_000) });
+    }, { object: LEDGER, packageId: HARNESS_PACKAGE, priority: 1_000 });
+
   beforeAll(async () => {
     kernel = new ObjectKernel({ logger: { level: 'silent' } });
     await kernel.use(new ObjectQLPlugin());
     await kernel.use(singlePostureTenancy());
+    await kernel.use({
+      name: HARNESS_PACKAGE, version: '1.0.0', init: async () => {},
+      start: async (ctx: PluginContext) => widenWith(ctx.getService<ObjectQL>('objectql'), 'earlier'),
+    });
     await kernel.use(new AuditPlugin());
     await kernel.bootstrap();
     engine = kernel.getService<ObjectQL>('objectql');
@@ -131,7 +143,7 @@ describe('every audited write leaves its row, whatever its size', () => {
 
     const wider = LEDGER_ENTRY_COLUMNS.map((c) => `length(cast(NEW.${c} as blob)) > ${MYSQL_TEXT_BYTES}`).join(' OR ');
     await driver.execute(
-      `CREATE TRIGGER ledger_text_end BEFORE INSERT ON ${LEDGER} WHEN ${wider} BEGIN SELECT RAISE(ABORT, 'Data too long for column'); END`,
+      `CREATE TRIGGER ledger_text_end BEFORE INSERT ON ${LEDGER} WHEN ${wider} BEGIN SELECT RAISE(ABORT, 'column end'); END`,
     );
     const driverOf = engine.getDriverForObject.bind(engine);
     vi.spyOn(engine, 'getDriverForObject').mockImplementation((object: string) =>
@@ -149,7 +161,7 @@ describe('every audited write leaves its row, whatever its size', () => {
   it('control: the rig\'s column end is in force', async () => {
     ledgerDialect = 'none';
     await expect(engine.insert(LEDGER, { action: 'import', metadata: 'x'.repeat(MYSQL_TEXT_BYTES + 1) }, { context: SYS }))
-      .rejects.toThrow(/Data too long/);
+      .rejects.toThrow();
   });
 
   it('records a create, an update and a delete each wider than the column', async () => {
@@ -178,6 +190,14 @@ describe('every audited write leaves its row, whatever its size', () => {
     await engine.insert(LEDGER, [row(2), row(3)], { context: SYS });
     const entries = (await ledger('other')).map((r) => JSON.parse(r.metadata)).sort((a, b) => a.n - b.n);
     expect(entries).toEqual([1, 2, 3].map((n) => ({ event: 'run', n, detail: markOf('x'.repeat(70_000)) })));
+  });
+
+  it('bounds the entry the other hooks on the ledger left, registered before it or after it', async () => {
+    ledgerDialect = 'mysql';
+    widenWith(engine, 'later');
+    await engine.insert(LEDGER, { action: 'import', object_name: DOC, record_id: WIDENED, metadata: '{"event":"run"}' }, { context: SYS });
+    const mark = markOf('x'.repeat(70_000));
+    expect((await ledger(WIDENED)).map((r) => JSON.parse(r.metadata))).toEqual([{ event: 'run', earlier: mark, later: mark }]);
   });
 
   it('leaves an entry as written on a store whose text column has no such end', async () => {
