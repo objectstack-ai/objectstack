@@ -363,7 +363,7 @@
       "title": "os migrate: bare command is a read-only plan, apply is safe-by-default, re-runs are idempotent, and --json exits 0 on success (#4873)",
       "since": "v15",
       "status": "active",
-      "revision": 11,
+      "revision": 12,
       "priority": "P1",
       "surface": "cli",
       "personas": ["operator (local shell)"],
@@ -385,7 +385,7 @@
         "with the dev server booted and holding the DB, run `os migrate apply --yes; echo $?` (expect the busy refusal, exit 1, without --force) and `os migrate plan` (proceeds with a warning — a plan writes nothing either way)",
         "run `os migrate apply --json` WITHOUT --yes on a pending change: the payload must say confirmation_required with the pass--yes hint and mutate nothing",
         "the #4873 pair: on the scratch DB run `os migrate recorded-by --json; echo $?` and `os migrate resume --json; echo $?`",
-        "the #4873 --json sweep over every subcommand: read the set from the CLI itself, never from a list typed into this item. `os migrate --help` prints it under COMMANDS (oclif pattern strategy: one default-exported Command per non-test file in packages/cli/src/commands/migrate/, index.ts being the bare command); capture that list. For each listed subcommand the steps above did not already run, run its dry-run form `os migrate <name> --json; echo $?` on the scratch DB, adding only what that subcommand's own `os migrate <name> --help` USAGE line marks required (unmapped-columns takes --object <name>). `meta` without --stored reads the authored config, not a database, and refuses any stored-only flag the operator typed, --database-url included, with exit 1 (packages/cli/src/commands/migrate/meta.ts, STORED_ONLY_FLAGS: apply, yes, force, type, database-url): run its dry run as `os migrate meta --from PREV --json` with PREV the previous protocol major (17 at this revision's base), never with the scratch DB's --database-url, and do not score that refusal as a #4873 violation. `--from` is required without --stored: a bare `os migrate meta --json` exits 1 with error missing_from_major (meta.ts; QA run #33829), the command's own refusal, not its dry run. audit-key-material (#26772) is in the set and takes the same flags as audit-mail-bodies (--apply, --yes, --force, --json), so its dry run is the probe. ⛔ The one exception: duplicates (#8928) is ALWAYS JSON on stdout and has NO --json flag, so run it bare (`os migrate duplicates; echo $?`) and never feed it --json, whose oclif Nonexistent-flag exit 2 is not a #4873 violation (deep coverage at cli.migrate-duplicates-inventory). A subcommand added later joins the sweep through the --help list, with no edit here, unless it too lacks --json"
+        "the #4873 --json sweep over every subcommand: read the set from the CLI itself, never from a list typed into this item. `os migrate --help` prints it under COMMANDS (oclif pattern strategy: one default-exported Command per non-test file in packages/cli/src/commands/migrate/, index.ts being the bare command); capture that list. For each listed subcommand the steps above did not already run, run its dry-run form `os migrate <name> --json; echo $?` on the scratch DB, adding only what that subcommand's own `os migrate <name> --help` USAGE line marks required (unmapped-columns takes --object <name>; four more require flags of their own). `meta` without --stored reads the authored config, not a database, and refuses any stored-only flag the operator typed, --database-url included, with exit 1 (packages/cli/src/commands/migrate/meta.ts, STORED_ONLY_FLAGS: apply, yes, force, type, database-url): run its dry run as `os migrate meta --from PREV --json` with PREV the previous protocol major (17 at this revision's base), never with the scratch DB's --database-url, and do not score that refusal as a #4873 violation. `--from` is required without --stored: a bare `os migrate meta --json` exits 1 with error missing_from_major (meta.ts; QA run #33829), the command's own refusal, not its dry run. audit-key-material (#26772) is in the set and takes the same flags as audit-mail-bodies (--apply, --yes, --force, --json), so its dry run is the probe. ⛔ The one exception: duplicates (#8928) is ALWAYS JSON on stdout and has NO --json flag, so run it bare (`os migrate duplicates; echo $?`) and never feed it --json, whose oclif Nonexistent-flag exit 2 is not a #4873 violation (deep coverage at cli.migrate-duplicates-inventory). A subcommand added later joins the sweep through the --help list, with no edit here, unless it too lacks --json"
       ],
       "acceptance": [
         {
@@ -498,6 +498,12 @@
           "date": "2026-12-09",
           "change": "steps[1] re-pointed to ruling 7535247132 on #40440 (PR #40527, ADR-0057 §3.6 amended). The expected plan changes: on a DB a current `os dev` boot synced, bare `os migrate` prints the add-column alone, because no boot keeps the lifecycle-classed objects in a default telemetry sibling any more and the one-shot boot finds their tables in the primary. The create_table entries for them, which revision 5's text said to expect, now appear only when the syncing boot ran with OS_TELEMETRY_DB=PATH and the plan runs without it. No clause changed. Read from source at base 85c3a4cc (packages/cli/src/utils/telemetry-datasource.ts, packages/cli/src/utils/schema-migrate.ts), not driven live",
           "ref": "#40529"
+        },
+        {
+          "revision": 12,
+          "date": "2026-12-22",
+          "change": "steps[8]: the sweep's own required flags are read from the usage line. No clause changes: QA record #42819 found four subcommands that need flags beside unmapped-columns, which the step's rule already covers. Not re-run",
+          "ref": "#42853"
         }
       ]
     },

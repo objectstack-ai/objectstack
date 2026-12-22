@@ -1168,6 +1168,10 @@ missing. No live run was made: every clause is read from source, and each item's
   driver, and proves it with the premise check each item states, should become an area-level
   recipe with that provenance, and lift `blocked` on the six items in the same edit. The two
   CLI refusals need no gate and are runnable now.
+  **Done (#42853):** QA records #42739, #42765 and #42801 drove the boot, and the recipe is
+  `platform-core:qa-two-replicas-redis` in `areas/platform-core.json`. `blocked` is lifted on
+  the items those records scored. The fixture opens the gate itself, so a pass on it says
+  nothing about the licensing of multi-node.
 - **A restore-own-deleted persona.** A permission set granting `allowRestoreOwnDeleted` alone
   on one writable showcase object, bound to a member, would let
   `api-backend.recycle-bin-refusals-purge-empty` drive "a caller restores the entries it
@@ -1282,6 +1286,9 @@ missing. No live run was made: every clause is read from source, and each item's
   image or a URL the runner brings, the login bound through the top-level `secret`) would let a
   run lift `blocked` on all three in the same edit. Until then the federation-only refusals are
   runnable, since they are refused before any connection.
+  **Done (#42853):** QA record #42775 ran both engines as containers in a cloud session; the
+  recipe is `qa-oracle-sqlserver-containers` in `areas/integration-system.json`, and `blocked`
+  is lifted on all three items. The fixture command itself still provisions PostgreSQL only.
 - **An AI service that answers the console chat.** `ai.chat-answer-list-link` needs an agent
   with a model; service-ai is Cloud/EE, the same gap the entitled side of
   `ai.console-ai-surface-gating` records. The link parse and the target it builds are pinned.
@@ -1450,13 +1457,15 @@ Not a sweep: one follow-up, recorded by the change that retired the scope (ADR-0
 
 Not a sweep: one follow-up, recorded by the change that closed the kernel (ADR-0070 D1; Q-g C), which edited no item. A metadata save naming no package, of a new name, now answers `422 WRITABLE_PACKAGE_REQUIRED`, and `POST /api/v1/automation` is not served (a flow is created with `PUT /api/v1/meta/flow/{name}?package=PKG`). Seventeen items create a flow through the retired door, most because it needed no writable package: `access-security.walled-environment-metadata-operator-only`, `api-backend.automation-namespace-address`, `api-backend.client-sdk-namespace-address`, `approvals.ooo-delegation-reroute`, `approvals.sla-escalation`, `approvals.pending-count-surfaces`, `approvals.approver-resolution-matrix`, `approvals.status-mirror-field`, `automation.flow-node-type-matrix`, `automation.flow-error-handling`, `automation.trigger-status-contract`, `automation.packaged-flow-subflow-disable-refusal`, `automation.flow-run-semantics-v18`, `integration-system.flow-connector-picker`, `integration-system.email-template-render`, `integration-system.notify-inbox-delivery` and `integration-system.connector-auth-kind-application`. Each needs a writable package (a flow triggered on an app's object needs one that declares the app's package as a dependency), or, where the item's subject is a package-less row, the test fixture: the row inserted directly through the engine with the system context (as `packages/qa/dogfood/test/flow-shipped-name-layered-read.dogfood.test.ts` does), which is a fixture and not an exemption. Other items that describe a package-less save of a new name (the `_env` reads of `api-backend.json`) drift the same way. Each is re-measured with the product running before its text is changed.
 
+**Closed by #42853.** The 19.1.0 wave's records (#42712 to #42827) met both answers live, and the items that still named the retired door or a package-less create now name `PUT /api/v1/meta/TYPE/NAME?package=PKG`; the standing rule is RUNNER.md's entry "A metadata save of a new name names a package". Left out: `studio-authoring.org-override-registry-gate` steps[4], in a file region another open PR holds.
+
 ## 22. Checklist roll-up 2026-12-06 — the App Studio shell that replaced the pillars (#36910, epic #36890)
 
 Not a sweep: the roll-up that re-pointed the checklist at the Studio shell (ADR-0084 as amended, ADR-0146 D1), run against the showcase at `54f3450e`. It edited 41 items in seven areas and retired one, and each edited item's history row says what was measured and what was only read from source.
 
 **§20 is closed by it.** `studio-authoring.org-scope-flows` is retired (the scope and its fixture's door are both gone), and the four other items name the measured landing: every `/studio/~org/…` address lands on `/studio/~all/metadata/flow?source=loose`, and `POST /api/v1/automation` answers `404 ENDPOINT_NOT_FOUND`.
 
-**§21 stays open.** Of its seventeen items, three were touched here for their Studio address or one fixture line only (`automation.flow-error-handling`, `automation.flow-node-type-matrix`, `integration-system.flow-connector-picker`); their steps that create a flow through the retired door still wait on §21's re-measure.
+**§21 stayed open here** (closed since, see its last paragraph). Of its seventeen items, three were touched here for their Studio address or one fixture line only (`automation.flow-error-handling`, `automation.flow-node-type-matrix`, `integration-system.flow-connector-picker`); their steps that create a flow through the retired door still wait on §21's re-measure.
 
 **Two clauses were measured failing and are kept as written**, with the measurement in their history rows; both are reported on #36910:
 

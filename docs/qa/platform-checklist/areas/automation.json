@@ -364,7 +364,7 @@
       "title": "Time-relative flow triggers author first-class and fire per matching record",
       "since": "v16",
       "status": "active",
-      "revision": 4,
+      "revision": 5,
       "priority": "P2",
       "surface": "mixed",
       "personas": [
@@ -377,7 +377,7 @@
           "⚠️ this item needs package-authored scheduled work switched ON at boot: export OS_AUTOMATION_SCHEDULED_WORK_ENABLED=1 (with OS_PORT). On a default boot the flow is unbound by deployment policy — the banner says \"1 flow declares a 'time_relative' trigger but is NOT bound — disabled by deployment policy\", and GET /api/v1/automation/_status reports bound:false with that reason — so no sweep ever comes, which is the policy working, not a trigger defect"
         ],
         "knownGaps": [
-          "the stock sweep cadence is the timeRelative default — daily 08:00 UTC — so an in-session fire needs either a cadence override (config.schedule cron/interval on a writable copy of the flow) or a manually provoked sweep; the run record must state which method was used"
+          "the stock sweep cadence is the timeRelative default — daily 08:00 UTC — so an in-session fire needs either a cadence override (config.schedule cron/interval on a writable copy of the flow, e.g. a clone of the shipped one in com.example.showcase.custom with a one-minute cron, as QA record #42764 drove it) or a manually provoked sweep; the run record must state which method was used"
         ]
       },
       "steps": [
@@ -461,6 +461,12 @@
           "date": "2026-10-20",
           "change": "steps[0] respelled: 'boot showcase isolated' → 'boot the showcase on its own port and DB'. Round 12's out-of-scope finding (landing record 6287983829 on wave anchor #24579): the phrase 'showcase isolated' named the dogfood §0 own-port boot, and a runner read it as the `isolated` tenancy posture (OS_TENANCY_POSTURE=isolated). The new spelling names that boot by what it is, in RUNNER.md's own words for it (the trap table's counter: own port/DB, skill §0), and names no posture. Read at base e4d604efd3. No clause changed",
           "ref": "#25003"
+        },
+        {
+          "revision": 5,
+          "date": "2026-12-22",
+          "change": "fixtures.knownGaps[0]: the writable copy is a clone of the shipped flow in the showcase's customization package. QA record #42764 fired it there on a one-minute cron. Not re-run",
+          "ref": "#42853"
         }
       ]
     },

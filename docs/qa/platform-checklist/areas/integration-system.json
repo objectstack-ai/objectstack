@@ -186,7 +186,7 @@
       "title": "An unreachable connector upstream degrades that ONE instance (CONNECTOR_UPSTREAM_UNAVAILABLE) instead of failing boot, retries on 5s→300s backoff, and recovers atomically — while config faults stay boot-fatal",
       "since": "v15.1",
       "status": "active",
-      "revision": 9,
+      "revision": 10,
       "priority": "P1",
       "surface": "api",
       "fixtures": {
@@ -203,7 +203,7 @@
         "watch the log through at least three retry cycles; record the intervals. Boot with --log-level info: the error-level '[Automation] connector instance … upstream unavailable … retrying with backoff, attempt N' line prints at the default level, but the 'N degraded connector instance(s); next retry in Nms' line that carries the interval is info-level (packages/services/service-automation/src/plugin.ts)",
         "restore the upstream (fix the script path is a config CHANGE — instead restore by making the original path valid again, e.g. re-adding the file) WITHOUT restarting; wait one backoff cycle; re-read the descriptor — its state flipping to 'ready' with derived actions is the recovery signal. The engine's warn `Connector 'showcase_mcp_tools' replaced` is NOT one: it prints on every re-registration under the same name, a degraded husk re-registered by a failed retry included (plugin-extension-api.ts#assertSameOriginOrFree). The '[Automation] recovered connector instance …' line is info-level and prints only on a --log-level info boot (QA run #24575)",
         "separately, boot the config-fault twin and capture that boot's outcome",
-        "trigger a metadata:reloaded reconcile WITHOUT a restart and confirm it retries immediately while the attempt count keeps climbing. A per-item publish announces one: QA run #24575 used PUT /api/v1/meta/view/NAME?mode=draft, then POST /api/v1/meta/view/NAME/publish, and the retry followed 1.2 s later. The PUT body is a current view item (ViewItemSchema, packages/spec/src/ui/view.zod.ts): { name: 'OBJECT.NAME', object, viewKind: 'list', config: { type: 'grid', data: { provider: 'object', object }, columns: [...] } }, its name qualified by the object (QA run #24779 used showcase_task.qa_b_reload_view). A flat { type, columns } body answers 422 unrecognized_keys, and nothing is published. ⛔ Not by touching or saving the entry's source: under os dev that rebuilds and RESTARTS the server (dev's --restart default), which discards the in-memory retry state instead of reconciling it. Only a config edit to the entry, a changed materialization signature, resets the backoff; this item does not drive that arm live"
+        "trigger a metadata:reloaded reconcile WITHOUT a restart and confirm it retries immediately while the attempt count keeps climbing. A per-item publish announces one: QA run #24575 used PUT /api/v1/meta/view/NAME?mode=draft (now with &package=com.example.showcase.custom, after POST /api/v1/packages/com.example.showcase/ensure-customization: a create that names no package answers 422 WRITABLE_PACKAGE_REQUIRED), then POST /api/v1/meta/view/NAME/publish, and the retry followed 1.2 s later. The PUT body is a current view item (ViewItemSchema, packages/spec/src/ui/view.zod.ts): { name: 'OBJECT.NAME', object, viewKind: 'list', config: { type: 'grid', data: { provider: 'object', object }, columns: [...] } }, its name qualified by the object (QA run #24779 used showcase_task.qa_b_reload_view). A flat { type, columns } body answers 422 unrecognized_keys, and nothing is published. ⛔ Not by touching or saving the entry's source: under os dev that rebuilds and RESTARTS the server (dev's --restart default), which discards the in-memory retry state instead of reconciling it. Only a config edit to the entry, a changed materialization signature, resets the backoff; this item does not drive that arm live"
       ],
       "acceptance": [
         {
@@ -305,6 +305,12 @@
           "date": "2026-11-15",
           "change": "verify-text correction, no clause change. acceptance[3].verify: the early retry at kernel-ready is timing-dependent, so it MAY appear; both rounds of the 18.5.0 sweep read no early retry and a 5 s / 10 s / 20 s / 40 s ladder, which passes as the doubling ladder from the 5 s base. Read from source at base 895783a1. Source records: QA records #33829 (comment 6893937847) and #33910 (comment 6895587997) on #33761. Batch D of the #33761 close-out, card #33966",
           "ref": "#33984"
+        },
+        {
+          "revision": 10,
+          "date": "2026-12-22",
+          "change": "steps[6]: the view that provokes the reload is written into the showcase's customization pair. A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts). Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -2187,7 +2193,7 @@
       "title": "A shipped driver's datasource credential can never be authored inline NOR read back: every inline-credential door refuses at publish, and BOTH read doors redact, including legacy alias spellings already sitting in stored rows. A plugin driver's config is its author's to keep credential-free; the platform redacts only its fixed credential spellings there and does not guess",
       "since": "v17",
       "status": "active",
-      "revision": 11,
+      "revision": 12,
       "priority": "P0",
       "surface": "mixed",
       "personas": ["seeded admin", "authenticated non-admin", "anonymous"],
@@ -2208,7 +2214,7 @@
       },
       "steps": [
         "enumerate the inline-credential refusal doors from packages/spec/src/migrations/entries/semantic/ — at minimum the config-key door, the URL userinfo door, the URL query-parameter door, the driver-options door (driver `mongodb`: an authored `mongo` is refused by name since 18, and the two publish doors report a `mongo` probe differently. The runtime admin door, POST /api/v1/datasources, judges config against the driver contract first, where `mongo` still resolves to the mongodb contract (packages/spec/src/data/driver/config-registry.zod.ts resolveDriverId, retired aliases; packages/services/service-datasource/src/datasource-admin-service.ts assertValidConfig before assertValidRecord), so it refuses on config.password alone; the build door (os build) parses the whole datasource and names the driver refusal beside the credential one (QA run #28545). Spell the probe `mongodb` so both doors score the credential refusal), the placeholder door, and the connector inline-authentication door",
-        "for EACH door, author a datasource carrying the credential in that position and attempt to publish it (os build, then the runtime admin door, POST /api/v1/datasources with `package` naming the writable package of fixtures.requires[0])",
+        "for EACH door, author a datasource carrying the credential in that position and attempt to publish it (os build, then the runtime admin door, POST /api/v1/datasources with `package` naming the writable package of fixtures.requires[0]; the mongodb doors that carry a secret but no user send it as the body's top-level `secret`)",
         "author the same datasource with the credential bound through `external.credentialsRef` (or the connection form) and confirm it publishes AND connects. A federated spelling (schemaMode other than 'managed', e.g. 'external') must also carry an `external` block, `external: {}` at minimum, or the parse answers 400 on the path `external` (\"schemaMode='external' requires 'external' settings.\", packages/spec/src/data/datasource.zod.ts#DatasourceSchema). That 400 is the shape refusal, not a credential refusal: read the issue path before scoring it",
         "read the published datasource back through the datasource-admin door (GET /api/v1/datasources)",
         "read the SAME datasource back through the metadata door (GET /api/v1/meta/datasource/<name>) — a different code path with its own redaction hook",
@@ -2221,7 +2227,7 @@
         {
           "clause": "EVERY enumerated inline-credential door refuses at publish — the matrix is exhaustive over the doors the semantic registry declares, not a sample of one",
           "oracle": "build",
-          "verify": "one publish attempt per door; each refuses with a message naming the offending key/position and pointing at external.credentialsRef. The run record lists one row per door",
+          "verify": "one publish attempt per door; each refuses with a message naming the offending key/position and pointing at external.credentialsRef (encryptionKey excepted: it is retired, so its refusal prescribes removal). The run record lists one row per door",
           "evidence": "the per-door refusal table"
         },
         {
@@ -2360,6 +2366,12 @@
           "date": "2026-12-19",
           "change": "fixtures.requires[0] and steps[1]: POST /api/v1/datasources needs the body's `package` naming a writable package (422 WRITABLE_PACKAGE_REQUIRED without it, which is not a credential refusal). QA runs #41870 and #41871, at ce0c0e20; re-read against main at 4cbf301e (service-datasource admin-routes.ts create). Parked on #41775 by comment 7828266788",
           "ref": "#41775"
+        },
+        {
+          "revision": 12,
+          "date": "2026-12-22",
+          "change": "steps[1], acceptance[0].verify: at the runtime admin door a mongodb secret is bound through the body's top-level secret, and the encryptionKey refusal names the key's removal, there being no credentialsRef to point at. QA record #42725 and QA record #42740 read them. Not re-run",
+          "ref": "#42853"
         }
       ]
     },

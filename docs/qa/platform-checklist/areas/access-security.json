@@ -9,7 +9,7 @@
       "title": "Row-level security: restricted member sees only their rows; admin sees all",
       "since": "v15",
       "status": "active",
-      "revision": 13,
+      "revision": 14,
       "priority": "P0",
       "surface": "api",
       "personas": [
@@ -63,7 +63,7 @@
         {
           "clause": "runRlsProofs reports rls-consistent (or member-visible on deliberately public objects) for every non-skipped showcase object; any rls-hole verdict is a FAIL and files an issue",
           "oracle": "test",
-          "verify": "run `objectstack verify --rls` (or runRlsProofs(stack, adminToken, memberToken, config) from packages/verify/src/rls.ts directly); summary.holes must be 0. A bare `objectstack verify` emits no PROVEN/HOLES line and cannot satisfy this clause. On a server-driver run the command scores its own in-memory SQLite boot only, never the run's driver (steps[6]). An object whose report line carries `[target adopted from existing rows — admin create failed (STATUS)]` was proven on a SEEDED row, not one this run created: when the app's own validation refuses the probe's derived create body, the sweep adopts an existing row so the object and its dependents are still probed (packages/verify/src/rls.ts, the #7685 cascade-stopper; RlsResult target 'adopted'). On the stock showcase that was showcase_account at first, whose derived admin create answers 400 (QA run #27409); at a557fa38 and b914e724 showcase_invoice rode an adopted row too, and showcase_invoice_line did not (QA runs #33784 and #33909). The set moves with the seed and the app's validation, so read it from the report lines, never from this list. The verdict on an adopted row stands. The run record names every object whose proof rode an adopted row. The derived-body 400 is the app's validation answering a body the sweep invented, not an RLS finding",
+          "verify": "run `objectstack verify --rls` (or runRlsProofs(stack, adminToken, memberToken, config) from packages/verify/src/rls.ts directly); summary.holes must be 0. A bare `objectstack verify` emits no PROVEN/HOLES line and cannot satisfy this clause. On a server-driver run the command scores its own in-memory SQLite boot only, never the run's driver (steps[6]). An object whose report line carries `[target adopted from existing rows — admin create failed (STATUS)]` was proven on a SEEDED row, not one this run created: when the app's own validation refuses the probe's derived create body, the sweep adopts an existing row so the object and its dependents are still probed (packages/verify/src/rls.ts, the #7685 cascade-stopper; RlsResult target 'adopted'). On the stock showcase that was showcase_account at first, whose derived admin create answers 400 (QA run #27409); at a557fa38 and b914e724 showcase_invoice rode an adopted row too, and showcase_invoice_line did not (QA runs #33784 and #33909), and in QA record #42740 it did. The set moves with the seed and the app's validation, so read it from the report lines, never from this list. The verdict on an adopted row stands. The run record names every object whose proof rode an adopted row. The derived-body 400 is the app's validation answering a body the sweep invented, not an RLS finding",
           "evidence": "formatRlsReport output"
         },
         {
@@ -151,7 +151,8 @@
         },
         { "revision": 11, "date": "2026-11-08", "change": "The invite step presents the invitation: under invite_only a self-serve sign-up is admitted only by the invitation it presents, so the sign-up sends the id invite-member answered as invitationId beside the email, and the address alone answers 403 SELF_REGISTRATION_CLOSED. Prose only; no clause changed" },
         { "revision": 12, "date": "2026-11-15", "change": "acceptance[4].verify re-pointed: it named showcase_account as the one adopted-row object, and QA read showcase_invoice adopted too and showcase_invoice_line no longer adopted (QA run #33784, comment 6893243542; ledger 6896511848 of #33761 row 3). The verify now says to read the set from the report lines. The clause is unchanged and summary.holes must still be 0. Read at base bc6b7ffd", "ref": "#34016" },
-        { "revision": 13, "date": "2026-12-19", "change": "steps[6] and acceptance[4].verify: `objectstack verify --rls` boots its own in-memory SQLite stack, so it cannot score a server-driver leg; the step names the live-boot runRlsProofs route (a namespace-verify writable package, the verify_rls_probe permission set, a grant row). QA runs #41870 and #41871, at ce0c0e20; re-read against main at 4cbf301e (harness.ts bootStack, cli verify.ts). Parked on #41775 by comment 7828266788", "ref": "#41775" }
+        { "revision": 13, "date": "2026-12-19", "change": "steps[6] and acceptance[4].verify: `objectstack verify --rls` boots its own in-memory SQLite stack, so it cannot score a server-driver leg; the step names the live-boot runRlsProofs route (a namespace-verify writable package, the verify_rls_probe permission set, a grant row). QA runs #41870 and #41871, at ce0c0e20; re-read against main at 4cbf301e (harness.ts bootStack, cli verify.ts). Parked on #41775 by comment 7828266788", "ref": "#41775" },
+        { "revision": 14, "date": "2026-12-22", "change": "acceptance[4].verify: the adopted-row list gains showcase_invoice_line. QA record #42740 read it. Not re-run", "ref": "#42853" }
       ]
     },
     {
@@ -159,7 +160,7 @@
       "title": "Write-path guards: readonly strip, owner_id forge/transfer denied, bulk validation",
       "since": "v16",
       "status": "active",
-      "revision": 10,
+      "revision": 11,
       "priority": "P0",
       "surface": "api",
       "personas": [
@@ -180,7 +181,7 @@
         "PATCH the same contact with {\"lead_score\": 99}; GET again",
         "as Alice: POST /api/v1/data/showcase_private_note {\"title\": \"planted\", \"owner_id\": \"<Bob's id>\"} (insert forge); then POST a note with {\"owner_id\": \"<Alice's own id>\"} (explicit self-owner); then PATCH her own note with {\"owner_id\": \"<Bob's id>\"} (transfer) and with {\"owner_id\": null} (disown)",
         "as Alice: POST /api/v1/data/showcase_private_note/createMany with a BARE JSON ARRAY of 3 records carrying no owner_id (e.g. [{\"title\": \"bulk 1\"}, …]) — the body is the array itself; a {\"records\": […]} wrapper answers 400 VALIDATION_FAILED ('the body must be a JSON array of record objects'); GET them back and read owner_id on each",
-        "as admin: set an invoice to status 'paid', then PATCH its tax_rate and a line's quantity — the closed-state lock (ADR-0162; updateMany over a set including the paid invoice's line, the #3042 bulk shape). updateMany is id-based: the body is {\"records\": [{\"id\": \"<line id>\", \"data\": {…}}, …]} — a {where, data} body answers 400 VALIDATION_FAILED naming `records`",
+        "as admin: set an invoice to status 'paid' (sending issued_on and paid_on with it, both required once it is paid, and a currency_code on an invoice whose line carries a unit_price), then PATCH its tax_rate and a line's quantity — the closed-state lock (ADR-0162; updateMany over a set including the paid invoice's line, the #3042 bulk shape). updateMany is id-based: the body is {\"records\": [{\"id\": \"<line id>\", \"data\": {…}}, …]} — a {where, data} body answers 400 VALIDATION_FAILED naming `records`",
         "bulk-update a set where some rows violate a validation rule (e.g. showcase_invoice_line quantity below min 0 on some rows only) via POST /api/v1/data/showcase_invoice_line/updateMany {\"records\": [{\"id\", \"data\"}, …], \"options\": {\"continueOnError\": true}}; read the per-row outcome. ⚠️ Without options.continueOnError the bulk run stops at the FIRST failure (the BatchOptionsSchema default): rows before it are applied, the failing row carries its own error and every later row reports errors[0].code NOT_ATTEMPTED — so put a compliant row AFTER the violating one and send continueOnError true for the mixed-outcome leg; the default run is the stop-at-first-failure shape, also worth one capture"
       ],
       "acceptance": [
@@ -229,7 +230,7 @@
       ],
       "negative": [
         "run the forge/transfer clauses as ADMIN too and confirm they SUCCEED where legitimately privileged — the guard must gate on privilege, not break the admin path (wrong-persona trap, both sides)",
-        "isSystem writes must still set readonly fields (A1's isSystem carve-out): verify via an objectql write with context {isSystem:true} that lead_score IS settable system-side. No REST door reaches an in-process isSystem write, by design, so score this from the two objectql pins `automated` names for it (the exemption is one engine function, gated on isSystem, for every object)"
+        "isSystem writes must still set readonly fields (A1's isSystem carve-out): verify via an objectql write with context {isSystem:true} that lead_score IS settable system-side. No REST door reaches an in-process isSystem write, by design, so score this from the two objectql pins `automated` names for it (the exemption is one engine function, gated on isSystem, for every object). On a run whose database is a server (Postgres, MySQL) an engine script over the same database can drive it live as well"
       ],
       "automated": {
         "kind": "dogfood",
@@ -296,7 +297,8 @@
           "ref": "#26571"
         },
         { "revision": 9, "date": "2026-11-08", "change": "The invite step presents the invitation: under invite_only a self-serve sign-up is admitted only by the invitation it presents, so the sign-up sends the id invite-member answered as invitationId beside the email, and the address alone answers 403 SELF_REGISTRATION_CLOSED. Prose only; no clause changed" },
-        { "revision": 10, "date": "2026-12-08", "change": "acceptance[5] (clause and verify), the invoice fixture line, steps[5] and automated.ref re-worded to the closed-state answer. PR #38917 made a paid showcase invoice a declared closed state (closedStates { status: ['paid'] }, ADR-0162), so a caller's write to it or its lines answers 409 RECORD_LOCKED before the readonlyWhen strip, and that PR re-pointed showcase-readonly-when-parent.dogfood.test.ts to RECORD_LOCKED and a failed row. The showcase no longer shows the per-row readonlyWhen strip; the clause now scores the closed-state lock, and the strip is cited at its engine pin. Read at base 2e3666d3", "ref": "#38987" }
+        { "revision": 10, "date": "2026-12-08", "change": "acceptance[5] (clause and verify), the invoice fixture line, steps[5] and automated.ref re-worded to the closed-state answer. PR #38917 made a paid showcase invoice a declared closed state (closedStates { status: ['paid'] }, ADR-0162), so a caller's write to it or its lines answers 409 RECORD_LOCKED before the readonlyWhen strip, and that PR re-pointed showcase-readonly-when-parent.dogfood.test.ts to RECORD_LOCKED and a failed row. The showcase no longer shows the per-row readonlyWhen strip; the clause now scores the closed-state lock, and the strip is cited at its engine pin. Read at base 2e3666d3", "ref": "#38987" },
+        { "revision": 11, "date": "2026-12-22", "change": "steps[5]: the paid status requires issued_on and paid_on (examples/app-showcase/src/data/objects/invoice.object.ts, requiredWhen), and a line with a unit price needs a currency on its invoice. negative[1]: a server driver leaves an engine script a way in, so the system write can be read live there. QA record #42740 and QA record #42725 read both. Not re-run", "ref": "#42853" }
       ]
     },
     {
@@ -534,7 +536,7 @@
       "title": "CRUD × permission-set matrix: every access-matrix.json row holds — allowed verbs succeed, withheld verbs 403, VAMA bounded",
       "since": "v15",
       "status": "active",
-      "revision": 14,
+      "revision": 15,
       "priority": "P0",
       "surface": "api",
       "personas": [
@@ -557,7 +559,7 @@
       },
       "steps": [
         "boot the showcase on its own port and DB; admin session; for each permission set in access-matrix.json create a fresh member (unique email) and grant exactly that set with one sys_user_permission_set row. A live run writes it as the admin over HTTP: POST /api/v1/data/sys_user_permission_set {\"user_id\": MEMBER_ID, \"permission_set\": SET_NAME} answers 201 and the grant takes effect (QA run #28545; the object declares create among its apiMethods, packages/plugins/plugin-security/src/objects/sys-user-permission-set.object.ts). The pins insert the same row in system context (showcase-permission-zoo.dogfood.test.ts, showcase-crud-persona-matrix.dogfood.test.ts). ⚠️ the stock showcase declares no auth.audience, so its posture is the invite_only default and an uninvited POST /api/v1/auth/sign-up/email answers 403 SELF_REGISTRATION_CLOSED: mint each member by an admin POST /api/v1/auth/organization/invite-member for that address first (the sign-up presents the id it answers as invitationId; the address alone is refused), or by an admin POST /api/v1/auth/admin/create-user, which answers mustChangePassword:true",
-        "as admin (or a helper member), seed one FOREIGN-owned probe row per object under test (e.g. a showcase_private_note, showcase_inquiry, showcase_invoice + line, showcase_announcement owned by someone other than the persona)",
+        "as admin (or a helper member), seed one FOREIGN-owned probe row per object under test (e.g. a showcase_private_note, showcase_inquiry, showcase_invoice + line, showcase_announcement owned by someone other than the persona). An expense line's payload hangs off a DRAFT showcase_expense_report: create one, because an approval can lock the seeded reports",
         "for every row of access-matrix.json drive all four verbs as that persona: POST /api/v1/data/<object> {minimal valid payload}, GET /api/v1/data/<object> + GET /api/v1/data/<object>/<probe id>, PATCH /api/v1/data/<object>/<own or probe id>, DELETE /api/v1/data/<object>/<id> — capture status + the top-level body.code for each cell (acceptance[1])",
         "for rows with viewAllRecords:true (auditor on showcase_inquiry/showcase_invoice/showcase_invoice_line/showcase_private_note): GET the foreign probe by id and list; for the SAME objects re-run as a persona whose row says viewAllRecords:false",
         "for rows with modifyAllRecords:true (ops on showcase_announcement): PATCH the foreign-owned announcement; re-run the same PATCH as member_default (modifyAllRecords:false)",
@@ -707,7 +709,8 @@
           "ref": "#28545"
         },
         { "revision": 13, "date": "2026-11-08", "change": "The invite step presents the invitation: under invite_only a self-serve sign-up is admitted only by the invitation it presents, so the sign-up sends the id invite-member answered as invitationId beside the email, and the address alone answers 403 SELF_REGISTRATION_CLOSED. Prose only; no clause changed" },
-        { "revision": 14, "date": "2026-12-19", "change": "automated.ref: `objectstack verify --rls` boots its own in-memory SQLite stack, so on a server-driver run it scores the object-level half for the in-memory leg only. QA runs #41870 and #41871, at ce0c0e20; re-read against main at 4cbf301e (harness.ts bootStack). Parked on #41775 by comment 7828266788", "ref": "#41775" }
+        { "revision": 14, "date": "2026-12-19", "change": "automated.ref: `objectstack verify --rls` boots its own in-memory SQLite stack, so on a server-driver run it scores the object-level half for the in-memory leg only. QA runs #41870 and #41871, at ce0c0e20; re-read against main at 4cbf301e (harness.ts bootStack). Parked on #41775 by comment 7828266788", "ref": "#41775" },
+        { "revision": 15, "date": "2026-12-22", "change": "steps[1]: an expense line's parent must be a draft expense report, and an approval can lock the seeded ones. QA record #42725 and QA record #42740 read it. Not re-run", "ref": "#42853" }
       ]
     },
     {
@@ -2679,7 +2682,7 @@
       "title": "A session with no active organization is a LEGAL state with fail-closed semantics: tenant-scoped reads resolve to nothing, tenant-scoped writes are refused loudly naming the missing org, and nothing is ever NULL-stamped",
       "since": "v17",
       "status": "active",
-      "revision": 14,
+      "revision": 15,
       "priority": "P0",
       "surface": "api",
       "personas": [
@@ -2707,7 +2710,7 @@
       "steps": [
         "establish the state and PROVE it: obtain a session whose `activeOrganizationId` is null, and cite the evidence (session row / session endpoint payload) — do not infer the state from the symptom you are about to test",
         "read a tenant-scoped object over the data API with that session",
-        "write (create) a row on a tenant-scoped object with that session",
+        "write (create) a row on a tenant-scoped object with that session; a batch create answers 207 with the refusal inside its row, and showcase_private_note needs a title",
         "immediately read back, as the SAME caller, anything the write may have produced",
         "query the underlying table as admin for rows whose tenant column is NULL, before and after the write attempt",
         "repeat the read and the write against a NON-tenant-scoped object to bound the blast radius. Read sys_user (GET /api/v1/data/sys_user; the everyone baseline grants a member that read). ⛔ Not showcase_ext_customer: on a walled boot it answers a member 403 by object permission, so it cannot show a non-tenant read working (QA runs #41870 and #41871, at ce0c0e20). Each organization created on a walled boot gets its own showcase seed rows (about ten), so take the NULL-tenant counts of steps[4] after every organization the run needs exists",
@@ -2761,7 +2764,7 @@
         {
           "clause": "walled `group` leg: a member whose membership set is NON-EMPTY and whose session has no active organization never gets a 5xx on a tenant-scoped create, and nothing is stamped with a NULL organization_id. Which answer `group` gives — the write lands in a member organization, or a 4xx refusal — is #24784's to decide; this clause asserts only those two facts. Red until #24784 lands",
           "oracle": "api",
-          "verify": "step-9 create on the live walled group boot: status is NOT 5xx (500 ERR_SYSTEM_WRITE_ORGANIZATION_REQUIRED, logged '[REST] Unhandled error: SystemWriteOrganizationRequiredError', is the #24784 shape); the admin-side NULL-or-empty organization_id count for showcase_task is identical before and after; and if the create answered 2xx, the row it produced carries a real organization_id the member belongs to. Score it only from that live boot: the automated.ref pin's group CONTROL stops above the engine (RUNNER rule 6), so it cannot score this clause",
+          "verify": "step-9 create on the live walled group boot: status is NOT 5xx (500 ERR_SYSTEM_WRITE_ORGANIZATION_REQUIRED, logged '[REST] Unhandled error: SystemWriteOrganizationRequiredError', is the #24784 shape); the admin-side NULL-or-empty organization_id count for showcase_task is identical before and after; and if the create answered 2xx (it does when the body names one of the caller's own organizations), the row it produced carries a real organization_id the member belongs to. Score it only from that live boot: the automated.ref pin's group CONTROL stops above the engine (RUNNER rule 6), so it cannot score this clause",
           "evidence": "the get-session payload + the create response, quoted + both NULL counts + the produced row's organization_id when the create landed"
         }
       ],
@@ -2852,7 +2855,8 @@
         },
         { "revision": 12, "date": "2026-11-14", "change": "producer (1) has a door again (ledger row 208 of #32908): personas[0], fixtures.requires[1] and knownGaps[0] mint the member-less user by removing a create-user member's membership and signing it in afresh (ADR-0093 D7), replayed by the new `walled-boot --member-less` flag of scripts/qa/qa-fixture.mjs and measured live on isolated and group invite-only boots. Those legs no longer record blocked(fixture)", "ref": "#33351" },
         { "revision": 13, "date": "2026-12-09", "change": "acceptance[4].verify re-pointed to ruling 7535247132 on #40440 (PR #40527, ADR-0057 §3.6 amended): no boot provisions a telemetry sibling by default any more, so the raw sys_audit_log rows are in the primary file DB, or in the OS_TELEMETRY_DB file when the boot sets one. No clause changed. Read from source (packages/cli/src/utils/telemetry-datasource.ts), not driven live", "ref": "#40529" },
-        { "revision": 14, "date": "2026-12-19", "change": "steps[5] and acceptance[5].verify name sys_user as the non-tenant read: showcase_ext_customer answers a member 403 by object permission on a walled boot, so it is no read to bound the blast radius with; steps[5] notes that each organization a walled boot creates gets its own showcase seed rows. QA runs #41870 and #41871, at ce0c0e20. Parked on #41775 by comment 7828266788", "ref": "#41775" }
+        { "revision": 14, "date": "2026-12-19", "change": "steps[5] and acceptance[5].verify name sys_user as the non-tenant read: showcase_ext_customer answers a member 403 by object permission on a walled boot, so it is no read to bound the blast radius with; steps[5] notes that each organization a walled boot creates gets its own showcase seed rows. QA runs #41870 and #41871, at ce0c0e20. Parked on #41775 by comment 7828266788", "ref": "#41775" },
+        { "revision": 15, "date": "2026-12-22", "change": "acceptance[7].verify, steps[2]: under group a create that names one of the caller's own organizations lands 201, which is the membership wall working, and a batch answers 207 with the refusal in its row. QA record #42740 and QA record #42725 read them. Not re-run", "ref": "#42853" }
       ]
     },
     {
@@ -3435,7 +3439,7 @@
       "title": "The /auth/me/permissions aggregation (and its /auth/me/localization + /me/apps siblings) mirrors server-side enforcement in both directions — and the trio's anonymous 200 is the deliberate exception to the 401 floor",
       "since": "v15",
       "status": "active",
-      "revision": 4,
+      "revision": 5,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -3503,7 +3507,7 @@
         {
           "clause": "localization is RESOLVED without a setup gate: an ordinary member's /auth/me/localization answers 200 with currency/locale/timezone keys carrying the deployment cascade's own answers — the SETTINGS surface is setup-gated, the resolved defaults deliberately are not. \"Nulls legal\" no longer holds for all three (#15387, which repaired a resolver that carried none of them and made the endpoint answer null for currency AND timezone to every authenticated caller): locale and timezone ALWAYS answer, on cascade floors en-US / UTC, so a null for either is a FAIL and a regression of that repair. currency is the one key with no floor — null there is legal, and only when the deployment configures no localization.currency",
           "oracle": "api",
-          "verify": "member trace carries authenticated:true plus the three keys, with timezone and locale non-null; configure localization.currency and localization.timezone and re-trace — both must move to the configured values (an unmoved trace is the #15387 defect, not a pass)",
+          "verify": "member trace carries authenticated:true plus the three keys, with timezone and locale non-null; configure localization.currency and localization.timezone and re-trace (the stock showcase pins the currency with OS_LOCALIZATION_CURRENCY, so its write answers 409 SETTINGS_LOCKED: read the currency half on a boot whose environment names another currency or none) — both must move to the configured values (an unmoved trace is the #15387 defect, not a pass)",
           "evidence": "the trace"
         },
         {
@@ -3564,6 +3568,12 @@
           "date": "2026-10-26",
           "change": "Three checklist-accuracy findings of Tier 1 record #25815, re-read on main b4199c96. a2: me-apps-and-everyone-baseline.dogfood.test.ts asserts only the member side of the gated-app clause. a3: the anonymous trio's 200 shapes are pinned only on a bare HonoServerPlugin with no auth service or gate, and the dogfood anonymous /me/apps case reads the body without the status. a5: packages/plugins/plugin-hono-server/src/current-user-endpoints-localization.test.ts (locale/timezone floors, unit) joins automated.ref. The STILL MANUAL list names the first two. No clause or status changed",
           "ref": "#25835"
+        },
+        {
+          "revision": 5,
+          "date": "2026-12-22",
+          "change": "acceptance[5].verify: the stock showcase environment pins the currency (OS_LOCALIZATION_CURRENCY), so its settings write answers 409 SETTINGS_LOCKED and the currency half needs a boot without that pin. QA record #42715 read it. Not re-run",
+          "ref": "#42853"
         }
       ]
     },

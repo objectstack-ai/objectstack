@@ -225,11 +225,36 @@ contradicts it, and correct it here when it does.
   time, 200 after), then `PUT /api/v1/meta/<type>/<name>?package=com.example.showcase.custom`
   with the item's body plus `overrides: { package: 'com.example.showcase', basedOn: '0.1.0' }`;
   revert with `DELETE /api/v1/meta/<type>/<name>?package=com.example.showcase.custom`.
-  A fresh name no package ships still writes package-less (200). The same shape on
-  `object`, `field`, `hook`, `seed`, `mapping` or `flow` stays refused as before.
+  The same shape on `object`, `field`, `hook`, `seed`, `mapping` or `flow` stays
+  refused as before. A NEW name needs a package too: see the next entry.
   ⛔ Do not record such a step as `blocked(environment)` on a "the showcase package is
   read-only" assumption: the pair is the door, and the read-only-package lock the
   console renders is a *different* gate (see `access-security.readonly-package-locks-studio`).
+
+- **A metadata save of a new name names a package, always; and `POST /api/v1/automation`
+  is retired.** Without `?package=`, any `PUT /api/v1/meta/TYPE/NAME` that would create an
+  item answers **422 `WRITABLE_PACKAGE_REQUIRED`** (ADR-0070 D1, #38174;
+  `packages/metadata-protocol/src/protocol-packageless-create.ts`). Two packages serve a
+  run: the showcase's pair, after `POST
+  /api/v1/packages/com.example.showcase/ensure-customization`, with
+  `?package=com.example.showcase.custom` (a new OBJECT there is named
+  `showcase_custom_…`, or `NAMESPACE_PREFIX` refuses it); or a scratch package of the run's
+  own, whose namespace no other package holds. A flow is created the same way, `PUT
+  /api/v1/meta/flow/NAME?package=PKG`; a flow triggered on an app's object needs a package
+  that declares the app's package as a dependency, which the pair does. `POST
+  /api/v1/automation` answers `404 ENDPOINT_NOT_FOUND`, and a step that still names it is
+  stale text, not a product fault.
+
+- **A form is an item of its own type** (ADR-0159, protocol 19): `/api/v1/meta/form/NAME`,
+  its name qualified by its object (`showcase_task.wizard`). A view container's `form` and
+  `formViews` are refused 422 by name. An object's own New and Edit forms are laid out by
+  its field groups; a named form opens where an action or `/forms/NAME` asks for it.
+
+- **The console from 768 px up draws no top bar inside an app** (#36112). Search, the bell
+  and the account menu are in the sidebar, a collapsed sidebar is hidden rather than an icon
+  rail, and header crumbs exist only from 640 to 767 px. The bell opens the inbox as a page;
+  the inbox panel is the narrow screen's (#36741). A list row's actions are its right-click
+  menu (`data-testid="row-context-menu"`, #35554), with no `⋯` button at rest.
 
 - **A fresh organization's Home carries a first-run checklist for the administrator; no
   dialog opens over any page.** Until objectstack#30206 a one-time "Set the default
