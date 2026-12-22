@@ -3,19 +3,36 @@
  *
  * The `data-table` part carries the query, never rows; the table reads its
  * rows through the viewer's data source on every open, a page at a time.
+ *
+ * objectstack#43425 — the part is transient: after a reload the table is read
+ * back off the stored `query_records` result that carries the same query.
  */
 import { describe, it, expect, vi, beforeAll } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, renderHook, screen, waitFor, fireEvent } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import React from 'react';
+import { PLATFORM_TOOLS_BY_PACKAGE } from '@objectstack/spec/ai';
 import { ActionProvider, SchemaRendererProvider } from '@object-ui/react';
 
 import { AnswerTable } from '../chat/answerTable';
 import { ListLinkContext } from '../recordLink';
 import { storedAnswerData, uiMessageToChatMessage } from '../mapMessages';
 import { CHAT_TABLE_MAX_COLUMNS, extractTables, storedAnswerParts, TABLE_PART_TYPE } from '../toolResultParsers';
+import { useObjectChat, type UseObjectChatOptions } from '../useObjectChat';
 import type { ChatTable } from '../chat/types';
 
+// Stands in for the AI SDK store: what the hook puts in is what it maps back.
+vi.mock('@ai-sdk/react', () => ({
+  useChat: (opts: { messages?: unknown[] }) => ({
+    messages: opts.messages ?? [],
+    status: 'ready',
+    error: undefined,
+    sendMessage: vi.fn(),
+    regenerate: vi.fn(),
+    stop: vi.fn(),
+    setMessages: vi.fn(),
+  }),
+}));
 
 beforeAll(() => {
   if (!Element.prototype.hasPointerCapture) Element.prototype.hasPointerCapture = vi.fn(() => false) as never;
@@ -214,5 +231,143 @@ describe('<AnswerTable> reads live, as the viewer (objectstack#40182)', () => {
     renderTable(afterReload, restored);
     await waitFor(() => expect(reads(afterReload).length).toBeGreaterThan(0));
     await waitFor(() => expect(screen.getByText('Task 0')).toBeInTheDocument());
+  });
+});
+
+describe('the table a stored `query_records` result carries (objectstack#43425)', () => {
+  type Parts = Parameters<typeof extractTables>[0];
+  const OTHER: ChatTable = { ...TABLE, object: 'showcase_project', columns: ['name'] };
+
+  /** The result as the server stores it: one JSON string, the model's own preview beside the table. */
+  const output = (table?: unknown) => ({
+    type: 'text',
+    value: JSON.stringify({
+      count: 20,
+      total: TOTAL,
+      ...(table === undefined ? {} : { table }),
+      columnStats: { hours: { min: 0.5, max: 8 } },
+      columns: ['preview_only'],
+      rows: [['Preview row']],
+      note: 'The first 20 records.',
+    }),
+  });
+  let call = 0;
+  const stored = (table?: unknown, toolName = 'query_records') => ({
+    type: `tool-${toolName}`,
+    toolCallId: `tc-${++call}`,
+    toolName,
+    state: 'output-available',
+    output: output(table),
+  });
+  const live = (table: ChatTable, id = 't1') => ({ type: TABLE_PART_TYPE, id, data: table });
+  const tablesOf = (...parts: unknown[]) => extractTables(parts as Parts);
+
+  it('gives exactly the table the live part gives, in both tool part forms, and none of the preview', () => {
+    const fromLivePart = tablesOf(live(TABLE));
+    expect(fromLivePart).toEqual([TABLE]);
+    expect(tablesOf(stored(TABLE))).toEqual(fromLivePart);
+    expect(tablesOf({ ...stored(TABLE), type: 'dynamic-tool' })).toEqual(fromLivePart);
+    expect(JSON.stringify(tablesOf(stored(TABLE)))).not.toMatch(/preview/i);
+  });
+
+  it('a message with the live part as well has one table: the live one', () => {
+    const asked = { ...TABLE, total: 5 };
+    expect(tablesOf(stored(TABLE), live(asked))).toEqual([asked]);
+    expect(tablesOf(live(asked), stored(OTHER))).toEqual([asked]);
+  });
+
+  it('a result without `table`, and another tool\'s result with one, give none, and warn of nothing', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(tablesOf(stored())).toBeUndefined();
+      expect(tablesOf(stored(TABLE, 'aggregate_data'))).toBeUndefined();
+      expect(tablesOf({ ...stored(TABLE, 'aggregate_data'), type: 'dynamic-tool' })).toBeUndefined();
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('refuses a stored table with an unknown key or a nested filter group, says where it stood, and keeps the answer', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const nested = { logic: 'or', conditions: [TABLE.filter] };
+      for (const refused of [{ ...TABLE, rows: [['Secret deal']] }, { ...TABLE, view: 'all' }, { ...TABLE, filter: nested }, null]) {
+        const msg = uiMessageToChatMessage({
+          id: 'a1',
+          role: 'assistant',
+          parts: [stored(refused), { type: 'text', text: 'Open tasks:' }] as never,
+        });
+        expect(msg.tables).toBeUndefined();
+        expect(msg.content).toBe('Open tasks:');
+      }
+      expect(warn).toHaveBeenCalledTimes(4);
+      expect(String(warn.mock.calls[0][0])).toContain('query_records');
+      expect(String(warn.mock.calls[0][0])).not.toContain(TABLE_PART_TYPE);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('reads that show the same records are one table: the last one, where the first stood', () => {
+    const conditions = [
+      { field: 'status', operator: 'equals', value: 'open' },
+      { field: 'owner', operator: 'is_empty' },
+    ];
+    const first: ChatTable = { ...TABLE, filter: { logic: 'and', conditions } };
+    const again: ChatTable = {
+      ...TABLE,
+      filter: { logic: 'and', conditions: [...conditions].reverse() },
+      sort: [{ field: 'name', order: 'desc' }],
+    };
+    expect(tablesOf(stored(first), stored(OTHER), stored(again))).toEqual([again, OTHER]);
+    // An unfiltered read repeated is one table too.
+    const { filter: _all, ...everything } = TABLE;
+    expect(tablesOf(stored(everything), stored(everything))).toEqual([everything]);
+  });
+
+  it('CONTROL: another object, value, logic or no filter at all is another table', () => {
+    const { filter: _all, ...everything } = TABLE;
+    const reads: ChatTable[] = [
+      TABLE,
+      OTHER,
+      { ...TABLE, filter: { logic: 'and', conditions: [{ field: 'status', operator: 'equals', value: 'done' }] } },
+      { ...TABLE, filter: { ...TABLE.filter!, logic: 'or' } },
+      everything,
+    ];
+    expect(tablesOf(...reads.map((table) => stored(table)))).toEqual(reads);
+  });
+
+  it('a live turn shows the same one table before the part arrives, and after', () => {
+    const text = { type: 'text', text: 'Open tasks:' };
+    const shown = (...parts: unknown[]) =>
+      uiMessageToChatMessage({ id: 'a1', role: 'assistant', parts: parts as never }, { streaming: true }).tables;
+    const result = stored(TABLE);
+    expect(shown(result)).toEqual([TABLE]);
+    expect(shown(result, live(TABLE))).toEqual([TABLE]);
+    expect(shown(result, live(TABLE), text)).toEqual([TABLE]);
+  });
+
+  it('a restored answer keeps its one table through the chat\'s own store', () => {
+    const restored: UseObjectChatOptions['initialMessages'] = [
+      { id: 'u1', role: 'user', content: 'List the open tasks' },
+      {
+        id: 'a1',
+        role: 'assistant',
+        content: 'Open tasks:',
+        tables: [TABLE],
+        toolInvocations: [
+          { toolCallId: 'tc-1', toolName: 'query_records', state: 'output-available', result: output(TABLE) },
+        ],
+      },
+    ];
+    const { result } = renderHook(() =>
+      useObjectChat({ api: 'https://example.test/api/v1/ai/agents/ask/chat', conversationId: 'c1', initialMessages: restored }),
+    );
+    expect(result.current.messages.map((m) => m.tables)).toEqual([undefined, [TABLE]]);
+  });
+
+  it('CONTROL: the tool name is one the platform registers', () => {
+    expect(PLATFORM_TOOLS_BY_PACKAGE['service-ai']).toContain('query_records');
   });
 });

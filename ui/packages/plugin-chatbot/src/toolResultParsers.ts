@@ -262,18 +262,39 @@ const TABLE_OBJECT_PATTERN = /^[a-z_][a-z0-9_]*$/;
 const TABLE_FIELD_PATTERN = /^[a-z_][a-z0-9_]*$/;
 
 /**
- * objectstack#40182 — an answer's live result tables, one per `data-table`
- * part, in arrival order. A part the contract refuses is dropped whole, never
+ * objectstack#40182 — an answer's live result tables, off its `data-table`
+ * parts, in arrival order. A part the contract refuses is dropped whole, never
  * drawn in part: a table without its filter would read every record.
+ *
+ * objectstack#43425 — the part is transient, so a message with no table part
+ * reads its tables off its `query_records` results instead
+ * ({@link tableFromToolResult}), as {@link extractCharts} does for charts: a
+ * live stream carries both, server history only the results.
+ *
+ * Tables that show the same records ({@link sameRecordsKey}) are one table: the
+ * LAST one, at the place of the FIRST, as the live stream replaces a part of
+ * the same id in place. So a read repeated, paged or sorted again is not drawn
+ * twice.
  */
 export function extractTables(parts: readonly AnyPart[]): ChatTable[] | undefined {
-  const tables: ChatTable[] = [];
-  for (const p of parts) {
-    if (p.type !== TABLE_PART_TYPE) continue;
-    const table = tableFromDescriptor((p as { data?: unknown }).data);
-    if (table) tables.push(table);
-  }
+  const live = parts.filter((p) => p.type === TABLE_PART_TYPE);
+  const read =
+    live.length > 0
+      ? live.flatMap((p) => tableFromDescriptor(p.data) ?? [])
+      : parts.flatMap((p) => tableFromToolResult(p) ?? []);
+  // A Map keeps a replaced entry at the place its key was first set.
+  const tables = [...new Map(read.map((table) => [sameRecordsKey(table), table])).values()];
   return tables.length > 0 ? tables : undefined;
+}
+
+/**
+ * Which records a table shows: its object and its filter, the conditions in any
+ * order. Its sort, columns, total and ask time say how they are shown. The
+ * contract's conditions are flat, so there is no nested group to order.
+ */
+function sameRecordsKey({ object, filter }: ChatTable): string {
+  const conditions = (filter?.conditions ?? []).map((c) => JSON.stringify(c)).sort();
+  return JSON.stringify([object, filter?.logic, conditions]);
 }
 
 /** The keys a `data-table` part's `data` may carry, and the only ones. */
@@ -390,24 +411,50 @@ function isDev(): boolean {
 }
 
 /**
- * Narrow one `data-table` part's `data` to a {@link ChatTable}, or refuse it.
+ * Narrow one table descriptor (a `data-table` part's `data`, or the `table` a
+ * `query_records` result persisted) to a {@link ChatTable}, or refuse it.
  * Closed at every level: a key the contract does not name — on the part, on
  * its `filter` envelope, or on any condition — refuses the part, so no
  * producer can store rows through it. A refusal warns in dev mode, naming
- * why, since the table then simply is not drawn.
+ * why and which of the two `carrier`s held it, since the table then simply is
+ * not drawn.
  */
-export function tableFromDescriptor(d: unknown): ChatTable | undefined {
+export function tableFromDescriptor(
+  d: unknown,
+  carrier = `a \`${TABLE_PART_TYPE}\` part`,
+): ChatTable | undefined {
   const read = readTable(d);
   if ('refused' in read) {
     if (isDev()) {
       console.warn(
-        `[@object-ui/plugin-chatbot] a \`${TABLE_PART_TYPE}\` part was refused and is not drawn: ${read.refused}. ` +
-          'Fix it at the producer: the part carries the query (object, filter, sort, columns, total, askedAt), never rows.',
+        `[@object-ui/plugin-chatbot] ${carrier} was refused and is not drawn: ${read.refused}. ` +
+          'Fix it at the producer: it carries the query (object, filter, sort, columns, total, askedAt), never rows.',
       );
     }
     return undefined;
   }
   return read;
+}
+
+/**
+ * The tool whose result persists a table. Like {@link VISUALIZE_DATA_TOOL}, a
+ * member of the spec's `PLATFORM_TOOLS_BY_PACKAGE['service-ai']` with no
+ * constant of its own; `answerTable-40182.test.tsx` pins the spelling to it.
+ */
+const QUERY_RECORDS_TOOL = 'query_records';
+
+/**
+ * objectstack#43425 — the ONE reader of the table a `query_records` result
+ * persisted: one JSON string whose `table` key holds the very descriptor the
+ * streamed part carried as `data`. Its top-level `columns` and `rows` are a
+ * preview cut for the model and are never drawn, and a result without `table`
+ * showed none.
+ */
+function tableFromToolResult(p: AnyPart): ChatTable | undefined {
+  const toolName = p.type === 'dynamic-tool' ? p.toolName : p.type?.replace(/^tool-/, '');
+  if (toolName !== QUERY_RECORDS_TOOL) return undefined;
+  const table = parseResultEnvelope(p.output ?? p.result)?.table;
+  return table === undefined ? undefined : tableFromDescriptor(table, `the \`table\` of a \`${QUERY_RECORDS_TOOL}\` result`);
 }
 
 /**

@@ -3,13 +3,29 @@
 // AiChatPage reads a dropped spreadsheet through `import('@object-ui/plugin-grid')`; load it
 // here so collection pays that transform, not a clocked case (check-test-source-alias).
 import '@object-ui/plugin-grid';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import { renderHook } from '@testing-library/react';
+import { useObjectChat } from '@object-ui/plugin-chatbot';
 import { hydratedMessagesToChatMessages } from '../AiChatPage';
 import {
   aiMessageRowsToServerMessages,
+  sanitizeChatMessagesForCache,
   toUIMessages,
   type HydratedUIMessage,
 } from '../../../hooks/useChatConversation';
+
+// Stands in for the AI SDK store: what the hook puts in is what it maps back.
+vi.mock('@ai-sdk/react', () => ({
+  useChat: (opts: { messages?: unknown[] }) => ({
+    messages: opts.messages ?? [],
+    status: 'ready',
+    error: undefined,
+    sendMessage: vi.fn(),
+    regenerate: vi.fn(),
+    stop: vi.fn(),
+    setMessages: vi.fn(),
+  }),
+}));
 
 function assistantWith(parts: HydratedUIMessage['parts']): HydratedUIMessage[] {
   return [{ id: 'm1', role: 'assistant', parts }];
@@ -369,5 +385,126 @@ describe('AiChatPage hydration — a turn\'s citations land on its answer (objec
     expect(chat[2].recordCitations).toEqual([own]);
     const [single] = hydratedMessagesToChatMessages([citeRow('a9', { citations: [CITATION] })]);
     expect(single.recordCitations).toEqual([CITATION]);
+  });
+});
+
+describe('AiChatPage hydration — a reloaded answer keeps its live tables (objectstack#43425)', () => {
+  type Rows = NonNullable<Parameters<typeof toUIMessages>[0]>;
+  type Chat = ReturnType<typeof hydratedMessagesToChatMessages>;
+  const CONDITIONS = [
+    { field: 'billable', operator: 'equals', value: true },
+    { field: 'hours', operator: 'greater_than', value: 1 },
+  ];
+  const ENTRIES = {
+    object: 'fr_time_entry',
+    filter: { logic: 'and', conditions: CONDITIONS },
+    sort: [{ field: 'work_date', order: 'desc' }],
+    columns: ['project', 'hours'],
+    total: 4538,
+    askedAt: '2026-12-22T18:16:29.221Z',
+  };
+  /** The same records read again, sorted another way and with the conditions the other way round. */
+  const ENTRIES_AGAIN = {
+    ...ENTRIES,
+    filter: { logic: 'and', conditions: [...CONDITIONS].reverse() },
+    sort: [{ field: 'hours', order: 'asc' }],
+  };
+  const PROJECTS = { object: 'fr_project', columns: ['name'], total: 41, askedAt: ENTRIES.askedAt };
+  const TEXT = 'There are 4,538 billable entries; the full list is in the table below.';
+
+  /** One turn as the server returns it: per read a call row and its `tool` row, then the answer. */
+  const turn = (n: number, tables: unknown[], turnId?: string): Rows => {
+    const stamp = turnId ? { turnId } : {};
+    return [
+      { id: `u${n}`, role: 'user', content: 'List all billable time entries', ...stamp },
+      ...tables.flatMap((table, i): Rows => {
+        const call = { toolCallId: `tc-${n}-${i}`, toolName: 'query_records' };
+        const value = JSON.stringify({ count: 20, total: 4538, table, columns: ['preview_only'], rows: [['Preview row']] });
+        return [
+          { id: `a${n}-${i}`, role: 'assistant', content: [{ type: 'tool-call', ...call, input: {} }], ...stamp },
+          {
+            id: `t${n}-${i}`,
+            role: 'tool',
+            content: [{ type: 'tool-result', ...call, output: { type: 'text', value } }],
+            ...stamp,
+          },
+        ];
+      }),
+      { id: `a${n}`, role: 'assistant', content: TEXT, ...stamp },
+    ];
+  };
+  const reload = (rows: Rows) => hydratedMessagesToChatMessages(toUIMessages(rows));
+  /** Each assistant message's text and tables, in order. */
+  const answers = (chat: ReadonlyArray<Pick<Chat[number], 'role' | 'content' | 'tables'>>) =>
+    chat.filter((m) => m.role === 'assistant').map((m) => ({ text: m.content, tables: m.tables }));
+  /** The restored thread as the chat draws it: through `useObjectChat`'s store and its live mapper. */
+  const drawn = (chat: Chat) =>
+    renderHook(() =>
+      useObjectChat({ api: 'https://example.test/api/v1/ai/agents/ask/chat', conversationId: 'c1', initialMessages: chat }),
+    ).result.current.messages as unknown as Chat;
+
+  const CASES: Array<[string, unknown[], unknown[]]> = [
+    ['one read', [ENTRIES], [ENTRIES]],
+    ['the same records read twice: one table, the last', [ENTRIES, ENTRIES_AGAIN], [ENTRIES_AGAIN]],
+    ['two different reads: two tables, in order', [ENTRIES, PROJECTS], [ENTRIES, PROJECTS]],
+    ['a repeat after another read keeps its place', [ENTRIES, PROJECTS, ENTRIES_AGAIN], [ENTRIES_AGAIN, PROJECTS]],
+  ];
+
+  it.each(CASES)('rows of one turn (folded into one message): %s', (_name, reads, expected) => {
+    const chat = reload(turn(1, reads, 'turn-1'));
+    expect(answers(chat)).toEqual([{ text: TEXT, tables: expected }]);
+    expect(answers(drawn(chat))).toEqual([{ text: TEXT, tables: expected }]);
+  });
+
+  it.each(CASES)('rows with no turn (separate messages), on the answer and on no round: %s', (_name, reads, expected) => {
+    const chat = reload(turn(1, reads));
+    const rounds = reads.map(() => ({ text: '', tables: undefined }));
+    expect(answers(chat)).toEqual([...rounds, { text: TEXT, tables: expected }]);
+    // …and drawn once: the chat's own mapper finds no second copy on a round.
+    expect(answers(drawn(chat))).toEqual([...rounds, { text: TEXT, tables: expected }]);
+  });
+
+  it('a round keeps the rest of its result, in the form it was stored in', () => {
+    const rows = turn(1, [ENTRIES]);
+    const round = reload(rows).find((m) => m.toolInvocations?.length)!;
+    const result = round.toolInvocations![0].result as { type: string; value: string };
+    expect(result.type).toBe('text');
+    expect(JSON.parse(result.value)).toEqual({ count: 20, total: 4538, columns: ['preview_only'], rows: [['Preview row']] });
+  });
+
+  it('a table stays in its own turn', () => {
+    const chat = reload([...turn(1, [ENTRIES]), ...turn(2, []), ...turn(3, [ENTRIES])]);
+    expect(answers(chat).filter((a) => a.text)).toEqual([
+      { text: TEXT, tables: [ENTRIES] },
+      { text: TEXT, tables: undefined },
+      { text: TEXT, tables: [ENTRIES] },
+    ]);
+  });
+
+  it('an answer that carries its own live tables gains no second copy of one, and keeps a round\'s other read', () => {
+    const live = (data: unknown) => ({ type: 'data-table', id: 't', data });
+    const withLive = (...tables: unknown[]) => {
+      const ui = toUIMessages(turn(1, tables));
+      ui[ui.length - 1].parts.push(live(ENTRIES));
+      return answers(hydratedMessagesToChatMessages(ui)).map((a) => a.tables);
+    };
+    expect(withLive(ENTRIES)).toEqual([undefined, [ENTRIES]]);
+    expect(withLive(PROJECTS)).toEqual([undefined, [PROJECTS, ENTRIES]]);
+  });
+
+  it('a stored table the contract refuses is not drawn, and the answer stands', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const chat = reload(turn(1, [{ ...ENTRIES, rows: [['Secret']] }]));
+      expect(answers(chat).at(-1)).toEqual({ text: TEXT, tables: undefined });
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('the browser cache of a reloaded thread restores the same tables', () => {
+    const chat = reload(turn(1, [ENTRIES, PROJECTS]));
+    const cached = JSON.parse(JSON.stringify(sanitizeChatMessagesForCache(chat)));
+    expect(answers(hydratedMessagesToChatMessages(cached)).at(-1)).toEqual({ text: TEXT, tables: [ENTRIES, PROJECTS] });
   });
 });
