@@ -11,12 +11,19 @@
  * refused or concurrent save) are said the way the positions pages say them.
  *
  * Placeholders are `{token}`, filled by `fill` (shared with the positions copy).
+ *
+ * The operation words (`obj.allowRead`, `obj.fieldReadable`, …), the record
+ * scopes (`scope.own`, …) and the app visibility values (`apps.hidden`, …) are
+ * not in this table: they are the served access vocabulary
+ * (`../accessVocabularyWords.ts`), the words the upgrade notices and the
+ * server's access notice say too, and the formatter answers them from it.
  */
 
 import * as React from 'react';
 import { isZhLocale } from '../../metadata-admin/schema-field-label.js';
 import { useMetadataLocale } from '../../metadata-admin/i18n.js';
 import { fill } from '../positions/positionsCopy.js';
+import { fillAccessWord, isAccessWordKey, useAccessWords, type AccessWordKey } from '../accessVocabularyWords.js';
 
 const EN = {
   'list.title': 'Permission sets',
@@ -69,24 +76,12 @@ const EN = {
   'tab.history': 'Change log',
 
   'obj.object': 'Object',
-  'obj.allowRead': 'Read',
-  'obj.allowCreate': 'Create',
-  'obj.allowEdit': 'Edit',
-  'obj.allowDelete': 'Delete',
-  'obj.readScope': 'Record scope (view)',
-  'obj.writeScope': 'Record scope (change)',
-  'obj.allowExport': 'Export',
-  'obj.allowTransfer': 'Transfer',
-  'obj.viewAllRecords': 'View all',
-  'obj.modifyAllRecords': 'Modify all',
   'obj.allTitle': 'Not limited by sharing rules',
   'obj.fields': 'Fields',
   'obj.all': 'All',
   'obj.fieldsAll': 'All visible',
   'obj.fieldsRestricted': '{n} fields restricted',
   'obj.field': 'Field',
-  'obj.fieldReadable': 'Readable',
-  'obj.fieldEditable': 'Editable',
   'obj.fieldDefault': '(fields not set individually follow the object permission)',
   'obj.restrictField': '+ Restrict a field',
   'obj.restrictPick': 'Choose a field',
@@ -97,11 +92,6 @@ const EN = {
   'obj.hint': '“Object default” = the object’s “who sees records by default” in the access overview.',
   'obj.wildcard': 'All objects',
   'scope.default': 'Object default',
-  'scope.own': 'Own',
-  'scope.own_and_reports': 'Own and reports',
-  'scope.unit': 'Own department',
-  'scope.unit_and_below': 'Department and below',
-  'scope.org': 'Whole organization',
 
   'sys.hint':
     'System functions all count as high privilege and cannot go into a set given to every member or to visitors, except functions an app declares. The list comes from the functions the platform and installed apps declare.',
@@ -144,10 +134,6 @@ const EN = {
   'apps.app': 'App',
   'apps.visibility': 'Visibility',
   'apps.unset': 'Not set',
-  'apps.hidden': 'Hidden',
-  'apps.visible': 'Shown',
-  'apps.default_on': 'Shown, and opened at first sign-in',
-  'apps.default_off': 'Shown, not opened by default',
   'apps.empty': 'No apps are installed.',
 
   'usage.positions': 'Positions ({n})',
@@ -362,9 +348,13 @@ const EN = {
   'list.positionOnlyTitle': 'The extra permissions of position “{position}”',
 };
 
-export type PermissionSetsCopyKey = keyof typeof EN;
+/** A key of this module's own table. */
+export type PermissionSetsTableKey = keyof typeof EN;
 
-const ZH: Record<PermissionSetsCopyKey, string> = {
+/** A key the formatter answers: this table's, or an access word's. */
+export type PermissionSetsCopyKey = PermissionSetsTableKey | AccessWordKey;
+
+const ZH: Record<PermissionSetsTableKey, string> = {
   'list.title': '权限集',
   'list.subtitle': '权限集是一组权限，通过岗位给到人。应用自带的权限集可以直接调整，也可以新建相似另做一份。',
   'list.search': '搜索权限集或应用',
@@ -411,24 +401,12 @@ const ZH: Record<PermissionSetsCopyKey, string> = {
   'tab.history': '调整记录',
 
   'obj.object': '对象',
-  'obj.allowRead': '读取',
-  'obj.allowCreate': '创建',
-  'obj.allowEdit': '编辑',
-  'obj.allowDelete': '删除',
-  'obj.readScope': '记录范围（看）',
-  'obj.writeScope': '记录范围（改）',
-  'obj.allowExport': '导出',
-  'obj.allowTransfer': '转移',
-  'obj.viewAllRecords': '查看全部',
-  'obj.modifyAllRecords': '修改全部',
   'obj.allTitle': '不受共享规则限制',
   'obj.fields': '字段',
   'obj.all': '全部',
   'obj.fieldsAll': '全部可见',
   'obj.fieldsRestricted': '{n} 个字段受限',
   'obj.field': '字段',
-  'obj.fieldReadable': '可读',
-  'obj.fieldEditable': '可编辑',
   'obj.fieldDefault': '（未单独设置的字段按对象权限）',
   'obj.restrictField': '＋ 限制一个字段',
   'obj.restrictPick': '选择字段',
@@ -439,11 +417,6 @@ const ZH: Record<PermissionSetsCopyKey, string> = {
   'obj.hint': '「按对象默认」= 访问总览里这个对象的「默认谁能看到记录」。',
   'obj.wildcard': '全部对象',
   'scope.default': '按对象默认',
-  'scope.own': '本人',
-  'scope.own_and_reports': '本人及下属',
-  'scope.unit': '本部门',
-  'scope.unit_and_below': '本部门及下级',
-  'scope.org': '全组织',
 
   'sys.hint':
     '系统功能都算高权限，不能放进会给全体成员或访客的权限集；应用声明的功能除外。清单来自平台和已安装应用声明的功能。',
@@ -485,10 +458,6 @@ const ZH: Record<PermissionSetsCopyKey, string> = {
   'apps.app': '应用',
   'apps.visibility': '可见',
   'apps.unset': '不设置',
-  'apps.hidden': '隐藏',
-  'apps.visible': '显示',
-  'apps.default_on': '显示，并在首次登录时打开',
-  'apps.default_off': '显示，不默认打开',
   'apps.empty': '没有已安装的应用。',
 
   'usage.positions': '岗位（{n}）',
@@ -700,19 +669,23 @@ const ZH: Record<PermissionSetsCopyKey, string> = {
 };
 
 /** The copy for one locale: `zh` for a Chinese locale, `en` otherwise. */
-export function permissionSetsCopy(locale: string): Record<PermissionSetsCopyKey, string> {
+export function permissionSetsCopy(locale: string): Record<PermissionSetsTableKey, string> {
   return isZhLocale(locale) ? ZH : EN;
 }
 
 export type PermissionSetsC = (key: PermissionSetsCopyKey, values?: Record<string, string | number>) => string;
 
-/** The copy in the designer locale, and a formatter over it. */
+/** The copy in the designer locale, the access words in the console's, and a formatter over both. */
 export function usePermissionSetsCopy(): { locale: string; c: PermissionSetsC } {
   const locale = useMetadataLocale();
   const table = permissionSetsCopy(locale);
+  const words = useAccessWords();
   const c = React.useCallback<PermissionSetsC>(
-    (key, values) => (values ? fill(table[key], values) : table[key]),
-    [table],
+    (key, values) => {
+      if (isAccessWordKey(key)) return fillAccessWord(words[key], values);
+      return values ? fill(table[key], values) : table[key];
+    },
+    [table, words],
   );
   return { locale, c };
 }
