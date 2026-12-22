@@ -430,6 +430,11 @@ of the card's words.
   parent, or any record the same user action changed in another write is not put back. A line's
   edit is its own save with its own pre-image, and this run holds only the record's.
 
+> **Note (2026-12-22, PR [#43386](https://github.com/objectstack-ai/objectstack/pull/43386)).** What
+> an approval's own save replaced stays its set. Where another approval overlapped it on the record
+> and ended without approving, its restore can also put back older values that approval left to it:
+> see the Note at the end of [R8](#r8--beside-adr-0044-the-revise-window).
+
 ### R3 — What a request holds: the prior values
 
 The card's item 2. **When a request opens, it stores the prior values of the set**: for each field
@@ -655,6 +660,57 @@ around the window.
   recall cancels the run, as today, and the restore is written before it does.
 - **The revision limit's automatic reject is a reject**
   ([R1](#r1--the-rule-and-the-transitions-it-acts-on)).
+
+> **Note (2026-12-22, PR [#43386](https://github.com/objectstack-ai/objectstack/pull/43386)) — two
+> approvals that overlap on one record.** The rules above speak of one approval. A returned
+> request does not hold its record, and neither does an approval that stands between two steps, so
+> another approval can open on the record before the first one ends. This Note adds what the
+> restore does then. It rewrites no sentence above, and where no other approval overlaps, every
+> rule stands as written. *Another approval* is one of another root run.
+>
+> 1. **A request that ends without its approval puts no value back where the record's values are
+>    another approval's.** They are once another approval has opened a request on the record after
+>    this approval opened its first one there, and was approved or has not ended. It does not
+>    matter whether the request that ends is `pending` or `returned`. An approval that was itself
+>    rejected or recalled does not count, and neither does one abandoned between two steps:
+>    neither approved anything, so the record goes back as
+>    [R1](#r1--the-rule-and-the-transitions-it-acts-on) says. The rule holds for a reject, the
+>    revision limit's reject, a recall, and the close of a request whose run ended.
+> 2. **The older values pass to that approval.** The approval that ends first leaves with it what
+>    its own restore would have put back: the set of
+>    [R2](#r2--which-values-the-fields-the-triggering-save-changed), grown as this section says. If
+>    that approval then ends without approving too, its restore writes the older values, so the
+>    record goes back to what it held before the first of them, in whatever order they end. If it
+>    is approved, its own values stay and nothing reads the older ones. Where several approvals
+>    overlap, the values pass on from one to the next in the same way.
+> 3. **Three things are not passed on:** a field that moved while the request that ends held the
+>    record ([R4](#r4--the-restore-write)); the status field the receiving approval mirrors onto;
+>    and, where the receiving approval is the older of the two, a field it already holds, since its
+>    own value is then the older one.
+> 4. **A prior value the set holds still never changes.** The values passed on stand beside the
+>    receiving request's prior values ([R3](#r3--what-a-request-holds-the-prior-values)) and not
+>    among them. The approver's view shows what that approval's own save replaced, as before. They
+>    are stored with the prior values and are under the same field-level redaction.
+> 5. **The status field.** A `returned` request that is closed writes it only where no approval
+>    opened after it mirrors onto the same field, an abandoned one again not counted. A `pending`
+>    request writes its own.
+>
+> [What this amendment does not reach](#what-this-amendment-does-not-reach) says of a second
+> approval started from inside the revise window that its prior values are the first submission's
+> and not the originals. That stays true of its prior values. By points 1 and 2 the record goes
+> back to the originals all the same where neither approval approves. ADR-0044's advice, to gate
+> the start condition on the mirrored status field, stands.
+>
+> **Limits.** The older values are passed on after the end of the first approval is recorded. Where
+> they cannot be read or written, that is logged and nothing else fails: the receiving approval
+> then puts back only what its own save replaced. An approval that opens between the reading and
+> the writes that follow it is not seen.
+>
+> **Where the code is.**
+> `packages/plugins/plugin-approvals/src/approval-service.ts#leftToOtherApprovals`,
+> `packages/plugins/plugin-approvals/src/approval-service/prior-values-handover.ts#handOverPriorValues`,
+> and the pins in
+> `packages/plugins/plugin-approvals/src/approval-values-handed-over.integration.test.ts`.
 
 ### The card's five defaults
 

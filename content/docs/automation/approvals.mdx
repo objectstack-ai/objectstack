@@ -1783,11 +1783,11 @@ A returned request does not hold its record, so another approval can open on the
 record before the first one ends. Where the first one then ends without its
 approval, by any of these writers or by a rejection, the record's values stay as
 they are if the other approval was approved or is still open. If the other one
-was itself rejected or recalled, the record is put back as usual. When an open
-one is later rejected or recalled too, the record goes back to its values from
-before the first of them. A returned request that is closed writes its mirror
-field, as above, only where no newer approval mirrors onto the same field; a
-pending one always writes its own.
+was itself rejected, recalled or abandoned between two steps, the record is put
+back as usual. When an open one is later rejected or recalled too, the record
+goes back to its values from before the first of them. A returned request that
+is closed writes its mirror field, as above, only where no newer approval
+mirrors onto the same field; a pending one always writes its own.
 
 Where the platform cannot tell whether the approval wrote the closed value the
 field holds, because the abandoned request, or one opened on the record since the
