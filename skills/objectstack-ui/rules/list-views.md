@@ -271,12 +271,12 @@ writes nothing into existing rows, so when `kanban.groupByField` is a `select`
 created in this change every existing record lands in the trailing
 `Uncategorized` lane: one empty lane per option, under a non-zero record
 count. That is the renderer's fallback, not lost data, and the
-hand-over says so, not "the board is ready": (a) they
+hand-over says so, not "the board is ready": (a) old rows
 are all in the last `Uncategorized` lane, scroll right; (b) dragging a card
 out of it onto a real lane writes the field, or edit them from the list; (c) a
 runtime-token (`current_user`) or CEL `defaultValue` is applied on INSERT, but
 on a SQL datasource a LITERAL `defaultValue` becomes the added column's
-DEFAULT, so there existing rows read it and land in its lane. The same is
+DEFAULT, so the existing rows read it and land in its lane. The same is
 owed when an existing list is converted into a board over a just-added field.
 
 ## Configuring Gantt Views

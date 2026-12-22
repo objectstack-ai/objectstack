@@ -67,24 +67,25 @@ A `slotted` record page has no `tabs` slot — see [Record Page](./record-page.m
 ### API `dataSource`
 
 An element's `dataSource: { provider: 'api', read: { url }, path?, face? }` reads
-one same-origin endpoint (`GET` only, no credentials); the answer is `data` in
-its `${data.x}` holes and its `visibleWhen`. While the read is loading, refused
-or failed the element draws its `face`, before `visibleWhen` is decided:
-`'panel'` (or omitted) a loading block / error panel; `'quiet'` an inline muted
-dash (—), for a small figure inside a line, the failure kept as hover title and
-screen-reader text. A quiet `stat` keeps its label and hint (one holding a
-`${…}` hole is left out until the read answers, for good if it fails) and draws
-only its value as the dash; any other block is replaced whole.
+one same-origin endpoint (`GET` only, no credentials). `path` picks the part of
+the answer that becomes `data` (`'data'` of `{ success, data }`; omitted: all
+of it), read by its `${data.x}` holes and `visibleWhen`. While the read is
+loading, refused or failed the element draws its `face`, before `visibleWhen` is
+decided: `'panel'` (or omitted) a loading block / error panel; `'quiet'` an
+inline muted dash (—), the failure kept as hover title and screen-reader text. A
+quiet `stat` keeps its label and hint (one holding a `${…}` hole is left out
+until the read answers, for good if it fails) and draws only its value as the
+dash; any other block is replaced whole.
 
 ```typescript
-{ type: 'stat', dataSource: { provider: 'api', read: { url: '/api/v1/seats' }, face: 'quiet' },
+{ type: 'stat', dataSource: { provider: 'api', read: { url: '/api/v1/seats' }, path: 'data', face: 'quiet' },
   properties: { label: 'Seats used', value: '${data.used}' } }
 ```
 
 ### Print pages
 
-An invoice, a delivery order, a letter or a report is an ordinary page with a
-**`print`** declaration — there is no template type; the page's own blocks are
+An invoice, delivery order, letter or report is an ordinary page with a
+**`print`** declaration — no template type; the page's own blocks are
 the document. Only a `kind: 'full'` page of `type: 'record'`, `'home'` or
 `'app'` with its blocks in `regions` may declare it: the parse refuses `print`
 on a `list` page (its switch is `interfaceConfig.allowPrinting`), a `utility`
@@ -95,8 +96,8 @@ page and a `slotted` / `html` / `react` page.
 `margins: { top, right, bottom, left }` in **millimetres**; `repeatHeader` /
 `repeatFooter` repeat the page's own `header` / `footer` region on every sheet
 (refused without that region; off = printed once); `pageNumbers` prints sheet
-number and count; the page-break hints `repeatTableHeaders` (on by default)
-and `avoidBreakInside` (keep each block whole on one sheet when it fits).
+number and count; the page-break hints `repeatTableHeaders` (default on)
+and `avoidBreakInside` (keep each block whole when it fits one sheet).
 Where sections may break between sheets, author one `record:details` block
 per section: a multi-section block moves to the next sheet whole.
 
@@ -149,8 +150,8 @@ the authoring tier:
 | `kind` | Author writes | JS runs? | Use when |
 |:--|:--|:--|:--|
 | `full` / `slotted` | structured `regions` / `slots` (no `source`) | — | record/detail/home layouts from the component catalogue |
-| `html` | constrained JSX = registered components + safe native HTML, **parsed, never executed** | no | free-form layout / landing / dashboard that just *composes* blocks — no interactivity |
-| `react` | **real React** (hooks, `.map`, `onClick`, expressions) | yes (main React tree) | complex interactive business UIs — master/detail, wizards, state-driven filters |
+| `html` | constrained JSX = registered components + safe native HTML, **parsed, never executed** | no | free-form layout / landing / dashboard that *composes* blocks — no interactivity |
+| `react` | **real React** (hooks, `.map`, `onClick`, expressions) | yes (main React tree) | interactive business UIs — master/detail, wizards, state-driven filters |
 
 In both source tiers `source` is the truth; `regions` is ignored. A
 `kind:'html'`/`'react'` page with no `source` fails the build (ADR-0078).
@@ -189,9 +190,9 @@ The source runs at render; its injected scope is
 
 - `React` — hooks (`React.useState`, `React.useEffect`, …)
 - `useAdapter()` — live data: `adapter.find('obj', {…})` / `.findOne` / `.create` / `.update`
-- `useDataInvalidation('obj')` — the data-invalidation bus nonce (a number): name it in the
+- `useDataInvalidation('obj')` — a change nonce (a number): name it in the
   deps of the effect that reads through `useAdapter`, so a page action elsewhere that writes
-  `obj` re-runs that read in place, with no remount
+  `obj` re-runs that read in place
 - the public **data blocks as PascalCase components** — `<ObjectForm>`, `<ListView>`,
   `<ObjectMetric>`, `<ObjectChart>`, `<ObjectKanban>`, … — every non-container
   public block gets one, beyond the core set the contract below documents;

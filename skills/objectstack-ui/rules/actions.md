@@ -152,14 +152,14 @@ rejects. An undeclared key is refused at save when named literally, else at run.
 
 ## Opening in a New Tab
 
-A static `target` URL on a `type: 'url'` action: `openIn: 'self'` forces
-in-place navigation; omitted, absolute URLs open in a new tab and relative ones
-in place: `{ target: '/print/a3?id=${ctx.recordId}', openIn: 'new-tab' }`.
+A static `target` on a `type: 'url'` action: `openIn: 'self'` navigates
+in place, `'new-tab'` a new tab (`{ target: '/print/a3?id=${ctx.recordId}', openIn: 'new-tab' }`);
+omitted, absolute URLs open a new tab, relative ones in place.
 
 ### `opensInNewTab` + `newTabUrl` (SSO)
 
 A redirect URL computed after a fetch: `opensInNewTab:
-true` pre-opens the tab synchronously on click (no popup blocker), then navigates
+true` pre-opens the tab synchronously on click (no popup blocker), then sends
 it to the handler's `redirectUrl`. `newTabUrl` skips the round-trip — a backend
 path starting with `/` (an external URL is refused, use
 `openIn`), only with `opensInNewTab: true`; the endpoint enforces its own
@@ -168,7 +168,7 @@ auth (the tab carries no in-app session):
 
 > A printable document is a page declaring `print`: [Print pages](./pages.md#print-pages).
 
-> `params` are user input, never new-tab behavior:
+> `params` are user input, never tab behavior:
 > `params: [{ name: 'newTab', type: 'checkbox' }]` draws a checkbox.
 
 ## Action Parameter Patterns
