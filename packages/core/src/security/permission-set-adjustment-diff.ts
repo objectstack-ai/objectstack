@@ -37,6 +37,13 @@
  * sent readable and editable is none; on an object the set grants no read, an
  * unnamed field sent hidden is none, and one sent readable is a difference.
  *
+ * An entry the app's set does not carry is also compared with what the edited
+ * set would give without it, so that the set reads as the edit after the save:
+ * an object entry stores `false` for a bit it closes that the set's `'*'`
+ * entry gives, and a field entry stores a cell it closes that its object, as
+ * edited, gives. A field entry that is stored spells each cell whose default
+ * is not what the edit says.
+ *
  * Content a row cannot say is refused rather than guessed: an entry the
  * app's set carries and the edit leaves out (an extension never takes an
  * entry away, so the request is told to untick its cells), and a record scope
@@ -72,15 +79,11 @@
  * What the edit leaves out of the set in force widens too:
  *
  *  - a customer-added object entry dropped: the object falls back to the
- *    set's `'*'` entry, when it has one — each bit or scope that gives more.
- *    An entry sent with no cell that differs from the app's set, which carries
- *    none, is not stored, so it is dropped the same way;
+ *    set's `'*'` entry, when it has one — each bit or scope that gives more;
  *  - a customer-added field entry dropped: the field follows the object grant
  *    again, so each of its cells the set in force holds `false` is lifted
  *    (`to` absent: no such cell); a first entry on a field the set did not
- *    declare counts as a read widening and needs confirmation. One sent with
- *    the values the app's set gives the field is not stored either: a cell the
- *    set in force holds `false` that its object gives after the save is lifted;
+ *    declare counts as a read widening and needs confirmation;
  *  - a record scope dropped from an entry (`to` absent);
  *  - a customer-added tab dropped while it hides the app: an app no set names
  *    is shown (`/me/apps` hides only `hidden`).
@@ -197,7 +200,7 @@ function fieldEntryValues(raw: unknown): { readable: boolean; editable: boolean 
  * make a restriction stored that the evaluator would not need, never a grant
  * dropped.
  */
-function objectEntryIn(objects: Readonly<Definition>, object: string): Definition | undefined {
+export function objectEntryIn(objects: Readonly<Definition>, object: string): Definition | undefined {
   const own = objects[object];
   if (isRecord(own)) return objectEntryValues(own);
   const wild = objects['*'];
@@ -222,6 +225,26 @@ export function fieldValuesIn(set: { fields: Readonly<Definition>; objects: Read
   return { readable: objectPermissionGrants(entry, 'allowRead'), editable: objectPermissionGrants(entry, 'allowEdit') };
 }
 
+/**
+ * The bits an edited object entry the app's set does not carry stores `false`
+ * because the set's `'*'` entry, as edited, gives them (module doc): each one
+ * the edit closes. An entry with nothing else to store (`alone`) that closes
+ * none keeps the bits it spells `false` in the set in force, or spells what
+ * the `'*'` entry gives, so it stays in the set and reads as the edit says.
+ */
+function closedOverWildcard(entry: {
+  readonly want: Definition; readonly now: Definition | undefined; readonly spelled: unknown; readonly wildcard: unknown; readonly alone: boolean;
+}): Definition {
+  const gives = objectEntryValues(entry.wildcard);
+  const spelled = isRecord(entry.spelled) ? entry.spelled : {};
+  const bits = PERMISSION_EXTENSION_OBJECT_CELLS.filter((cell) => !SCOPE_CELLS.has(cell) && entry.want[cell] !== true);
+  const given = bits.filter((cell) => gives[cell] === true);
+  const closed = given.filter((cell) => entry.now?.[cell] === true);
+  const kept = bits.filter((cell) => spelled[cell] === false);
+  const stored = closed.length > 0 || !entry.alone || given.length === 0 ? closed : kept.length > 0 ? kept : given;
+  return Object.fromEntries(stored.map((cell) => [cell, false]));
+}
+
 const scopeOf = (entry: Definition, cell: string): string | undefined =>
   (typeof entry[cell] === 'string' ? entry[cell] as string : undefined);
 
@@ -244,7 +267,7 @@ const scopeWidens = (from: string | undefined, to: string | undefined): boolean 
  * the permission set reads an entry. `after` undefined: the set grants
  * nothing on the object afterwards, so nothing widens.
  */
-export function objectWidenings(object: string, now: Definition, after: Definition | undefined): PermissionSetAdjustmentChangeParsed[] {
+function objectWidenings(object: string, now: Definition, after: Definition | undefined): PermissionSetAdjustmentChangeParsed[] {
   if (after === undefined) return [];
   const out: PermissionSetAdjustmentChangeParsed[] = [];
   for (const cell of PERMISSION_EXTENSION_OBJECT_CELLS) {
@@ -328,11 +351,13 @@ export function derivePermissionSetAdjustment(input: {
       const wantBit = want[cell] === true;
       if (wantBit !== (appValues[cell] === true)) changed[cell] = wantBit;
     }
-    const stored = Object.keys(changed).length > 0;
-    // Not stored and not the app's, the entry leaves the set, which answers the
-    // object with its '*' entry: judged below, on what that gives.
-    if (stored || inApp || !isRecord(appObjects['*']) || !has(inForceObjects, object)) widened.push(...objectWidenings(object, nowValues, want));
-    if (!stored) continue;
+    if (!inApp && object !== '*') {
+      Object.assign(changed, closedOverWildcard({
+        want, now: objectEntryIn(inForceObjects, object), spelled: inForceObjects[object], wildcard: editedObjects['*'], alone: Object.keys(changed).length === 0,
+      }));
+    }
+    widened.push(...objectWidenings(object, nowValues, want));
+    if (Object.keys(changed).length === 0) continue;
     if (!inApp && object === '*') {
       return refusal('platform_object', 'objects.*',
         'The app\'s set carries no \'*\' entry, and \'*\' applies to every object, platform objects included: an adjustment '
@@ -386,10 +411,17 @@ export function derivePermissionSetAdjustment(input: {
     }
     const want = fieldEntryValues(judged.data);
     const appValues = fieldValuesIn({ fields: appFields, objects: appObjects }, key);
+    // What the edited set gives a field the app's set does not name, with no entry for it.
+    const without = appEntry === undefined ? fieldValuesIn({ fields: {}, objects: editedObjects }, key) : undefined;
     const nowValues = fieldValuesIn({ fields: inForceFields, objects: inForceObjects }, key);
     const changed: Definition = {};
     for (const cell of FIELD_CELLS as ('readable' | 'editable')[]) {
-      if (want[cell] !== appValues[cell]) changed[cell] = want[cell];
+      if (want[cell] !== appValues[cell] || (!want[cell] && without?.[cell])) changed[cell] = want[cell];
+    }
+    // Stored, the entry reads a cell it does not spell by its default.
+    if (without !== undefined && Object.keys(changed).length > 0) {
+      const byDefault = fieldEntryValues({});
+      for (const cell of FIELD_CELLS as ('readable' | 'editable')[]) if (want[cell] !== byDefault[cell]) changed[cell] = want[cell];
     }
     const stored = Object.keys(changed).length > 0;
     // A first entry for a field the app's set does not declare, when it votes
@@ -465,28 +497,18 @@ export function derivePermissionSetAdjustment(input: {
     composedDefinition = composed.definition;
   }
 
-  // ── what leaves the set in force (module doc) ────────────────────────────
-  // Only an entry the customer added gets here, left out of the edit or sent
-  // with no cell to store: one the app's set carries stays in the set.
+  // ── what the edit leaves out of the set in force (module doc) ────────────
+  // Only an entry the customer added gets here: one the app's set carries and
+  // the edit leaves out was refused above.
   const afterObjects = isRecord(composedDefinition.objects) ? composedDefinition.objects : {};
   for (const [object, raw] of Object.entries(inForceObjects)) {
-    if (has(afterObjects, object) || has(appObjects, object)) continue;
+    if (has(editedObjects, object) || has(appObjects, object)) continue;
     const fallback = object !== '*' && isRecord(afterObjects['*']) ? objectEntryValues(afterObjects['*']) : undefined;
     widened.push(...objectWidenings(object, objectEntryValues(raw), fallback));
   }
-  const afterFields = isRecord(composedDefinition.fields) ? composedDefinition.fields : {};
   for (const [key, raw] of Object.entries(inForceFields)) {
-    if (has(afterFields, key) || has(appFields, key)) continue;
+    if (has(editedFields, key) || has(appFields, key)) continue;
     const now = fieldEntryValues(raw);
-    if (has(editedFields, key)) {
-      const want = fieldEntryValues(editedFields[key]);
-      const after = fieldValuesIn({ fields: afterFields, objects: afterObjects }, key);
-      for (const cell of FIELD_CELLS as ('readable' | 'editable')[]) {
-        // A cell the edit asks for is listed above.
-        if (!now[cell] && !want[cell] && after[cell]) widened.push({ kind: 'field', target: key, cell, from: false, to: undefined });
-      }
-      continue;
-    }
     for (const cell of FIELD_CELLS as ('readable' | 'editable')[]) {
       if (!now[cell]) widened.push({ kind: 'field', target: key, cell, from: false, to: undefined });
     }

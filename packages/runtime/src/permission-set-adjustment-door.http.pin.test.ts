@@ -353,11 +353,21 @@ describe('[ADR-0168 D2] a stored cell stays the customer\'s through other saves 
     const kept = await as(adminToken, 'PUT', DOOR, { permissionSet: { objects: inForce }, acknowledge: true });
     expect(kept.body?.data, JSON.stringify(kept.body)).toMatchObject({ outcome: 'saved', widened: [], composed: { objects: { [OBJECT]: { allowCreate: false } } } });
 
-    const dropped = await as(adminToken, 'PUT', DOOR, { permissionSet: { objects: inForce } });
+    // Sent as in force, the entry stays; left out, the holders gain what '*' gives.
+    const same = await as(adminToken, 'PUT', DOOR, { permissionSet: { objects: inForce } });
+    expect(same.body?.data, JSON.stringify(same.body)).toMatchObject({ outcome: 'unchanged', widened: [] });
+    const without = { objects: { '*': DEAL } };
+    const dropped = await as(adminToken, 'PUT', DOOR, { permissionSet: without });
     expect(dropped.status, JSON.stringify(dropped.body)).toBe(400);
     expect(JSON.stringify(dropped.body)).toContain('confirmWidening');
     expect((await create('still closed')).status).toBe(403);
-    const confirmed = await as(adminToken, 'PUT', DOOR, { permissionSet: { objects: inForce }, confirmWidening: true });
+    const confirmed = await as(adminToken, 'PUT', DOOR, { permissionSet: without, confirmWidening: true });
     expect(confirmed.body?.data, JSON.stringify(confirmed.body)).toMatchObject({ outcome: 'deleted' });
+
+    // The entry added closed over '*': stored, with nothing to confirm, and the holder is refused.
+    expect([200, 201]).toContain((await create('answered by the wildcard')).status);
+    const added = await as(adminToken, 'PUT', DOOR, { permissionSet: { objects: { '*': DEAL, [OBJECT]: {} } } });
+    expect(added.body?.data, JSON.stringify(added.body)).toMatchObject({ outcome: 'saved', widened: [] });
+    expect((await create('closed again')).status).toBe(403);
   });
 });

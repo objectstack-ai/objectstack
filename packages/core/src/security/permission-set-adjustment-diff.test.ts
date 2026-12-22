@@ -167,8 +167,7 @@ describe('what the edit leaves out of the set in force is judged too', () => {
     expect(derive(asEdited(), added)).toMatchObject({ ok: true, derivation: { empty: true, widened: [] } });
   });
 
-  it('a customer-added entry sent with nothing to store leaves the set, and what the set gives without it is a widening', () => {
-    // An object entry falls back to the '*' entry, a field entry to its object as the customer set it.
+  it('a customer-added entry sent as it is in force stays, with the cells it spells; left out, what the set gives without it is a widening', () => {
     const app = { ...APP, objects: { ...APP.objects, '*': { allowRead: true, allowCreate: true } } };
     const inForce = {
       ...app,
@@ -176,18 +175,17 @@ describe('what the edit leaves out of the set in force is judged too', () => {
       fields: { ...APP.fields, 'crm_lead.score': { editable: false } },
     };
     const { name: _n, label: _l, ...edited } = JSON.parse(JSON.stringify(inForce));
-    const out = derivePermissionSetAdjustment({ name: APP.name, app, inForce, edited });
-    expect(out.ok && out.derivation.widened).toEqual([
+    const same = derivePermissionSetAdjustment({ name: APP.name, app, inForce, edited });
+    expect(same.ok && same.derivation).toMatchObject({
+      cells: { objects: { crm_case: { allowCreate: false }, crm_lead: { allowEdit: true } }, fields: { 'crm_lead.score': { editable: false } } },
+      widened: [],
+    });
+    delete edited.objects.crm_case;
+    const without = derivePermissionSetAdjustment({ name: APP.name, app, inForce, edited });
+    expect(without.ok && without.derivation.widened).toEqual([
       { kind: 'object', target: 'crm_case', cell: 'allowRead', from: false, to: true },
       { kind: 'object', target: 'crm_case', cell: 'allowCreate', from: false, to: true },
-      { kind: 'field', target: 'crm_lead.score', cell: 'editable', from: false, to: undefined },
     ]);
-    // Control: without a '*' entry the object gives nothing.
-    const { '*': _w, ...noWildcard } = edited.objects;
-    const plain = derivePermissionSetAdjustment({
-      name: APP.name, app: APP, inForce: { ...inForce, objects: noWildcard }, edited: { ...edited, objects: noWildcard },
-    });
-    expect(plain.ok && plain.derivation.widened.filter((w) => w.kind === 'object')).toEqual([]);
   });
 
   it('a record scope: taken off widens, `unit` set where none was widens, `own` set where none was does not', () => {
@@ -410,6 +408,57 @@ describe('a field the set does not name follows its object, as authorization rea
       widened: [{ kind: 'field', target: 'crm_account.unnamed', cell: 'editable', from: false, to: undefined }],
     });
     expect(restored.ok && holderEdits(restored.derivation.composed, 'crm_account.unnamed')).toBe(true);
+  });
+});
+
+describe('a cell the edit closes is stored when the set would otherwise give it', () => {
+  const app = { name: 'crm_ops', objects: { '*': { allowRead: true, allowCreate: true }, crm_account: { allowRead: true } } };
+  const run = (objects: any, fields?: any, inForce: any = app) =>
+    derivePermissionSetAdjustment({ name: app.name, app, inForce, edited: { objects: { ...app.objects, ...objects }, ...(fields ? { fields } : {}) } });
+
+  it('an added object entry spells false what the \'*\' entry gives, and asks nothing', () => {
+    const closed = run({ crm_case: {} });
+    expect(closed.ok && closed.derivation).toMatchObject({
+      empty: false, widened: [], composed: { objects: { crm_case: { allowRead: false, allowCreate: false } } },
+    });
+    expect(closed.ok && closed.derivation.cells).toEqual({ objects: { crm_case: { allowRead: false, allowCreate: false } } });
+    const readOnly = run({ crm_case: { allowRead: true } });
+    expect(readOnly.ok && readOnly.derivation.cells).toEqual({ objects: { crm_case: { allowRead: true, allowCreate: false } } });
+    // The '*' entry may be withheld from a private object, so a bit the entry gives is still confirmed.
+    expect(readOnly.ok && readOnly.derivation.widened).toEqual([{ kind: 'object', target: 'crm_case', cell: 'allowRead', from: false, to: true }]);
+    // Sent again as in force, the row is the same.
+    const again = closed.ok ? run({ crm_case: {} }, undefined, closed.derivation.composed) : closed;
+    expect(again.ok && closed.ok && again.derivation).toMatchObject({ cells: closed.ok ? closed.derivation.cells : {}, widened: [] });
+  });
+
+  it('nothing is stored where the \'*\' entry gives nothing', () => {
+    const out = derivePermissionSetAdjustment({
+      name: app.name, app, inForce: app, edited: { objects: { ...app.objects, '*': {}, crm_case: {} } },
+    });
+    expect(out.ok && out.derivation.cells).toEqual({ objects: { '*': { allowRead: false, allowCreate: false } } });
+  });
+
+  it('a platform object entry the edit adds closed is refused, not dropped', () => {
+    expect(run({ sys_user: {} })).toMatchObject({ ok: false, refusal: { reason: 'platform_object' } });
+  });
+
+  it('an unnamed field closed beside its object opened in the same edit is stored', () => {
+    const out = run({ crm_account: { allowRead: true, allowEdit: true } }, { 'crm_account.notes': { readable: true, editable: false } });
+    expect(out.ok && out.derivation.cells).toEqual({
+      objects: { crm_account: { allowEdit: true } }, fields: { 'crm_account.notes': { editable: false } },
+    });
+    expect(out.ok && out.derivation.widened.filter((w) => w.cell === 'editable')).toEqual([]);
+  });
+
+  it('a stored entry of an unnamed field reads both cells as the edit says', () => {
+    // The app's set gives no read on the lead; the customer opens it, and hides the field.
+    const closedLead = { ...app, objects: { crm_lead: { allowRead: false } } };
+    const out = derivePermissionSetAdjustment({
+      name: app.name, app: closedLead, inForce: closedLead,
+      edited: { objects: { crm_lead: { allowRead: true, allowEdit: true } }, fields: { 'crm_lead.notes': { readable: false, editable: false } } },
+    });
+    expect(out.ok && out.derivation.cells.fields).toEqual({ 'crm_lead.notes': { readable: false, editable: false } });
+    expect(out.ok && out.derivation.widened.filter((w) => w.kind === 'field')).toEqual([]);
   });
 });
 

@@ -15,7 +15,8 @@
  *
  *  - content equal to the app's whole set: restore all, the row is deleted;
  *  - content that changes no cell of the set in force: the clean-up request
- *    of the upgrade notices, which drops the cells equal to the app's;
+ *    of the upgrade notices, which drops the cells equal to the app's that the
+ *    set reads the same without;
  *  - an entry the app's set does not carry, left out of the edit: that
  *    entry's cells go, and every other stored cell stays.
  *
@@ -43,8 +44,8 @@ import {
 import { composePermissionSetDefinition } from './permission-set-adjustment.js';
 import {
   fieldValuesIn,
+  objectEntryIn,
   objectEntryValues,
-  objectWidenings,
   type PermissionExtensionCells,
   type PermissionSetAdjustmentDerivation,
 } from './permission-set-adjustment-diff.js';
@@ -108,7 +109,7 @@ function rowOf(cells: readonly RowCell[]): PermissionExtensionCells {
 function valueIn(set: Readonly<Definition>, { kind, target, cell }: Omit<RowCell, 'value'>): unknown {
   const objects = recordOf(set.objects);
   if (kind === 'objects') {
-    const value = objectEntryValues(objects[target])[cell];
+    const value = (objectEntryIn(objects, target) ?? objectEntryValues(undefined))[cell];
     return cell === 'readScope' || cell === 'writeScope' ? value : value === true;
   }
   if (kind === 'fields') return fieldValuesIn({ fields: recordOf(set.fields), objects }, target)[cell as FieldCell];
@@ -122,6 +123,10 @@ function changesACell(edited: Readonly<Definition>, inForce: Readonly<Definition
     valueIn(edited, { kind, target, cell }) !== valueIn(inForce, { kind, target, cell });
   for (const [kind, cells] of [['objects', PERMISSION_EXTENSION_OBJECT_CELLS], ['fields', FIELD_CELLS]] as const) {
     if (Object.keys(recordOf(inForce[kind])).some((target) => !has(edited[kind], target))) return true;
+    // A bit an added object entry gives is a change also where the '*' entry
+    // gives it: the evaluator withholds a plain '*' entry from a private object.
+    if (kind === 'objects' && Object.entries(recordOf(edited.objects)).some(([target, entry]) =>
+      !has(inForce.objects, target) && Object.values(objectEntryValues(entry)).includes(true))) return true;
     if (Object.keys(recordOf(edited[kind])).some((target) => cells.some((cell) => differs(kind, target, cell)))) return true;
   }
   return [...strings(edited.systemPermissions), ...strings(inForce.systemPermissions)].some((n) => differs('systemPermissions', n))
@@ -143,9 +148,8 @@ function spelledAsEdited(edited: Readonly<Definition>, target: string, spelled: 
 /**
  * The derivation of an edit, with every stored cell the request leaves alone
  * kept in the row (module doc). `inForce` is the set the derivation compared
- * the edit with, and `stored` the row it composes. The derivation's widenings
- * stand, except those of an entry it dropped and this keeps: that entry gives
- * what the edit says, not what the set gives without it.
+ * the edit with, and `stored` the row it composes. Every cell of a kept entry
+ * reads as the edit says, so the derivation's widenings stand.
  */
 export function keepStoredCells(input: {
   readonly app: Readonly<Definition>;
@@ -173,14 +177,5 @@ export function keepStoredCells(input: {
   // A kept cell holds the value the edit asks for, so this composes whenever
   // the derivation did. Were it not to, the save fails: never a row without them.
   if (!composed.ok) throw new Error(`The stored cells of permission set '${stored.extend}' cannot be kept: ${composed.reason}`);
-  const keptEntry = (kind: 'objects' | 'fields', target: string): boolean =>
-    !has(derivation.composed[kind], target) && has(composed.definition[kind], target);
-  const widened = derivation.widened.filter((w) => !(w.kind === 'object' && keptEntry('objects', w.target))
-    && !(w.kind === 'field' && keptEntry('fields', w.target) && w.to === undefined));
-  for (const target of Object.keys(recordOf(composed.definition.objects))) {
-    if (keptEntry('objects', target)) {
-      widened.push(...objectWidenings(target, objectEntryValues(recordOf(inForce.objects)[target]), objectEntryValues(recordOf(edited.objects)[target])));
-    }
-  }
-  return { ...derivation, cells, composed: composed.definition, widened };
+  return { ...derivation, cells, composed: composed.definition };
 }

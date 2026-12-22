@@ -18,12 +18,14 @@
  * `.custom` package, stamped with `package` and `basedOn`. A request that
  * changes some cell of the set in force keeps every stored cell it leaves
  * alone, equal to the app's value or not (`keepStoredCells`), and drops a
- * differing cell it sets to the app's value: that restores the one cell. Two
- * requests take out stored cells equal to the app's value without changing
- * them: content equal to the app's whole set deletes the row (restore all),
- * and content equal to the set in force, sent without `acknowledge`, drops
- * every one of them. No request names a single stored cell that equals the
- * app's value.
+ * differing cell it sets to the app's value: that restores the one cell. An
+ * entry the app's set does not carry stores the cells it takes for the set to
+ * read as the edit; left out of the edit, it goes with its stored cells.
+ * Content equal to the app's whole set deletes the row (restore all), and
+ * content equal to the set in force, sent without `acknowledge`, drops the
+ * stored cells equal to the app's value that the set reads the same without
+ * (clean-up). On an entry the app's set carries, no request names a single
+ * stored cell that equals the app's value.
  *
  * `acknowledge: true` is 「保持我的设置」 after an app upgrade (#41804, ruling
  * 7910347415): `permissionSet` is the set as it is in force, no cell changes,

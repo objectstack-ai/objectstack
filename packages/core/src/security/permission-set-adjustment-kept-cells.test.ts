@@ -134,17 +134,24 @@ describe('a save keeps every stored cell the request leaves alone', () => {
     });
   });
 
-  it('a kept entry the app\'s set does not carry is no widening beside a change; the clean-up that drops it is one', () => {
+  it('an entry closed over the app\'s \'*\' entry stays through another change and the clean-up; left out, it goes and widens', () => {
     const app = { ...APP, objects: { ...APP.objects, '*': { allowRead: true, allowCreate: true } } };
-    const stored = row({ objects: { crm_case: { allowCreate: false }, crm_lead: { allowExport: false } } });
+    const stored = row({ objects: { crm_case: { allowCreate: false }, crm_lead: { allowExport: false }, crm_account: { allowExport: false } } });
     const beside = save(stored, (c) => { c.objects.crm_account.allowEdit = false; }, app);
-    expect(beside.cells.objects?.crm_case).toEqual({ allowCreate: false });
+    expect(beside.cells.objects).toEqual({ ...stored.objects, crm_account: { allowEdit: false, allowExport: false } });
     expect(beside.widened).toEqual([]);
     const cleaned = save(stored, () => {}, app);
-    expect(cleaned.cells).toEqual({ objects: { crm_lead: { allowExport: false } } });
-    expect(cleaned.widened).toEqual([
-      { kind: 'object', target: 'crm_case', cell: 'allowRead', from: false, to: true },
-      { kind: 'object', target: 'crm_case', cell: 'allowCreate', from: false, to: true },
-    ]);
+    expect(cleaned.cells).toEqual({ objects: { crm_case: { allowCreate: false }, crm_lead: { allowExport: false } } });
+    expect(cleaned.widened).toEqual([]);
+    const left = save(stored, (c) => { delete c.objects.crm_case; }, app);
+    expect(left.cells.objects).toEqual({ crm_lead: { allowExport: false }, crm_account: { allowExport: false } });
+    expect(left.widened.map((w) => [w.target, w.cell])).toEqual([['crm_case', 'allowRead'], ['crm_case', 'allowCreate']]);
+  });
+
+  it('an entry closed over the \'*\' entry is a change: the other stored cells stay', () => {
+    const app = { ...APP, objects: { ...APP.objects, '*': { allowRead: true } } };
+    const stored = row({ objects: { crm_account: { allowExport: false } } });
+    const out = save(stored, (c) => { c.objects.crm_case = {}; }, app);
+    expect(out.cells).toEqual({ objects: { crm_case: { allowRead: false }, crm_account: { allowExport: false } } });
   });
 });
