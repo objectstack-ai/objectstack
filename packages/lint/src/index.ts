@@ -1268,6 +1268,7 @@ export {
   ACTION_BODY_CAPABILITY_UNDECLARED,
   HOOK_BODY_CAPABILITY_UNDECLARED,
 } from './validate-action-body-capabilities.js';
+export { BODY_UPDATE_FIELDS_AS_OPTIONS } from './validate-body-update-options.js';
 // [#38690] The sandbox's gate census the capability rule judges by, exported so
 // the CLI's hook-body extractor pins its inference against this table itself
 // rather than a copy: the rule judges a lowered body, so every gate it reads
