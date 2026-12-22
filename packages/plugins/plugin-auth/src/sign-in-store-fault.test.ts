@@ -5,7 +5,9 @@
  * password. One database operation of a password sign-in is made to fail at a
  * time, each in turn, on a real server outside development mode: with the
  * right password no such sign-in answers 401, a refusal answers 5xx and opens
- * no session, and a 503 does not count toward the sign-in lock.
+ * no session, and no server fault counts toward the sign-in lock. That a
+ * wrong password stays counted whatever its request then answers is held by the
+ * second suite.
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -17,8 +19,15 @@ import { SharingServicePlugin } from '@objectstack/plugin-sharing';
 // The SSO discovery egress guard the source loads with a dynamic import, paid
 // during collection rather than inside a clocked case (check-test-source-alias, "The source reach").
 import '@objectstack/core/egress';
+import { runWithRequestState } from '@better-auth/core/context';
 import { AuthPlugin } from './auth-plugin.js';
 import type { AuthManager } from './auth-manager.js';
+import {
+  markSignInAttemptDecided,
+  recordSignInAttempt,
+  releaseUndecidedSignInAttempt,
+  withLockoutRefusal,
+} from './sign-in-lockout-refusal.js';
 
 const ORIGIN = 'http://localhost:3000';
 const EMAIL = 'owner@store-fault.example';
@@ -147,17 +156,26 @@ describe('a password sign-in the store does not answer', () => {
           if (answer.status === 200) continue;
           expect(answer.status, where).toBeGreaterThanOrEqual(500);
           expect(await s.sessions(), `${where} opened a session`).toBe(before);
-          if (answer.status === 503) {
-            expect((await s.user()).failed_login_count ?? 0, `${where} counted as a failed sign-in`).toBe(0);
-          }
+          expect((await s.user()).failed_login_count ?? 0, `${where} counted as a failed sign-in`).toBe(0);
         }
         // The sweep reached the readings this suite is about, not only the vendor's own.
         expect(answers).toContain(503);
+        expect(answers).toContain(500);
 
         // The controls: a wrong password is still a wrong password, and the right one still signs in.
         await s.clearFailures();
         expect(await s.signIn('Not!The-Password-1')).toMatchObject({ status: 401, code: 'INVALID_EMAIL_OR_PASSWORD' });
         if (lockoutThreshold > 0) expect((await s.user()).failed_login_count).toBe(1);
+        // Nor does a fault before the password was checked count against a wrong one.
+        const wrong = await s.signIn('Not!The-Password-1');
+        for (let at = 0; at < wrong.operations; at += 1) {
+          await s.clearFailures();
+          const answer = await s.signIn('Not!The-Password-1', at);
+          const where = `wrong password, operation ${at}: ${answer.failed}`;
+          expect(answer.status, where).toBeGreaterThanOrEqual(401);
+          if (answer.status >= 500) expect((await s.user()).failed_login_count ?? 0, where).toBe(0);
+        }
+        await s.clearFailures();
         expect((await s.signIn(PASSWORD)).status).toBe(200);
       } finally {
         await s.shutdown();
@@ -165,4 +183,45 @@ describe('a password sign-in the store does not answer', () => {
     },
     120_000,
   );
+});
+
+describe('the attempt a server fault hands back', () => {
+  /** One admitted attempt, what happens to it in its request, then two faults: how often it was handed back. */
+  const handedBack = async (during: () => Promise<unknown>): Promise<number> => {
+    const release = vi.fn(async () => {});
+    await runWithRequestState(new WeakMap(), async () => {
+      await recordSignInAttempt(
+        {
+          identifier: EMAIL,
+          userId: 'usr_1',
+          verdict: 'admitted',
+          priorCount: 0,
+          reservedCount: 1,
+          priorLockedUntil: null,
+        },
+        release,
+      );
+      await during();
+      await releaseUndecidedSignInAttempt();
+      await releaseUndecidedSignInAttempt();
+    });
+    return release.mock.calls.length;
+  };
+  const check = async (matches: boolean) =>
+    (await withLockoutRefusal({ hash: async (p) => p, verify: async () => matches })).verify({ hash: 'h', password: 'p' });
+
+  it('is one whose password was not checked, or passed, and only once', async () => {
+    expect(await handedBack(async () => {})).toBe(1);
+    expect(await handedBack(() => check(true))).toBe(1);
+  });
+
+  it('is never one whose password was wrong, or that is already settled', async () => {
+    expect(await handedBack(() => check(false))).toBe(0);
+    expect(await handedBack(() => markSignInAttemptDecided())).toBe(0);
+    expect(await handedBack(() => recordSignInAttempt(undefined))).toBe(0);
+  });
+
+  it('is none outside a request', async () => {
+    await expect(releaseUndecidedSignInAttempt()).resolves.toBeUndefined();
+  });
 });

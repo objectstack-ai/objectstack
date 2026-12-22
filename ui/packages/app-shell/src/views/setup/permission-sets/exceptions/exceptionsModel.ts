@@ -13,7 +13,10 @@
  * A row whose `valid_until` has passed has ended and is not listed: ending an
  * exception sets `valid_until` to now (the meaning an ended member row has),
  * it never deletes the row. A row with no `valid_until` that an administrator
- * wrote is a legacy one: it is marked and offered 补填到期, never cut off.
+ * wrote is a legacy one: it is marked and offered 补填到期, never cut off. The
+ * exception is a set the account was created with (Create User, Add SSO users),
+ * which the server records as `granted_at_account_creation`: it has no end by
+ * design, so it is neither marked nor asked for one.
  */
 
 import { isSystemPermissionSetGrant } from '@objectstack/spec/security';
@@ -41,6 +44,8 @@ export interface ExceptionRow {
   validUntil: number | null;
   reason: string;
   createdAt: number | null;
+  /** The server recorded that the account was created with this set: no end by design. */
+  accountCreation: boolean;
   /** The platform wrote it and maintains it: never an exception. */
   system: boolean;
 }
@@ -68,6 +73,7 @@ export function exceptionRowsOf(res: unknown): ExceptionRow[] {
       validUntil: epochOf(r.valid_until),
       reason: str(r.reason),
       createdAt: epochOf(r.created_at),
+      accountCreation: r.granted_at_account_creation === true,
       system: isSystemPermissionSetGrant(r),
     }))
     .filter((r) => r.id && r.userId);
@@ -91,9 +97,9 @@ export function isListed(row: Pick<ExceptionRow, 'validFrom' | 'validUntil'>, no
 export type ExceptionStatus = MemberStatus;
 export { statusOf };
 
-/** An exception an administrator wrote with no end: marked, and offered 补填到期. */
-export function isLegacyOpenEnded(row: Pick<ExceptionRow, 'system' | 'validUntil'>): boolean {
-  return !row.system && row.validUntil === null;
+/** An exception an administrator wrote with no end: marked, and offered 补填到期. A set the account was created with is not one. */
+export function isLegacyOpenEnded(row: Pick<ExceptionRow, 'system' | 'validUntil' | 'accountCreation'>): boolean {
+  return !row.system && row.validUntil === null && !row.accountCreation;
 }
 
 /**
@@ -107,11 +113,12 @@ export function exceptionHolderCount(rows: readonly ExceptionRow[], nowMs: numbe
 
 /**
  * The listed rows, in the order the section draws them: exceptions before
- * system rows; among exceptions the ones with no end first (they need an end),
- * then the soonest end; newest added breaks a tie.
+ * system rows; among exceptions the ones missing an end first (they need one),
+ * then the soonest end, then the ones with no end by design; newest added
+ * breaks a tie.
  */
 export function orderRows(rows: readonly ExceptionRow[]): ExceptionRow[] {
-  const endKey = (r: ExceptionRow) => (r.validUntil === null ? -Infinity : r.validUntil);
+  const endKey = (r: ExceptionRow) => (r.validUntil !== null ? r.validUntil : isLegacyOpenEnded(r) ? -Infinity : Infinity);
   return [...rows].sort((a, b) => {
     if (a.system !== b.system) return a.system ? 1 : -1;
     const byEnd = endKey(a) - endKey(b);

@@ -81,20 +81,26 @@
  * nobody set falls back to the deployment's branding exactly as before — the
  * host's constructor option, then `OS_PRODUCT_NAME` / `OS_LOGO_URL` /
  * `OS_BRAND_COLOR`, then the built-in default — so the settings layer's
- * manifest default is never served. The derived fields follow the served
- * values unless configured themselves: `productShortName` and `pwaDescription`
- * the name, `pwaThemeColor` the colour. `brandColor` keeps its one meaning:
- * the console's browser and installed-app theme colour, beside each app's own
- * `AppBranding` colours, with no precedence between them.
+ * manifest default is never served. `logoUrl` has one more source, between the
+ * setting and the host's option: the host's per-request
+ * `resolveDefaultLogoUrl` (#41467, `runtime-config-default-logo.ts`), for a
+ * host whose one plugin serves many environments. The derived fields follow
+ * the served values unless configured themselves: `productShortName` and
+ * `pwaDescription` the name, `pwaThemeColor` the colour. `brandColor` keeps
+ * its one meaning: the console's browser and installed-app theme colour,
+ * beside each app's own `AppBranding` colours, with no precedence between
+ * them.
  *
- * ⛔ No tenant data reaches this anonymous door under a walled posture. The
- * settings service offers the namespace only where no organization wall
- * stands (`service-settings`' `UNWALLED_ONLY_NAMESPACES`), and this door reads
- * it only when the service lists it — absent, there is nothing to read and the
- * deployment's branding is all that is served. Present, the read names no
+ * ⛔ The settings read brings no tenant data to this anonymous door under a
+ * walled posture. The settings service offers the namespace only where no
+ * organization wall stands (`service-settings`' `UNWALLED_ONLY_NAMESPACES`),
+ * and this door reads it only when the service lists it — absent, there is
+ * nothing to read and no setting is served. Present, the read names no
  * organization, which under `single` resolves the deployment's one
- * organization, the same read `plugin-auth` makes for `workspace_name`. No
- * organization is resolved from the request before sign-in.
+ * organization, the same read `plugin-auth` makes for `workspace_name`. This
+ * plugin resolves no organization from the request before sign-in. A host's
+ * `resolveDefaultLogoUrl` may, on any posture: that is the host's decision to
+ * publish that logo, and the option says the answer is public.
  *
  * A read that fails is not this door's failure: the deployment's branding is
  * served and one `warn` names the cause, so the sign-in page never 500s over a
@@ -297,6 +303,7 @@ import {
 import type { IHttpServer } from '@objectstack/spec/contracts';
 import { readConsoleMapStyleUrl } from './console-map-style.js';
 import { isCodeProjectDeployment } from './runtime-config-code-project.js';
+import { DefaultLogo, type DefaultLogoUrlResolver } from './runtime-config-default-logo.js';
 
 /**
  * [#27627] Answer `body` under the weak validator of exactly what is served
@@ -822,9 +829,29 @@ export interface RuntimeConfigPluginConfig {
     stage?: PlatformStage;
     /**
      * Absolute or relative URL for the product logo. Falls back to OS_LOGO_URL env var.
-     * A saved `branding.logo_url` setting outranks both, read per request (#24766).
+     * A saved `branding.logo_url` setting outranks both, read per request (#24766),
+     * and so does an answer from {@link resolveDefaultLogoUrl}.
      */
     logoUrl?: string;
+    /**
+     * The default logo for ONE request, for a host whose single plugin serves
+     * many environments and so cannot name their logos in `logoUrl` (#41467).
+     *
+     * Asked on each request that has no Branding logo to serve; its answer
+     * outranks `logoUrl` and `OS_LOGO_URL`. `undefined` (or an empty string)
+     * means "no logo for this request" and falls through to them, unlogged.
+     *
+     * ⛔ Only an absolute `https:` URL is served. Anything else (a relative
+     * path, `http:`, `data:`, `javascript:`) is refused and a throw is caught:
+     * the deployment's own logo is served, and each of the two is logged once
+     * per process.
+     *
+     * ⛔ The route is ANONYMOUS and the answer reaches the sign-in page and
+     * link previews: answer only a logo anyone may see. Every console load
+     * waits for it, so a host that looks the logo up remotely caches it and
+     * bounds the wait.
+     */
+    resolveDefaultLogoUrl?: DefaultLogoUrlResolver;
     /** Absolute or relative URL for the favicon. Falls back to OS_FAVICON_URL env var. */
     faviconUrl?: string;
     /**
@@ -940,6 +967,8 @@ export class RuntimeConfigPlugin implements Plugin {
     private mapStyleUrl: string | undefined;
     /** The deployment's logo (host option, then `OS_LOGO_URL`); a Branding setting outranks it. */
     private readonly logoUrl: string | undefined;
+    /** The host's per-request logo, asked between the Branding setting and `logoUrl` (#41467). */
+    private readonly defaultLogo: DefaultLogo | undefined;
     private readonly faviconUrl: string | undefined;
     /** The deployment's brand colour (host option, then `OS_BRAND_COLOR`); a Branding setting outranks it. */
     private readonly brandColor: string | undefined;
@@ -1021,6 +1050,7 @@ export class RuntimeConfigPlugin implements Plugin {
         const envPwaDescription = (typeof process !== 'undefined' ? process.env?.OS_PWA_DESCRIPTION : undefined)?.trim();
         const envPwaThemeColor = (typeof process !== 'undefined' ? process.env?.OS_PWA_THEME_COLOR : undefined)?.trim();
         this.logoUrl = config.logoUrl ?? envLogoUrl;
+        this.defaultLogo = config.resolveDefaultLogoUrl ? new DefaultLogo(config.resolveDefaultLogoUrl) : undefined;
         this.faviconUrl = config.faviconUrl ?? envFaviconUrl;
         this.brandColor = config.brandColor ?? envBrandColor;
         // The two derived defaults are computed per request (`brandingBlock`),
@@ -1255,6 +1285,13 @@ export class RuntimeConfigPlugin implements Plugin {
                         // 500s. Worst case the SPA shows its env picker.
                     }
                 }
+                // Read per request (#24766): a Branding save shows on the
+                // next load, with no restart. The host's per-request logo is
+                // asked only when no Branding logo is served (#41467).
+                const savedBranding = await this.readSavedBranding(ctx, c);
+                const defaultLogoUrl = savedBranding.logoUrl === undefined
+                    ? await this.defaultLogo?.resolve(c, ctx.logger)
+                    : undefined;
                 return sendRevalidated(c, {
                     cloudUrl: this.cloudUrl,
                     // Declared by the host, never derived (#14514). Spread,
@@ -1295,9 +1332,7 @@ export class RuntimeConfigPlugin implements Plugin {
                         // does not serve, nor withhold one it does.
                         deploymentNotice: hasDeploymentNoticeDoor(ctx),
                     },
-                    // Read per request (#24766): a Branding save shows on the
-                    // next load, with no restart.
-                    branding: this.brandingBlock(await this.readSavedBranding(ctx, c)),
+                    branding: this.brandingBlock(savedBranding, defaultLogoUrl),
                     // Its OWN namespace, deliberately not a member of
                     // `features` (#12681). That map is open-ended and a host's
                     // `resolveFeatures` hook merges arbitrary keys into it
@@ -1330,10 +1365,11 @@ export class RuntimeConfigPlugin implements Plugin {
 
     /**
      * The served `branding` block: each settings-backed field from `saved` when
-     * a Branding setting supplied it, else the deployment's own value; the
-     * derived fields follow what is served unless configured themselves.
+     * a Branding setting supplied it, else the deployment's own value (for the
+     * logo, the host's per-request `defaultLogoUrl` first); the derived fields
+     * follow what is served unless configured themselves.
      */
-    private brandingBlock(saved: SavedBranding) {
+    private brandingBlock(saved: SavedBranding, defaultLogoUrl: string | undefined) {
         const productName = saved.productName ?? this.productName;
         const brandColor = saved.brandColor ?? this.brandColor;
         return {
@@ -1346,7 +1382,7 @@ export class RuntimeConfigPlugin implements Plugin {
             // present-and-undefined property on the object handed
             // to a non-JSON consumer or a test.
             ...(this.stage !== undefined ? { stage: this.stage } : {}),
-            logoUrl: saved.logoUrl ?? this.logoUrl,
+            logoUrl: saved.logoUrl ?? defaultLogoUrl ?? this.logoUrl,
             faviconUrl: this.faviconUrl,
             brandColor,
             pwaDescription: this.configuredPwaDescription ?? `${productName} — runtime console`,

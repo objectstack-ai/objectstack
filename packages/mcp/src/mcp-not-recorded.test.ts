@@ -277,6 +277,106 @@ describe('[#35138] ifNotRecorded is written in the caller\'s locale', () => {
   });
 });
 
+/**
+ * [#43026] A name that only lacks its package prefix is not data that is not
+ * recorded: when the caller can see an object of that name with a prefix, the
+ * refusal's `message` names it and the `notRecorded` / `ifNotRecorded`
+ * members are left out. Only the caller's own listing is read, so a hidden
+ * object of that shape changes nothing.
+ */
+describe('[#43026] a name that only lacks its package prefix', () => {
+  const ASK = { objectName: 'invoice' };
+  const seeing = (names: readonly string[], more: Partial<McpDataBridge> = {}) => Object.assign(
+    makeBridge({ served: Object.fromEntries(names.map((name) => [name, SERVED_FIELDS])), throws: OBJECT_NOT_FOUND }),
+    more,
+  );
+  /** The identifier tokens of `names` the answer names, in the order it names them. */
+  const named = (text: string, names: readonly string[]) =>
+    (text.match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? ([] as string[])).filter((token) => names.includes(token));
+
+  it.each([
+    ['query_records', ASK],
+    ['aggregate_records', { ...ASK, aggregations: [{ function: 'count', alias: 'n' }] }],
+    ['get_record', { ...ASK, recordId: 'r1' }],
+  ])('%s names the object the caller can see, and never says the data is not recorded', async (tool, args) => {
+    const answer = await callTool(seeing(['billing_invoice', OBJECT]), tool, args);
+    expect(answer.isError).toBe(true);
+    expect(Object.keys(answer.payload)).toEqual(['error']);
+    expect(Object.keys(answer.payload.error)).toEqual(['code', 'message', 'status']);
+    expect([answer.payload.error.code, answer.payload.error.status]).toEqual(['OBJECT_NOT_FOUND', 404]);
+    expect(answer.payload.error.message.startsWith("Object 'invoice' not found. ")).toBe(true);
+    expect(named(answer.text, ['billing_invoice', OBJECT])).toEqual(['billing_invoice']);
+  });
+
+  it('several matches are named shortest first, up to five, and past that the answer points at list_objects', async () => {
+    const five = ['ab_invoice', 'crm_invoice', 'shop_invoice', 'my_app_invoice', 'billing_invoice'];
+    const some = await callTool(seeing(five), 'query_records', ASK);
+    expect(named(some.text, five)).toEqual(['ab_invoice', 'crm_invoice', 'shop_invoice', 'my_app_invoice', 'billing_invoice']);
+    expect(mentions(some.text, 'list_objects')).toBe(false);
+    const six = [...five, 'warehouse_invoice'];
+    const many = await callTool(seeing(six), 'query_records', ASK);
+    expect(named(many.text, six)).toEqual(five);
+    expect(mentions(many.text, 'list_objects')).toBe(true);
+  });
+
+  it('CONTROL: no object of that name with a package prefix keeps the sentence, byte for byte', async () => {
+    const none = await callTool(seeing([]), 'query_records', ASK);
+    expect(none.payload.notRecorded).toEqual({ object: 'invoice' });
+    expect(none.payload.ifNotRecorded).toMatch(EN);
+    // Not the name with a prefix: a suffix, no separator, and a prefix no namespace can be (over 20 characters).
+    const others = ['billing_invoice_line', 'myinvoice', `${'a'.repeat(21)}_invoice`];
+    expect((await callTool(seeing(others), 'query_records', ASK)).text).toBe(none.text);
+  });
+
+  it('a system object is named only where the bridge attests its read opt-in, as list_objects lists it', async () => {
+    const none = await callTool(seeing([]), 'query_records', ASK);
+    expect((await callTool(seeing(['sys_invoice']), 'query_records', ASK)).text).toBe(none.text);
+    const attested = await callTool(seeing(['sys_invoice'], { aiReadExposed: async () => true }), 'query_records', ASK);
+    expect(Object.keys(attested.payload)).toEqual(['error']);
+    expect(named(attested.text, ['sys_invoice'])).toEqual(['sys_invoice']);
+  });
+
+  it('a listing that throws establishes no match: the answer is the one a name with none gets', async () => {
+    const none = await callTool(seeing([]), 'query_records', ASK);
+    const failing = seeing(['billing_invoice'], {
+      listObjects: async () => { throw refusal('FIELD_VISIBILITY_UNRESOLVED', 503, 'x'); },
+    });
+    expect((await callTool(failing, 'query_records', ASK)).text).toBe(none.text);
+  });
+
+  it('the listing is read on the object miss alone: a field the schema does not show, and a forbidden read, ask nothing more', async () => {
+    let listed = 0;
+    const counting = (throws: BridgeCase['throws']) => {
+      const bridge = makeBridge({ served: { [OBJECT]: SERVED_FIELDS, billing_invoice: SERVED_FIELDS }, throws });
+      const list = bridge.listObjects;
+      bridge.listObjects = async () => { listed += 1; return list(); };
+      return bridge;
+    };
+    const field = await callTool(counting(() => INVALID_FIELD('invoice')), 'query_records', { objectName: OBJECT, where: { invoice: 1 } });
+    expect(field.payload.notRecorded).toEqual({ object: OBJECT, fields: ['invoice'] });
+    expect(field.payload.ifNotRecorded).toMatch(EN);
+    const forbidden = await callTool(counting(FORBIDDEN), 'query_records', ASK);
+    expect(forbidden.payload).toEqual({ error: { code: 'PERMISSION_DENIED', message: 'You do not have permission to perform this action.', status: 403 } });
+    expect(listed).toBe(0);
+    await callTool(counting(OBJECT_NOT_FOUND), 'query_records', ASK);
+    expect(listed).toBe(1);
+  });
+
+  it('the sentence is written in the caller\'s locale, in every language ifNotRecorded is', async () => {
+    const messageFor = async (locale: string) => {
+      const answer = await callTool(seeing(['billing_invoice'], { userTextLocales: async () => [locale] }), 'query_records', ASK);
+      expect(named(answer.text, ['billing_invoice'])).toEqual(['billing_invoice']);
+      return answer.payload.error.message as string;
+    };
+    const [en, hans, hant, ja, unwritten] = await Promise.all(['en-US', 'zh-CN', 'zh-TW', 'ja-JP', 'fr-FR'].map(messageFor));
+    expect(new Set([en, hans, hant, ja]).size).toBe(4);
+    expect(hans).toMatch(/对象/);
+    expect(hant).toMatch(/物件/);
+    expect(ja).toMatch(/オブジェクト/);
+    expect(unwritten).toBe(en);
+  });
+});
+
 describe('[#35138] stdio bridge: userTextLocales', () => {
   const engine = { find: async () => [], findOne: async () => null } as unknown as IDataEngine;
   const metadataService = { listObjects: async () => [], getObject: async () => undefined, list: async () => [] } as unknown as IMetadataService;
@@ -313,12 +413,13 @@ describe('[#35138] stdio door: the answer names only what the caller can see', (
   const STDIO_OBJECT = FLS_CONTRACT_OBJECT.name;
   const UNKNOWN_FIELD = 'no_such_field';
   const UNKNOWN_OBJECT = 'no_such_object';
-  const declared = () => JSON.parse(JSON.stringify(FLS_CONTRACT_OBJECT));
+  const declared = (name: string = STDIO_OBJECT) => ({ ...JSON.parse(JSON.stringify(FLS_CONTRACT_OBJECT)), name });
   // [#42105] A refusal that is not forbidden: a forbidden one never carries
   // `notRecorded` (the FORBIDDEN CONTROL below).
   const refusing = () => refusal('INVALID_FIELD', 400, 'The query was refused (test).');
 
-  async function connect(testCase: ObjectSchemaMaskCase, refuse: () => unknown = refusing) {
+  /** `holds` is the name of the one object the environment declares. */
+  async function connect(testCase: ObjectSchemaMaskCase, refuse: () => unknown = refusing, holds: string = STDIO_OBJECT) {
     const security = securityDoubleFor(testCase);
     const engine = {
       find: async () => { throw refuse(); },
@@ -326,8 +427,8 @@ describe('[#35138] stdio door: the answer names only what the caller can see', (
       aggregate: async () => { throw refuse(); },
     } as unknown as IDataEngine;
     const metadataService = {
-      listObjects: async () => [declared()],
-      getObject: async (name: string) => (name === STDIO_OBJECT ? declared() : undefined),
+      listObjects: async () => [declared(holds)],
+      getObject: async (name: string) => (name === holds ? declared(holds) : undefined),
       list: async () => [],
     } as unknown as IMetadataService;
     const bridge = createStdioDataBridge({
@@ -448,6 +549,59 @@ describe('[#35138] stdio door: the answer names only what the caller can see', (
         } finally {
           await session.close();
         }
+      });
+    },
+  );
+
+  // [#43026] The environment declares `crm_account`; the caller sends `account`.
+  const PREFIXED_OBJECT = `crm_${STDIO_OBJECT}`;
+  const BARE_READS = [
+    ['query_records', {}],
+    ['get_record', { recordId: 'r1' }],
+    ['aggregate_records', { aggregations: [{ function: 'count', alias: 'n' }] }],
+  ] as const;
+
+  it.each(fieldCases.map((c) => [c.id, c] as const))(
+    '[#43026] %s: an object the caller can see, sent without its package prefix, is named',
+    async (_id, testCase) => {
+      await underMasking(async () => {
+        const session = await connect(testCase, () => OBJECT_NOT_FOUND(STDIO_OBJECT), PREFIXED_OBJECT);
+        try {
+          for (const [tool, extra] of BARE_READS) {
+            const answer = await session.call(tool, { objectName: STDIO_OBJECT, ...extra });
+            expect(answer.isError).toBe(true);
+            expect(Object.keys(answer.payload)).toEqual(['error']);
+            expect(mentions(answer.payload.error.message, PREFIXED_OBJECT)).toBe(true);
+          }
+        } finally {
+          await session.close();
+        }
+      });
+    },
+  );
+
+  it.each(objectCases.map((c) => [c.id, c] as const))(
+    '[#43026] %s: an object the caller cannot read, sent without its package prefix, is answered byte for byte as when none is declared',
+    async (_id, testCase) => {
+      await underMasking(async () => {
+        const answersWhere = async (holds: string) => {
+          const session = await connect(testCase, () => OBJECT_NOT_FOUND(STDIO_OBJECT), holds);
+          try {
+            const answers = [];
+            for (const [tool, extra] of BARE_READS) answers.push(await session.call(tool, { objectName: STDIO_OBJECT, ...extra }));
+            return answers;
+          } finally {
+            await session.close();
+          }
+        };
+        const hidden = await answersWhere(PREFIXED_OBJECT);
+        const undeclared = await answersWhere('crm_unrelated');
+        for (const answer of hidden) {
+          expect(answer.payload.notRecorded).toEqual({ object: STDIO_OBJECT });
+          expect(answer.payload.ifNotRecorded).toMatch(EN);
+          expect(mentions(answer.text, PREFIXED_OBJECT)).toBe(false);
+        }
+        expect(hidden.map((answer) => answer.text)).toEqual(undeclared.map((answer) => answer.text));
       });
     },
   );

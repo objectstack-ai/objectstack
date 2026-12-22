@@ -26,9 +26,9 @@
  * over `ResourceEditPage.tsx`, the file objectui#8057 is entirely about, because
  * the call is `client.save<any>(type, …)` and the generic argument sits between
  * the name and the paren. A second writer hides identically. A third method
- * (`client.meta.saveItem(`) is not that spelling at all. And the door this gate
- * found that no `.save`-shaped sweep of any spelling can see is
- * `importObjectDraft`, a hand-rolled `fetch` PUT to `/api/v1/meta/object/:name`.
+ * (`client.meta.saveItem(`) is not that spelling at all. And no `.save`-shaped
+ * sweep of any spelling can see a hand-rolled `fetch` PUT to
+ * `/api/v1/meta/object/:name`, a door this gate has found before.
  *
  * ⇒ So this gate does not enumerate writers, and ⛔ no fix for this class ever
  * should. It enumerates DOORS.

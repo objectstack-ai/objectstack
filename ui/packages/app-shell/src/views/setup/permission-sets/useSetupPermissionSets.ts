@@ -11,8 +11,8 @@
  *  - positions: `GET /meta/position?include=grants`, for their labels, sources
  *    and head counts on the usage tab. A refused read leaves the list empty:
  *    the usage tab then names the positions by name alone;
- *  - packages: `GET /api/v1/packages`, for an app's name and whether this
- *    caller may write a package (`null` when refused: nothing is writable);
+ *  - packages: `GET /api/v1/packages/summary`, for an app's name and whether
+ *    this caller may write a package (`null` when refused: nothing is writable);
  *  - capabilities: `GET /meta/capability`, the system functions the platform
  *    and the installed apps declare. A declaration bound to a package
  *    (`_packageId`) is the app's own gate, which the anchor guard excuses
@@ -21,7 +21,7 @@
 
 import * as React from 'react';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
-import { fetchPackages } from '../../studio-design/packages-io.js';
+import { fetchPackageSummaries } from '../../studio-design/packageSummaryRead.js';
 import type { PackageFacts, ServedPosition } from '../positions/positionsModel.js';
 import type { ServedPermissionSetUsage } from './permissionSetsModel.js';
 
@@ -67,7 +67,7 @@ export function useSetupPermissionSets(): SetupPermissionSetsData {
     const [sets, positions, packages, capabilities] = await Promise.allSettled([
       client.list<ServedPermissionSetUsage>('permission', { include: 'usage' }),
       client.list<ServedPosition>('position', { include: 'grants' }),
-      fetchPackages(),
+      fetchPackageSummaries(),
       client.list<ServedCapability>('capability'),
     ]);
     if (mine !== generation.current) return;

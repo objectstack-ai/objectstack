@@ -29,6 +29,11 @@
  * `all-locales-key-parity.test.ts`'s and `check:i18n-keys`'s.
  */
 
+// The source under test reaches these through a dynamic `import()`: pay their load at
+// collection, never inside a case's clocked window (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 import '@testing-library/jest-dom/vitest';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
@@ -141,9 +146,8 @@ vi.mock('../../../preview/usePublishAllDrafts', () => ({
 }));
 // The package list the row names a shared package from (objectui#13136); that
 // it is read over the wire is `HomePage.pendingDraftsPackageName-13136`'s.
-vi.mock('../../../views/studio-design/packages-io', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../views/studio-design/packages-io')>()),
-  fetchPackages: () => (state.packages ? Promise.resolve(state.packages) : new Promise<never>(() => {})),
+vi.mock('../../../views/studio-design/packageSummaryRead', () => ({
+  fetchPackageSummaries: () => (state.packages ? Promise.resolve(state.packages) : new Promise<never>(() => {})),
 }));
 
 // Home marks an opened notification read through the bell's own write
