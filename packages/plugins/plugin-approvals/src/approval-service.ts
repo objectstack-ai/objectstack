@@ -7055,15 +7055,16 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     // ⛔ `recalled` is REFUSED on the rebuild path, deliberately, and this is
     // the one status where this verb declines rather than reconstructs.
     //
-    // Two status writers and THREE continuation behaviours, two of which issue
+    // Two status writers and FOUR continuation behaviours, three of which issue
     // no continuation at all: `recall` on a `pending` request resumes down
-    // `reject`; `recall` inside a revision window calls `cancelRun` instead
-    // (there is no reject edge at a revise-window node); and the dead-run sweep
-    // marks a request `recalled` for a run that is already gone. Nothing on the
-    // row distinguishes which of the three wrote it, and the two silent ones
-    // have no branch that SHOULD be walked — so any rebuild here is a guess
-    // whose failure mode is opening a fresh pending round on a request somebody
-    // deliberately withdrew, which was measured on the pre-guard build.
+    // `reject`, or cancels the run where the step has no edge labelled `reject`;
+    // `recall` inside a revision window calls `cancelRun` too (a revise-window
+    // node has no reject edge); and the dead-run sweep marks a request `recalled`
+    // for a run that is already gone. Nothing on the row distinguishes which of
+    // the four wrote it, and the three silent ones have no branch
+    // that SHOULD be walked — so any rebuild here is a guess whose failure mode
+    // is opening a fresh pending round on a request somebody deliberately
+    // withdrew, which was measured on the pre-guard build.
     //
     // A recall stranded by a build that HAS the journal replays exactly, from
     // the stash above; this refusal is the pre-journal population only, and it
@@ -7071,11 +7072,11 @@ export class ApprovalService implements IApprovalService, ObjectSchemaReadDelega
     if (status === 'recalled') {
       throw new Error(
         `INVALID_STATE: request ${requestId} is 'recalled' and carries no journalled continuation, so the ` +
-        `signal cannot be rebuilt: a recall reaches this state three ways (resumed down 'reject', ` +
-        `terminally cancelled inside a revision window, or swept as a dead run) and two of them issue no ` +
-        `continuation at all — replaying the wrong one would re-open a request that was deliberately ` +
-        `withdrawn. Refusing to guess: cancel the run with the engine's cancelRun('${raw.flow_run_id}') if ` +
-        `the withdrawal should stand, or resume it by hand with the signal the flow expects.`,
+        `signal cannot be rebuilt: a recall reaches this state four ways (resumed down 'reject', ` +
+        `cancelled where the step has no edge labelled 'reject', cancelled inside a revision window, or ` +
+        `swept as a dead run) and three of them issue no continuation at all — replaying the wrong one ` +
+        `would re-open a request that was deliberately withdrawn. Refusing to guess: cancel the ` +
+        `run with the engine's cancelRun('${raw.flow_run_id}') if the withdrawal should stand, or resume it by hand with the signal the flow expects.`,
       );
     }
 

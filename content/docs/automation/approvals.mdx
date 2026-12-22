@@ -1104,16 +1104,17 @@ which rejects. Otherwise it is refused `400 VALIDATION_FAILED` before anything
 is recorded: the request stays `pending` and takes another decision. A vote that
 would not end the request is judged the same way, and so is a `resubmit`, on the
 `resubmit` edge out of the revise window: label the edge that leads from the
-window back to the approval step `resubmit`, or give it no label. A step whose
-out-edges carry no label has no branches to choose from, so every decision goes
-on along them; `fault` edges are not counted. An approval step needs an out-edge
-labelled `reject` for a rejection to take its own path: the server log names each
-flow and step without one when the server has started, or when the step first
-opens for a flow registered later, and each request whose rejection went on along
-an edge with no label. Like send-back, this is judged on
-the flow the request's own run goes on in: the version the run started on while
-that version can still be found, the registered flow otherwise. When that flow
-cannot be read, the resume step judges the branch.
+window back to the approval step `resubmit`. It can go without a label only
+while no other out-edge of the window carries one. A step whose out-edges carry
+no label has no branches to choose from, so every decision goes on along them;
+`fault` edges are not counted. An approval step needs an out-edge labelled
+`reject` for a rejection to take its own path: the server log names each flow
+and step without one when the server has started, or when the step first opens
+for a flow registered later, and each request whose rejection went on along an
+edge with no label. Like send-back, this is judged on the flow the request's own
+run goes on in: the version the run started on while that version can still be
+found, the registered flow otherwise. When that flow cannot be read, the resume
+step judges the branch.
 
 **A recall needs no branch.** Recalling a `pending` request takes the step's
 out-edge labelled `reject`. Where the step has out-edges and none is labelled
