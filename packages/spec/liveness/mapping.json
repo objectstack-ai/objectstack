@@ -77,14 +77,14 @@
         "watermark": {
           "status": "live",
           "verifiedAt": "2026-12-22",
-          "evidence": "packages/services/service-automation/src/connector-pull.ts#pullConnectorSource (starts from the position the latest committed run stored, packages/services/service-automation/src/connector-read-position.ts#startingPosition, and commits the highest value the run wrote after its last page, packages/services/service-automation/src/connector-read-position.ts#highestWritten)",
+          "evidence": "packages/services/service-automation/src/connector-pull.ts#pullConnectorSource (starts from the position the latest committed run stored, packages/services/service-automation/src/connector-read-position.ts#startingPosition, and commits one after its last page: the highest value the run wrote, on a date target never past the instant the read began, packages/services/service-automation/src/connector-read-position.ts#positionToCommit)",
           "note": "Read by the executor: the timestamp-incremental half (omitted ⇒ a full pull). The starting point is the position the latest committed run of the mapping stored on its `sys_sync_run` row (ADR-0153 D2, #32062; until 2026-12-22 it was the target's highest stored value). Verified 2026-12-22.",
           "children": {
             "field": {
               "status": "live",
               "verifiedAt": "2026-12-22",
               "evidence": "packages/services/service-automation/src/connector-pull.ts#pullConnectorSource (`watermarkTarget` finds the transform-`none` `fieldMapping` entry copying it; none ⇒ refused before the action runs; a record with no value in it ⇒ `source_watermark_missing`)",
-              "note": "Read by the executor: the pulled record's last-modified field. A pull commits the highest value it wrote to the target field a `fieldMapping` entry copies it onto unchanged; an unmapped one is refused at pull time, and so is a record with no value in it (ADR-0153 D6)."
+              "note": "Read by the executor: the pulled record's last-modified field. A pull commits the highest value it wrote to the target field a `fieldMapping` entry copies it onto unchanged, capped at the instant the read began on a `datetime` or `date` target; an unmapped one is refused at pull time, and so is a record with no value in it (ADR-0153 D6)."
             },
             "param": {
               "status": "live",
@@ -98,7 +98,7 @@
           "status": "live",
           "verifiedAt": "2026-12-22",
           "evidence": "packages/services/service-automation/src/connector-pull.ts#pullConnectorSource (judges the block and reads the source through packages/services/service-automation/src/connector-page-read.ts#readConnectorPages, which calls the action once per page and hands each page over to be written; one position is committed after the last)",
-          "note": "LIVE since the paging slice of the P2 engine card (#32062, ADR-0153 D2): `{ style, param?, nextPath? }`, how the read action pages. `none` states that one response is the whole set. A full pull (no `watermark`) that declares it and reads to its last page marks the rows it did not read (D3). A cursor sent before refuses the pull (`paging_cursor_repeated`); a `page` / `offset` source that answers an earlier page again, or no records while `nextPath` says there are more, refuses it (`paging_not_advancing`). Refused at parse when it is unusable: `param` missing beside page/offset/cursor, `nextPath` missing beside cursor, either present beside none; the pull refuses the same of a stored block no parse saw (`paging_unhonourable`). Planned 2026-11-10 (P2 spec card #32061); `authorWarn` / `authorHint` dropped with the flip.",
+          "note": "LIVE since the paging slice of the P2 engine card (#32062, ADR-0153 D2): `{ style, param?, nextPath? }`, how the read action pages. `none` states that one response is the whole set. A full pull (no `watermark`) that declares it and reads to its last page marks the rows it did not read (D3). A cursor sent before refuses the pull (`paging_cursor_repeated`); a source that answers an earlier page again, or a `page` / `offset` one that answers no records while `nextPath` says there are more, refuses it (`paging_not_advancing`). Refused at parse when it is unusable: `param` missing beside page/offset/cursor, `nextPath` missing beside cursor, either present beside none; the pull refuses the same of a stored block no parse saw, and a `param` that `watermark.param` names too (`paging_unhonourable`). Planned 2026-11-10 (P2 spec card #32061); `authorWarn` / `authorHint` dropped with the flip.",
           "children": {
             "style": {
               "status": "live",

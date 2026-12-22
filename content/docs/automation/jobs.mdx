@@ -323,7 +323,10 @@ export const OrdersPullJob = defineJob({
     from `watermark.start`; a run never reads below it.
   - **A `connectorSource` run with a `watermark` reads on from there too.** It
     stores one position, after its last page: the highest watermark value it
-    wrote. The next run sends that value as `watermark.param`. A run that is
+    wrote, and on a date or date-time field never past the moment the run began
+    to read. A `page` or `offset` list can shift while it is read, and a record
+    skipped that way is lost to every later incremental run, so use
+    `paging: { style: 'cursor' }` where the source offers it. The next run sends that value as `watermark.param`. A run that is
     refused or stopped before its last page stores nothing, so the next one reads
     the same records again, and the upsert writes them again harmlessly. The
     first run, and a run whose mapping now names another connector, watermark

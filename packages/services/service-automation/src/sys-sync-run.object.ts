@@ -25,7 +25,8 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  *   reached at each window's end (ADR-0153 D2, invariants 8 and 9) into
  *   `watermark_committed`, and the next pull of the same mapping in the same
  *   organization starts there (`full: true` excepted). A connector pull with a
- *   `watermark` commits once, after its last page: the highest value it wrote. A mapping is addressed
+ *   `watermark` commits once, after its last page: the highest value it wrote, on a date
+ *   target never past the instant the read began. A mapping is addressed
  *   by `(package, name)` (ADR-0150 D3), so the position is kept per holder
  *   package (`mapping_package`), mapping name and organization, and it is
  *   used only by a run that reads the same source object on the same field
@@ -299,7 +300,7 @@ export const SysSyncRun = ObjectSchema.create({
       group: 'Position',
       // [ADR-0153 D2, invariants 8 and 9] Committed only at a window's end; on
       // a connector source once, after its last page.
-      description: "The read position this run committed, at its last finished window or, on a connector source, after its last page: the next pull of the same mapping in this organization starts there, when it reads the same source and field into the same target. Empty when the run committed none: it wrote no row, it is a full pull of a connector source, or a connector pull stopped before its last page.",
+      description: "The read position this run committed, at its last finished window or, on a connector source, after its last page (there, on a date target, never past the moment the read began): the next pull of the same mapping in this organization starts there, when it reads the same source and field into the same target. Empty when the run committed none: it wrote no row, it is a full pull of a connector source, or a connector pull stopped before its last page.",
     }),
 
     committed_at: Field.datetime({

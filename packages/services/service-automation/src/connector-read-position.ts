@@ -37,10 +37,29 @@ export function startingPosition(
     return Number.isFinite(number) ? number : undefined;
 }
 
+/** Where a position's ceiling is: the instant the read began, as a target field of `type` stores it, or none. */
+function ceilingOf(type: unknown, readBegan: string): string | undefined {
+    if (type === 'datetime') return readBegan;
+    return type === 'date' ? readBegan.slice(0, 10) : undefined;
+}
+
 /**
- * The position the run commits: the highest value it wrote to `target`, read
- * back from the store, or `undefined` when nothing it wrote is above `from` (a
- * position never moves back).
+ * The position the run commits, or `undefined` when there is none above `from`
+ * (a position never moves back): the highest value it wrote to `target`, but
+ * for a `datetime` or `date` target never past the instant the read began.
+ *
+ * The ceiling is D2 invariant 9 (b) for a connector source. A record already
+ * read can be changed while later pages are read, and one of those pages can
+ * carry a record changed later still. Committed past the first change, the
+ * position would never ask for it again. Every change made after `readBegan`
+ * is at or above the ceiling, so the next pull reads it, whatever the paging
+ * style or the order the source sends. The unpaged read has the same gap,
+ * between the call and the answer, and takes the same ceiling.
+ *
+ * It compares the source's timestamps with this server's clock, so a source
+ * whose clock runs behind can still lose a change inside that difference. A
+ * number or text watermark has no clock to compare with and is committed as
+ * written: the `watermark` describe states that limit.
  *
  * Read back, not folded from the pulled records, so it is the stored form of
  * the value, ordered as the store orders it. A `synced` target's rows name the
@@ -48,14 +67,17 @@ export function startingPosition(
  * mapping on the same target moves nothing here. A target without the
  * provenance columns is read whole.
  */
-export async function highestWritten(q: {
+export async function positionToCommit(q: {
     protocol: ConnectorPullProtocol;
     context: unknown;
     environmentId: string | undefined;
     targetObject: string;
+    targetSchema: unknown;
     target: string;
     from: string | number | undefined;
     writtenBy: string | undefined;
+    /** ISO instant taken before the read's first call. */
+    readBegan: string;
 }): Promise<string | number | undefined> {
     const read = await q.protocol.findData({
         object: q.targetObject,
@@ -74,6 +96,9 @@ export async function highestWritten(q: {
     });
     const rows = Array.isArray(read) ? read : Array.isArray(read?.records) ? read.records : [];
     const value: unknown = rows[0]?.[q.target];
-    if (value instanceof Date) return value.toISOString();
-    return typeof value === 'string' || typeof value === 'number' ? value : undefined;
+    const highest = value instanceof Date ? value.toISOString() : value;
+    if (typeof highest !== 'string' && typeof highest !== 'number') return undefined;
+    const ceiling = ceilingOf(fieldOf(q.targetSchema, q.target)?.type, q.readBegan);
+    if (ceiling === undefined || !(new Date(highest).getTime() > Date.parse(ceiling))) return highest;
+    return q.from !== undefined && Date.parse(ceiling) <= new Date(q.from).getTime() ? undefined : ceiling;
 }

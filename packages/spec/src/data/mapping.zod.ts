@@ -545,12 +545,17 @@ export const MappingSchema = lazySchema(() => strictObject({
       field: z.string().min(1).describe(
         'Field of the pulled record holding its last-modified timestamp. A pull that reads to its end commits '
         + 'a read position: the highest value it wrote to the target field a `fieldMapping` entry copies this '
-        + 'field onto (transform `none`), and the next pull starts there. A field no entry maps that way is '
-        + 'refused at pull time, and so is a pulled record with no value in this field',
+        + 'field onto (transform `none`), and the next pull starts there. On a `datetime` or `date` target it is '
+        + 'never past the moment the read began, so a record changed while the pages are read is read by the next '
+        + 'pull; a source whose clock runs behind the server\'s can still lose a change made inside that '
+        + 'difference. A number or text target has no clock to compare with: whatever the paging style, `cursor` '
+        + 'included, a record changed after its page was read is lost to every later incremental pull when the '
+        + 'run also read a higher value. Prefer a last-modified timestamp, or pull the full set. A field no entry '
+        + 'maps that way is refused at pull time, and so is a pulled record with no value in this field',
       ),
       param: z.string().min(1).describe(
         'Query parameter of the read action that receives that starting point; not sent while no position is '
-        + 'committed',
+        + 'committed. A pull refuses one that `paging.param` names too',
       ),
     }).optional().describe(
       'Timestamp-incremental pull; omitted ⇒ every pull reads the full set. The position is committed once, '
@@ -621,9 +626,12 @@ export const MappingSchema = lazySchema(() => strictObject({
       'The connector\'s paging convention: page, cursor or offset, or `none` for a source whose one '
       + 'response is the whole set. A pull reads every page before it commits a read position, and a full pull '
       + 'that read to its last page marks the rows the source no longer has. A source that answers a cursor or '
-      + 'a page again is refused, never read for ever. For `page` and `offset`, have the source sort newest '
-      + 'first by the watermark field: in any other order a record changed while the pages are read can push '
-      + 'an unread one onto a page already read. Omitted ⇒ a pull reads one response and does not treat it as complete',
+      + 'a page again is refused, never read for ever. `cursor` is the safe style where the source has one: '
+      + 'the list of a `page` or `offset` source can shift while it is read, and a record that moves onto a page '
+      + 'already read is not read. The position is committed past it, so no later incremental pull asks for it, '
+      + 'and a full pull can mark it deleted, although it is live, until the next full pull reads it. Sorting '
+      + 'newest first by the watermark field avoids that for a record changed during the read, not for one '
+      + 'removed at the source: a removal shifts the later pages in any order. Omitted ⇒ a pull reads one response and does not treat it as complete',
     ),
     ...sourceDeleteFields(),
   }).optional().describe(

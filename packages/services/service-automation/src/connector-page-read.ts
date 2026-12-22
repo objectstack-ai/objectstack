@@ -23,11 +23,11 @@
  * ## A read that would not end
  *
  * - A cursor the pull has sent before refuses it (`paging_cursor_repeated`).
- * - `page` / `offset` have no cursor to compare. A source that ignores the
- *   parameter answers one page for ever, so a page whose records are, by match
- *   key and in order, exactly those of an earlier page of the pull refuses it
- *   (`paging_not_advancing`), and so does a page with no records whose
- *   `nextPath` still says there are more. The whole sequence is compared, not
+ * - A source that ignores the parameter answers one page for ever, and one
+ *   paged by `cursor` may mint a new cursor each time. So a page whose records
+ *   are, in order, exactly those of an earlier page of the pull (by match key;
+ *   for `cursor`, by their whole content) refuses it
+ *   (`paging_not_advancing`), and so does a `page` / `offset` answer with no records whose `nextPath` still says there are more. The whole sequence is compared, not
  *   a subset: rows inserted at the source while a newest-first list is read
  *   push records already read onto the next page, and a short last page may
  *   hold nothing else.
@@ -189,6 +189,9 @@ function digestOf(page: { records: Rec[]; rows: Rec[] }, matchFields: readonly s
     return createHash('sha256').update(lines.join('\n')).digest('hex');
 }
 
+/** One cursor, by type and value: `1` and `'1'` are two. */
+const cursorKey = (cursor: unknown): string => `${typeof cursor}:${String(cursor)}`;
+
 /** Read every page of the pull. Yields only pages that carry records; returns after the last one. */
 export async function* readConnectorPages(init: ConnectorPageReadInit): AsyncGenerator<ConnectorPage, void> {
     const { paging, refuse, mapping, at, watermark } = init;
@@ -246,17 +249,23 @@ export async function* readConnectorPages(init: ConnectorPageReadInit): AsyncGen
                 `Mapping "${mapping}": record ${badAt} at "${init.recordsPath}" is ${shapeOf(records[badAt])}, not an object. ${leftBehind(page)}`,
             );
         }
+        const next = !paging || paging.style === 'none' || paging.nextPath === undefined ? undefined : atPath(result, paging.nextPath);
+        // A cursor sent before is refused by that name below, whatever its page holds.
+        const repeatsCursor = paging?.style === 'cursor' && sentCursors.has(cursorKey(next));
         if (records.length > 0) {
             const answer: ConnectorPage = { number: page, records, rows: init.project(records, page) };
-            if (paging?.style === 'page' || paging?.style === 'offset') {
-                const digest = digestOf(answer, init.matchFields);
+            if (paging && paging.style !== 'none' && !repeatsCursor) {
+                // A cursor over a change feed may send a record twice, changed in
+                // between, so its pages are compared by whole content, not by key.
+                const digest = digestOf(answer, paging.style === 'cursor' ? [] : init.matchFields);
                 if (readPages.has(digest)) {
                     return refuse(
                         'INTEGRATION_ERROR', 502, 'paging_not_advancing',
                         `Mapping "${mapping}": ${at} answered ${param}=${String(position)} with the same ${records.length} record(s) as an `
                         + `earlier page, so the read would never end. ${leftBehind(page)} Check that the source pages by the query `
-                        + `parameter '${param}'; if it answers its last page again for a page past the end, name its "more pages" `
-                        + 'marker as paging.nextPath.',
+                        + `parameter '${param}'`
+                        + (paging.style === 'cursor' ? '.' : '; if it answers its last page again for a page past the end, name its "more pages" '
+                            + 'marker as paging.nextPath.'),
                     );
                 }
                 readPages.add(digest);
@@ -266,7 +275,6 @@ export async function* readConnectorPages(init: ConnectorPageReadInit): AsyncGen
         }
 
         if (!paging || paging.style === 'none') return;
-        const next = paging.nextPath === undefined ? undefined : atPath(result, paging.nextPath);
         if (paging.style === 'cursor') {
             if (isBlankValue(next) || next === false) return;
             if (typeof next !== 'string' && typeof next !== 'number') {
@@ -276,7 +284,7 @@ export async function* readConnectorPages(init: ConnectorPageReadInit): AsyncGen
                     + `not a cursor (a text or a number); point nextPath at the next cursor's value. ${leftBehind(page + 1)}`,
                 );
             }
-            const key = `${typeof next}:${next}`;
+            const key = cursorKey(next);
             if (sentCursors.has(key)) {
                 return refuse(
                     'INTEGRATION_ERROR', 502, 'paging_cursor_repeated',

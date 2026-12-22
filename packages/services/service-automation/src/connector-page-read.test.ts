@@ -8,7 +8,7 @@
  * `connector-pull.integration.test.ts`.
  */
 
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { pullConnectorSource, type ConnectorPullDeps } from './connector-pull.js';
@@ -33,6 +33,7 @@ const CONTACT = {
         name: { name: 'name', label: 'Name', type: 'text' },
         changed_at: { name: 'changed_at', label: 'Changed at', type: 'datetime' },
         seq: { name: 'seq', label: 'Sequence', type: 'number', scale: 0 },
+        changed_on: { name: 'changed_on', label: 'Changed on', type: 'date' },
     },
 };
 
@@ -319,6 +320,21 @@ describe('[ADR-0153 D2] a read that would never end is refused, and commits noth
         expect(await e.committed()).toEqual([]);
     });
 
+    it('cursor: a source that ignores the parameter but mints a new cursor each time is refused on its second answer', async () => {
+        const e = await onEngine({ ...incremental, paging: BY_CURSOR }, (_q, call) => ok({ items: range(1, 3), next: `k${call}` }));
+        const err = await e.refused();
+        expect(envelope(err)).toEqual(NOT_ADVANCING);
+        expect(err.message).not.toContain('nextPath');
+        expect(e.handler).toHaveBeenCalledTimes(2);
+        expect(await e.committed()).toEqual([]);
+    });
+
+    it('CONTROL: a cursor over a change feed may send a record again, changed in between', async () => {
+        const e = await onEngine({ ...incremental, paging: BY_CURSOR },
+            (_q, call) => ok({ items: [rec(1, { updated_at: stamp(call) })], ...(call < 3 ? { next: `k${call}` } : {}) }));
+        expect((await e.pull()).pulled).toBe(3);
+    });
+
     it('the pages are compared by match key: a repeated page is seen though another field moved', async () => {
         const e = await onEngine({ paging: BY_PAGE }, (_q, call) => ok({ items: [rec(1, { name: `read ${call}` })] }));
         expect(envelope(await e.refused())).toEqual(NOT_ADVANCING);
@@ -328,6 +344,80 @@ describe('[ADR-0153 D2] a read that would never end is refused, and commits noth
         const e = await onEngine({ ...incremental, paging: { ...paging, nextPath: 'body.more' } }, (_q, call) => ok({ items: call === 1 ? [rec(1)] : [], more: true }));
         expect(envelope(await e.refused())).toEqual(NOT_ADVANCING);
         expect(await e.committed()).toEqual([]);
+    });
+});
+
+describe('[ADR-0153 D2] the committed position never passes the instant the read began', () => {
+    afterEach(() => { vi.useRealTimers(); });
+    const T0 = Date.UTC(2026, 5, 1, 10, 0, 0);
+    const minute = (n: number): string => new Date(T0 + n * 60_000).toISOString();
+    const rows = (...changed: Array<[string, number]>): Rec[] => changed.map(([id, n]) => ({ id, name: `${id}@${n}`, updated_at: minute(n), seq: 1000 + n }));
+    /**
+     * Lists by id, one record a page. While page 1 is on its way back, `c1`
+     * (already read) changes at minute 5 and `c2` (not yet read) at minute 8.
+     */
+    function changedWhileRead() {
+        vi.useFakeTimers({ now: T0, toFake: ['Date'] });
+        const source = { rows: rows(['c1', -60], ['c2', -30]) };
+        let changed = false;
+        const answer = (query: Query): Answer => {
+            const since = query.since === undefined ? '' : String(query.since);
+            const all = source.rows.filter((r) => String(r.updated_at) > since);
+            const body = paged(() => all, 1)(query);
+            if (!changed) {
+                changed = true;
+                vi.setSystemTime(T0 + 10 * 60_000);
+                source.rows = rows(['c1', 5], ['c2', 8]);
+            }
+            return body;
+        };
+        return { source, answer };
+    }
+
+    it.each([['cursor', BY_CURSOR], ['page', BY_PAGE], ['offset', BY_OFFSET]])(
+        '%s: a record changed after its page was read is read by the next pull', async (_name, paging) => {
+            const e = await onEngine({ ...incremental, paging }, changedWhileRead().answer);
+            const first = await e.pull();
+            expect((await e.rows()).map((r) => r.name).sort()).toEqual(['c1@-60', 'c2@8']);
+            expect(first.watermark?.committed).toBe(minute(0));
+            await e.pull();
+            expect(e.queries[0].since).toBe(minute(0));
+            expect((await e.rows()).map((r) => r.name).sort()).toEqual(['c1@5', 'c2@8']);
+        });
+
+    it('with no paging: a value past the call commits the instant of the call', async () => {
+        vi.useFakeTimers({ now: T0, toFake: ['Date'] });
+        const e = await onEngine(incremental, () => ok({ items: rows(['c1', -60], ['c2', 3]) }));
+        expect((await e.pull()).watermark?.committed).toBe(minute(0));
+    });
+
+    it('CONTROL: a highest value at or below the start of the read is committed as it is', async () => {
+        vi.useFakeTimers({ now: T0, toFake: ['Date'] });
+        const e = await onEngine(incremental, () => ok({ items: rows(['c1', -60], ['c2', -1]) }));
+        expect((await e.pull()).watermark?.committed).toBe(minute(-1));
+    });
+
+    it('a ceiling at or below the position the run started from commits nothing', async () => {
+        vi.useFakeTimers({ now: T0, toFake: ['Date'] });
+        const e = await onEngine(incremental, () => ok({ items: rows(['c1', 0]) }));
+        expect((await e.pull()).watermark?.committed).toBe(minute(0));
+        e.state.answer = () => ok({ items: rows(['c1', 9]) });
+        const second = await e.pull();
+        expect([second.summary.updated, second.watermark?.committed]).toEqual([1, undefined]);
+        expect(await e.committed()).toEqual([minute(0)]);
+    });
+
+    it('a date target takes the day the read began', async () => {
+        vi.useFakeTimers({ now: T0, toFake: ['Date'] });
+        const e = await onEngine({ watermark: { field: 'day', param: 'since' }, deletePolicy: 'ignore' },
+            () => ok({ items: [{ id: 'c1', day: '2026-05-30' }, { id: 'c2', day: '2026-06-02' }] }),
+            { mapping: { fieldMapping: [{ source: 'id', target: 'external_id' }, { source: 'day', target: 'changed_on' }] } });
+        expect((await e.pull()).watermark?.committed).toBe('2026-06-01');
+    });
+
+    it('a number has no clock to be compared with: the highest value is committed', async () => {
+        const e = await onEngine({ watermark: { field: 'seq', param: 'min' }, deletePolicy: 'ignore', paging: BY_CURSOR }, changedWhileRead().answer);
+        expect((await e.pull()).watermark?.committed).toBe(1008);
     });
 });
 
@@ -370,6 +460,14 @@ describe('a paging declaration no pull could honour is refused before the action
     ])('a stored block no parse saw, %s: paging_unhonourable (400)', async (_name, paging) => {
         const e = await onEngine({ paging }, paged(() => range(1, 3)));
         expect(envelope(await e.refused())).toEqual(['VALIDATION_ERROR', 400, 'paging_unhonourable']);
+        expect(e.handler).not.toHaveBeenCalled();
+    });
+
+    it('paging.param and watermark.param naming one parameter: paging_unhonourable (400), naming it', async () => {
+        const e = await onEngine({ ...incremental, paging: { ...BY_CURSOR, param: 'since' } }, paged(() => range(1, 3)));
+        const err = await e.refused();
+        expect(envelope(err)).toEqual(['VALIDATION_ERROR', 400, 'paging_unhonourable']);
+        expect(err.message).toContain("'since'");
         expect(e.handler).not.toHaveBeenCalled();
     });
 

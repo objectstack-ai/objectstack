@@ -234,7 +234,14 @@ Complete, production-grade integration with external systems. Includes authentic
 >   field a `fieldMapping` entry copies `watermark.field` onto (transform `none`). Map
 >   that field, or the pull is refused. The position is committed once, after the last
 >   page, so a refused or stopped pull commits nothing and the next one reads the same
->   records again, which the upsert writes again harmlessly. With no committed position
+>   records again, which the upsert writes again harmlessly. On a `datetime` or `date`
+>   target the position is never past the instant the read began, so a record changed
+>   while the pages are read is read by the next pull. Two limits remain. A source whose
+>   clock runs behind the server's can lose a change made inside that difference. A number
+>   or text watermark has no clock to compare with: whatever the paging style, `cursor`
+>   included, a record changed after its page was read is lost to every later incremental
+>   pull when the run also read a higher value. Use a last-modified timestamp there, or
+>   pull the full set. With no committed position
 >   the pull reads from the source's start. A pulled record with no value in
 >   `watermark.field` is refused (`source_watermark_missing`): no later pull could be
 >   sure to read it. The read action must declare `watermark.param` as a
@@ -257,10 +264,14 @@ Complete, production-grade integration with external systems. Includes authentic
 >   source that never ends is refused, not read for ever: a cursor sent before
 >   (`paging_cursor_repeated`), or an earlier page answered again
 >   (`paging_not_advancing`, which is what an endpoint that ignores the parameter or
->   repeats its last page does; declare `nextPath` for the latter). Have a `page` /
->   `offset` source sort newest first by the watermark field: in any other order a
->   record changed while the pages are read can push an unread one onto a page already
->   read.
+>   repeats its last page does; declare `nextPath` for the latter).
+> - ⚠️ **Prefer `cursor`.** It is the safe style: a `page` / `offset` list can shift while
+>   its pages are read. A record that moves onto a page already read is not read, the
+>   position is committed past it, and no later incremental pull asks for it. A full pull
+>   can mark that record deleted (`_sync_deleted_at`) although it is live, until the next
+>   full pull reads it. Sorting newest first by the watermark field avoids this for a
+>   record changed during the read. It does not for one **removed** at the source: every
+>   later record moves up one, in any order.
 > - ⚠️ **Without `paging`, one response per pull.** A paged endpoint then yields its first
 >   page only, and an incremental pull over a newest-first one commits a position past
 >   the pages it never read. Declare `paging` for every endpoint that pages.

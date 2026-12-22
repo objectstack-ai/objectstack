@@ -44,15 +44,18 @@ export type ConnectorPullRefusalReason =
     | 'record_not_object'
     | 'mapping_apply_refused'
     // [ADR-0153 D2] The connector source's page reader (`./connector-page-read.ts`).
-    /** A stored `paging` block the mapping's parse would refuse; judged before the first call. */
+    /**
+     * A stored `paging` block the mapping's parse would refuse, or one whose
+     * `param` is `watermark.param` too; judged before the first call.
+     */
     | 'paging_unhonourable'
     /** The source answered a next cursor the pull had already been given, so the read would never end. */
     | 'paging_cursor_repeated'
     /** The value at `paging.nextPath` is neither text nor a number, so it cannot be sent as the next cursor. */
     | 'paging_cursor_invalid'
     /**
-     * A `page` / `offset` source does not move on: it answered the records of
-     * an earlier page again, or no records while `nextPath` says there are more.
+     * The source does not move on: it answered the records of an earlier page
+     * again, or (`page` / `offset`) no records while `nextPath` says there are more.
      */
     | 'paging_not_advancing'
     /**

@@ -29,7 +29,8 @@
  *      it with `runImport` — the runner, coercion and row verdicts the import
  *      door uses, so a synced row and an uploaded row speak one vocabulary;
  *   6. after the last page, commit ONE position: the highest watermark value
- *      this run wrote.
+ *      this run wrote, on a date target never past the instant the read began
+ *      (`./connector-read-position.ts`).
  *
  * [ADR-0153 D2] The commit is once, at the end, because a connector source
  * does not say in which order it sends its records: a position stored after a
@@ -104,7 +105,7 @@ import {
     type ConnectorInputSchemaSource,
 } from './connector-input-schema.js';
 import { connectorPagingOf, isBlankValue, isPlainObject, leftBehind, readConnectorPages, shapeOf } from './connector-page-read.js';
-import { highestWritten, startingPosition } from './connector-read-position.js';
+import { positionToCommit, startingPosition } from './connector-read-position.js';
 import { ConnectorPullError, type ConnectorPullRefusalReason } from './pull-refusal.js';
 import { pullDatasourceSource, type DatasourcePullResult } from './datasource-pull.js';
 import { markSyncPullWrite } from '@objectstack/objectql';
@@ -767,6 +768,12 @@ async function pullOnce(
         return refuse('VALIDATION_ERROR', 400, 'paging_unhonourable', `Mapping "${mappingName}": ${paging}. Nothing was pulled.`);
     }
     const pagedBy = paging && paging.style !== 'none' ? paging.param : undefined;
+    if (pagedBy !== undefined && isPlainObject(source.watermark) && source.watermark.param === pagedBy) {
+        return refuse('VALIDATION_ERROR', 400, 'paging_unhonourable',
+            `Mapping "${mappingName}": connectorSource.watermark.param and connectorSource.paging.param are both '${pagedBy}', so each `
+            + 'page would be asked for in place of the starting point. Name the query parameter the read action receives each on. '
+            + 'Nothing was pulled.');
+    }
     if (writeMode === 'insert' && (source.watermark !== undefined || pagedBy !== undefined)) {
         return refuse(
             'VALIDATION_ERROR', 400, 'upsert_key_empty',
@@ -914,7 +921,8 @@ async function pullOnce(
     // `readonly`, which only a system write keeps.
     const writeContext = stampsProvenance ? markSyncPullWrite(readContext) : context;
     const metaMap = buildFieldMetaMap(schema);
-    // [ADR-0153 D3] Taken before the first write: every row the run writes is stamped at or after it.
+    // [ADR-0153 D2, D3] Taken before the first call: every row the run writes is
+    // stamped at or after it, and no date position is committed past it.
     const runStartedAt = new Date().toISOString();
     const marker = stampsProvenance
         ? new SyncDeleteMarker({
@@ -1020,12 +1028,13 @@ async function pullOnce(
             + 'the field fieldMapping copies onto it',
         );
     }
-    // 9. [ADR-0153 D2] The one commit. A run that wrote no row, or none above
-    //    where it started, leaves the position where it was.
+    // 9. [ADR-0153 D2] The one commit, never past the instant the read began on
+    //    a date target. A run that wrote no row, or none above where it started,
+    //    leaves the position where it was.
     if (watermark && run.id && summary.created + summary.updated > 0) {
-        const committed = await highestWritten({
-            protocol, context: readContext, environmentId, targetObject: objectName, target: watermark.target,
-            from: watermark.from, writtenBy: stampsProvenance ? run.id : undefined,
+        const committed = await positionToCommit({
+            protocol, context: readContext, environmentId, targetObject: objectName, targetSchema: schema, target: watermark.target,
+            from: watermark.from, writtenBy: stampsProvenance ? run.id : undefined, readBegan: runStartedAt,
         });
         if (committed !== undefined) {
             await run.commit(committed);
