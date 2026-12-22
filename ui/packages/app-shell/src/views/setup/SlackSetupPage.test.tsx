@@ -34,6 +34,9 @@ import { SLACK_ACCOUNT_URL, SLACK_LINKS_URL } from '../../console/notification-s
 import { getAppComponent } from '../../services/componentRegistry';
 // The registry check loads every built-in page; pay the metadata admin's lint load at collection.
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 import '../../services/builtinComponents';
 
 const ACME = { id: 'acc1', workspace: 'Acme', workspaceId: 'T1', status: 'active' };
