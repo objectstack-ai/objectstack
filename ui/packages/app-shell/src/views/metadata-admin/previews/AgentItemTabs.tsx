@@ -134,7 +134,7 @@ export const AGENT_RUN_TABS = ['test', 'runs', 'background'] as const;
 
 const ALIASES = { preview: ['test', 'details'] } as const;
 
-export function useAgentItemTabs({ enabled, name, draft, baseline, hasDraft, activeTab, selectTab, locale }: ItemTypeTabsContext): ItemTypeTabs {
+export function useAgentItemTabs({ enabled, name, draft, baseline, packageId, hasDraft, activeTab, selectTab, locale }: ItemTypeTabsContext): ItemTypeTabs {
   const canAuthor = useCanAuthorMetadata();
   const agentName = enabled ? String(draft.name ?? name ?? '') : '';
   const platform = !!agentName && isPlatformAgent(agentName);
@@ -165,11 +165,14 @@ export function useAgentItemTabs({ enabled, name, draft, baseline, hasDraft, act
     setShownTab(activeTab);
     if (runTabs && activeTab === 'background') setBackgroundReload((k) => k + 1);
   }
-  // The package holding the agent, read off the SERVED definition (`baseline._packageId`), never the draft: a pending
-  // draft's `_packageId` is its own row's address or an echo, and a draft-only agent has no holder to switch by package.
-  const heldBy = baseline?._packageId;
-  const activation = useAgentActivation(agentName, runTabs, typeof heldBy === 'string' && heldBy !== '' ? heldBy : undefined);
-  const { state: runsState, loadMore } = useAgentRuns(agentName, runTabs && runsWanted, runsReload, readSelection);
+  // The package holding the agent: the one the page addresses (its layered read's, else the address's `?package=`),
+  // else the SERVED definition's `_packageId`, never the draft's: a pending draft's `_packageId` is its own row's
+  // address or an echo. The activation door, and the run and runs doors, take this holder as `?package=`, so a name
+  // two packages hold is switched, run and listed as this one.
+  const served = typeof baseline?._packageId === 'string' && baseline._packageId !== '' ? baseline._packageId : undefined;
+  const heldBy = packageId || served;
+  const activation = useAgentActivation(agentName, runTabs, heldBy);
+  const { state: runsState, loadMore } = useAgentRuns(agentName, runTabs && runsWanted, runsReload, readSelection, heldBy);
   const { state: backgroundState, replace: setBackground } = useAgentBackground(agentName, runTabs, backgroundReload);
   const backgroundIdle = isBackgroundIdle(backgroundState);
   // Coming back to the page while Background is shown reads the status again: its warnings are fixed elsewhere.
@@ -225,6 +228,7 @@ export function useAgentItemTabs({ enabled, name, draft, baseline, hasDraft, act
             <div className="min-w-0 flex-[999_1_480px]">
               <AgentTestPanel
                 agentName={agentName}
+                packageId={heldBy}
                 writeBack={writeBack}
                 runsState={runsState}
                 onRunEnded={() => setRunsReload((k) => k + 1)}

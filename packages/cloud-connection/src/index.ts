@@ -39,6 +39,12 @@ export type { MarketplaceInstallLocalPluginConfig } from './marketplace-install-
 // [#32176] The install-local doors' multi-replica refusal message, spelled once,
 // so `os package install`'s pin reads the same text the door answers.
 export { multiReplicaInstallLocalRefusalMessage } from './marketplace-install-local-plugin.js';
+// The access adjustments a package body carries that an install does not take
+// as they are (ADR-0168 D3), the one answer the pair install door's refusals
+// read, so `os package export` never presents such a package as installable.
+export { pairCarriedAccessAdjustments } from './marketplace-install-local-customization-pair.js';
+export type { PairCarriedAccessAdjustment } from './marketplace-install-local-customization-pair.js';
+
 // [#42663] The sentences of an access upgrade refusal's findings, as the
 // install-local door words them, so a host's own install door asks for the
 // same acknowledgement in the same words.
