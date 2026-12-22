@@ -29,7 +29,7 @@
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen, fireEvent } from '@testing-library/react';
+import { act, cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { MetadataClient } from '@object-ui/data-objectstack';
 
@@ -97,6 +97,8 @@ vi.mock('@object-ui/react', async (importOriginal) => {
 
 // The source reaches a dynamic `import('@objectstack/lint')`: its first load is paid at collection (`check:test-source-alias`).
 import '@objectstack/lint';
+// The object load awaits this module too (`loadDraftPinSchemas`), so the waits below time the pillar, not the import.
+import '../../specApiSchemas';
 import '@object-ui/plugin-detail';
 import { DataPillar } from './StudioDesignSurface';
 import { createEmptyDataSource } from './__tests__/emptyDataSource';
@@ -140,11 +142,12 @@ describe('DataPillar — a draft-only object logs no failed read (objectui#12508
     server.draftHeaders = ['st_ticket'];
     await openPillar('st_ticket');
 
+    // objectstack#36904 — the header reads the label the draft declares, not the name.
+    // It shows the name until the draft is installed, however long that takes: wait for the text.
+    await waitFor(() => expect(screen.getAllByTestId('studio-detail-title')[0]).toHaveTextContent('Ticket'));
     expect(reads('st_ticket', ''), 'the draft read never ran: the harness is dead').toEqual([200]);
     expect(reads('st_ticket', '/layers')).toEqual([200]);
     expect(server.requests.filter((r) => r.status >= 400)).toEqual([]);
-    // objectstack#36904 — the header reads the label the draft declares, not the name.
-    expect((await screen.findAllByTestId('studio-detail-title'))[0]).toHaveTextContent('Ticket');
     expect(screen.queryByTestId('data-object-not-found')).toBeNull();
     fireEvent.click(await screen.findByRole('button', { name: 'Field layout' }));
     expect(await screen.findByText('Subject')).toBeInTheDocument();
@@ -157,8 +160,12 @@ describe('DataPillar — a draft-only object logs no failed read (objectui#12508
     server.draftHeaders = ['st_ticket'];
     await openPillar('st_ticket');
 
+    // The name is also the title before the draft is read, so read the title
+    // only once a field of that draft is on screen: they are installed together.
+    fireEvent.click(await screen.findByRole('button', { name: 'Field layout' }));
+    expect(await screen.findByText('Subject')).toBeInTheDocument();
     expect(reads('st_ticket', '')).toEqual([200]);
-    const title = (await screen.findAllByTestId('studio-detail-title'))[0];
+    const title = screen.getAllByTestId('studio-detail-title')[0];
     expect(title).toHaveTextContent('st_ticket');
     expect(title).not.toHaveTextContent('Ticket');
   });
