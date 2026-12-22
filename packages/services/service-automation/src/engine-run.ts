@@ -19,8 +19,8 @@
  * method's docblock on the engine is its contract. A private member's docblock
  * moved here with its body. The module reads what it does not own through a
  * getter thunk or a forwarding arrow the engine hands its constructor, read at
- * call time: its flow map and the slot readers (`resolveFlowKey`,
- * `flowCallerPackage`, `flowSlotPackage`, `flowKeyNow`); its enablement
+ * call time: its flow map and the slot readers (`resolveFlowCallOfRun`,
+ * `flowSlotPackage`, `flowKeyNow`); its enablement
  * gate and the disabled flow's message; the body checksum and the node input
  * check of a flow; the evaluation module's run context, variables and
  * terminal messages (#38905 item 6); the engine's condition evaluation; the suspension module's run
@@ -153,8 +153,7 @@ export class RunModule {
         private readonly readConsumedSuspensions: () => SuspensionModule['consumedSuspensions'],
         private readonly engineCancelRun: AutomationEngine['cancelRun'],
         private readonly engineListRunsPage: AutomationEngine['listRunsPage'],
-        private readonly resolveFlowKey: FlowSlotsModule['resolveFlowKey'],
-        private readonly flowCallerPackage: FlowSlotsModule['flowCallerPackage'],
+        private readonly resolveFlowCallOfRun: FlowSlotsModule['resolveFlowCallOfRun'],
         private readonly flowSlotPackage: FlowSlotsModule['flowSlotPackage'],
         private readonly flowKeyNow: FlowSlotsModule['flowKeyNow'],
         private readonly isFlowEnabled: EnablementModule['isFlowEnabled'],
@@ -196,8 +195,7 @@ export class RunModule {
         const readFlows = this.readFlows;
         const collaborators = this.collaborators;
         const host: ChildFlowStartAdmissionHost = {
-            resolveFlowKey: this.resolveFlowKey,
-            flowCallerPackage: this.flowCallerPackage,
+            resolveFlowCallOfRun: this.resolveFlowCallOfRun,
             get flows() { return readFlows(); },
             get userGrantsResolver() { return collaborators.userGrantsResolver; },
         };
@@ -222,7 +220,7 @@ export class RunModule {
         // [#31696] A slot key is no flow's name: not found, as for any name
         // this engine holds no flow of.
         if (isSlotKeySpelling(flowName)) return { success: false, error: `Flow '${flowName}' not found` };
-        const resolved = this.resolveFlowKey(flowName, this.flowCallerPackage(context));
+        const resolved = this.resolveFlowCallOfRun(flowName, context);
         if ('refusal' in resolved) return { success: false, error: resolved.refusal.message };
         // [#33386] No served holder reaches the name: as for a flow this engine does not hold.
         // [#33905] Nor does a disabled package's flow of a name it holds alone.

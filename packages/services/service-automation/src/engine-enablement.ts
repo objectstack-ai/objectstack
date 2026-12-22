@@ -272,6 +272,7 @@ export class EnablementModule {
         private readonly isPackagedFlow: FlowSlotsModule['isPackagedFlow'],
         private readonly armedFlowPackage: FlowSlotsModule['armedFlowPackage'],
         private readonly resolveFlowKey: FlowSlotsModule['resolveFlowKey'],
+        private readonly resolveFlowCall: FlowSlotsModule['resolveFlowCall'],
         private readonly servedBareFlowKey: FlowSlotsModule['servedBareFlowKey'],
         private readonly flowSlotName: FlowSlotsModule['flowSlotName'],
         private readonly flowSlotKeysOf: FlowSlotsModule['flowSlotKeysOf'],
@@ -414,18 +415,23 @@ export class EnablementModule {
         if (!targets.some((target) => this.flowSlots.isShared(target) || isSlotKeySpelling(target))) return targets;
         const arm = this.flowArms.get(flow);
         const caller = arm?.source === 'package' ? (arm.holder ?? arm.packageId ?? null) : null;
-        return targets.map((target) => (this.flowSlots.isShared(target) || isSlotKeySpelling(target) ? this.resolvedFlowCallKey(target, caller) : target));
+        const callerKey = caller === null ? [...this.flows].find(([, body]) => body === flow)?.[0] : undefined;
+        return targets.map((target) => (this.flowSlots.isShared(target) || isSlotKeySpelling(target) ? this.resolvedFlowCallKey(target, caller, callerKey) : target));
     }
 
     /**
      * [ADR-0150 D3/D4, #31696] The key the bare `name` a `subflow` / `map`
      * node calls resolves to from `callerPackageId`; the name itself, which
      * no slot files, when it is refused — read as an absent child, the way a
-     * run's node reads the refusal.
+     * run's node reads the refusal. `callerKey` is the calling flow's slot
+     * key, for a caller no package ships: its run's call is resolved from the
+     * package that stores it ({@link FlowSlotsModule.resolveFlowCall}).
      */
-    resolvedFlowCallKey(name: string, callerPackageId: string | null): string {
+    resolvedFlowCallKey(name: string, callerPackageId: string | null, callerKey?: string): string {
         // [#33386] Over every holder: the guards record an arming verdict.
-        const resolved = this.resolveFlowKey(name, callerPackageId, { durable: true });
+        const resolved = callerPackageId === null && callerKey !== undefined
+            ? this.resolveFlowCall(name, callerKey, { durable: true })
+            : this.resolveFlowKey(name, callerPackageId, { durable: true });
         return 'key' in resolved ? resolved.key : unfiledFlowKey(name);
     }
 
@@ -699,13 +705,13 @@ export class EnablementModule {
     /**
      * [ADR-0150 D3/D4, #31696] The key a call by the bare `name` in the flow
      * filed under `caller` dispatches to — the subflow guards' reading of a
-     * call, the one a run makes ({@link AutomationEngine.flowCallerPackage}). An arrow, so the
+     * call, the one a run makes ({@link FlowSlotsModule.resolveFlowCall}). An arrow, so the
      * guards can hold it.
      */
     readonly flowCallKey = (caller: string, name: string): string => {
         if (isSlotKeySpelling(name)) return unfiledFlowKey(name);
         if (!this.flowSlots.isShared(name)) return name;
-        return this.resolvedFlowCallKey(name, this.armedFlowPackage(caller) ?? null);
+        return this.resolvedFlowCallKey(name, this.armedFlowPackage(caller) ?? null, caller);
     };
 
     /**
