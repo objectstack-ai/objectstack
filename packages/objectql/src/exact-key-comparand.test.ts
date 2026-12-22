@@ -125,4 +125,31 @@ describe('a key comparand past 2^53', () => {
     expect(err).toMatchObject({ code: 'INVALID_FILTER', status: 400 });
     expect(err!.message).toContain("filter on 'id' compares a declared number field");
   });
+
+  describe('[#42994] a create names its row by a key no number holds exactly', () => {
+    const FRACTION = `${ODD}.0`;
+    it.each([
+      ['a number, on a number key', PARENT, INEXACT],
+      ['a number, on a text key', CHILD, INEXACT],
+      ['a number, where no id is declared', SILENT, INEXACT],
+      ['a fraction, on a number key', PARENT, FRACTION],
+    ])('refuses %s', async (_label, name, id) => {
+      expect(await refusal(engine.insert(name, { id, ...(name === CHILD ? {} : { title: 'x' }) }))).toMatchObject({
+        code: 'VALIDATION_FAILED', message: expect.stringContaining('Send the key as a string of its digits'),
+      });
+    });
+
+    it.each([
+      ['the digits', PARENT, ODD], ['a safe number', PARENT, 2 ** 53 - 1], ['a text key spelled as a fraction', CHILD, FRACTION],
+    ])('control: %s are written as sent', async (_label, name, id) => {
+      expect(await engine.insert(name, { id })).toMatchObject({ id });
+    });
+
+    it('a batch refuses that row alone with insertMany, and whole without it', async () => {
+      const rows = [{ id: INEXACT, title: 'bad' }, { id: 5, title: 'good' }];
+      const outcomes = await engine.insertMany(PARENT, rows);
+      expect(outcomes.map((o) => o.ok)).toEqual([false, true]);
+      expect(await refusal(engine.insert(PARENT, rows))).toMatchObject({ code: 'VALIDATION_FAILED' });
+    });
+  });
 });

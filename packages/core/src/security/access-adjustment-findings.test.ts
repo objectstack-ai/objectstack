@@ -220,6 +220,34 @@ describe('every cell kind', () => {
     ]);
   });
 
+  it('an object the app\'s set does not name: a cell that closes is compared with the \'*\' entry, one that grants is the customer\'s', () => {
+    const app = { ...V410, permissions: [{ name: 'crm_sales_user', objects: { '*': { allowRead: true, allowCreate: true, readScope: 'org' } } }] };
+    expect(classOf({ objects: { crm_case: { allowRead: true, allowCreate: false, allowExport: false, readScope: 'own' } } }, app)).toEqual([
+      ['objects.crm_case.allowRead', 'in_force_wider_than_app', false],
+      ['objects.crm_case.allowCreate', 'in_force_narrower_than_app', true],
+      ['objects.crm_case.readScope', 'in_force_narrower_than_app', 'org'],
+      ['objects.crm_case.allowExport', 'equal_to_app', false],
+    ]);
+  });
+
+  it('an object the app\'s set does not name, beside the \'*\' entry as the customer set it: closed where the row opens \'*\' is narrower, closed where the row closes \'*\' is equal', () => {
+    const app = { ...V410, permissions: [{ name: 'crm_sales_user', objects: { '*': { allowRead: true, allowCreate: true, allowExport: false, readScope: 'own' } } }] };
+    expect(classOf({
+      objects: {
+        '*': { allowCreate: false, allowExport: true, readScope: 'org' },
+        crm_case: { allowRead: true, allowCreate: false, allowExport: false, readScope: 'own' },
+      },
+    }, app)).toEqual([
+      ['objects.*.allowExport', 'in_force_wider_than_app', false],
+      ['objects.*.readScope', 'in_force_wider_than_app', 'own'],
+      ['objects.crm_case.allowRead', 'in_force_wider_than_app', false],
+      ['objects.*.allowCreate', 'in_force_narrower_than_app', true],
+      ['objects.crm_case.allowExport', 'in_force_narrower_than_app', true],
+      ['objects.crm_case.readScope', 'in_force_narrower_than_app', 'org'],
+      ['objects.crm_case.allowCreate', 'equal_to_app', false],
+    ]);
+  });
+
   it('record scopes, by depth (an unset scope reads as own)', () => {
     expect(classOf({ objects: { crm_account: { readScope: 'unit' } } })).toEqual([['objects.crm_account.readScope', 'in_force_wider_than_app', 'own']]);
     const app = { ...V410, permissions: [{ name: 'crm_sales_user', objects: { crm_account: { allowRead: true, readScope: 'org' } } }] };
@@ -230,6 +258,24 @@ describe('every cell kind', () => {
     expect(classOf({ fields: { 'crm_account.name': { readable: false, editable: true } } })).toEqual([
       ['fields.crm_account.name.readable', 'in_force_narrower_than_app', true],
       ['fields.crm_account.name.editable', 'equal_to_app', true],
+    ]);
+  });
+
+  it('a field the app\'s set does not name, beside its object as the customer set it: closed under an opened object is narrower, open under a closed one is wider', () => {
+    const app = { ...V410, permissions: [{ name: 'crm_sales_user', objects: { crm_account: { allowRead: true, allowEdit: true }, crm_lead: { allowRead: true } } }] };
+    expect(classOf({
+      objects: { crm_account: { allowEdit: false }, crm_lead: { allowEdit: true } },
+      fields: { 'crm_account.name': { editable: true }, 'crm_lead.name': { editable: false } },
+    }, app)).toEqual([
+      ['fields.crm_account.name.editable', 'in_force_wider_than_app', false],
+      ['objects.crm_lead.allowEdit', 'in_force_wider_than_app', false],
+      ['fields.crm_lead.name.editable', 'in_force_narrower_than_app', true],
+      ['objects.crm_account.allowEdit', 'in_force_narrower_than_app', true],
+    ]);
+    // The object as the app has it: the same cells change nothing.
+    expect(classOf({ fields: { 'crm_account.name': { editable: true }, 'crm_lead.name': { editable: false } } }, app)).toEqual([
+      ['fields.crm_account.name.editable', 'equal_to_app', true],
+      ['fields.crm_lead.name.editable', 'equal_to_app', false],
     ]);
   });
 
