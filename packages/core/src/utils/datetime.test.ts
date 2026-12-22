@@ -50,6 +50,27 @@ describe('zonedDateStartToUtcMs — exact boundaries', () => {
   });
 });
 
+describe('zonedDateStartToUtcMs — a day whose midnight the zone skips starts at its first instant (#43000)', () => {
+  it.each([
+    // East of UTC.
+    ['Africa/Cairo', '2026-04-24', '2026-04-23T22:00:00Z'],
+    ['Asia/Beirut', '2026-03-29', '2026-03-28T22:00:00Z'],
+    // West of UTC. These used to answer 23:00 of the day before.
+    ['America/Santiago', '2026-09-06', '2026-09-06T04:00:00Z'],
+    ['America/Havana', '2026-03-08', '2026-03-08T05:00:00Z'],
+    ['Atlantic/Azores', '2026-03-29', '2026-03-29T01:00:00Z'],
+    // The gap opens BEFORE midnight (23:30 to 00:30), so the day starts at 00:30.
+    ['America/Toronto', '1919-03-31', '1919-03-31T04:30:00Z'],
+    // The whole day is skipped: the first instant past it, the 31st's midnight.
+    ['Pacific/Apia', '2011-12-30', '2011-12-30T10:00:00Z'],
+  ])('%s %s begins at %s', (tz, ymd, at) => {
+    const ms = zonedDateStartToUtcMs(ymd, tz);
+    expect(new Date(ms).toISOString()).toBe(new Date(at).toISOString());
+    const before = calendarPartsInTz(new Date(ms - 1), tz);
+    expect(Date.UTC(before.year, before.month - 1, before.day)).toBeLessThan(iso(ymd));
+  });
+});
+
 describe('zonedDateStartToUtcMs — round-trips to the day boundary in the zone', () => {
   const cases: Array<[string, string]> = [
     ['2026-06-01', 'Asia/Shanghai'],
@@ -155,6 +176,53 @@ describe('zonedWallClockToUtcMs — a wall clock is not an instant until a zone 
     expect(localAt(ambiguous)).toBe('01:30 EDT');
     // The second occurrence (EST, −05) is 06:30Z — the later candidate.
     expect(ambiguous).toBeLessThan(iso('2026-11-01T06:30:00Z'));
+  });
+
+  it('the same rule east of UTC (#43000)', () => {
+    const BERLIN = 'Europe/Berlin';
+    // Skipped 02:30: just before the gap (01:30 CET), not 03:30 CEST.
+    expect(zonedWallClockToUtcMs({ year: 2026, month: 3, day: 29, hour: 2, minute: 30 }, BERLIN))
+      .toBe(iso('2026-03-29T00:30:00Z'));
+    // Repeated 02:30: the first occurrence (CEST), not the second.
+    expect(zonedWallClockToUtcMs({ year: 2026, month: 10, day: 25, hour: 2, minute: 30 }, BERLIN))
+      .toBe(iso('2026-10-25T00:30:00Z'));
+  });
+
+  it('the rule on every hour around a transition, against a search of the zone\'s own clock', () => {
+    const HOUR = 3_600_000;
+    const HALF = HOUR / 2;
+    // [zone, an instant within a day of a transition]: skipped and repeated, both sides of UTC.
+    for (const [tz, near] of [
+      ['Europe/Berlin', '2026-03-29T01:00:00Z'], ['Europe/Berlin', '2026-10-25T01:00:00Z'],
+      ['Africa/Cairo', '2026-04-23T22:00:00Z'], ['Africa/Cairo', '2026-10-29T21:00:00Z'],
+      ['Australia/Lord_Howe', '2026-04-04T15:00:00Z'], ['Australia/Lord_Howe', '2026-10-03T15:30:00Z'],
+      ['Pacific/Chatham', '2026-04-04T14:00:00Z'], ['Pacific/Chatham', '2026-09-26T14:00:00Z'],
+      ['America/New_York', '2026-03-08T07:00:00Z'], ['America/New_York', '2026-11-01T06:00:00Z'],
+      ['America/St_Johns', '2026-03-08T05:30:00Z'], ['America/St_Johns', '2026-11-01T04:30:00Z'],
+    ] as Array<[string, string]>) {
+      const clock = new Intl.DateTimeFormat('en-US', {
+        timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit',
+      });
+      // Every quarter hour two days around, in order, with the reading it shows.
+      const shown: Array<{ at: number; reads: number }> = [];
+      for (let at = iso(near) - 48 * HOUR; at <= iso(near) + 48 * HOUR; at += HALF / 2) {
+        const g = (k: string) => Number(clock.formatToParts(new Date(at)).find((p) => p.type === k)?.value);
+        shown.push({ at, reads: Date.UTC(g('year'), g('month') - 1, g('day'), g('hour'), g('minute')) });
+      }
+      for (let wall = shown[0].reads + 24 * HOUR; wall <= shown[0].reads + 72 * HOUR; wall += HALF / 2) {
+        const w = new Date(wall);
+        const answer = zonedWallClockToUtcMs({
+          year: w.getUTCFullYear(), month: w.getUTCMonth() + 1, day: w.getUTCDate(),
+          hour: w.getUTCHours(), minute: w.getUTCMinutes(),
+        }, tz);
+        const first = shown.find((s) => s.reads === wall);
+        // Shown once or twice: its first showing. Never shown: before the gap,
+        // i.e. an instant the clock reads EARLIER than the skipped reading.
+        if (first) expect(answer, `${tz} ${w.toISOString()}`).toBe(first.at);
+        else expect(shown.find((s) => s.at === answer)?.reads, `${tz} ${w.toISOString()}`).toBeLessThan(wall);
+      }
+    }
   });
 
   it('no zone / UTC / an unknown zone reads the wall clock as UTC — never the process clock', () => {
