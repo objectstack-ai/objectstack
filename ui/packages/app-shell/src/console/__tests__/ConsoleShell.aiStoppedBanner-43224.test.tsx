@@ -31,6 +31,7 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
 
 import { useAuth } from '@object-ui/auth';
 import { initRuntimeConfig, resetRuntimeConfigForTesting } from '../../runtime-config';
+import { __resetAiServed } from '../../hooks/aiServedSignal';
 import { useAiSurfaceEnabled } from '../../hooks/useAiSurface';
 import { AiUsageIndicator } from '../../layout/AiUsageIndicator';
 import { ConsoleShell } from '../ConsoleShell';
@@ -126,6 +127,7 @@ async function settle() {
 describe('ConsoleShell — the "AI has stopped" banner (objectstack#43224)', () => {
   beforeEach(() => {
     __resetAgentsCatalog();
+    __resetAiServed();
     setSignedIn(true);
   });
   afterEach(() => {

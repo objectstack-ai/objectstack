@@ -26,6 +26,11 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
+/** Test seam: forget the last answer. Not public. */
+export function __resetAiServed(): void {
+  setServed(false);
+}
+
 /** Report a catalog read: `undefined` while it has not answered, which changes nothing. */
 export function useReportAiServed(answer: boolean | undefined): void {
   useEffect(() => {

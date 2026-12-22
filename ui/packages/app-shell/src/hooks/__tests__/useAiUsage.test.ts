@@ -109,8 +109,10 @@ describe('useAiUsage', () => {
 
     async function read(body: unknown) {
       vi.stubGlobal('fetch', vi.fn().mockResolvedValue(okResponse(body)));
-      const { result } = renderHook(() => useAiUsage({ apiBase: '/api/v1/ai' }));
+      const { result, unmount } = renderHook(() => useAiUsage({ apiBase: '/api/v1/ai' }));
       await waitFor(() => expect(result.current.usage !== null || result.current.error !== undefined).toBe(true));
+      // The last reader leaving forgets the shared reading, so a second `read` asks again.
+      unmount();
       return result.current;
     }
 
