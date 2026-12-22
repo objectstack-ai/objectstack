@@ -217,7 +217,7 @@ describe('#42731 — the repository numbers its history row from the locked read
         expect(taken).toHaveLength(1);
         expect(released).toHaveLength(1);
         expect(released[0].transaction).toBe(taken[0].transaction);
-        expect(h.driver.calls.at(-1)?.sql).toBe(SQL.mysqlBootstrapRelease);
+        expect(h.driver.calls[h.driver.calls.length - 1]?.sql).toBe(SQL.mysqlBootstrapRelease);
     });
 
     it('MySQL, an empty log: a write that fails after numbering still releases the session lock', async () => {
