@@ -271,6 +271,8 @@ const EN = {
   'single.required': 'Choose an object and at least one operation.',
   'single.pendingDraft':
     'The supplemental permission set has a change that is not published yet (from Studio or the AI assistant, say). Publish or discard it first; nothing was changed here.',
+  'single.scopeNotEnforced':
+    'Not saved: this environment does not enforce the record scopes “Own and reports”, “Own department” and “Own department and below”. Set the record scope to “Own” or “Whole organization”, here and on any object where the permission set “{set}” already uses one of them.',
   'single.section': 'Single permissions your organization added',
   'single.remove': 'Remove',
   'single.removed': 'Removed {object}',
@@ -519,6 +521,8 @@ const ZH: Record<PositionsCopyKey, string> = {
   'single.retry': '重试',
   'single.required': '请选择对象，并至少选一项操作。',
   'single.pendingDraft': '补充权限集有一份还没发布的修改（比如来自 Studio 或 AI 助手）。请先发布或放弃它；这里没有做任何改动。',
+  'single.scopeNotEnforced':
+    '保存没有成功：当前环境不支持「本人及下属」「本部门」「本部门及下级」这几档记录范围。请把记录范围改为「本人」或「全组织」；如果权限集「{set}」里已有对象用了这几档，也要一并改掉。',
   'single.section': '本组织添加的单项权限',
   'single.remove': '移除',
   'single.removed': '已移除 {object}',
