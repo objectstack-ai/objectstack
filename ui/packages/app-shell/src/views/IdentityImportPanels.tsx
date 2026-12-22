@@ -174,8 +174,8 @@ function IdentityImportNotSaved({ serverResult, objectFields }: { serverResult?:
     return `${kinds[part.kind]}: ${names.join(', ')}`;
   };
   return (
-    <div className="mt-2 flex w-full flex-col gap-2 rounded-md border border-amber-500/50 bg-amber-500/5 p-3" data-testid="identity-import-not-saved">
-      <div className="flex items-center gap-2 text-amber-700 dark:text-amber-400">
+    <div className="mt-2 flex w-full flex-col gap-2 rounded-md border border-warning/40 bg-warning-subtle p-3" data-testid="identity-import-not-saved">
+      <div className="flex items-center gap-2 text-warning-subtle-foreground">
         <TriangleAlert className="h-4 w-4 shrink-0" />
         <p className="text-xs font-medium">
           {t('console.identityImport.notSavedTitle', 'Imported, but part of the row was not saved')}
