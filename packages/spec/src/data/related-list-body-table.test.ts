@@ -115,7 +115,8 @@ describe('extensionGroupNotBodyRefusal — an extension placing group, the exten
   const hidden: NamedInboundRelationship = { child: 'note', field: 'lead_id', def: { type: 'lookup', relatedList: false } };
   const lookup: NamedInboundRelationship = { child: 'note', field: 'about_id', def: { type: 'lookup' } };
   const pointer: NamedInboundRelationship = {
-    child: 'memo', field: 'record_id', def: { type: 'text', referenceVia: 'object_name' },
+    // A stored child field carries its whole record; the body-table keys are what the type names.
+    child: 'memo', field: 'record_id', def: { type: 'text', referenceVia: 'object_name' } as NamedInboundRelationship['def'],
   };
 
   it('opens the body-table sentence with the extension and its position, at fieldGroups[i] and place[k].group', () => {
