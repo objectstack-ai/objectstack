@@ -249,10 +249,10 @@ function UpgradeNotices(): React.ReactElement {
         )}
         {[
           ...groups.filter((g) => g.kind === 'attention'),
-          suggested,
+          'suggestions' as const,
           ...groups.filter((g) => g.kind === 'app'),
         ].map((group) => {
-          if (React.isValidElement(group)) return group;
+          if (group === 'suggestions') return suggested;
           const attention = group.kind === 'attention';
           const app = group.package ? read.answer.apps.find((a) => a.package === group.package) : undefined;
           return (
