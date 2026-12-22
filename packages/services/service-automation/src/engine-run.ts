@@ -91,6 +91,8 @@ import type { FlowCatalogModule } from './engine-flow-catalog.js';
 import type { EngineCollaborators } from './engine-collaborators.js';
 import type { FlowEvaluation } from './engine-evaluation.js';
 import type { SuspensionModule } from './engine-suspension.js';
+import type { SuspendedRunsModule } from './engine-suspended-runs.js';
+import type { ConsumedSuspensionModule } from './engine-consumed-suspension.js';
 import type { DispatchModule } from './engine-dispatch.js';
 import type { ExtensionsModule } from './engine-extensions.js';
 import type { EnablementModule } from './engine-enablement.js';
@@ -149,8 +151,8 @@ export class RunModule {
         options: Pick<AutomationEngineOptions, 'maxLogSize' | 'runSummaryLog'> | undefined,
         private readonly collaborators: EngineCollaborators,
         private readonly readFlows: () => AutomationEngine['flows'],
-        private readonly readStore: () => SuspensionModule['store'],
-        private readonly readConsumedSuspensions: () => SuspensionModule['consumedSuspensions'],
+        private readonly readStore: () => SuspendedRunsModule['store'],
+        private readonly readConsumedSuspensions: () => ConsumedSuspensionModule['consumedSuspensions'],
         private readonly engineCancelRun: AutomationEngine['cancelRun'],
         private readonly engineListRunsPage: AutomationEngine['listRunsPage'],
         private readonly resolveFlowKey: FlowSlotsModule['resolveFlowKey'],
@@ -183,8 +185,8 @@ export class RunModule {
     // the moment the body reads it, as the bodies read them on the engine.
     private get logger(): Logger { return this.collaborators.logger; }
     private get flows(): AutomationEngine['flows'] { return this.readFlows(); }
-    private get store(): SuspensionModule['store'] { return this.readStore(); }
-    private get consumedSuspensions(): SuspensionModule['consumedSuspensions'] { return this.readConsumedSuspensions(); }
+    private get store(): SuspendedRunsModule['store'] { return this.readStore(); }
+    private get consumedSuspensions(): ConsumedSuspensionModule['consumedSuspensions'] { return this.readConsumedSuspensions(); }
 
     /** The bound of the in-memory run log: what the dispatch module reads as the missed-run bound when the store declares none. */
     readMaxLogSize(): number {

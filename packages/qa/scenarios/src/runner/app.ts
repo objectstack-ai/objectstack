@@ -14,8 +14,8 @@
  *   its API key        POST /api/v1/keys (a SESSION door: a key cannot mint a key) →
  *                      the raw key, returned once; it acts as its owner
  *   its access         POST /api/v1/data/sys_user_permission_set { user_id,
- *                      permission_set, organization_id } — a user with no app permission
- *                      set reads `PERMISSION_DENIED` on every app object
+ *                      permission_set, organization_id, valid_until, reason } — a user
+ *                      with no app permission set reads `PERMISSION_DENIED` on every app object
  *   the seed rows      the managed install door below, with a data-only package whose
  *                      `data[]` holds them (`loadSeedRows` in `orchestrate.ts`): the
  *                      platform's seed loader writes them under its seed posture, which
@@ -321,7 +321,11 @@ export class HttpApp implements AppHarness {
     const grant = await this.call(
       'POST',
       '/api/v1/data/sys_user_permission_set',
-      { user_id: userId, permission_set: permissionSet, organization_id: this.orgId },
+      {
+        user_id: userId, permission_set: permissionSet, organization_id: this.orgId,
+        // The server refuses a direct grant that states no end date or no reason.
+        valid_until: '2099-01-01T00:00:00.000Z', reason: 'Scenario persona',
+      },
       { session: this.admin },
     );
     const key = await this.call('POST', '/api/v1/keys', { name: `scenario-${persona}` }, { session: s });
