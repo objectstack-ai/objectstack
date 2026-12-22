@@ -22,11 +22,13 @@
  * and printed first and the stop is read off it (`utils/publish-dry-run.ts`);
  * where it does not, what is printed is what the refusal carries. Both go
  * through the shared printer (`utils/upgrade-plan.ts`), so the hosted and the
- * self-hosted stop read the same.
+ * self-hosted stop read the same. The stop itself is printed by
+ * `utils/publish-access-upgrade.ts`, beside the access one: an upgrade can meet
+ * both, and one command confirms both.
  */
 
-import { printError } from './format.js';
-import { readSchemaUpgradeRefusal, renderSchemaUpgradeRefusal, shellWord, type SchemaUpgradeRefusal } from './upgrade-plan.js';
+import { readAccessUpgradeRefusal, type AccessUpgradeStop } from './publish-access-upgrade.js';
+import { readSchemaUpgradeRefusal, shellWord, type SchemaUpgradeRefusal } from './upgrade-plan.js';
 
 export { withFlagsBeforeTail } from './upgrade-plan.js';
 
@@ -45,6 +47,8 @@ export interface PublishRefusal {
   details: unknown;
   /** Set when the refusal is the Q3 stop: its findings and the token that confirms exactly them. */
   schemaUpgrade: SchemaUpgradeRefusal | undefined;
+  /** Set when it stops on access findings (`utils/publish-access-upgrade.ts`). A stop read off a dry run can carry both. */
+  accessUpgrade: AccessUpgradeStop | undefined;
 }
 
 /** Read a non-2xx version POST answer into a {@link PublishRefusal}. */
@@ -56,20 +60,8 @@ export function readPublishRefusal(answer: { status: number; body: any; error?: 
     message: answer.error ?? (typeof error?.message === 'string' ? error.message : ''),
     details: error?.details ?? null,
     schemaUpgrade: readSchemaUpgradeRefusal(answer.body),
+    accessUpgrade: readAccessUpgradeRefusal(answer.body),
   };
-}
-
-/**
- * Print the Q3 stop: every finding, then both ways forward — declare the
- * rename on the new field (`renamedFrom`, epic ruling D3: the mapping lives in
- * the package) and publish again, or confirm exactly these findings with
- * `retry --confirm-upgrade <token>`. Says nothing was published, which the
- * door guarantees (a refused install stores no version).
- */
-export function printPublishSchemaUpgradeStop(refusal: SchemaUpgradeRefusal, retry: string): void {
-  const { headline, lines } = renderSchemaUpgradeRefusal(refusal, retry, 'the control plane');
-  printError(`${headline}. Nothing was published or installed.`);
-  for (const line of lines) console.log(line);
 }
 
 /** What the retry builder needs to know of one oclif flag: whether it takes a value, its short form. */
@@ -83,7 +75,8 @@ export interface RetryFlagSpec {
  * The flags `os package publish`'s printed retry keeps: every flag that
  * selects what is published and where, and none that carries a credential.
  * An allowlist, not a denylist: `--token` / `-t` is not on it, `--confirm-upgrade`
- * is not on it (the stale token is replaced, never repeated), and a flag added
+ * and `--confirm-access-upgrade` are not on it (the stop appends the tokens that
+ * confirm it, so a stale one is never repeated), and a flag added
  * to the command later stays out of the printed line until it is named here.
  */
 export const PUBLISH_RETRY_FLAGS: ReadonlySet<string> = new Set([

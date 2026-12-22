@@ -1184,7 +1184,9 @@ blank one is answered the page again (`400`) with the link still unused.
 On the record itself, a record with approval requests grows an **Approvals** tab
 beside Details and Related, with a request-count badge: the current step, decision
 progress, the approvers it is waiting on, the merged decision timeline and a remind
-button for the submitter. Every viewer who can read the record sees it, not only
+button for the submitter. When no one is left to approve the request, there is no remind
+button; the record's header and this tab say so and give the next step instead: the submitter
+is told to ask an organization administrator, and an administrator is offered **Reassign**. Every viewer who can read the record sees it, not only
 approvers. A request opens on its record page through the approvals routes rather
 than the data API, so an approver who is not an administrator sees the whole page,
 decision actions included, even where the data API does not serve them the
@@ -1221,7 +1223,8 @@ service attaches to every request it returns:
 
 Approver actions gate on `record.viewer.can_act` (Send back on
 `record.viewer.can_send_back` instead), submitter levers
-(remind/recall/resubmit) on `record.viewer.is_submitter`, Reject/Reassign/Recall
+(remind/recall/resubmit) on `record.viewer.is_submitter` (remind also needs a
+person among `pending_approvers`, since it reaches no one otherwise), Reject/Reassign/Recall
 additionally OR in `record.viewer.can_override`, and Approve ORs in
 `record.viewer.can_override_approve`. So a submitter who holds no slot and is
 not an administrator never sees Approve, Reject or Reassign on their own pending

@@ -87,6 +87,7 @@ import {
   bypassedApproverNames,
   isOverrideDecision,
   isOverrideOnlyViewer,
+  waitsOnNoOne,
 } from '../utils/approvalOverride.js';
 import { currentStepNumber, isActingApprover, isLeadDecision } from '../utils/approvalDecisionFold.js';
 import {
@@ -192,7 +193,9 @@ export interface DeclaredActionsBarProps {
    *   same `⋯`;
    * - an override-only administrator: the override levers behind their one
    *   marked menu, ahead of the group the rest of their levers make (the
-   *   submitter's, when they raised the request; the record's row otherwise);
+   *   submitter's, when they raised the request; the record's row otherwise).
+   *   On a request that waits on no one, Reassign stands before that menu as
+   *   a button: handing it on is the only way forward (objectstack#42901);
    * - anyone else, or before the request's definition has loaded: the
    *   record's row unchanged.
    *
@@ -1104,15 +1107,35 @@ const DeclaredActionsToolbar: React.FC<
   const headerOthers = headerLeads.length > 0 ? unfolded.filter((action) => !headerLeads.includes(action)) : [];
   const headerOthersDrawn = headerOthers.some((action) => !!action.name && drawnByName[action.name] === true);
 
+  // objectstack#42901 — a request that waits on no one moves only when an
+  // administrator hands it on, so that lever leaves the override menu and
+  // leads the header, with its override face and notice unchanged.
+  const handOn = headerParts && waitsOnNoOne(record)
+    ? folded.filter((action) => approvalRouteVerb(action) === 'reassign')
+    : [];
+  const overrideItems = folded.filter((action) => !handOn.includes(action));
+  const overrideItemsDrawn = overrideItems.some((action) => !!action.name && drawnByName[action.name] === true);
+
   if (headerParts) {
     const barFace = headerParts.face === 'bar';
     const overrideMenuLabel = String(t('approvalsInbox.viaOverrideChip', { defaultValue: 'Admin override' }));
     const overrideMenu = folded.length > 0 ? (
       <>
-        {folded.map((action) => (
+        {handOn.map((action) => (
+          <DeclaredActionButton
+            key={action.name}
+            action={action}
+            objectName={objectName}
+            record={record}
+            onDrawn={reportDrawn}
+            headerTone="secondary"
+            fill={barFace}
+          />
+        ))}
+        {overrideItems.map((action) => (
           <DeclaredActionVisibilityProbe key={action.name} action={action} record={record} onDrawn={reportDrawn} />
         ))}
-        {foldedDrawn && (
+        {overrideItemsDrawn && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
@@ -1132,7 +1155,7 @@ const DeclaredActionsToolbar: React.FC<
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="min-w-48">
-              {folded.map((action) => (
+              {overrideItems.map((action) => (
                 <DeclaredActionButton key={action.name} action={action} objectName={objectName} record={record} asMenuItem requireReason={requireRejectReason} />
               ))}
             </DropdownMenuContent>

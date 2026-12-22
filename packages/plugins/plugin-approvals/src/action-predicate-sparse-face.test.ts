@@ -77,6 +77,9 @@ const BINDINGS: Array<[string, Record<string, unknown>]> = [
   ['a fully populated submitter row', { status: 'pending', viewer: { can_act: false, can_override: false, can_override_approve: false, is_submitter: true } }],
   ['a fully populated submitter-administrator row', { status: 'pending', viewer: { can_act: false, can_override: true, can_override_approve: false, is_submitter: true } }],
   ['a submitter row on a superseded returned request', { status: 'returned', viewer: { can_act: false, can_override: false, can_override_approve: false, is_submitter: true, superseded: true } }],
+  ['a stored row, its slate the CSV text the column keeps', { status: 'pending', pending_approvers: 'u_boss,position:legal' }],
+  ['a submitter row whose slate is null', { status: 'pending', pending_approvers: null, viewer: { is_submitter: true } }],
+  ['a submitter row whose slate is empty', { status: 'pending', pending_approvers: [], viewer: { is_submitter: true } }],
   ['a submitter row whose superseded leaf is null', { status: 'returned', viewer: { is_submitter: true, superseded: null } }],
 ];
 
@@ -86,7 +89,8 @@ describe('#8990 — sys_approval_request decision actions never fault on a spars
     expect(predicates.length).toBe(9);
     const unguarded: string[] = [];
     for (const source of predicates) {
-      for (const m of source.matchAll(/record((?:\.[a-z_][a-z0-9_]*)+)/gi)) {
+      // A segment called as a method (`.exists(…)`) is no part of the path.
+      for (const m of source.matchAll(/record((?:\.[a-z_][a-z0-9_]*(?![a-z0-9_]*\())+)/gi)) {
         const path = m[1].slice(1);
         if (!source.includes(`has(record.${path})`)) unguarded.push(`record.${path} in: ${source}`);
       }
@@ -213,6 +217,21 @@ describe('#8990 — the fail-closed intent survives as a real false, and the lev
     expect(evaluate(visibleOf('approval_remind'), { status: 'approved', viewer: submitter })).toBe(false);
     expect(evaluate(visibleOf('approval_recall'), { status: 'approved', viewer: submitter })).toBe(false);
     expect(evaluate(visibleOf('approval_resubmit'), { status: 'pending', viewer: submitter })).toBe(false);
+  });
+
+  it('a submitter is offered no reminder while the slate names no person (#42901)', () => {
+    // `ApprovalNotifier.notify` drops every `type:value` slot, so these reach no one.
+    const row = (pending_approvers: unknown) => ({
+      status: 'pending', pending_approvers,
+      viewer: { can_act: false, can_override: false, can_override_approve: false, is_submitter: true },
+    });
+    expect(evaluate(visibleOf('approval_remind'), row([]))).toBe(false);
+    expect(evaluate(visibleOf('approval_remind'), row(['position:legal', 'team:ops']))).toBe(false);
+    // The submitter can still withdraw it.
+    expect(evaluate(visibleOf('approval_recall'), row([]))).toBe(true);
+    // Control: one person on the slate, by id or by email, and the reminder is back.
+    expect(evaluate(visibleOf('approval_remind'), row(['position:legal', 'u_boss']))).toBe(true);
+    expect(evaluate(visibleOf('approval_remind'), row(['boss@example.com']))).toBe(true);
   });
 
   it('a returned request a later round superseded offers the submitter neither recall nor resubmit (#41042)', () => {

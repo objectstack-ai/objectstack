@@ -19,6 +19,7 @@ import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
+import { setDisplayTimeZone } from '@object-ui/core';
 
 vi.mock('../../metadata-admin/i18n.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -116,6 +117,20 @@ describe('the change log lists the one-write door\'s saves', () => {
     mount();
     const entries = await screen.findAllByTestId('permission-set-log-entry');
     expect(entries[0]).toHaveTextContent('张伟：全部恢复为应用默认。说明：按应用默认执行');
+  });
+});
+
+describe('the change log prints a time on the page\'s clock (objectstack#43017)', () => {
+  afterEach(() => setDisplayTimeZone(undefined));
+
+  it.each([
+    ['Asia/Shanghai', '2026-12-21 00:30'],
+    ['America/Los_Angeles', '2026-12-20 08:30'],
+  ])('in %s, a save at 16:30Z reads %s', async (zone, read) => {
+    setDisplayTimeZone(zone);
+    client.history.mockResolvedValue({ events: [{ ...ONE_WRITE[0], ts: '2026-12-20T16:30:00.000Z' }] });
+    mount();
+    expect(await screen.findByTestId('permission-set-log-entry')).toHaveTextContent(`${read}张伟：`);
   });
 });
 
