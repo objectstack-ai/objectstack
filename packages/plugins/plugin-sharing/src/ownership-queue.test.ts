@@ -491,6 +491,19 @@ describe('[ADR-0142 D2 as amended] OwnershipQueueService — onFailedRead \'refu
     expect(await svc.isMember('u_b', 'support_tier1', 'org_a', REFUSE)).toBe(true);
     expect(warn.mock.calls.some(([line]) => /treated as switched ON/.test(String(line)))).toBe(true);
   });
+
+  it('a caller that asks for it is refused when the activation ledger cannot be read, whatever onFailedRead says', async () => {
+    const svc = service(makeEngine({ declared: SUPPORT_DECLARED, tables: BASE_TABLES(), failOn: [METADATA_ACTIVATION_TABLE] }), { warn: vi.fn() });
+    for (const options of [{ onFailedLedgerRead: 'refuse' }, { ...REFUSE, onFailedLedgerRead: 'refuse' }] as const) {
+      await expect(svc.expandMembers('support_tier1', 'org_a', options)).rejects.toThrow(/position 'support_agent' is switched on could not be read from sys_metadata_activation/);
+    }
+  });
+
+  it('queuesNaming rejects on a failed member read under refuse, and answers what it has by default', async () => {
+    const svc = service(makeEngine({ declared: SUPPORT_DECLARED, tables: BASE_TABLES(), failOn: ['sys_queue_member'] }), { warn: vi.fn() });
+    expect(await svc.queuesNaming('position', new Set(['support_agent']), 'org_a')).toEqual(['support_tier1']);
+    await expect(svc.queuesNaming('position', new Set(['support_agent']), 'org_a', REFUSE)).rejects.toThrow(/sys_queue_member/);
+  });
 });
 
 describe('[ADR-0131 D4] OwnershipQueueService.hasAnyQueue — the session payload\'s one boolean', () => {

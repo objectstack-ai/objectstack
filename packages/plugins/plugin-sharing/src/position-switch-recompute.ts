@@ -32,7 +32,13 @@
  * Every affected rule is attempted. A withdrawal that failed is then the
  * switch's own failure, as it is for a declared sharing rule's switch
  * (`bindSharingRuleActivationReconcile`): the activation door never answers
- * success over a switched-off position whose grants still stand.
+ * success over a switched-off position whose grants still stand. A read the
+ * withdrawal rests on counts as part of it:
+ *
+ *  - when the queues naming the position cannot be read, every active queue
+ *    rule is attempted, and each re-reads its own queue;
+ *  - when the ledger cannot be read, the rule's withdrawal fails
+ *    (`onFailedLedgerRead: 'refuse'`), where every other recompute reads "on".
  */
 
 import { METADATA_ACTIVATION_TABLE } from '@objectstack/core';
@@ -57,6 +63,23 @@ interface MinimalEngine {
   unregisterHooksByPackage(packageId: string): number;
 }
 
+/** The queues with `position` among their members, or `null` when that could not be read: any queue may be one. */
+async function queuesNamingPosition(
+  queues: QueueLookThrough,
+  position: string,
+  logger: OptionalSharingLogger | undefined,
+): Promise<Set<string> | null> {
+  try {
+    return new Set(await queues.queuesNaming('position', new Set([position]), null, { onFailedRead: 'refuse' }));
+  } catch (err: any) {
+    logger?.warn?.(
+      '[sharing-rule] position switched: the queues naming it could not be read — re-evaluating every active queue rule',
+      { position, error: err?.message },
+    );
+    return null;
+  }
+}
+
 /** Bind the recompute on the activation ledger's `position` rows. */
 export function bindPositionSwitchRecompute(
   engine: MinimalEngine,
@@ -74,23 +97,24 @@ export function bindPositionSwitchRecompute(
     // pre-image, an insert's from the row itself.
     const row = { ...(hookCtx?.previous ?? {}), ...(hookCtx?.result ?? hookCtx?.input?.data ?? {}) };
     if (row.metadata_type !== POSITION_ACTIVATION_TYPE || typeof row.name !== 'string' || !row.name) return;
+    // An update that leaves the switch alone (a package binding) moves nobody.
+    const patch = hookCtx?.input?.data;
+    if (event === 'afterUpdate' && patch && typeof patch === 'object' && !('active' in patch)) return;
     const position = row.name;
 
     const rules = (await service.listRules({ activeOnly: true }, SYSTEM_CTX as any)) ?? [];
-    const queueNames = new Set(
-      queues && rules.some((r) => r.recipient_type === 'queue')
-        ? await queues.queuesNaming('position', new Set([position]), null)
-        : [],
-    );
+    const queueNames = queues && rules.some((r) => r.recipient_type === 'queue')
+      ? await queuesNamingPosition(queues, position, logger)
+      : new Set<string>();
     const affected = rules.filter(
       (r) => (r.recipient_type === 'position' && String(r.recipient_id) === position)
-        || (r.recipient_type === 'queue' && queueNames.has(String(r.recipient_id))),
+        || (r.recipient_type === 'queue' && (queueNames === null || queueNames.has(String(r.recipient_id)))),
     );
     const failures = await recomputeRuleRecipients(service, affected, logger, {
       cause: 'position switched',
       object: METADATA_ACTIVATION_TABLE,
       event,
-    });
+    }, { onFailedLedgerRead: 'refuse' });
     if (failures.length > 0) throw failures[0];
   };
 

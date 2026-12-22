@@ -59,6 +59,7 @@ import {
   QUEUE_MEMBER_OBJECT,
   QUEUE_OBJECT,
   type OwnershipQueueService,
+  type FailedLedgerReadAnswer,
 } from './ownership-queue-service.js';
 
 const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as const;
@@ -198,7 +199,10 @@ export async function reportShadowedAuthoredQueues(
 /** The slice of `SharingRuleService` the recompute drives. */
 export interface QueueRecipientRuleService {
   listRules(filter: { object?: string; activeOnly?: boolean }, context: any): Promise<SharingRuleRow[]>;
-  revokeRuleGrantsForRetiredRecipients(rule: SharingRuleRow): Promise<number>;
+  revokeRuleGrantsForRetiredRecipients(
+    rule: SharingRuleRow,
+    options?: { onFailedLedgerRead?: FailedLedgerReadAnswer },
+  ): Promise<number>;
   evaluateRule(idOrName: string, context: any): Promise<unknown>;
 }
 
@@ -232,19 +236,21 @@ export async function recomputeQueueRecipientRules(
  * revoke from the recipients it no longer reaches now, then queue one
  * whole-rule pass on the shared re-grant queue for those it reaches anew. A
  * rule whose revocation fails does not stop the next; the errors are logged
- * and answered, for a caller whose write must fail with them.
+ * and answered, for a caller whose write must fail with them, which is also the
+ * caller that passes `onFailedLedgerRead: 'refuse'`.
  */
 export async function recomputeRuleRecipients(
   service: QueueRecipientRuleService,
   affected: readonly SharingRuleRow[],
   logger: OptionalSharingLogger | undefined,
   source: { cause: string; object: string; event: string },
+  options: { onFailedLedgerRead?: FailedLedgerReadAnswer } = {},
 ): Promise<unknown[]> {
   const failures: unknown[] = [];
   const { cause, ...meta } = source;
   for (const rule of affected) {
     try {
-      const retired = await service.revokeRuleGrantsForRetiredRecipients(rule);
+      const retired = await service.revokeRuleGrantsForRetiredRecipients(rule, options);
       if (retired > 0) {
         logger?.info?.(`[sharing-rule] ${cause} — withdrew grants from recipients the rule no longer reaches`, {
           rule: rule.name ?? rule.id, ...meta, recipientsRetired: retired,

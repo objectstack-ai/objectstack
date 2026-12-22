@@ -1788,6 +1788,19 @@ describe('#8710 — a deactivated position confers no sharing-rule shares', () =
     expect(await rules.evaluateRule(rule.id, SYS)).toMatchObject({ expandedUsers: 1, grantsCreated: 1 });
   });
 
+  it('a ledger read that fails rejects a withdrawal that asks for it, and withdraws nothing either way', async () => {
+    const rule = await rules.defineRule(RULE, SYS);
+    await rules.evaluateRule(rule.id, SYS);
+    const find = engine.find.bind(engine);
+    (engine as any).find = async (object: string, opts?: any) => {
+      if (object === 'sys_metadata_activation') throw new Error('ledger unreachable');
+      return find(object, opts);
+    };
+    expect(await rules.revokeRuleGrantsForRetiredRecipients(rule)).toBe(0);
+    await expect(rules.revokeRuleGrantsForRetiredRecipients(rule, { onFailedLedgerRead: 'refuse' })).rejects.toThrow(/ledger unreachable/);
+    expect(shareRecipients()).toEqual(['u_cfo']);
+  });
+
   it('a composition that registers no ledger object issues no ledger read, and the position still shares', async () => {
     const find = engine.find.bind(engine);
     let ledgerReads = 0;

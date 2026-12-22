@@ -185,9 +185,15 @@ interface MinimalEngine {
 /**
  * [ADR-0142 D2] The ownership-queue service's look-through: the queues in an
  * organization whose member specifications name one of `values` under `kind`.
+ * `onFailedRead: 'refuse'` rejects when the member rows cannot be read.
  */
 export interface QueueLookThrough {
-  queuesNaming(kind: string, values: ReadonlySet<string>, organizationId: string | null): Promise<string[]>;
+  queuesNaming(
+    kind: string,
+    values: ReadonlySet<string>,
+    organizationId: string | null,
+    options?: { onFailedRead?: 'nobody' | 'refuse' },
+  ): Promise<string[]>;
 }
 
 /** The slice of `SharingRuleService` this module drives. */

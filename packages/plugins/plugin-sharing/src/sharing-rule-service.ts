@@ -71,6 +71,7 @@ import {
   type KeysetReadPort,
 } from './declared-rule-reconcile.js';
 import { withdrawRetiredRecipientsOfDeclaredRule } from './declared-rule-recipient-check.js';
+import { ActivationLedgerUnreadError, type FailedLedgerReadAnswer } from './ownership-queue-service.js';
 
 /**
  * System-elevated context for the rule evaluator's own reconcile writes.
@@ -439,6 +440,20 @@ function internalHalfNote(object: string): string {
     + 'records, and a record whose organization could not be resolved admits no recipient)';
 }
 
+/**
+ * The ownership-queue reads a rule's `queue` recipient takes: the contract's,
+ * with this plugin's own `onFailedLedgerRead` ({@link FailedLedgerReadAnswer}).
+ */
+export interface RuleRecipientQueues extends Pick<IOwnershipQueueService, 'isMember'> {
+  expandMembers(
+    name: string,
+    organizationId: string | null,
+    options?: NonNullable<Parameters<IOwnershipQueueService['expandMembers']>[2]> & {
+      onFailedLedgerRead?: FailedLedgerReadAnswer;
+    },
+  ): Promise<string[]>;
+}
+
 export interface SharingRuleServiceOptions {
   engine: SharingEngine;
   sharing: SharingService;
@@ -453,7 +468,7 @@ export interface SharingRuleServiceOptions {
    * recipient expands to the queue's members through it. Absent (or answering
    * nothing), a queue rule grants nobody — the recipient fails closed.
    */
-  ownershipQueues?: () => Pick<IOwnershipQueueService, 'expandMembers' | 'isMember'> | null | undefined;
+  ownershipQueues?: () => RuleRecipientQueues | null | undefined;
   /**
    * Rows per page of every keyset read the service makes (the criteria read,
    * the grant reads and purges, the orphaned-grant sweep, the declared-rule
@@ -500,6 +515,8 @@ export interface SharingRuleServiceOptions {
 type RuleEvaluationPass = {
   /** Position activation verdicts (the activation ledger), keyed by position name. */
   positionActive?: Map<string, boolean>;
+  /** What an unreadable activation ledger answers; absent, `'on'`. */
+  onFailedLedgerRead?: FailedLedgerReadAnswer;
 };
 
 /** [#15072] One grant a rule DESIRES on a whole-rule pass: a (record, user) pair. */
@@ -1874,9 +1891,17 @@ export class SharingRuleService implements ISharingRuleService {
    * cost one statement per grant on a path whose whole justification is that
    * it stays cheap. Chunked at 200 for the same `$in` portability reason.
    *
+   * `onFailedLedgerRead: 'refuse'` rejects, withdrawing nothing, when the
+   * activation ledger cannot say whether a position the rule reaches is on:
+   * the position switch asks so, because `0` would read as "nothing to
+   * withdraw". Every other caller takes the default, on.
+   *
    * @returns how many RECIPIENTS were retired (not how many rows went).
    */
-  async revokeRuleGrantsForRetiredRecipients(rule: SharingRuleRow): Promise<number> {
+  async revokeRuleGrantsForRetiredRecipients(
+    rule: SharingRuleRow,
+    options: { onFailedLedgerRead?: FailedLedgerReadAnswer } = {},
+  ): Promise<number> {
     if (!rule?.id) return 0;
     // [#15072] A `field` rule has NO rule-wide recipient set to diff against:
     // its recipients live on each matched record and are re-derived by that
@@ -1897,7 +1922,9 @@ export class SharingRuleService implements ISharingRuleService {
     }
     if (granted.size === 0) return 0;
 
-    const desired = rule.active ? new Set(await this.expandRecipient(rule)) : new Set<string>();
+    const desired = rule.active
+      ? new Set(await this.expandRecipient(rule, { onFailedLedgerRead: options.onFailedLedgerRead }))
+      : new Set<string>();
     const stale = [...granted].filter((recipientId) => !desired.has(recipientId));
     if (stale.length === 0) return 0;
 
@@ -2585,6 +2612,7 @@ export class SharingRuleService implements ISharingRuleService {
       const callerPackageId = await this.queueRecipientCaller(rule);
       return queues.expandMembers(rule.recipient_id, rule.organization_id ?? null, {
         onFailedRead: 'refuse',
+        ...(pass.onFailedLedgerRead ? { onFailedLedgerRead: pass.onFailedLedgerRead } : {}),
         ...(callerPackageId ? { callerPackageId } : {}),
       });
     }
@@ -2742,7 +2770,7 @@ export class SharingRuleService implements ISharingRuleService {
     const memo = (pass.positionActive ??= new Map<string, boolean>());
     const seen = memo.get(positionName);
     if (seen !== undefined) return seen;
-    const verdict = await this.readPositionActive(positionName);
+    const verdict = await this.readPositionActive(positionName, pass.onFailedLedgerRead);
     memo.set(positionName, verdict);
     return verdict;
   }
@@ -2767,9 +2795,11 @@ export class SharingRuleService implements ISharingRuleService {
    *  3. **A failed read still grants.** A composition that registers no ledger
    *     object is not read at all; on one whose ledger table was never
    *     provisioned a query failure is indistinguishable from that here. Revoking every position share because a read threw is
-   *     the mass revocation "absence means active" exists to avoid.
+   *     the mass revocation "absence means active" exists to avoid. Under
+   *     `onFailedLedgerRead: 'refuse'` it rejects instead, which revokes
+   *     nothing either and tells the caller so.
    */
-  private async readPositionActive(positionName: string): Promise<boolean> {
+  private async readPositionActive(positionName: string, onFailedLedgerRead?: FailedLedgerReadAnswer): Promise<boolean> {
     // A composition that registers no ledger object holds no row: the read is
     // not issued, as the resolver's own `ledgerUnregistered` check decides.
     const registry = (this.engine as { registry?: { getObject?: (name: string) => unknown } }).registry;
@@ -2784,6 +2814,7 @@ export class SharingRuleService implements ISharingRuleService {
       const row = Array.isArray(rows) ? (rows[0] as { active?: unknown } | undefined) : undefined;
       return !(row !== undefined && (row.active === false || row.active === 0));
     } catch (err: any) {
+      if (onFailedLedgerRead === 'refuse') throw new ActivationLedgerUnreadError('position', [positionName], err);
       this.logger?.warn?.(
         `[sharing-rule] ${METADATA_ACTIVATION_TABLE} read failed — position treated as ACTIVE for this pass`,
         { position: positionName, error: err?.message },

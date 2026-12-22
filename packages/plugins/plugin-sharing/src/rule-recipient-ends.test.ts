@@ -50,6 +50,8 @@ type Posture = 'single' | 'group' | 'isolated';
 async function boot(file: string, posture: Posture) {
   let driver!: SqlDriver;
   const reads: string[] = [];
+  /** Answers true for a driver read this test wants to fail. */
+  const faults: { read?: (object: string, query: string) => boolean } = {};
   const kernel = new ObjectKernel({ logger: { level: 'silent' } } as never);
   await kernel.use({
     name: 'test.ends.driver', type: 'standard', version: '1.0.0',
@@ -57,7 +59,9 @@ async function boot(file: string, posture: Posture) {
       driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: file }, useNullAsDefault: true });
       const find = driver.find.bind(driver);
       driver.find = (async (object: string, query: unknown, options?: unknown) => {
-        reads.push(`${object} ${JSON.stringify(query)}`);
+        const text = JSON.stringify(query);
+        reads.push(`${object} ${text}`);
+        if (faults.read?.(object, text)) throw new Error(`${object} is unreadable in this test`);
         return find(object, query as never, options as never);
       }) as typeof driver.find;
       ctx.registerService('driver.default', driver);
@@ -128,7 +132,7 @@ async function boot(file: string, posture: Posture) {
   const shutdown = async () => {
     await Promise.race([kernel.shutdown(), new Promise<void>((r) => setTimeout(r, 10_000))]);
   };
-  return { kernel, ql, driver, reads, insert, heldBy, manualHeldBy, flip, shutdown };
+  return { kernel, ql, driver, reads, faults, insert, heldBy, manualHeldBy, flip, shutdown };
 }
 
 /** One deal, the two stored rules, the queue, a holder by role, a holder by assignment, and a share given by hand. */
@@ -233,6 +237,69 @@ describe('a position switch whose withdrawal fails', () => {
     try {
       await expect(t.flip(false)).rejects.toThrow(/withdrawal refused by the test/);
       expect(spy.mock.calls.map(([rule]) => rule.id).sort()).toEqual(ALL_RULES);
+    } finally {
+      spy.mockRestore();
+      await t.shutdown();
+    }
+  }, 60_000);
+});
+
+describe('a position switch that cannot read what it needs', () => {
+  /** The position switched on by a ledger row, so the switch under test is an update by id. */
+  const switchable = async () => {
+    const t = await seeded('isolated');
+    await t.flip(true);
+    await ruleRegrantQueue.whenIdle();
+    const [row] = (await t.ql.find('sys_metadata_activation', {
+      where: { metadata_type: 'position', name: POSITION }, limit: 1, context: { isSystem: true },
+    } as never)) as Array<{ id: string }>;
+    const update = (patch: Record<string, unknown>) =>
+      t.ql.update('sys_metadata_activation', { id: row.id, ...patch }, { context: { isSystem: true } } as never);
+    return { ...t, update };
+  };
+
+  it('withdraws from every active queue rule when the queues naming the position could not be read', async () => {
+    const t = await switchable();
+    try {
+      let failed = 0;
+      t.faults.read = (object) => object === 'sys_queue_member' && failed++ === 0;
+      await t.update({ active: false });
+      expect(failed).toBeGreaterThan(1);
+      expect(await t.heldBy('u_role')).toEqual([]);
+      expect(await t.heldBy('u_assigned')).toEqual([]);
+      expect(await t.manualHeldBy('u_role')).toBe(1);
+    } finally {
+      t.faults.read = undefined;
+      await t.shutdown();
+    }
+  }, 60_000);
+
+  it.each([
+    ['the queue members', (object: string) => object === 'sys_queue_member', /sys_queue_member/],
+    ['the activation ledger', (object: string, query: string) => object === 'sys_metadata_activation' && query.includes('metadata_type'), /sys_metadata_activation/],
+  ] as const)('fails while %s stay unreadable, and a repeated switch converges', async (_what, unreadable, message) => {
+    const t = await switchable();
+    try {
+      t.faults.read = unreadable;
+      await expect(t.update({ active: false })).rejects.toThrow(message);
+      t.faults.read = undefined;
+      await t.update({ active: false });
+      expect(await t.heldBy('u_role')).toEqual([]);
+      expect(await t.heldBy('u_assigned')).toEqual([]);
+    } finally {
+      t.faults.read = undefined;
+      await t.shutdown();
+    }
+  }, 60_000);
+
+  it('is not read into a ledger update that leaves `active` alone', async () => {
+    const t = await switchable();
+    const spy = vi.spyOn(SharingRuleService.prototype, 'revokeRuleGrantsForRetiredRecipients');
+    try {
+      await t.update({ package_id: 'test.rule-recipient-ends' });
+      expect(spy).not.toHaveBeenCalled();
+      await t.update({ active: false });
+      expect(spy).toHaveBeenCalled();
     } finally {
       spy.mockRestore();
       await t.shutdown();
