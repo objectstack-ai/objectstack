@@ -53,10 +53,10 @@ const env = vi.hoisted(() => ({
 }));
 vi.mock('../../metadata-admin/useMetadata.js', () => ({ useMetadataClient: () => env.client }));
 vi.mock('../../metadata-admin/PackageCreateAsk.js', () => ({ usePackageCreateAsk: () => ({ ask: env.ask, dialog: null }) }));
+vi.mock('../../studio-design/packageSummaryRead.js', () => ({ fetchPackageSummaries: async () => env.packages }));
 vi.mock('../../studio-design/packages-io.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../studio-design/packages-io.js')>();
   return {
-    fetchPackages: async () => env.packages,
     ensureCustomizationPackage: async (base: string) => ({ packageId: `${base}.custom` }),
     fetchListedPackageManifests: async () => new Map(),
     listedPackageVersion: () => '4.0.0',

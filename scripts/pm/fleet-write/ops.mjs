@@ -10,7 +10,8 @@
  * runner minted. Everything that crosses that boundary is spelled here, once:
  *
  *   - `PAYLOAD_KEYS`      the closed envelope a seat sends (`client_payload`),
- *                         its `dispatched_at` judged by `dead-letter.mjs`;
+ *                         its `dispatched_at` and optional `dead_letter_ms`
+ *                         judged by `dead-letter.mjs`;
  *   - `OPS`               the closed op list, each with its REQUIRED keys, its
  *                         OPTIONAL keys, the endpoint(s) it becomes and the App
  *                         permission it spends;
@@ -3795,10 +3796,12 @@ export const CLIENT_PAYLOAD_MAX_BYTES = 64 * 1024;
 export const EVENT_TYPE_MAX_CHARS = 100;
 
 /**
- * The envelope. Every key required, nothing else admitted. `dispatched_at` is the seat's clock after the pace turn, immediately before
- * the POST: the age the relay dead-letters a late-starting run by (`dead-letter.mjs`, which owns its shape and its limits).
+ * The envelope. Every key required but the last, nothing else admitted. `dispatched_at` is the seat's clock after the pace turn,
+ * immediately before the POST: the age the relay dead-letters a late-starting run by. `dead_letter_ms` is OPTIONAL, forever: the
+ * limit the sender's poller was built on, bounded by the relay's cap; an envelope without it is judged at the legacy limit, so a
+ * seat on an older checkout keeps the guarantee it was built on (`dead-letter.mjs`, which owns both shapes and every limit).
  */
-export const PAYLOAD_KEYS = Object.freeze(['request_id', 'repo', 'session', 'actions', 'dispatched_at']);
+export const PAYLOAD_KEYS = Object.freeze(['request_id', 'repo', 'session', 'actions', 'dispatched_at', 'dead_letter_ms']);
 
 export const REQUEST_ID_SHAPE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 export const SESSION_SHAPE = /^session_[A-Za-z0-9]{6,}$/;
