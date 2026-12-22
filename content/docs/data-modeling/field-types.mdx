@@ -1120,9 +1120,11 @@ Declare a `maxLength` to get one answer on every database. On MySQL, a `maxLengt
 the most that a long-text field can promise for any language without emoji, and 16,383 with emoji.
 
 **What a caller sees.** A record write with a value the column cannot hold answers `400` with
-`code: "VALIDATION_FAILED"`, and `fields[]` names the field. Nothing is written. A filter, a
-search or a record id that holds the NUL character on PostgreSQL answers `400` with
-`code: "INVALID_FILTER"`, because no stored value can match it.
+`code: "VALIDATION_FAILED"`, and `fields[]` names the field. Nothing is written. A query that
+compares a field with a value its column cannot read answers `400` with `code: "INVALID_FILTER"`:
+the NUL character on PostgreSQL, an empty string on a date or datetime, or, on PostgreSQL, a
+boolean on a date, a datetime or a time and a number past the range of a `rating`. To find records
+with no value, compare with `null`.
 
 ---
 

@@ -3,7 +3,7 @@
 /**
  * [#42834] A VALUE the database refused: what a write answers when PostgreSQL
  * or MySQL will not store what the caller sent, and what a statement answers
- * when PostgreSQL will not even read a bound text because it holds U+0000.
+ * when they will not read a value it compares against.
  *
  * Before this module both left the driver as a fault: a write threw the
  * dialect's own error (`22007`, `ER_DATA_TOO_LONG`), a read ended in
@@ -24,9 +24,11 @@
  * trigger's own insert, a cast inside a predicate) is returned as `undefined`
  * and stays the fault it was.
  *
- * On a predicate only the NUL character is recognised. It has one possible
- * source, a bound text, so attributing it is not the guess
- * `backendStatementFault` refuses to make for the other states.
+ * A value a statement only COMPARES against answers `INVALID_FILTER` / 400
+ * ({@link predicateValueRefusal}), and only where the database's own error says
+ * a bound value was at fault: that is not the guess `backendStatementFault`
+ * refuses to make for the other states. The field is not named there. Text
+ * against a number column (`22P02`) is left to the engine's own comparand door.
  *
  * ⛔ No refusal text carries the value or any of the dialect's words: both
  * PostgreSQL and MySQL quote the value in their own diagnostic. The dialect
@@ -114,16 +116,67 @@ function withCause(err: Error, cause: unknown): Error {
   return err;
 }
 
-/** A statement whose predicate (or raw binding) carries U+0000 on PostgreSQL: `INVALID_FILTER` / 400. */
-export function nulCharacterPredicateError(cause: unknown): Error {
-  const err = new Error(
-    'A text value this query compares against holds the NUL character (U+0000). PostgreSQL text ' +
-      'cannot hold that character, so no stored value can match and the query was not run. Remove ' +
-      'the character from the value.',
-  ) as Error & { code?: string; status?: number };
+function invalidFilter(message: string, cause: unknown): Error {
+  const err = new Error(message) as Error & { code?: string; status?: number };
   err.code = StandardErrorCode.enum.INVALID_FILTER;
   err.status = 400;
   return withCause(err, cause);
+}
+
+/** The bound parameter PostgreSQL says it could not read, from the error's `where`. */
+function refusedParameter(error: DialectError): number | undefined {
+  const n = typeof error.where === 'string' ? /portal parameter \$(\d+)/.exec(error.where)?.[1] : undefined;
+  return n === undefined ? undefined : Number(n);
+}
+
+/**
+ * The `INVALID_FILTER` / 400 for a statement refused over a value it compares
+ * against, or `undefined` when the database's error does not say that.
+ *
+ *  - PostgreSQL names the bound parameter it could not read: a date, time or
+ *    zone it does not know, a number past the column's range (which it reports
+ *    as unreadable, not out of range, once JavaScript spells it `1e+40`), or a
+ *    text holding U+0000.
+ *  - MySQL says `Incorrect DATE value: '…'` of a value a read compares. In an
+ *    UPDATE or DELETE it names the column too, see {@link isComparedColumn}.
+ */
+export function predicateValueRefusal(error: unknown): Error | undefined {
+  const e = error as DialectError | null | undefined;
+  if (typeof e?.code !== 'string' || typeof e.message !== 'string') return undefined;
+  if (isNulCharacterRefusal(error)) {
+    return invalidFilter(
+      'A text value this query compares against holds the NUL character (U+0000). PostgreSQL text ' +
+        'cannot hold that character, so no stored value can match and the query was not run. Remove ' +
+        'the character from the value.',
+      error,
+    );
+  }
+  const unreadable =
+    e.code === 'ER_WRONG_VALUE'
+      ? /Incorrect (?:DATE|DATETIME|TIMESTAMP|TIME) value: '[\s\S]*'\s*$/.test(e.message)
+      : refusedParameter(e) !== undefined &&
+        (/^(?:22003|22007|22008|22023)$/.test(e.code) ||
+          (e.code === '22P02' && /type (?:smallint|integer|bigint): "-?\d(?:\.\d+)?e\+\d+"\s*$/.test(e.message)));
+  return unreadable ? unreadableComparand(error) : undefined;
+}
+
+function unreadableComparand(cause: unknown): Error {
+  return invalidFilter(
+    'A value this query compares against is not one the database can read for its field: an empty ' +
+      'string or a boolean on a date or a time, or a number past the range of the column. The query ' +
+      'was not run. Correct the value, or compare with null to match records that have none.',
+    cause,
+  );
+}
+
+/**
+ * Whether the UPDATE or DELETE at the head of knex's message compares `column`.
+ * MySQL names a column for a value it compared there too, in the sentence it
+ * uses for a value it stores; a column that is neither written nor compared is
+ * a trigger's.
+ */
+function isComparedColumn(message: string, column: string): boolean {
+  return /^(?:update|delete)\b/.test(message) && message.slice(message.indexOf(' where ')).includes(`\`${column}\``);
 }
 
 const QUOTED = /"((?:[^"]|"")+)"/g;
@@ -217,7 +270,8 @@ export function writeValueRefusal(
   // MySQL names the column in every one of its value refusals.
   if (/^(?:ER_DATA_TOO_LONG|ER_WARN_DATA_OUT_OF_RANGE|ER_TRUNCATED_WRONG_VALUE|ER_TRUNCATED_WRONG_VALUE_FOR_FIELD|WARN_DATA_TRUNCATED)$/.test(code)) {
     const column = /for column '([^']+)' at row \d+\s*$/.exec(message)?.[1];
-    if (column === undefined || !written.has(column)) return undefined;
+    if (column === undefined) return undefined;
+    if (!written.has(column)) return isComparedColumn(message, column) ? unreadableComparand(error) : undefined;
     if (code === 'ER_DATA_TOO_LONG') return refuse([column], tooLong());
     if (code === 'ER_WARN_DATA_OUT_OF_RANGE') return refuse([column], outOfRange(valuesOf(column)));
     // The dialect's type word. A boolean column is MySQL's `tinyint`, so the declared type speaks first there.
@@ -228,10 +282,10 @@ export function writeValueRefusal(
   // 22023 is a date or time whose zone PostgreSQL does not know (`time zone "x" not recognized`).
   if (!/^(?:22001|22003|22007|22008|22021|22023|22P02)$/.test(code)) return undefined;
   const nul = isNulCharacterRefusal(error);
-  const parameter = typeof e.where === 'string' ? /portal parameter \$(\d+)/.exec(e.where)?.[1] : undefined;
+  const parameter = refusedParameter(e);
   if (parameter !== undefined) {
-    const column = columnOfParameter(message, Number(parameter));
-    if (column === 'predicate') return nul ? nulCharacterPredicateError(error) : undefined;
+    const column = columnOfParameter(message, parameter);
+    if (column === 'predicate') return predicateValueRefusal(error);
     if (column === null || !written.has(column)) return undefined;
     if (nul) return refuse([column], NUL_REASON);
     if (code === '22003') return refuse([column], outOfRange(valuesOf(column)));

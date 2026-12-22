@@ -221,6 +221,54 @@ for (const cell of [PG_CELL, MYSQL_CELL]) {
         expect(mapDataError(error, T)).toMatchObject({ status: 400, body: { code: 'INVALID_FILTER' } });
         expect(error.message).not.toContain(NUL);
       });
+
+      // [label, filter, refused by MySQL too]: MySQL reads a boolean, and any number, where PostgreSQL does not.
+      const comparands: Array<[string, Record<string, unknown>, boolean]> = [
+        ['an empty string on a date', { day: '' }, true],
+        ['a boolean on a date', { day: true }, false],
+        ['an empty string on a datetime', { at: '' }, true],
+        ['a boolean on a datetime', { at: true }, false],
+        ['an empty string on a time', { clock: '' }, false],
+        ['a boolean on a time', { clock: true }, false],
+        ['a rating past the integer range', { stars: 1e12 }, false],
+        ['a rating JavaScript spells with an exponent', { stars: 1e40 }, false],
+      ];
+      it.each(comparands)('a filter comparing %s', async (_label, where, onMysql) => {
+        const doors: Array<() => Promise<unknown>> = [
+          () => driver.find(T, { where } as never),
+          () => driver.count(T, { where } as never),
+          () => driver.distinct(T, 'title', where as never),
+          () => driver.aggregate(T, { where, aggregations: [{ function: 'count', alias: 'n' }] } as never),
+          () => driver.execute(`select * from ${T} where ${Object.keys(where)[0]} = ?`, Object.values(where)),
+        ];
+        for (const door of doors) {
+          if (!isPg && !onMysql) {
+            await door();
+            continue;
+          }
+          const error = await caught(door);
+          expect({ code: error.code, status: error.status }).toEqual({ code: 'INVALID_FILTER', status: 400 });
+          expect(mapDataError(error, T)).toMatchObject({ status: 400, body: { code: 'INVALID_FILTER' } });
+          expect(error.message).not.toMatch(/insert into|select |\$\d|Incorrect|syntax/);
+        }
+      });
+
+      it('an update or a delete by such a filter answers the same, and touches nothing', async () => {
+        const before = await driver.count(T);
+        for (const door of [
+          () => driver.updateMany(T, { where: { day: '' } } as never, { notes: 'x' }),
+          () => driver.deleteMany(T, { where: { day: '' } } as never),
+        ]) {
+          const error = await caught(door);
+          expect({ code: error.code, status: error.status }).toEqual({ code: 'INVALID_FILTER', status: 400 });
+        }
+        expect(await driver.count(T)).toBe(before);
+      });
+
+      it('a raw statement with the value written in its text stays a fault', async () => {
+        const error = await caught(() => driver.execute(`select * from ${T} where day = 'zz-secret'`));
+        expect({ code: error.code, status: error.status }).toEqual({ code: 'DATABASE_ERROR', status: 500 });
+      });
     });
   });
 }

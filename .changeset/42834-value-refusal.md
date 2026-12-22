@@ -15,6 +15,6 @@ A record write with a value the database column cannot hold answered `500 DATABA
 - a number outside the range of the column, such as a very large rating;
 - the NUL character in any text on PostgreSQL.
 
-On PostgreSQL, a NUL character in a filter, a search, a record id or a query now answers `400 INVALID_FILTER` instead of 500, and in the name of a metadata item 400 instead of a retryable 503. On MySQL, an upsert with an unreadable date answered `409 UNIQUE_VIOLATION`; it now answers the same 400.
+A filter, a search, a record id or an analytics query that compares with a value the database cannot read now answers `400 INVALID_FILTER` instead of 500: a NUL character on PostgreSQL, an empty string on a date or date-time field, and on PostgreSQL also a boolean on a date or time field or a number past the range of a rating. A NUL character in the name of a metadata item answers 400 instead of a retryable 503. On MySQL, an upsert with an unreadable date answered `409 UNIQUE_VIOLATION`; it now answers the same 400.
 
 The database accepts and refuses the same values as before. A refusal that cannot be traced to one of the written fields stays a 500. A caller that treated these 500 answers as "try again" now sees a 400 and should correct the value.
