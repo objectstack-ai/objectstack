@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createServer, type Server } from 'node:http';
+import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import {
     createEgressGuard,
@@ -48,18 +48,25 @@ vi.mock('undici', async (importOriginal) => {
 let server: Server;
 let port: number;
 const hits: string[] = [];
+const received: Array<{ host: string; url: string; method: string; headers: IncomingHttpHeaders; body: string }> = [];
 
 beforeAll(async () => {
     server = createServer((req, res) => {
         hits.push(`${req.headers.host} ${req.url}`);
-        const m = /^\/redirect\?to=(.+)$/.exec(req.url ?? '');
-        if (m) {
-            res.writeHead(302, { location: decodeURIComponent(m[1]!) });
-            res.end();
-            return;
-        }
-        res.writeHead(200, { 'content-type': 'text/plain' });
-        res.end(`body of ${req.url}`);
+        let body = '';
+        req.setEncoding('utf8');
+        req.on('data', (chunk: string) => { body += chunk; });
+        req.on('end', () => {
+            received.push({ host: req.headers.host ?? '', url: req.url ?? '', method: req.method ?? '', headers: req.headers, body });
+            const m = /^\/redirect(\d*)\?to=(.+)$/.exec(req.url ?? '');
+            if (m) {
+                res.writeHead(Number(m[1] || 302), { location: decodeURIComponent(m[2]!) });
+                res.end();
+                return;
+            }
+            res.writeHead(200, { 'content-type': 'text/plain' });
+            res.end(`body of ${req.url}`);
+        });
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     port = (server.address() as AddressInfo).port;
@@ -71,6 +78,7 @@ afterAll(async () => {
 
 beforeEach(() => {
     hits.length = 0;
+    received.length = 0;
 });
 
 afterEach(() => {
@@ -203,6 +211,75 @@ describe('CONTROL: an allowed target delivers, and redirects between allowed tar
         });
         const res = await g.fetch(`http://public.example:${port}/ok`, {}, ctx);
         expect(await res.text()).toBe('body of /ok');
+    });
+});
+
+describe('a followed redirect to another origin is sent only the headers that describe the request', () => {
+    const headers = {
+        Authorization: 'Bearer t-1',
+        Cookie: 'sid=1',
+        'X-Api-Key': 'k-1',
+        'X-Objectstack-Signature': 'sha256=abc',
+        'Content-Type': 'application/json',
+        'User-Agent': 'ObjectStack-Http/1.0',
+        Accept: 'application/json',
+    };
+    const custom = ['authorization', 'cookie', 'x-api-key', 'x-objectstack-signature'];
+    const to = (host: string, path: string) => encodeURIComponent(`http://${host}:${port}${path}`);
+    const names = (i: number) => custom.filter((name) => received[i]!.headers[name] !== undefined);
+
+    it.each([
+        ['the default mode', undefined],
+        ["the 'follow' mode", 'follow' as const],
+    ])('%s: the other origin gets the method, the body and the describing headers', async (_label, redirect) => {
+        const res = await guard('a.example,b.example').fetch(
+            `http://a.example:${port}/redirect307?to=${to('b.example', '/landed')}`,
+            { method: 'POST', headers, body: '{"n":1}', ...(redirect ? { redirect } : {}) },
+            ctx,
+        );
+        expect(await res.text()).toBe('body of /landed');
+        expect(received).toHaveLength(2);
+        expect(names(0)).toEqual(custom);
+        expect(names(1)).toEqual([]);
+        expect(received[1]).toMatchObject({ host: `b.example:${port}`, method: 'POST', body: '{"n":1}' });
+        expect(received[1]!.headers).toMatchObject({
+            'content-type': 'application/json',
+            'user-agent': 'ObjectStack-Http/1.0',
+            accept: 'application/json',
+        });
+    });
+
+    it('a redirect back to the first origin does not bring them back', async () => {
+        const back = `http://b.example:${port}/redirect?to=${to('a.example', '/home')}`;
+        const res = await guard('a.example,b.example').fetch(
+            `http://a.example:${port}/redirect?to=${encodeURIComponent(back)}`,
+            { headers },
+            ctx,
+        );
+        expect(await res.text()).toBe('body of /home');
+        expect([0, 1, 2].map(names)).toEqual([custom, [], []]);
+    });
+
+    it('CONTROL: a redirect within the origin keeps every header', async () => {
+        const res = await guard('a.example').fetch(
+            `http://a.example:${port}/redirect307?to=${encodeURIComponent('/next')}`,
+            { method: 'POST', headers, body: '{"n":1}' },
+            ctx,
+        );
+        expect(await res.text()).toBe('body of /next');
+        expect([0, 1].map(names)).toEqual([custom, custom]);
+        expect(received[1]).toMatchObject({ method: 'POST', body: '{"n":1}' });
+    });
+
+    it("the 'error' mode still fails on a redirect and follows nothing", async () => {
+        await expect(
+            guard('a.example,b.example').fetch(
+                `http://a.example:${port}/redirect?to=${to('b.example', '/landed')}`,
+                { headers, redirect: 'error' },
+                ctx,
+            ),
+        ).rejects.toThrow();
+        expect(received).toHaveLength(1);
     });
 });
 
