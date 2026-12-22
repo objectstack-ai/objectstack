@@ -690,3 +690,31 @@ describe('one voice, and a single report per record', () => {
     ).toEqual(['probe.inner.zzz']);
   });
 });
+
+describe('a union with a record member takes author-chosen keys (#41390)', () => {
+  // The copy slot shape: a `template` envelope object beside a blank string
+  // and an inline locale map. The map's keys are locale tags no object member
+  // declares, and they survive the parse, so they are no drop to warn about.
+  const copySlot = z.object({
+    slot: z.union([
+      z.object({ dialect: z.literal('template'), source: z.string() }),
+      z.string(),
+      z.record(z.string(), z.string()),
+    ]).optional(),
+  });
+
+  it('is silent on a locale map, which the parse keeps', () => {
+    const value = { slot: { en: 'Leave?', 'zh-CN': '离开？' } };
+    expect(copySlot.safeParse(value).success).toBe(true);
+    expect(lintUnknownKeysAgainstSchema(copySlot, value, 'probe', 'probe')).toEqual([]);
+  });
+
+  it('CONTROL: the same union without its record member still reports the key', () => {
+    const closed = z.object({
+      slot: z.union([z.object({ dialect: z.literal('template'), source: z.string() }), z.string()]).optional(),
+    });
+    expect(
+      lintUnknownKeysAgainstSchema(closed, { slot: { en: 'Leave?' } }, 'probe', 'probe').map((f) => f.path),
+    ).toEqual(['probe.slot.en']);
+  });
+});

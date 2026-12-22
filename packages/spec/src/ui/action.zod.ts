@@ -1319,7 +1319,11 @@ const DISABLED_REASON_BLANK =
   'a blank `disabledReason` would replace the console\'s default reason, "Not available for this '
   + 'record", with an empty tooltip. Write the sentence that says what is missing (e.g. "An '
   + 'approved legal review is required first."), or omit the key to keep the default.';
-const actionDisabledReason = () => z.union([
+/**
+ * Exported for the `action:group` / `action:menu` member (#41390), which takes
+ * the same reason with the same refusal: one spelling for every greyed action.
+ */
+export const actionDisabledReason = () => z.union([
   z.string().refine(NON_BLANK_STRING, { message: DISABLED_REASON_BLANK }),
   InlineLocaleMapSchema,
 ]);

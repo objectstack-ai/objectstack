@@ -166,7 +166,19 @@ function keyPosture(schema: unknown, depth = 0): KeyPosture | null {
   }
 
   if (d?.type === 'union' || d?.type === 'discriminated_union') {
-    const members = (d.options ?? [])
+    // A record member (an inline locale map `{ en, "zh-CN" }` beside a
+    // `template` envelope, #41390) takes author-chosen keys, so a key no
+    // object member declares may legally SURVIVE the parse: the passthrough
+    // reason below, one member enough.
+    const options: unknown[] = d.options ?? [];
+    if (options.some((o) => { const od = unwrap(o); return (od?.def ?? od?._def)?.type === 'record'; })) {
+      const objectKeys = options
+        .map((o: unknown) => keyPosture(o, depth + 1))
+        .filter((p: KeyPosture | null): p is KeyPosture => p !== null)
+        .flatMap((m: KeyPosture) => [...m.keys]);
+      return { keys: new Set<string>(objectKeys), mode: 'passthrough' };
+    }
+    const members = options
       .map((o: unknown) => keyPosture(o, depth + 1))
       .filter((p: KeyPosture | null): p is KeyPosture => p !== null);
     if (members.length === 0) return null;

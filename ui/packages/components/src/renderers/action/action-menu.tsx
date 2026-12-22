@@ -17,9 +17,10 @@ import React, { forwardRef, useCallback, useMemo, useRef, useState } from 'react
 import { ComponentRegistry } from '@object-ui/core';
 import type { ActionDef } from '@object-ui/core';
 import type { UIActionSchema } from '@object-ui/types';
-import { useAction } from '@object-ui/react';
+import { useAction, useActionTextLocalizer } from '@object-ui/react';
 import { useCondition, toPredicateInput, usePredicateRecordContext } from '@object-ui/react';
 import { useObjectTranslation } from '@object-ui/i18n';
+import type { I18nLabel } from '@objectstack/spec/ui';
 import { Button } from '../../ui';
 import {
   DropdownMenu,
@@ -33,7 +34,7 @@ import { Loader2, MoreHorizontal } from 'lucide-react';
 import { resolveIcon } from './resolve-icon';
 import { hasDeclaredVisibilityGate } from './visibility-gate';
 import { addressOpens, useAutoTriggerOnce } from './auto-trigger';
-import { withRenderableLabel } from './renderable-label';
+import { withLocalizedTriggerLabel, withRenderableLabel } from './renderable-label';
 import { readActionEntryParamValues } from './static-params';
 import { useRecordInScope, withRecordStash } from './record-stash';
 import { toButtonVariant, toRunnerVariant } from './runner-variant';
@@ -51,8 +52,11 @@ function useMoreActionsLabel(): string {
 
 export interface ActionMenuSchema {
   type: 'action:menu';
-  /** Menu trigger label (defaults to icon-only) */
-  label?: string;
+  /**
+   * Menu trigger label (defaults to icon-only): a string, or an inline locale
+   * map resolved to the reader's language (objectstack#41390).
+   */
+  label?: I18nLabel;
   /** Menu trigger icon (defaults to more-horizontal) */
   icon?: string;
   /** Actions to render as menu items */
@@ -253,15 +257,19 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
     const hostEntries = hostMenuItems as React.ReactNode;
     const hasHostEntries = hostEntries !== null && hostEntries !== undefined && hostEntries !== false;
 
-    // Every label read in this menu goes through the shared guard (see
-    // `renderableLabel`): the trigger's own label here, and each member's below
-    // where `actions` is built, so the items, the runner's `label` and the
-    // auto-trigger's refusal notice all read a guarded one. A locale-map label
-    // used to throw "Objects are not valid as a React child" from the trigger.
+    // Every text in this menu is resolved to the reader's language first
+    // (objectstack#41390): the trigger's own `label` here, collapsed from its
+    // inline locale map, and each member below through `useActionTextLocalizer`
+    // — the localizer `element:button` runs its inline action through — so the
+    // items, the confirm prompt, the param dialog and the runner's `label` read
+    // one language. The shared guard (`renderableLabel`) still stands behind
+    // both for any other off-contract value.
+    const { language } = useObjectTranslation();
+    const localizeActionTexts = useActionTextLocalizer();
     const menuKey = dataObjId ?? 'action:menu';
     const schema = useMemo(
-      () => withRenderableLabel(declaredSchema, menuKey, 'action:menu'),
-      [declaredSchema, menuKey],
+      () => withRenderableLabel(withLocalizedTriggerLabel(declaredSchema, language), menuKey, 'action:menu'),
+      [declaredSchema, menuKey, language],
     );
 
     const { execute: runnerExecute, runner } = useAction();
@@ -431,8 +439,10 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
     // `ActionMenuSchema.actions` key used to say the legacy `ActionSchema`
     // while every item below was written against the modern one. The local
     // restates the declared type; both `.map()` callbacks still infer from it.
+    // A page carries no host object, so only a member's own `name` (and its
+    // declared `objectName`) keys the bundle, as on `element:button`.
     const actions: UIActionSchema[] = (schema.actions || []).map((action, index) =>
-      withRenderableLabel(action, action.name ?? `${menuKey}#${index}`, 'action:menu'),
+      withRenderableLabel(localizeActionTexts(undefined, action), action.name ?? `${menuKey}#${index}`, 'action:menu'),
     );
     if (actions.length === 0 && !hasHostEntries) return null;
 
