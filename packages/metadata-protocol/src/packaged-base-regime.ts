@@ -57,7 +57,10 @@
  *    `POST /security/permission-sets/:name/clone`, under a new name. Spelled as
  *    `plugin-security`'s own lock refusal spells that same path
  *    (`packaged-permission-set-lock.ts`), so one condition reads one way at
- *    every door;
+ *    every door. Then the in-place adjustment ADR-0168 D3.3 added: an
+ *    administrator changes cells of an installed app's set in Setup, whose one
+ *    write is `PUT /security/permission-sets/:name/adjustment`. It is no
+ *    `clone` or `switchOff`, so it is the row's `adjust`;
  *  - `sharing_rule` — both (ADR-0131 D6 charts it under regime C): the clone is
  *    an organization rule under a new name, `POST /sharing/rules`, and the
  *    switch is the activation ledger's row, `POST /security/_activation/sharing_rule/:name`,
@@ -66,8 +69,36 @@
  * The switch routes are gated by the ONE §5 write-authority gate
  * (`packages/runtime/src/domains/activation-gate.ts`), so both carry the same
  * operator-only clause. Still absent: ADR-0126 §3's pre-charted `tool` /
- * `skill` / `position` — no sanctioned path is built for them, and a row with no
- * route does not compile ({@link PackagedBaseRegimeCRoutes}).
+ * `skill` / `position` — no clone or switch is built for them, and a row with no
+ * route does not compile ({@link PackagedBaseRegimeCRoutes}). `position` has an
+ * adjustment instead, below.
+ *
+ * ## The types changed by a difference item
+ *
+ * [ADR-0126 §3 Regime E, ADR-0146 D10, ADR-0168 D3.2] An installed app's
+ * `object` and `position` are neither cloned nor switched off: the customer's
+ * change is a difference item in the app's paired `.custom` package, and the
+ * base is never edited. {@link PACKAGED_BASE_DIFFERENCE} holds their remedies,
+ * apart from the table, because a row's sentence is spoken for a save AND a
+ * removal, and a difference item removes nothing. Its one reader is
+ * {@link packagedBaseRegimePrescription}, so it speaks at the named-base
+ * `ITEM_LOCKED` limb, which only a save reaches: before it, that limb told an
+ * administrator to edit the source artifact and redeploy, which the
+ * administrator of an installed app cannot do. The package-less write of such an
+ * item, and its removal, keep {@link managedItemSealedSentence}'s own sentences.
+ *
+ *  - `object` — an `object_extension` saved under the object's name, through
+ *    `PUT /meta/object_extension/:name`: it adds fields, validation rules and
+ *    indexes and patches the base's display properties
+ *    (`ObjectExtensionSchema`). The door admits it into any writable package
+ *    whose dependencies reach the object; the paired `.custom` is the one an
+ *    administrator has, and there the fields and rules it adds end in `__c`. A
+ *    kernel package's object takes none (`objectExtensionItemRefusal`, step 5a),
+ *    and the limb is told the package and not its scope, so the sentence says so.
+ *  - `position` — the Setup adjustment door,
+ *    `PUT /security/positions/:name/adjustment`, the only write of a
+ *    `position_extension` row; the generic item doors refuse one, so the item
+ *    type is not named.
  *
  * ## The one origin-gated row
  *
@@ -153,8 +184,12 @@ export type PackagedBaseRegime = 'C' | 'origin-gated';
  * those: the union refuses a row naming neither.
  */
 export type PackagedBaseRegimeCRoutes =
-    | { readonly clone: string; readonly switchOff?: string }
-    | { readonly clone?: string; readonly switchOff: string };
+    & (
+        | { readonly clone: string; readonly switchOff?: string }
+        | { readonly clone?: string; readonly switchOff: string }
+    )
+    /** [ADR-0168 D3.3] The type's in-place adjustment, a whole sentence after the paths. */
+    & { readonly adjust?: string };
 
 /**
  * One type's row: its regime, and what that regime names for it — a Regime C
@@ -205,6 +240,7 @@ export const PACKAGED_BASE_REGIME: Readonly<Record<string, PackagedBaseRegimeRow
         routes: {
             clone: 'the "Save as new" action on the permission set, '
                 + 'or POST /api/v1/security/permission-sets/:name/clone with a new name',
+            adjust: "An installed app's set can also be adjusted in place, in Setup.",
         },
     },
     sharing_rule: {
@@ -229,6 +265,21 @@ export const PACKAGED_BASE_REGIME: Readonly<Record<string, PackagedBaseRegimeRow
         // one. So no `*.datasource.ts` declares it, and its remedy says so.
         hostOwned: { default: "the host's database configuration (the database URL the server starts with)" },
     },
+};
+
+/**
+ * The remedy of a type changed by a difference item in the app's paired
+ * `.custom` package (module header), keyed by the canonical type. No type is in
+ * both this and {@link PACKAGED_BASE_REGIME}.
+ */
+const PACKAGED_BASE_DIFFERENCE: Readonly<Record<string, string>> = {
+    object: "To add fields or validation rules (names ending in `__c`) to an installed app's object, or relabel it, "
+        + "save an `object_extension` under its name in the app's paired `.custom` package "
+        + '(PUT /api/v1/meta/object_extension/:name, body {extend, fields}). Kernel objects take none. '
+        + 'See docs/adr/0126-packaged-metadata-customization-model.md.',
+    position: "To change which permission sets an installed app's position grants, adjust the position in Setup "
+        + '(PUT /api/v1/security/positions/:name/adjustment, body {addSets, removeSets}). '
+        + 'See docs/adr/0168-a-customer-controls-the-access-an-installed-app-ships-the-customers-value-wins-cell-by-cell.md.',
 };
 
 /** The type's row, read on the canonical type, or `undefined` when it declares no regime. */
@@ -257,7 +308,7 @@ function regimeCPrescription(routes: PackagedBaseRegimeCRoutes): string {
     const prescription = paths
         .map(([opening, following, rest], i) => (i === 0 ? opening : following) + rest)
         .join(', or ');
-    return `${prescription}. See ${REGIME_C_ADR}.`;
+    return `${prescription}. ${routes.adjust ? `${routes.adjust} ` : ''}See ${REGIME_C_ADR}.`;
 }
 
 /** [ADR-0126 §2] The decision record every Regime C sentence cites. */
@@ -287,12 +338,20 @@ function rowPrescription(row: PackagedBaseRegimeRow, name?: string): string {
 
 /**
  * The regime prescription for `type` — the row's remedy and its citation, one
- * sentence pair, no opener — or `undefined` when the type declares no regime and
- * the emitter keeps its own remedy.
+ * sentence pair, no opener — or, for a type changed by a difference item, that
+ * remedy ({@link PACKAGED_BASE_DIFFERENCE}), or `undefined` when the type has
+ * neither and the emitter keeps its own remedy.
+ *
+ * Under the REST door's 500-character bound with the `ITEM_LOCKED` limb's
+ * opener and an ordinary package id (pinned with a 60-character one).
  */
 export function packagedBaseRegimePrescription(type: string): string | undefined {
     const row = packagedBaseRegimeRow(type);
-    return row ? rowPrescription(row) : undefined;
+    if (row) return rowPrescription(row);
+    const singular = pluralToSingular(type);
+    return Object.prototype.hasOwnProperty.call(PACKAGED_BASE_DIFFERENCE, singular)
+        ? PACKAGED_BASE_DIFFERENCE[singular]
+        : undefined;
 }
 
 /**
@@ -325,7 +384,7 @@ export function isOriginGatedType(type: string): boolean {
  * (`truncateClientMessage`, `packages/rest/src/error-response.ts`), past which
  * the tail is truncated. Characters outside the item's name, save / removal:
  * `flow` 395 / 388, `action` 315 / 308 ([#30065] its declared-override save 398
- * with a 22-character pair id), `permission` 301 / 294,
+ * with a 22-character pair id), `permission` 384 / 377,
  * `datasource` 192 / 193, `sharing_rule` 390 / 383 — so a name of up to 88
  * characters arrives whole for every row (pinned). [#21944] A row's `hostOwned` name is a fixed, short name
  * with its own remedy (`default`: under 300 characters whole).
