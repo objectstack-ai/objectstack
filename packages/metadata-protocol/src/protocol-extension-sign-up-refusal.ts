@@ -39,6 +39,9 @@
  *  - A missing value (1, 2, 4) when the same package declares a `beforeInsert`
  *    hook on that object. The hook may fill the field, and such an app signs
  *    people up; what a hook writes cannot be read off its declaration.
+ *    A hook that code registers at start is on no declaration, so it lifts
+ *    nothing here: such a package gives the field a default, which its hook
+ *    still overwrites.
  *  - A condition or a default that cannot be evaluated here. It may read
  *    something only a running server has.
  *
@@ -388,8 +391,9 @@ export function judgeExtensionSignUp(subject: SignUpRefusalSubject): ExtensionSi
                     return;
                 }
                 refusals.push(field(f, rule,
-                    `${label} ${demand} and ${why}: give it a default that is not empty, or ${drop}. The sign-in library creates `
-                    + `every '${object}' row without this field, so ${stops}.`));
+                    `${label} ${demand} and ${why}: give it a default that is not empty, or ${drop}. A hook in your code that fills `
+                    + `the field can stay: it still overwrites the default. The sign-in library creates every '${object}' row without `
+                    + `this field, so ${stops}.`));
             };
             const undecided = (rule: ExtensionSignUpRule, what: string, reason: string): void => {
                 warnings.push(field(f, rule,

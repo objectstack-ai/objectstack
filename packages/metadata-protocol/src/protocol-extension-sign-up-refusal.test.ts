@@ -91,8 +91,8 @@ describe('judgeExtensionSignUp — a demand for a value the sign-in library does
         });
         expect(r!.message).toBe(
             "Extension field 'acme_code' on object 'sys_user' (package 'com.acme.people') is `required` and has no default: give it a "
-            + "default that is not empty, or drop `required`. The sign-in library creates every 'sys_user' row without this field, so "
-            + 'nobody could sign up or be created.',
+            + 'default that is not empty, or drop `required`. A hook in your code that fills the field can stay: it still overwrites the '
+            + "default. The sign-in library creates every 'sys_user' row without this field, so nobody could sign up or be created.",
         );
         expect(r!.message.length).toBeLessThanOrEqual(500);
     });
