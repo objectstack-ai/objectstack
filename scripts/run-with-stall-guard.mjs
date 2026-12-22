@@ -17,7 +17,7 @@
 // passed on rerun of the same commit).
 //
 //   node scripts/run-with-stall-guard.mjs --log <file> [--stall-minutes N] \
-//     [--report-dir <dir>] -- <command...>
+//     [--report-dir <dir>] [--reading-seconds N] -- <command...>
 //
 // It also owns the log tee: combined stdout+stderr is forwarded to this
 // process's stdout AND appended to --log (which check-test-completeness.mjs
@@ -165,6 +165,45 @@
 // kernels and 48 SIGTERM interceptions in a single objectql suite run), so the
 // stall most likely to leak workers is the one this guard exists for.
 //
+// ## The machine readings (`[machine]` lines)
+//
+// When a hosted runner loses contact with GitHub (#43306), its files and
+// artifacts are lost with it. What can survive is the part of the step's output
+// that was already uploaded. So while the wrapped command runs, the guard prints
+// one line about the machine to its own stdout: at the start, every
+// --reading-seconds (default 10), and at the end.
+//
+//   [machine] TIME start|run|end +SECONDS  key=value ...
+//
+//   mem_avail, swap_used     megabytes, then the total (no swap: no swap key)
+//   load                     1 and 5 minute load average
+//   psi_mem, psi_cpu, psi_io /proc/pressure avg10, in percent: `some/full`
+//                            (cpu: `some` only)
+//   disk_free, tmp_free      free space of the workspace and of the temp dir
+//   procs                    processes on the machine
+//   tree                     processes started by the wrapped command, and their
+//                            resident memory (shared pages count more than once)
+//   top                      the largest of those: name@directory:memory
+//
+// A key that cannot be read here is left out. The interval is 10 seconds because
+// a machine can die within seconds, and because avg10 covers 10 seconds, so
+// consecutive readings leave no gap in the pressure figures.
+//
+// To read them after a loss, ask for the job's log and compare it with a job of
+// the same slice that passed:
+//
+//   gh api repos/OWNER/REPO/actions/jobs/JOB_ID/logs | grep -F '[machine]'
+//
+// A 404 means that GitHub holds no log for that job. It says nothing about the
+// machine. The last line is the last one that was UPLOADED, so the machine may
+// have run on after it, and a missing stall verdict proves nothing either: it
+// would have needed the same connection.
+//
+// The readings are not output of the wrapped command. They never pass through
+// `onChunk`, so they do not reset the silence clock, do not become the "last
+// line seen" and are not in --log. A reading that falls due while the wrapped
+// command is in the middle of a line waits for the end of that line.
+//
 // ## Verifying the guard (--self-test)
 //
 //   node scripts/run-with-stall-guard.mjs --self-test
@@ -200,14 +239,16 @@ import {
   createWriteStream,
   readFileSync,
   readdirSync,
+  readlinkSync,
+  statfsSync,
   existsSync,
   mkdtempSync,
   mkdirSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
-import { tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
+import { loadavg, tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 const STALL_EXIT_CODE = 75; // EX_TEMPFAIL
@@ -222,6 +263,12 @@ const DEFAULT_CAP_MULTIPLE = 2;
 // deferral is a bug report about the pipeline, not routine noise -- but repeating
 // it every 5s would bury the suite's own output.
 const DEFER_NOTE_EVERY = 12;
+// The machine readings -- see the header section of that name.
+const READING_TAG = '[machine]';
+const READING_TOP_PROCESSES = 3;
+// Readings kept while the wrapped command is in the middle of a line. The newest
+// ones win: at the default interval this is the last minute.
+const HELD_READINGS_MAX = 6;
 
 const argv = process.argv.slice(2);
 
@@ -261,10 +308,10 @@ const argv = process.argv.slice(2);
 // not red. A battery BELOW its floor means cases stopped running; the remedy is
 // to find what stopped registering.
 //
-// 20 = the cases that run on EVERY host, measured off a run (#15317), never
+// 37 = the cases that run on EVERY host, measured off a run (#15317), never
 // derived by subtracting the conditional block by hand.
 const SELF_TEST_BATTERIES = Object.freeze({
-  'run-with-stall-guard self-test': 20,
+  'run-with-stall-guard self-test': 37,
 });
 
 // DELETING an entry silences that battery's floor exactly as effectively as
@@ -303,6 +350,7 @@ let stallMinutes = 10;
 let stallCapMinutes = 0; // 0 = derive from stallMinutes
 let livenessProbe = true;
 let reportDir = '';
+let readingSeconds = 10;
 let command = [];
 
 for (let i = 0; i < argv.length; i++) {
@@ -311,6 +359,7 @@ for (let i = 0; i < argv.length; i++) {
   else if (argv[i] === '--stall-cap-minutes') stallCapMinutes = Number(argv[++i]);
   else if (argv[i] === '--no-liveness-probe') livenessProbe = false;
   else if (argv[i] === '--report-dir') reportDir = argv[++i] ?? '';
+  else if (argv[i] === '--reading-seconds') readingSeconds = Number(argv[++i]);
   else if (argv[i] === '--') {
     command = argv.slice(i + 1);
     break;
@@ -320,10 +369,15 @@ for (let i = 0; i < argv.length; i++) {
   }
 }
 
-if (!logPath || command.length === 0 || !Number.isFinite(stallMinutes) || stallMinutes <= 0) {
+if (
+  !logPath || command.length === 0 ||
+  !Number.isFinite(stallMinutes) || stallMinutes <= 0 ||
+  !Number.isFinite(readingSeconds) || readingSeconds <= 0
+) {
   console.error(
     'run-with-stall-guard: usage: run-with-stall-guard.mjs --log <file> [--stall-minutes N]\n' +
-      '  [--stall-cap-minutes N] [--no-liveness-probe] [--report-dir <dir>] -- <command...>',
+      '  [--stall-cap-minutes N] [--no-liveness-probe] [--report-dir <dir>]\n' +
+      '  [--reading-seconds N] -- <command...>',
   );
   process.exit(1);
 }
@@ -389,7 +443,7 @@ let stalled = false;
 
 function onChunk(chunk) {
   lastOutputAt = Date.now();
-  process.stdout.write(chunk);
+  forward(chunk);
   log.write(chunk);
 
   // Remember the last complete non-blank line for the stall verdict. ANSI is
@@ -410,6 +464,171 @@ function onChunk(chunk) {
 child.stdout.on('data', onChunk);
 child.stderr.on('data', onChunk);
 
+// ---------------------------------------------------------------------------
+// The machine readings
+// ---------------------------------------------------------------------------
+
+const readingsFrom = Date.now();
+/** Whether the last byte on this process's stdout ended a line. */
+let stdoutAtLineStart = true;
+/** Readings waiting for the wrapped command to finish its line. */
+let heldReadings = [];
+
+/** The wrapped command's bytes to stdout, unchanged. A held reading goes in right
+ *  after the newline it was waiting for. */
+function forward(chunk) {
+  const nl = heldReadings.length ? chunk.lastIndexOf(0x0a) : -1;
+  if (nl !== -1) {
+    process.stdout.write(chunk.subarray(0, nl + 1));
+    flushReadings();
+    chunk = chunk.subarray(nl + 1);
+    stdoutAtLineStart = true;
+    if (chunk.length === 0) return;
+  }
+  process.stdout.write(chunk);
+  stdoutAtLineStart = chunk[chunk.length - 1] === 0x0a;
+}
+
+/** The guard's own text (a banner, a note) to stdout. */
+function announce(text) {
+  process.stdout.write(text);
+  stdoutAtLineStart = text.endsWith('\n');
+}
+
+function flushReadings() {
+  for (const line of heldReadings) process.stdout.write(line);
+  heldReadings = [];
+}
+
+/** Print one reading. Best-effort by contract: it may print less or nothing, and
+ *  it touches neither the clock, nor `lastLine`, nor the log. */
+function printReading(phase) {
+  try {
+    const line = machineReading({ phase, sinceMs: Date.now() - readingsFrom, rootPid: child.pid });
+    heldReadings = [...heldReadings, `${line}\n`].slice(-HELD_READINGS_MAX);
+    // At the end nothing more can complete an open line, so it is closed here.
+    if (phase === 'end' && !stdoutAtLineStart) announce('\n');
+    if (stdoutAtLineStart) flushReadings();
+  } catch { /* a reading is never worth the run */ }
+}
+
+// A command that could not be started has no pid, and 'error' reports it below.
+const readings = child.pid === undefined
+  ? undefined
+  : setInterval(() => printReading('run'), readingSeconds * 1_000);
+if (readings) {
+  readings.unref();
+  printReading('start');
+}
+
+/** `read()`, or undefined when it throws or finds nothing. */
+function attempt(read) {
+  try {
+    return read();
+  } catch {
+    return undefined;
+  }
+}
+
+/** One reading as a single line. Every key is read on its own, and a key that
+ *  cannot be read is left out. Small synchronous reads only, no child process. */
+function machineReading({ phase, sinceMs, rootPid, procRoot = '/proc' }) {
+  const read = (path) => readFileSync(join(procRoot, path), 'utf8');
+  const mb = (kb) => `${Math.round(kb / 1024)}M`;
+  const freeGb = (dir) => {
+    const fs = statfsSync(dir);
+    return `${((fs.bavail * fs.bsize) / 1024 ** 3).toFixed(1)}G`;
+  };
+  const pressure = (what, kinds) => {
+    const text = read(`pressure/${what}`);
+    return kinds.map((kind) => new RegExp(`^${kind} avg10=([\\d.]+)`, 'm').exec(text)[1]).join('/');
+  };
+  const mem = attempt(() => Object.fromEntries(
+    [...read('meminfo').matchAll(/^(\w+):\s+(\d+) kB/gm)].map((m) => [m[1], Number(m[2])]),
+  )) ?? {};
+  const procs = attempt(() => readProcesses(procRoot, rootPid));
+
+  const fields = {
+    mem_avail: mem.MemAvailable !== undefined && mem.MemTotal
+      ? `${mb(mem.MemAvailable)}/${mb(mem.MemTotal)}` : undefined,
+    swap_used: mem.SwapTotal && mem.SwapFree !== undefined
+      ? `${mb(mem.SwapTotal - mem.SwapFree)}/${mb(mem.SwapTotal)}` : undefined,
+    load: attempt(() => loadavg().slice(0, 2).map((n) => n.toFixed(2)).join('/')),
+    psi_mem: attempt(() => pressure('memory', ['some', 'full'])),
+    psi_cpu: attempt(() => pressure('cpu', ['some'])),
+    psi_io: attempt(() => pressure('io', ['some', 'full'])),
+    disk_free: attempt(() => freeGb(process.cwd())),
+    tmp_free: attempt(() => freeGb(tmpdir())),
+    procs: procs?.count,
+    tree: procs && `${procs.tree.length}/${mb(procs.tree.reduce((sum, p) => sum + p.rssKb, 0))}`,
+    top: procs?.tree
+      .sort((a, b) => b.rssKb - a.rssKb)
+      .slice(0, READING_TOP_PROCESSES)
+      .map((p) => `${processLabel(procRoot, p)}:${mb(p.rssKb)}`)
+      .join(',') || undefined,
+  };
+  return [
+    READING_TAG, new Date().toISOString(), phase, `+${Math.round(sinceMs / 1000)}s`,
+    ...Object.entries(fields).filter(([, v]) => v !== undefined).map(([k, v]) => `${k}=${v}`),
+  ].join(' ');
+}
+
+/** How many processes the machine runs, and the ones that descend from `rootPid`
+ *  or sit in its process group. By parent and not by group alone: turbo gives
+ *  every task a process group of its own, so the group holds pnpm and turbo but
+ *  none of the test processes. */
+function readProcesses(procRoot, rootPid) {
+  const all = new Map();
+  let count = 0;
+  for (const entry of readdirSync(procRoot)) {
+    if (!/^\d+$/.test(entry)) continue;
+    count++;
+    const stat = attempt(() => readFileSync(join(procRoot, entry, 'stat'), 'utf8'));
+    if (!stat) continue; // gone between the two reads
+    // comm may contain spaces and parens, so split at the LAST ')'.
+    const rp = stat.lastIndexOf(')');
+    const f = stat.slice(rp + 2).split(' '); // f[1]=ppid f[2]=pgrp f[21]=rss in pages
+    const pid = Number(entry);
+    all.set(pid, {
+      pid,
+      comm: stat.slice(stat.indexOf('(') + 1, rp),
+      ppid: Number(f[1]),
+      inTree: pid === rootPid || Number(f[2]) === rootPid || undefined,
+      rssKb: Number(f[21]) * 4,
+    });
+  }
+  const inTree = (p) => {
+    if (p === undefined) return false;
+    if (p.inTree === undefined) {
+      p.inTree = false; // ends the walk if the snapshot holds a loop
+      p.inTree = inTree(all.get(p.ppid));
+    }
+    return p.inTree;
+  };
+  return { count, tree: [...all.values()].filter(inTree) };
+}
+
+/** `name@directory` of one process, in characters that no reader of the job log
+ *  can take for a test result. For a node process the name is its script. */
+function processLabel(procRoot, { pid, comm }) {
+  const clean = (text) => text.replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24);
+  let name = comm;
+  if (/^(?:node|node-MainThread|MainThread)$/.test(comm)) {
+    const args = attempt(() => readFileSync(join(procRoot, String(pid), 'cmdline'), 'utf8').split('\0')) ?? [];
+    for (let i = 1; i < args.length; i++) {
+      if (/^(?:-r|--require|--import|--loader|--experimental-loader|-C|--conditions)$/.test(args[i])) i++;
+      else if (/^(?:-e|-p|-pe|--eval|--print)$/.test(args[i])) break; // the next argument is code, not a name
+      else if (args[i] && !args[i].startsWith('-')) {
+        name = basename(args[i]);
+        break;
+      }
+    }
+  }
+  const cwd = attempt(() => readlinkSync(join(procRoot, String(pid), 'cwd')));
+  const dir = cwd && cwd !== process.cwd() ? clean(basename(cwd)) : '';
+  return `${clean(name) || pid}${dir && `@${dir}`}`;
+}
+
 function killGroup(signal) {
   try {
     process.kill(-child.pid, signal);
@@ -427,7 +646,13 @@ function sleep(ms) {
 /** Close the log and exit. Hoisted out of the child's 'exit' handler because on
  *  a stall it is the teardown sequence, not the child's death, that decides when
  *  the guard may leave. */
-const finish = (status) => log.end(() => process.exit(status));
+const finish = (status) => {
+  clearInterval(readings);
+  log.end(() => {
+    printReading('end');
+    process.exit(status);
+  });
+};
 
 /** One /proc sample of every process in the child's process group.
  *  Returns Map<pid, {comm, state, cpuTicks, rssPages, cmdline}>. */
@@ -660,7 +885,7 @@ const watchdog = setInterval(() => {
         `  until the cap (${stallCapMinutes}m). A live suite is being hidden from this guard by a\n` +
         '  buffering layer: FIX THE LAYER (every turbo under this guard must pin\n' +
         '  --log-order=stream), do not rely on this deferral.\n';
-      process.stdout.write(note);
+      announce(note);
       log.write(note);
     }
     probeDeferrals++;
@@ -719,11 +944,11 @@ ${'═'.repeat(72)}
    Collecting forensics before the kill (process states + JS stacks)...
 ${'═'.repeat(72)}
 `;
-  process.stdout.write(banner);
+  announce(banner);
   log.write(banner);
   void collectForensics().then(async (forensics) => {
     if (forensics) {
-      process.stdout.write(forensics);
+      announce(forensics);
       log.write(forensics);
     }
     // Own the teardown AND the exit: waiting for the group to empty is the only
@@ -738,7 +963,7 @@ ${'═'.repeat(72)}
         `and were SIGKILLed: ${survivors.join(', ')}\n` +
         '   (a stalled process that also refuses SIGTERM is itself a clue — check\n' +
         '    the forensics above for what those pids were doing.)\n';
-      process.stdout.write(note);
+      announce(note);
       log.write(note);
     }
     finish(STALL_EXIT_CODE);
@@ -1191,6 +1416,109 @@ async function selfTest() {
         bad.code === 1 && bad.out.includes('must be GREATER than'), `exit ${bad.code}`);
       check('the cap refusal happens before anything spawns',
         !bad.out.includes('this child must never run'));
+    }
+
+    // -- 11. The machine readings: start, during and end, and nothing else moves. --
+    const readingsIn = (text) => text.split('\n').filter((l) => l.startsWith(`${READING_TAG} `));
+    const phasesIn = (text) => readingsIn(text).map((l) => l.split(' ')[2]);
+    {
+      const log = join(dir, 'readings.log');
+      const { code, out } = await runGuard([
+        '--log', log, ...WINDOW, '--reading-seconds', '0.3', '--',
+        process.execPath, '-e',
+        "console.log('line one'); setTimeout(() => { console.log('line two'); process.exitCode = 3; }, 1800);", dir,
+      ], {}, { marker: dir });
+      const phases = phasesIn(out);
+      check('readings are printed at the start, during the run and at the end',
+        phases[0] === 'start' && phases.at(-1) === 'end' && phases.length >= 4 &&
+          phases.slice(1, -1).every((p) => p === 'run'), phases.join(' '));
+      check('the exit code is carried through with readings printing', code === 3, `got ${code}`);
+      check('--log holds the wrapped output and no reading',
+        readFileSync(log, 'utf8') === 'line one\nline two\n', JSON.stringify(readFileSync(log, 'utf8')));
+
+      const short = await runGuard([
+        '--log', join(dir, 'readings-short.log'), ...WINDOW, '--', process.execPath, '-e', '', dir,
+      ], {}, { marker: dir, timeoutMs: 20_000 });
+      check('a command shorter than the interval has two readings and is not held open',
+        !short.timedOut && short.code === 0 && phasesIn(short.out).join(' ') === 'start end',
+        `exit ${short.code}: ${phasesIn(short.out).join(' ')}`);
+    }
+
+    // -- 12. Readings are not liveness: a silent child is still a stall, on time. --
+    {
+      const res = await runGuard([
+        '--log', join(dir, 'readings-silent.log'), ...WINDOW, '--reading-seconds', '0.4', '--',
+        process.execPath, '-e', "console.log('RUN epsilon.test.ts'); setTimeout(() => {}, 1e9);", dir,
+      ], {}, { marker: dir, timeoutMs: 30_000 });
+      const { code, out } = res;
+      check('readings do not reset the stall clock', !res.timedOut && code === STALL_EXIT_CODE,
+        `exit ${code}${res.timedOut ? ' (never declared)' : ''}`);
+      const beforeVerdict = readingsIn(out.split('STALL:')[0]);
+      const silentFor = Date.parse(beforeVerdict.at(-1)?.split(' ')[1]) -
+        Date.parse(/frozen since : (\S+)/.exec(out)?.[1]);
+      // The 3s window plus one 1.5s watchdog tick, with room for a busy machine.
+      check('...and the stall is declared on time, with readings printed in the silence',
+        beforeVerdict.length >= 4 && silentFor > 2_000 && silentFor < 10_000,
+        `${beforeVerdict.length} reading(s), the last one ${silentFor}ms into the silence`);
+      check('a reading does not become the last line seen',
+        out.includes('last line    : RUN epsilon.test.ts'));
+      check('--log of a stalled run holds no reading',
+        !readFileSync(join(dir, 'readings-silent.log'), 'utf8').includes(READING_TAG));
+    }
+
+    // -- 13. A reading never lands inside a line of the wrapped command. --
+    {
+      const { code, out } = await runGuard([
+        '--log', join(dir, 'readings-partial.log'), ...WINDOW, '--reading-seconds', '0.2', '--',
+        process.execPath, '-e',
+        "process.stdout.write('first half, '); setTimeout(() => { process.stdout.write('second half\\nopen end'); }, 1500);", dir,
+      ], {}, { marker: dir });
+      const lines = out.split('\n');
+      const whole = lines.indexOf('first half, second half');
+      check('a line written in two parts stays one line', code === 0 && whole !== -1, JSON.stringify(out.slice(0, 200)));
+      check('the readings that waited for it follow it', phasesIn(lines[whole + 1] ?? '')[0] === 'run', lines[whole + 1]);
+      check('an unfinished last line is closed before the end reading',
+        lines.includes('open end') && phasesIn(out).at(-1) === 'end', JSON.stringify(lines.slice(-3)));
+    }
+
+    // -- 14. What a reading says, and what it leaves out, against a made-up /proc. --
+    {
+      const proc = join(dir, 'proc');
+      const stat = (pid, comm, ppid, pgrp, rssPages) =>
+        `${pid} (${comm}) S ${ppid} ${pgrp} ${'0 '.repeat(18)}${rssPages} 0\n`;
+      const put = (path, text) => {
+        mkdirSync(join(proc, path, '..'), { recursive: true });
+        writeFileSync(join(proc, path), text);
+      };
+      put('meminfo', 'MemTotal:       16384000 kB\nMemFree: 1 kB\nMemAvailable:    2048000 kB\n' +
+        'SwapTotal:       4096000 kB\nSwapFree:        3072000 kB\n');
+      put('pressure/memory', 'some avg10=12.50 avg60=0.00 avg300=0.00 total=9\nfull avg10=3.25 avg60=0.00 avg300=0.00 total=9\n');
+      put('pressure/cpu', 'some avg10=88.00 avg60=0.00 avg300=0.00 total=9\n');
+      put('1/stat', stat(1, 'systemd', 0, 1, 5_000));
+      put('100/stat', stat(100, 'sh', 1, 100, 256));
+      put('200/stat', stat(200, 'node', 100, 200, 25_600)); // own group, as under turbo
+      put('200/cmdline', 'node\0--require\0/x/hook.cjs\0/x/vitest.mjs\0run\0');
+      put('201/stat', stat(201, '| STALL FAIL a.test.ts', 200, 200, 51_200));
+      put('202/stat', stat(202, 'node', 200, 200, 12_800));
+      put('202/cmdline', 'node\0-e\0secret()\0');
+      mkdirSync(join(proc, '300')); // a process that went away between the two reads
+      const line = machineReading({ phase: 'run', sinceMs: 61_000, rootPid: 100, procRoot: proc });
+      const has = (field) => ` ${line} `.includes(` ${field} `);
+      check('memory, swap and pressure are read from /proc',
+        has('mem_avail=2000M/16000M') && has('swap_used=1000M/4000M') &&
+          has('psi_mem=12.50/3.25') && has('psi_cpu=88.00'), line);
+      check('a missing pressure file leaves out its own key only', !line.includes('psi_io'), line);
+      check('the process tree follows parents out of the process group',
+        has('procs=6') && has('tree=4/351M'), line);
+      check('the largest processes are named by script, never by inline code',
+        has('top=STALL-FAIL-a.test.ts:200M,vitest.mjs:100M,node:50M'), line);
+      check('a reading stays one line in characters no log reader takes for a result',
+        /^\[machine\] \S+Z run \+61s( [a-z_]+=[\w.\/:,@-]+)+$/.test(line), line);
+
+      const bare = machineReading({ phase: 'run', sinceMs: 0, rootPid: 100, procRoot: join(dir, 'no-such-proc') });
+      check('without /proc a reading still has its time and disk, and nothing invented',
+        bare.startsWith(`${READING_TAG} `) && bare.includes('disk_free=') &&
+          !/mem_avail|swap_used|psi_|procs|tree|top/.test(bare), bare);
     }
   } finally {
     // Every synthetic child hangs by construction, so the sweep is not optional

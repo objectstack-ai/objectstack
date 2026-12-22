@@ -65,6 +65,7 @@
  * @module
  */
 
+import { ActionEngine, type ActionContext, type ActionDef } from '@object-ui/core';
 import { currencyForLocale, isValueDomainMember } from '@objectstack/spec/browser-safe';
 import { getSettingsNamespace, listSettingsManifests } from './api';
 import {
@@ -750,28 +751,68 @@ export function hasInvitedColleagues(
   return members.length > 1 || invitations.some((invitation) => invitation?.status === 'pending');
 }
 
-/** The object whose list (Setup → Users) the invite row opens, and the platform's invitation action on it. */
-const INVITE_OBJECT = 'sys_user';
-const INVITE_ACTION = 'invite_user';
+/** The object whose list (Setup → Users) the invite row opens. */
+export const COLLEAGUE_OBJECT = 'sys_user';
 
-/** The slice of the data source {@link readInviteOffered} uses. */
+/**
+ * The actions of that list which bring a colleague in, in the order the row
+ * prefers them: the platform's invitation, and on an environment the cloud
+ * manages, where nobody is invited from inside, Add User, which adds the
+ * person to the organization by email address (objectstack#43334).
+ */
+export const COLLEAGUE_ACTIONS = ['invite_user', 'add_sso_user'] as const;
+
+/** One of {@link COLLEAGUE_ACTIONS}, as the server serves it on `sys_user`. */
+export type ColleagueAction = ActionDef & { name: string; label?: string };
+
+/** The slice of the data source {@link readColleagueActions} uses. */
 export interface ServedObjectSource {
   getObjectSchema(objectName: string): Promise<unknown>;
 }
 
 /**
- * Does this deployment offer the platform's invitation on the page the invite
- * row opens? Read from the object definition the server serves: a host that
- * offers its own invitation instead registers `sys_user` without
- * `invite_user` (plugin-auth's `offerInviteUserAction: false`,
- * objectstack#41321), and the row would lead to a page with no way to invite
- * (objectstack#41755). A read that fails rejects, so the caller never takes
- * it for either answer.
+ * The colleague actions this deployment serves, in the row's order. Read from
+ * the object definition the server serves: a host that offers its own
+ * invitation instead registers `sys_user` without `invite_user` (plugin-auth's
+ * `offerInviteUserAction: false`, objectstack#41321), and the row would lead
+ * to a page with no way to invite (objectstack#41755). A read that fails
+ * rejects, so the caller never takes it for "serves none".
  */
-export async function readInviteOffered(source: ServedObjectSource): Promise<boolean> {
-  const served = (await source.getObjectSchema(INVITE_OBJECT)) as { actions?: unknown } | null | undefined;
-  const actions = Array.isArray(served?.actions) ? (served.actions as Array<{ name?: unknown } | null>) : [];
-  return actions.some((action) => action?.name === INVITE_ACTION);
+export async function readColleagueActions(source: ServedObjectSource): Promise<ColleagueAction[]> {
+  const served = (await source.getObjectSchema(COLLEAGUE_OBJECT)) as { actions?: unknown } | null | undefined;
+  const actions = Array.isArray(served?.actions) ? (served.actions as Array<ColleagueAction | null>) : [];
+  return COLLEAGUE_ACTIONS.flatMap((name) => actions.find((action) => action?.name === name) ?? []);
+}
+
+/** Who is asking, and on which deployment: what an action's own rules are judged against. */
+export interface ColleagueActionViewer {
+  /** `buildExpressionUser`'s answer: the `current_user` every console predicate reads. */
+  user: Record<string, unknown>;
+  /** The capabilities the session holds. */
+  systemPermissions: readonly string[];
+  /** The served auth config's `features`. */
+  features: Record<string, unknown>;
+}
+
+/**
+ * The action the Users list offers this viewer for bringing a colleague in, or
+ * `undefined` when it draws none. A served action can still be hidden by its
+ * own rules (`invite_user` is, by its `visible`, while `features.cloudManaged`
+ * is on), so those rules are what is asked, through the engine the console's
+ * action bars filter with. ⛔ Never a second statement here of when an
+ * action is hidden: the two would drift, and the row would lead to a page
+ * without the button again (objectstack#43334).
+ */
+export function offeredColleagueAction(
+  actions: readonly ColleagueAction[],
+  { user, systemPermissions, features }: ColleagueActionViewer,
+): ColleagueAction | undefined {
+  const subject = { ...user, systemPermissions };
+  const engine = new ActionEngine({ user: subject, current_user: subject, features } as ActionContext);
+  // Every action here belongs to the one list the row opens; its declared
+  // `locations` are not what is asked.
+  for (const action of actions) engine.registerAction(action, { locations: ['list'] });
+  return engine.getActionsForLocation('list')[0] as ColleagueAction | undefined;
 }
 
 /**

@@ -149,7 +149,9 @@ tightenings into something that no longer takes effect, or keeps a value of
 yours that now gives more than the app's new one, the upgrade stops before
 anything is installed and lists those findings; it goes ahead once they are
 confirmed. On the command line this is the `--confirm-access-upgrade` token of
-[`os package install`](/docs/deployment/cli#os-package-install).
+[`os package install`](/docs/deployment/cli#os-package-install) on a self-hosted
+runtime, and of [`os package publish --install`](/docs/deployment/cli#os-package-publish)
+or [`os deploy`](/docs/deployment/cli#os-deploy) on ObjectOS Cloud.
 
 **After the upgrade: Setup → Access & Sharing → Upgrade Notices.** The page
 lists each adjustment the installed version touches, one notice each, with the

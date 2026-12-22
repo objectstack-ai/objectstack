@@ -61,6 +61,8 @@ const CRM = 'com.example.crm';
 const SHIPPED_FLOW = 'crm_convert_lead_wizard';
 /** A loose permission set granting `manage_metadata` and nothing else; the author persona holds it. */
 const AUTHOR_SET = 'probe_meta_author';
+/** A loose permission set the move's phase 0 passes and the save door refuses: it stops a move that has started. */
+const SAVE_REFUSED_SET = 'probe_perm_refused';
 const AUTHOR = 'move-in-author@dogfood.test';
 const PLAIN = 'move-in-plain@dogfood.test';
 
@@ -121,6 +123,9 @@ const FIXTURE: ReadonlyArray<readonly [string, string, string | null, Record<str
     ['object', 'zeta_owned', null, objectBody('zeta_owned')],
     ['object', 'zeta_suffix', null, objectBody('zeta_suffix', { note__c: { type: 'text', label: 'Note' } })],
     ['permission', 'probe_perm_owner', null, { name: 'probe_perm_owner', label: 'Probe perm', objects: {}, packageId: OTHER }],
+    // A set only the save door refuses: `permissionSetGroup` is no key of the
+    // spec, and phase 0 never parses a body, so a dry run passes it.
+    ['permission', SAVE_REFUSED_SET, null, { name: SAVE_REFUSED_SET, label: 'Probe refused', objects: {}, permissionSetGroup: 'sales' }],
     // A `.custom` pair item (ADR-0146 D2): bound to the code package's pair, not loose.
     ['flow', 'probe_pair_flow', `${CRM}.custom`, flowBody('probe_pair_flow')],
     // A served overlay: a package-less row over a flow the CRM ships.
@@ -157,6 +162,19 @@ describe('dogfood: POST /packages/:id/move-in, the move door (#38150)', { timeou
         expect(answer.moved).toEqual([]);
         expect(r.json.error.code).toBe(answer.refused[0]?.code);
         return answer;
+    };
+    /**
+     * The real move of this selection gets past phase 0, which is all a dry run
+     * answers: what refuses it later is a door that has started to move, so
+     * there is something to put back.
+     */
+    const phaseZeroPasses = async (items: ReadonlyArray<{ type: string; name: string }>) => {
+        const r = await move(TARGET, { items, dryRun: true });
+        expect(r.status, JSON.stringify(r.json)).toBe(200);
+        const answer = MoveIntoPackageResponseSchema.parse(r.json.data);
+        expect(answer.outcome).toBe('would_move');
+        expect(answer.refused).toEqual([]);
+        expect(answer.moved.map((m) => `${m.type}/${m.name}`)).toEqual(items.map((i) => `${i.type}/${i.name}`));
     };
     const get = async (path: string) => (await stack.apiAs(token, 'GET', path)).status;
     /** What the registry serves for a view: nothing, or its label and package stamp. */
@@ -281,20 +299,21 @@ describe('dogfood: POST /packages/:id/move-in, the move door (#38150)', { timeou
     it('a refused move puts the process back: the flow moved before the refusal still answers loose', async () => {
         // The flow moves inside the transaction; the permission set after it is
         // refused by the save door, and the transaction rolls back.
-        const answer = refusedAnswer(await move(TARGET, {
-            items: [{ type: 'flow', name: 'probe_refused_flow' }, { type: 'permission', name: 'probe_perm_owner' }],
-        }));
-        expect(answer.refused.map((x) => `${x.name}:${x.code}`)).toEqual(['probe_perm_owner:VALIDATION_ERROR']);
+        const items = [{ type: 'flow', name: 'probe_refused_flow' }, { type: 'permission', name: SAVE_REFUSED_SET }];
+        await phaseZeroPasses(items);
+        const answer = refusedAnswer(await move(TARGET, { items }));
+        expect(answer.refused.map((x) => `${x.name}:${x.code}`)).toEqual([`${SAVE_REFUSED_SET}:INVALID_METADATA`]);
         expect(await stored('probe_refused_flow')).toEqual(['flow/probe_refused_flow@loose:active']);
+        expect(await stored(SAVE_REFUSED_SET)).toEqual([`permission/${SAVE_REFUSED_SET}@loose:active`]);
         await servedLoose('probe_refused_flow');
     });
 
     it('a refused move puts the process back: a loose permission set moved before the refusal still grants', async () => {
         expect(await authorPermissions(), 'the loose set grants before any move').toContain('manage_metadata');
-        const answer = refusedAnswer(await move(TARGET, {
-            items: [{ type: 'permission', name: AUTHOR_SET }, { type: 'permission', name: 'probe_perm_owner' }],
-        }));
-        expect(answer.refused.map((x) => `${x.name}:${x.code}`)).toEqual(['probe_perm_owner:VALIDATION_ERROR']);
+        const items = [{ type: 'permission', name: AUTHOR_SET }, { type: 'permission', name: SAVE_REFUSED_SET }];
+        await phaseZeroPasses(items);
+        const answer = refusedAnswer(await move(TARGET, { items }));
+        expect(answer.refused.map((x) => `${x.name}:${x.code}`)).toEqual([`${SAVE_REFUSED_SET}:INVALID_METADATA`]);
         expect(await stored(AUTHOR_SET)).toEqual([`permission/${AUTHOR_SET}@loose:active`]);
         expect(await authorPermissions(), 'the loose set still grants after the refusal').toContain('manage_metadata');
     });
@@ -416,13 +435,13 @@ describe('dogfood: POST /packages/:id/move-in, the move door (#38150)', { timeou
     it('whole or nothing: an object moved before a later item is refused is put back loose', async () => {
         // The object moves first, outside the transaction (its storage sync is
         // DDL); the permission set is then refused by the save door inside it.
-        const answer = refusedAnswer(await move(TARGET, {
-            items: [{ type: 'object', name: 'zeta_undo' }, { type: 'permission', name: 'probe_perm_owner' }],
-        }));
-        expect(answer.refused.map((x) => `${x.name}:${x.code}`)).toEqual(['probe_perm_owner:VALIDATION_ERROR']);
-        expect(await stored('zeta_undo', 'probe_perm_owner')).toEqual([
+        const items = [{ type: 'object', name: 'zeta_undo' }, { type: 'permission', name: SAVE_REFUSED_SET }];
+        await phaseZeroPasses(items);
+        const answer = refusedAnswer(await move(TARGET, { items }));
+        expect(answer.refused.map((x) => `${x.name}:${x.code}`)).toEqual([`${SAVE_REFUSED_SET}:INVALID_METADATA`]);
+        expect(await stored('zeta_undo', SAVE_REFUSED_SET)).toEqual([
             'object/zeta_undo@loose:active',
-            'permission/probe_perm_owner@loose:active',
+            `permission/${SAVE_REFUSED_SET}@loose:active`,
         ]);
         const read = await stack.apiAs(token, 'GET', '/meta/object/zeta_undo');
         expect(read.status).toBe(200);

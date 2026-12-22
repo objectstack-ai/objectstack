@@ -48,20 +48,26 @@ import { describeEnvironment, installTargetLine, resolveInstallTarget, type Inst
 import { readErrorMessage } from '../../utils/response-envelope.js';
 import {
   CONFIRM_UPGRADE_BODY_KEY,
-  printPublishSchemaUpgradeStop,
   readPublishRefusal,
   PUBLISH_RETRY_FLAGS,
   retryCommandOf,
   type RetryFlagSpec,
   type PublishRefusal,
 } from '../../utils/publish-confirm-upgrade.js';
-import { renderSchemaUpgradeRefusal } from '../../utils/upgrade-plan.js';
+import {
+  CONFIRM_ACCESS_UPGRADE_BODY_KEY,
+  hasStop,
+  printPreviewedStops,
+  printPublishUpgradeStops,
+  unconfirmedStops,
+} from '../../utils/publish-access-upgrade.js';
 import {
   DRY_RUN_BODY_KEY,
   controlPlaneOffersDryRun,
   printDeclaredRenames,
   printPublishPreview,
   previewRefusal,
+  previewStops,
   readDryRunAnswer,
   type PublishPreview,
 } from '../../utils/publish-dry-run.js';
@@ -516,7 +522,7 @@ export interface PublishOutcome {
 }
 
 /**
- * The retry a hosted schema upgrade stop prints: this run's own arguments,
+ * The retry a hosted upgrade stop prints: this run's own arguments,
  * pinned to the environment that refused. `--env` is not kept as typed but
  * appended from the resolved target, because the target may have come from
  * `$OS_ENVIRONMENT_ID`, the active environment or the organization's only
@@ -542,7 +548,7 @@ export default class PackagePublish extends Command {
   refusal: PublishRefusal | undefined;
 
   /**
-   * The command a schema upgrade stop names as its retry. `os deploy` sets it
+   * The command an upgrade stop names as its retry. `os deploy` sets it
    * to itself; unset, it is this run's own `os package publish` argv.
    */
   retryCommand: string | undefined;
@@ -566,6 +572,7 @@ export default class PackagePublish extends Command {
     '$ os package publish --env env_abc123 --install',
     '$ os package publish --install    # into the active environment (os environments switch)',
     '$ os package publish --install --confirm-upgrade <finding-set>   # confirm the schema findings the refusal printed',
+    '$ os package publish --install --confirm-access-upgrade <finding-set>   # confirm the access findings the refusal printed',
     '$ os package publish --install --dry-run   # print the upgrade plan for the environment; publish nothing',
     '$ os package publish dist/objectstack.json --visibility org --note "first cut"',
     '$ OS_CLOUD_URL=http://localhost:4000 os package publish    # local dev',
@@ -650,6 +657,13 @@ export default class PackagePublish extends Command {
       description:
         'With --install: confirm the schema findings of this upgrade (a suspected rename, a type change that is not '
         + "safe) with the finding-set token the control plane's refusal printed",
+    }),
+    // The same confirmation for the access findings of the hosted install:
+    // sent as `confirm_access_upgrade` on the version POST.
+    'confirm-access-upgrade': Flags.string({
+      description:
+        'With --install: confirm the access findings of this upgrade (an access choice made in the environment that '
+        + "the new version would change) with the finding-set token the control plane's refusal printed",
     }),
     // [#30887, cloud#5409] Print the hosted install's upgrade plan and stop.
     'dry-run': Flags.boolean({
@@ -882,6 +896,11 @@ export default class PackagePublish extends Command {
         this.exit(1);
         return;
       }
+      if (flags['confirm-access-upgrade'] !== undefined && !flags.install) {
+        printError('`--confirm-access-upgrade` confirms the access findings of an install; add --install, or drop the flag. Nothing was published.');
+        this.exit(1);
+        return;
+      }
       if (flags['dry-run'] && !flags.install) {
         printError('`--dry-run` previews an install; add --install, or drop the flag. Nothing was published.');
         this.exit(1);
@@ -918,9 +937,13 @@ export default class PackagePublish extends Command {
           body.install_env_id = installTarget.environmentId;
           body.seed_sample_data = flags['seed-sample-data'];
           if (flags['confirm-upgrade'] !== undefined) body[CONFIRM_UPGRADE_BODY_KEY] = flags['confirm-upgrade'];
+          if (flags['confirm-access-upgrade'] !== undefined) body[CONFIRM_ACCESS_UPGRADE_BODY_KEY] = flags['confirm-access-upgrade'];
         }
         return body;
       };
+      // The confirmations this run sends, and the command its stops name.
+      const sent = { access: flags['confirm-access-upgrade'], schema: flags['confirm-upgrade'] };
+      const retryCommand = (): string => this.retryCommand ?? publishRetryCommand(this.argv, installTarget?.environmentId);
       const where = installTarget ? describeEnvironment({ id: installTarget.environmentId, displayName: installTarget.displayName }) : '';
 
       // ---- Step 0b: --dry-run — the plan, and nothing written -------------
@@ -933,7 +956,8 @@ export default class PackagePublish extends Command {
           printError(
             `${baseUrl} does not offer a dry run of an install (or does not know ${manifestId} yet). Nothing was sent `
             + 'that could store anything. Publish without `--dry-run`: an upgrade that renames or retypes a stored '
-            + 'field stops before anything is published, listing its findings.',
+            + 'field, or changes an access choice made in the environment, stops before anything is published, listing '
+            + 'its findings.',
           );
           this.exit(1);
           return;
@@ -950,22 +974,18 @@ export default class PackagePublish extends Command {
         }
         this.preview = preview;
         printPublishPreview(preview, manifestId, where);
-        if (preview.wouldStop) {
-          // Previewed, not refused: the stop is reported, and the run that
-          // would meet it is named, but a dry run that read its plan succeeds.
-          const retry = this.retryCommand ?? publishRetryCommand(this.argv, installTarget.environmentId);
-          const { lines } = renderSchemaUpgradeRefusal(preview.wouldStop, retry, 'the control plane');
-          console.log('');
-          printWarning('The install would stop here: it renames or retypes stored fields without carrying their values.');
-          for (const line of lines) console.log(line);
-        }
+        // Previewed, not refused: the stops are reported, and the run that
+        // would meet them is named, but a dry run that read its plan succeeds.
+        const stops = previewStops(preview);
+        printPreviewedStops(stops, retryCommand(), sent);
         if (preview.widenedPermissions) {
           // The publish route sends no consent, so a widening is refused
           // (PERMISSION_RECONSENT_REQUIRED) whatever the schema verdict says.
           console.log('');
           printWarning('The install would be refused: this version asks for the permissions listed above beyond what the installation granted. Nothing installs until someone accepts that widening for the installation.');
         }
-        if (!preview.wouldStop && !preview.widenedPermissions) {
+        // Access choices that could not be read are not "nothing to confirm".
+        if (!hasStop(stops) && !preview.widenedPermissions && !preview.unavailable.includes('access')) {
           console.log('');
           printSuccess(`Dry run: the install would apply this plan without asking. Nothing was published or installed.`);
         } else {
@@ -1168,9 +1188,10 @@ export default class PackagePublish extends Command {
         if (preview) {
           this.preview = preview;
           printPublishPreview(preview, manifestId, where);
-          if (preview.wouldStop && flags['confirm-upgrade'] !== preview.wouldStop.findingSet) {
-            this.refusal = previewRefusal(preview, manifestId);
-            printPublishSchemaUpgradeStop(preview.wouldStop, this.retryCommand ?? publishRetryCommand(this.argv, installTarget.environmentId));
+          const stops = unconfirmedStops(previewStops(preview), sent);
+          if (hasStop(stops)) {
+            this.refusal = previewRefusal(preview, manifestId, stops);
+            printPublishUpgradeStops(stops, retryCommand(), sent);
             this.exit(1);
             return;
           }
@@ -1186,12 +1207,9 @@ export default class PackagePublish extends Command {
       );
       if (!verRes.ok) {
         this.refusal = readPublishRefusal(verRes);
-        if (this.refusal.schemaUpgrade) {
-          printPublishSchemaUpgradeStop(
-            this.refusal.schemaUpgrade,
-            this.retryCommand
-              ?? publishRetryCommand(this.argv, installTarget?.environmentId),
-          );
+        const stops = { access: this.refusal.accessUpgrade, schema: this.refusal.schemaUpgrade };
+        if (hasStop(stops)) {
+          printPublishUpgradeStops(stops, retryCommand(), sent);
           this.exit(1);
           return;
         }

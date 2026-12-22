@@ -2392,6 +2392,9 @@ importers:
       '@objectstack/metadata-core':
         specifier: workspace:*
         version: link:../../metadata-core
+      '@objectstack/observability':
+        specifier: workspace:*
+        version: link:../../observability
       '@objectstack/platform-objects':
         specifier: workspace:*
         version: link:../../platform-objects
