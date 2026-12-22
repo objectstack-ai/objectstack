@@ -581,7 +581,7 @@ describe('an approve link on a step whose decision outputs are required — told
     expect(page).not.toContain('<form');
     expect(await statusOf(requestId)).toBe('pending');
     expect(await decisionsOf(requestId)).toEqual([]);
-    const tokens: any[] = await objectql.find('sys_approval_token', { where: { request_id: requestId }, context: SYSTEM } as any);
+    const tokens: any[] = await objectql.find('sys_approval_token', { where: { request_id: requestId }, context: SYSTEM });
     expect(tokens.map((t) => t.consumed_at ?? null)).toEqual([null, null]);
   });
 
@@ -599,7 +599,7 @@ describe('an approve link on a step whose decision outputs are required — told
 
 describe('a link is spent by a decision and by nothing else', () => {
   const consumedOf = async (objectql: ObjectQL, requestId: string) =>
-    ((await objectql.find('sys_approval_token', { where: { request_id: requestId }, context: SYSTEM } as any)) as any[])
+    ((await objectql.find('sys_approval_token', { where: { request_id: requestId }, context: SYSTEM })) as any[])
       .map((t) => t.consumed_at ?? null);
 
   it('the same link clicked twice, and twice at once through the two doors: one decision, the other told "already used"', async () => {
@@ -633,11 +633,11 @@ describe('a link is spent by a decision and by nothing else', () => {
     const { app, svc, objectql, openRequest, statusOf, decisionsOf } = await bootStack({ rawApp: true });
     const requestId = await openRequest();
     // The approver comes to be the request's own submitter, on a step that excludes one.
-    const row: any = (await objectql.find('sys_approval_request', { where: { id: requestId }, context: SYSTEM } as any))[0];
+    const row: any = (await objectql.find('sys_approval_request', { where: { id: requestId }, context: SYSTEM }))[0];
     await objectql.update('sys_approval_request', {
       id: requestId, submitter_id: APPROVER,
       node_config_json: JSON.stringify({ ...JSON.parse(row.node_config_json), excludeSubmitter: true }),
-    }, { context: SYSTEM } as any);
+    }, { context: SYSTEM });
     const { approve, reject } = await svc.issueActionTokens(requestId, APPROVER);
     const page = renderResultPage('refused', (await svc.getRequest(requestId, SYSTEM))!);
 
