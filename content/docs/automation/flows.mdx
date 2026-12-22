@@ -3592,8 +3592,8 @@ A flow on a `record-after-*` token runs once the write that triggered it is
 - **The wait counts against an action's time limit.** An action body that wraps
   its writes in `ctx.api.transaction(...)` waits there for their flows. If they
   outlast the body's [30s wall-clock ceiling](/docs/automation/hook-bodies),
-  the action answers with a timeout although its writes are stored, so check
-  before you retry it.
+  the action answers with a timeout although its writes are stored. Check
+  before you retry it: a second run writes them again.
 - **The flow is not atomic with the save.** If the server stops between the
   commit and the run, the record is stored and the flow did not run.
 
