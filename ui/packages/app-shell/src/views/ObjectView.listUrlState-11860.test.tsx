@@ -101,10 +101,12 @@ vi.mock('./MetadataInspector', () => ({
 vi.mock('./RecordDetailView', () => ({ RecordDetailView: () => null }));
 
 import { ObjectView } from './ObjectView';
-// The page reaches `celAuthoring`'s dynamic `@objectstack/lint` import; its
-// first load is paid here, at collection, never inside a case's clock
-// (`check:test-source-alias`).
+// The page reaches dynamic imports of these; their first load is paid here,
+// at collection, never inside a case's clock (`check:test-source-alias`).
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 // The grid registers `object-grid` on import. A grouped grid asks the server
 // for its groups itself, and that header query is where the grouping the list
 // opened with is read (objectui#11860's grouping pins below).

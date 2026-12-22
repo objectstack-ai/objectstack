@@ -42,6 +42,12 @@ vi.mock('../previews/useObjectFields', () => ({
   useObjectFields: (obj?: string) => ({ fields: obj ? CHILD_FIELDS : [], loading: false, error: null }),
 }));
 
+// The inspector reaches dynamic imports of these; their first load is paid here,
+// at collection, never inside a case's clock (`check:test-source-alias`).
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import { ObjectFieldInspector } from './ObjectFieldInspector';
 
 afterEach(cleanup);
