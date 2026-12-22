@@ -72,6 +72,7 @@ import { customizationBasePackageId, customizationPackageId, isCustomizationPack
 import { PermissionExtensionSchema, type PermissionExtensionParsed } from '@objectstack/spec/security';
 import { resolveStackCollection } from '../stack-collections.js';
 import { composePermissionSetDefinition, PERMISSION_EXTENSION_TYPE } from './permission-set-adjustment.js';
+import { fieldValuesIn } from './permission-set-adjustment-diff.js';
 import { declaredPositionSetNames, POSITION_EXTENSION_TYPE } from './position-granted-sets.js';
 
 /** The metadata type of an object extension (the row that carries `sharingModel`). */
@@ -124,7 +125,11 @@ export interface AccessAdjustmentFinding {
   readonly cell?: string;
   /** The customer's value of the cell. */
   readonly value?: unknown;
-  /** The app's value of the cell in the version compared. */
+  /**
+   * The app's value of the cell in the version compared. For a cell on an
+   * object or a field the app's set does not name: what the set gives there
+   * without the cell.
+   */
   readonly appValue?: unknown;
   /** The plan only: the app's value in the installed version, when it differs. */
   readonly appValueBefore?: unknown;
@@ -441,9 +446,18 @@ function classifyPermissionRow(row: AccessAdjustmentRow, side: AppAccessSide, pr
     return;
   }
   const before = previous?.permissionSets.get(row.name);
+  const composedBefore = before ? composePermissionSetDefinition(before, ext) : undefined;
+  const setCell = (app: Bag | undefined, inForce: Bag | undefined, section: 'objects' | 'fields' | 'tabPermissions', target: string, cell: string, value: unknown): unknown => {
+    const own = appPermissionCell(app, section, target, cell, value);
+    if (section !== 'fields' || own !== value || !inForce || (isBag(app?.fields) && isBag(app.fields[target]))) return own;
+    // Equal to the app's reading of a field its set does not name: the field
+    // follows its object, so the cell changes nothing only where the object as
+    // the customer set it gives the same.
+    return fieldValuesIn({ fields: {}, objects: isBag(inForce.objects) ? inForce.objects : {} }, target)[cell as 'readable' | 'editable'];
+  };
   const scalar = (section: 'objects' | 'fields' | 'tabPermissions', target: string, cell: string, value: unknown, rank?: Readonly<Record<string, number>>) => {
-    const appValue = appPermissionCell(set, section, target, cell, value);
-    const appValueBefore = appPermissionCell(before, section, target, cell, value);
+    const appValue = setCell(set, composed.definition, section, target, cell, value);
+    const appValueBefore = setCell(before, composedBefore?.ok ? composedBefore.definition : undefined, section, target, cell, value);
     out.push(finding({
       ...base, class: scalarClass(compareGrant(value, appValue, rank)), cell: `${section}.${target}${cell ? `.${cell}` : ''}`, value, appValue,
       ...(before && appValueBefore !== appValue ? { appValueBefore } : {}),

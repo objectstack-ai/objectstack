@@ -374,3 +374,32 @@ describe('[ADR-0168 D2] a stored cell stays the customer\'s through other saves 
     expect((await create('closed again')).status).toBe(403);
   });
 });
+
+describe('[ADR-0168] the access-impact preview reads the entries the save keeps, over HTTP', () => {
+  it('a kept field entry still votes for a holder of a second set that hides the field: no loss is reported', async () => {
+    const engine: any = await kernel.getServiceAsync('objectql');
+    const ship = (version: string, objects: unknown) => {
+      const manifest = structuredClone(engine.registry.getPackage(PIN_APP.manifest.id).manifest);
+      manifest.version = version;
+      manifest.permissions.find((p: any) => p.name === SET).objects = objects;
+      engine.registerApp(manifest);
+    };
+    ship('1.4.0', { [OBJECT]: DEAL });
+    const notes = { [NOTES]: { readable: true, editable: false } };
+    const saved = await as(adminToken, 'PUT', DOOR, { permissionSet: { objects: { [OBJECT]: DEAL }, fields: notes }, confirmWidening: true });
+    expect(saved.body?.data?.extension?.fields, JSON.stringify(saved.body)).toEqual({ [NOTES]: { editable: false } });
+
+    // The next version gives no edit on the object: the stored cell equals its reading.
+    const noEdit = { ...DEAL, allowEdit: false };
+    ship('1.5.0', { [OBJECT]: noEdit });
+    const edited = { objects: { [OBJECT]: { ...noEdit, allowExport: false } }, fields: notes };
+    const dry = await as(adminToken, 'PUT', `${DOOR}?dryRun=true`, { permissionSet: edited });
+    expect(dry.body?.data?.extension, JSON.stringify(dry.body)).toMatchObject({ objects: { [OBJECT]: { allowExport: false } }, fields: { [NOTES]: { editable: false } } });
+
+    const preview = await as(adminToken, 'POST', '/security/access-impact', { permissionSet: { name: SET, content: edited } });
+    expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+    const lost = preview.body.data.people.map((p: any) => p.lost);
+    expect(lost.flatMap((l: any) => l?.objects ?? [])).toContainEqual({ object: OBJECT, cells: ['allowExport'] });
+    expect(lost.flatMap((l: any) => l?.fields ?? [])).toEqual([]);
+  });
+});

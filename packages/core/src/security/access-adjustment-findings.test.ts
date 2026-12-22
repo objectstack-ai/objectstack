@@ -242,6 +242,24 @@ describe('every cell kind', () => {
     ]);
   });
 
+  it('a field the app\'s set does not name, beside its object as the customer set it: closed under an opened object is narrower, open under a closed one is wider', () => {
+    const app = { ...V410, permissions: [{ name: 'crm_sales_user', objects: { crm_account: { allowRead: true, allowEdit: true }, crm_lead: { allowRead: true } } }] };
+    expect(classOf({
+      objects: { crm_account: { allowEdit: false }, crm_lead: { allowEdit: true } },
+      fields: { 'crm_account.name': { editable: true }, 'crm_lead.name': { editable: false } },
+    }, app)).toEqual([
+      ['fields.crm_account.name.editable', 'in_force_wider_than_app', false],
+      ['objects.crm_lead.allowEdit', 'in_force_wider_than_app', false],
+      ['fields.crm_lead.name.editable', 'in_force_narrower_than_app', true],
+      ['objects.crm_account.allowEdit', 'in_force_narrower_than_app', true],
+    ]);
+    // The object as the app has it: the same cells change nothing.
+    expect(classOf({ fields: { 'crm_account.name': { editable: true }, 'crm_lead.name': { editable: false } } }, app)).toEqual([
+      ['fields.crm_account.name.editable', 'equal_to_app', true],
+      ['fields.crm_lead.name.editable', 'equal_to_app', false],
+    ]);
+  });
+
   it('feature permissions: an add the app now ships is equal, a removal of what it ships is narrower', () => {
     expect(classOf({ systemPermissions: { add: ['mass_email', 'manage_users'], remove: ['export_reports', 'gone_bit'] } })).toEqual([
       ['systemPermissions.manage_users', 'in_force_wider_than_app', false],
