@@ -11,17 +11,17 @@
  * tests of its own; nothing ran the text an author copies.
  *
  * So the example is read from the page rather than repeated here, lowered by
- * the extractor `os build` uses, and fired by a real `ObjectQL` write through
- * the real QuickJS runner.
+ * the extractor `os build` uses, and fired by a real `ObjectQL` write on SQLite
+ * through the real QuickJS runner.
  */
 
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import ts from 'typescript';
 import { ObjectQL, bindHooksToEngine } from '@objectstack/objectql';
-import { InMemoryDriver } from '@objectstack/driver-memory';
+import { SqlDriver } from '@objectstack/driver-sql';
 import { QuickJSScriptRunner, hookBodyRunnerFactory } from '@objectstack/runtime';
 import { extractHookBody } from '../src/utils/extract-hook-body.js';
 
@@ -47,13 +47,21 @@ function documentedHook(): { name: string; object: string; events: string[]; han
   return hooks[0];
 }
 
-const SYS = { context: { isSystem: true } } as const;
+/** A write by the system in one organization, which the objects' own scope requires. */
+const SYS = { context: { isSystem: true, tenantId: 'org_docs' } } as const;
+
+let engine: ObjectQL | undefined;
+afterEach(async () => {
+  await engine?.destroy();
+  engine = undefined;
+});
 
 async function bootWithDocumentedHook() {
   const { handler, ...hook } = documentedHook();
   const { source, capabilities } = extractHookBody(handler, `hook '${hook.name}'`);
-  const engine = new ObjectQL();
-  engine.registerDriver(new InMemoryDriver() as any, true);
+  const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
+  engine = new ObjectQL();
+  engine.registerDriver(driver as any, true);
   await engine.init();
   engine.registry.registerObject({
     name: 'project',
@@ -63,6 +71,7 @@ async function bootWithDocumentedHook() {
     name: 'task',
     fields: { title: { type: 'text' }, status: { type: 'text' }, project: { type: 'lookup', reference: 'project' } },
   } as any);
+  await driver.initObjects(['project', 'task'].map((name) => engine!.registry.getObject(name)) as any);
   engine.setDefaultBodyRunner(hookBodyRunnerFactory(new QuickJSScriptRunner(), { ql: engine, appId: 'docs' }));
   bindHooksToEngine(engine, [{ ...hook, body: { language: 'js', source, capabilities } } as any], { packageId: 'docs' });
   return { engine, source, capabilities };
