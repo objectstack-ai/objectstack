@@ -181,12 +181,12 @@ A refusal holds only as the platform's `403 PERMISSION_DENIED` naming the
 detail and the operation, or, for an edit or a delete under that key, as
 `404 RECORD_NOT_FOUND` where the persona's own read of the detail returned no row;
 any other refusal (a rule, a hook's own code, a refusal on another object) is
-`unattributed`. The system door bypasses
-authorization and is not asked. A detail two levels below its root master,
-with the key declared nowhere in the chain, is answered the same way: its write is admitted exactly when the caller holds the
-verb on the detail and may update the middle master directly, which also needs
-edit access to the root, and refused otherwise, so the family reports such a
-chain `proven`.
+`unattributed`. The system door bypasses authorization and is not asked. A
+detail two levels below its root master, with the key declared nowhere in the
+chain, is answered the same way: its write is admitted exactly when the caller
+holds the verb on the detail and may update the middle master directly, which
+also needs edit access to the root, and refused otherwise, so the family
+reports such a chain `proven`.
 
 `--dashboard-windows` is opt-in, on a fresh boot of its own (it writes fixture
 rows). The population is every dashboard the spec's parse gives a `dateRange`,
@@ -557,10 +557,11 @@ A master chain a persona cannot read is outside its reach and is counted, not
 probed (a write to a record the caller cannot read is the RLS family's
 subject) — except for a detail that declares `writeRequiresMasterRead: true`,
 where an unreadable master is the refusal the rule makes, so every write is
-probed and expected refused. A persona whose `/auth/me/permissions` answer names no permission set
-is reported not run: that empty answer is also the endpoint's when it could not
-compute one, so it is not read as "no grant anywhere". `summary.hardFailures` is
-`contradicted + failed` objects plus personas that could not be provisioned.
+probed and expected refused. A persona whose `/auth/me/permissions` answer
+names no permission set is reported not run: that empty answer is also the
+endpoint's when it could not compute one, so it is not read as "no grant
+anywhere". `summary.hardFailures` is `contradicted + failed` objects plus
+personas that could not be provisioned.
 
 **Dashboard date windows** (`runDashboardWindowProofs`), per widget a
 dashboard's `dateRange` binds. Probes per measure that is a count, a sum or

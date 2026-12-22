@@ -3414,7 +3414,8 @@ os verify --flow notify_on_new_case --flow-record '{"subject":"Printer jam"}'   
    controlled by its parent, the gate above it too. A detail that declares
    `sharing.controlledByParent.writeRequiresMasterRead: true` needs read on its
    master instead of edit, measured by the caller's own read of the master, and
-   a master the caller cannot read must refuse the write. The writes go through the
+   a master the caller cannot read must refuse the write. The writes go
+   through the
    engine as the signed-in caller (the insert, update and delete by id the
    REST data route makes, with the caller's context), where a refusal keeps
    the object and the operation it names — the REST envelope names the
@@ -3426,7 +3427,8 @@ os verify --flow notify_on_new_case --flow-record '{"subject":"Printer jam"}'   
    grant with no detail delete) and by one persona per declared position, each
    under a master chain another principal owns and one it owns. Where a detail
    declares `writeRequiresMasterRead`, a fourth verifier persona,
-   `master-unreadable`, writes those details with no grant on the root. A write whose
+   `master-unreadable`, writes those details with no grant on the root. A write
+   whose
    answer disagrees fails the run, and so does a persona that could not be
    provisioned; a refusal that is not the platform's `403 PERMISSION_DENIED`
    naming the detail and the operation (a rule, a hook's own code, a refusal
