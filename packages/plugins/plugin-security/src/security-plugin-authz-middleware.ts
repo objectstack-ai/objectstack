@@ -161,6 +161,7 @@ import { assertEngineOwnedWriteAllowed } from './system-write-guard.js';
 import {
   hasEmptyOwner,
   isActionBodyElevation,
+  ownerIsStampable,
   stampActionBodyInsertOwners,
   stampEmptyOwner,
   writesOwner,
@@ -171,7 +172,7 @@ import {
   asksModifyAllRecordAccess,
   modifyAllRecordAccessIds,
   predicateWriteFloorDropIds,
-  resolveModifyAllRecordAccess,
+  resolveModifyAllRecordAccessBasis,
 } from './security-plugin-sharing-verdicts.js';
 import { computedFieldsReadingThroughReferences } from './field-masker.js';
 
@@ -915,7 +916,7 @@ export function registerAuthzMiddleware(
     // are unchanged. See `owner-anchor-stamp.ts`.
     if (opCtx.operation === 'insert' && opCtx.data && typeof opCtx.data === 'object' && isActionBodyElevation(opCtx.context)) {
       const fields = await this.getObjectFieldNames(metadata, opCtx.object, ql);
-      if (fields?.has('owner_id')) {
+      if (fields?.has('owner_id') && ownerIsStampable(ql?.getSchema?.(opCtx.object))) {
         stampActionBodyInsertOwners(opCtx.data, opCtx.context, isGuestEnvelope(opCtx.context), fields.has(QUEUE_FIELD));
       }
     }
@@ -1703,9 +1704,14 @@ export function registerAuthzMiddleware(
         // the floor for: does record access alone admit it, as it admits a
         // member without the bit? Asked only where the answer can move the
         // composition (`modify-all-holder-record-access.ts`).
-        const modifyAllRecordAccess =
+        //
+        // [#40217, ruling of record 7879726543] A row the holder OWNS is
+        // admitted below by the owner term, as before, and only its post-image
+        // reads this answer: no stand-in check, as for a plain owner, so the
+        // holder may hand it to someone else under the transfer the bit implies.
+        const recordAccessBasis =
           dropPlatformOwnershipFloor && !delegatorSets
-            ? await resolveModifyAllRecordAccess.call(
+            ? await resolveModifyAllRecordAccessBasis.call(
                 this,
                 rlsOperation,
                 opCtx.object,
@@ -1714,8 +1720,9 @@ export function registerAuthzMiddleware(
                 permissionSets,
                 secMeta.isPrivate,
               )
-            : false;
-        preImageFloorOpts = { dropPlatformOwnershipFloor, masterGateCoversThisWrite, modifyAllRecordAccess };
+            : null;
+        const modifyAllRecordAccess = recordAccessBasis === 'granted';
+        preImageFloorOpts = { dropPlatformOwnershipFloor, masterGateCoversThisWrite, modifyAllRecordAccess: recordAccessBasis !== null };
         const writeFilter = await this.computeRlsFilter(
           permissionSets,
           opCtx.object,
@@ -1723,8 +1730,8 @@ export function registerAuthzMiddleware(
           opCtx.context,
           { dropPlatformOwnershipFloor, masterGateCoversThisWrite, modifyAllRecordAccess },
         );
-        // [#40216] Admitted by record access alone? Asked only where the
-        // write moves an ownership anchor, which is where the answer is read.
+        // [#40216] Admitted by an `edit` share or the queue alone? Asked only
+        // where the write moves an ownership anchor, which is where the answer is read.
         if (modifyAllRecordAccess) {
           const writtenRows = (Array.isArray(opCtx.data) ? opCtx.data : [opCtx.data]) as Record<string, unknown>[];
           if (writtenRows.some((r) => !!r && typeof r === 'object' && (writesOwner(r) || writesQueue(r)))) {
@@ -2327,6 +2334,7 @@ export function registerAuthzMiddleware(
             hasQueue && writesQueue(r) && r.queue != null && r.queue !== '';
 
           if (isInsert) {
+            const stampOwner = ownerIsStampable(ql?.getSchema?.(opCtx.object));
             for (const row of rows) {
               if (!row || typeof row !== 'object' || Array.isArray(row)) continue;
               // [ADR-0142 D3] A supplied queue is resolved in the row's
@@ -2353,8 +2361,9 @@ export function registerAuthzMiddleware(
               if (hasEmptyOwner(row)) {
                 // Auto-stamp the acting user, batch rows included; the park
                 // leaves it unset, and [ADR-0138 D1 item 5] a guest is
-                // stamped with nothing.
-                stampEmptyOwner(row, { userId, guest, park });
+                // stamped with nothing. A federated object with no owner
+                // column of its own takes no stamp ({@link ownerIsStampable}).
+                if (stampOwner) stampEmptyOwner(row, { userId, guest, park });
               } else if (guest) {
                 denyGuestOwnerWrite();
               } else if (
@@ -3542,11 +3551,13 @@ async function predicateWriteFloorRelief(
   // only under an explicit `allowTransfer`: without one, record access admits
   // no row of it for the holder (the transfer the bit implies does not reach
   // such a row), and the holder's write keeps the composition as it stood.
+  // [#40217] A row the holder OWNS is not such a row: the implied transfer
+  // reaches it (ruling of record 7879726543), so it is asked either way.
   const writtenRows = (Array.isArray(opCtx.data) ? opCtx.data : [opCtx.data]) as Record<string, unknown>[];
   const movesAnchor = writtenRows.some((r) => !!r && typeof r === 'object' && (writesOwner(r) || writesQueue(r)));
-  const holderAsks =
-    asksModifyAllRecordAccess(this, rlsOperation, opCtx.object, opCtx.context, permissionSets, isPrivate) &&
-    (!movesAnchor || this.permissionEvaluator.hasExplicitTransferGrant(opCtx.object, permissionSets, { isPrivate }));
+  const holderAsks = asksModifyAllRecordAccess(this, rlsOperation, opCtx.object, opCtx.context, permissionSets, isPrivate);
+  const grantedRowsAnswer =
+    !movesAnchor || this.permissionEvaluator.hasExplicitTransferGrant(opCtx.object, permissionSets, { isPrivate });
   if (!layerMoves && !checkMoves && !holderAsks) return null;
   const admitted = await readUnlessRefused(() =>
     this.ql.find(opCtx.object, {
@@ -3572,7 +3583,7 @@ async function predicateWriteFloorRelief(
   // already admits is admitted whole all the same, and only its post-image
   // reads the answer. The rows it admits join the answer whole, as a member's
   // record access rows do, beside whatever the floor's replacement adds.
-  const recordAccess = holderAsks
+  const byBasis = holderAsks
     ? await modifyAllRecordAccessIds.call(
         this,
         rlsOperation,
@@ -3582,7 +3593,8 @@ async function predicateWriteFloorRelief(
         permissionSets,
         isPrivate,
       )
-    : [];
+    : { owned: [], granted: [] };
+  const recordAccess = grantedRowsAnswer ? [...byBasis.owned, ...byBasis.granted] : byBasis.owned;
   const recordAccessIds = recordAccess.length > 0 ? new Set<unknown>(recordAccess) : null;
   if (recordAccessIds) candidates = candidates.filter((id) => !recordAccessIds.has(id));
   // Step 4's bound where the floor's replacement leaves a Layer 1: the rows it

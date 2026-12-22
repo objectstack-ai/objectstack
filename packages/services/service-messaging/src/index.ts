@@ -119,6 +119,7 @@ export type {
     NotificationPermissionSetLabelParam,
     NotificationPositionLabelParam,
     NotificationFieldLabelParam,
+    NotificationSentenceParam,
     NotificationScalarParam,
     NotificationListParam,
     NotificationListItem,

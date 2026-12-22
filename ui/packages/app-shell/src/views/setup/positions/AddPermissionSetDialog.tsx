@@ -41,6 +41,7 @@ import { useMetadataType } from '../../../providers/MetadataProvider.js';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
 import { usePackageCreateAsk } from '../../metadata-admin/PackageCreateAsk.js';
 import { scopeChoicesOf } from '../permission-sets/permissionSetAdjustment.js';
+import { refusedForHierarchyScope } from '../permission-sets/permissionSetsCopy.js';
 import { useHierarchyScopesEnforced } from '../permission-sets/useHierarchyScopesEnforced.js';
 import { usePositionsCopy, type PositionsCopyKey } from './positionsCopy.js';
 import {
@@ -349,19 +350,6 @@ export function AddSinglePermissionDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  );
-}
-
-/** The publish gate's rule for a hierarchy record depth this deployment does not enforce. */
-const HIERARCHY_SCOPE_RULE = 'hierarchy-scope-capability-required';
-
-/** Whether a set's publish was refused for its hierarchy record depths and for nothing else. */
-function refusedForHierarchyScope(error: unknown): boolean {
-  const issues = (error as { issues?: unknown } | null | undefined)?.issues;
-  return (
-    Array.isArray(issues) &&
-    issues.length > 0 &&
-    issues.every((issue) => (issue as { rule?: unknown } | null)?.rule === HIERARCHY_SCOPE_RULE)
   );
 }
 

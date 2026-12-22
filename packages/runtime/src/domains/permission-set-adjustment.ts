@@ -133,7 +133,7 @@ import {
 import { customizationBasePackageId, customizationPackageId } from '@objectstack/spec/kernel';
 import { metaWriteCapabilityVerdict, walledCatalogWriteVerdict } from '@objectstack/metadata-core';
 import {
-    HIERARCHY_SCOPE_CAPABILITY_REQUIRED, hierarchyScopeUnenforcedSentence, permissionExtensionItemRefusal,
+    HIERARCHY_SCOPE_CAPABILITY_REQUIRED, hierarchyScopeUnenforcedSentence, isWritablePackage, permissionExtensionItemRefusal,
 } from '@objectstack/metadata-protocol';
 import {
     PERMISSION_EXTENSION_TYPE,
@@ -493,20 +493,22 @@ export async function handlePermissionSetAdjustmentWrite(
         }
         const owner = adjustablePermissionSetOwner(registry, entry.packageId);
         const pairOf = owner === undefined ? undefined : customizationPackageId(owner);
-        if (owner === undefined || pairOf === undefined || !pairOf.ok) {
-            return {
-                handled: true,
-                response: deps.error(
-                    `Permission set '${name}'${entry.packageId ? ` of '${entry.packageId}'` : ''} takes no adjustment: only a set an `
-                    + 'installed app ships is adjusted in place. A platform set is the platform\'s, and a set authored in this '
-                    + 'environment or in a customization package is edited directly. Nothing was saved.',
-                    400, { code: 'VALIDATION_ERROR', reason: 'not_adjustable' },
-                ),
-            };
-        }
+        const notAdjustable = (): HttpDispatcherResult => ({
+            handled: true,
+            response: deps.error(
+                `Permission set '${name}'${entry.packageId ? ` of '${entry.packageId}'` : ''} takes no adjustment: only a set an `
+                + 'installed app ships is adjusted in place. A platform set is the platform\'s, and a set authored in this '
+                + 'environment or in a customization package is edited directly. Nothing was saved.',
+                400, { code: 'VALIDATION_ERROR', reason: 'not_adjustable' },
+            ),
+        });
+        if (owner === undefined || pairOf === undefined || !pairOf.ok) return notAdjustable();
         const pair = pairOf.value;
         const app = registry.getArtifactItem('permission', name, owner);
         if (!isRecord(app)) {
+            // A set authored in the organization's own package ships in no app:
+            // its package is writable (ADR-0070 D2), so nothing failed to read.
+            if (isWritablePackage(ql, owner)) return notAdjustable();
             return {
                 handled: true,
                 response: deps.error(`Cannot read the set '${name}' as '${owner}' ships it, so no difference can be worked out. Nothing was saved.`, 503, { code: 'SERVICE_UNAVAILABLE' }),

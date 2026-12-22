@@ -46,11 +46,20 @@ type SaveMetaItemRequest = {
      * ceremony (`os migrate organization-ownership --apply`) makes when it
      * converts rows stored before the upgrade (an organization's authored
      * positions and permission sets, and a promoted email template). Read by
-     * the create judgment alone ({@link packagelessCreateRefusal}); no other
-     * gate branches on it, and `source` stays unset, so every validation still
+     * the create judgment ({@link packagelessCreateRefusal}) and the held-name
+     * refusal (`protocol-held-name.ts`: the ceremony writes the definitions of
+     * rows that already have holders); no other gate branches on it, and `source` stays unset, so every validation still
      * judges the save. Set by server code only; no HTTP door forwards it.
      */
     packagelessCreateProvenance?: 'organization-ownership-ceremony',
+    /**
+     * This save writes back an item the same step removed from another
+     * address (the package move-in), so it carries a definition over and
+     * creates none. Read by the held-name refusal alone
+     * (`protocol-held-name.ts`); every other judge still runs. Set by server
+     * code only; no HTTP door forwards it.
+     */
+    carriesDefinitionOver?: true,
     /**
      * [#35143, #38595] The names of the flows the same package copy plans to
      * write, under the names it writes them as: the copy door's plan. Both

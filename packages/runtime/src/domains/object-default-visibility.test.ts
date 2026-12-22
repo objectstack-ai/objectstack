@@ -369,9 +369,12 @@ describe('[ADR-0168 D3.1] the door sets an installed app\'s object default visib
         const res = await rig.call('PUT', `/${OPPORTUNITY}`, { sharingModel: 'private' }, MEMBER());
         expect(res.response?.status).toBe(403);
         expect(res.response?.body?.error?.code).toBe('PERMISSION_DENIED');
+        expect(res.response?.body?.error?.message).toMatch(/^Saving /);
         const read = await rig.call('GET', '', undefined, MEMBER());
         expect(read.response?.status).toBe(403);
         expect(read.response?.body?.error?.code).toBe('PERMISSION_DENIED');
+        // [#42598] A refused read names the read, not a save the caller never asked for.
+        expect(read.response?.body?.error?.message).toMatch(/^Reading .*default visibility/);
         for (const spy of reads) expect(spy).not.toHaveBeenCalled();
         for (const spy of reads) spy.mockRestore();
         expect(await rig.rows()).toEqual([]);

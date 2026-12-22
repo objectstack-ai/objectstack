@@ -32,11 +32,11 @@
 import type { DriverOptions } from '@objectstack/spec/data';
 import type { DriverQuery } from '@objectstack/spec/contracts';
 import type { Knex } from 'knex';
-import { nanoid } from 'nanoid';
-import { AUTONUMBER_COLLISION_RETRIES, DEFAULT_ID_LENGTH, isUnresolvableColumnError } from './sql-driver-top-level.js';
+import { AUTONUMBER_COLLISION_RETRIES, isUnresolvableColumnError } from './sql-driver-top-level.js';
 import type { AutoNumberReservation } from './sql-driver-top-level.js';
 import type { SqlDriver } from './sql-driver.js';
 import { primeFixedReadLeafKeyTypes } from './fixed-read-leaf-key-type.js';
+import { assignInsertKey, insertKeySource, insertLearningKeys } from './sql-driver-federated-key.js';
 
 /**
  * The `SqlDriver` members the bodies of {@link BulkOperationsFacet} read — every one of
@@ -147,7 +147,7 @@ export function compilesSqliteInsert(knex: Knex): boolean {
 /** The bodies of the "Bulk & Batch Operations" section of `SqlDriver`: a stateless facet, called by the class's stubs. */
 export class BulkOperationsFacet {
   /** The body of `SqlDriver#bulkCreate`; the method's docblock there is its contract. */
-  static async bulkCreate(this: Pick<BulkOperationsHost, 'applyWriteColumnMap' | 'auditMissingTenant' | 'autoNumberCounterKey' | 'collidingAutoNumberReservations' | 'fillAutoNumberFields' | 'formatInput' | 'formatOutput' | 'getBuilder' | 'injectTenantOnInsert' | 'insertReturnsStoredRows' | 'isMssql' | 'isOracle' | 'knex' | 'primeOracleRawUuidColumns' | 'readBackInsertedRows' | 'resyncSequenceToDataMax' | 'rotationWriteTarget' | 'stampInsertTimestamps'>, object: string, data: any[], options?: DriverOptions): Promise<Record<string, unknown>[]> {
+  static async bulkCreate(this: Pick<BulkOperationsHost, 'applyWriteColumnMap' | 'auditMissingTenant' | 'autoNumberCounterKey' | 'collidingAutoNumberReservations' | 'fillAutoNumberFields' | 'formatInput' | 'formatOutput' | 'getBuilder' | 'injectTenantOnInsert' | 'insertReturnsStoredRows' | 'isMssql' | 'isOracle' | 'knex' | 'primeOracleRawUuidColumns' | 'readBackInsertedRows' | 'remoteColumn' | 'resyncSequenceToDataMax' | 'rotationWriteTarget' | 'stampInsertTimestamps'>, object: string, data: any[], options?: DriverOptions): Promise<Record<string, unknown>[]> {
     // [#31390] On Oracle a federated object's RAW(16) uuid columns are read from
     // the remote catalog before a comparand or a written value is bound.
     if (this.isOracle) await this.primeOracleRawUuidColumns(object);
@@ -156,6 +156,9 @@ export class BulkOperationsFacet {
     // not be silently inserted with a NULL primary key just because the
     // engine batched it into an array. This path used to be rarely
     // exercised; framework#2678 made it the common case for seed/import.
+    // [#42787] The fallback is the form the key column holds, as in create().
+    const keyless = data.some((row) => row && typeof row === 'object' && row.id === undefined && row._id === undefined);
+    const keySource = keyless ? await insertKeySource(this, object, options) : 'nanoid';
     const rows = data.map((row) => {
       if (!row || typeof row !== 'object') return row;
       const { _id, ...rest } = row;
@@ -163,7 +166,7 @@ export class BulkOperationsFacet {
       if (_id !== undefined && toInsert.id === undefined) {
         toInsert.id = _id;
       } else if (toInsert.id === undefined) {
-        toInsert.id = nanoid(DEFAULT_ID_LENGTH);
+        assignInsertKey(toInsert, keySource);
       }
       return toInsert;
     });
@@ -276,7 +279,7 @@ export class BulkOperationsFacet {
       // dialect's RETURNING answers them, nothing otherwise.
       const insertStatement = (statementRows: any[], statementOptions?: DriverOptions): Promise<unknown> => {
         const builder = this.getBuilder(target, statementOptions);
-        if (!this.insertReturnsStoredRows) return builder.insert(statementRows) as unknown as Promise<unknown>;
+        if (!this.insertReturnsStoredRows) return insertLearningKeys(builder, this.remoteColumn(object, 'id', 'id'), rows, statementRows);
         // [#31327] Through a temp table on SQL Server — see `create`.
         return (this.isMssql
           ? builder.insert(statementRows).returning('*', { includeTriggerModifications: true })

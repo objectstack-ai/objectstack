@@ -209,14 +209,17 @@ describe('pricing — the hand-written text is ratcheted, shrink-only', () => {
   //   this before", the `sys_note` row's ", pointer" repeats "as `sys_task`" — then 305 added
   //   on the two rows and the intro's "most "; raised by the measured remainder under the
   //   ratchet header's standing ruling, 「A:先削重复,余额按实测提高」, record 6513306068)
-  //   7360 bytes -> ceil(7360 / 4) = 1840 (the PR that adds the `sys_standard_unit_setting`
-  //   row: 7216 on its base, at zero headroom; 19 bytes of stale text cut first — the Planned
+  //   7235 bytes -> ceil(7235 / 4) = 1809 (the PR that adds the `print` token: its one
+  //   CAPABILITY_ROWS line, 19 bytes, at zero headroom; raised by that row's measured delta
+  //   and by no more, nothing else cut, under the same standing enumeration-row case)
+  //   7379 bytes -> ceil(7379 / 4) = 1845 (the PR that adds the `sys_standard_unit_setting`
+  //   row: 7235 on its base, at zero headroom; 19 bytes of stale text cut first — the Planned
   //   row no longer lists unit display as unshipped ("display, " and "shows and ") — then the
   //   row's two columns, 163 bytes, added; a declared raise of 36 tokens, the measured
   //   remainder, on the path of the ratchet header's standing ruling,
   //   「A:先削重复,余额按实测提高」, record 6513306068, and awaiting the Tier H approval of
   //   that PR; not a precedent for a raise with no deletion)
-  const HAND_WRITTEN_CEILING_TOKENS = 1840;
+  const HAND_WRITTEN_CEILING_TOKENS = 1845;
 
   it('measures every hand-written string the page carries and nothing derived', () => {
     const page = renderPlatformCatalog();

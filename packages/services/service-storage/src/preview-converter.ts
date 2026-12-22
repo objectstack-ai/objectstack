@@ -34,7 +34,10 @@
  * reaches it. A spreadsheet is sent with `singlePage=true`, so a wide sheet is
  * not cut across pages. Only the first pages are converted
  * (`nativePages=1-<maxPages>`, default 50): conversion time follows the
- * page count, not the file size. The answer is accepted only when its bytes begin with
+ * page count, not the file size. An `.xlsx` is first cut to the first rows of
+ * each sheet (`maxSheetRows`, default 1,000, and `maxWorkbookRows` in all,
+ * default 10,000; `preview-xlsx-cut.ts`), because the converter lays out the
+ * whole workbook before its first page. The answer is accepted only when its bytes begin with
  * `%PDF`.
  */
 
@@ -50,6 +53,10 @@ export const PREVIEW_MAX_SOURCE_MB_ENV = 'OS_STORAGE_PREVIEW_MAX_SOURCE_MB';
 export const PREVIEW_TIMEOUT_SECONDS_ENV = 'OS_STORAGE_PREVIEW_TIMEOUT_SECONDS';
 /** The environment variable naming how many pages of a document the preview converts. */
 export const PREVIEW_MAX_PAGES_ENV = 'OS_STORAGE_PREVIEW_MAX_PAGES';
+/** The environment variable naming how many rows of each sheet an `.xlsx` preview converts (objectstack#42573). */
+export const PREVIEW_MAX_SHEET_ROWS_ENV = 'OS_STORAGE_PREVIEW_MAX_SHEET_ROWS';
+/** The environment variable naming how many rows of a whole `.xlsx` workbook a preview converts (objectstack#42573). */
+export const PREVIEW_MAX_WORKBOOK_ROWS_ENV = 'OS_STORAGE_PREVIEW_MAX_WORKBOOK_ROWS';
 
 /** The source cap when none is configured, in MB (MiB). */
 export const DEFAULT_PREVIEW_MAX_SOURCE_MB = 30;
@@ -70,6 +77,16 @@ export const DEFAULT_PREVIEW_TIMEOUT_SECONDS = 25;
  * prevents. A preview shows the first pages; the whole file is a download.
  */
 export const DEFAULT_PREVIEW_MAX_PAGES = 50;
+/**
+ * The rows of each sheet an `.xlsx` preview converts when none is configured
+ * (objectstack#42573), the same as the CSV view's first 1,000 rows. The
+ * converter lays out a whole workbook before it writes a page, so a sheet of
+ * hundreds of thousands of rows times out however few pages are asked for;
+ * the preview converts a copy cut to these rows (`preview-xlsx-cut.ts`).
+ */
+export const DEFAULT_PREVIEW_MAX_SHEET_ROWS = 1000;
+/** The rows of a whole `.xlsx` workbook a preview converts when none is configured (objectstack#42573). */
+export const DEFAULT_PREVIEW_MAX_WORKBOOK_ROWS = 10_000;
 
 /** The host's preview options: a plugin option or a `mountStorageRoutes` option. Each wins over its variable. */
 export interface StoragePreviewOptions {
@@ -85,6 +102,10 @@ export interface StoragePreviewOptions {
   timeoutSeconds?: number;
   /** How many pages are converted, from the first. Environment: `OS_STORAGE_PREVIEW_MAX_PAGES`. @default 50 */
   maxPages?: number;
+  /** How many rows of each sheet an `.xlsx` preview converts. Environment: `OS_STORAGE_PREVIEW_MAX_SHEET_ROWS`. @default 1000 */
+  maxSheetRows?: number;
+  /** How many rows of a whole `.xlsx` workbook a preview converts. Environment: `OS_STORAGE_PREVIEW_MAX_WORKBOOK_ROWS`. @default 10000 */
+  maxWorkbookRows?: number;
 }
 
 /** A converter that is fully configured. */
@@ -99,6 +120,10 @@ export interface ResolvedPreviewConverter {
   timeoutMs: number;
   /** The pages converted, from the first (sent as `nativePages=1-<maxPages>`). */
   maxPages: number;
+  /** The rows of each sheet an `.xlsx` preview converts. */
+  maxSheetRows: number;
+  /** The rows of a whole `.xlsx` workbook a preview converts. */
+  maxWorkbookRows: number;
 }
 
 /** The configuration as read: a converter, or why there is none. */
@@ -217,6 +242,18 @@ export function resolvePreviewConverter(
   if (!Number.isInteger(maxPages)) {
     return { state: 'misconfigured', reason: `${PREVIEW_MAX_PAGES_ENV} (or preview.maxPages) must be a whole number of pages.` };
   }
+  const rows: Record<'maxSheetRows' | 'maxWorkbookRows', number> = { maxSheetRows: 0, maxWorkbookRows: 0 };
+  for (const [key, envName, fallback] of [
+    ['maxSheetRows', PREVIEW_MAX_SHEET_ROWS_ENV, DEFAULT_PREVIEW_MAX_SHEET_ROWS],
+    ['maxWorkbookRows', PREVIEW_MAX_WORKBOOK_ROWS_ENV, DEFAULT_PREVIEW_MAX_WORKBOOK_ROWS],
+  ] as const) {
+    const value = positiveNumber(opts[key], env[envName], fallback, `${envName} (or preview.${key})`);
+    if (typeof value === 'string') return { state: 'misconfigured', reason: value };
+    if (!Number.isInteger(value)) {
+      return { state: 'misconfigured', reason: `${envName} (or preview.${key}) must be a whole number of rows.` };
+    }
+    rows[key] = value;
+  }
 
   return {
     state: 'configured',
@@ -226,6 +263,8 @@ export function resolvePreviewConverter(
       maxSourceBytes: Math.floor(maxSourceMb * 1024 * 1024),
       timeoutMs: Math.floor(timeoutSeconds * 1000),
       maxPages,
+      maxSheetRows: rows.maxSheetRows,
+      maxWorkbookRows: rows.maxWorkbookRows,
     },
   };
 }

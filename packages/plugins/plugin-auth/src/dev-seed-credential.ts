@@ -41,7 +41,15 @@
  *    naming the reset command. A custom seed password (`os dev
  *    --admin-password`, `OS_SEED_ADMIN_PASSWORD`) is caught this way too,
  *    without the server ever knowing it.
- * 4. **No forced change at sign-in.** None of the refusals opens a session in
+ * 4. **The seed password is never chosen.** Every door that sets a password —
+ *    sign-up, change, each reset, the one-step invitation acceptance, the
+ *    set-initial-password route and an administrator's create-user and
+ *    set-user-password — refuses the development seed password with
+ *    `400 PASSWORD_POLICY_VIOLATION` and a sentence that asks for another one
+ *    ({@link refuseDevSeedPasswordChoice}, {@link devSeedPasswordChoiceRefusal}).
+ *    Without it, rule 1 locks out the account the door just set up. It is
+ *    decided on the submitted password alone, like rule 1.
+ * 5. **No forced change at sign-in.** None of the refusals opens a session in
  *    which the password could be changed: whoever signed in first could
  *    perform it. The one way out is the operator's reset on the server,
  *    `os user set-password` (`operator-password-reset.ts`).
@@ -109,6 +117,17 @@ export const DEV_SEED_CREDENTIAL_SESSION_REFUSAL = Object.freeze({
 });
 
 /**
+ * The refusal a door that sets a password meets when the chosen password is
+ * the development seed password, on a server that is not in development mode.
+ */
+export const DEV_SEED_PASSWORD_CHOICE_REFUSAL = Object.freeze({
+  code: 'PASSWORD_POLICY_VIOLATION',
+  message:
+    'This password is the development seed password, and a server that is not in development mode does not '
+    + 'accept it. Choose a different password.',
+});
+
+/**
  * The better-auth endpoints that sign in with a submitted `password`. The
  * verifier (rule 2) covers a door missing here; this list is where the
  * refusal names the reset command.
@@ -117,6 +136,25 @@ export const PASSWORD_SIGN_IN_PATHS: ReadonlySet<string> = new Set([
   '/sign-in/email',
   '/sign-in/username',
   '/sign-in/phone-number',
+]);
+
+/**
+ * The better-auth endpoints that set a password, submitted as `password` or
+ * `newPassword`. Two doors are not here because their password does not reach
+ * a path-carrying endpoint first: set-initial-password
+ * (`set-initial-password.ts`, over the vendor's path-less `setPassword`) and
+ * an administrator's create-user and set-user-password routes
+ * (`admin-user-endpoints.ts`). Both ask {@link devSeedPasswordChoiceRefusal}.
+ */
+export const PASSWORD_SETTING_PATHS: ReadonlySet<string> = new Set([
+  '/sign-up/email',
+  '/change-password',
+  '/reset-password',
+  '/email-otp/reset-password',
+  '/phone-number/reset-password',
+  '/admin/create-user',
+  '/admin/set-user-password',
+  '/organization/accept-invitation-one-step',
 ]);
 
 const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as const;
@@ -173,6 +211,32 @@ export async function refuseDevSeedPasswordSignIn(ctx: { path?: unknown; body?: 
   if (!isDevSeedPassword((ctx.body as { password?: unknown } | undefined)?.password)) return;
   const { APIError } = await import('better-auth/api');
   throw new APIError('FORBIDDEN', { code: DEV_SEED_PASSWORD_REFUSAL.code, message: DEV_SEED_PASSWORD_REFUSAL.message });
+}
+
+// ── Rule 4: the seed password is never chosen ───────────────────────────────
+
+/**
+ * Why `password` cannot be set on an account of this server, or `undefined`
+ * when the development seed rules have nothing against it: the development seed
+ * password, on a server that is not in development mode.
+ */
+export function devSeedPasswordChoiceRefusal(password: unknown): typeof DEV_SEED_PASSWORD_CHOICE_REFUSAL | undefined {
+  return !isDevelopmentMode() && isDevSeedPassword(password) ? DEV_SEED_PASSWORD_CHOICE_REFUSAL : undefined;
+}
+
+/**
+ * Refuse a request that sets a development seed password, on a server that is
+ * not in development mode. Runs ahead of the endpoint, so nothing is written
+ * and a reset token or an invitation proof is not spent. Throws the refusal;
+ * returns otherwise.
+ */
+export async function refuseDevSeedPasswordChoice(ctx: { path?: unknown; body?: unknown } | undefined): Promise<void> {
+  if (typeof ctx?.path !== 'string' || !PASSWORD_SETTING_PATHS.has(ctx.path)) return;
+  const body = ctx.body as { password?: unknown; newPassword?: unknown } | undefined;
+  const refusal = devSeedPasswordChoiceRefusal(body?.password) ?? devSeedPasswordChoiceRefusal(body?.newPassword);
+  if (!refusal) return;
+  const { APIError } = await import('better-auth/api');
+  throw new APIError('BAD_REQUEST', { code: refusal.code, message: refusal.message });
 }
 
 // ── Rule 2: the verifier ─────────────────────────────────────────────────────

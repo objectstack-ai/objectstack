@@ -49,8 +49,9 @@
  * ## Per dialect
  *
  * The order above is dialect-blind and runs as written on SQLite. A caller that
- * names its table and its seam's dialect gets PostgreSQL's arm (a constraint-
- * aware drop and a read-back, #26630) or MySQL's (#41873): MySQL has neither
+ * names its table and its seam's dialect gets PostgreSQL's arm (a catalog
+ * read that ends it when the index already stands, #42845, a constraint-aware
+ * drop and a read-back, #26630) or MySQL's (#41873): MySQL has neither
  * `DROP INDEX IF EXISTS` nor `CREATE INDEX IF NOT EXISTS`, so there every drop
  * is guarded by a catalog read, the verdict is a read-back, and the builder is
  * handed the dialect so it can emit MySQL's own statement.
@@ -556,6 +557,73 @@ async function readPostgresIndexDefinition(
 }
 
 /**
+ * [#42845] One spelling for the two texts of a PostgreSQL index definition: the
+ * `CREATE [UNIQUE] INDEX` a caller builds, and what `pg_get_indexdef` prints for
+ * the index it built. PostgreSQL adds casts (`''::character varying`), wraps the
+ * predicate in parentheses, and names the schema and the access method; those
+ * are removed here, nothing else is. The table is not compared: the caller reads
+ * the index off the table it asked about.
+ *
+ * `undefined` for a text this does not recognise, and for any access method but
+ * btree, which is the only one these migrations build. ⛔ Never widen it to make
+ * two texts meet: an unmatched definition only costs the rebuild it always cost,
+ * a wrongly matched one leaves a looser key in force.
+ */
+export function comparablePostgresIndexKey(sql: string): string | undefined {
+    const parsed = /^\s*CREATE (UNIQUE )?INDEX .*? ON .*?(?: USING (\w+))? ?(\(.*)$/s.exec(sql);
+    if (!parsed || (parsed[2] ?? 'btree') !== 'btree') return undefined;
+    const key = parsed[3]!
+        .replace(/"/g, '')
+        // A cast. PostgreSQL prints type names in lowercase and keywords in
+        // uppercase, so `''::character varying IS NULL` loses only the type.
+        .replace(/::[a-z_]+(?: [a-z_]+)*(?:\(\d+(?:, ?\d+)*\))?/g, '')
+        // `(state)::text` leaves `(state)`: one bare name in its own parentheses,
+        // where no function name precedes them.
+        .replace(/(^|[\s(,])\((\w+)\)(?=[ =)])/g, '$1$2')
+        .replace(/ WHERE \((.*)\)$/s, ' WHERE $1')
+        .replace(/\s+/g, ' ')
+        .trim();
+    return `${parsed[1] ? 'unique ' : ''}${key}`;
+}
+
+/**
+ * [#42845] Does `indexName` on `table` already hold the definition `wantedSql`
+ * would build? One catalog read, no DDL.
+ *
+ * Why it is asked before the probe: the probe is a `CREATE INDEX`, which
+ * PostgreSQL allows only to the table's owner. A server running as a role
+ * without DDL rights got one refused statement and one `could not rebuild` line
+ * per index on every boot, for an index that was in place. It also spares the
+ * owner's boot two builds and a moment without the key.
+ *
+ * Only an index PostgreSQL enforces counts (`indisvalid`). Anything short of a
+ * plain match (another definition, no such index, a refused read, a seam that
+ * returned no result set) answers `false`, and the order below runs as before.
+ */
+async function postgresIndexStands(
+    exec: IndexExec,
+    table: string,
+    indexName: string,
+    wantedSql: string,
+): Promise<boolean> {
+    const wanted = comparablePostgresIndexKey(wantedSql);
+    if (wanted === undefined) return false;
+    let result: unknown;
+    try {
+        result = await exec(
+            `SELECT pg_get_indexdef(i.indexrelid) AS standing_indexdef FROM pg_index i ` +
+                `JOIN pg_class c ON c.oid = i.indexrelid ` +
+                `WHERE i.indrelid = to_regclass('"${table}"') AND c.relname = '${indexName}' AND i.indisvalid`,
+        );
+    } catch {
+        return false;
+    }
+    if (!isResultSet(result)) return false;
+    const definition = normalizeRows(result)[0]?.standing_indexdef;
+    return typeof definition === 'string' && comparablePostgresIndexKey(definition) === wanted;
+}
+
+/**
  * [#26630] Free `indexName` on PostgreSQL, where it can be held by a CONSTRAINT.
  *
  * knex's `table.unique()` — what `SqlDriver.syncDeclaredIndexes` calls for a
@@ -656,11 +724,16 @@ export async function probeThenReplaceIndex(
  * The probe step is unchanged except for reading the probe's definition before
  * dropping it; a probe whose definition cannot be read fails at `'probe'`,
  * before anything that is enforcing was touched.
+ *
+ * [#42845] An index that already holds the wanted definition ends it before the
+ * probe, with no DDL ({@link postgresIndexStands}).
  */
 async function probeThenReplaceIndexPostgres(
     exec: IndexExec,
     { indexName, probeIndexName, buildSql, table, client }: ProbeThenReplaceOptions & { table: string },
 ): Promise<ProbeThenReplaceOutcome> {
+    if (await postgresIndexStands(exec, table, indexName, buildSql(indexName, client))) return { status: 'created' };
+
     await dropIndexQuietly(exec, probeIndexName);
     try {
         await exec(buildSql(probeIndexName, client));

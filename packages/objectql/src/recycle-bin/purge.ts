@@ -58,12 +58,23 @@
  *     scoped by the engine's own verdict, which grants no exemption.
  *
  * The system is exempt from both, as from every wall.
+ *
+ * ## What the dispatch says about the act
+ *
+ * The rows a `purge` removes are gone when it answers, and its answer is a
+ * boolean or a count, so a middleware that records the act (plugin-audit's
+ * ledger row, `recycle-bin-removal-audit.ts`) could not name what went. Each
+ * entry dispatch therefore carries {@link RecycleBinRemovalAct} as
+ * `options.recycleBin`: which verb it is and, for one entry, the record it
+ * held. Never the snapshot. The permanent delete carries none: it runs the
+ * delete hooks, which name its record.
  */
 
 import { RECYCLE_BIN_OBJECT } from '@objectstack/spec/data';
 import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { TenantLayer0VerdictSchema, type TenantLayer0Verdict } from '@objectstack/spec/security';
 import type { OperationContext } from '../engine-top-level.js';
+import { resolveTenantFieldName } from '../tenancy/system-write-organization.js';
 import { recycleBinTakesObject } from './capture.js';
 
 /** What {@link purgeRecycleBinEntry} and {@link emptyRecycleBin} read off the engine. */
@@ -120,6 +131,25 @@ export interface RecycleBinRemovalOptions {
    */
   object?: string;
 }
+
+/**
+ * What a `purge` dispatch of the bin's own doors is about, carried as
+ * `opCtx.options.recycleBin` (module header, "What the dispatch says about the
+ * act"). Read by a middleware, never by the engine; it holds no value of a
+ * deleted row.
+ */
+export type RecycleBinRemovalAct =
+  | {
+      kind: 'purge';
+      entryId: string;
+      /** The id of the record the entry held: the master row of its cascade set. */
+      recordId?: string;
+      /** How many rows the entry held, the master included. */
+      recordCount?: number;
+      /** The organization the entry belongs to. */
+      organizationId?: string;
+    }
+  | { kind: 'empty' };
 
 /** How many entry ids one page of {@link emptyRecycleBin}'s fallback reads. */
 const EMPTY_PAGE_SIZE = 500;
@@ -189,6 +219,19 @@ export function readPermanentDelete(
   return true;
 }
 
+/** The act a purge of `entry` is, off the columns its read projected. */
+function purgeActOf(entry: Record<string, unknown>, organizationField: string | null | undefined): RecycleBinRemovalAct {
+  const recordCount = Number(entry.record_count);
+  const organizationId = organizationField ? entry[organizationField] : undefined;
+  return {
+    kind: 'purge',
+    entryId: String(entry.id),
+    ...(entry.record_id != null && entry.record_id !== '' ? { recordId: String(entry.record_id) } : {}),
+    ...(entry.record_count != null && Number.isFinite(recordCount) ? { recordCount } : {}),
+    ...(organizationId != null && organizationId !== '' ? { organizationId: String(organizationId) } : {}),
+  };
+}
+
 /**
  * The body of `ObjectQL.purge`: remove one recycle-bin entry, so its rows can
  * no longer be restored. `true` when the entry was removed; `false` when no
@@ -216,15 +259,18 @@ export async function purgeRecycleBinEntry(
   const context = options?.context;
   if (recycleBinWallDenies.call(this, context)) return false;
   const driver = this.getDriver(RECYCLE_BIN_OBJECT);
+  const organizationField = resolveTenantFieldName(this._registry.getObject(RECYCLE_BIN_OBJECT));
+  const fields = ['id', 'object_name', 'record_id', 'record_count', ...(organizationField ? [organizationField] : [])];
   const rows = ((await driver.find(
     RECYCLE_BIN_OBJECT,
-    { object: RECYCLE_BIN_OBJECT, where: { id: entryId }, fields: ['id', 'object_name'], limit: 1 },
+    { object: RECYCLE_BIN_OBJECT, where: { id: entryId }, fields, limit: 1 },
     this.buildDriverOptions(RECYCLE_BIN_OBJECT, context),
   )) ?? []) as Array<Record<string, unknown>>;
   const entry = rows[0];
   if (entry?.id == null || typeof entry.object_name !== 'string' || entry.object_name === '') return false;
   if (options?.object !== undefined && entry.object_name !== options.object) return false;
-  const opCtx: OperationContext = { object: entry.object_name, operation: 'purge', options: { context }, context };
+  const act = purgeActOf(entry, organizationField);
+  const opCtx: OperationContext = { object: entry.object_name, operation: 'purge', options: { context, recycleBin: act }, context };
   return (await this.executeWithMiddleware(opCtx, async () => {
     const recordedVerdict = opCtx.tenantLayer0Verdict;
     if (recycleBinWallDenies.call(this, opCtx.context, recordedVerdict)) return false;
@@ -264,7 +310,8 @@ export async function emptyRecycleBin(
   if (!this._registry.getObject(RECYCLE_BIN_OBJECT)) return 0;
   const context = options?.context;
   if (recycleBinWallDenies.call(this, context)) return 0;
-  const opCtx: OperationContext = { object, operation: 'purge', options: { context }, context };
+  const act: RecycleBinRemovalAct = { kind: 'empty' };
+  const opCtx: OperationContext = { object, operation: 'purge', options: { context, recycleBin: act }, context };
   return await this.executeWithMiddleware(opCtx, async () => {
     const recordedVerdict = opCtx.tenantLayer0Verdict;
     if (recycleBinWallDenies.call(this, opCtx.context, recordedVerdict)) return 0;

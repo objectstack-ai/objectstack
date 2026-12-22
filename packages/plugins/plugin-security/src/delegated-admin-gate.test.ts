@@ -1,12 +1,15 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 // ADR-0090 D12 — delegated administration: scoped admin, no self-escalation.
 
+import { readFileSync, readdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, it, expect, beforeEach } from 'vitest';
 import { bindSecurityCatalogReader, createSecurityCatalogReader } from '@objectstack/core';
 import { mapDataError } from '@objectstack/types';
 import { DelegatedAdminGate, isUnreadableAddressedRowRefusal } from './delegated-admin-gate';
 import { isPermissionDeniedError } from './errors.js';
-import { bindCatalogFromTables, bindTestSecurityCatalog } from './__tests__/security-catalog.testkit.js';
+import { bindCatalogFromTables, catalogFromTables, bindTestSecurityCatalog } from './__tests__/security-catalog.testkit.js';
 
 /**
  * Fixture topology
@@ -853,14 +856,14 @@ describe('DelegatedAdminGate — describeDelegableScope', () => {
     for (const business_unit_id of report.placeableBusinessUnitIds) {
       for (const position of report.assignablePositions) {
         await expect(
-          insertAssignment(h.ctxOf('delegate'), { user_id: 'u_new', position, business_unit_id }),
+          insertAssignment(h.ctxOf('delegate'), { user_id: 'u_east_1', position, business_unit_id }),
         ).resolves.toBeUndefined();
       }
     }
     // …and a withheld position really is refused, so the narrowing is not cosmetic.
     await expect(
       insertAssignment(h.ctxOf('delegate'), {
-        user_id: 'u_new', position: 'mixed_pos', business_unit_id: 'bu_east',
+        user_id: 'u_east_1', position: 'mixed_pos', business_unit_id: 'bu_east',
       }),
     ).rejects.toThrow(/not in the scope's allowlist/);
   });
@@ -933,7 +936,7 @@ describe('DelegatedAdminGate — the anchor is picked by organization, not by ar
         { id: 'bind_a', position_id: 'pos_a', permission_set_id: 'ps_a', organization_id: ORG_A },
       ],
       sys_user_position: [],
-      sys_business_unit_member: [],
+      sys_business_unit_member: [{ id: 'm_x', business_unit_id: 'bu_a_sales_east', user_id: 'usr_x' }],
       sys_user: [],
     };
     const matches = (row: any, where: any): boolean =>
@@ -946,7 +949,7 @@ describe('DelegatedAdminGate — the anchor is picked by organization, not by ar
         }
         return row[k] === v;
       });
-    return {
+    return bindCatalogFromTables({
       async find(object: string, opts: any) {
         const rows = (tables[object] ?? []).filter((r) => matches(r, opts?.where));
         return typeof opts?.limit === 'number' ? rows.slice(0, opts.limit) : rows;
@@ -954,7 +957,7 @@ describe('DelegatedAdminGate — the anchor is picked by organization, not by ar
       async findOne(object: string, opts: any) {
         return (tables[object] ?? []).filter((r) => matches(r, opts?.where))[0] ?? null;
       },
-    } as any;
+    } as any, tables);
   }
 
   const makeGate = () =>
@@ -2460,4 +2463,257 @@ describe("[ADR-0150 D8 R1, #32538] an organization administrator's grant naming 
       });
     });
   }
+});
+
+// ── [ADR-0090 D12; ruling on #26059, Q3] An assignment is held to the same
+//    target-user rule as a direct grant: its anchor names a unit of the subtree
+//    AND its user sits inside the subtree, through one of the user's own
+//    business units. Every write that gives or keeps an assignment is judged on
+//    its user; taking one away is judged on the row's anchor alone.
+
+/** Every write shape that gives `TARGET` an assignment or keeps one, anchored inside the subtree. */
+const ASSIGNMENT_WRITES: ReadonlyArray<readonly [string, string, (harness: TargetHarness, context?: any) => Promise<void>]> = [
+  ['insert', 'insert', (harness, context = harness.ctxOf('delegate')) => harness.gate.assert({
+    object: 'sys_user_position', operation: 'insert',
+    data: { user_id: TARGET, position: 'sales_rep', business_unit_id: 'bu_es' }, context,
+  })],
+  ['batch insert whose last row names the target', 'insert', (harness, context = harness.ctxOf('delegate')) => harness.gate.assert({
+    object: 'sys_user_position', operation: 'insert',
+    data: ['u_east_1', TARGET].map((user_id) => ({ user_id, position: 'sales_rep', business_unit_id: 'bu_es' })), context,
+  })],
+  ['update pointing a stored assignment at the target', 'update', (harness, context = harness.ctxOf('delegate')) => harness.gate.assert({
+    object: 'sys_user_position', operation: 'update', data: { id: 'a_prev', user_id: TARGET }, context,
+  })],
+  ["update of the target's stored assignment, its user_id left as stored", 'update', (harness, context = harness.ctxOf('delegate')) => {
+    harness.tables.sys_user_position.push({ id: 'a_target', user_id: TARGET, position: 'sales_rep', business_unit_id: 'bu_es' });
+    return harness.gate.assert({
+      object: 'sys_user_position', operation: 'update', data: { id: 'a_target', reason: 'renewed' }, context,
+    });
+  }],
+  ["restore of the target's stored assignment", 'restore', (harness, context = harness.ctxOf('delegate')) => {
+    harness.tables.sys_user_position.push({ id: 'a_target', user_id: TARGET, position: 'sales_rep', business_unit_id: 'bu_es' });
+    return harness.gate.assert({
+      object: 'sys_user_position', operation: 'restore', options: { where: { id: 'a_target' } }, context,
+    });
+  }],
+];
+
+describe('[ADR-0090 D12] a delegated assignment is held to its user as well as its anchor: the target user must sit inside the subtree', () => {
+  for (const [shape, operation, write] of ASSIGNMENT_WRITES) {
+    it(`${shape}: the ${TARGET_STATES.length} target states answer one scope-violation refusal`, async () => {
+      const answers: Array<ReturnType<typeof answerOf>> = [];
+      for (const state of TARGET_STATES) answers.push(answerOf(await refusalOf(() => write(harnessWith(state)))));
+      for (const [i, answer] of answers.entries()) expect(answer, TARGET_STATES[i]).toEqual(answers[0]);
+      const err = await refusalOf(() => write(harnessWith('an id naming no user')));
+      expectScopeViolation(err, 'sys_user_position',
+        /^\[Security\] Outside your delegated scope: delegated '\w+' on sys_user_position rejected — target user 'u_target' is outside the delegated subtree \(scope from 'sub_admin'\)\.$/);
+      expect(err.details).toEqual({ operation, object: 'sys_user_position', position: 'sales_rep' });
+    });
+  }
+
+  describe('an update pointing a stored assignment at another user is judged on both users', () => {
+    const moveFrom = (harness: TargetHarness, user: string | null = TARGET, context = harness.ctxOf('delegate')) => {
+      harness.tables.sys_user_position.push({ id: 'a_target', user_id: user, position: 'sales_rep', business_unit_id: 'bu_es' });
+      return harness.gate.assert({
+        object: 'sys_user_position', operation: 'update', data: { id: 'a_target', user_id: 'u_east_1' }, context,
+      });
+    };
+    const moveTo = ASSIGNMENT_WRITES[2][2];
+
+    it(`moving it FROM a user outside the subtree is refused for each of the ${TARGET_STATES.length} target states, with the answer moving it TO that user gets`, async () => {
+      for (const state of TARGET_STATES) {
+        const err = await refusalOf(() => moveFrom(harnessWith(state)));
+        expectScopeViolation(err, 'sys_user_position', /target user 'u_target' is outside the delegated subtree/);
+        expect(answerOf(err), state).toEqual(answerOf(await refusalOf(() => moveTo(harnessWith(state)))));
+      }
+    });
+
+    it('CONTROL: between two users inside the subtree it is admitted, and a tenant-level administrator moves it from anyone', async () => {
+      await expect(moveFrom(harnessWith(READABLE_INSIDE))).resolves.toBeUndefined();
+      for (const state of TARGET_STATES) {
+        const harness = harnessWith(state);
+        await expect(moveFrom(harness, TARGET, harness.ctxOf('tenant_admin')), state).resolves.toBeUndefined();
+      }
+    });
+
+    it('a stored assignment that names no user is moved by no delegate', async () => {
+      const err = await refusalOf(() => moveFrom(harnessWith(READABLE_INSIDE), null));
+      expectOpaqueDenial(err, 'sys_user_position');
+      expect(err.message).toMatch(/the existing assignment names no target user — only a tenant admin may move it/);
+    });
+  });
+
+  it('CONTROL: the same target inside the subtree, read by the caller, is admitted on every write shape', async () => {
+    for (const [shape, , write] of ASSIGNMENT_WRITES) {
+      await expect(write(harnessWith(READABLE_INSIDE)), shape).resolves.toBeUndefined();
+    }
+  });
+
+  it("the caller's read of the target runs under the write's own context, never the system's", async () => {
+    for (const [shape, , write] of ASSIGNMENT_WRITES) {
+      const harness = harnessWith(READABLE_INSIDE);
+      const context = harness.ctxOf('delegate');
+      await write(harness, context);
+      expect(harness.callerUserReads.length, shape).toBeGreaterThan(0);
+      for (const read of harness.callerUserReads) expect(read, shape).toBe(context);
+    }
+  });
+
+  it('CONTROL: a tenant-level administrator assigns whatever units the target holds, and asks the read nothing', async () => {
+    for (const state of TARGET_STATES) {
+      for (const [shape, , write] of ASSIGNMENT_WRITES) {
+        const harness = harnessWith(state);
+        await expect(write(harness, harness.ctxOf('tenant_admin')), `${shape} · ${state}`).resolves.toBeUndefined();
+        expect(harness.callerUserReads, `${shape} · ${state}`).toEqual([]);
+      }
+    }
+  });
+
+  it('a delegate is held to the same rule for its own assignment', async () => {
+    const own = { user_id: 'u_delegate', position: 'sales_rep', business_unit_id: 'bu_es' };
+    const err = await refusalOf(() => insertAssignment(h.ctxOf('delegate'), own));
+    expectScopeViolation(err, 'sys_user_position', /target user 'u_delegate' is outside the delegated subtree/);
+    h.tables.sys_business_unit_member.push({ id: 'm_delegate', business_unit_id: 'bu_east', user_id: 'u_delegate' });
+    await expect(insertAssignment(h.ctxOf('delegate'), own)).resolves.toBeUndefined();
+  });
+
+  it('removing an assignment anchored inside the subtree is judged on its anchor, whatever units its user holds', async () => {
+    for (const state of TARGET_STATES) {
+      for (const operation of ['delete', 'purge']) {
+        const harness = harnessWith(state);
+        harness.tables.sys_user_position.push({ id: 'a_target', user_id: TARGET, position: 'sales_rep', business_unit_id: 'bu_es' });
+        await expect(harness.gate.assert({
+          object: 'sys_user_position', operation, options: { where: { id: 'a_target' } }, context: harness.ctxOf('delegate'),
+        }), `${operation} · ${state}`).resolves.toBeUndefined();
+      }
+    }
+  });
+
+  it('an assignment naming no user is refused, and only the invitation dry run, whose invitee has no id yet, is judged without one', async () => {
+    const opCtx = (row: any) => ({ object: 'sys_user_position', operation: 'insert', data: row, context: h.ctxOf('delegate') });
+    const unnamed = { position: 'sales_rep', business_unit_id: 'bu_es' };
+    for (const row of [unnamed, { ...unnamed, user_id: null }, { ...unnamed, user_id: '' }]) {
+      const err = await refusalOf(() => h.gate.assert(opCtx({ ...row })));
+      expectOpaqueDenial(err, 'sys_user_position');
+      expect(err.message).toMatch(/the assignment names no target user/);
+    }
+    await expect(h.gate.assert(opCtx({ ...unnamed }), { inviteePending: true })).resolves.toBeUndefined();
+    // The option waives a user that is absent, never one that is named.
+    expectScopeViolation(
+      await refusalOf(() => h.gate.assert(opCtx({ ...unnamed, user_id: 'u_west_1' }), { inviteePending: true })),
+      'sys_user_position', /target user 'u_west_1' is outside the delegated subtree/,
+    );
+  });
+});
+
+// ── [ADR-0090 D12; the maintainer's ruling of 2026-12-21] A position that
+//    carries no permission set is staffed by an administrator above the
+//    delegated scope: no allowlist names what an assignment of it hands out.
+//    And an edit that changes the position of a stored assignment takes the
+//    stored position away, so both positions are judged.
+
+describe('[ADR-0090 D12] a delegate neither assigns nor removes the holders of a position that carries no permission set', () => {
+  const NO_SET = /distributes no permission set, so no scope's allowlist covers it — a tenant-level or organization administrator assigns it and removes its holders/;
+  const by = (principal: string, operation: string, write: Record<string, unknown>) =>
+    h.gate.assert({ object: 'sys_user_position', operation, context: h.ctxOf(principal), ...write });
+  beforeEach(() => {
+    h.tables.sys_user_position.push(
+      { id: 'a_routing', user_id: 'u_east_1', position: 'routing_only', business_unit_id: 'bu_es' },
+      { id: 'a_mixed', user_id: 'u_east_1', position: 'mixed_pos', business_unit_id: 'bu_es' },
+    );
+    bindTestSecurityCatalog(h.ql, () => {
+      const catalog = catalogFromTables(h.tables);
+      return { ...catalog, positions: [...(catalog.positions ?? []), { name: 'routing_only' }] };
+    });
+  });
+  const row = { user_id: 'u_east_1', position: 'routing_only', business_unit_id: 'bu_es' };
+  const WRITES: ReadonlyArray<readonly [string, string, Record<string, unknown>]> = [
+    ['insert', 'insert', { data: row }],
+    ['batch insert whose last row names it', 'insert', { data: [{ ...row, position: 'sales_rep' }, row] }],
+    ['update of its stored assignment', 'update', { data: { id: 'a_routing', reason: 'renewed' } }],
+    ['update re-pointing another assignment to it', 'update', { data: { id: 'a_prev', position: 'routing_only' } }],
+    ['update re-pointing its assignment to another position', 'update', { data: { id: 'a_routing', position: 'sales_rep' } }],
+    ['delete', 'delete', { options: { where: { id: 'a_routing' } } }],
+    ['purge', 'purge', { options: { where: { id: 'a_routing' } } }],
+    ['restore', 'restore', { options: { where: { id: 'a_routing' } } }],
+  ];
+
+  for (const [shape, operation, write] of WRITES) {
+    it(`${shape}: refused for the delegate as a scope violation, admitted for a tenant-level administrator`, async () => {
+      expectScopeViolation(await refusalOf(() => by('delegate', operation, write)), 'sys_user_position', NO_SET);
+      await expect(by('tenant_admin', operation, write)).resolves.toBeUndefined();
+    });
+  }
+
+  it('an invitation placement on it is refused at issuance', async () => {
+    const { user_id: _invitee, ...placement } = row;
+    expectScopeViolation(
+      await refusalOf(() => h.gate.assert(
+        { object: 'sys_user_position', operation: 'insert', data: [placement], context: h.ctxOf('delegate') },
+        { inviteePending: true },
+      )),
+      'sys_user_position', NO_SET,
+    );
+  });
+
+  it('the assignable listing leaves it out for the delegate and keeps it for a tenant-level administrator', async () => {
+    const listed = async (principal: string) =>
+      (await h.gate.describeDelegableScope(h.SETS[principal], h.ctxOf(principal))).assignablePositions;
+    expect(await listed('delegate')).toEqual(['sales_rep']);
+    expect(await listed('tenant_admin')).toContain('routing_only');
+  });
+
+  it('CONTROL: a position carrying one allowlisted set stays assignable and removable', async () => {
+    await expect(by('delegate', 'insert', { data: { ...row, position: 'sales_rep' } })).resolves.toBeUndefined();
+    await expect(by('delegate', 'delete', { options: { where: { id: 'a_prev' } } })).resolves.toBeUndefined();
+  });
+});
+
+describe('[ADR-0090 D12, ADR-0168 M3] an edit that changes the position of a stored assignment is judged on both positions', () => {
+  const edit = (position: string, id = 'a_mixed', principal = 'delegate') => h.gate.assert({
+    object: 'sys_user_position', operation: 'update', data: { id, position }, context: h.ctxOf(principal),
+  });
+  beforeEach(() => {
+    h.tables.sys_user_position.push({ id: 'a_mixed', user_id: 'u_east_1', position: 'mixed_pos', business_unit_id: 'bu_es' });
+    h.tables.sys_position.push({ id: 'pos_sales_2', name: 'sales_lead' });
+    h.tables.sys_position_permission_set.push({ id: 'b_lead', position_id: 'pos_sales_2', permission_set_id: 'ps_sales' });
+  });
+
+  it('refused when the stored position is one whose assignment the delegate could not remove', async () => {
+    const reason = /distributes permission set 'finance_admin', which is not in the scope's allowlist/;
+    expectScopeViolation(await refusalOf(() => h.gate.assert({
+      object: 'sys_user_position', operation: 'delete', options: { where: { id: 'a_mixed' } }, context: h.ctxOf('delegate'),
+    })), 'sys_user_position', reason);
+    expectScopeViolation(await refusalOf(() => edit('sales_rep')), 'sys_user_position', reason);
+  });
+
+  it('CONTROL: between two positions inside the allowlist it is admitted, and a tenant-level administrator makes either edit', async () => {
+    await expect(edit('sales_lead', 'a_prev')).resolves.toBeUndefined();
+    await expect(edit('sales_rep', 'a_mixed', 'tenant_admin')).resolves.toBeUndefined();
+  });
+});
+
+describe('[ADR-0105 D8] inviteePending speaks for an insert alone, and one caller passes it', () => {
+  it('waives no missing user on an update or a restore', async () => {
+    h.tables.sys_user_position.push({ id: 'a_nobody', user_id: null, position: 'sales_rep', business_unit_id: 'bu_es' });
+    for (const [operation, write] of [
+      ['update', { data: { id: 'a_nobody', reason: 'renewed' } }],
+      ['update', { data: { id: 'a_prev', user_id: null } }],
+      ['restore', { options: { where: { id: 'a_nobody' } } }],
+    ] as const) {
+      const err = await refusalOf(() => h.gate.assert(
+        { object: 'sys_user_position', operation, context: h.ctxOf('delegate'), ...write }, { inviteePending: true },
+      ));
+      expectOpaqueDenial(err, 'sys_user_position');
+      expect(err.message).toMatch(/the assignment names no target user/);
+    }
+  });
+
+  it('the invitation-placement service is its only caller', () => {
+    const src = dirname(fileURLToPath(import.meta.url));
+    const callers = readdirSync(src, { recursive: true, encoding: 'utf8' })
+      .filter((file) => file.endsWith('.ts') && !file.endsWith('.test.ts'))
+      .filter((file) => /inviteePending\s*:\s*true/.test(readFileSync(join(src, file), 'utf8')));
+    expect(callers).toEqual(['invitation-placement.ts']);
+  });
 });

@@ -194,6 +194,56 @@ describe('captureScreenshots — boot, seed, shoot, stop', () => {
     expect(r.skipped).toEqual([{ kind: 'record', reason: 'the app refused seed row demoorder_account a01' }]);
   });
 
+  it('an object the build declares with no record owner is seeded with no owner_id, so its rows load and its record is shot', async () => {
+    // The app answers a write naming a column the object does not have as the platform does: the whole row is refused.
+    const app = new (class extends FakeApp {
+      override async insertRow(object: string, row: Record<string, unknown>) {
+        if (object !== 'democrm_account' || !('owner_id' in row)) return super.insertRow(object, row);
+        return { ok: false, status: 400, body: {}, code: 'VALIDATION_FAILED', message: `Unknown field 'owner_id' on object '${object}'` };
+      }
+    })();
+    const artifact = {
+      manifest: { id: 'com.example.democrm', namespace: 'democrm' },
+      apps: [{ name: 'democrm_crm', label: 'CRM' }],
+      objects: [{ name: 'democrm_account', ownership: 'none' }, { name: 'democrm_contact' }],
+      dashboards: [],
+    };
+    const { deps } = doubles(app);
+    // The card whose `account.owner` holds a user handle: the one value that makes this boot send an owner.
+    const r = await captureScreenshots({ scenario: load('crm_account_with_contacts'), projectDir: '/p', artifact, dir: tempDir('shots') }, deps);
+    expect(r.seed).toMatchObject({ refused: [], unowned: ['democrm_account'] });
+    const ac1 = app.rows.democrm_account!.find((row) => row.id === 'ac1')!;
+    expect(ac1).not.toHaveProperty('owner_id');
+    expect(ac1.owner).toBe('u-admin'); // the handle itself is still loaded as the admin
+    expect(r.shots.map((s) => s.kind)).toEqual(['list', 'record']);
+  });
+
+  it('a lookup the build requires is sent with its row: the seed breaks the reference cycle on the optional side', async () => {
+    // The app refuses a department with no manager, as a build that makes `department.manager` required does.
+    const app = new (class extends FakeApp {
+      override async insertRow(object: string, row: Record<string, unknown>) {
+        if (object !== 'demopurchase_department' || 'manager' in row) return super.insertRow(object, row);
+        return { ok: false, status: 400, body: {}, code: 'VALIDATION_FAILED', message: 'Manager is required' };
+      }
+    })();
+    const artifact = {
+      manifest: { id: 'com.example.demopurchase', namespace: 'demopurchase' },
+      apps: [{ name: 'demopurchase_purchasing', label: 'Purchasing' }],
+      objects: [
+        { name: 'demopurchase_department', fields: { manager: { type: 'lookup', reference: 'demopurchase_employee', required: true } } },
+        { name: 'demopurchase_employee', fields: { department: { type: 'lookup', reference: 'demopurchase_department' } } },
+      ],
+      dashboards: [],
+    };
+    const { deps } = doubles(app);
+    // The card whose department and employee name each other: whichever side goes in first waits for the second pass.
+    const scenario = load('requisition_to_receipt');
+    const r = await captureScreenshots({ scenario, projectDir: '/p', artifact, dir: tempDir('shots') }, deps);
+    expect(r.seed!.refused).toEqual([]);
+    expect(r.seed!.secondPass).toEqual({ 'demopurchase_employee.department': scenario.card.run.seed.employee!.length });
+    expect(app.rows.demopurchase_department!.map((row) => [row.id, row.manager])).toEqual(scenario.card.run.seed.department!.map((row) => [row.id, row.manager]));
+  });
+
   it('a browser that writes no file is an error, and the app is still stopped', async () => {
     const app = new FakeApp();
     const { events, deps } = doubles(app);

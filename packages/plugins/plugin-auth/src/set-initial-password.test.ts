@@ -1,6 +1,6 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { INTERNAL_ERROR_MESSAGE } from '@objectstack/types';
 import { runSetInitialPassword, type SetPasswordCapableApi } from './set-initial-password.js';
 
@@ -18,6 +18,20 @@ function apiError(statusCode: number, code: string, message: string) {
 }
 
 describe('runSetInitialPassword', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it('refuses the development seed password outside development mode, before setPassword', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    const api: SetPasswordCapableApi = { setPassword: vi.fn() };
+    const res = await runSetInitialPassword(api, makeRequest({ newPassword: 'admin123' }));
+    expect(res.status).toBe(400);
+    expect(res.body.error?.code).toBe('PASSWORD_POLICY_VIOLATION');
+    expect(api.setPassword).not.toHaveBeenCalled();
+
+    vi.stubEnv('NODE_ENV', 'development');
+    expect((await runSetInitialPassword(api, makeRequest({ newPassword: 'admin123' }))).status).toBe(200);
+  });
+
   it('rejects a missing newPassword with 400 invalid_request (no API call)', async () => {
     const api: SetPasswordCapableApi = { setPassword: vi.fn() };
     const res = await runSetInitialPassword(api, makeRequest({}));
