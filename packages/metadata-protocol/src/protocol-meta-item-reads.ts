@@ -20,6 +20,7 @@
  */
 
 import { isPairAdjustmentType, readStoredPairRowBody, unreadablePairRowItem } from './protocol-unreadable-pair-row.js';
+import { storedPairRowDocument } from './unreadable-pair-row-body.js';
 import {
     PackageScopedNameRefusedError,
     packageScopedActionOwnersSentence,
@@ -79,6 +80,7 @@ import {
 } from './protocol-package-bindings.js';
 import type { ServedOverrideRow } from './served-override.js';
 import { withServedRowChangedAt } from './served-row-changed-at.js';
+import { type ServedStoredRow, withServedStoredRow } from './served-stored-row.js';
 import { canonicalIsoInstant, holdsEnvironmentOwnAction } from './sys-metadata-repository.js';
 
 /**
@@ -977,13 +979,15 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
     // one this read folds without it, at one collection per package per pass
     // instead of one per draft read.
     const packageClosures = request.packageClosures instanceof Map ? request.packageClosures : undefined;
-    const serveDraft = async <T>(resolved: T, row: { metadata?: unknown; package_id?: string | null }): Promise<T> => {
+    const serveDraft = async <T>(resolved: T, row: { type?: unknown; metadata?: unknown; package_id?: string | null }): Promise<T> => {
         const served = await serveViewLint(serveItem(resolved));
         if (execution || !served || typeof served !== 'object') return served;
         const judgement = await host.draftPublishJudgement({
             type: request.type,
             name: request.name,
-            body: storedRowDocument(row),
+            // [ADR-0168 D4.7] A pair adjustment draft that cannot be read is judged as
+            // the unreadable body; its bytes do not fail the read that names it.
+            body: storedPairRowDocument(String(row.type ?? request.type), row),
             packageId: row.package_id ?? null,
             ...(request.userTextLocales !== undefined ? { userTextLocales: request.userTextLocales } : {}),
             ...(packageClosures ? { packageClosures } : {}),
@@ -1239,7 +1243,7 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
     // row this read serves, so it can never describe another body.
     let draftChanges: ReturnType<typeof storedDraftChanges>;
     // [#26707] The draft row this read serves, for its publish verdict.
-    let servedDraftRow: { metadata?: unknown; package_id?: string | null } | undefined;
+    let servedDraftRow: { type?: unknown; metadata?: unknown; package_id?: string | null } | undefined;
     // [#42621] The one enabled package whose draft the strict draft read
     // naming no package serves beside disabled packages' drafts: the
     // address its `version` is read at.
@@ -1248,6 +1252,9 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
     // changed: the item's own `Last-Modified` ({@link withServedRowChangedAt}).
     // Unset for an item no stored row serves.
     let servedRowChangedAt: string | undefined;
+    // [#42323] The stored row whose content the active read adopts, for the
+    // delete at this read's address ({@link withServedStoredRow}).
+    let adoptedRow: ServedStoredRow | undefined;
     try {
         // [#28409, ADR-0146 D8 item 2] The active read serves the
         // package's name, so its declared override is the first candidate
@@ -1328,7 +1335,7 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
             }
             if (readState === 'draft') {
                 draftChanges = storedDraftChanges((record as { draft_changes?: unknown }).draft_changes);
-                servedDraftRow = record as { metadata?: unknown; package_id?: string | null };
+                servedDraftRow = record as { type?: unknown; metadata?: unknown; package_id?: string | null };
                 // [#32568, ADR-0150 D4, epic ruling 6817768147] The strict draft
                 // read at an exact address is judged as the active read judges
                 // what it serves there: a sealed type's package-less draft is
@@ -1347,6 +1354,7 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
             } else {
                 const stamped = record as { updated_at?: unknown; created_at?: unknown };
                 servedRowChangedAt = canonicalIsoInstant(stamped.updated_at ?? stamped.created_at);
+                adoptedRow = record as ServedStoredRow;
             }
         }
     } catch (error) {
@@ -1370,7 +1378,7 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
     if (readState === 'draft') {
         if (item === undefined) throw noPendingDraftError(request.type, request.name);
         const governedDraft = host.governServedObject(request.type, item);
-        return {
+        return withServedStoredRow({
             type: request.type,
             name: request.name,
             item: servedDraftRow ? await serveDraft(governedDraft, servedDraftRow) : await serveViewLint(serveItem(governedDraft)),
@@ -1383,7 +1391,7 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
             // only when the draft row's saves recorded at least one entry
             // — ⛔ never `[]` for a row that recorded none.
             ...(draftChanges ? { draftChanges } : {}),
-        };
+        }, servedDraftRow);
     }
 
     // [#21761] The item-lock resolution's `overlay` layer, selected from
@@ -1648,8 +1656,10 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
     // slot) is that declined row: the admitted holder's own item is served,
     // as before the hydration ({@link declinedCopyReplaced}).
     if (exactAddress) {
+        const layered = item;
         item = exactQualifierItem(host, request, exactAddress,
             declinedCopyReplaced(host, request, exactAddress, item, wantedMember), member);
+        if (item !== layered) adoptedRow = undefined;
     }
 
     if (item === undefined && serviceDegraded?.degraded) {
@@ -1803,8 +1813,9 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
         : {};
     // [#31196] …and, off the record, when the stored row it serves last
     // changed ({@link withServedRowChangedAt}), for the cached read's
-    // `lastModified`.
-    return withServedRowChangedAt({
+    // `lastModified`. [#42323] …and which stored row that is, off the record
+    // too ({@link withServedStoredRow}), for the delete at this address.
+    return withServedStoredRow(withServedRowChangedAt({
         type: request.type,
         name: request.name,
         item: decorated,
@@ -1833,5 +1844,5 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
                     : null,
             }),
         ...trailers,
-    }, servedRowChangedAt);
+    }, servedRowChangedAt), adoptedRow);
 }

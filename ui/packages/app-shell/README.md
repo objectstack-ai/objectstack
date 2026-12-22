@@ -196,6 +196,23 @@ exactly when it mounts the endpoint; every other runtime sends no key, which
 reads as off, so a self-hosted admin's page load issues no request and logs no
 404. Only the literal `true` turns it on.
 
+### AI has stopped (every member with AI)
+
+The third banner there, `<AiStoppedBanner />`, says that the organization's AI
+credits are used up. It draws `credits.banner` from `GET /api/v1/ai/usage`,
+which the server sends only while AI is stopped, already worded for the reader:
+
+| `credits.banner` | what renders |
+| --- | --- |
+| with an `action` | the sentence and one button: `action.url`, else the declared upgrade address, else the control plane's origin; no button when the runtime names none of them |
+| without an `action` | the sentence alone |
+| absent, or not the declared shape | nothing; the usage indicator still shows the balance |
+
+It is not gated on the admin role, and it never works out "stopped" from the
+balance. The banner and the chat header share one reading (`useAiUsage`), so
+they cost one request between them. It is asked for only after a surface on the
+page has found an agent in the catalog, so a runtime without AI gets no request.
+
 ## Default auth pages and the sign-up offer
 
 `DefaultLoginPage` and `DefaultRegisterPage` are the sign-in and sign-up pages
@@ -535,12 +552,12 @@ viewer's language.
 
 | `type` | Draws | Props |
 |---|---|---|
-| `hero` | the page-top card | `title`, `avatar?: { name, src? }` (the picture, else the name's first letter), `subtitle?`, `meta?` (drawn with a copy button), `status?`, `statusTone?` (`neutral` · `success` · `warning` · `danger`), `primary?` / `secondary?` (`element:button` or `action:button` nodes) |
+| `hero` | the page-top card | `title`, `avatar?: { name, src?, shape? }` (the picture, else the name's first letter; `shape` is `circle` · `square`), `subtitle?`, `meta?` (drawn with a copy button), `status?`, `statusTone?` (`neutral` · `success` · `warning` · `danger`), `primary?` / `secondary?` (`element:button` or `action:button` nodes) |
 | `stat` | one labelled figure | `label`, `value` (a number is formatted in the viewer's locale), `hint?` |
 | `usage-bar` | how much of a limit is used | `label`, `used`, `limit?` (absent or `0` = unlimited: no bar), `unit?` |
 | `checklist` | steps that tick as they are done | `items: [{ label, done, action? }]`, `collapsedWhenDone?` (draw nothing once every step is done) |
 | `tile-grid` | the console home's launcher tiles | `items: [{ label, href, icon?, caption? }]` (a list, or a `${…}` hole naming one), `addTile?: { label, href }`, `columns?` (1–6, or counts by breakpoint), `fallback?` (`icon` · `letter`), `empty?` (a node or a string, drawn for an empty list) |
-| `row-table` | the rows a bound list holds, as a table | `rows` (a list, or a `${…}` hole naming one), `columns: [{ path, label, format?, enum?, tones?, secondary? }]`, `emptyLabel?`, `rowActions?: [{ name, label, visible?, type, target, values?, confirmText?, variant?, params? }]`, `rowActionsFallback?` |
+| `row-table` | the rows a bound list holds, as a table | `rows` (a list, or a `${…}` hole naming one), `columns: [{ path, label, format?, enum?, tones?, secondary? }]`, `emptyLabel?`, `rowActions?: [{ name, label, visible?, type, target, values?, confirmText?, successMessage?, variant?, params? }]`, `rowActionsFallback?` |
 | `avatar-stack` | overlapping avatars, then a count of the rest | `items: [{ name, src? }]` (a list, or a `${…}` hole naming one), `maxVisible?` (5 when omitted), `total?`, `label?` (the stack's accessible name) |
 
 Any of them can carry the spec's API binding, and then read values from the
@@ -556,11 +573,14 @@ answer through `${…}` holes:
 
 `row-table` draws every row, its columns in the order written. A column's
 `path` is a dotted path into one row (`owner.name`), its `label` the heading,
-and its `format` one of `text` (the default, drawn as written), `datetime` (an
-instant in the viewer's display locale and time zone, the `datetime` field
-cell's face) or `enum` (the label `enum: { value: label }` names; a value the
-map does not name is drawn as written). A field the row lacks, `null` or empty
-draws `—`; an empty list draws `emptyLabel` ("No rows to display" when
+and its `format` one of `text` (the default, drawn as written), `date` (a day,
+such as `Dec 11, 2026`), `datetime` (an instant, the `datetime` field cell's
+face), `enum` or `badge`. A `date` and a `datetime` are drawn in the viewer's
+display locale and time zone; a value with no time (`2026-12-11`) is the day it
+names in every zone. An `enum` column draws the label its `enum: { value: label }`
+map names, and a value the map does not name as written; a `badge` column draws
+the same text in a status chip, coloured by `tones: { value: tone }`. A field the
+row lacks, `null` or empty draws `—`; an empty list draws `emptyLabel` ("No rows to display" when
 omitted). A `rows` hole that resolves to anything but a list, or a column the
 block cannot draw, draws the binding's error panel instead of an empty table:
 
@@ -583,16 +603,21 @@ block cannot draw, draws the binding's error panel instead of an empty table:
 A `row-table` may declare `rowActions` (objectstack#40180): each row draws a
 trailing "⋮" menu of the actions it admits, the list view row menu's trigger
 and dropdown. An action is `{ name, label, visible?, type, target, values?,
-confirmText?, variant? }`: `name` a snake_case id, `visible` a CEL predicate over the row
-as `record` (a row it rejects does not offer the action), and `type` / `target`
+confirmText?, successMessage?, variant? }`: `name` a snake_case id, `visible` a
+CEL predicate over the row as `record` (a row it rejects does not offer the action), and `type` / `target`
 / `confirmText` the page button's `url` and `api` vocabulary, run through the
 page's action runner — `target` may carry `${ctx.record.FIELD}` tokens from the
 row (a `url` target is judged as a page button's url target is; an `api` target
 starts with `/` or `http(s)://`), and an `api` action `POST`s `values`
 (`{ key: dotted row path }`, read from the row; a key opening with `_` and
 `recordId` are the runner's own and refused) after its confirmation. On success the page's bound lists read
-again; a refusal shows the server's sentence. A row that admits no action draws
-`rowActionsFallback`, or nothing. An action that destroys or revokes something
+again; a refusal shows the server's sentence. An `api` action's `successMessage`
+(objectstack#41403), a string or an inline translation map, is what the success
+toast says in place of the line naming the action's `label`. Its
+`{{ record.FIELD }}` holes are filled from the row (a dotted path, such as
+`{{ record.owner.email }}`) and its `{{ result.FIELD }}` holes from the answer;
+a `${…}` token, `target`'s spelling, is refused there. A row that admits no
+action draws `rowActionsFallback`, or nothing. An action that destroys or revokes something
 declares `variant: 'danger'` (objectstack#41480), the object action's own key
 and value: its menu entry is drawn in the destructive colour and its
 `confirmText` is asked with a destructive confirm button, as the record delete
@@ -610,7 +635,8 @@ cannot use, draws the error panel naming it:
       "visible": "record.source == 'marketplace'",
       "type": "api",
       "target": "/api/v1/cloud/installations/${ctx.record.installationId}/uninstall",
-      "confirmText": { "en": "Uninstall this app? Its data is kept." }
+      "confirmText": { "en": "Uninstall this app? Its data is kept." },
+      "successMessage": { "en": "{{ record.name }} is uninstalled", "zh-CN": "已卸载 {{ record.name }}" }
     }
   ],
   "rowActionsFallback": { "en": "Managed in Studio" }
@@ -632,7 +658,8 @@ dialog, so there the block does not run the action and the row says it failed.
 
 A column may declare `secondary`, a muted second line under its value: 1 to 4
 parts `{ path, label?, format? }` joined by " · ", each a row value led by its
-optional word and drawn as text or, with `format: "datetime"`, as an instant. A
+optional word and drawn as text or, with `format: "date"` or `"datetime"`, as a
+day or an instant. A
 part whose value is missing is left out, and the line is drawn only when one
 part has a value:
 
@@ -686,7 +713,9 @@ no `empty` it draws the add tile alone. `avatar-stack` draws the first
 `maxVisible` avatars, overlapping, then `+N`: `total` (the list's length when
 omitted) minus the avatars drawn. An avatar is its picture at `src`, else the
 person's initials; `hero`'s `avatar` draws the first letter of its `name`. Both
-colour the letters by the name, on the launcher tiles' palette. A `tile-grid` or
+colour the letters by the name, on the launcher tiles' palette. Avatars are
+round; `"shape": "square"` on `hero`'s `avatar` draws a square with rounded
+corners instead, for a logo whose corners a circle would cut. A `tile-grid` or
 `avatar-stack` whose `items` hole resolves to anything but a list draws the
 binding's error panel, never the empty state:
 
@@ -1891,6 +1920,19 @@ const declaration: Pick<AppShellRuntimeConfig, 'viewerTimeZone'> = {
   its own tokens in the served zone. `{now}` is an instant and does not change.
 - ⛔ Not for a workspace or environment console, where everybody shares one
   `today`.
+
+## Customer agents and the plan (host flag)
+
+A host whose plan has no customer agents serves `features.customerAgents: false`
+in its runtime config. The console then says so before the form is filled in:
+
+- The agent list draws a 「Paid feature」 chip, and an 「Upgrade plan」 button
+  where New would be; an empty list draws it once, under its hint. The button opens the served `upgradeUrl` in a new tab; a
+  host that serves none gets no button. Existing agents still open.
+- The create address, opened directly, shows the same above the form and holds
+  Save.
+- Only the literal `false` withholds. A runtime that serves no key has no plan to
+  ask, and its agent pages do not change. The write doors decide either way.
 
 ## Links
 

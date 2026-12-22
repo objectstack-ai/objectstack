@@ -109,8 +109,10 @@ describe('useAiUsage', () => {
 
     async function read(body: unknown) {
       vi.stubGlobal('fetch', vi.fn().mockResolvedValue(okResponse(body)));
-      const { result } = renderHook(() => useAiUsage({ apiBase: '/api/v1/ai' }));
+      const { result, unmount } = renderHook(() => useAiUsage({ apiBase: '/api/v1/ai' }));
       await waitFor(() => expect(result.current.usage !== null || result.current.error !== undefined).toBe(true));
+      // The last reader leaving forgets the shared reading, so a second `read` asks again.
+      unmount();
       return result.current;
     }
 
@@ -153,6 +155,45 @@ describe('useAiUsage', () => {
       expect(r.usage).toEqual(RESP);
       expect(r.usage).not.toHaveProperty('credits');
       expect(r.error).toBeUndefined();
+    });
+
+    // objectstack#43224 — the "AI has stopped" banner (cloud#5835).
+    describe('the banner on `credits`', () => {
+      const SPENT = { ...CREDITS, balance: 0, includedRemaining: 0, purchasedRemaining: 0 };
+      const MEMBER = { audience: 'member', messages: NOTICE.messages };
+      const ADMIN = {
+        audience: 'admin',
+        messages: NOTICE.messages,
+        action: { kind: 'topUp', labels: NOTICE.actionLabels, url: 'https://cloud.example/topup?quantity=10' },
+      };
+
+      it.each([
+        ['a member: the sentence alone', MEMBER],
+        ['an administrator with the one-click address', ADMIN],
+        ['an administrator with no address', { ...ADMIN, action: { kind: 'upgrade', labels: NOTICE.actionLabels } }],
+      ])('reads %s', async (_label, banner) => {
+        const r = await read({ pool: CREDIT_POOL, credits: { ...SPENT, banner } });
+        expect(r.usage?.credits).toEqual({ ...SPENT, banner });
+      });
+
+      it('copies the banner to its declared fields only', async () => {
+        const r = await read({ pool: CREDIT_POOL, credits: { ...SPENT, banner: { ...MEMBER, html: '<b>x</b>' } } });
+        expect(r.usage?.credits?.banner).toEqual(MEMBER);
+      });
+
+      it.each([
+        ['null', null],
+        ['an unknown audience', { ...MEMBER, audience: 'guest' }],
+        ['a sentence missing a language', { ...MEMBER, messages: { en: 'x', zh: 'x', ja: 'x' } }],
+        ['an action that is no object', { ...ADMIN, action: 'topUp' }],
+        ['an unknown kind', { ...ADMIN, action: { ...ADMIN.action, kind: 'call' } }],
+        ['a button label missing a language', { ...ADMIN, action: { ...ADMIN.action, labels: { en: 'x' } } }],
+        ['a script address', { ...ADMIN, action: { ...ADMIN.action, url: 'javascript:alert(1)' } }],
+        ['a relative address', { ...ADMIN, action: { ...ADMIN.action, url: '/billing' } }],
+      ])('drops a malformed banner (%s) on its own: the balance and its notice still stand', async (_label, banner) => {
+        const r = await read({ pool: CREDIT_POOL, credits: { ...SPENT, notice: NOTICE, banner } });
+        expect(r.usage?.credits).toEqual({ ...SPENT, notice: NOTICE });
+      });
     });
 
     // objectstack#41633 step 3 — this environment's month, split (cloud#6014).
@@ -256,5 +297,87 @@ describe('useAiUsage', () => {
       window.dispatchEvent(new CustomEvent(AI_USAGE_REFRESH_EVENT));
     });
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+  });
+
+  // objectstack#43224 — the banner on every page and the chat header draw one
+  // reading, so they cost one request between them.
+  describe('one reading, shared by every reader of an address', () => {
+    /** A server that holds each answer until the test sends it. */
+    function heldServer() {
+      const sends: Array<(body: unknown) => Promise<void>> = [];
+      const fetchMock = vi.fn(
+        () =>
+          new Promise<Response>((resolve) => {
+            sends.push(async (body) => {
+              await act(async () => resolve(okResponse(body)));
+            });
+          }),
+      );
+      vi.stubGlobal('fetch', fetchMock);
+      return { fetchMock, sends };
+    }
+    const at = (fraction: number) => ({ pool: { ...POOL, fraction } });
+    const mount = () => renderHook(() => useAiUsage({ apiBase: '/api/v1/ai' }));
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('readers that mount together, and one that mounts later, get one answer from one request', async () => {
+      const { fetchMock, sends } = heldServer();
+      const a = mount();
+      const b = mount();
+      await sends[0](RESP);
+      expect(a.result.current.usage).toEqual(RESP);
+      expect(b.result.current.usage).toEqual(RESP);
+
+      const late = mount();
+      expect(late.result.current.usage).toEqual(RESP);
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('a nudge asks once for all of them, and a late answer to the earlier request is dropped', async () => {
+      const { fetchMock, sends } = heldServer();
+      const a = mount();
+      const b = mount();
+      act(() => {
+        window.dispatchEvent(new CustomEvent(AI_USAGE_REFRESH_EVENT));
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+
+      await sends[1](at(0.9));
+      await sends[0](at(0.1));
+      expect(a.result.current.usage?.pool.fraction).toBe(0.9);
+      expect(b.result.current.usage?.pool.fraction).toBe(0.9);
+      expect(a.result.current.loading).toBe(false);
+    });
+
+    it('a reader that mounts after the held answer went stale sees it at once and has it asked again', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      const { fetchMock, sends } = heldServer();
+      const a = mount();
+      await sends[0](at(0.1));
+      vi.setSystemTime(Date.now() + 31_000);
+
+      const late = mount();
+      expect(late.result.current.usage?.pool.fraction).toBe(0.1);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      await sends[1](at(0.4));
+      expect(a.result.current.usage?.pool.fraction).toBe(0.4);
+      expect(late.result.current.usage?.pool.fraction).toBe(0.4);
+    });
+
+    it('forgets the reading when its last reader leaves, and stops listening', async () => {
+      const { fetchMock, sends } = heldServer();
+      const a = mount();
+      await sends[0](RESP);
+      a.unmount();
+      window.dispatchEvent(new CustomEvent(AI_USAGE_REFRESH_EVENT));
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+
+      const next = mount();
+      expect(next.result.current.usage).toBeNull();
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
   });
 });

@@ -271,8 +271,9 @@ export type TransformType = z.input<typeof TransformType>;
  *
  * 1. `transform` is a plain {@link TransformType} enum defaulting to `'none'`,
  *    steering a flat `params` bag — and it is the only one of the three that is
- *    ENFORCED: `packages/rest/src/import-mapping.ts` applies it row by row, and
- *    rejects its `javascript` value with a 400 because no server sandbox
+ *    ENFORCED: `applyMappingToRows` (`packages/core/src/utils/import-mapping.ts`)
+ *    applies it row by row, and the import door and both job pulls (connector
+ *    and datasource) refuse its `javascript` value with a 400: no server sandbox
  *    exists. `shared`/`integration` used to declare the same key as a
  *    discriminated union (`FieldMappingTransformSchema`), which nothing ever
  *    executed; #5552 retired it there under ADR-0049, so the key is now live

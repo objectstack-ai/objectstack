@@ -32,6 +32,7 @@
 import chalk from 'chalk';
 import { printStep } from './format.js';
 import { SCHEMA_UPGRADE_CONFIRMATION_REQUIRED } from '@objectstack/metadata-core';
+import { ACCESS_UPGRADE_CONFIRMATION_REQUIRED, readAccessVerdict, type AccessUpgradeStop, type UpgradeStops } from './publish-access-upgrade.js';
 import { renderUpgradePlan, type SchemaUpgradeRefusal, type SchemaUpgradeRefusalFinding } from './upgrade-plan.js';
 import type { PublishRefusal } from './publish-confirm-upgrade.js';
 
@@ -77,13 +78,15 @@ export interface PublishPreview {
   version: string | null;
   /** Set when the install would stop (Q3): the findings and the token that confirms exactly them. */
   wouldStop: SchemaUpgradeRefusal | undefined;
+  /** Set when the install would stop on access findings (`access_verdict`): the same pair for that gate. */
+  accessStop: AccessUpgradeStop | undefined;
   /**
    * The permission widening the version asks for over the installation's
    * grant, by kind (`permissions.widened`); `null` when it asks for none. The
    * install refuses it until it is accepted.
    */
   widenedPermissions: Record<string, string[]> | null;
-  /** The readings the control plane could not get from the environment (`environment`, `renames`). */
+  /** The readings the control plane could not get from the environment (`environment`, `renames`, `access`). */
   unavailable: string[];
 }
 
@@ -103,12 +106,14 @@ export function readDryRunAnswer(body: any): PublishPreview | undefined {
     previousVersion: typeof data.previous_version === 'string' ? data.previous_version : null,
     version: typeof data.version === 'string' ? data.version : null,
     wouldStop,
+    accessStop: readAccessVerdict(data.access_verdict),
     widenedPermissions: data.permissions?.requires_reconsent === true && data.permissions?.widened && typeof data.permissions.widened === 'object'
       ? data.permissions.widened as Record<string, string[]>
       : null,
     unavailable: [
       ...(data.environment_unavailable ? ['environment'] : []),
       ...(data.renames_unavailable ? ['renames'] : []),
+      ...(data.access_adjustments_unavailable ? ['access'] : []),
     ],
   };
 }
@@ -118,6 +123,7 @@ export function printPublishPreview(preview: PublishPreview, manifestId: string,
   console.log('');
   if (!preview.plan) {
     printStep(`Upgrade plan for ${where}: a first install of ${manifestId}, so there is nothing installed to compare with.`);
+    if (preview.unavailable.includes('access')) console.log(ACCESS_UNREAD_LINE);
     return;
   }
   printStep(`Upgrade plan for ${where}: ${manifestId} ${preview.previousVersion ?? '?'} → ${preview.version ?? '?'}`);
@@ -136,6 +142,9 @@ export function permissionLines(preview: PublishPreview): string[] {
   ];
 }
 
+const ACCESS_UNREAD_LINE = '  Not every access choice made in the environment could be read, so a change to one may be missing here; '
+  + 'the install asks again, and stops if the environment cannot answer.';
+
 /** One line per reading the control plane could not get; a missing reading is never shown as zero rows. */
 export function unavailableLines(preview: PublishPreview): string[] {
   const lines: string[] = [];
@@ -145,6 +154,7 @@ export function unavailableLines(preview: PublishPreview): string[] {
   if (preview.unavailable.includes('renames')) {
     lines.push('  Whether the environment can carry the declared renames could not be read; the install waits until it can.');
   }
+  if (preview.unavailable.includes('access')) lines.push(ACCESS_UNREAD_LINE);
   return lines;
 }
 
@@ -163,19 +173,28 @@ export function printDeclaredRenames(preview: PublishPreview | undefined): void 
   for (const line of lines) console.log(`    ${line}`);
 }
 
+/** The stops a dry run found, of either kind. */
+export function previewStops(preview: PublishPreview): UpgradeStops {
+  return { access: preview.accessStop, schema: preview.wouldStop };
+}
+
 /**
  * The stop the real POST would answer, read off the dry run: the same status,
  * code, findings and token, so `os deploy` asks and `--json` reports the stop
  * exactly as it does for the control plane's own refusal (a script keyed on
  * `refusal.code` still matches) — and no version or install was sent.
- * `details.fromDryRun: true` says the dry run predicted it.
+ * `details.fromDryRun: true` says the dry run predicted it. With both kinds of
+ * finding the code and details are the access gate's, which the control plane
+ * judges first; both stops are carried beside them.
  */
-export function previewRefusal(preview: PublishPreview, manifestId: string): PublishRefusal {
-  const stop = preview.wouldStop!;
+export function previewRefusal(preview: PublishPreview, manifestId: string, stops: UpgradeStops): PublishRefusal {
+  const stop = (stops.access ?? stops.schema)!;
   return {
     status: 409,
-    code: SCHEMA_UPGRADE_CONFIRMATION_REQUIRED,
-    message: `The dry run says the upgrade of ${manifestId} would change stored fields in a way the schema sync does not carry.`,
+    code: stops.access ? ACCESS_UPGRADE_CONFIRMATION_REQUIRED : SCHEMA_UPGRADE_CONFIRMATION_REQUIRED,
+    message: stops.access
+      ? `The dry run says the upgrade of ${manifestId} would change what access choices made in the environment cover.`
+      : `The dry run says the upgrade of ${manifestId} would change stored fields in a way the schema sync does not carry.`,
     details: {
       manifest_id: manifestId,
       previous_version: preview.previousVersion,
@@ -184,6 +203,7 @@ export function previewRefusal(preview: PublishPreview, manifestId: string): Pub
       findings: stop.findings,
       fromDryRun: true,
     },
-    schemaUpgrade: stop,
+    schemaUpgrade: stops.schema,
+    accessUpgrade: stops.access,
   };
 }

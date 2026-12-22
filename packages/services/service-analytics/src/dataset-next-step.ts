@@ -31,7 +31,9 @@ import type { DatasetTermNamedField } from './dataset-term-matcher.js';
  * nothing else: `nextStep` from that answer's catalogue entries (their
  * `matches`, and the labels of the members they list) and its `candidates`,
  * `sourceLine` from the answer's `provenance` (and, for the fields its filter
- * names, the labels of the dimensions the caller may use). A withheld member, an
+ * names, the labels of the dimensions the caller may use), the date windows the
+ * caller sent and the fact that a row restriction applied, never which one. A
+ * withheld member, an
  * `internal`-field member and a dataset the caller may not query are not in
  * that answer, so no sentence can name them (ADR-0149 D2, ADR-0100). The
  * caller's own terms are quoted back as sent.
@@ -323,6 +325,16 @@ interface DatasetToolCopy {
   readonly source: (measures: readonly string[], dataset: string, dimensions: readonly string[]) => string;
   /** [#42678] After `source`: the caller's runtime filter, its own separator included. */
   readonly sourceFilter: (filter: string) => string;
+  /** [#42678] After `source`: the date windows, each `label` and its range, separator included. */
+  readonly sourceWindows: (windows: readonly string[]) => string;
+  /** One explicit window: both bounds, as sent. */
+  readonly sourceRange: (start: string, end: string) => string;
+  /**
+   * [#42678] Closes the line when a row restriction applied, separator
+   * included: the words `aggregate_records`' line closes with
+   * (`object-query-source.ts`, `@objectstack/mcp`).
+   */
+  readonly sourceRestricted: string;
 }
 
 const COPY: Readonly<Record<NextStepLocale, DatasetToolCopy>> = {
@@ -355,6 +367,9 @@ const COPY: Readonly<Record<NextStepLocale, DatasetToolCopy>> = {
     leftFallbackTail: 'For those words, use the object query tools (query_records, aggregate_records) and say in the answer that no governed metric was used for them.',
     source: (ms, ds, dims) => `${ms.length === 1 ? 'Metric' : 'Metrics'}: ${ms.join(', ')} (dataset: ${ds})${dims.length > 0 ? `; grouped by: ${dims.join(', ')}` : ''}`,
     sourceFilter: (f) => `; filter: ${f}`,
+    sourceWindows: (ws) => `; dates: ${ws.join(', ')}`,
+    sourceRange: (start, end) => `${start} to ${end}`,
+    sourceRestricted: '; only records visible to you',
   },
   'zh-Hans': {
     sentenceGap: '',
@@ -385,6 +400,9 @@ const COPY: Readonly<Record<NextStepLocale, DatasetToolCopy>> = {
     leftFallbackTail: '这些词改用对象查询工具（query_records、aggregate_records），并在回答中注明它们未使用治理指标（非指标口径）。',
     source: (ms, ds, dims) => `指标：${ms.join('、')}（数据集：${ds}）${dims.length > 0 ? `；维度：${dims.join('、')}` : ''}`,
     sourceFilter: (f) => `；筛选条件：${f}`,
+    sourceWindows: (ws) => `；日期范围：${ws.join('、')}`,
+    sourceRange: (start, end) => `${start} 至 ${end}`,
+    sourceRestricted: '；仅含你可见的记录',
   },
   'zh-Hant': {
     sentenceGap: '',
@@ -415,6 +433,9 @@ const COPY: Readonly<Record<NextStepLocale, DatasetToolCopy>> = {
     leftFallbackTail: '這些詞改用物件查詢工具（query_records、aggregate_records），並在回答中註明它們未使用治理指標（非指標口徑）。',
     source: (ms, ds, dims) => `指標：${ms.join('、')}（資料集：${ds}）${dims.length > 0 ? `；維度：${dims.join('、')}` : ''}`,
     sourceFilter: (f) => `；篩選條件：${f}`,
+    sourceWindows: (ws) => `；日期範圍：${ws.join('、')}`,
+    sourceRange: (start, end) => `${start} 至 ${end}`,
+    sourceRestricted: '；僅含你可見的記錄',
   },
   ja: {
     sentenceGap: '',
@@ -445,6 +466,9 @@ const COPY: Readonly<Record<NextStepLocale, DatasetToolCopy>> = {
     leftFallbackTail: 'これらの語にはオブジェクトのクエリツール（query_records、aggregate_records）を使い、管理された指標を使っていないことを回答に明記してください。',
     source: (ms, ds, dims) => `指標：${ms.join('、')}（データセット：${ds}）${dims.length > 0 ? `；ディメンション：${dims.join('、')}` : ''}`,
     sourceFilter: (f) => `；条件：${f}`,
+    sourceWindows: (ws) => `；期間：${ws.join('、')}`,
+    sourceRange: (start, end) => `${start} から ${end} まで`,
+    sourceRestricted: '；あなたが閲覧できるレコードのみ',
   },
 };
 
@@ -775,17 +799,30 @@ export function composeDatasetNextStep(source: DatasetNextStepSource): DatasetNe
 /**
  * [#42678] The longest `sourceLine` a filter may bring it to, the object
  * tools' budget for the same line (`SOURCE_LINE_MAX`, `@objectstack/mcp`). Only
- * the filter is shortened to keep to it; the metrics, the dataset and the
- * groupings are written whole, as they are without a filter.
+ * the filter is shortened to keep to it; everything else the line states is
+ * written whole, as it is without a filter.
  */
 const FILTERED_SOURCE_LINE_MAX = 280;
+
+/** [#42678] What the `sourceLine` states beside `provenance`; every member left out states nothing. */
+export interface DatasetSourceFacts {
+  /** The label each field the runtime filter names may be shown by. */
+  readonly fieldLabels?: ReadonlyMap<string, string>;
+  /** The `dateRange` of each `timeDimensions` entry that carries one, as sent. */
+  readonly windows?: readonly { readonly dimension: string; readonly dateRange: string | readonly string[] }[];
+  /** The dimensions of `provenance` that only carry a window: not groupings of the answer. */
+  readonly ungrouped?: ReadonlySet<string>;
+  /** Whether a row-level restriction applied to the records behind the figures. */
+  readonly rowsRestricted?: boolean;
+}
 
 /**
  * [ADR-0149 M1 note] `query_dataset`'s `sourceLine`: the answer's
  * `provenance` as one line to cite — each measure's label and the dataset's
- * label, then each dimension's label, then the caller's own runtime filter —
- * in the caller's language. Composed from `provenance`, which names only the
- * members the selection asked for and the service answered, after the query ran.
+ * label, then each grouping's label, then the date windows, then the caller's
+ * own runtime filter, then the row restriction — in the caller's language.
+ * Composed from `provenance`, which names only the members the selection asked
+ * for and the service answered, and `facts`, after the query ran.
  *
  * [#42678] The filter is the caller's own condition as compact JSON, the form
  * the object tools' source line writes: operators, values and relative-date
@@ -794,25 +831,35 @@ const FILTERED_SOURCE_LINE_MAX = 280;
  * filter, or an empty one, leaves the line as it was. A filter too long for
  * the line is cut and ends in `…`; `provenance.runtimeFilter` carries it whole.
  *
- * The line does not say whether row-level access narrowed the rows behind the
- * figure: `provenance` does not carry that.
+ * [#42678] A window is written by its dimension's label and its bounds, preset
+ * name or date tokens as sent, like the filter's. The row restriction is stated
+ * when one applied to this caller's answer or cannot be ruled out
+ * (`dataset-row-restriction.ts`): two callers with different totals are then
+ * cited by two lines, and a caller known to be unrestricted is not told the
+ * figure is partial. `provenance` carries neither fact.
  */
 export function composeDatasetSourceLine(
   provenance: DatasetProvenance,
   locales: readonly (string | undefined)[],
-  fieldLabels: ReadonlyMap<string, string> = new Map(),
+  facts: DatasetSourceFacts = {},
 ): string {
   const copy = COPY[datasetToolSentenceLocale(locales)];
+  const dimensions = provenance.dimensions ?? [];
+  const windows = (facts.windows ?? []).map(({ dimension, dateRange }) => {
+    const label = dimensions.find((d) => d.name === dimension)?.label ?? dimension;
+    return `${label} ${typeof dateRange === 'string' ? dateRange : copy.sourceRange(dateRange[0], dateRange[1])}`;
+  });
   const line = copy.source(
     provenance.measures.map((m) => m.label),
     provenance.dataset.label,
-    (provenance.dimensions ?? []).map((d) => d.label),
-  );
+    dimensions.filter((d) => !facts.ungrouped?.has(d.name)).map((d) => d.label),
+  ) + (windows.length > 0 ? copy.sourceWindows(windows) : '');
+  const close = facts.rowsRestricted ? copy.sourceRestricted : '';
   const filter = provenance.runtimeFilter;
-  if (!isPlainRecord(filter) || Object.keys(filter).length === 0) return line;
-  const text = JSON.stringify(withFieldLabels(filter, unambiguousLabels(filter, fieldLabels)));
-  const room = FILTERED_SOURCE_LINE_MAX - Array.from(line + copy.sourceFilter('')).length;
-  return line + copy.sourceFilter(cutText(text, room));
+  if (!isPlainRecord(filter) || Object.keys(filter).length === 0) return line + close;
+  const text = JSON.stringify(withFieldLabels(filter, unambiguousLabels(filter, facts.fieldLabels ?? new Map())));
+  const room = FILTERED_SOURCE_LINE_MAX - Array.from(line + copy.sourceFilter('') + close).length;
+  return line + copy.sourceFilter(cutText(text, room)) + close;
 }
 
 /** `text` in at most `max` code points, a cut one ending in `…`; never less than that mark. */

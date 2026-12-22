@@ -96,6 +96,7 @@ import {
     agentSkillPackageOf,
 } from '@objectstack/metadata-core';
 import { objectBodyAsJudged } from './object-write-own-extensions.js';
+import { hierarchyScopeUserMessage } from './runtime-authoring-gate.user-text.js';
 
 /**
  * The structured issue shape a 422 carries — D3's "reuse the Zod envelope".
@@ -682,6 +683,11 @@ export function hierarchyScopeUnenforcedSentence(finding: string): string {
  * `false`. `error` on an `active` write, `warning` on a draft; the message and
  * hint are the same on both.
  *
+ * `userMessage` is the same finding for the person who wrote the set, in the
+ * request's language (`runtime-authoring-gate.user-text.ts`). It names the set
+ * and the object by label, else by API name; a draft reads no objects, so
+ * there the object is named by API name.
+ *
  * PURE — resolver presence arrives as an argument. Absent (a host with no
  * service registry, such as the CLI) nothing is judged: `defineStack` is that
  * host's door.
@@ -695,10 +701,16 @@ export function findHierarchyScopeCapabilityGaps(args: {
     body: unknown;
     /** Is a hierarchy resolver mounted on this runtime? Absent = unknown, nothing judged. */
     hierarchyResolverMounted?: boolean;
+    /** The objects the write is judged against, read for their labels only. */
+    objects?: readonly unknown[];
+    /** The locales `userMessage` is composed in, in ladder order. Absent = `en`. */
+    userTextLocales?: readonly (string | undefined)[];
 }): RuntimeAuthoringIssue[] {
     if (args.type !== 'permission' || args.hierarchyResolverMounted !== false || !isRec(args.body)) return [];
     const body = args.body;
     const setName = typeof body.name === 'string' && body.name ? body.name : args.name;
+    const labelOf = (doc: unknown, fallback: string): string =>
+        isRec(doc) && typeof doc.label === 'string' && doc.label.trim() !== '' ? doc.label : fallback;
     return findHierarchyScopeGrants([{ ...body, name: setName }]).map((g) => ({
         severity: args.state === 'active' ? 'error' : 'warning',
         rule: HIERARCHY_SCOPE_CAPABILITY_REQUIRED,
@@ -708,6 +720,12 @@ export function findHierarchyScopeCapabilityGaps(args: {
         hint:
             `Set ${g.key} to 'own' or 'org', or publish this permission set on a runtime that mounts the ` +
             `enterprise hierarchy resolver (\`hierarchy-security\`).`,
+        userMessage: hierarchyScopeUserMessage({
+            permissionSet: labelOf(body, setName),
+            object: labelOf(args.objects?.find((o) => isRec(o) && o.name === g.object), g.object),
+            key: g.key,
+            scope: g.scope,
+        }, args.userTextLocales ?? []),
     }));
 }
 
@@ -1561,6 +1579,16 @@ export function evaluateRuntimeAuthoringGate(args: {
      */
     storedObjectExtensions?: readonly StoredObjectExtension[];
     /**
+     * [#42541] On an `object_extension` write: the written package's own
+     * published extension of the target, as the registry holds it. A fact only
+     * the host holds, of the #6285 kind. `objects` carries the target without
+     * it (the write replaces it); the shared rules that locate a finding on
+     * another entry read the stored universe with it put back, so a dataset
+     * that was ungrouped before the write is not charged to it. Absent for a
+     * package's first extension of the target.
+     */
+    liveObjectExtension?: StoredObjectExtension;
+    /**
      * The node types the host's automation engine runs, stated only once the
      * engine's vocabulary is SEALED (`getSealedNodeTypeVocabulary()`). A fact
      * only the host holds, of the #6285 kind: handed to the shared rules, where
@@ -1653,6 +1681,8 @@ export function evaluateRuntimeAuthoringGate(args: {
         ...(args.hierarchyResolverMounted !== undefined
             ? { hierarchyResolverMounted: args.hierarchyResolverMounted }
             : {}),
+        objects: mergePendingDeclarations(args.objects ?? [], args.pending?.objects),
+        ...(args.userTextLocales !== undefined ? { userTextLocales: args.userTextLocales } : {}),
     });
 
     // D1 — drafts are never gated. Publishing one runs this same function.
@@ -1731,6 +1761,9 @@ export function evaluateRuntimeAuthoringGate(args: {
             : {}),
         ...(args.storedObjectExtensions !== undefined
             ? { storedObjectExtensions: args.storedObjectExtensions }
+            : {}),
+        ...(args.liveObjectExtension !== undefined
+            ? { liveObjectExtension: args.liveObjectExtension }
             : {}),
         ...(args.flowNodeTypeVocabulary !== undefined
             ? { flowNodeTypeVocabulary: args.flowNodeTypeVocabulary }

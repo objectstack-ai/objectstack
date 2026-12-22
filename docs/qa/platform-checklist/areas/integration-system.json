@@ -2520,7 +2520,7 @@
       "title": "Setup → Datasources federation UI (ADR-0015 §6.4): SchemaBrowser mirrors the remote-table listing, ImportObjectDialog lands a REAL object through the metadata channel, Refresh catalog and ValidationPanel drive the three previously-uncovered federation routes (import / refresh-catalog / validate) behind their capability floors",
       "since": "v16",
       "status": "active",
-      "revision": 9,
+      "revision": 10,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -2546,10 +2546,10 @@
         "type the datasource's engine EDIT route directly, /_console/apps/setup/metadata/datasource/showcase_external — no entry from the Setup list reaches it: Setup → Datasources (…/metadata/datasource, which the left-nav names, objectui#3660/register.ts) is the custom DatasourceResourcePage list, whose rows offer Test / Sync objects / Edit / Delete and neither open the item nor render the panel (objectui DatasourceResourcePage.tsx, at the sweep pin 4016370a and the shipped pin 12dc7b47c340; QA run #24615). On the edit route the ExternalDatasourcePanel renders (DatasourcePreview.tsx keys it off schemaMode !== 'managed') with the schemaMode badge and the read-only/writes-allowed pill; screenshot FIRST, then read the DOM",
         "Tables tab: SchemaBrowser loads the remote tables (mount + explicit Refresh only — never a timer); compare the rendered list name-by-name and columnCount-by-columnCount against the pre-captured listing",
         "header 'Refresh catalog': click it and capture the POST /api/v1/datasources/showcase_external/external/refresh-catalog on the network; the snapshot timestamp renders from the returned catalog.snapshotAt",
-        "Import: pick customers → ImportObjectDialog fires POST.../external/tables/customers/draft, renders the suggested name, any review flags, and the generated *.object.ts source; click 'Import as Object' and capture the PUT /api/v1/meta/object/<name> it performs (the UI's import door IS the metadata channel — api.ts importObjectDraft); confirm the object now exists over GET /api/v1/meta and answers a read-only /data query against the external rows",
-        "the server-side import twin: POST /api/v1/datasources/showcase_external/external/tables/orders/import (a second, scratch import) → 201 { object }; confirm it too landed and is queryable; then delete/clean up both imported objects. The two land in different places: the twin lands as showcase_custom_orders in the customization pair com.example.showcase.custom (its name prefixed with the pair's namespace), while the UI import of step 4 lands package-less as showcase_customers, so the twin's cleanup DELETE names ?package=com.example.showcase.custom (QA run #33853)",
+        "Import: pick customers → ImportObjectDialog fires POST.../external/tables/customers/draft, renders the suggested name, any review flags, and the generated *.object.ts source; click 'Import as Object' and capture the POST /api/v1/datasources/showcase_external/external/tables/customers/import it performs (api.ts importRemoteTable: the server picks the package, and the console names none); the dialog then names the object the SERVER saved, showcase_custom_customers in com.example.showcase.custom, which is not the draft's showcase_customers; confirm the object now exists over GET /api/v1/meta and answers a read-only /data query against the external rows. Then tick two tables, press 'Import selected (2)' and read 'Imported 2 of 2 tables as objects.'",
+        "the same import door over HTTP: POST /api/v1/datasources/showcase_external/external/tables/orders/import (a scratch import) → 201 { object }; confirm it too landed and is queryable; then delete/clean up both imported objects. Both land in the customization pair com.example.showcase.custom, their names prefixed with the pair's namespace (showcase_custom_customers, showcase_custom_orders), so each cleanup DELETE names ?package=com.example.showcase.custom",
         "Validation tab: run validation; capture POST .../external/validate → { ok, results } (URL-scoped work, #10537) and compare the rendered per-object verdict rows against it; on the in-sync stock fixture expect all-green; if an induced-drift scratch copy is available, confirm each reported diff kind renders with its DIFF_LABEL text",
-        "the floor, both sides: replay tables + validate as the no-capability session (403 PERMISSION_DENIED naming manage_platform_settings) and import + refresh-catalog as the same session (403 PERMISSION_DENIED naming manage_platform_settings AND manage_metadata — a write requires the read capability as well as FEDERATION_WRITE_CAPABILITY), plus one anonymous probe of each family (401 UNAUTHENTICATED, decided before any service lookup); also probe the UI import door's floor: the no-capability session's PUT /api/v1/meta/object/<name> refuses 403 FORBIDDEN 'Saving a metadata item requires the `manage_metadata` capability.' (packages/metadata-core/src/meta-write-capability.ts#metaWriteCapabilityVerdict, the item save door's sentence; 'Rewriting stored metadata …' is POST /meta/_migrate-stored's, and the federation routes answer PERMISSION_DENIED)",
+        "the floor, both sides: replay tables + validate as the no-capability session (403 PERMISSION_DENIED naming manage_platform_settings) and import + refresh-catalog as the same session (403 PERMISSION_DENIED naming manage_platform_settings AND manage_metadata — a write requires the read capability as well as FEDERATION_WRITE_CAPABILITY), plus one anonymous probe of each family (401 UNAUTHENTICATED, decided before any service lookup); also probe the item save door's floor: the no-capability session's PUT /api/v1/meta/object/<name> refuses 403 FORBIDDEN 'Saving a metadata item requires the `manage_metadata` capability.' (packages/metadata-core/src/meta-write-capability.ts#metaWriteCapabilityVerdict, the item save door's sentence; 'Rewriting stored metadata …' is POST /meta/_migrate-stored's, and the federation routes answer PERMISSION_DENIED)",
         "run the objectui api.test.ts 503 cases (acceptance[6]). ONLY on a deliberately unwired boot (see knownGaps), also drive the Tables tab into the 503 and record that the designed 'Federation is not enabled on this server.' state renders"
       ],
       "acceptance": [
@@ -2566,9 +2566,9 @@
           "evidence": "screenshot + API read, diffed"
         },
         {
-          "clause": "the import chain lands a REAL object through the metadata channel: the dialog's draft (POST.../tables/:remote/draft) renders name + review flags + generated source, and 'Import as Object' persists via PUT /api/v1/meta/object/<name> (api.ts) — after which the object exists in /meta, is bound to showcase_external, and answers a federated read-only /data query; the server-side twin POST.../tables/:remote/import (201 { object }, refusals 400 EXTERNAL_IMPORT_ERROR) lands the same way — two doors, one metadata channel, both behind the manage_metadata floor",
+          "clause": "the import chain lands a REAL object through the metadata channel: the dialog's draft (POST.../tables/:remote/draft) renders name + review flags + generated source, and 'Import as Object' and 'Import selected' both save via POST.../tables/:remote/import (api.ts importRemoteTable; 201 { object }, refusals 400 EXTERNAL_IMPORT_ERROR) — after which the object exists in /meta in a writable package the server chose, is bound to showcase_external, and answers a federated read-only /data query; one import door, behind the manage_platform_settings and manage_metadata floor",
           "oracle": "api",
-          "verify": "the captured PUT + the post-import GET /meta and /data reads; the twin route at external-datasource-routes.ts; the dialog flow in ImportObjectDialog.tsx (draft → review → PUT)",
+          "verify": "the captured POST + the post-import GET /meta and /data reads; the route at external-datasource-routes.ts; the dialog flow in ImportObjectDialog.tsx (draft → review → import)",
           "evidence": "the network captures + the post-import meta/data reads"
         },
         {
@@ -2584,7 +2584,7 @@
           "evidence": "the response + the rendered rows (and the unlabelled-kind capture if drift/outage was induced)"
         },
         {
-          "clause": "the floor holds on BOTH sides for all three newly-covered routes: anonymous → 401 UNAUTHENTICATED before any service lookup (#9686 shouldDenyAnonymous); the no-capability session → 403 PERMISSION_DENIED naming manage_platform_settings on validate (read) and both manage_platform_settings and manage_metadata on import/refresh-catalog (write: FEDERATION_WRITE_CAPABILITY on top of the read capability); and the UI's own import door (PUT /meta/object) refuses the same session server-side — the dialog's success path must be unreachable for an unentitled operator by anything but pixels",
+          "clause": "the floor holds on BOTH sides for all three newly-covered routes: anonymous → 401 UNAUTHENTICATED before any service lookup (#9686 shouldDenyAnonymous); the no-capability session → 403 PERMISSION_DENIED naming manage_platform_settings on validate (read) and both manage_platform_settings and manage_metadata on import/refresh-catalog (write: FEDERATION_WRITE_CAPABILITY on top of the read capability); and the item save door (PUT /meta/object) refuses the same session server-side — the dialog's success path must be unreachable for an unentitled operator by anything but pixels",
           "oracle": "api",
           "verify": "the probes of step 8 against refuseFederationRequest (external-datasource-routes.ts — 'read' for validate, 'write' for import/refresh) and the /meta manage_metadata gate (rest-server.ts)",
           "evidence": "the 401/403 responses, keyed by route and persona"
@@ -2614,7 +2614,7 @@
         "ref": "ui/packages/app-shell/src/views/metadata-admin/external/api.test.ts, for acceptance[6] ONLY: the 503 SERVICE_UNAVAILABLE → ExternalServiceUnavailableError cases. The Console builds from this repository's ui/ tree (`pnpm console:build`), so run it on the run subject sha (`pnpm --filter @object-ui/app-shell test`) and cite the output; every other clause still needs the run. packages/rest/src/external-datasource-routes-auth-guard.test.ts corroborates acceptance[5] and negative[2] below HTTP (the federation handlers captured off a fake server and called with a fake auth service; no adapter, no served stack)"
       },
       "source": [
-        "objectui packages/app-shell/src/views/metadata-admin/external/api.ts (the five-route client; the 503 detector, which reads the envelope since objectui#11628; listRemoteTables/generateObjectDraft/refreshCatalog/validateDatasource/importObjectDraft — the import door is PUT /api/v1/meta/object/:name)",
+        "objectui packages/app-shell/src/views/metadata-admin/external/api.ts (the five-route client; the 503 detector, which reads the envelope since objectui#11628; listRemoteTables/generateObjectDraft/refreshCatalog/validateDatasource/importRemoteTable)",
         "objectui packages/app-shell/src/views/metadata-admin/external/{SchemaBrowser,ImportObjectDialog,ValidationPanel,ExternalDatasourcePanel}.tsx (the P5 surfaces; ValidationPanel.tsx DIFF_LABEL_KEY total over the imported spec union — the #4115 recurrence guard, 'unreachable' included) + previews/DatasourcePreview.tsx (panel keyed off schemaMode !== 'managed')",
         "objectui packages/app-shell/src/views/metadata-admin/datasource/register.ts (Setup → Datasources = the engine route; left-nav names it directly, objectui#3660)",
         "packages/rest/src/external-datasource-routes.ts#refuseFederationRequest (the five-route family), (import → 201 { object }, EXTERNAL_IMPORT_ERROR), (refresh-catalog), (validate, #10537 URL-scoped), (refuseFederationRequest — read=manage_platform_settings, write=manage_metadata, #9686 anonymous floor), (the 503 envelope)",
@@ -2676,6 +2676,12 @@
           "date": "2026-11-15",
           "change": "step-text correction, no clause change. steps[5]: the server-side twin import lands as showcase_custom_orders in com.example.showcase.custom while the UI import lands package-less, so the twin's cleanup names ?package=. Source records: QA record #33853 (comment 6894307378) on #33761. Batch D of the #33761 close-out, card #33966",
           "ref": "#33984"
+        },
+        {
+          "revision": 10,
+          "date": "2026-12-22",
+          "change": "steps[4], steps[5], steps[7], acceptance[2] (clause, verify), acceptance[5].clause and source[0]: the console's import moved from PUT /api/v1/meta/object/NAME, which named no package and was refused 422 WRITABLE_PACKAGE_REQUIRED (QA run #42775), to the server's POST …/tables/REMOTE/import. The UI and HTTP imports now land in the same package under the same names, and 'Import selected' joins the clause. The /meta save door's floor probe stays, named as the item save door",
+          "ref": "#42791"
         }
       ]
     },

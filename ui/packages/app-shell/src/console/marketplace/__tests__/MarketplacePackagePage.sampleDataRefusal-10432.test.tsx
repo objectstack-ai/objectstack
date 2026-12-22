@@ -30,6 +30,8 @@
  */
 
 import '@testing-library/jest-dom/vitest';
+// The page's source loads this module on demand; loading it here keeps the load out of a case's own time limit.
+import '@objectstack/formula/eval-permissions';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
@@ -208,5 +210,18 @@ describe('CONTROL: INTERNAL_ERROR keeps today\'s retryable behaviour', () => {
     const { reseed, purge } = await openMenu();
     await waitFor(() => expect(reseed).not.toHaveAttribute('aria-disabled'));
     expect(purge).not.toHaveAttribute('aria-disabled');
+  });
+});
+
+describe('a cloud purge is confirmed in its own words (objectstack#43160)', () => {
+  it('it never promises that added records stay: the control plane keeps no sample row for them', async () => {
+    render(<MarketplacePackagePage />);
+
+    fireEvent.click((await openMenu()).purge);
+
+    const dialog = await screen.findByTestId('purge-sample-data-dialog');
+    expect(dialog).toHaveTextContent('«marketplace.detail.purgeConfirmCloud»');
+    expect(dialog).not.toHaveTextContent('«marketplace.detail.purgeConfirm»');
+    expect(purgeSampleData).not.toHaveBeenCalled();
   });
 });

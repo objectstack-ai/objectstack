@@ -386,8 +386,8 @@ describe('query_dataset', () => {
     expect((dataset as { name: string }).name).toBe('pipeline');
     expect(selection).toEqual({ ...input.selection, limit: 51 });
     expect(context).toBe(ME);
-    // [query_dataset totalGroups] The one option the tool hands down: the group-count request.
-    expect(Object.keys(options ?? {})).toEqual(['groupCount']);
+    // The two slots the tool hands down: the group count (`totalGroups`) and, [#42678], the row restriction.
+    expect(Object.keys(options ?? {})).toEqual(['groupCount', 'rowRestriction']);
 
     expect(out.provenance).toEqual({
       kind: 'dataset',
@@ -1966,6 +1966,204 @@ describe('[#42678] query_dataset sourceLine — the filter the figure was comput
     expect(line.startsWith(bare)).toBe(true);
     expect(line).toContain('{"Sales stage":{"$in":["阶段_0"');
     expect(line.endsWith('…')).toBe(true);
+  });
+});
+
+/**
+ * [#42678] Two callers with different totals, and one caller over two periods,
+ * used to be cited by one identical line. Over a real engine, so the totals the
+ * lines stand for differ because the row restriction and the window did it.
+ * What is pinned is which facts the line carries and for whom, never the words.
+ */
+describe('[#42678] query_dataset sourceLine — the row restriction and the date window behind the figure', () => {
+  const ORDER = 'os_sl_order';
+  const ACCOUNT = 'os_sl_account';
+  const LEDGER = 'os_sl_ledger';
+  const FIELDS = {
+    [ORDER]: {
+      owner: { name: 'owner', type: 'text' },
+      account: { name: 'account', type: 'lookup', reference: ACCOUNT },
+      amount: { name: 'amount', type: 'number' },
+      closed_on: { name: 'closed_on', type: 'date' },
+    },
+    [ACCOUNT]: { region: { name: 'region', type: 'text' } },
+    [LEDGER]: { owner: { name: 'owner', type: 'text' }, amount: { name: 'amount', type: 'number' } },
+  };
+  const ORDERS = {
+    name: 'sl_orders',
+    label: 'Orders',
+    object: ORDER,
+    include: ['account'],
+    dimensions: [
+      { name: 'closed_on', label: 'Close date', field: 'closed_on', type: 'date' },
+      { name: 'region', label: 'Region', field: 'account.region', type: 'string' },
+    ],
+    measures: [
+      { name: 'total', label: 'Total', aggregate: 'sum', field: 'amount' },
+      { name: 'emea_total', label: 'EMEA total', aggregate: 'sum', field: 'amount', filter: { owner: 'u_rep' } },
+    ],
+  };
+  const REP = { userId: 'u_rep', tenantId: 'org_a' } as ExecutionContext;
+  /** Restricted on the related object alone. */
+  const PARTNER = { userId: 'u_partner', tenantId: 'org_a' } as ExecutionContext;
+  const names = (object: string) => ['id', ...Object.keys(FIELDS[object as keyof typeof FIELDS] ?? {})];
+  const rowSecurity = {
+    getReadFilter: async (object: string, ctx?: ExecutionContext) => {
+      if (object === ORDER && ctx?.userId === 'u_rep') return { owner: 'u_rep' };
+      if (object === ACCOUNT && ctx?.userId === 'u_partner') return { region: 'emea' };
+      return undefined;
+    },
+    canReadObject: () => true,
+    getReadableFields: async (object: string) => names(object),
+    getQueryableFields: async (object: string) => names(object),
+  };
+  let engine: ObjectQL;
+  let service: AnalyticsService;
+
+  beforeAll(async () => {
+    engine = new ObjectQL({ logger: tgQuiet } as never);
+    engine.registerDriver(new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true } as never) as never, true);
+    await engine.init();
+    for (const [name, fields] of Object.entries(FIELDS)) {
+      engine.registry.registerObject({ name, label: name, fields } as never, '@objectstack/service-analytics');
+    }
+    await engine.syncSchemas();
+    await installDefaultOrganization(engine as never);
+    await engine.insert(ACCOUNT, { id: 'a1', region: 'emea' } as never);
+    await engine.insert(ACCOUNT, { id: 'a2', region: 'apac' } as never);
+    for (const row of [
+      { id: 'o1', owner: 'u_rep', account: 'a1', amount: 65, closed_on: '2026-07-10' },
+      { id: 'o2', owner: 'u_other', account: 'a2', amount: 35, closed_on: '2026-08-10' },
+      { id: 'o3', owner: 'u_other', account: 'a1', amount: 900, closed_on: '2026-11-10' },
+    ]) await engine.insert(ORDER, row as never);
+    const registered: Record<string, unknown> = {};
+    await new AnalyticsServicePlugin({} as never).init({
+      getService: (name: string) => (name === 'data' ? engine : name === 'security' ? rowSecurity : registered[name]),
+      registerService: (name: string, svc: unknown) => { registered[name] = svc; },
+      replaceService: (name: string, svc: unknown) => { registered[name] = svc; },
+      hook: () => {},
+      logger: tgQuiet,
+    } as never);
+    service = registered.analytics as AnalyticsService;
+  });
+  afterAll(async () => {
+    try { await engine?.destroy(); } catch { /* noop */ }
+  });
+
+  const ask = async (selection: Record<string, unknown>, ctx: ExecutionContext = ADMIN, analytics: unknown = service) => {
+    const out = await createDatasetTools({ analytics, loadDatasets: async () => [ORDERS] }).queryDataset(
+      { datasetName: ORDERS.name, selection: { measures: ['total'], ...selection } },
+      ctx,
+    );
+    expect(QueryDatasetOutputSchema.safeParse(out).success).toBe(true);
+    return { total: Number(out.rows[0]?.total), line: out.sourceLine! };
+  };
+  /** What a restricted caller's line adds, in `ctx`'s language: read off the producer, so no wording is pinned. */
+  const caveat = (ctx: ExecutionContext) => {
+    const provenance = { kind: 'dataset' as const, dataset: { name: 'd', label: 'D' }, measures: [{ name: 'm', label: 'M' }], dimensions: [] };
+    const bare = composeDatasetSourceLine(provenance, [ctx.locale]);
+    const line = composeDatasetSourceLine(provenance, [ctx.locale], { rowsRestricted: true });
+    expect(line.startsWith(bare) && line.length > bare.length).toBe(true);
+    return line.slice(bare.length);
+  };
+  const occurrences = (line: string, word: string) => line.split(word).length - 1;
+
+  it('two callers whose totals differ are cited by two lines, and only the restricted one is told so', async () => {
+    const all = await ask({});
+    const own = await ask({}, REP);
+    expect([all.total, own.total]).toEqual([1000, 65]);
+    expect(all.line).not.toContain(caveat(ADMIN));
+    expect(own.line).toBe(all.line + caveat(REP));
+  });
+
+  it('says it in every language', async () => {
+    const caveats = await Promise.all(FOUR_LOCALES.map(async (locale) => {
+      const ctx = { ...REP, locale: locale.locale } as ExecutionContext;
+      expect((await ask({}, ctx)).line.endsWith(caveat(ctx))).toBe(true);
+      return caveat(ctx);
+    }));
+    expect(new Set(caveats).size).toBe(FOUR_LOCALES.length);
+  });
+
+  it('a restriction on a related object counts when the selection reads that object, and not when it is only declared', async () => {
+    // `include: ['account']` declares the join; this selection never uses it.
+    const unused = await ask({}, PARTNER);
+    expect(unused).toEqual(await ask({}));
+    // Grouped by it, or filtered through it: the restriction applies.
+    expect((await ask({ dimensions: ['region'] }, PARTNER)).line.endsWith(caveat(PARTNER))).toBe(true);
+    const nested = { runtimeFilter: { account: { region: { $in: ['emea', 'apac'] } } } };
+    // (The related read is the engine's, under its own security middleware,
+    // which this harness does not mount: what is pinned here is the line.)
+    expect((await ask(nested, PARTNER)).line).toBe((await ask(nested)).line + caveat(PARTNER));
+  });
+
+  it('is stated when any of an answer\'s queries was restricted, and when the service cannot say', async () => {
+    // A measure with its own filter takes a query of its own.
+    expect((await ask({ measures: ['total', 'emea_total'] }, REP)).line.endsWith(caveat(REP))).toBe(true);
+    expect((await ask({ measures: ['total', 'emea_total'] })).line).not.toContain(caveat(ADMIN));
+    const silent = Object.create(service, {
+      queryDataset: { value: (...args: Parameters<AnalyticsService['queryDataset']>) => service.queryDataset(args[0], args[1], args[2]) },
+    });
+    expect((await ask({}, ADMIN, silent)).line.endsWith(caveat(ADMIN))).toBe(true);
+  });
+
+  it('an object the engine narrows by a middleware of its own is stated, though no read scope names it', async () => {
+    const gated = { name: 'sl_ledger', label: 'Ledger', object: LEDGER, dimensions: [], measures: [{ name: 'total', label: 'Total', aggregate: 'sum', field: 'amount' }] };
+    await engine.insert(LEDGER, { id: 'l1', owner: 'u_partner', amount: 7 } as never);
+    await engine.insert(LEDGER, { id: 'l2', owner: 'u_other', amount: 40 } as never);
+    const askLedger = async (ctx: ExecutionContext) => {
+      const out = await createDatasetTools({ analytics: service, loadDatasets: async () => [gated] }).queryDataset({ datasetName: gated.name, selection: { measures: ['total'] } }, ctx);
+      return { total: Number(out.rows[0]?.total), line: out.sourceLine! };
+    };
+    // No middleware, no read scope: nobody is told of a restriction.
+    const open = await askLedger(PARTNER);
+    expect(open.total).toBe(47);
+    expect(open.line).not.toContain(caveat(PARTNER));
+    // The shape of the audit log's gate: a middleware registered for the object, narrowing one caller.
+    engine.registerMiddleware(async (op: any, next: () => Promise<void>) => {
+      if (op.context?.userId === 'u_partner' && op.ast) op.ast.where = op.ast.where ? { $and: [op.ast.where, { owner: 'u_partner' }] } : { owner: 'u_partner' };
+      await next();
+    }, { object: LEDGER });
+    const own = await askLedger(PARTNER);
+    const all = await askLedger(ADMIN);
+    expect([all.total, own.total]).toEqual([47, 7]);
+    expect(own.line).toBe(open.line + caveat(PARTNER));
+    // Which caller the gate narrowed is the gate's own answer, so the line states it for both.
+    expect(all.line).toBe(own.line);
+  });
+
+  it('two windows are two sources: the date dimension by its label, the bounds as sent', async () => {
+    const window = (dateRange: unknown) => ask({ timeDimensions: [{ dimension: 'closed_on', dateRange }] });
+    const q3 = await window(['2026-07-01', '2026-09-30']);
+    const q4 = await window(['2026-10-01', '2026-12-31']);
+    expect([q3.total, q4.total]).toEqual([100, 900]);
+    for (const part of ['Close date', '2026-07-01', '2026-09-30']) expect(q3.line).toContain(part);
+    expect(q4.line).not.toBe(q3.line);
+    expect(q3.line.startsWith((await ask({})).line)).toBe(true);
+    // A preset name and date tokens stay the caller's own.
+    expect((await window('last_quarter')).line).toContain('last_quarter');
+    expect((await window(['{current_year_start}', '{today}'])).line).toMatch(/\{current_year_start\}.*\{today\}/);
+  });
+
+  it('a date that only bounds the figure is not called a grouping; a grouped one still is', async () => {
+    const dateRange = ['2026-07-01', '2026-09-30'];
+    const only = await ask({ timeDimensions: [{ dimension: 'closed_on', dateRange }] });
+    expect(occurrences(only.line, 'Close date')).toBe(1);
+    for (const grouped of [
+      { timeDimensions: [{ dimension: 'closed_on', granularity: 'month', dateRange }] },
+      { dimensions: ['closed_on'], timeDimensions: [{ dimension: 'closed_on', dateRange }] },
+      { dateGranularity: 'month', timeDimensions: [{ dimension: 'closed_on', dateRange }] },
+    ]) expect(occurrences((await ask(grouped)).line, 'Close date'), JSON.stringify(grouped)).toBe(2);
+  });
+
+  it('a filter too long for the line is cut, and the window and the restriction are not', async () => {
+    const line = (await ask({
+      timeDimensions: [{ dimension: 'closed_on', dateRange: ['2026-07-01', '2026-09-30'] }],
+      runtimeFilter: { owner: { $in: ['u_rep', ...Array.from({ length: 80 }, (_, i) => `user_${i}`)] } },
+    }, REP)).line;
+    expect(Array.from(line)).toHaveLength(280);
+    expect(line).toContain('2026-09-30');
+    expect(line.endsWith(`…${caveat(REP)}`)).toBe(true);
   });
 });
 
