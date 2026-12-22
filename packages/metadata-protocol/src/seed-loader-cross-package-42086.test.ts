@@ -162,6 +162,7 @@ describe('[#42086] a seed clash between two packages', () => {
     expect(error.message).not.toMatch(/\b10\b/);
     expect(error.message).toContain("The value of package 'com.x.base' stays");
     expect(error.message).toContain('a restart or a configuration reorder');
+    expect(error.message).toContain("stops setting the column on this record, gives it the same value, or makes its dataset 'ignore'.");
     expect(error).toMatchObject({ sourceObject: 'probe_obj', field: 'n', attemptedValue: 20, recordIndex: 0, targetField: '(externalId)' });
   });
 
@@ -241,6 +242,35 @@ describe('[#42086] a seed clash between two packages', () => {
     );
     expect(perBoot.map((p) => p.errorsB.map((e) => e.field))).toEqual([['api_key'], ['api_key'], ['api_key']]);
     expect(JSON.stringify(perBoot[0].errorsB)).not.toContain('sk-same');
+    // [#39769] The remedy leaves out the option this case has already taken.
+    const [error] = perBoot[0].errorsB;
+    expect(error.message).toContain("stops setting the column on this record, or makes its dataset 'ignore'.");
+    expect(error.message).not.toMatch(/same value/);
+  });
+
+  it('[#39769] a clash of a masked and a plain column offers the same value for the plain column alone', async () => {
+    const { perBoot } = await bootThrice(
+      [ds('com.x.base', 'upsert', [{ name: 'e', api_key: 'sk-first-secret', n: 10 }])],
+      [ds('com.y.addon', 'upsert', [{ name: 'e', api_key: 'sk-second-secret', n: 20 }])],
+    );
+    const [error] = perBoot[0].errorsB;
+    expect(error.message).toContain("Giving both the same value settles 'n' only: a masked column is refused whatever its values.");
+    expect(error.message).not.toContain('gives it the same value');
+    // The remedy the text offers for the plain column, followed: the masked column alone is refused.
+    const followed = await bootThrice(
+      [ds('com.x.base', 'upsert', [{ name: 'e', api_key: 'sk-first-secret', n: 10 }])],
+      [ds('com.y.addon', 'upsert', [{ name: 'e', api_key: 'sk-second-secret', n: 10 }])],
+    );
+    expect(followed.perBoot[0].errorsB[0].message).toContain("and the two set 'api_key' (a masked column");
+    expect(followed.perBoot[0].errorsB[0].message).not.toMatch(/same value/);
+  });
+
+  it.each([
+    ['the later package stops setting it', [ds('com.y.addon', 'upsert', [{ name: 'e', n: 20 }])]],
+    ["the later package's dataset is 'ignore'", [ds('com.y.addon', 'ignore', [{ name: 'e', api_key: 'sk-second-secret' }])]],
+  ])('[#39769] each remedy a masked clash offers settles it: %s', async (_label, later) => {
+    const { perBoot } = await bootThrice([ds('com.x.base', 'upsert', [{ name: 'e', api_key: 'sk-first-secret' }])], later);
+    expect(perBoot.map((p) => p.errorsB)).toEqual([[], [], []]);
   });
 
   it('a masked column blanked by the later package is refused too (no value printed)', async () => {
