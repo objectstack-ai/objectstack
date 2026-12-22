@@ -27,7 +27,7 @@ import { upgradeNoticesCopy, type UpgradeNoticesC } from './upgradeNoticesCopy.j
 import { noticeSentence, type NoticeLabels } from './upgradeNoticesText.js';
 import { fill } from '../positions/positionsCopy.js';
 import { fillAccessWord, isAccessWordKey, readAccessWords, type AccessWords } from '../accessVocabularyWords.js';
-import { i18nWithServedMessages, loadServedVocabulary } from '../accessVocabularyServed.test-support.js';
+import { i18nWithServedMessages, loadServedVocabulary } from '../__tests__/accessVocabularyServed.js';
 
 const CRM = 'com.example.crm';
 const SHOWCASE = 'com.example.showcase';

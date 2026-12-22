@@ -36,7 +36,7 @@ vi.mock('../../item-tools/historyActors.js', () => ({
 }));
 
 import { AdjustmentLogTab } from './permissionSetAdjustmentUi';
-import { installServedBundle, loadServedVocabulary, type ServedVocabulary } from '../accessVocabularyServed.test-support.js';
+import { installServedBundle, loadServedVocabulary, type ServedVocabulary } from '../__tests__/accessVocabularyServed.js';
 
 // The cell words are the served catalog's (objectstack#42617), installed before
 // each test: an instance installed once is not what later tests render with.

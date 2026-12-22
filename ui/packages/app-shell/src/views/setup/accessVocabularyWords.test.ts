@@ -15,7 +15,7 @@ import {
   readAccessWords,
   type AccessWordKey,
 } from './accessVocabularyWords.js';
-import { i18nWithServedMessages, loadServedVocabulary } from './accessVocabularyServed.test-support.js';
+import { i18nWithServedMessages, loadServedVocabulary } from './__tests__/accessVocabularyServed.js';
 
 const holes = (text: string) => [...text.matchAll(/\{\{\s*(\w+)\s*\}\}/g)].map((m) => m[1]).sort();
 const KEYS = Object.keys(ACCESS_WORD_IDS) as AccessWordKey[];

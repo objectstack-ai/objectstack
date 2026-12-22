@@ -43,7 +43,7 @@ import {
   loadServedVocabulary,
   servedMessagesFor,
   type ServedVocabulary,
-} from '../accessVocabularyServed.test-support.js';
+} from '../__tests__/accessVocabularyServed.js';
 
 const held = vi.hoisted(() => ({ canWrite: true, locale: 'zh-CN' }));
 

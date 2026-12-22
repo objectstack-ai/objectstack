@@ -11,7 +11,7 @@
  */
 
 import { createI18n, transformSpecTranslations } from '@object-ui/i18n';
-import { readAccessWords, type AccessWords } from './accessVocabularyWords.js';
+import { readAccessWords, type AccessWords } from '../accessVocabularyWords.js';
 
 /** The served vocabulary module: one `messages` record per locale. */
 export type ServedVocabulary = Record<string, Record<string, string>>;
@@ -21,11 +21,11 @@ let loaded: ServedVocabulary | undefined;
 /** Every exported table of the server's vocabulary module, by export name. */
 export async function loadServedVocabulary(): Promise<ServedVocabulary> {
   if (loaded) return loaded;
-  // The server package's source module, by relative path: app-shell does not depend on the plugin.
-  const mod = (await import('../../../../../../packages/plugins/plugin-security/src/translations/access-vocabulary.js')) as Record<
-    string,
-    unknown
-  >;
+  // The server package's source module, by relative path: app-shell does not
+  // depend on the plugin. Only the test program compiles this directory.
+  const mod = (await import(
+    '../../../../../../../packages/plugins/plugin-security/src/translations/access-vocabulary.js'
+  )) as Record<string, unknown>;
   const tables: ServedVocabulary = {};
   for (const [name, value] of Object.entries(mod)) {
     if (name.endsWith('AccessVocabularyMessages') && value && typeof value === 'object') {

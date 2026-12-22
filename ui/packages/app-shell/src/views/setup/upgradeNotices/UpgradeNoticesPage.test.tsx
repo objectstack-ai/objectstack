@@ -77,7 +77,7 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 import { UpgradeNoticesPage } from './UpgradeNoticesPage.js';
 import { UpgradeNoticeBanner, UpgradeNoticeLink } from './UpgradeNoticeBanner.js';
 import { readFindingsAnswer } from './upgradeNoticesModel.js';
-import { i18nWithServedMessages, installServedBundle, loadServedVocabulary, type ServedVocabulary } from '../accessVocabularyServed.test-support.js';
+import { i18nWithServedMessages, installServedBundle, loadServedVocabulary, type ServedVocabulary } from '../__tests__/accessVocabularyServed.js';
 
 // The cell and value words are the served catalog's (objectstack#42617), installed
 // before each test: an instance installed once is not what later tests render with.

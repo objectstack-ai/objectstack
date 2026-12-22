@@ -34,7 +34,7 @@ import type { SetupPermissionSetsData } from './useSetupPermissionSets.js';
 import type { ServedPermissionSetUsage } from './permissionSetsModel.js';
 import type { PackageFacts, ServedPosition } from '../positions/positionsModel.js';
 import { permissionSetsCopy } from './permissionSetsCopy.js';
-import { installServedBundle, loadServedVocabulary, servedWords, type ServedVocabulary } from '../accessVocabularyServed.test-support.js';
+import { installServedBundle, loadServedVocabulary, servedWords, type ServedVocabulary } from '../__tests__/accessVocabularyServed.js';
 import type { AccessImpactAnswer, AccessImpactPerson } from '@objectstack/spec/security';
 
 const held = vi.hoisted(() => ({ canWrite: true, locale: 'zh-CN', fetch: vi.fn() }));
