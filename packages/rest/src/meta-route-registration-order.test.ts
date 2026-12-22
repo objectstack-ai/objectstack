@@ -34,6 +34,9 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+// The server's source reaches the engine through a dynamic import; its first
+// load is paid here, at collection (`check:test-source-alias`).
+import '@objectstack/objectql';
 import { RestServer } from './rest-server.js';
 
 function createMockServer() {

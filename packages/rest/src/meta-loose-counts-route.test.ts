@@ -17,6 +17,9 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+// The server's source reaches the engine through a dynamic import; its first
+// load is paid here, at collection (`check:test-source-alias`).
+import '@objectstack/objectql';
 import { GetLooseItemCountsResponseSchema, isLooseMetadataItem } from '@objectstack/spec/api';
 import { isAggregatedViewContainer } from '@objectstack/spec/ui';
 import { RestServer } from './rest-server.js';
