@@ -2061,14 +2061,7 @@ export class AutomationEngine implements IAutomationService {
      * the service contract's off-switch (`IAutomationService.toggleFlow`), so
      * a caller that reaches it any other way must get the same durable
      * semantics. A route-side write would leave every non-HTTP caller on the
-     * retired in-process-only behaviour.
-     *
-     * ## Switches run one at a time
-     *
-     * Switches of this engine's flows take turns, in call order: the guards, the
-     * durable write and the in-process change of one are done before the next
-     * starts, so two opposite switches sent together leave the row and the
-     * running state on the last of them. See `./flow-switch-order.ts`.
+     * retired in-process-only behaviour. Switches take turns (`./flow-switch-order.ts`).
      *
      * ## Where the AUTHORITY gate is, and why it is not here
      *
