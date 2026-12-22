@@ -72,6 +72,7 @@ import { IMPERSONATE_USER_PATH } from './impersonation-bearer-rotation.js';
 import { GET_SESSION_PATH } from './anonymous-session-refusal.js';
 import {
   lockedAccountRefusal,
+  markSignInAttemptDecided,
   readLockoutRequestState,
   readSignInAttempt,
   recordLockoutRequestState,
@@ -327,7 +328,11 @@ export async function admitSignInAttempt(
     await recordSignInAttempt(undefined);
     return;
   }
-  const carried = await recordSignInAttempt(attempt);
+  const admitted = attempt?.verdict === 'admitted' ? attempt : undefined;
+  const carried = await recordSignInAttempt(
+    attempt,
+    admitted && (() => releaseReservation.call(this, engine, admitted, threshold)),
+  );
   if (attempt?.verdict !== 'locked') return;
 
   // The refusal is a refused sign-in of the account it names, so — given the
@@ -399,6 +404,7 @@ export async function settleSignInAttempt(
   // A verdict recorded for another identifier belongs to another call.
   const attempt = recorded && recorded.identifier === email.toLowerCase() ? recorded : undefined;
   if (attempt?.verdict === 'locked') return { refusedByLock: true, userId: attempt.userId };
+  if (attempt) await markSignInAttemptDecided();
   const settled: SignInSettlement = { refusedByLock: false, ...(attempt ? { userId: attempt.userId } : {}) };
   const threshold = Number(this.config.lockoutThreshold) || 0;
   if (threshold <= 0) return settled;
@@ -465,9 +471,9 @@ async function releaseReservation(
     }
   } catch (e) {
     this.logDurabilityDegradation(
-      'AuthManager: a sign-in whose password passed and that a policy then refused did NOT hand '
-        + 'back its lockout reservation — the refusal was answered normally, so nothing looks '
-        + 'broken. `failed_login_count` keeps one failure this attempt did not earn, so the account '
+      'AuthManager: a sign-in that was not refused for its password (a policy refused it, or a '
+        + 'server fault ended it) did NOT hand back its lockout reservation. '
+        + '`failed_login_count` keeps one failure this attempt did not earn, so the account '
         + 'locks one wrong password sooner than `lockoutThreshold` (ADR-0069 D2) says. Remedy: make '
         + 'the sys_user read and update land; a successful sign-in clears the counter.',
       e,

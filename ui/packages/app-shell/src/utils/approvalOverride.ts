@@ -94,6 +94,33 @@ export function isOverrideOnlyViewer(record: unknown): boolean {
 }
 
 /**
+ * Does this pending request wait on no one at all: its approver slate is
+ * empty (objectstack#42901)?
+ *
+ * That is what a step opens on when the only approver it named is the
+ * request's own submitter, whom the step excludes, and the organization has no
+ * other administrator. A reminder then reaches no one, and handing the request
+ * on is the one way forward. A served empty list only: a row without the slate
+ * says nothing, and a slate of `position:NAME` slots is not empty, since a
+ * member who holds the position can still take one.
+ */
+export function waitsOnNoOne(record: unknown): boolean {
+  if (!record || typeof record !== 'object') return false;
+  const { status, pending_approvers: slate } = record as { status?: unknown; pending_approvers?: unknown };
+  return status === 'pending' && Array.isArray(slate) && slate.length === 0;
+}
+
+/**
+ * Would a reminder on this pending request reach anyone (objectstack#42901)?
+ * Only a slot that names a person (a user id, or an email) is sent one; the
+ * server drops every `type:value` slot. The rule of the declared
+ * `approval_remind` action's own `visible` gate, for the panel's button.
+ */
+export function reminderReachesSomeone(request: { pending_approvers?: readonly string[] | null }): boolean {
+  return (request.pending_approvers ?? []).some((slot) => !!slot && !slot.includes(':'));
+}
+
+/**
  * Read the source text out of a declared predicate.
  *
  * `visible` reaches us in the three spellings `toPredicateInput` normalizes

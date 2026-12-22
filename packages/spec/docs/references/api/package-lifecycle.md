@@ -416,7 +416,7 @@ Body of `POST /packages/:id/move-in`: the selection of loose items to move into 
 | Property | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | **items** | `{ type: string; name: string; member?: string }[]` | ✅ | The loose items to move: one, several, or every loose item of a type, across types. Each names an item bound to no package; an item a package holds, a customization pair item and an overlay of a shipped item are not loose and are refused. Listed once each. |
-| **dryRun** | `boolean` | optional | Answer what the move would do from the judgement made before any door runs (loose, target, the object judges, the set), calling no door and writing nothing. A save-door judge runs only on the real move, so it can still refuse an item a dry run passed. Omitted or false, the move is made. |
+| **dryRun** | `boolean` | optional | Answer what the move would do from the judgement made before any door runs (loose, target, the object judges, the permission-set owner, the set), calling no door and writing nothing. A save-door judge runs only on the real move, so it can still refuse an item a dry run passed. Omitted or false, the move is made. |
 
 ### Nested Shape: `MoveIntoPackageRequest.items[number]`
 

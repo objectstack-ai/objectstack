@@ -34,20 +34,32 @@ import { SchemaRendererProvider } from '@object-ui/react';
 import { getLazyFieldWidget } from '@object-ui/fields';
 import { ActionParamDialog, filterVisibleParams, serializeParamValues } from './ActionParamDialog';
 import { expectedParamShape, classifyValueShape } from '../utils/paramValueShape';
-// The permission-set picker is a `React.lazy` widget. Its first import can take
-// longer than the one second `findByRole` waits, so the module is loaded here,
-// in the import phase, which no test timeout bounds.
-import '../../../fields/src/widgets/RegistryRefField';
+import { paramToField } from '../utils/paramToField';
 
-// The dialog mounts `getLazyFieldWidget(field.type)` behind `<Suspense>`, and
-// the permission-set picker case waits only on `findByRole('combobox')`, so
-// under queue load the picker could still be on its skeleton when that wait
-// ran out. Settle the picker's face here, at module scope, where no test or
-// hook timeout applies (ui/AGENTS.md 测试纪律). `getLazyFieldWidget` caches one
-// component per key, so the face settled here is the one the dialog mounts;
-// `permission-ref` is the key `paramToField()` resolves for that case's
-// `widget`. Through the barrel, not the widget file, as the source imports it.
-await (getLazyFieldWidget('permission-ref') as unknown as { load(): Promise<unknown> }).load();
+// The dialog mounts `getLazyFieldWidget(field.type)` behind `<Suspense>`: until
+// the widget's module has loaded, the row is a skeleton. A `findBy…` waits one
+// second for the control, and a first import can take longer than that on a
+// loaded machine. So every widget the cases below draw is loaded here, at module
+// scope, where no test or hook timeout applies (ui/AGENTS.md).
+// `getLazyFieldWidget` caches one component per key, so what is loaded here is
+// what the dialog mounts.
+const LOADED_WIDGETS = new Set(
+  [
+    'text', 'textarea', 'number', 'boolean', 'select', 'color', 'file',
+    'date', 'datetime', 'time', 'lookup', 'master_detail', 'permission-ref',
+  ].map((key) => getLazyFieldWidget(key)),
+);
+await Promise.all(
+  [...LOADED_WIDGETS].map((widget) => (widget as unknown as { load(): Promise<unknown> }).load()),
+);
+
+/** A case that draws a widget missing from the list above fails here, on every machine. */
+function expectWidgetsLoaded(params: ActionParamDef[]) {
+  const missing = params
+    .map((param) => paramToField(param).type)
+    .filter((type) => !LOADED_WIDGETS.has(getLazyFieldWidget(type)));
+  expect(missing, 'add these to LOADED_WIDGETS').toEqual([]);
+}
 
 const p = (name: string, visible?: string): ActionParamDef => ({
   name,
@@ -382,6 +394,7 @@ describe('filterVisibleParams — the feature-flag case, after the flip (objectu
 
 /** Mount the dialog open with the given params; returns the resolve spy. */
 function openDialog(params: ActionParamDef[]) {
+  expectWidgetsLoaded(params);
   const resolve = vi.fn();
   render(
     <ActionParamDialog
@@ -841,6 +854,7 @@ describe('ActionParamDialog — a param `widget` draws the named widget (#30260)
   // data source of `SchemaRendererContext`, so the dialog is mounted inside the
   // provider, as the console mounts it.
   function openWithCatalog(params: ActionParamDef[]) {
+    expectWidgetsLoaded(params);
     const resolve = vi.fn();
     const ds = {
       listMetadataItems: vi.fn(async (_type: string) => [

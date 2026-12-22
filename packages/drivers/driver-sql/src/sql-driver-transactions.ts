@@ -9,8 +9,9 @@
  * A MOVE, not a redesign. Each function below is the body of the `SqlDriver`
  * method of the same name as it stood, re-indented one level and otherwise
  * unedited: the same open-transaction count, the same release on every close,
- * the same guard. One body has changed since the move: `commit` reads the
- * database's answer (see {@link commit}).
+ * the same guard. Two bodies have changed since the move: `commit` reads the
+ * database's answer (see {@link commit}), and `beginTransaction` watches for a
+ * statement that costs the whole transaction (see {@link watchTransaction}).
  *
  * `releaseTransaction` did NOT move. Its body deletes from the
  * `openTransactions` set (`this.openTransactions.delete(`), and the series
@@ -49,6 +50,7 @@
 
 import { StandardErrorCode } from '@objectstack/spec/api';
 import type { Knex } from 'knex';
+import { TRANSACTION_LOST, lockConflictRefusal, lostTransactionConflict } from './sql-driver-lock-conflict.js';
 import type { SqlDriver } from './sql-driver.js';
 
 /**
@@ -75,7 +77,149 @@ export async function beginTransaction(this: Pick<TransactionHost, 'activeTransa
   const trx = await this.knex.transaction();
   this.openTransactions.add(trx as unknown as object);
   this.activeTransactions++;
+  await watchTransaction(trx);
   return trx;
+}
+
+/** What a transaction remembers of the errors its caller may have caught. */
+interface TransactionWatch {
+  /** The error at which MySQL undid the whole transaction. */
+  undoneBy?: unknown;
+  /** DDL ended the MySQL transaction, so the rows before it are stored. */
+  endedByDdl?: true;
+  /** The last error PostgreSQL gave that was not just "this transaction is aborted". */
+  failedBy?: unknown;
+}
+
+const watches = new WeakMap<object, TransactionWatch>();
+
+/**
+ * [#42988] Remember the error that cost a transaction everything, for a caller
+ * that catches it and carries on.
+ *
+ * On MySQL such a caller stored half its work: the server undid the
+ * transaction, and each later statement then committed by itself. So the
+ * connection is guarded ({@link guardMysqlConnection}).
+ *
+ * PostgreSQL refuses every later statement itself (`25P02`) and stores nothing.
+ * Only its answer is put right: when the statement that failed had lost to
+ * another transaction, the ones after it say so, and so does `commit`. A
+ * savepoint that recovered needs no care here, because then neither `25P02` nor
+ * a `ROLLBACK` answer follows from that error.
+ */
+async function watchTransaction(trx: Knex.Transaction): Promise<void> {
+  const watch: TransactionWatch = {};
+  watches.set(trx, watch);
+  if (trx.client?.dialect === 'mysql') {
+    guardMysqlConnection(await trx.client.acquireConnection(), watch);
+  } else if (trx.client?.dialect === 'postgresql') {
+    // A nested transaction's client passes its events on to this one. knex
+    // rejects the statement with what a listener throws.
+    trx.client.on('query-error', (error: { code?: unknown } | undefined) => {
+      if (error?.code !== '25P02') watch.failedBy = error;
+      else if (lockConflictRefusal(watch.failedBy)) throw refusedStatement(watch.failedBy);
+    });
+  }
+}
+
+/** The error a statement ends in when its transaction is already gone. */
+function refusedStatement(lost: unknown): Error {
+  const err = new Error('An earlier statement cost this transaction everything, so nothing more runs in it.');
+  const code = lockConflictRefusal(lost) ? TRANSACTION_LOST : (lost as { code?: unknown } | undefined)?.code;
+  return Object.assign(err, { code, cause: lost });
+}
+
+type QueryDone = (error: unknown, result?: { serverStatus?: number }, ...rest: unknown[]) => void;
+interface MysqlConnection {
+  query(...args: unknown[]): unknown;
+}
+
+/** `SERVER_STATUS_IN_TRANS`: the server sends it with the result of every statement that returns no rows. */
+const IN_TRANSACTION = 1;
+const DATA_STATEMENT = /^\s*\(*\s*(select|insert|update|delete|replace|with)\b/i;
+
+/** The transaction each guarded connection is in. A connection is guarded once and pooled so. */
+const guards = new WeakMap<object, { watch?: TransactionWatch }>();
+
+/**
+ * Refuse every statement of a MySQL transaction the server has already undone.
+ *
+ * Which errors undo it is the server's to say, not a list here. Measured on
+ * 8.0.46: a deadlock (1213) and a full lock table (1206) do, a lock wait timeout
+ * (1205) does only under `innodb_rollback_on_timeout`, and a duplicate key does
+ * not. So after any failed statement the server is asked, by the status flag on
+ * the answer to `DO 0`. Only a failure costs that round trip.
+ *
+ * It sits on the connection because everything passes there: a nested
+ * transaction has a knex client of its own. Statements go out one at a time,
+ * for `mysql2` would otherwise already have queued the ones a caller issued
+ * together with the failing one, and those too would commit by themselves.
+ *
+ * DDL commits a MySQL transaction, on success and mostly on failure too. Rows
+ * written before it are then stored, so nothing here may say they are not: from
+ * there on, what follows behaves as it always did.
+ */
+function guardMysqlConnection(connection: MysqlConnection, watch: TransactionWatch): void {
+  const known = guards.get(connection);
+  if (known) {
+    known.watch = watch;
+    return;
+  }
+  const guard: { watch?: TransactionWatch } = { watch };
+  guards.set(connection, guard);
+  const send = connection.query.bind(connection);
+  let turn: Promise<void> = Promise.resolve();
+
+  connection.query = (...args: unknown[]): unknown => {
+    const mine = guard.watch;
+    const done = args[2] as QueryDone | undefined;
+    if (!mine) return send(...args);
+    if (typeof done !== 'function') {
+      // A streamed read, whose result is the return value.
+      if (mine.undoneBy !== undefined) throw refusedStatement(mine.undoneBy);
+      return send(...args);
+    }
+    const sql = String((args[0] as { sql?: unknown } | undefined)?.sql ?? args[0]);
+    if (/^\s*(commit|rollback)\s*;?\s*$/i.test(sql)) guard.watch = undefined;
+
+    const run = (settle: QueryDone): void => {
+      // ROLLBACK always goes out, also to a savepoint: it stores nothing.
+      if (mine.undoneBy !== undefined && !/^\s*rollback\b/i.test(sql)) {
+        settle(refusedStatement(mine.undoneBy));
+        return;
+      }
+      const stillOpen = (status: number | undefined): boolean => status === undefined || (status & IN_TRANSACTION) !== 0;
+      send(args[0], args[1], (error: unknown, result?: { serverStatus?: number }, ...rest: unknown[]) => {
+        if (!error && !stillOpen(result?.serverStatus)) mine.endedByDdl = true;
+        if (!error || mine.endedByDdl || mine.undoneBy !== undefined) {
+          settle(error, result, ...rest);
+          return;
+        }
+        send('DO 0', (_unasked: unknown, status?: { serverStatus?: number }) => {
+          if (!stillOpen(status?.serverStatus)) {
+            if (DATA_STATEMENT.test(sql)) mine.undoneBy = error;
+            else mine.endedByDdl = true;
+          }
+          settle(error);
+        });
+      });
+    };
+    turn = turn.then(
+      () =>
+        new Promise<void>((next) => {
+          const settle: QueryDone = (...answer) => {
+            next();
+            done(...answer);
+          };
+          try {
+            run(settle);
+          } catch (error) {
+            settle(error);
+          }
+        }),
+    );
+    return undefined;
+  };
 }
 
 /** The body of `SqlDriver#assertBareKnexSafe`; the method's docblock there is its contract. */
@@ -93,19 +237,25 @@ export function assertBareKnexSafe(this: Pick<TransactionHost, 'activeTransactio
 }
 
 /**
- * PostgreSQL answered this COMMIT with a rollback.
+ * The database kept nothing of this transaction, so its COMMIT stored nothing.
  *
- * Once a statement fails inside a PostgreSQL transaction, the transaction is
- * aborted, whether or not the caller caught that error. COMMIT then rolls
- * everything back, answers the command tag `ROLLBACK` and raises nothing.
- * `DATABASE_ERROR` / 500, as for every fault this driver cannot attribute to
- * the request: the statement that failed was refused earlier, to a caller that
- * caught it, so all this door knows is that nothing was stored.
+ * MySQL undid it at a failed statement (see {@link guardMysqlConnection}).
+ * PostgreSQL aborts a transaction once a statement fails inside it, whether or
+ * not the caller caught that error; COMMIT then rolls everything back, answers
+ * the command tag `ROLLBACK` and raises nothing.
+ *
+ * If the failed statement had lost to another transaction, that is a conflict
+ * the caller can send again. Otherwise `DATABASE_ERROR` / 500, as for every
+ * fault this driver cannot attribute to the request: the statement that failed
+ * was refused earlier, to a caller that caught it, so all this door knows is
+ * that nothing was stored.
  */
-function commitRolledBackError(): Error {
+function commitRolledBackError(failed: unknown): Error {
+  const conflict = lostTransactionConflict(failed);
+  if (conflict) return conflict;
   const err = new Error(
     'The database rolled this transaction back instead of committing it, so nothing written inside it was ' +
-      'stored. A statement inside the transaction had failed and its error was caught; PostgreSQL then keeps ' +
+      'stored. A statement inside the transaction had failed and its error was caught; the database then keeps ' +
       'none of the transaction. Let that error end the transaction, or run the statement that may fail outside it.',
   ) as Error & { code?: string; status?: number };
   err.code = StandardErrorCode.enum.DATABASE_ERROR;
@@ -133,12 +283,16 @@ interface SqliteConnectionFace {
  *  - PostgreSQL does not refuse the COMMIT of an aborted transaction; it answers
  *    `ROLLBACK`. The answer's command tag is read for that.
  *
+ * On MySQL the COMMIT of a transaction the server has undone is not sent; the
+ * connection's guard refuses it like any other statement.
+ *
  * A SQLite COMMIT refused with `SQLITE_BUSY` leaves the transaction OPEN on the
  * connection. knex hands that connection to the next caller, whose own commit
  * would store the rows refused here. So the connection is rolled back inside
  * the failure event, before knex settles the transaction and releases it.
  */
 export async function commit(this: Pick<TransactionHost, 'releaseTransaction'>, transaction: unknown): Promise<void> {
+  const watch = watches.get(transaction as object);
   try {
     const trx = transaction as Knex.Transaction;
     const connection: SqliteConnectionFace | undefined = await trx.client?.acquireConnection?.();
@@ -147,7 +301,11 @@ export async function commit(this: Pick<TransactionHost, 'releaseTransaction'>, 
     });
     const answer = (await trx.commit()) as { response?: { command?: unknown } } | undefined;
     await trx.executionPromise;
-    if (answer?.response?.command === 'ROLLBACK') throw commitRolledBackError();
+    if (answer?.response?.command === 'ROLLBACK') throw commitRolledBackError(watch?.failedBy);
+  } catch (error) {
+    if (watch?.undoneBy !== undefined) throw commitRolledBackError(watch.undoneBy);
+    // [#42843] A `SERIALIZABLE` transaction can lose at its COMMIT.
+    throw lockConflictRefusal(error) ?? error;
   } finally {
     this.releaseTransaction(transaction);
   }

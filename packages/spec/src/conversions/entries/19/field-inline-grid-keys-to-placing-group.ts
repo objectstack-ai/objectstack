@@ -49,7 +49,7 @@ import { type Dict, isDict } from '../shared.js';
  * Idempotent by construction: a second pass finds none of the three keys.
  * Retired from the load path: a live author is refused at the parse with the
  * prescription, while stored rows, built artifacts and `os migrate meta
- * --from 18` replay the edits. Its D3 entry is
+ * --from 19.0` replay the edits. Its D3 entry is
  * `field-inline-grid-keys-to-placing-group-retired`.
  */
 

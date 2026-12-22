@@ -114,6 +114,7 @@ import { StudioRefusalStrip } from '../studio-design/StudioRefusalStrip.js';
 // objectui#12456 — the Studio presentation draws the shared item header when no frame draws one.
 import { StudioItemHeader, StudioTab } from '../studio-design/StudioItemHeader.js';
 import type { CustomizationMarkKind } from '../studio-design/customizationMarks.js';
+import { getDisplayTimeZone } from '@object-ui/core';
 import { useDisplayLocale } from '@object-ui/i18n';
 import {
   t as translate,
@@ -1062,7 +1063,8 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
   const [refusedSave, setRefusedSave] = React.useState<RefusedSave | null>(null);
   const [saving, setSaving] = React.useState(false);
   // objectui#11787 — when the package door's last draft save landed, for the
-  // status line that replaces its Save button ("Saved 10:42").
+  // status line that replaces its Save button ("Saved 10:42"), drawn in the
+  // workspace's zone (objectstack#42972).
   const [savedAt, setSavedAt] = React.useState<Date | null>(null);
   // objectstack#36511 — the Studio's Save sends this door's edit and publishes it.
   const saveByTopBar = !!packageId && !!studio;
@@ -2190,7 +2192,11 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
         ) : savedAt && !isDirty ? (
           <span className="text-[11px] text-muted-foreground" data-testid="perm-saved-at">
             {tFormat('engine.studio.data.lastSaved', locale, {
-              time: savedAt.toLocaleTimeString(displayLocale, { hour: '2-digit', minute: '2-digit' }),
+              time: savedAt.toLocaleTimeString(displayLocale, {
+                hour: '2-digit',
+                minute: '2-digit',
+                timeZone: getDisplayTimeZone(),
+              }),
             })}
           </span>
         ) : null

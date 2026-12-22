@@ -38,6 +38,7 @@ import { sessionUserJoinOf, type SessionUserJoin } from './session-user-join.js'
 import { inCacheableSessionRead, type SessionReadCache } from './session-read-cache.js';
 import { readProjectionWithoutFormulas } from './adapter-read-projection.js';
 import { endOpenedAsOnUserSessionSweep } from './user-session-sweep-ends-opened-as.js';
+import { withBanCauseCleared } from './user-ban-write.js';
 
 /**
  * Mapping from better-auth model names to ObjectStack protocol object names.
@@ -1252,7 +1253,12 @@ export function createObjectQLAdapterFactory(
         // A password change ends the account holder's other reset tokens
         // before it lands (`credential-change-ends-reset-tokens.ts`).
         await endResetTokens(objectName, patch, [record]);
-        const result = await dataEngine.update(objectName, { ...patch, id: record.id });
+        // [#42235] A cause never outlives the ban it was written with: a
+        // write of the ban state that names no cause clears it (`user-ban-write.ts`).
+        const result = await dataEngine.update(objectName, {
+          ...withBanCauseCleared(objectName, patch, record),
+          id: record.id,
+        });
         // [#16231] The payload carries the resolved `id` and no `where`, so
         // the engine dispatches `by-id` and answers the record or `null`. The
         // `number` limb of the declared union is the predicate path's affected
@@ -1302,7 +1308,8 @@ export function createObjectQLAdapterFactory(
             record as Record<string, unknown>,
             patch as Record<string, unknown>,
           );
-          await dataEngine.update(objectName, { ...patch, id: record.id });
+          // [#42235] Same rule on the bulk door, row by row (`user-ban-write.ts`).
+          await dataEngine.update(objectName, { ...withBanCauseCleared(objectName, patch, record), id: record.id });
         }
         return records.length;
       },
@@ -1614,7 +1621,7 @@ export function createObjectQLAdapter(rawDataEngine: IDataEngine) {
       const patch = normaliseIdentifierWrite(model, update);
       await endResetTokens(objectName, patch, [record]);
       const result = await dataEngine.update(objectName, {
-        ...patch,
+        ...withBanCauseCleared(objectName, patch, record),
         id: record.id,
       });
       return result ? result as T : null;
@@ -1627,7 +1634,7 @@ export function createObjectQLAdapter(rawDataEngine: IDataEngine) {
       const patch = normaliseIdentifierWrite(model, update);
       await endResetTokens(objectName, patch, records);
       for (const record of records) {
-        await dataEngine.update(objectName, { ...patch, id: record.id });
+        await dataEngine.update(objectName, { ...withBanCauseCleared(objectName, patch, record), id: record.id });
       }
       return records.length;
     },

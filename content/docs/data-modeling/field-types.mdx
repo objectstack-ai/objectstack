@@ -319,7 +319,7 @@ Date and time value with timezone support.
 ```
 
 **In the Console:** a combined date and time picker. A datetime is an instant, and the Console
-shows it, takes it in every form and inline editor, and places it on a calendar in
+shows it, takes it in every form and inline editor, and places it on a calendar, a gantt or a timeline in
 the workspace's time zone, the `timezone` that `GET /api/v1/auth/me/localization` answers.
 A workspace with no time zone set answers the deployment's default time zone, set by
 `OS_LOCALIZATION_TIMEZONE` or a global setting and `UTC` when the deployment pins none, so its
@@ -582,7 +582,7 @@ Parent-child relationship (cascading delete by default).
 | `reference` | `string` | **required** | Target (master) object name. A stored-metadata table is refused — see [below](#a-relationship-never-targets-a-stored-metadata-table) |
 | `referenceFilters` | `string[]` | — | **Removed** (#2377, ADR-0049) — no longer a recognized field property. `FieldSchema` is a strict object, so an unknown key is **rejected with guidance**, not silently stripped (ADR-0078): the error echoes the offending key and prescribes the replacement. Use structured `lookupFilters` + `dependsOn` instead; see [Relationships](/docs/data-modeling/relationships) |
 | `deleteBehavior` | `'restrict' \| 'cascade'` | `'cascade'` | Behavior when parent is deleted. `restrict` refuses the parent delete while children exist; `cascade` (and omitting the key) deletes the children with the parent. An explicit `set_null` is a **parse-time rejection** on this type (#9689) — a detail row cannot outlive its master; use a `lookup` if children must survive the parent |
-| `inlineEdit` / `inlineColumns` / `inlineAmountField` | — | — | **Removed** in 19.1.0 (#41414): how the parent's form draws the child is the parent's layout, written on the field group that places it as `inlineEdit`, `formColumns` and `amountField` (below). The parse refuses the three keys with that prescription, and `os migrate meta --from 18` moves each value onto the placing group |
+| `inlineEdit` / `inlineColumns` / `inlineAmountField` | — | — | **Removed** in 19.1.0 (#41414): how the parent's form draws the child is the parent's layout, written on the field group that places it as `inlineEdit`, `formColumns` and `amountField` (below). The parse refuses the three keys with that prescription, and `os migrate meta --from 19.0` moves each value onto the placing group |
 
 ```typescript
 {
@@ -617,7 +617,7 @@ forms draw the child; each is refused on a group without `relatedList`.
 A placed table keeps its tab, and the record page's Edit saves the record and its rows in one
 save. A `lookup` child is placed the same way as a `master_detail` one. Where the table sits is
 the parent's declaration: the FK's own `relatedList` only says `false` (no related list at all),
-and its former `'primary'` / `true` values are refused (`os migrate meta --from 18` rewrites
+and its former `'primary'` / `true` values are refused (`os migrate meta --from 19.0` rewrites
 them).
 
 **The inline grid in the Console.** With the placing group's `inlineEdit: 'grid'` (or no `inlineEdit`,

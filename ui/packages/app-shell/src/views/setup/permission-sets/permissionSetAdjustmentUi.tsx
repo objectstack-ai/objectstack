@@ -11,6 +11,7 @@
 
 import * as React from 'react';
 import { Button, Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DIALOG_VIEWPORT_GUTTER, Label, cn } from '@object-ui/components';
+import { toDisplayWallClock } from '@object-ui/core';
 import { useCapabilityLabel } from '@object-ui/fields';
 import { RotateCcw } from 'lucide-react';
 import { useMetadataType } from '../../../providers/MetadataProvider.js';
@@ -509,14 +510,13 @@ interface AdjustmentLogEntry {
   restoredAll: boolean;
 }
 
-const pad = (n: number) => String(n).padStart(2, '0');
-
-/** `2026-12-20 11:12`, in the browser's time zone. */
+/** `2026-12-20 11:12`, on the clock every other time on the page is shown on: the display zone's. */
 export function logTime(ts: string | undefined): string {
   if (!ts) return '';
   const d = new Date(ts);
   if (Number.isNaN(d.getTime())) return ts;
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  // The reading counts the wall clock as if it were UTC, so its ISO text is that clock.
+  return new Date(toDisplayWallClock(d)).toISOString().slice(0, 16).replace('T', ' ');
 }
 
 /**
