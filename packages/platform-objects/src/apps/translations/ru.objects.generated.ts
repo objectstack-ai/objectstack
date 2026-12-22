@@ -2715,6 +2715,10 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
             label: "Утверждение групп",
             helpText: "Утверждение OIDC или атрибут SAML, содержащий группы пользователя. При каждом входе выдаются наборы разрешений, сопоставленные этим группам. Оставьте пустым, чтобы удалить его: тогда провайдер не сопоставляет группы.",
             placeholder: "groups"
+          },
+          removeGroupsClaim: {
+            label: "Remove the groups claim",
+            helpText: "The provider then maps no groups, and each user’s next sign-in removes the permission sets it granted them from groups. Leave “New groups claim” blank with this on."
           }
         },
         resultDialog: {
@@ -2723,6 +2727,11 @@ export const ruObjects: NonNullable<TranslationData['objects']> = {
           acknowledge: "Готово",
           fields: {
             groupsClaim: "Утверждение групп"
+          }
+        },
+        preflight: {
+          fields: {
+            groupsClaim: "Stored groups claim"
           }
         }
       },

@@ -2715,6 +2715,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
             label: "Gruppen-Claim",
             helpText: "Der OIDC-Claim oder das SAML-Attribut, das die Gruppen des Benutzers enthält. Jede Anmeldung vergibt die diesen Gruppen zugeordneten Berechtigungssätze. Leer lassen, um ihn zu entfernen: Der Anbieter ordnet dann keine Gruppen zu.",
             placeholder: "groups"
+          },
+          removeGroupsClaim: {
+            label: "Remove the groups claim",
+            helpText: "The provider then maps no groups, and each user’s next sign-in removes the permission sets it granted them from groups. Leave “New groups claim” blank with this on."
           }
         },
         resultDialog: {
@@ -2723,6 +2727,11 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
           acknowledge: "Fertig",
           fields: {
             groupsClaim: "Gruppen-Claim"
+          }
+        },
+        preflight: {
+          fields: {
+            groupsClaim: "Stored groups claim"
           }
         }
       },

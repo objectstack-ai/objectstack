@@ -2715,6 +2715,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
             label: "群組 claim",
             helpText: "攜帶使用者所屬群組的 OIDC claim 或 SAML 屬性。每次登入都會授予對應到這些群組的權限集。留空即移除：此提供者將不再對應任何群組。",
             placeholder: "groups"
+          },
+          removeGroupsClaim: {
+            label: "Remove the groups claim",
+            helpText: "The provider then maps no groups, and each user’s next sign-in removes the permission sets it granted them from groups. Leave “New groups claim” blank with this on."
           }
         },
         resultDialog: {
@@ -2723,6 +2727,11 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
           acknowledge: "完成",
           fields: {
             groupsClaim: "群組 claim"
+          }
+        },
+        preflight: {
+          fields: {
+            groupsClaim: "Stored groups claim"
           }
         }
       },

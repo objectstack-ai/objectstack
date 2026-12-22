@@ -2715,6 +2715,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
             label: "グループクレーム",
             helpText: "ユーザーのグループを含む OIDC クレームまたは SAML 属性です。サインインのたびに、それらのグループにマッピングされた権限セットが付与されます。空欄にすると削除され、このプロバイダーはグループをマッピングしなくなります。",
             placeholder: "groups"
+          },
+          removeGroupsClaim: {
+            label: "Remove the groups claim",
+            helpText: "The provider then maps no groups, and each user’s next sign-in removes the permission sets it granted them from groups. Leave “New groups claim” blank with this on."
           }
         },
         resultDialog: {
@@ -2723,6 +2727,11 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
           acknowledge: "完了",
           fields: {
             groupsClaim: "グループクレーム"
+          }
+        },
+        preflight: {
+          fields: {
+            groupsClaim: "Stored groups claim"
           }
         }
       },
