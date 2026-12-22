@@ -3303,16 +3303,24 @@ const PageHeaderRenderer: React.FC<any> = ({ schema, className, ...props }) => {
   const headerStateTags = headerState?.tags;
   const headerObjectSchema: any = (ctx as any)?.objectSchema;
   const headerObjectName: string | undefined = ctx?.objectName || headerObjectSchema?.name;
+  // objectstack#42428 — the record the header's NAME is drawn from: the
+  // loaded row, or, while it loads, the row a list showed for it
+  // (`RecordContextValue.provisionalData`), marked provisional below. Only
+  // the title, subtitle and chip read it; every action and predicate below
+  // keeps reading `ctx.data`, so they wait for the record as before.
+  const headerRecord: any = ctx?.data ?? ctx?.provisionalData ?? undefined;
+  const headerProvisional = ctx?.data == null && headerRecord != null;
+  const provisionalAttrs = headerProvisional ? { 'data-record-provisional': '', 'aria-busy': true as const } : {};
   const explicitTitle = interpolate(
     pickLocalized(titleSrc, language),
-    ctx?.data,
+    headerRecord,
     headerObjectSchema,
     fieldOptionLabel,
     headerObjectName,
   );
   const subtitle = interpolate(
     pickLocalized(subtitleSrc, language),
-    ctx?.data,
+    headerRecord,
     headerObjectSchema,
     fieldOptionLabel,
     headerObjectName,
@@ -3388,7 +3396,7 @@ const PageHeaderRenderer: React.FC<any> = ({ schema, className, ...props }) => {
   // own under it. A phone keeps its own face (the bottom bar). The claim tells
   // the host to stop drawing its own record crumb while this header holds the
   // bar; it is given back when the header goes.
-  const hasRecord = !!(ctx?.data && (ctx as any)?.objectSchema);
+  const hasRecord = !!(headerRecord && (ctx as any)?.objectSchema);
   const drawsInBar = !!headerBar && !phoneFace && hasRecord && !disableRecordChromeOf(schema);
   const claimBar = headerBar?.claim;
   React.useLayoutEffect(() => {
@@ -3436,7 +3444,7 @@ const PageHeaderRenderer: React.FC<any> = ({ schema, className, ...props }) => {
   // the probe as "not a spec property — always undefined" while this line kept
   // honouring it. Pinned in `__tests__/page-header-title.test.tsx`.
   if (hasRecord && !disableRecordChrome) {
-    const data: any = ctx!.data;
+    const data: any = headerRecord;
     const objSchema: any = (ctx as any).objectSchema;
     const rawObjectName: string | undefined = ctx!.objectName || objSchema?.name;
     // The served label as given — the server already translated it — and the
@@ -3699,7 +3707,7 @@ const PageHeaderRenderer: React.FC<any> = ({ schema, className, ...props }) => {
       // text as its tooltip, since the preview's width can cut it.
       const preview = !!headerBar.preview;
       const title = headerBar.titleSlot ? createPortal(
-        <span className="flex min-w-0 items-center gap-2" data-record-header-title="" {...headerAria}>
+        <span className="flex min-w-0 items-center gap-2" data-record-header-title="" {...provisionalAttrs} {...headerAria}>
           <RecordTitleChip
             title={chipTitle}
             titleNode={preview
@@ -3748,7 +3756,7 @@ const PageHeaderRenderer: React.FC<any> = ({ schema, className, ...props }) => {
         {...designer}
         {...headerAria}
       >
-        <div className="flex flex-col min-w-0 sm:min-w-48 flex-1 w-full sm:w-auto">
+        <div className="flex flex-col min-w-0 sm:min-w-48 flex-1 w-full sm:w-auto" {...provisionalAttrs}>
           <RecordTitleChip
             title={chipTitle}
             titleNode={chipTitleNode}

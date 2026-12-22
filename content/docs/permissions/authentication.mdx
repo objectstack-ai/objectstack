@@ -509,9 +509,9 @@ How each door answers:
   write to the user that leaves them inactive ends what remains, an identical
   `active: false` the identity provider sends again included. A write that
   leaves an already-inactive user inactive runs every step of the
-  deactivation again (the API keys, the AI service accounts, the OAuth
-  applications, the SCIM credentials and the local password); each step that
-  already finished changes nothing.
+  deactivation again (the API keys, the calendar links, the AI service
+  accounts, the OAuth applications, the SCIM credentials and the local
+  password); each step that already finished changes nothing.
 
 Known trade: a SCIM credential belongs to the administrator who minted it.
 When that administrator is banned, deactivated or removed, the credential is
@@ -939,7 +939,10 @@ often before the account-level lock engages.
 > enrollment is refused with the same `403 MFA_REQUIRED` and message on every
 > face that admits keys. `PASSWORD_EXPIRED` and `PASSWORD_RESET_REQUIRED` hold
 > *password sign-in* only, so the owner's API keys keep working. The refusal is
-> not a revocation: the same key works again the moment its owner enrolls. By
+> not a revocation: the same key works again the moment its owner enrolls. A
+> [calendar link](/docs/ui/calendar-subscriptions) follows the same scopes: it
+> stops serving while `MFA_REQUIRED` holds its owner in the link's organization,
+> and serves again once they enroll. By
 > default a request is judged by the credential that admitted it, so a session
 > cookie sent beside an API key never answers for the key. The storage routes
 > are the exception: there a gated session is refused whatever else the
@@ -1859,6 +1862,9 @@ like any banned account's, with one field added:
   administrator's are both refused `403 PERMISSION_DENIED`. The person creates
   a new key under **Account → Developer → API Keys** and replaces the old one
   wherever it is configured.
+- It also deletes every [calendar link](/docs/ui/calendar-subscriptions) the
+  user made, in every organization. A re-activation restores none of them: the
+  person makes a new link from the view and subscribes with it again.
 - It also suspends every AI service account the user is accountable for, with
   the reason that the directory deactivated its owner. Nothing is revoked: the
   account's keys are refused while it is suspended. A re-activation does not
