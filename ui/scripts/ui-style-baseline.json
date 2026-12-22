@@ -109,7 +109,7 @@
       "packages/app-shell/src/views/metadata-admin/previews/ActionPreview.tsx": 28,
       "packages/app-shell/src/views/metadata-admin/previews/AddWidgetPicker.tsx": 2,
       "packages/app-shell/src/views/metadata-admin/previews/AgentRunsPanel.tsx": 2,
-      "packages/app-shell/src/views/metadata-admin/previews/AgentTestPanel.tsx": 15,
+      "packages/app-shell/src/views/metadata-admin/previews/AgentTestPanel.tsx": 14,
       "packages/app-shell/src/views/metadata-admin/previews/AppNavCanvas.tsx": 5,
       "packages/app-shell/src/views/metadata-admin/previews/AppPreview.tsx": 6,
       "packages/app-shell/src/views/metadata-admin/previews/BookPreview.tsx": 14,
