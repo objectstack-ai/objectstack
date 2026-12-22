@@ -5,7 +5,7 @@
 
 fix(app-shell): a State machine rule made in Studio's Validations tab names its starting states, so it can be saved
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 A State machine rule added in the Validations tab and left on its defaults was refused at every Save, and the refusal took the object's other changes with it: the rule named no `initialStates`, and the tab had no control for them. The same happened when "May be cleared" was ticked on a rule that runs on Update only.
