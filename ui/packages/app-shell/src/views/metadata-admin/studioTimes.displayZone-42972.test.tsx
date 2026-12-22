@@ -11,6 +11,11 @@
  */
 
 import '@testing-library/jest-dom/vitest';
+// Loaded here so a case's clock does not pay for the source's dynamic imports.
+import '@objectstack/spec/kernel';
+import '@objectstack/formula';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
 import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';

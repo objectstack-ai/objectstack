@@ -21,6 +21,9 @@ import { formatDateTime, setDisplayTimeZone } from '@object-ui/core';
 // rather than inside a case's clocked window.
 import '@object-ui/plugin-detail';
 import '@objectstack/lint';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
 
 const ITEMS: Record<string, unknown>[] = [
   { name: 'shipped', label: 'Shipped', _packageId: 'crm' },
