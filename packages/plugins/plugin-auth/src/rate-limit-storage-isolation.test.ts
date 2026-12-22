@@ -308,7 +308,15 @@ describe('@objectstack/plugin-auth — ./rate-limit-storage stays free of better
       for (const entry of entries) {
         if (!entry.isFile() || !entry.name.endsWith('.ts')) continue;
         const file = join(entry.parentPath, entry.name);
-        for (const m of stripComments(readFileSync(file, 'utf8')).matchAll(FROM)) {
+        const raw = readFileSync(file, 'utf8');
+        // Stripping comments is the slow step, and most of these files never
+        // name the package. Skipping them loses no offender: an offender is an
+        // import whose specifier text IS this literal, and `stripComments`
+        // only deletes comment characters and copies a string literal
+        // unchanged, so that text is already in the raw source. A file that
+        // names it only in a comment is still stripped and judged below.
+        if (!raw.includes('@objectstack/plugin-auth')) continue;
+        for (const m of stripComments(raw).matchAll(FROM)) {
           if (m[2] !== '@objectstack/plugin-auth') continue;
           if (COUNTER_SYMBOLS.test(m[1]!)) {
             offenders.push(`${relative(REPO, file)} -> ${m[1]!.trim()} from the package root`);
