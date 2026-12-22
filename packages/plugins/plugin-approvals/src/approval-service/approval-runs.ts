@@ -228,6 +228,38 @@ export class ApprovalRuns {
   }
 
   /**
+   * The flow body the run of the request `raw` goes on in: while that run
+   * waits, the body its resume runs on, as the engine resolves it
+   * ({@link ApprovalResumeSurface.suspendedRunFlow}). What a door is about to
+   * resume is judged on this body, never on another version of the flow.
+   *
+   * {@link requestFlow} is asked first, so its refusals of a withdrawn or
+   * twice-held name stand; its body answers when nothing waits that the engine
+   * could resume (no run on the request, none suspended under its id, or one
+   * that can never resume, which {@link assertRunResumable} refuses), and for
+   * an engine without the read.
+   *
+   * FAIL-CLOSED: a run whose body cannot be read is refused, `409
+   * INVALID_STATE`, before its caller has written anything.
+   */
+  private async resumedFlow(raw: any, name: string): Promise<any | null> {
+    const named = await this.requestFlow(raw, name);
+    const runId = raw?.flow_run_id;
+    if (typeof runId !== 'string' || runId === '' || typeof this.automation?.suspendedRunFlow !== 'function') return named;
+    try {
+      return (await this.automation.suspendedRunFlow(runId)) ?? named;
+    } catch (err: any) {
+      this.logger?.warn?.('[approvals] the flow a waiting run resumes on could not be read, so the operation is refused', {
+        request: raw?.id, run: runId, error: err?.message ?? String(err),
+      });
+      throw new Error(
+        `INVALID_STATE: the flow that run '${runId}' behind request ${raw?.id} resumes on could not be read. ` +
+        'Nothing was recorded. Try again once the run store can be read.',
+      );
+    }
+  }
+
+  /**
    * [#31696] The key the request `raw`'s flow is filed under ({@link requestFlowSlot}), else its name; `null` for none.
    * [#32647] `null` too for a request whose stamped package holds no slot of
    * the name ({@link WithdrawnRequestFlow}): its flow is gone, and the key
@@ -325,10 +357,9 @@ export class ApprovalRuns {
   }
 
   /**
-   * ADR-0044 guard: the flow's approval node must declare a `revise`
-   * out-edge before send-back is allowed — the engine's branch-label fallback
-   * (no matching label ⇒ ALL out-edges) must never be reachable from a user
-   * action.
+   * ADR-0044 guard: the approval node must declare a `revise` out-edge before
+   * send-back is allowed, in the flow body the request's run goes on in
+   * ({@link resumedFlow}): that is the branch the send-back moves it down.
    *
    * Since #3823 it also checks WHAT that edge targets: the revise window must
    * be an `approval_revise` node, the pause this service owns. ADR-0044 D3
@@ -356,7 +387,7 @@ export class ApprovalRuns {
     if (!flowName || !nodeId || typeof this.automation?.getFlow !== 'function') {
       throw new Error('VALIDATION_FAILED: send-back requires the owning flow definition (automation engine unavailable)');
     }
-    const flow: any = await this.requestFlow(raw, flowName);
+    const flow: any = await this.resumedFlow(raw, flowName);
     const reviseEdges = Array.isArray(flow?.edges)
       ? flow.edges.filter((e: any) => e?.source === nodeId && e?.label === APPROVAL_BRANCH_LABELS.revise)
       : [];
@@ -465,7 +496,7 @@ export class ApprovalRuns {
         `advances a step nobody decided`,
       );
     }
-    const flow: any = await this.requestFlow(raw, flowName);
+    const flow: any = await this.resumedFlow(raw, flowName);
     const nodeTypeById = new Map<string, string>(
       (Array.isArray(flow?.nodes) ? flow.nodes : [])
         .filter((n: any) => typeof n?.id === 'string')
