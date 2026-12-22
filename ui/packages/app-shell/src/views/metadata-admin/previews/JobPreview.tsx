@@ -19,15 +19,19 @@
  *   • `timezone` / `tz`
  *   • `active` / `enabled`
  *
- * For cron schedules we compute the **next 5 fire times** locally so
+ * For cron schedules we compute the **next 5 fire times** here so
  * operators can sanity-check the schedule without waiting for the
- * runtime. The cron parser handles standard 5-field cron with `*`,
+ * runtime. The expression is read in the job's own `timezone` (`UTC` when it
+ * declares none, the spec's default), as the scheduler reads it, and each
+ * fire is shown in the display zone, as every other time in the console. The
+ * cron parser handles standard 5-field cron with `*`,
  * `*\/N`, comma lists, and ranges (`a-b`). Special tokens like
  * `@daily` / `@hourly` are also expanded.
  */
 
 import * as React from 'react';
 import { useDisplayLocale } from '@object-ui/i18n';
+import { getDisplayTimeZone } from '@object-ui/core';
 import {
   AlarmClock,
   Calendar,
@@ -122,30 +126,68 @@ function parseCron(expr: string): ParsedCron | null {
   return { minute, hour, dom: domF, month, dow: dowF };
 }
 
-function nextCronFires(expr: string, from: Date, count: number): Date[] {
+const ZONE_STEP_MS = 15 * 60_000;
+
+/**
+ * Reads an instant's wall clock in `timeZone`, as a `Date` whose UTC fields are
+ * the zone's fields; `null` for a zone the runtime does not know. The offset is
+ * asked of `Intl` once per quarter hour, the finest step a zone changes on.
+ */
+function wallClockIn(timeZone: string): ((instant: number) => Date) | null {
+  let format: Intl.DateTimeFormat;
+  try {
+    format = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      calendar: 'gregory',
+      numberingSystem: 'latn',
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: 'numeric',
+    });
+  } catch {
+    return null;
+  }
+  let step = NaN;
+  let offset = 0;
+  return (instant) => {
+    const at = Math.floor(instant / ZONE_STEP_MS);
+    if (at !== step) {
+      step = at;
+      const start = at * ZONE_STEP_MS;
+      const parts = format.formatToParts(start);
+      const part = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find((p) => p.type === type)?.value);
+      offset = Date.UTC(part('year'), part('month') - 1, part('day'), part('hour'), part('minute')) - start;
+    }
+    return new Date(instant + offset);
+  };
+}
+
+/** The next `count` fires of `expr` after `from`, the expression read in `timeZone`. */
+function nextCronFires(expr: string, from: Date, count: number, timeZone: string): Date[] {
   const cron = parseCron(expr);
-  if (!cron) return [];
+  const wallClock = wallClockIn(timeZone);
+  if (!cron || !wallClock) return [];
   const results: Date[] = [];
   // Walk minute by minute up to ~366 days; bail early once we hit count.
-  const cursor = new Date(from.getTime());
-  cursor.setSeconds(0, 0);
-  cursor.setMinutes(cursor.getMinutes() + 1);
-  const limitMs = 366 * 24 * 60 * 60 * 1000;
-  const endAt = from.getTime() + limitMs;
-  while (results.length < count && cursor.getTime() <= endAt) {
+  const minute = 60_000;
+  const endAt = from.getTime() + 366 * 24 * 60 * minute;
+  for (let t = (Math.floor(from.getTime() / minute) + 1) * minute; results.length < count && t <= endAt; t += minute) {
+    const wall = wallClock(t);
     if (
-      cron.minute.values.has(cursor.getMinutes()) &&
-      cron.hour.values.has(cursor.getHours()) &&
-      cron.month.values.has(cursor.getMonth() + 1) &&
+      cron.minute.values.has(wall.getUTCMinutes()) &&
+      cron.hour.values.has(wall.getUTCHours()) &&
+      cron.month.values.has(wall.getUTCMonth() + 1) &&
       // POSIX cron OR semantics: when both DOM and DOW are restricted,
       // a match in EITHER triggers; when one is `*`, the other governs.
       (cron.dom.any || cron.dow.any
-        ? cron.dom.values.has(cursor.getDate()) && cron.dow.values.has(cursor.getDay())
-        : cron.dom.values.has(cursor.getDate()) || cron.dow.values.has(cursor.getDay()))
+        ? cron.dom.values.has(wall.getUTCDate()) && cron.dow.values.has(wall.getUTCDay())
+        : cron.dom.values.has(wall.getUTCDate()) || cron.dow.values.has(wall.getUTCDay()))
     ) {
-      results.push(new Date(cursor.getTime()));
+      results.push(new Date(t));
     }
-    cursor.setMinutes(cursor.getMinutes() + 1);
   }
   return results;
 }
@@ -176,7 +218,12 @@ function nextIntervalFires(intervalMs: number, from: Date, count: number): Date[
   return out;
 }
 
-/** In the session's display locale — it passed an explicit `undefined`, the MACHINE's locale (objectui#9909). */
+/**
+ * A fire time in the session's display locale (objectui#9909) and the display
+ * zone, on the 12-hour clock a `datetime` cell draws. Its own options rather
+ * than a shared face, because the weekday is what a schedule is checked by and
+ * no shared face writes one.
+ */
 function formatWhen(d: Date, locale: string): string {
   return d.toLocaleString(locale, {
     weekday: 'short',
@@ -184,6 +231,8 @@ function formatWhen(d: Date, locale: string): string {
     day: '2-digit',
     hour: '2-digit',
     minute: '2-digit',
+    hour12: true,
+    timeZone: getDisplayTimeZone(),
   });
 }
 
@@ -283,7 +332,7 @@ export function JobPreview({ name, draft, locale }: MetadataPreviewProps) {
   const { nextFires, deltas } = React.useMemo(() => {
     const now = new Date();
     let fires: Date[] = [];
-    if (cron) fires = nextCronFires(cron, now, 5);
+    if (cron) fires = nextCronFires(cron, now, 5, timezone || 'UTC');
     else if (intervalMs) fires = nextIntervalFires(intervalMs, now, 5);
     else if (at) {
       const t = Date.parse(at);
@@ -293,7 +342,7 @@ export function JobPreview({ name, draft, locale }: MetadataPreviewProps) {
       nextFires: fires,
       deltas: fires.map((f) => humanDelta(f.getTime() - now.getTime())),
     };
-  }, [cron, intervalMs, at]);
+  }, [cron, intervalMs, at, timezone]);
 
   const scheduleInvalid = (cron && nextFires.length === 0) || (every && !intervalMs);
 

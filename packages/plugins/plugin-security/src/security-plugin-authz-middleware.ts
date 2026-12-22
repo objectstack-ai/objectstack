@@ -161,6 +161,7 @@ import { assertEngineOwnedWriteAllowed } from './system-write-guard.js';
 import {
   hasEmptyOwner,
   isActionBodyElevation,
+  ownerIsStampable,
   stampActionBodyInsertOwners,
   stampEmptyOwner,
   writesOwner,
@@ -915,7 +916,7 @@ export function registerAuthzMiddleware(
     // are unchanged. See `owner-anchor-stamp.ts`.
     if (opCtx.operation === 'insert' && opCtx.data && typeof opCtx.data === 'object' && isActionBodyElevation(opCtx.context)) {
       const fields = await this.getObjectFieldNames(metadata, opCtx.object, ql);
-      if (fields?.has('owner_id')) {
+      if (fields?.has('owner_id') && ownerIsStampable(ql?.getSchema?.(opCtx.object))) {
         stampActionBodyInsertOwners(opCtx.data, opCtx.context, isGuestEnvelope(opCtx.context), fields.has(QUEUE_FIELD));
       }
     }
@@ -2333,6 +2334,7 @@ export function registerAuthzMiddleware(
             hasQueue && writesQueue(r) && r.queue != null && r.queue !== '';
 
           if (isInsert) {
+            const stampOwner = ownerIsStampable(ql?.getSchema?.(opCtx.object));
             for (const row of rows) {
               if (!row || typeof row !== 'object' || Array.isArray(row)) continue;
               // [ADR-0142 D3] A supplied queue is resolved in the row's
@@ -2359,8 +2361,9 @@ export function registerAuthzMiddleware(
               if (hasEmptyOwner(row)) {
                 // Auto-stamp the acting user, batch rows included; the park
                 // leaves it unset, and [ADR-0138 D1 item 5] a guest is
-                // stamped with nothing.
-                stampEmptyOwner(row, { userId, guest, park });
+                // stamped with nothing. A federated object with no owner
+                // column of its own takes no stamp ({@link ownerIsStampable}).
+                if (stampOwner) stampEmptyOwner(row, { userId, guest, park });
               } else if (guest) {
                 denyGuestOwnerWrite();
               } else if (

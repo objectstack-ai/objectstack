@@ -79,6 +79,18 @@ const ONE_LINE_SOURCE = `
   });
   return { claim: claim.id };`;
 
+/**
+ * The documented callback form: every write goes through the callback's own
+ * argument. The claim is inside the transaction too, so a throw must take it.
+ */
+const callbackArgumentSource = (tail: string) => `
+  return await ctx.api.transaction(async (tx, { owned }) => {
+    const claim = await tx.object('rux_claim').insert({ name: 'C-3' });
+    await tx.object('rux_line').insert({ claim: claim.id, amount: 215 });
+    ${tail}
+    return { claim: claim.id, owned };
+  });`;
+
 const SYS = { context: { isSystem: true } } as const;
 
 /** Far below the sandbox's 30 s wall clock: a stall cannot pass for a slow run. */
@@ -191,6 +203,31 @@ describe('an action body transaction inserting a roll-up child completes on SQLi
       expect(audit.map((a) => a.record_id).sort()).toEqual([claimId, ...lines.map((l) => String(l.id))].sort());
     }, 30_000);
   }
+
+  it('the callback-argument form commits on return: 200, both rows and the roll-up on disk', async () => {
+    const { e, begins } = await boot(false);
+    const { response } = await throughActionsDoor(e, callbackArgumentSource(''));
+
+    expect(response.status, JSON.stringify(response.body)).toBe(200);
+    expect(begins.count).toBe(1);
+    const answer = response.body?.data ?? response.body;
+    expect(answer.owned).toBe(true);
+    const claims = (await e.find('rux_claim', SYS)) as any[];
+    expect(claims.map((c) => [String(c.id), Number(c.total_amount)])).toEqual([[String(answer.claim), 215]]);
+    expect(((await e.find('rux_line', SYS)) as any[]).map((l) => Number(l.amount))).toEqual([215]);
+  }, 30_000);
+
+  it('the callback-argument form rolls back on throw: the author\'s sentence is answered and neither row is on disk', async () => {
+    const { e, begins } = await boot(false);
+    const { response } = await throughActionsDoor(e, callbackArgumentSource("throw new Error('the lines do not add up');"));
+
+    expect(response.status).toBeGreaterThanOrEqual(400);
+    expect(JSON.stringify(response.body)).toContain('the lines do not add up');
+    // Precondition: there was a transaction to roll back.
+    expect(begins.count).toBe(1);
+    expect(await e.find('rux_claim', SYS)).toEqual([]);
+    expect(await e.find('rux_line', SYS)).toEqual([]);
+  }, 30_000);
 
   // The first call of a script action stalled to the wall clock and answered
   // `500`, its transaction rolled back, and an identical retry succeeded: the

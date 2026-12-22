@@ -46,6 +46,8 @@ import { Hono } from 'hono';
 import { betterAuth } from 'better-auth';
 import { memoryAdapter } from 'better-auth/adapters/memory';
 import { sso } from '@better-auth/sso';
+// The egress guard the SSO discovery reaches is loaded at module top, never inside a clocked case.
+import '@objectstack/core/egress';
 import { AuthPlugin } from './auth-plugin';
 import type { PluginContext } from '@objectstack/core';
 
@@ -117,6 +119,11 @@ async function mountBridges(deps: {
     }),
     isSsoDomainVerificationEnabled: () => true,
     getDataEngine: deps.getDataEngine ?? (() => undefined),
+    // No sign-in without a linked account here (`unlinked-sign-in.ts`, asked by the delete-impact read).
+    isPhoneNumberEnabled: () => false,
+    isPhoneOtpDeliverable: () => false,
+    isMagicLinkEnabled: () => false,
+    isEmailDeliveryLive: () => false,
   };
   (plugin as any).registerAuthRoutes({ getRawApp: () => app, getPort: () => 0 }, ctx);
   return app;

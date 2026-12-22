@@ -134,6 +134,10 @@ const PINS = [
   // query by local midnight, so a cell typed on the first day reads back in it,
   // at UTC+13 and at UTC-8.
   'packages/plugin-timesheet/src/__tests__/timesheet.dateTimeZone-34382.test.ts',
+  // objectstack#42609: `DATEFORMAT` and Studio's run times name an instant in
+  // the display zone, in a browser west and east of it.
+  'packages/core/src/evaluator/__tests__/FormulaFunctions.displayZone-42609.test.ts',
+  'packages/app-shell/src/views/metadata-admin/previews/runPanels.displayZone-42609.test.tsx',
 ] as const;
 
 /** The vitest CLI entry, resolved rather than assumed at a `node_modules` path. */

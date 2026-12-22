@@ -2388,7 +2388,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       expires_at: {
         label: "Expires At",
-        help: "When the key may no longer be used to verify tokens"
+        help: "When the key stops signing new tokens. Tokens it signed keep verifying for 30 days after that."
       }
     }
   },
@@ -2617,7 +2617,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       delete_sso_provider: {
         label: "Delete SSO Provider",
-        description: "Delete this SSO provider? Every user linked to it is unlinked, including users with no other sign-in method linked (no password, no other provider). Every session signed in through it ends, your own included if you signed in through it. Users left with no other sign-in method are signed out everywhere, their API keys are suspended (the owner restores them after signing in again, or a platform administrator does) and the apps they authorized lose access; their SCIM credentials and registered OAuth applications are left. Its IdP group mappings and the permission-set grants they gave are removed with it. This cannot be undone.",
+        description: "Delete this SSO provider? Every user linked to it is unlinked, including users with no other sign-in method linked (no password, no other provider). Every session signed in through it ends, your own included if you signed in through it. Users left with no other sign-in method are signed out everywhere, their API keys are suspended (the owner restores them after signing in again, or a platform administrator does), their calendar links are deleted and cannot be restored (kept for users who can still sign in with a texted code or an emailed link), and the apps they authorized lose access; their SCIM credentials and registered OAuth applications are left. Its IdP group mappings and the permission-set grants they gave are removed with it. This cannot be undone.",
         resultDialog: {
           title: "SSO provider deleted",
           acknowledge: "Done",
@@ -2631,6 +2631,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
             linkedUsers: "Users unlinked",
             usersWithoutOtherSignIn: "Users with no other sign-in method linked",
             apiKeysSuspended: "API keys suspended",
+            calendarLinksDeleted: "Calendar links deleted (cannot be restored)",
             authorizedAppsSuspended: "Authorized apps whose access ends"
           }
         }
