@@ -309,7 +309,8 @@ export class ReferencesAndMasterDetailFacet {
    * caller's read door ({@link masterDetailHeadersCallerReads}), then the
    * elevated, tenant-kept {@link referenceExists} for a row it returned. A row
    * the read door does not return is `false` — `reference_not_found`, exactly
-   * as a row that exists nowhere.
+   * as a row that exists nowhere. [#42785] A read door that failed with a
+   * declared server fault throws a `ReferenceReadFault`: it answered nothing.
    *
    * `null` (fail-open) only where {@link referenceExists} answers it, and for
    * an unresolvable or unregistered target, which has no read door to ask
@@ -331,7 +332,7 @@ export class ReferencesAndMasterDetailFacet {
       return null;
     }
     if (!this._registry.getObject(master)) return null;
-    const readable = await this.masterDetailHeadersCallerReads(master, [id], context);
+    const readable = await this.masterDetailHeadersCallerReads(master, [id], context, 'throw');
     if (!readable.has(String(id))) return false;
     return this.referenceExists(target, id, context);
   }
@@ -342,7 +343,8 @@ export class ReferencesAndMasterDetailFacet {
    * elevated probe with `extraFields`. A row the read door does not return is
    * `false`, exactly as a row that exists nowhere, and its `extraFields` are
    * never read. `null` for an unresolvable or unregistered target. A probe
-   * that throws is the caller's to answer, as for {@link referenceRow}.
+   * that throws is the caller's to answer, as for {@link referenceRow}; a read
+   * door's declared server fault is thrown as a `ReferenceReadFault` (#42785).
    */
   static async callerReadableReferenceRow(this: Pick<ReferencesAndMasterDetailHost, '_registry' | 'masterDetailHeadersCallerReads' | 'referenceRow' | 'resolveObjectName'>, target: string, id: unknown, context: ExecutionContext | undefined, extraFields: readonly string[]): Promise<Record<string, unknown> | false | null> {
     let resolved: string;
@@ -352,7 +354,7 @@ export class ReferencesAndMasterDetailFacet {
       return null;
     }
     if (!this._registry.getObject(resolved)) return null;
-    const readable = await this.masterDetailHeadersCallerReads(resolved, [id], context);
+    const readable = await this.masterDetailHeadersCallerReads(resolved, [id], context, 'throw');
     if (!readable.has(String(id))) return false;
     return this.referenceRow(target, id, context, extraFields);
   }
