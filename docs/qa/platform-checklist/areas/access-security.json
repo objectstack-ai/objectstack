@@ -413,7 +413,7 @@
       "title": "A read-only package actually locks Studio editing surfaces",
       "since": "v16",
       "status": "active",
-      "revision": 8,
+      "revision": 9,
       "priority": "P2",
       "surface": "mixed",
       "personas": [
@@ -436,7 +436,7 @@
         {
           "clause": "the read-only badge renders AND the controls are actually disabled — checkboxes/Save inert, edit affordances absent",
           "oracle": "dom",
-          "verify": "after screenshot confirms render, assert disabled state on the controls (a badge alone is not a lock). The object designer's Field layout tab (字段布局, formerly Form) is the designed exception: on a read-only base it stays editable and saves the object's field groups as the whole fieldGroups arrangement of the object extension in the base's .custom pair, not into the base (ui/packages/app-shell/src/views/studio-design/DataPillar.tsx layoutWritable; ADR-0146 D10), so editable Field-layout controls are not a FAIL; they are inert only when the pair is walled",
+          "verify": "after screenshot confirms render, assert disabled state on the controls (a badge alone is not a lock). The object designer's Field layout tab (字段布局, formerly Form) is the designed exception: on a read-only base it stays editable and saves the object's field groups as the whole fieldGroups arrangement of the object extension in the base's .custom pair, not into the base (ui/packages/app-shell/src/views/studio-design/DataPillar.tsx layoutWritable; ADR-0146 D10), so editable Field-layout controls are not a FAIL; they are inert only when the pair is walled. The same exception covers every control that writes the pair and never the base: Add field and Edit field properties (the object extension; DataPillar.tsx canAddFields), and New on the Validation rules and Actions tabs (the customer's own item in the pair; ui/packages/app-shell/src/views/studio-design/ObjectActionsPanel.tsx, ObjectValidationsPanel.tsx). The base's own rules, actions and object settings stay read-only; one of those editable, or a save that changes the base (acceptance[3]), is the FAIL",
           "evidence": "screenshot + disabled-state DOM read"
         },
         {
@@ -520,6 +520,12 @@
           "date": "2026-12-06",
           "change": "citation re-pointed (card #36910): layoutWritable is declared in studio-design/DataPillar.tsx since the Studio surface was split into its pillar files; StudioDesignSurface.tsx no longer holds it. No clause or step changed.",
           "ref": "#40018"
+        },
+        {
+          "revision": 9,
+          "date": "2026-12-22",
+          "change": "acceptance[0].verify: the designed exception on a read-only base is every control that writes the base's .custom pair, not the Field layout tab alone: Add field and the field properties (DataPillar.tsx, canAddFields and the pair writer), a new validation rule and a new action (ObjectValidationsPanel.tsx and ObjectActionsPanel.tsx with `pair`, ADR-0146 D3) are offered too and save into the pair. The lock on the base is unchanged and acceptance[1] and [3] still score it. QA record #42715. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -1611,7 +1617,7 @@
       "title": "OWD save gate: the retired external dial is refused on every object write, and a packaged object's OWD cannot be changed at runtime — the managed-content seal refuses the write before any OWD rule judges it — server-side",
       "since": "v16",
       "status": "active",
-      "revision": 7,
+      "revision": 8,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -1620,7 +1626,7 @@
       "fixtures": {
         "app": "showcase",
         "requires": [
-          "a writable/draft object name for the server probe (author via PUT /api/v1/meta/object/qa_owd_probe?mode=draft — no shipped object is mutated)",
+          "a writable/draft object name for the server probe in a scratch writable package: POST /api/v1/packages {\"manifest\": {\"id\": \"com.qa.owd\", \"name\": \"QA OWD\", \"version\": \"0.1.0\", \"type\": \"app\", \"namespace\": \"qa\"}}, then PUT /api/v1/meta/object/qa_owd_probe?package=com.qa.owd (add &mode=draft for the draft door; the name carries the package's namespace). No shipped object is mutated",
           "the showcase's shipped objects showcase_announcement and showcase_account, neither of which declares externalSharingModel"
         ],
         "knownGaps": [
@@ -1631,7 +1637,7 @@
       "steps": [
         "boot showcase with the console; admin session",
         "server reject: PUT /api/v1/meta/object/qa_owd_probe with sharingModel:'private' + externalSharingModel:'private' — capture the 4xx + error code and the issue at externalSharingModel. Drive it at the active-state door AND at ?mode=draft: the refusal is the object schema's tombstone, which runs before the draft discipline defers any lint rule",
-        "server admit: PUT the same object without externalSharingModel — capture the 2xx (the refusal keys on the retired key, not on the OWD)",
+        "server admit: PUT the same object, into the scratch package (fixtures.requires[0]), without externalSharingModel — capture the 2xx (the refusal keys on the retired key, not on the OWD)",
         "packaged object (the seal): PUT /api/v1/meta/object/showcase_announcement widening its shipped sharingModel public_read→public_read_write. Capture the 4xx AND its code. Expect 403 NOT_OVERRIDABLE from the managed-content seal (saveMetaItem's package door, ADR-0131 D6), on a stock deploy and under OS_METADATA_WRITABLE=object alike. With ?package=com.example.showcase the same door answers 403 ITEM_LOCKED. Control leg, to show that the seal answers and not a direction-keyed gate: re-PUT the same body TIGHTENED (public_read→private). It is refused the same way, because a managed item is sealed whatever the body says. R1 (owd_widening_forbidden) is not reached on this door; clause 3 names its unit pins",
         "GET /api/v1/meta/object/showcase_announcement before and after the denied PUT — confirm byte-identical",
         "cross-check the shipped declarations: GET /api/v1/meta/object/showcase_account and showcase_announcement — neither carries externalSharingModel"
@@ -1699,7 +1705,8 @@
         { "revision": 4, "date": "2026-10-13", "change": "clause 4, acceptance[3], re-pointed to the managed-content seal, with step 5, the R1 knownGap, the first knownGap's packaged tighten-only parenthetical, the R1 variant, the title and two new source notes (stale spec, #23104 A3). Revision 3 measured, at #9477, that a widening PUT on showcase_announcement met R1 first and answered 403 PERMISSION_DENIED with declaredCode owd_widening_forbidden. Two later changes reorder that. #22338 made saveMetaItem ask the package door on every kernel topology, ahead of the checks that judge the body. ADR-0131 D6 (#22401, e02833c24) made the OS_METADATA_WRITABLE hatch stop opening an item a managed package ships. A packaged object, whose type opens no overlay channel, is now refused 403 NOT_OVERRIDABLE (ITEM_LOCKED with ?package=) whatever the body says, so R1 is unreachable on this door on stock. The protection holds: nothing widens. Per the #23121 triage, no fixture package is built to reach R1. Its oracle is its unit pins, named in the clause: plugin-security object-posture-gate.test.ts for the verdict, and rest meta-object-owd-gate.test.ts, whose R1 block now pins the package door answering first, hatch open", "ref": "#23121" },
         { "revision": 5, "date": "2026-10-14", "change": "the external clauses retired with the key (#23268, ruling of record 6159300530, letter A): externalSharingModel was removed from the object schema (ADR-0049), so the Studio external-wider clause goes and the external-wider refusal, admit and shipped-declarations clauses and the D11 knownGap are rewritten: clause 1 now asserts the tombstone's 422 refusal on every object write, draft included, clause 2 the admit without the key, and the last clause that the showcase ships no retired key. The packaged-object seal clauses are unchanged (the seal is now clause 3, and step 4 names it so). surface mixed → api: no browser step remains", "ref": "#23268" },
         { "revision": 6, "date": "2026-10-20", "change": "acceptance[0] (verify, evidence) adds the draft re-read — carried finding 3 of round 12's report on PR #24824 (wave anchor #24579 round 13), from QA run #24779: 'a follow-up GET finds no qa_owd_probe' named no read for the ?mode=draft PUT leg, and a GET with ?mode=draft answers 400. A GET takes state (META_ITEM_READ_PARAMS, meta-item-read-gate.ts at base 7697ddcf94), so the verify now re-reads the probe with ?state=draft beside the plain GET, and 'nothing is stored' holds for both legs. No clause changed", "ref": "#24850" },
-        { "revision": 7, "date": "2026-10-20", "change": "negative[2] removed. Checklist-accuracy finding of QA run #24841 (18.0 sweep round 4 at 307ce4c4): it stated a scope rule ('do NOT tick external-principal read/write enforcement … this item is the save/authoring gate only') with no product expectation, so it could only score not-run and held the item at partial. A negative names a product outcome whose occurrence is the FAIL (the README's item anatomy: the other side of every gate, its deny/absence cases). Its text already stands, unchanged in substance, in fixtures.knownGaps[0] (this item tests the save gate, NOT external-principal enforcement; do not tick an external-principal read/write result; an external principal reaches explicitly shared rows only, ADR-0095), so nothing was added. No acceptance clause changed", "ref": "#24963" }
+        { "revision": 7, "date": "2026-10-20", "change": "negative[2] removed. Checklist-accuracy finding of QA run #24841 (18.0 sweep round 4 at 307ce4c4): it stated a scope rule ('do NOT tick external-principal read/write enforcement … this item is the save/authoring gate only') with no product expectation, so it could only score not-run and held the item at partial. A negative names a product outcome whose occurrence is the FAIL (the README's item anatomy: the other side of every gate, its deny/absence cases). Its text already stands, unchanged in substance, in fixtures.knownGaps[0] (this item tests the save gate, NOT external-principal enforcement; do not tick an external-principal read/write result; an external principal reaches explicitly shared rows only, ADR-0095), so nothing was added. No acceptance clause changed", "ref": "#24963" },
+        { "revision": 8, "date": "2026-12-22", "change": "fixtures.requires[0] and steps[2]: the admitted probe object needs a writable package. A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts), and the object name carries that package's namespace prefix (422 NAMESPACE_PREFIX). The refusals of steps[1] are the schema's and answer first with or without a package (QA record #42715: 422 INVALID_METADATA on each spelling). Not re-run", "ref": "#42853" }
       ]
     },
     {
@@ -1707,7 +1714,7 @@
       "title": "Anonymous public form renders the whitelist only and its submit strips forged anchors; the inquiry lands via publicFormGrant",
       "since": "v15.1",
       "status": "active",
-      "revision": 3,
+      "revision": 4,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -1717,7 +1724,7 @@
       "fixtures": {
         "app": "showcase",
         "requires": [
-          "examples/app-showcase/src/ui/views/inquiry.view.ts formViews.contact — sharing.allowAnonymous:true, publicLink '/forms/contact-us', whitelist fields name/email/company/message, submitBehavior kind 'thank-you'",
+          "examples/app-showcase/src/ui/forms/inquiry.form.ts (the `form` item showcase_inquiry.contact, ADR-0159) — sharing.allowAnonymous:true, publicLink '/forms/contact-us', whitelist fields name/email/company/message, submitBehavior kind 'thank-you'",
           "showcase_inquiry (sharingModel private; the submit derives authorization from publicFormGrant {object: showcase_inquiry})",
           "the guest-defaults hook (examples/app-showcase/src/data/hooks/index.ts) that stamps status/source server-side",
           "platform-default auth posture (secure-by-default — no requireAuth override), so the anonymous path exercises the real production gate"
@@ -1730,7 +1737,7 @@
         "as admin/staff: read the landed showcase_inquiry and inspect owner_id, organization_id, created_by, status, source vs the payload",
         "anon GET /api/v1/forms/contact-us/lookup/owner_id — the non-whitelisted lookup picker probe",
         "browser: open the public link '/forms/contact-us' — on a boot that serves the console it answers 302 to the console's PUBLIC form page /_console/f/contact-us (packages/cli/src/utils/console.ts, console-route-ledger 'GET /forms/:slug'; on a console-less boot it is a plain 404) — submit the form, and screenshot the submitBehavior thank-you panel. ⛔ Not /_console/forms/:name: that is the AUTHED internal form route, which sends an anonymous visitor to the login page",
-        "unpublish the contact form view (or clear sharing.allowAnonymous) and anon GET /api/v1/forms/contact-us again; then republish and re-GET",
+        "withdraw the contact form: PUT the item read from GET /api/v1/meta/form/showcase_inquiry.contact, with sharing.allowAnonymous false and overrides: { package: 'com.example.showcase', basedOn: <the version its base serves> }, to the same path with ?package=com.example.showcase.custom (the showcase's writable pair, after POST /api/v1/packages/com.example.showcase/ensure-customization; without overrides the PUT answers 403 NOT_OVERRIDABLE), and anon GET /api/v1/forms/contact-us again; then DELETE the same address and re-GET",
         "smuggle probe: anon POST with a JSON body carrying a __proto__ key nesting owner_id — confirm no inherited anchor lands"
       ],
       "acceptance": [
@@ -1771,9 +1778,9 @@
           "evidence": "the submit screenshot"
         },
         {
-          "clause": "unpublish kills the link both-sides: after the contact form view is unpublished / allowAnonymous cleared, anon GET /forms/contact-us is non-2xx not-found; republishing restores service",
+          "clause": "unpublish kills the link both-sides: after the contact form is withdrawn (allowAnonymous cleared), anon GET /forms/contact-us is non-2xx not-found; removing the withdrawal restores service",
           "oracle": "api",
-          "verify": "GET /forms/contact-us answers a not-found (non-2xx) while unpublished, and 200 again after republish",
+          "verify": "GET /forms/contact-us answers a not-found (non-2xx) while withdrawn, and 200 again after the override is deleted",
           "evidence": "the before/after traces"
         }
       ],
@@ -1811,15 +1818,21 @@
           "date": "2026-10-16",
           "change": "clause 2 and step 6 corrected (#23878 checklist-accuracy findings, re-measured on main c91af8ed6; comment 6225030762 withdrew only the heading pointer, which this item never carried). The anonymous submit's landed row has owner_id null and created_by null — there is no 'server-stamped owner' — while organization_id is the deployment's own organization; the forged values are stripped either way, which is what the verify already scores. Step 6 now says the public link /forms/contact-us redirects (302) to the public page /_console/f/contact-us on a console-serving boot, and that /_console/forms/:name is the authed internal route",
           "ref": "#24036"
+        },
+        {
+          "revision": 4,
+          "date": "2026-12-22",
+          "change": "steps[6], acceptance[6].verify and fixtures.requires[0]: the form is a `form` item (ADR-0159, examples/app-showcase/src/ui/forms/inquiry.form.ts), and closing a shipped form is a save into the showcase's pair that declares `overrides`; without it the PUT answers 403 NOT_OVERRIDABLE. QA record #42723 drove it so. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
     {
       "id": "access-security.public-form-withdrawal-layers",
-      "title": "A public form's withdrawal holds across the layers of the environment's definition: an administrator's save is environment-wide whatever organization is active and its withdrawal closes the form, a withdrawal in any package's body of the view name closes it in every package, only an explicit false withdraws, a package's shipped false withdraws, and the package-less environment-wide copy may open a form a package ships closed",
+      "title": "A public form's withdrawal holds across the layers of the environment's definition: an administrator's save is environment-wide whatever organization is active and its withdrawal closes the form, a withdrawal in any package's body of the view name closes it in every package, only an explicit false withdraws, a package's shipped false withdraws, and no stored environment-wide copy opens a form a package ships closed",
       "since": "v17.7",
       "status": "active",
-      "revision": 6,
+      "revision": 7,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -1829,7 +1842,7 @@
       "fixtures": {
         "app": "showcase",
         "requires": [
-          "the stock public form: examples/app-showcase/src/ui/views/inquiry.view.ts#InquiryViews, formViews.contact (enabled and allowAnonymous true, publicLink '/forms/contact-us'), served as the flattened view item showcase_inquiry.contact with its sharing at config.sharing",
+          "the stock public form: examples/app-showcase/src/ui/forms/inquiry.form.ts, a `form` item (ADR-0159; enabled and allowAnonymous true, publicLink '/forms/contact-us'), served as showcase_inquiry.contact with its sharing at the top level",
           "the stock single tenancy posture and its Default Organization, whose owner is the seeded admin (packages/plugins/plugin-auth/src/ensure-default-organization.ts#ensureDefaultOrganization). The admin makes it active with POST /api/v1/auth/organization/set-active, and an anonymous submission lands in it. Under a walled posture the stock form is not offered at all, because its object cannot take an anonymous submission there (packages/metadata-core/src/anonymous-form-intake.ts#anonymousFormIntakeUnavailability; packages/qa/dogfood/test/showcase-public-form-walled-intake.dogfood.test.ts and public-form-withdrawal-walled.dogfood.test.ts own that half): out of this item",
           "a boot you own (pnpm dev -- --fresh -p <port>): the steps leave an environment-wide row of the stock form behind, which would change access-security.public-form-intake's next run on a shared boot. Teardown is discarding the tempdir"
         ],
@@ -1841,8 +1854,8 @@
       "steps": [
         "boot showcase on a fresh DB you own, on the stock posture; sign in as the admin. Read GET /api/v1/auth/get-session and record session.activeOrganizationId as ORG (the Default Organization); if it is null, read the one sys_organization row as the admin and set it active. Keep ORG active for every save below: the item asserts that the save is environment-wide all the same",
         "the probe, anonymous, from a client with no cookie jar and no Authorization header: GET /api/v1/forms/contact-us, then POST /api/v1/forms/contact-us/submit with name set to a fresh unique marker, plus email and message; capture each status and body code. Then, as the admin, count the showcase_inquiry rows carrying that marker (GET /api/v1/data/showcase_inquiry?name=MARKER). Baseline: run the probe once on the stock form (open: 200, 201, one row)",
-        "as the admin, GET /api/v1/meta/view/showcase_inquiry.contact and keep the item with every key that starts with '_' removed. Every save below goes into the showcase's customization pair, per RUNNER.md's standing fact 'Customizing a view … goes into its pair': POST /api/v1/packages/com.example.showcase/ensure-customization once (201, then 200), then each save PUTs this body plus overrides: { package: 'com.example.showcase', basedOn: '0.1.0' } to the same path with ?package=com.example.showcase.custom, changing only config.sharing (the dogfood pin saves the same way, customization-pair.js). A PUT naming no package onto this shipped view answers 403 NOT_OVERRIDABLE naming the pair (ADR-0146 D11, packages/metadata-protocol/src/protocol-packaged-base-refusal.ts#packagelessOverlayWriteRefusal): the save never reached a layer, so it proves nothing here. Teardown on a shared boot: DELETE the same path with ?package=com.example.showcase.custom",
-        "withdrawal from an organization-active session: with ORG active, save the body into the pair (step 3) with config.sharing.allowAnonymous false, publicLink kept; capture the status and the save response's message, which names the scope the row landed in; run the probe. Then set-active null, GET the item and record its config.sharing (the withdrawal is the environment's, so it is served here too), and set-active ORG again",
+        "as the admin, GET /api/v1/meta/form/showcase_inquiry.contact and keep the item with every key that starts with '_' removed. Every save below goes into the showcase's customization pair, per RUNNER.md's standing fact 'Customizing a view … goes into its pair': POST /api/v1/packages/com.example.showcase/ensure-customization once (201, then 200), then each save PUTs this body plus overrides: { package: 'com.example.showcase', basedOn: '0.1.0' } to the same path with ?package=com.example.showcase.custom, changing only sharing (the dogfood pin saves the same way, customization-pair.js). A PUT naming no package onto this shipped form answers 403 NOT_OVERRIDABLE naming the pair (ADR-0146 D11, packages/metadata-protocol/src/protocol-packaged-base-refusal.ts#packagelessOverlayWriteRefusal): the save never reached a layer, so it proves nothing here. Teardown on a shared boot: DELETE the same path with ?package=com.example.showcase.custom",
+        "withdrawal from an organization-active session: with ORG active, save the body into the pair (step 3) with config.sharing.allowAnonymous false, publicLink kept; capture the status and the save response's message, which names the scope the row landed in; run the probe. Then set-active null, GET the item and record its sharing (the withdrawal is the environment's, so it is served here too), and set-active ORG again",
         "control, open: with ORG active, save the body into the pair (step 3) with allowAnonymous true (the stock sharing); run the probe, and as the admin read the landed row's organization_id",
         "run the pins named in automated.ref; acceptance[2] to acceptance[5] are scored from the rest, metadata-protocol and metadata-core files"
       ],
@@ -1868,19 +1881,19 @@
         {
           "clause": "a withdrawal in any package's body of the view name closes the form in every package, failing closed (the docs' 'Known limit: packages and names'): the environment's list holds one item per package of the name, and the doors serve no copy once one of them withdraws it; a different view that publishes the same slug closes nothing",
           "oracle": "test",
-          "verify": "the rest run, the describe 'a public form withdrawal is a kill switch: one package's withdrawal of a view name closes its form': the cases 'another package's withdrawal of the same view name closes this package's form (tenancy org)' and '(tenancy no-org)', 'withdrawn through `enabled: false` in another package: closed' and 'another view withdrawing the same slug does not close this view's form', with the control 'control: every package's body of the view name open serves the form'; and pnpm --filter @objectstack/metadata-protocol exec vitest run --maxWorkers=2 src/protocol.org-scoped-write-refused.test.ts, the describe 'two packages shipping a view name', the case 'the doors serve no copy once one package withdraws the name' under both registry orders. The list the doors judge against is packages/metadata-protocol/src/protocol.ts#getMetaItems. No stock fixture (knownGaps)",
+          "verify": "the rest run, the describe 'a public form withdrawal is a kill switch: one package's withdrawal of a view name closes its form': the cases 'another package's withdrawal of the same view name closes this package's form (tenancy org)' and '(tenancy no-org)', 'withdrawn through `enabled: false` in another package: closed' and 'another view withdrawing the same slug does not close this view's form', with the control 'control: every package's body of the view name open serves the form'; and pnpm --filter @objectstack/metadata-protocol exec vitest run --maxWorkers=2 src/protocol.org-scoped-write-refused.test.ts, the describe 'two packages shipping a form name', the case 'the doors serve no copy once one package withdraws the name' under both registry orders. The list the doors judge against is packages/metadata-protocol/src/protocol.ts#getMetaItems. No stock fixture (knownGaps)",
           "evidence": "the two test runs, naming the cases above as passed"
         },
         {
           "clause": "a package's shipped false withdraws (#21835 comment 6005722623, 「包内的 false 算显式关闭」): a package artifact parsed by the stack schema (strict defineStack, the default) whose form keeps its publicLink without switching enabled on carries the schema default enabled false, which counts as an explicit withdrawal, and an artifact that reached the runtime unparsed (defineStack with strict false, a hand-built manifest) is judged as written; a shipped withdrawal in the environment's list closes the form beside another package's open copy",
           "oracle": "test",
-          "verify": "the metadata-core run, the case 'a schema-parsed `false` that keeps the link IS a withdrawal (a package artifact fails closed)'; and the metadata-protocol run, the describe 'each package's copy of a view container expands into its own package's slot', its block '(a) one package's env-wide copy is saved with the form open, and another package ships it withdrawn', every case ending ': the env-wide list holds the shipped withdrawal beside the copy, and the doors serve no copy'. No stock fixture (knownGaps)",
+          "verify": "the metadata-core run, the case 'a schema-parsed `false` that keeps the link IS a withdrawal (a package artifact fails closed)'; and the metadata-protocol run, the describe 'each package's copy of a view container expands into its own package's slot', its block '(a) one package's env-wide copy is saved with the form open, and another package ships it withdrawn', every case ending ': the layer holds the shipped withdrawal beside the stored copy, and the doors serve no copy'. No stock fixture (knownGaps)",
           "evidence": "the two test runs, naming the cases above as passed"
         },
         {
-          "clause": "the environment-wide copy is the switch over a form a package ships closed (#21835 comment 6005722623, 「不算，环境级是开关」): a package-less environment-wide copy stands in for every package with no copy of its own, so saved with both switches on it opens a form a package ships closed; a package's own copy still serves that package's slot ahead of it, so a withdrawal saved there keeps the form closed",
+          "clause": "a stored environment-wide copy opens nothing (ADR-0159 D7, since protocol 19; before it, #21835 comment 6005722623 read the package-less copy as the switch): a package-less copy with both switches on leaves a form a package ships closed closed, since the shipped `form` item is the withdrawal and no stored copy replaces it; a package's own stored copy is read in that package's slot, so a withdrawal saved there closes the form",
           "oracle": "test",
-          "verify": "the metadata-protocol run, the block '(c) a package-less env-wide copy stands in for every package with no copy of its own': on both kernels, the case ending ': the package-less copy serves each package's slot, so the administrator's switch opens the form for every package', and the cases ending ': a package's own copy serves that package's slot ahead of the package-less copy'. The stand-in is packages/metadata-protocol/src/protocol.ts#servedViewExpansion. No stock fixture (knownGaps)",
+          "verify": "the metadata-protocol run, the block '(c) a package-less env-wide copy stands in for every package with no copy of its own': on both kernels, the case ending ': the package-less copy is read in each package's slot, and a stored copy opens nothing: pkg_b's shipped withdrawal keeps the doors closed', and the cases ending ': a package's own stored copy is read in that package's slot, and its withdrawal closes the doors'. No stock fixture (knownGaps)",
           "evidence": "the metadata-protocol run, naming the cases above as passed"
         }
       ],
@@ -1897,7 +1910,7 @@
       ],
       "automated": {
         "kind": "dogfood",
-        "ref": "packages/qa/dogfood/test/showcase-public-form-withdrawal-layers.dogfood.test.ts ('showcase: a public form withdrawal at any metadata layer holds', 4 cases on a showcase boot with an organization active: the precondition, acceptance[0] and negative[1] through the save — 200, a message naming the env-wide scope and never the active organization's id, both doors 404 FORM_NOT_FOUND, 0 landed rows — then the no-organization read: set-active null, GET /meta/view/showcase_inquiry.contact serves config.sharing.allowAnonymous false with the link kept, set-active the organization again; and acceptance[1], both doors open with the row landing in the organization) + packages/rest/src/public-form-withdrawal.test.ts (the doors: '[#21331] public form withdrawal reaches every intake door', including '[ADR-0131 C7] no view read names an organization, whatever the tenancy answers: one environment read per door', and 'a public form withdrawal is a kill switch: one package's withdrawal of a view name closes its form') + packages/metadata-protocol/src/protocol.org-scoped-write-refused.test.ts ('[ADR-0131 D6] no organization-scoped metadata write is accepted', 'two packages shipping a view name' and 'each package's copy of a view container expands into its own package's slot', blocks (a) to (f)) + packages/metadata-core/src/anonymous-form-intake.test.ts (the anonymousFormIntakeWithdrawnIn cases). acceptance[0], acceptance[1], negative[0] and negative[1] score from the dogfood pin. acceptance[2] to acceptance[5] have no stock fixture (knownGaps); their pins are a unit (the rest file drives RestServer over a mocked protocol) and an in-process protocol over a stub registry (the metadata-protocol file), which is the layer their test oracle asks for. negative[2] is the dogfood pin's save at 200; negative[3] to negative[5] are procedural"
+        "ref": "packages/qa/dogfood/test/showcase-public-form-withdrawal-layers.dogfood.test.ts ('showcase: a public form withdrawal at any metadata layer holds', 4 cases on a showcase boot with an organization active: the precondition, acceptance[0] and negative[1] through the save — 200, a message naming the env-wide scope and never the active organization's id, both doors 404 FORM_NOT_FOUND, 0 landed rows — then the no-organization read: set-active null, GET /meta/form/showcase_inquiry.contact serves sharing.allowAnonymous false with the link kept, set-active the organization again; and acceptance[1], both doors open with the row landing in the organization) + packages/rest/src/public-form-withdrawal.test.ts (the doors: '[#21331] public form withdrawal reaches every intake door', including '[ADR-0131 C7] no view read names an organization, whatever the tenancy answers: one environment read per door', and 'a public form withdrawal is a kill switch: one package's withdrawal of a view name closes its form') + packages/metadata-protocol/src/protocol.org-scoped-write-refused.test.ts ('[ADR-0131 D6] no organization-scoped metadata write is accepted', 'two packages shipping a form name' and 'each package's copy of a view container expands into its own package's slot', blocks (a) to (f)) + packages/metadata-core/src/anonymous-form-intake.test.ts (the anonymousFormIntakeWithdrawnIn cases). acceptance[0], acceptance[1], negative[0] and negative[1] score from the dogfood pin. acceptance[2] to acceptance[5] have no stock fixture (knownGaps); their pins are a unit (the rest file drives RestServer over a mocked protocol) and an in-process protocol over a stub registry (the metadata-protocol file), which is the layer their test oracle asks for. negative[2] is the dogfood pin's save at 200; negative[3] to negative[5] are procedural"
       },
       "source": [
         "packages/metadata-core/src/anonymous-form-intake.ts#anonymousFormIntakeWithdrawnIn (the one judgement the doors make over the environment's list: a body of the same view name withdraws a candidate matched by slot or by slug; the package is not compared)",
@@ -1945,6 +1958,12 @@
           "date": "2026-11-14",
           "change": "steps[2]–[4] and negative[2] re-pointed (stale spec, card #33332; QA run #33081 comment 6850173588): the steps PUT the shipped view showcase_inquiry.contact with no ?package=, which since ADR-0146 D11 answers 403 NOT_OVERRIDABLE naming the pair (protocol-packaged-base-refusal.ts packagelessOverlayWriteRefusal); the dogfood pin saves into the .custom pair (customization-pair.js). The steps now follow RUNNER.md's customization-pair recipe (ensure-customization, PUT ?package=com.example.showcase.custom with overrides, DELETE to revert), and negative[2] tells that refusal apart from a FAIL. No clause changed: the save still lands environment-wide and its withdrawal still closes both doors. Read from source at base fca5f89c",
           "ref": "#33332"
+        },
+        {
+          "revision": 7,
+          "date": "2026-12-22",
+          "change": "title, fixtures.requires[0], steps[2] to [4], acceptance[3] to [5], automated.ref, negative[1], source[3]: the public form is a `form` item since ADR-0159 (examples/app-showcase/src/ui/forms/inquiry.form.ts), served at /api/v1/meta/form/showcase_inquiry.contact with sharing at the top level, and the pins' describes and cases were renamed with it. acceptance[5] is restated to what ADR-0159 D7 decided: a stored copy opens nothing, so a package-less environment-wide copy no longer opens a form a package ships closed (packages/metadata-protocol/src/protocol.org-scoped-write-refused.test.ts, block (c), says it replaces the earlier behaviour). QA record #42715 drove the form address. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -1953,7 +1972,7 @@
       "title": "Share-link capability tokens: anon resolve renders the record minus redactFields, password/audience gates hold, revoke/expire refuse without leaking, the stored password hash never leaves the server, the password travels in the X-Share-Password header, and public answers are never cached",
       "since": "v16",
       "status": "active",
-      "revision": 9,
+      "revision": 10,
       "priority": "P2",
       "surface": "api",
       "personas": [
@@ -2036,9 +2055,9 @@
           "evidence": "the three traces and the preflight response headers"
         },
         {
-          "clause": "public share-link answers are never cached: BOTH public routes (/:token/resolve and /:token/messages) answer Cache-Control: no-store and a Vary that INCLUDES X-Share-Password and X-Share-Password-Encoding on EVERY outcome, success and refusal alike (the CORS middleware appends Origin to the same header, so the live value is 'X-Share-Password, X-Share-Password-Encoding, Origin'). The authenticated create, list and revoke routes carry neither no-store nor the two share-password Vary members",
+          "clause": "public share-link answers are never cached: BOTH public routes (/:token/resolve and /:token/messages) answer Cache-Control: no-store and a Vary that INCLUDES X-Share-Password and X-Share-Password-Encoding on EVERY outcome, success and refusal alike (the CORS middleware appends Origin to the same header, so the live value is 'X-Share-Password, X-Share-Password-Encoding, Origin'). The authenticated create, list and revoke routes answer as every credentialed answer does, Cache-Control: private, no-store, and carry neither share-password Vary member",
           "oracle": "api",
-          "verify": "each public response's headers carry Cache-Control: no-store and a Vary whose members include X-Share-Password and X-Share-Password-Encoding (200, 401 NEEDS_PASSWORD, 401 WRONG_PASSWORD, 404, 410, and the /messages refusal); a public response missing either member, or missing no-store, is the fail. The authenticated create, list and revoke responses carry no Cache-Control: no-store and no share-password Vary member (measured: Vary: Origin only)",
+          "verify": "each public response's headers carry Cache-Control: no-store and a Vary whose members include X-Share-Password and X-Share-Password-Encoding (200, 401 NEEDS_PASSWORD, 401 WRONG_PASSWORD, 404, 410, and the /messages refusal); a public response missing either member, or missing no-store, is the fail. The authenticated create, list and revoke responses carry Cache-Control: private, no-store with a Vary naming Cookie and Authorization (packages/plugins/plugin-hono-server/src/credentialed-answer-cache.ts#CREDENTIALED_ANSWER_CACHE_CONTROL) and no share-password Vary member",
           "evidence": "the header block of every public response and of the authenticated list response"
         }
       ],
@@ -2134,6 +2153,12 @@
           "date": "2026-11-15",
           "change": "steps[6], acceptance[4]'s record-gone leg, says the admin deletes the shared record: the minter persona (showcase_client_liaison) gets 403 deleting a brief (QA run #33829, comment 6893937847; ledger 6896511848 of #33761 row 46). No clause changed. Read at base bc6b7ffd",
           "ref": "#34016"
+        },
+        {
+          "revision": 10,
+          "date": "2026-12-22",
+          "change": "acceptance[8]: the authenticated create, list and revoke answers carry Cache-Control: private, no-store and a Vary on the credential, as every answer to a credentialed request does (packages/plugins/plugin-hono-server/src/credentialed-answer-cache.ts#CREDENTIALED_ANSWER_CACHE_CONTROL); what still tells them from the public routes is the absence of the two share-password Vary members. QA records #41913 and #42723 measured it. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -2518,7 +2543,7 @@
       "title": "A package-declared capability is served by the registry (no sys_capability row — the object is retired, ADR-0131 D3) and resolves across the grant/require three-way (ADR-0066) on the PLATFORM action path; platform names cannot be shadowed",
       "since": "v17",
       "status": "active",
-      "revision": 8,
+      "revision": 9,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -2551,8 +2576,8 @@
         "on that surface, INVOKE showcase_zoo_perm_held (requires showcase.export_data) as the GRANTED member holding OpsPermissionSet, then as a NON-granted member: granted executes, non-granted is refused with the actionPermissionError text naming the action and the missing capability",
         "REGRANT leg: showcase_ops is sealed (PUT /api/v1/meta/permission/showcase_ops → 403 NOT_OVERRIDABLE), so clone it (fixtures.requires[1]) and grant the CLONE to a fresh member through a sys_user_permission_set row; invoke showcase_zoo_perm_held as that member → executes; withdraw showcase.export_data from the CLONE's systemPermissions (PUT /api/v1/meta/permission/<clone> with the read-back item minus that entry), re-invoke → refused; restore it, re-invoke → executes again",
         "invoke showcase_zoo_perm_missing (requires showcase.restricted_ops, granted to nobody) as EVERY persona incl. the OpsPermissionSet holder → refused for all; and showcase_zoo_perm_empty (requiredPermissions:[]) → executes for all, since 'declares nothing' is not 'denies everything'",
-        "author a scratch package declaring a capability whose name is in PLATFORM_CAPABILITY_NAMES and BOOT it: os validate and os build both pass the declaration (the name is lexically valid), and the refusal is the registry's one-holder check at boot, which stops the process. The runtime door is closed to the same attempt: PUT /api/v1/meta/capability/<a platform name> answers 403 NOT_OVERRIDABLE (capability is a code-only type)",
-        "the capability write doors validate before anything reaches the authorization namespace (the #5961 concern): author a scratch capability with a malformed shape (e.g. scope 'galaxy') in source as a RAW `capabilities: [{…}]` entry and run os validate — refused at parse with the located `capabilities.N.scope` error, N being the raw entry's own position in the array: appended after the showcase's two declared capabilities (examples/app-showcase/src/security/capabilities.ts) it is `capabilities.2.scope`, and `.0` only when it is the first entry. ⚠️ Not through defineCapability: it parses its argument itself (packages/spec/src/security/capabilities.ts#defineCapability), so the malformed shape throws while the config loads and os validate never reaches its located message; the runtime metadata door refuses the type outright, PUT /api/v1/meta/capability/<new name> → 403 NOT_CREATABLE (capability is allowRuntimeCreate:false and allowEnvironmentOverlay:false, packages/spec/src/kernel/metadata-plugin.zod.ts); and there is no sys_capability table to upsert into (step 1's 404)"
+        "author a scratch package declaring a capability whose name is in PLATFORM_CAPABILITY_NAMES and BOOT it: os validate and os build both pass the declaration (the name is lexically valid), and the refusal is the registry's one-holder check at boot, which stops the process. The runtime door is closed to the same attempt: PUT /api/v1/meta/capability/<a platform name> answers 403 NOT_OVERRIDABLE (the platform holds the name)",
+        "the capability write doors validate before anything reaches the authorization namespace (the #5961 concern): author a scratch capability with a malformed shape (e.g. scope 'galaxy') in source as a RAW `capabilities: [{…}]` entry and run os validate — refused at parse with the located `capabilities.N.scope` error, N being the raw entry's own position in the array: appended after the showcase's two declared capabilities (examples/app-showcase/src/security/capabilities.ts) it is `capabilities.2.scope`, and `.0` only when it is the first entry. ⚠️ Not through defineCapability: it parses its argument itself (packages/spec/src/security/capabilities.ts#defineCapability), so the malformed shape throws while the config loads and os validate never reaches its located message; the runtime metadata door creates a capability since #35157 (allowRuntimeCreate:true, allowEnvironmentOverlay:false, packages/spec/src/kernel/metadata-plugin.zod.ts) and parses it first: PUT /api/v1/meta/capability/<new name>?package=com.example.showcase.custom (the showcase's writable pair, after POST /api/v1/packages/com.example.showcase/ensure-customization) with the malformed scope → 422 INVALID_METADATA and nothing stored, with a valid body → 200; and there is no sys_capability table to upsert into (step 1's 404)"
       ],
       "acceptance": [
         {
@@ -2574,14 +2599,14 @@
           "evidence": "the refusal text"
         },
         {
-          "clause": "no unvalidated capability can reach the authorization namespace (#5961): the only authoring door is source, which os validate / os build parse against the capability schema, the runtime metadata door refuses the type outright, and there is no sys_capability table to write into",
+          "clause": "no unvalidated capability can reach the authorization namespace (#5961): source is parsed against the capability schema by os validate / os build, the runtime metadata door parses the same schema before it stores a new name, and there is no sys_capability table to write into",
           "oracle": "build",
-          "verify": "a malformed capability shape in source is rejected at parse/validate; PUT /api/v1/meta/capability/<new name> answers 403 NOT_CREATABLE whatever the body; GET or POST /api/v1/data/sys_capability answers 404 OBJECT_NOT_FOUND",
-          "evidence": "the validate rejection + the runtime-door refusal + the 404"
+          "verify": "a malformed capability shape in source is rejected at parse/validate; PUT /api/v1/meta/capability/<new name> into a writable package answers 422 INVALID_METADATA for a malformed shape, with no item served afterwards, and 200 for a valid one; GET or POST /api/v1/data/sys_capability answers 404 OBJECT_NOT_FOUND",
+          "evidence": "the validate rejection + the runtime door's 422 and 200 + the 404"
         }
       ],
       "negative": [
-        "a shadow declaration silently accepted (overwriting a platform capability) is a FAIL; an unvalidated capability reaching the authorization namespace (a runtime write the code-only type should refuse answering 2xx) is the #5961 authz-namespace-injection FAIL",
+        "a shadow declaration silently accepted (overwriting a platform capability) is a FAIL; an unvalidated capability reaching the authorization namespace (a malformed runtime write answering 2xx, or a runtime write onto a name the platform or another package holds answering 2xx) is the #5961 authz-namespace-injection FAIL",
         "REQUIRE-side fail-open: a NON-granted member whose platform-path invocation of showcase_zoo_perm_held SUCCEEDS is the ADR-0066 D4 gate failing open — FAIL, and the server-side shape of the client-side fail-open #3923 reported. Likewise showcase_zoo_perm_missing executing for anyone (nobody is granted showcase.restricted_ops), or showcase_zoo_perm_and executing for a caller holding only showcase.export_data (the gate is an AND, not an OR)",
         "stale-grant: after showcase.export_data is withdrawn from the cloned set, its holder still executing showcase_zoo_perm_held is a FAIL — the gate is reading a cached grant, not the current permission set",
         "over-block: the OpsPermissionSet holder REFUSED on showcase_zoo_perm_held, or showcase_zoo_perm_empty refused for anyone, is a FAIL in the other direction — 'declares nothing' is not 'denies everything'",
@@ -2640,6 +2665,12 @@
           "date": "2026-11-14",
           "change": "fixtures.requires[1] re-pointed (stale spec, card #33332; QA runs #33048 comment 6846028996 and #33094 comment 6852480973): the clone of showcase_ops was said to carry no package, but the clone door lands a copy of a read-only package's set in that package's .custom pair (permission-set-clone.ts, ADR-0146 D6), so it reads _packageId com.example.showcase.custom. It stays runtime-editable, which is all the regrant leg needs. No clause changed. Read from source at base fca5f89c",
           "ref": "#33332"
+        },
+        {
+          "revision": 9,
+          "date": "2026-12-22",
+          "change": "steps[7], acceptance[3], negative[0] and steps[6]: a capability is creatable at runtime since #35157 (allowRuntimeCreate:true, packages/spec/src/kernel/metadata-plugin.zod.ts), so the runtime door no longer refuses the type outright: it validates the body, and what the clause protects (nothing unvalidated reaches the authorization namespace) is unchanged. QA record #42715: a malformed body 422 INVALID_METADATA, a valid one into the pair 200, a platform name 403 NOT_OVERRIDABLE. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -2829,7 +2860,7 @@
       "title": "Activation-ledger write authority (ADR-0126 §5): the manage_metadata tier refuses first on every posture, and the shared operator gate — INERT on stock `single` — demands the platform_admin POSITION in walled postures, at both the flow and action doors",
       "since": "v17",
       "status": "active",
-      "revision": 13,
+      "revision": 14,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -2847,7 +2878,7 @@
           "a runtime-authored scratch permission set with system_permissions ['manage_metadata'] granted to a fresh member via a sys_user_permission_set row (same runtime-authoring pattern access-security.fls-mask-and-strip's read half uses) — no stock showcase set grants manage_metadata. The walled legs (knownGaps[0]; steps[8], acceptance[4]) need that set held by an organization OWNER inside the owner's own organization, and no HTTP door places that row on a walled boot (QA run #24783): the operator's insert into an organization it is not a member of is refused by the Layer 0 tenant check, 403 '… organization_id is outside the caller's organization scope' (packages/plugins/plugin-security/src/security-plugin-write-tenant-wall.ts#denyTenantPlacement), and the owner's own insert is refused by ADR-0090 D12 condition (c), because manage_metadata is declared scope 'platform' (packages/spec/src/security/capabilities.ts; packages/plugins/plugin-security/src/delegated-admin-gate.ts#organizationBoundaryFailure). Use the dogfood harness's recipe instead: the grant row {user_id, permission_set, organization_id} is a system-context engine insert stamped with that organization, as packages/qa/dogfood/test/wall-environment-metadata-refusal.dogfood.test.ts#boot places it, or a direct row on the run's own scratch DB, as QA run #24783 placed it. Record it in the run record as a fixture write made outside HTTP"
         ],
         "knownGaps": [
-          "The group/isolated legs (clause 5, acceptance[4]; steps[8]; variants[1]–[2]) run live on a walled boot, which a stock showcase boot is not (fixtures.requires[0] confirms `single`). On 18.0.0 os serve — and os dev / os start, which boot through it — boots OS_TENANCY_POSTURE=group|isolated (and the legacy OS_MULTI_ORG_ENABLED=true): 18.x step 4 (#24580) deleted the walled boot refusal (serve.ts walledPostureRefusal) before 18.0.0, and of the published prereleases only 18.0.0-next.5 carries it. The walled boot is provisioned per RUNNER.md's environment-facts entry 'A walled boot is a fixture of its own': the multi-org runtime declared by the app (no example app declares it), OS_PLATFORM_OWNER_EMAIL, and a declared OS_AUTH_MEMBERSHIP_POLICY; each one absent refuses an os dev boot naming itself, while a bare os serve in production mode judges none of them until OS_AUTH_SECRET is set (that entry). A run that does not provision it records those legs blocked(fixture) naming that entry, never fail. Clause 5 is also scored from the unit pins in automated.ref (oracle test), which drive the posture x identity matrix in-process. Never fake a posture to tick them.",
+          "The group/isolated legs (clause 5, acceptance[4]; steps[8]; variants[1]–[2]) run live on a walled boot, which a stock showcase boot is not (fixtures.requires[0] confirms `single`). On 18.0.0 os serve — and os dev / os start, which boot through it — boots OS_TENANCY_POSTURE=group|isolated (and the legacy OS_MULTI_ORG_ENABLED=true): 18.x step 4 (#24580) deleted the walled boot refusal (serve.ts walledPostureRefusal) before 18.0.0, and of the published prereleases only 18.0.0-next.5 carries it. The walled boot is provisioned per RUNNER.md's environment-facts entry 'A walled boot is a fixture of its own': the multi-org runtime declared by the app (the showcase declares it, @objectstack/organizations in examples/app-showcase/package.json, so a walled run boots the showcase from the tree), OS_PLATFORM_OWNER_EMAIL, and a declared OS_AUTH_MEMBERSHIP_POLICY; each one absent refuses an os dev boot naming itself, while a bare os serve in production mode judges none of them until OS_AUTH_SECRET is set (that entry). A run that does not provision it records those legs blocked(fixture) naming that entry, never fail. Clause 5 is also scored from the unit pins in automated.ref (oracle test), which drive the posture x identity matrix in-process. Never fake a posture to tick them.",
           "⚠️ On the STOCK `single` posture the §5 operator gate is INERT by design (activation-gate.ts — postureEnforcesWall('single') is false, so the gate returns before the position is ever read). The refusal an unentitled caller gets on stock showcase is the manage_metadata AUTHORING TIER, not the operator gate — score clause 1/2 against the tier and never against §5, or the run records the wrong gate as proven."
         ]
       },
@@ -3006,6 +3037,12 @@
           "date": "2026-11-14",
           "change": "steps[4] re-pointed (stale spec, card #33332; QA run #33025 comment 6844741021): it said ledger reads are open, citing sys-metadata-activation.object.ts, and a plain member's read answered 403. The object's apiMethods ['get','list'] only opens the verbs on the data API; object permission still decides who reads, and no stock member set grants it, so the no-row check is now the admin's read. No clause changed. Read from source at base fca5f89c",
           "ref": "#33332"
+        },
+        {
+          "revision": 14,
+          "date": "2026-12-22",
+          "change": "fixtures.knownGaps[0]: the showcase declares the multi-org runtime (@objectstack/organizations, workspace:*, in examples/app-showcase/package.json), as RUNNER.md's walled-boot entry and access-security.walled-environment-metadata-operator-only already say. QA record #42723. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -3830,7 +3867,7 @@
       "title": "The anonymous floor answers 401 FIRST on the doors v18 added to it — /notifications (was 501), non-POST /keys (was 405), share-link management (was 501), /openapi.json, every /i18n face and the settings family — while the token faces and the public-form submit stay anonymous and the submit echoes only {id}",
       "since": "v18",
       "status": "active",
-      "revision": 6,
+      "revision": 7,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -3853,7 +3890,7 @@
         "with NO credentials, then as admin, call the retired viewer path GET /api/v1/docs, and a path nothing serves (GET /api/v1/this-route-does-not-exist) as the control",
         "with no credentials call a token face: GET /api/v1/share-links/BOGUS/resolve",
         "with no credentials POST /api/v1/forms/contact-us/submit with the four whitelisted fields plus a forged owner_id and a non-whitelisted status",
-        "repeat two of the 401 calls as admin to prove the door itself serves"
+        "repeat two of the 401 calls as admin to prove the door itself serves; do not pick GET /api/v1/keys, which is mounted for the refusal only and answers a signed-in caller 405 (POST is the one verb /keys serves; packages/runtime/src/route-ledger.ts, the 'GET /keys' row)"
       ],
       "acceptance": [
         {
@@ -3940,15 +3977,21 @@
           "date": "2026-11-15",
           "change": "acceptance[0].verify names `--reporter=tree`, the reporter that prints the one line per pin file this is scored on: in a runner's non-TTY shell vitest's default reporter prints the run's totals only (RUNNER.md's environment facts; QA run #33784's note 10, comment 6893243542). No clause or threshold changed. Card #33969",
           "ref": "#34068"
+        },
+        {
+          "revision": 7,
+          "date": "2026-12-22",
+          "change": "steps[4]: the authenticated control for /keys is POST. /keys serves POST alone; its GET is mounted for the anonymous 401 only and answers a signed-in caller 405 (packages/runtime/src/route-ledger.ts, the 'GET /keys' row). QA record #42723. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
     {
       "id": "access-security.walled-environment-metadata-operator-only",
-      "title": "Under a walled posture (group / isolated) environment metadata and the security catalog belong to the platform operator: an org owner holding manage_metadata is refused 403 on every /meta write verb, every /packages write, install-local of a catalog-carrying package, _migrate-stored and POST /automation — and the single posture is unchanged",
+      "title": "Under a walled posture (group / isolated) environment metadata and the security catalog belong to the platform operator: an org owner holding manage_metadata is refused 403 on every /meta write verb, every /packages write, install-local of a catalog-carrying package, _migrate-stored and the flow-definition write PUT /automation/:name — and the single posture is unchanged",
       "since": "v18",
       "status": "active",
-      "revision": 11,
+      "revision": 12,
       "priority": "P0",
       "surface": "api",
       "personas": [
@@ -4077,6 +4120,12 @@
           "date": "2026-12-19",
           "change": "steps[1] drives the flow write through PUT /api/v1/automation/qa_walled_flow and PUT /api/v1/meta/flow/qa_walled_flow?package=, not the retired POST /api/v1/automation (404 ENDPOINT_NOT_FOUND for every caller); fixtures.requires[3] adds the writable com.qa.walled package the object PUTs name, and the probe object is qawalled_probe (an object save with no package answers 422 WRITABLE_PACKAGE_REQUIRED, an unprefixed one 422 NAMESPACE_PREFIX); acceptance[1] names the doors' codes accordingly. QA runs #41870 and #41871, at ce0c0e20; re-read against main at 4cbf301e (dispatcher-plugin.ts registerAutomationRoutes, automation-walled-definition-write.test.ts). Parked on #41775 by comment 7828266788",
           "ref": "#41775"
+        },
+        {
+          "revision": 12,
+          "date": "2026-12-22",
+          "change": "title: the flow-definition write it names is PUT /automation/:name, the one steps[1] drives; the create door POST /api/v1/automation is retired (404, #38174). Closes this item's row of FOLLOW-UPS §21. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -4085,7 +4134,7 @@
       "title": "/meta read gates added on v18: the authoring-trail doors (history / audit / diff / package commits) refuse a setup.access-only caller, and a list view or dashboard carrying requiredPermissions is withheld from a caller without them on EVERY alternate door",
       "since": "v18",
       "status": "active",
-      "revision": 5,
+      "revision": 6,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -4096,8 +4145,8 @@
         "app": "showcase",
         "requires": [
           "a fresh boot of the showcase: `pnpm dev -- --fresh -p PORT --seed-admin` (ephemeral DB; the seeded admin is printed)",
-          "a scratch list view (PUT /api/v1/meta/view/showcase_task.qa_gated_view — view is overlay-allowed on stock showcase; a view name is dotted OBJECT.NAME) with requiredPermissions naming a capability the member lacks",
-          "a member granted setup.access but not studio.access / manage_metadata (a scratch permission set assigned through sys_user_permission_set)"
+          "a scratch list view (PUT /api/v1/meta/view/showcase_task.qa_gated_view?package=com.example.showcase.custom, the showcase's writable pair, after POST /api/v1/packages/com.example.showcase/ensure-customization; a view name is dotted OBJECT.NAME) with requiredPermissions naming a capability the member lacks",
+          "a member granted setup.access but not studio.access / manage_metadata (a scratch permission set saved into the same pair and assigned through sys_user_permission_set)"
         ]
       },
       "steps": [
@@ -4171,6 +4220,12 @@
           "date": "2026-11-15",
           "change": "acceptance[0].verify names `--reporter=tree`, the reporter that prints the one line per pin file this is scored on: in a runner's non-TTY shell vitest's default reporter prints the run's totals only (RUNNER.md's environment facts; QA run #33784's note 10, comment 6893243542). No clause or threshold changed. Card #33969",
           "ref": "#34068"
+        },
+        {
+          "revision": 6,
+          "date": "2026-12-22",
+          "change": "fixtures.requires[1] and [2]: the scratch view and the scratch set are saved into the showcase's writable pair. A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts). Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -4414,7 +4469,7 @@
       "title": "Grant-table write contract (sys_user_permission_set / sys_user_position): the retired permission_set_id column is refused, a duplicate grant is 409, an inverted validity window is 400, granted_by is stamped with the caller, and (walled) a grant to a non-member is refused",
       "since": "v18",
       "status": "active",
-      "revision": 9,
+      "revision": 10,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -4428,7 +4483,7 @@
           "the member's user id and a showcase permission-set NAME"
         ],
         "knownGaps": [
-          "acceptance[4] and steps[4] are written for a walled boot holding a second organization A, which a stock showcase boot is not. On 18.0.0 os serve — and os dev / os start, which boot through it — boots OS_TENANCY_POSTURE=group|isolated (and the legacy OS_MULTI_ORG_ENABLED=true): 18.x step 4 (#24580) deleted the walled boot refusal (serve.ts walledPostureRefusal) before 18.0.0, and of the published prereleases only 18.0.0-next.5 carries it. The walled boot is provisioned per RUNNER.md's environment-facts entry 'A walled boot is a fixture of its own': the multi-org runtime declared by the app (no example app declares it), OS_PLATFORM_OWNER_EMAIL, and a declared OS_AUTH_MEMBERSHIP_POLICY; each one absent refuses an os dev boot naming itself, while a bare os serve in production mode judges none of them until OS_AUTH_SECRET is set (that entry). The second organization is created on that boot through POST /api/v1/auth/organization/create (RUNNER.md 'A stock `single` boot holds exactly one organization, and no door mints a second; a walled boot mints them through the auth API'). A run that does not provision them records acceptance[4] blocked(fixture) naming those entries, never fail. Its refusal is pinned through acceptance[0] (grant-holder-membership-refusal.test.ts in automated.ref). ⚠️ The refusal itself does not read the posture — that pin's case 'the predicate is the same on every posture' refuses an organization-scoped row naming a non-member under single too (packages/plugins/plugin-security/src/grant-holder-membership-refusal.ts#registerGrantHolderMembershipRefusal) — so the leg is walled by its wording, not by its mechanism. A single-posture rig with a grantee who holds no membership in the writer's organization is not measured here"
+          "acceptance[4] and steps[4] are written for a walled boot holding a second organization A, which a stock showcase boot is not. On 18.0.0 os serve — and os dev / os start, which boot through it — boots OS_TENANCY_POSTURE=group|isolated (and the legacy OS_MULTI_ORG_ENABLED=true): 18.x step 4 (#24580) deleted the walled boot refusal (serve.ts walledPostureRefusal) before 18.0.0, and of the published prereleases only 18.0.0-next.5 carries it. The walled boot is provisioned per RUNNER.md's environment-facts entry 'A walled boot is a fixture of its own': the multi-org runtime declared by the app (the showcase declares it, @objectstack/organizations in examples/app-showcase/package.json, so a walled run boots the showcase from the tree), OS_PLATFORM_OWNER_EMAIL, and a declared OS_AUTH_MEMBERSHIP_POLICY; each one absent refuses an os dev boot naming itself, while a bare os serve in production mode judges none of them until OS_AUTH_SECRET is set (that entry). The second organization is created on that boot through POST /api/v1/auth/organization/create (RUNNER.md 'A stock `single` boot holds exactly one organization, and no door mints a second; a walled boot mints them through the auth API'). A run that does not provision them records acceptance[4] blocked(fixture) naming those entries, never fail. Its refusal is pinned through acceptance[0] (grant-holder-membership-refusal.test.ts in automated.ref). ⚠️ The refusal itself does not read the posture — that pin's case 'the predicate is the same on every posture' refuses an organization-scoped row naming a non-member under single too (packages/plugins/plugin-security/src/grant-holder-membership-refusal.ts#registerGrantHolderMembershipRefusal) — so the leg is walled by its wording, not by its mechanism. A single-posture rig with a grantee who holds no membership in the writer's organization is not measured here"
         ]
       },
       "steps": [
@@ -4533,6 +4588,12 @@
           "date": "2026-11-15",
           "change": "acceptance[0].verify names `--reporter=tree`, the reporter that prints the one line per pin file this is scored on: in a runner's non-TTY shell vitest's default reporter prints the run's totals only (RUNNER.md's environment facts; QA run #33784's note 10, comment 6893243542). No clause or threshold changed. Card #33969",
           "ref": "#34068"
+        },
+        {
+          "revision": 10,
+          "date": "2026-12-22",
+          "change": "fixtures.knownGaps[0]: the showcase declares the multi-org runtime (@objectstack/organizations, workspace:*, in examples/app-showcase/package.json), as RUNNER.md's walled-boot entry and access-security.walled-environment-metadata-operator-only already say. QA record #42723. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -4541,7 +4602,7 @@
       "title": "Write guards tightened on v18: a walled update cannot null out organization_id, a detail write naming an unreadable header is reference_not_found, a validation rule reading an unreadable header answers like a missing one, and a controlled_by_parent child's attachments / comments / explain follow the master's edit grant",
       "since": "v18",
       "status": "active",
-      "revision": 8,
+      "revision": 9,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -4556,7 +4617,7 @@
           "for the organization leg: the walled boot"
         ],
         "knownGaps": [
-          "acceptance[1] and steps[0] (the organization leg, on fixtures.requires[2]'s walled boot) need a walled posture: the Layer 0 write wall refuses an update that empties organization_id only under one, and its pin's control says the single posture is unchanged (tenant-wall-organization-removal.test.ts in automated.ref). On 18.0.0 os serve — and os dev / os start, which boot through it — boots OS_TENANCY_POSTURE=group|isolated (and the legacy OS_MULTI_ORG_ENABLED=true): 18.x step 4 (#24580) deleted the walled boot refusal (serve.ts walledPostureRefusal) before 18.0.0, and of the published prereleases only 18.0.0-next.5 carries it. The walled boot is provisioned per RUNNER.md's environment-facts entry 'A walled boot is a fixture of its own': the multi-org runtime declared by the app (no example app declares it), OS_PLATFORM_OWNER_EMAIL, and a declared OS_AUTH_MEMBERSHIP_POLICY; each one absent refuses an os dev boot naming itself, while a bare os serve in production mode judges none of them until OS_AUTH_SECRET is set (that entry). A run that does not provision it records acceptance[1] blocked(fixture) naming that entry, never fail; acceptance[0]'s pin carries the leg. acceptance[2] and acceptance[3] are not walled legs and run as written"
+          "acceptance[1] and steps[0] (the organization leg, on fixtures.requires[2]'s walled boot) need a walled posture: the Layer 0 write wall refuses an update that empties organization_id only under one, and its pin's control says the single posture is unchanged (tenant-wall-organization-removal.test.ts in automated.ref). On 18.0.0 os serve — and os dev / os start, which boot through it — boots OS_TENANCY_POSTURE=group|isolated (and the legacy OS_MULTI_ORG_ENABLED=true): 18.x step 4 (#24580) deleted the walled boot refusal (serve.ts walledPostureRefusal) before 18.0.0, and of the published prereleases only 18.0.0-next.5 carries it. The walled boot is provisioned per RUNNER.md's environment-facts entry 'A walled boot is a fixture of its own': the multi-org runtime declared by the app (the showcase declares it, @objectstack/organizations in examples/app-showcase/package.json, so a walled run boots the showcase from the tree), OS_PLATFORM_OWNER_EMAIL, and a declared OS_AUTH_MEMBERSHIP_POLICY; each one absent refuses an os dev boot naming itself, while a bare os serve in production mode judges none of them until OS_AUTH_SECRET is set (that entry). A run that does not provision it records acceptance[1] blocked(fixture) naming that entry, never fail; acceptance[0]'s pin carries the leg. acceptance[2] and acceptance[3] are not walled legs and run as written"
         ]
       },
       "steps": [
@@ -4655,6 +4716,12 @@
           "date": "2026-11-15",
           "change": "acceptance[0].verify names `--reporter=tree`, the reporter that prints the one line per pin file this is scored on: in a runner's non-TTY shell vitest's default reporter prints the run's totals only (RUNNER.md's environment facts; QA run #33784's note 10, comment 6893243542). No clause or threshold changed. Card #33969",
           "ref": "#34068"
+        },
+        {
+          "revision": 9,
+          "date": "2026-12-22",
+          "change": "fixtures.knownGaps[0]: the showcase declares the multi-org runtime (@objectstack/organizations, workspace:*, in examples/app-showcase/package.json), as RUNNER.md's walled-boot entry and access-security.walled-environment-metadata-operator-only already say. QA record #42723. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -4941,7 +5008,7 @@
       "title": "A package's position resolves its permission sets from that package and its declared dependencies: a set only the environment or an unrelated package holds is refused and grants nothing, the boot report names the candidates, and a grant row records the package that holds its set",
       "since": "v18.4",
       "status": "active",
-      "revision": 3,
+      "revision": 4,
       "priority": "P1",
       "surface": "mixed",
       "personas": [
@@ -4952,7 +5019,7 @@
         "app": "showcase",
         "requires": [
           "two scratch packages, each its own scratch app directory (never the shared examples): qa_a (manifest id com.qa.addr-a, namespace qa_a) and qa_b (manifest id com.qa.addr-b, namespace qa_b), each a defineStack({ manifest: { id, namespace, version, type: 'app' }, … }) project compiled with `objectstack build` and installed into the boot with `os package install DIR/dist/objectstack.json` (admin credentials), so the registry holds every item under its package. Neither declares a dependency on the other unless a step says so. qa_a holds the permission set qa_a_reader (read on one showcase object that no stock member set grants, e.g. showcase_contact: showcase_member_default, the everyone-anchor set every member holds, already reads showcase_task, showcase_project and most showcase objects, so a grant on one of those is invisible on the member's reads); qa_b holds the position qa_b_desk binding qa_a_reader and qa_env_reader, and declares no dependency on qa_a",
-          "an environment permission set qa_env_reader saved with PUT /api/v1/meta/permission/qa_env_reader and no ?package=; a member assigned qa_b_desk; the server restarted after the installs so the boot report runs"
+          "an environment permission set qa_env_reader: a permission row that names no package, which no door creates any more (422 WRITABLE_PACKAGE_REQUIRED). Stage it on a stopped server as a sys_metadata row in the run's own scratch DB (copy the shape of a set the metadata door saved and clear its package), and record it as a fixture write made outside HTTP; a member assigned qa_b_desk; the server restarted after the installs so the boot report runs"
         ]
       },
       "steps": [
@@ -5026,6 +5093,12 @@
           "date": "2026-11-14",
           "change": "fixtures.requires[0] and steps[2] re-pointed (fixture text, card #33332; QA run #32940 checklist-accuracy notes and #33094 comment 6852480973). qa_a_reader's object must be one no stock member set grants, because showcase_member_default (examples/app-showcase/src/security/permission-sets.ts, isDefault) already reads most showcase objects and hides the grant; showcase_contact is named as one it does not. steps[2] warns that a qa_b shared with another item's fixture and carrying qa_a's item names is refused 403 NOT_OVERRIDABLE once it depends on qa_a (ADR-0146 D2), so those items are renamed first. No clause changed. Read from source at base fca5f89c",
           "ref": "#33332"
+        },
+        {
+          "revision": 4,
+          "date": "2026-12-22",
+          "change": "fixtures.requires[1]: an environment-held set can no longer be saved through the metadata door. A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts), so the package-less row is a fixture written outside HTTP, as QA record #42723 staged it. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -5219,24 +5292,24 @@
     },
     {
       "id": "access-security.ai-service-account-agent-ceiling",
-      "title": "An AI service account acts under the agent ceiling: its key never carries View All, Modify All, the destructive class, a system permission or admin standing; assigning it a set or a position above the ceiling, by insert or update, is refused 400 naming what breaches; and a set edited above it after assignment still grants nothing more",
+      "title": "An AI service account acts under the agent ceiling: its key never carries View All, Modify All, the destructive class, a system permission or admin standing; assigning it a set or a position above the ceiling, by insert or update, is refused 400 naming what breaches; an edit that raises a held set above it is refused at the save; and a held set stored above it anyway still grants nothing more",
       "since": "v18.4",
       "status": "active",
-      "revision": 2,
+      "revision": 3,
       "priority": "P1",
       "surface": "api",
       "personas": ["organization administrator: the assignments", "the AI service account, through its key: every effective read"],
       "fixtures": {
         "app": "showcase",
         "requires": [
-          "an account with a key, registered as identity-auth.ai-service-account-register-and-key does; a scratch permission set qa_agent_reader (read on one OWNER-PRIVATE showcase object such as showcase_private_note, no system permissions: a public-read object such as showcase_task, sharingModel public_read_write, returns every row under any set and hides the clamp acceptance[3] reads) and a second set qa_view_all with viewAllRecords on the same object",
-          "a position qa_view_all_pos whose permissionSets is [\"qa_view_all\"], saved as admin with PUT /api/v1/meta/position/qa_view_all_pos"
+          "an account with a key, registered as identity-auth.ai-service-account-register-and-key does; a scratch permission set qa_agent_reader (read on one OWNER-PRIVATE showcase object such as showcase_private_note, no system permissions: a public-read object such as showcase_task, sharingModel public_read_write, returns every row under any set and hides the clamp acceptance[3] reads) and a second set qa_view_all with viewAllRecords on the same object, each saved with ?package=com.example.showcase.custom (the showcase's writable pair, after POST /api/v1/packages/com.example.showcase/ensure-customization)",
+          "a position qa_view_all_pos whose permissionSets is [\"qa_view_all\"], saved as admin with PUT /api/v1/meta/position/qa_view_all_pos?package=com.example.showcase.custom"
         ]
       },
       "steps": [
         "as the administrator: POST /api/v1/security/explain {userId: the account's user id}; record principalKind, system permissions, admin standing, the sets resolved and any View All / Modify All. ⛔ Not GET /api/v1/auth/me/permissions with the key: that face is session-only by design (credentials 'session-only', packages/plugins/plugin-hono-server/src/current-user-endpoints.ts) and answers any osk_ key {authenticated: false}, so it can never show the agent's grants",
         "as the administrator: POST /api/v1/data/sys_user_permission_set granting qa_view_all to the account, then qa_agent_reader; POST /api/v1/data/sys_user_position assigning qa_view_all_pos to the account; PATCH the accepted qa_agent_reader row's permission_set to qa_view_all; then grant mcp_agent_data_read to the account; record each answer and read the account's grant and position rows",
-        "with the key: read the object; then as the administrator edit qa_agent_reader to add viewAllRecords (PUT /api/v1/meta/permission/qa_agent_reader) and repeat the administrator's POST /api/v1/security/explain {userId} read and the object read with the key"
+        "with the key: read the object; then as the administrator try to add viewAllRecords to qa_agent_reader (PUT /api/v1/meta/permission/qa_agent_reader?package=com.example.showcase.custom) and record the refusal; then stop the server, add viewAllRecords to that set's stored row on the run's own scratch DB (record it as a fixture write made outside HTTP), start again, confirm GET /api/v1/meta/permission/qa_agent_reader serves it, and repeat the administrator's POST /api/v1/security/explain {userId} read and the object read with the key"
       ],
       "acceptance": [
         {
@@ -5258,10 +5331,10 @@
           "evidence": "the answer"
         },
         {
-          "clause": "a set edited above the ceiling after assignment is still read under it",
+          "clause": "the save that raises a set an AI service account holds above the ceiling is refused, and a held set stored above it anyway is still read under it",
           "oracle": "api",
-          "verify": "after the edit the administrator's explain read of the account still carries no View All, and the object read returns only what qa_agent_reader allowed before the edit (packages/plugins/plugin-security/src/agent-ceiling-clamp.ts#clampPermissionSetToAgentCeiling)",
-          "evidence": "the explain body and both object reads"
+          "verify": "the PUT answers 400 VALIDATION_FAILED naming the account and viewAllRecords, and the set is unchanged (packages/plugins/plugin-security/src/agent-held-permission-set-edit-gate.ts, #42166). After the stored-row edit the administrator's explain read of the account still carries no View All, and the object read returns only what qa_agent_reader allowed before the edit (packages/plugins/plugin-security/src/agent-ceiling-clamp.ts#clampPermissionSetToAgentCeiling)",
+          "evidence": "the refused PUT, the explain body and both object reads"
         }
       ],
       "negative": [
@@ -5293,6 +5366,12 @@
           "date": "2026-11-14",
           "change": "steps[0], steps[2], acceptance[0] and [3] (verify, evidence) and fixtures.requires[0] re-pointed (stale spec, card #33332, QA run #32940 PARTIAL clause 1 and #33025 comment 6844741021). The effective-permissions read was GET /api/v1/auth/me/permissions with the account's key, but that face is session-only by design (current-user-endpoints.ts, credentials 'session-only') and answers any osk_ key {authenticated: false}, so clause 1 could never be consulted there. The read is now the administrator's POST /api/v1/security/explain {userId} (rest-route-ledger.ts security-explain family), whose body carries principalKind (explain-engine.ts, ADR-0151 D3). The scratch set now reads an owner-private object, since showcase_task is public_read_write and returns every row whatever the clamp does. No clause sentence changed. Read from source at base fca5f89c, not driven live",
           "ref": "#33332"
+        },
+        {
+          "revision": 3,
+          "date": "2026-12-22",
+          "change": "acceptance[3], steps[2] and title: since #42166 the metadata door refuses, 400 VALIDATION_FAILED, a save that puts a set an AI service account holds above the ceiling (packages/plugins/plugin-security/src/agent-held-permission-set-edit-gate.ts), so the refusal is scored first and the evaluation clamp on a row that breaches anyway (a package upgrade's, or one edited in the stored row on a stopped server). fixtures.requires: the scratch sets and position are saved into a writable package. A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts). QA record #42715 measured both halves. Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -5368,7 +5447,7 @@
       "title": "The MCP agent ceiling sets (mcp_agent_data_read, mcp_agent_data_write, mcp_agent_restricted) reach no person through any door: a direct grant, a position definition saved at the metadata door (active or draft), a position assignment, a seed and the deployment baseline are each refused 400 VALIDATION_FAILED at the field that named the set, and an ordinary set passes every one of them",
       "since": "v18.4",
       "status": "active",
-      "revision": 3,
+      "revision": 4,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -5391,7 +5470,7 @@
       "steps": [
         "as admin: POST /api/v1/data/sys_user_permission_set {\"user_id\": P, \"permission_set\": \"mcp_agent_data_read\"}; then the same with showcase_contributor; then PATCH that accepted row's permission_set to mcp_agent_data_write; record each answer",
         "PUT /api/v1/meta/position/qa_ceiling_pos {\"name\": \"qa_ceiling_pos\", \"label\": \"QA ceiling\", \"permissionSets\": [\"showcase_auditor\", \"mcp_agent_data_read\"]}; then PUT /api/v1/meta/position/qa_ceiling_pos?mode=draft&package=com.qa.ceil with the same body; then GET /api/v1/meta/position/qa_ceiling_pos",
-        "control: PUT /api/v1/meta/position/qa_person_pos {\"name\": \"qa_person_pos\", \"label\": \"QA person\", \"permissionSets\": [\"showcase_auditor\"]}, then POST /api/v1/data/sys_user_position {\"user_id\": P, \"position\": \"qa_person_pos\"}",
+        "control: PUT /api/v1/meta/position/qa_person_pos?package=com.example.showcase.custom (the showcase's writable pair, after POST /api/v1/packages/com.example.showcase/ensure-customization) {\"name\": \"qa_person_pos\", \"label\": \"QA person\", \"permissionSets\": [\"showcase_auditor\"]}, then POST /api/v1/data/sys_user_position {\"user_id\": P, \"position\": \"qa_person_pos\"}",
         "POST /api/v1/data/sys_user_position {\"user_id\": P, \"position\": \"qa_declared_ceiling\"}; read P's sys_user_position rows",
         "seed: PUT /api/v1/meta/seed/qa_ceiling_seed?mode=draft&package=com.qa.ceil {\"object\": \"sys_user_permission_set\", \"externalId\": [\"user_id\", \"permission_set\"], \"records\": [{\"user_id\": P, \"permission_set\": \"mcp_agent_restricted\"}]} and PUT /api/v1/meta/seed/qa_person_seed?mode=draft&package=com.qa.ceil with permission_set showcase_ops; POST /api/v1/packages/com.qa.ceil/publish-drafts {}; read P's sys_user_permission_set rows",
         "as P: GET /api/v1/auth/me/permissions"
@@ -5470,6 +5549,12 @@
           "date": "2026-11-19",
           "change": "steps[4] rekeyed: the seed drafts declared `mode: 'insert'`, which #34791 (#34613) retired, so their save is refused 422 INVALID_METADATA before the ceiling rule this leg scores could run. They now take the default mode (ignore) and `externalId: ['user_id', 'permission_set']`, the junction's natural key, as the retirement's prescription says. No clause changed",
           "ref": "#34975"
+        },
+        {
+          "revision": 4,
+          "date": "2026-12-22",
+          "change": "steps[2]: the control position is saved into the showcase's writable pair, whose closure holds showcase_auditor. A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts); steps[1]'s package-less save still answers the ceiling refusal first (QA record #42723). Not re-run",
+          "ref": "#42853"
         }
       ]
     },
@@ -5665,7 +5750,7 @@
       "title": "Each Setup role is shown the groups and entries its gates allow, in the ruled order, and finds a renamed entry by its old name only where its gates let it open the entry",
       "since": "v19",
       "status": "active",
-      "revision": 3,
+      "revision": 4,
       "priority": "P2",
       "surface": "browser",
       "personas": [
@@ -5676,7 +5761,7 @@
         "app": "showcase",
         "requires": [
           "a bundled console built at the current pin, desktop (1280 px) and phone (390 px, touch) viewports",
-          "the auditor persona: no shipped set carries the pair, so an admin saves a permission set with systemPermissions [setup.access, view_all_audit_log] and no objects through the metadata door (PUT /api/v1/meta/permission/NAME, ADR-0131 D3) and creates a member holding it (POST /api/v1/auth/admin/create-user with permissionSet); the e2e helper ui/e2e/live/helpers/setup-nav-39060.ts does both"
+          "the auditor persona: no shipped set carries the pair, so an admin saves a permission set with systemPermissions [setup.access, view_all_audit_log] and no objects through the metadata door (PUT /api/v1/meta/permission/NAME?package=PKG, PKG a writable package, ADR-0131 D3) and creates a member holding it (POST /api/v1/auth/admin/create-user with permissionSet); the e2e helper ui/e2e/live/helpers/setup-nav-39060.ts does both"
         ],
         "knownGaps": [
           "the department administrator the Setup epic names (#39050) is not a persona here: no permission set, position or seeded user defines the role on main, and the question is open on #39060",
@@ -5692,15 +5777,15 @@
       ],
       "acceptance": [
         {
-          "clause": "the admin is shown all ten groups in the ruled order, the pinned System Overview above them, and five entries in Access & Sharing",
+          "clause": "the admin is shown all ten groups in the ruled order, the pinned System Overview above them, and six entries in Access & Sharing",
           "oracle": "dom",
-          "verify": "group labels in DOM order are Users & Organization, Access & Sharing, Apps & AI, Routing & Approvals, Audit & Data, Company Settings, Currency & Units, Notifications, Login & Security, Integrations & Developer; Access & Sharing lists exactly Access Overview, Positions, Permission Sets, Sharing Rules, Sharing Details (#41584); no link reads All Settings, Approvals Inbox, Positions and Permissions, Position Members or Permission Set Grants",
+          "verify": "group labels in DOM order are Users & Organization, Access & Sharing, Apps & AI, Routing & Approvals, Audit & Data, Company Settings, Currency & Units, Notifications, Login & Security, Integrations & Developer; Access & Sharing lists exactly Access Overview, Upgrade Notices, Positions, Permission Sets, Sharing Rules, Sharing Details (#41584, #42579); no link reads All Settings, Approvals Inbox, Positions and Permissions, Position Members or Permission Set Grants",
           "evidence": "sidebar group and link lists per viewport"
         },
         {
           "clause": "the auditor is shown the Audit Log and the entries no capability gates, and nothing gated on manage_platform_settings or studio.access",
           "oracle": "dom",
-          "verify": "groups shown, in order: Users & Organization, Audit & Data, Company Settings, Currency & Units, Notifications, Login & Security (Apps & AI has every entry gated, Routing & Approvals and Integrations & Developer carry the gate on the group, and every Access & Sharing entry carries studio.access or manage_platform_settings); Audit & Data lists exactly Audit Log, Recycle Bin; no System Overview, Access Overview, Positions, Permission Sets, Position Members, Permission Set Grants, Sharing Rules, Sharing Details, Data Retention, File Storage, Email Channel, SMS Channel, Delivery Log, Sign-in Methods or Active Sessions link",
+          "verify": "groups shown, in order: Users & Organization, Audit & Data, Company Settings, Currency & Units, Notifications, Login & Security (Apps & AI has every entry gated, Routing & Approvals and Integrations & Developer carry the gate on the group, and every Access & Sharing entry carries studio.access or manage_platform_settings); Audit & Data lists exactly Audit Log, Recycle Bin; no System Overview, Access Overview, Upgrade Notices, Positions, Permission Sets, Position Members, Permission Set Grants, Sharing Rules, Sharing Details, Data Retention, File Storage, Email Channel, SMS Channel, Delivery Log, Sign-in Methods or Active Sessions link",
           "evidence": "sidebar group and link lists per viewport"
         },
         {
@@ -5747,6 +5832,12 @@
           "date": "2026-12-16",
           "change": "acceptance[0] and [1]: Access & Sharing now lists Access Overview, Positions, Permission Sets, Sharing Rules, Sharing Details; Position Members, Permission Set Grants and the Positions and Permissions hub left the menu, and the auditor, whose two Access & Sharing entries were those, is no longer shown the group",
           "ref": "#41584"
+        },
+        {
+          "revision": 4,
+          "date": "2026-12-22",
+          "change": "acceptance[0] and [1]: Access & Sharing carries a sixth entry, Upgrade Notices, second in the group and gated on studio.access (#42579, packages/platform-objects/src/apps/setup-nav.contributions.ts, nav_upgrade_notices), so the admin is shown it and the auditor is not; ui/e2e/live/helpers/setup-nav-39060.ts asserts the same six. fixtures.requires[1]: the auditor's set is saved into a writable package. A save of a new name with no package answers 422 WRITABLE_PACKAGE_REQUIRED (ADR-0070 D1, #38174, packages/metadata-protocol/src/protocol-packageless-create.ts). QA record #42715 read the six entries on two fresh boots. Not re-run",
+          "ref": "#42853"
         }
       ]
     },

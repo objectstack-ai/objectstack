@@ -219,13 +219,14 @@ export const ROLES = {
     groups: ALL_GROUPS,
     sees: {
       'Users & Organization': ['Company Information', 'Users', 'Invitations', 'Teams', 'Business Units'],
-      // The access overview, then the positions and permission-set lists the
-      // access directory opens, each behind `studio.access`
-      // (`setup-nav.contributions.ts`), then plugin-sharing's two entries.
+      // The access overview, the upgrade notices (objectstack#42579), then the
+      // positions and permission-set lists the access directory opens, each
+      // behind `studio.access` (`setup-nav.contributions.ts`), then
+      // plugin-sharing's two entries.
       // Position Members, Permission Set Grants and the directory hub are
       // retired from the menu (objectstack#41584): their old addresses
       // redirect.
-      'Access & Sharing': ['Access Overview', 'Positions', 'Permission Sets', 'Sharing Rules', 'Sharing Details'],
+      'Access & Sharing': ['Access Overview', 'Upgrade Notices', 'Positions', 'Permission Sets', 'Sharing Rules', 'Sharing Details'],
       'Apps & AI': ['Installed Apps', 'AI Model Service', 'Connect an AI Assistant'],
       'Routing & Approvals': ['Requests', 'Action History', 'Delegations (OOO)', 'Assignment Rules', 'Work Queues', 'Queue Members'],
       'Audit & Data': ['Audit Log', 'Recycle Bin', 'Data Retention', 'File Storage'],
@@ -274,7 +275,7 @@ export const ROLES = {
       'Login & Security': ['Access policy'],
     },
     exact: ['Audit & Data'],
-    notShown: ['System Overview', 'Access Overview', 'Positions', 'Permission Sets', 'Position Members', 'Permission Set Grants', ...PLATFORM_SETTINGS_ENTRIES],
+    notShown: ['System Overview', 'Access Overview', 'Upgrade Notices', 'Positions', 'Permission Sets', 'Position Members', 'Permission Set Grants', ...PLATFORM_SETTINGS_ENTRIES],
   },
   /**
    * The department administrator (`organization_admin`: `setup.access`,
@@ -310,7 +311,7 @@ export const ROLES = {
       'Login & Security': ['Access policy'],
     },
     exact: ['Audit & Data'],
-    notShown: ['System Overview', 'Access Overview', 'Positions', 'Permission Sets', 'Position Members', 'Permission Set Grants', 'Audit Log', ...PLATFORM_SETTINGS_ENTRIES],
+    notShown: ['System Overview', 'Access Overview', 'Upgrade Notices', 'Positions', 'Permission Sets', 'Position Members', 'Permission Set Grants', 'Audit Log', ...PLATFORM_SETTINGS_ENTRIES],
   },
 } satisfies Record<string, RoleExpectation>;
 
