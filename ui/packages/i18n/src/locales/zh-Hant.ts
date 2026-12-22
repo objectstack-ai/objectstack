@@ -201,6 +201,7 @@ const zhHant = {
     undone: '已撤銷更改',
     undoneOperation: '撤銷：{{description}}',
     redoneOperation: '重做：{{description}}',
+    undoConflict: '此記錄在該操作之後又被修改，已保留最新的內容。',
   },
   validation: {
     required: '{{field}}不能為空',

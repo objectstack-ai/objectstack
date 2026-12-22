@@ -535,7 +535,7 @@ viewer's language.
 
 | `type` | Draws | Props |
 |---|---|---|
-| `hero` | the page-top card | `title`, `avatar?: { name, src? }` (the picture, else the name's first letter), `subtitle?`, `meta?` (drawn with a copy button), `status?`, `statusTone?` (`neutral` · `success` · `warning` · `danger`), `primary?` / `secondary?` (`element:button` or `action:button` nodes) |
+| `hero` | the page-top card | `title`, `avatar?: { name, src?, shape? }` (the picture, else the name's first letter; `shape` is `circle` · `square`), `subtitle?`, `meta?` (drawn with a copy button), `status?`, `statusTone?` (`neutral` · `success` · `warning` · `danger`), `primary?` / `secondary?` (`element:button` or `action:button` nodes) |
 | `stat` | one labelled figure | `label`, `value` (a number is formatted in the viewer's locale), `hint?` |
 | `usage-bar` | how much of a limit is used | `label`, `used`, `limit?` (absent or `0` = unlimited: no bar), `unit?` |
 | `checklist` | steps that tick as they are done | `items: [{ label, done, action? }]`, `collapsedWhenDone?` (draw nothing once every step is done) |
@@ -696,7 +696,9 @@ no `empty` it draws the add tile alone. `avatar-stack` draws the first
 `maxVisible` avatars, overlapping, then `+N`: `total` (the list's length when
 omitted) minus the avatars drawn. An avatar is its picture at `src`, else the
 person's initials; `hero`'s `avatar` draws the first letter of its `name`. Both
-colour the letters by the name, on the launcher tiles' palette. A `tile-grid` or
+colour the letters by the name, on the launcher tiles' palette. Avatars are
+round; `"shape": "square"` on `hero`'s `avatar` draws a square with rounded
+corners instead, for a logo whose corners a circle would cut. A `tile-grid` or
 `avatar-stack` whose `items` hole resolves to anything but a list draws the
 binding's error panel, never the empty state:
 
