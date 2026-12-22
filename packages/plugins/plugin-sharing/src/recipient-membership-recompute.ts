@@ -97,8 +97,7 @@
 import type { SharingRuleRow, SharingRuleRecipientType } from '@objectstack/spec/contracts';
 import type { OptionalSharingLogger } from './logger-shapes.js';
 import type { SharingRuleReconcilePassResult } from './sharing-rule-service.js';
-
-const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as const;
+import { membershipRolesOf } from './team-graph.js';
 
 /**
  * Package id for these hooks.
@@ -119,6 +118,11 @@ export interface RecipientMembershipSource {
   readonly recipientType: SharingRuleRecipientType;
   /** The column naming the recipient: a position name, a team id. */
   readonly recipientColumn: string;
+  /**
+   * The recipients one value of that column names. Absent, the value is one
+   * recipient. `sys_member.role` holds a list of tiers.
+   */
+  readonly recipientsIn?: (value: unknown) => readonly string[];
   /**
    * Whether the recipient expansion scopes these rows by `organization_id`:
    * an organization rule counts only rows of its own organization, a
@@ -141,9 +145,10 @@ export interface RecipientMembershipSource {
  *    for an organization rule, `organization_id`; it projects `user_id` and
  *    drops a holder outside `valid_from` / `valid_until` (ADR-0091 D2), so a
  *    change to the window moves the holding as surely as a change of user.
- *  - `sys_member` — the same service unions the members whose `role` is the
- *    position's name, under the same organization scope; the row has no
- *    validity window.
+ *  - `sys_member` — the same service unions the members whose `role` names the
+ *    position among its comma-separated tiers, under the same organization
+ *    scope; the row has no validity window. A tier matches as it is stored
+ *    (`admin`), not by its built-in identity name (`org_admin`).
  *  - `sys_team_member` — `TeamGraphService.expandUsers` filters on `team_id`
  *    alone, with no organization scope.
  */
@@ -159,6 +164,7 @@ export const RECIPIENT_MEMBERSHIP_SOURCES: readonly RecipientMembershipSource[] 
     object: 'sys_member',
     recipientType: 'position',
     recipientColumn: 'role',
+    recipientsIn: membershipRolesOf,
     organizationScoped: true,
     expansionColumns: ['user_id', 'role', 'organization_id'],
   },
@@ -198,9 +204,10 @@ export interface QueueLookThrough {
 
 /** The slice of `SharingRuleService` this module drives. */
 export interface RecipientMembershipRuleService {
-  listRules(
-    filter: { object?: string; activeOnly?: boolean },
-    context: any,
+  listRulesByRecipient(
+    recipientType: SharingRuleRecipientType,
+    recipientIds: ReadonlySet<string> | null,
+    filter?: { activeOnly?: boolean },
   ): Promise<SharingRuleRow[]>;
   reconcileRuleForUser(rule: SharingRuleRow, userId: string): Promise<SharingRuleReconcilePassResult>;
 }
@@ -296,27 +303,29 @@ export function bindRecipientMembershipRecompute(
         );
       }
       const users = [...new Set(rows.map((r) => present(r.user_id)).filter((v): v is string => v !== null))];
-      const recipients = new Set(rows.map((r) => present(r[source.recipientColumn])).filter((v): v is string => v !== null));
+      const recipientsIn = source.recipientsIn ?? ((value: unknown) => {
+        const recipient = present(value);
+        return recipient === null ? [] : [recipient];
+      });
+      const recipients = new Set(rows.flatMap((r) => recipientsIn(r[source.recipientColumn])));
       if (users.length === 0 || recipients.size === 0) return;
       const orgs: Set<string | null> | null = rows.every((r) => Object.prototype.hasOwnProperty.call(r, 'organization_id'))
         ? new Set(rows.map((r) => present(r.organization_id)))
         : null;
 
-      const rules = await service.listRules({}, SYSTEM_CTX as any);
+      const queueRules = queues ? await service.listRulesByRecipient('queue', null) : [];
       // [ADR-0142 D2] The queues naming the written recipient, in the row's
       // organization(s) — or everywhere when the organization is unreadable.
       const queueNames = new Set<string>();
-      if (queues && (rules ?? []).some((r) => r.recipient_type === 'queue')) {
+      if (queues && queueRules.length > 0) {
         for (const org of orgs ?? [null]) {
           for (const name of await queues.queuesNaming(source.recipientType, recipients, org)) queueNames.add(name);
         }
       }
-      const affected = (rules ?? []).filter(
-        (rule) =>
-          ((rule.recipient_type === source.recipientType && recipients.has(String(rule.recipient_id)))
-            || (rule.recipient_type === 'queue' && queueNames.has(String(rule.recipient_id))))
-          && ruleReadsRowsOf(source, rule, orgs),
-      );
+      const affected = [
+        ...await service.listRulesByRecipient(source.recipientType, recipients),
+        ...queueRules.filter((rule) => queueNames.has(String(rule.recipient_id))),
+      ].filter((rule) => ruleReadsRowsOf(source, rule, orgs));
       for (const rule of affected) {
         for (const userId of users) {
           // One rule failing for one user must not stop the rest: the next pair

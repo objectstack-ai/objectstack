@@ -13,18 +13,22 @@
  * ## Cost
  *
  * One grouped read answers who holds the rule's grants, per organization (its
- * rows are the distinct holders, not the grants). Each organization that has
- * holders then costs one expansion of the rule's recipient there, and a delete
- * per 200 holders to withdraw from. An organization with no grant of the rule
- * costs nothing. A `field` rule's recipients are named on each record and
- * follow that record's own writes, and a `user` rule's recipient is part of
- * its version, so neither is read at all.
+ * rows are the distinct holders, not the grants). The holders are then judged
+ * across every organization at once, a page of them at a time
+ * ({@link DeclaredRuleRecipientCheckPort.reachAcross}): the reads grow with
+ * holders, never with organizations. A `queue` recipient is the exception. An
+ * organization may author its own queue, or its own members of a declared one,
+ * so each organization that has holders costs one expansion there. A delete
+ * follows per 200 holders to withdraw from. A `field` rule's recipients are
+ * named on each record and follow that record's own writes, and a `user` rule's
+ * recipient is part of its version, so the grants of neither are read.
  *
  * ## Failures
  *
- * A recipient that could not be expanded withdraws nothing in that
- * organization (the graph services refuse rather than answer "nobody"); every
- * other organization is still checked, and the first error is rethrown.
+ * A recipient that could not be read withdraws nothing from the holders judged
+ * by that read: a page of holders, or an organization of a `queue` rule (the
+ * graph services refuse rather than answer "nobody"). The others are still
+ * checked, and the first error is rethrown.
  */
 
 import type { SharingRuleRow } from '@objectstack/spec/contracts';
@@ -32,11 +36,22 @@ import type { SharingRuleRow } from '@objectstack/spec/contracts';
 /** Recipients named by one `$in`, for portability across drivers. */
 const DELETE_CHUNK = 200;
 
+/** Holders judged by one {@link DeclaredRuleRecipientCheckPort.reachAcross} call, for the same reason. */
+export const REACH_PAGE = 500;
+
+/** Does the rule reach `user` in `organization`? */
+export type RecipientReach = (organization: string, user: string) => boolean;
+
 export interface DeclaredRuleRecipientCheckPort {
   /** Elevated grouped read of `sys_record_share`: the caller supplies the system context. */
   aggregate(query: Record<string, unknown>): Promise<unknown>;
   /** The rule's recipients, expanded inside the projection's organization. */
   expandRecipient(rule: SharingRuleRow): Promise<string[]>;
+  /**
+   * Which of `users` the rule reaches, for every organization at once, or
+   * `null` when its recipient has to be expanded per organization.
+   */
+  reachAcross(rule: SharingRuleRow, users: readonly string[]): Promise<RecipientReach | null>;
   /** The `sys_record_share` predicate of the grants one projection owns. */
   grantScope(rule: SharingRuleRow): Record<string, unknown>;
   deploymentWide(rule: SharingRuleRow): boolean;
@@ -77,24 +92,75 @@ export async function withdrawRetiredRecipientsOfDeclaredRule(
 
   let retired = 0;
   const failures: unknown[] = [];
-  for (const projection of projections) {
-    if (port.shouldStop?.()) break;
-    const held = port.deploymentWide(projection) ? everyHolder : holders.get(String(projection.organization_id));
-    if (!held || held.size === 0) continue;
-    try {
-      const reached = new Set(projection.active ? await port.expandRecipient(projection) : []);
-      const stale = [...held].filter((recipient) => !reached.has(recipient));
-      for (let i = 0; i < stale.length; i += DELETE_CHUNK) {
-        await port.deleteGrants({
-          ...port.grantScope(projection),
-          recipient_id: { $in: stale.slice(i, i + DELETE_CHUNK) },
-        });
+  /** Withdraw from `stale`, {@link DELETE_CHUNK} holders a delete, whatever projections they hold through. */
+  const withdraw = async (stale: ReadonlyArray<{ projection: SharingRuleRow; recipient: string }>): Promise<void> => {
+    for (let i = 0; i < stale.length; i += DELETE_CHUNK) {
+      const chunk = stale.slice(i, i + DELETE_CHUNK);
+      const byProjection = new Map<SharingRuleRow, string[]>();
+      for (const { projection, recipient } of chunk) {
+        const recipients = byProjection.get(projection);
+        if (recipients) recipients.push(recipient);
+        else byProjection.set(projection, [recipient]);
       }
-      retired += stale.length;
-    } catch (err) {
-      failures.push(err);
+      const scopes = [...byProjection].map(([projection, recipients]) => {
+        const { source, source_id, ...own } = port.grantScope(projection);
+        return { rule: { source, source_id }, own: { ...own, recipient_id: { $in: recipients } } };
+      });
+      // The rule once, outside the alternatives: repeated in each, a database
+      // may walk all of the rule's grants once per organization.
+      await port.deleteGrants(
+        scopes.length === 1 ? { ...scopes[0].rule, ...scopes[0].own } : { ...scopes[0].rule, $or: scopes.map((s) => s.own) },
+      );
+      retired += chunk.length;
     }
-  }
+  };
+  /** Judge and withdraw organization by organization, each through its own expansion. */
+  const perOrganization = async (): Promise<void> => {
+    for (const projection of projections) {
+      if (port.shouldStop?.()) break;
+      const held = port.deploymentWide(projection) ? everyHolder : holders.get(String(projection.organization_id));
+      if (!held || held.size === 0) continue;
+      try {
+        const reached = new Set(projection.active ? await port.expandRecipient(projection) : []);
+        await withdraw([...held].filter((recipient) => !reached.has(recipient)).map((recipient) => ({ projection, recipient })));
+      } catch (err) {
+        failures.push(err);
+      }
+    }
+  };
+  /** Judge every organization's holders a page of users at a time; `false` when the kind cannot be. */
+  const acrossOrganizations = async (): Promise<boolean> => {
+    const users = [...everyHolder];
+    for (let i = 0; i < users.length; i += REACH_PAGE) {
+      if (port.shouldStop?.()) break;
+      const page = users.slice(i, i + REACH_PAGE);
+      const asked = new Set(page);
+      let answer: RecipientReach | null;
+      try {
+        answer = await port.reachAcross(first, page);
+      } catch (err) {
+        failures.push(err);
+        continue;
+      }
+      if (!answer) return false;
+      const reaches = answer;
+      const stale = projections.flatMap((projection) => {
+        const organization = String(projection.organization_id);
+        return [...holders.get(organization) ?? []]
+          .filter((user) => asked.has(user) && !reaches(organization, user))
+          .map((recipient) => ({ projection, recipient }));
+      });
+      try {
+        await withdraw(stale);
+      } catch (err) {
+        failures.push(err);
+      }
+    }
+    return true;
+  };
+
+  const oneByOne = projections.length === 1 || !first.active;
+  if (oneByOne || !(await acrossOrganizations())) await perOrganization();
   if (failures.length > 0) throw failures[0];
   return retired;
 }

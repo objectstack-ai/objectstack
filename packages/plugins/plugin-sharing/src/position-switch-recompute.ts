@@ -39,14 +39,13 @@
  *    rule is attempted, and each re-reads its own queue;
  *  - when the ledger cannot be read, the rule's withdrawal fails
  *    (`onFailedLedgerRead: 'refuse'`), where every other recompute reads "on".
+ *    The queued pass reads it the same way, and grants nothing on a failure.
  */
 
 import { METADATA_ACTIVATION_TABLE } from '@objectstack/core';
 import type { OptionalSharingLogger } from './logger-shapes.js';
 import { recomputeRuleRecipients, type QueueRecipientRuleService } from './queue-hooks.js';
-import type { QueueLookThrough } from './recipient-membership-recompute.js';
-
-const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as const;
+import type { QueueLookThrough, RecipientMembershipRuleService } from './recipient-membership-recompute.js';
 
 /** The ledger's `metadata_type` for a position. */
 const POSITION_ACTIVATION_TYPE = 'position';
@@ -80,10 +79,13 @@ async function queuesNamingPosition(
   }
 }
 
+/** The slice of `SharingRuleService` this module drives. */
+export type PositionSwitchRuleService = QueueRecipientRuleService & Pick<RecipientMembershipRuleService, 'listRulesByRecipient'>;
+
 /** Bind the recompute on the activation ledger's `position` rows. */
 export function bindPositionSwitchRecompute(
   engine: MinimalEngine,
-  service: QueueRecipientRuleService,
+  service: PositionSwitchRuleService,
   logger?: OptionalSharingLogger,
   queues?: QueueLookThrough,
 ): void {
@@ -102,14 +104,16 @@ export function bindPositionSwitchRecompute(
     if (event === 'afterUpdate' && patch && typeof patch === 'object' && !('active' in patch)) return;
     const position = row.name;
 
-    const rules = (await service.listRules({ activeOnly: true }, SYSTEM_CTX as any)) ?? [];
-    const queueNames = queues && rules.some((r) => r.recipient_type === 'queue')
+    // Selected by recipient and read to completion: the switch covers every
+    // organization's rules, and answers success over none it did not attempt.
+    const queueRules = queues ? await service.listRulesByRecipient('queue', null, { activeOnly: true }) : [];
+    const queueNames = queues && queueRules.length > 0
       ? await queuesNamingPosition(queues, position, logger)
       : new Set<string>();
-    const affected = rules.filter(
-      (r) => (r.recipient_type === 'position' && String(r.recipient_id) === position)
-        || (r.recipient_type === 'queue' && (queueNames === null || queueNames.has(String(r.recipient_id)))),
-    );
+    const affected = [
+      ...await service.listRulesByRecipient('position', new Set([position]), { activeOnly: true }),
+      ...queueRules.filter((r) => queueNames === null || queueNames.has(String(r.recipient_id))),
+    ];
     const failures = await recomputeRuleRecipients(service, affected, logger, {
       cause: 'position switched',
       object: METADATA_ACTIVATION_TABLE,

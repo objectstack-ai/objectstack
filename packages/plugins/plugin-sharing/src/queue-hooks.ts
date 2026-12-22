@@ -203,11 +203,15 @@ export interface QueueRecipientRuleService {
     rule: SharingRuleRow,
     options?: { onFailedLedgerRead?: FailedLedgerReadAnswer },
   ): Promise<number>;
-  evaluateRule(idOrName: string, context: any): Promise<unknown>;
+  evaluateRule(idOrName: string, context: any, options?: { onFailedLedgerRead?: FailedLedgerReadAnswer }): Promise<unknown>;
 }
 
-/** Rules with a re-grant queued by {@link recomputeRuleRecipients} and not yet started. */
-const pendingQueueRegrants = new Set<string>();
+/**
+ * Rules with a re-grant queued by {@link recomputeRuleRecipients} and not yet
+ * started, with what that pass answers for an unreadable ledger. Coalescing
+ * keeps the stricter answer: one caller's `'refuse'` holds for the shared pass.
+ */
+const pendingQueueRegrants = new Map<string, FailedLedgerReadAnswer | undefined>();
 
 /** Test seam: are any coalesced queue re-grants outstanding? */
 export function pendingQueueRecipientRegrants(): number {
@@ -237,7 +241,9 @@ export async function recomputeQueueRecipientRules(
  * whole-rule pass on the shared re-grant queue for those it reaches anew. A
  * rule whose revocation fails does not stop the next; the errors are logged
  * and answered, for a caller whose write must fail with them, which is also the
- * caller that passes `onFailedLedgerRead: 'refuse'`.
+ * caller that passes `onFailedLedgerRead: 'refuse'`. That answer holds for both
+ * halves: a queued pass that read an unreadable ledger as "on" would write back
+ * what the revocation just withdrew.
  */
 export async function recomputeRuleRecipients(
   service: QueueRecipientRuleService,
@@ -265,12 +271,14 @@ export async function recomputeRuleRecipients(
       );
     }
     const ruleId = String(rule.id);
-    if (pendingQueueRegrants.has(ruleId)) continue;
-    pendingQueueRegrants.add(ruleId);
+    const queued = pendingQueueRegrants.has(ruleId);
+    pendingQueueRegrants.set(ruleId, options.onFailedLedgerRead ?? pendingQueueRegrants.get(ruleId));
+    if (queued) continue;
     ruleRegrantQueue.enqueue(
       async () => {
+        const onFailedLedgerRead = pendingQueueRegrants.get(ruleId);
         pendingQueueRegrants.delete(ruleId);
-        await service.evaluateRule(ruleId, SYSTEM_CTX as any);
+        await service.evaluateRule(ruleId, SYSTEM_CTX as any, ...(onFailedLedgerRead ? [{ onFailedLedgerRead }] : []));
       },
       (err: any) => {
         pendingQueueRegrants.delete(ruleId);

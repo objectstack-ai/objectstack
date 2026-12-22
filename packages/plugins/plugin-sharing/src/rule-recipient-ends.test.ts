@@ -36,6 +36,12 @@ const ALL_RULES = [DECLARED, QUEUED, STORED].sort();
 const ORG = 'org_ends';
 const SYSTEM = { isSystem: true, tenantId: ORG } as const;
 
+/**
+ * The shipped member object, its `role` taking any text: the column is read as
+ * a list of tiers, while the shipped select's option check admits one.
+ */
+const MEMBER = { ...SysMember, fields: { ...SysMember.fields, role: { type: 'text', label: 'Role' } } };
+
 const dirs: string[] = [];
 afterAll(() => {
   for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
@@ -78,7 +84,7 @@ async function boot(file: string, posture: Posture) {
       ctx.getService<{ register(m: unknown): unknown }>('manifest').register({
         id: 'test.rule-recipient-ends', namespace: 'qa_ends', version: '1.0.0', type: 'plugin',
         name: 'Rule recipient ends',
-        objects: [SysUser, SysMember, SysOrganization, SysMetadataActivation, {
+        objects: [SysUser, MEMBER, SysOrganization, SysMetadataActivation, {
           name: 'sys_user_position', label: 'User Position', isSystem: true,
           fields: {
             user_id: { type: 'text', label: 'User' },
@@ -180,6 +186,32 @@ describe.each<Posture>(['single', 'group', 'isolated'])('a rule\'s grant ends wi
     }
   }, 60_000);
 
+  it('stays while the membership role names the position among several, and ends when it leaves the list', async () => {
+    const t = await seeded(posture);
+    try {
+      const roles = (role: string) => t.ql.update('sys_member', { id: 'm_role', role }, { context: SYSTEM } as never);
+      await roles(`${POSITION},member`);
+      expect(await t.heldBy('u_role')).toEqual(ALL_RULES);
+      // The whole-rule pass expands the same holders.
+      const rules = t.kernel.getService<SharingRuleService>('sharingRules');
+      for (const id of ALL_RULES) await rules.evaluateRule(id, { isSystem: true } as never);
+      expect(await t.heldBy('u_role')).toEqual(ALL_RULES);
+
+      // A tier whose name contains the position's is another tier.
+      await roles('member, delegated_admin');
+      expect(await t.heldBy('u_role')).toEqual([]);
+      expect(await t.manualHeldBy('u_role')).toBe(1);
+
+      await roles(`member, ${POSITION}`);
+      expect(await t.heldBy('u_role')).toEqual(ALL_RULES);
+      await roles(POSITION);
+      expect(await t.heldBy('u_role')).toEqual(ALL_RULES);
+      expect(await t.heldBy('u_assigned')).toEqual(ALL_RULES);
+    } finally {
+      await t.shutdown();
+    }
+  }, 60_000);
+
   it('when the position is switched off, for every holder, and returns when it is switched on', async () => {
     const t = await seeded(posture);
     try {
@@ -274,6 +306,54 @@ describe('a position switch whose withdrawal fails', () => {
   }, 60_000);
 });
 
+describe('a deployment with more rules than one read returns', () => {
+  /** Active rules naming the position, all sorting before the three under test. */
+  const FILLERS = 1_000;
+  const crowded = async () => {
+    const t = await seeded('isolated');
+    await t.insert('sys_business_unit', { id: 'bu_ends', name: 'bu_ends', active: true, organization_id: ORG });
+    await t.insert('sys_business_unit_member', { id: 'bum_ends', business_unit_id: 'bu_ends', user_id: 'u_plain', organization_id: ORG });
+    await t.insert('sys_sharing_rule', {
+      id: UNIT, name: UNIT, label: UNIT, object_name: DEAL, criteria_json: JSON.stringify({ region: 'eu' }),
+      recipient_type: 'business_unit', recipient_id: 'bu_ends', access_level: 'read', active: true, organization_id: ORG,
+    });
+    await ruleRegrantQueue.whenIdle();
+    expect(await t.heldBy('u_plain')).toEqual([UNIT]);
+    const fillers = Array.from({ length: FILLERS }, (_, i) => {
+      const id = `a_filler_${String(i).padStart(4, '0')}`;
+      return {
+        id, name: id, label: id, object_name: DEAL, criteria_json: JSON.stringify({ region: 'none' }),
+        recipient_type: 'position', recipient_id: POSITION, access_level: 'read', active: true, organization_id: ORG,
+      };
+    });
+    for (let i = 0; i < FILLERS; i += 100) await t.driver.bulkCreate('sys_sharing_rule', fillers.slice(i, i + 100) as never);
+    return t;
+  };
+  /** The queued re-grants are not what these cases judge, and there is one per filler. */
+  const withoutRegrants = () => vi.spyOn(SharingRuleService.prototype, 'evaluateRule').mockResolvedValue({} as never);
+
+  it.each([
+    ['a position switch', (t: Awaited<ReturnType<typeof crowded>>) => t.flip(false), { u_role: [], u_assigned: [], u_plain: [UNIT] }],
+    ['a membership role change', (t) => t.ql.update('sys_member', { id: 'm_role', role: 'member' }, { context: SYSTEM } as never), { u_role: [], u_assigned: ALL_RULES, u_plain: [UNIT] }],
+    ['a business-unit member leaving', (t) => t.ql.delete('sys_business_unit_member', { where: { id: 'bum_ends' }, context: SYSTEM } as never), { u_role: ALL_RULES, u_assigned: ALL_RULES, u_plain: [] }],
+    ['the queue losing its member', (t) => t.ql.delete('sys_queue_member', { where: { queue: 'eu_desk' }, multi: true, context: SYSTEM } as never), { u_role: [DECLARED, STORED], u_assigned: [DECLARED, STORED], u_plain: [UNIT] }],
+    ['the record leaving the criteria', (t) => t.ql.update(DEAL, { id: 'deal_1', region: 'us' }, { context: SYSTEM } as never), { u_role: [], u_assigned: [], u_plain: [] }],
+  ] as Array<[string, (t: Awaited<ReturnType<typeof crowded>>) => Promise<unknown>, Record<string, string[]>]>)(
+    'reaches the rules past that read on %s', async (_what, write, left) => {
+      const t = await crowded();
+      const spy = withoutRegrants();
+      try {
+        await write(t);
+        await ruleRegrantQueue.whenIdle();
+        for (const [user, rules] of Object.entries(left)) expect(await t.heldBy(user)).toEqual(rules);
+        expect(await t.manualHeldBy('u_role')).toBe(1);
+      } finally {
+        spy.mockRestore();
+        await t.shutdown();
+      }
+    }, 60_000);
+});
+
 describe('a position switch that cannot read what it needs', () => {
   /** The position switched on by a ledger row, so the switch under test is an update by id. */
   const switchable = async () => {
@@ -323,6 +403,40 @@ describe('a position switch that cannot read what it needs', () => {
     } finally {
       spy.mockRestore();
       t.faults.read = undefined;
+      await t.shutdown();
+    }
+  }, 60_000);
+
+  it('writes no grant back from its queued pass while the activation ledger is unreadable', async () => {
+    const t = await switchable();
+    const real = SharingRuleService.prototype.evaluateRule;
+    const outcomes: string[] = [];
+    let answered!: () => void;
+    const switchAnswered = new Promise<void>((resolve) => { answered = resolve; });
+    // The ledger answers the switch itself, and fails once the queued pass runs.
+    const spy = vi.spyOn(SharingRuleService.prototype, 'evaluateRule').mockImplementation(async function (this: SharingRuleService, ...args) {
+      await switchAnswered;
+      t.faults.read = (object, query) => object === 'sys_metadata_activation' && query.includes('metadata_type');
+      try {
+        const result = await real.apply(this, args);
+        outcomes.push('ran');
+        return result;
+      } catch (err) {
+        outcomes.push('refused');
+        throw err;
+      } finally {
+        t.faults.read = undefined;
+      }
+    });
+    try {
+      await t.update({ active: false });
+      answered();
+      await ruleRegrantQueue.whenIdle();
+      expect(outcomes).toEqual(ALL_RULES.map(() => 'refused'));
+      expect(await t.heldBy('u_role')).toEqual([]);
+      expect(await t.heldBy('u_assigned')).toEqual([]);
+    } finally {
+      spy.mockRestore();
       await t.shutdown();
     }
   }, 60_000);

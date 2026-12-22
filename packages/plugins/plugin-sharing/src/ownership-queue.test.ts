@@ -22,6 +22,7 @@ import {
   bindQueueGuards,
   bindQueueRecipientRecompute,
   recomputeQueueRecipientRules,
+  recomputeRuleRecipients,
   reportShadowedAuthoredQueues,
   QueueValidationError,
   QUEUE_GUARD_PACKAGE,
@@ -749,6 +750,21 @@ describe('[ADR-0142 D7] queue-recipient rules recompute on a queue-membership wr
     await ruleRegrantQueue.whenIdle();
     expect(svc.evaluateRule).toHaveBeenCalledWith('r1', expect.anything());
     expect(svc.evaluateRule).toHaveBeenCalledTimes(1);
+  });
+
+  it('one queued pass serves two recomputes of a rule, and refuses an unreadable ledger when either asked it to', async () => {
+    const svc = ruleService();
+    const [rule] = await svc.listRules();
+    const source = { cause: 'test', object: 'sys_queue_member', event: 'afterInsert' };
+    // Hold the shared queue, so both recomputes meet the same pending pass.
+    let release!: () => void;
+    ruleRegrantQueue.enqueue(() => new Promise<void>((resolve) => { release = resolve; }), () => {});
+    await recomputeRuleRecipients(svc, [rule], undefined, source, { onFailedLedgerRead: 'refuse' });
+    await recomputeRuleRecipients(svc, [rule], undefined, source);
+    release();
+    await ruleRegrantQueue.whenIdle();
+    expect(svc.evaluateRule).toHaveBeenCalledTimes(1);
+    expect(svc.evaluateRule).toHaveBeenCalledWith('r1', expect.anything(), { onFailedLedgerRead: 'refuse' });
   });
 
   it('a member-row write recomputes the queue before and after the write', async () => {
