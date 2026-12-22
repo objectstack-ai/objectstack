@@ -147,8 +147,8 @@ async function hostWith(...items: Rec[]): Promise<Harness> {
 }
 const typeOf = (item: Rec) => (item.extend === undefined ? 'object' : 'object_extension');
 const nameOf = (item: Rec) => String(item.name ?? item.extend);
-const save = (h: Harness, item: Rec): Promise<unknown> =>
-    h.protocol.saveMetaItem({ type: typeOf(item), name: nameOf(item), packageId: P, item, mode: 'publish', writeFace: 'meta-envelope' });
+const save = (h: Harness, item: Rec, packageId = P): Promise<unknown> =>
+    h.protocol.saveMetaItem({ type: typeOf(item), name: nameOf(item), packageId, item, mode: 'publish', writeFace: 'meta-envelope' });
 
 /** The save is refused with exactly these [rule, path] issues, and the stored row is left as it was. */
 async function expectRefused(h: Harness, item: Rec, issues: Array<[string, string]>): Promise<void> {
@@ -236,5 +236,45 @@ describe('a save of a cascade Change Owner can never offer is refused (#37397)',
         await expectRefused(h, object('casc_task', OFF), [
             ['transfer-cascade-extension-child-ineligible', 'objects.casc_task.fields.parent.transferBehavior'],
         ]);
+    });
+
+    // The objects a save sees are served definitions, every package's extension
+    // fields folded on; the written body carries only its own package's.
+    describe('a cascade of a package that depends on the saved one', () => {
+        const EXT = 'com.qa.casc-ext';
+        const hostWithDependent = async (...items: Rec[]) => {
+            const h = await hostWith(object('casc_deal'), object('casc_note'));
+            await h.protocol.installPackage({ manifest: { id: EXT, name: 'Dependent', version: '1.0.0', type: 'app', dependencies: { [P]: '^0.1.0' } } });
+            for (const item of items) await save(h, item, EXT);
+            return h;
+        };
+        const extension = (transferBehavior: string): Rec =>
+            ({ extend: 'casc_note', fields: { ext_parent: { ...cascadeTo('casc_deal'), name: 'ext_parent', transferBehavior } } });
+        const issue: [string, string] =
+            ['transfer-cascade-parent-without-change-owner', 'objects.casc_note.fields.ext_parent.transferBehavior'];
+
+        it('added by its extension to an object the save sees: the parent save and "Publish all" are refused until it is none', async () => {
+            const h = await hostWithDependent(extension('cascade'));
+            await expectRefused(h, object('casc_deal', OFF), [issue]);
+
+            vi.spyOn(console, 'error').mockImplementation(() => {});
+            await h.protocol.saveMetaItem({ type: 'object', name: 'casc_deal', packageId: P, item: object('casc_deal', OFF), mode: 'draft' });
+            const refused = await h.protocol.publishPackageDrafts({ packageId: P });
+            expect(refused.failed[0].issues.map((i: any) => [i.rule, i.path])).toEqual([issue]);
+
+            await save(h, extension('none'), EXT);
+            expect((await h.protocol.publishPackageDrafts({ packageId: P })).failed).toEqual([]);
+            expect(registered(h, 'casc_deal').userActions).toEqual({ transfer: false });
+        });
+
+        it('on its own object, or left unable to run by a save of the extended object: not judged', async () => {
+            const h = await hostWithDependent(object('casc_ext_memo', {}, { parent: cascadeTo('casc_deal') }), extension('cascade'));
+            await save(h, object('casc_note', { ownership: 'org' }));
+            expect(registered(h, 'casc_note')).toMatchObject({ ownership: 'org', fields: { ext_parent: { transferBehavior: 'cascade' } } });
+
+            await save(h, extension('none'), EXT);
+            await save(h, object('casc_deal', OFF));
+            expect(registered(h, 'casc_ext_memo').fields.parent.transferBehavior).toBe('cascade');
+        });
     });
 });

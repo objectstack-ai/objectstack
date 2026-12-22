@@ -595,9 +595,12 @@ siblings say why). A Studio, `/meta` or MCP save of an object or an object
 extension is refused the same way, `422 INVALID_METADATA` with the same rule
 ids. So is a save that makes a cascade stored on another object unable to run,
 such as one that turns Change Owner off on its parent; the refusal names that
-field. The save sees only its own package and the packages that one depends on,
-so a cascade in a package that depends on the saved one is not judged. A cascade
-that could not run before the save is not charged to it.
+field. The save sees the objects of its own package and of the packages it
+depends on, platform objects and objects that belong to no package, each with
+the fields every package's extensions add. So a cascade on an object of a
+package that depends on the saved one is not judged, but one that package's
+extension adds to an object the save sees is. A cascade that could not run
+before the save is not charged to it.
 
 The answer gains one outcome per named relationship:
 

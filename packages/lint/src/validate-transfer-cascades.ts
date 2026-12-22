@@ -77,9 +77,16 @@
 // write is not charged to it, and the object that declares it is refused on its
 // own next save. "Already invalid" holds when the write changes only WHY the
 // parent or the child is ineligible, so the gate compares these findings
-// without the reason clause ({@link transferCascadeStableMessage}). It sees the
-// objects of the written package and of its declared dependencies only: a
-// cascade declared in a package that depends on the written one is not judged.
+// without the reason clause ({@link transferCascadeStableMessage}).
+//
+// What the gate sees is the objects of the written package and of its declared
+// dependencies, platform objects and objects of no package, each SERVED, every
+// package's extension fields folded on. So of a package that depends on the
+// written one, a cascade on its own object is not judged, and a cascade its
+// extension adds to an object the gate sees is: a parent write that would stop
+// it is refused. The written body itself carries only its own package's
+// extension fields, so an object write that leaves another package's extension
+// cascade on it unable to run is not refused.
 
 import {
   apiExposureDenialReason,
