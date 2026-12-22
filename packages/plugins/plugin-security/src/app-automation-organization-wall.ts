@@ -186,7 +186,7 @@ export function appAutomationWallCaller(context: unknown): AppAutomationWallCall
   if (isRunCallerGuest(runCaller)) {
     const {
       userId: _u, tenantId: _t, positions: _p, permissions: _s, permissionSetAddresses: _a,
-      accessible_org_ids: _o, posture: _r, principalKind: _k, email: _e, ...rest
+      organization_grants: _g, accessible_org_ids: _o, posture: _r, principalKind: _k, email: _e, ...rest
     } = context as Record<string, unknown>;
     return {
       source,
@@ -203,7 +203,7 @@ export function appAutomationWallCaller(context: unknown): AppAutomationWallCall
     };
   }
   if (runCaller !== undefined && runCaller !== (context as { userId?: unknown }).userId) {
-    const { positions: _p, permissions: _s, permissionSetAddresses: _a, accessible_org_ids: _o, posture: _r, principalKind: _k, ...rest } =
+    const { positions: _p, permissions: _s, permissionSetAddresses: _a, organization_grants: _g, accessible_org_ids: _o, posture: _r, principalKind: _k, ...rest } =
       context as Record<string, unknown>;
     return { source, callerContext: { ...rest, userId: runCaller, isSystem: false }, decided: true };
   }

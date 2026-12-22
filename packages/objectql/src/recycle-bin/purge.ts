@@ -82,7 +82,7 @@ import type { ExecutionContext } from '@objectstack/spec/kernel';
 import { TenantLayer0VerdictSchema, type TenantLayer0Verdict } from '@objectstack/spec/security';
 import type { OperationContext } from '../engine-top-level.js';
 import { resolveTenantFieldName } from '../tenancy/system-write-organization.js';
-import { recycleBinTakesObject } from './capture.js';
+import { addressedOrganizationOf, recycleBinTakesObject } from './capture.js';
 
 /** What {@link purgeRecycleBinEntry} and {@link emptyRecycleBin} read off the engine. */
 export interface RecycleBinRemovalHost {
@@ -293,7 +293,7 @@ export async function purgeRecycleBinEntry(
   if (entry?.id == null || typeof entry.object_name !== 'string' || entry.object_name === '') return false;
   if (options?.object !== undefined && entry.object_name !== options.object) return false;
   const act = purgeActOf(entry, organizationField);
-  const opCtx: OperationContext = { object: entry.object_name, operation: 'purge', options: { context, recycleBin: act }, context };
+  const opCtx: OperationContext = { object: entry.object_name, operation: 'purge', options: { context, recycleBin: act }, context, ...addressedOrganizationOf(entry) };
   return (await this.executeWithMiddleware(opCtx, async () => {
     const recordedVerdict = opCtx.tenantLayer0Verdict;
     if (recycleBinWallDenies.call(this, opCtx.context, recordedVerdict)) return false;

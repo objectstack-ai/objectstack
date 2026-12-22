@@ -81,18 +81,21 @@ export interface ReadFilterHost {
   readonly permissionEvaluator: SecurityPlugin['permissionEvaluator'];
   readonly ql: SecurityPlugin['ql'];
   readonly tenancyPosture: SecurityPlugin['tenancyPosture'];
+  canReadObject: SecurityPlugin['canReadObject'];
   computeControlledByParentFilter: SecurityPlugin['computeControlledByParentFilter'];
   computeDelegatedReadFilter: SecurityPlugin['computeDelegatedReadFilter'];
   computeRlsFilter: SecurityPlugin['computeRlsFilter'];
   getObjectSecurityMeta: SecurityPlugin['getObjectSecurityMeta'];
+  getReadFilter: SecurityPlugin['getReadFilter'];
   pendingApproverReadAdmission: SecurityPlugin['pendingApproverReadAdmission'];
   resolvePermissionSetsForContext: SecurityPlugin['resolvePermissionSetsForContext'];
   resolveSharingReadFilter: SecurityPlugin['resolveSharingReadFilter'];
+  scopePerOrganization: SecurityPlugin['scopePerOrganization'];
 }
 
 /** The body of `SecurityPlugin#getReadFilter`; the method's docblock there is its contract. */
 export async function getReadFilter(
-  this: Pick<ReadFilterHost, 'computeControlledByParentFilter' | 'computeDelegatedReadFilter' | 'computeRlsFilter' | 'delegatedAdminGate' | 'getObjectSecurityMeta' | 'logger' | 'pendingApproverReadAdmission' | 'permissionEvaluator' | 'resolvePermissionSetsForContext' | 'resolveSharingReadFilter'>,
+  this: Pick<ReadFilterHost, 'canReadObject' | 'computeControlledByParentFilter' | 'computeDelegatedReadFilter' | 'computeRlsFilter' | 'delegatedAdminGate' | 'getObjectSecurityMeta' | 'getReadFilter' | 'logger' | 'pendingApproverReadAdmission' | 'permissionEvaluator' | 'resolvePermissionSetsForContext' | 'resolveSharingReadFilter' | 'scopePerOrganization'>,
   object: string,
   context?: any,
 ): Promise<Record<string, unknown> | undefined> {
@@ -102,6 +105,21 @@ export async function getReadFilter(
   // refusal, mirrored: zero rows, read off the same predicate, before any
   // layer resolves. This used to answer the sharing predicate alone.
   if (isPrincipalLessContext(context)) return RLS_DENY_FILTER;
+  // [ADR-0105 D4] Rows of several organizations: one scope for each set of
+  // grants the caller holds, bounded to the organizations it holds them in.
+  // An organization whose grants do not admit the object contributes no rows.
+  try {
+    const perOrganization = await this.scopePerOrganization(object, 'find', context, async (faceContext) =>
+      (await this.canReadObject(object, faceContext)) ? this.getReadFilter(object, faceContext) : null);
+    if (perOrganization) return perOrganization.filter ?? RLS_DENY_FILTER;
+  } catch (e) {
+    this.logger.error?.(
+      `[security] getReadFilter could not resolve the caller's grants per organization for object '${object}' ` +
+        `(user ${context?.userId ?? 'unknown'}) — denying (fail-closed)`,
+      e instanceof Error ? e : new Error(String(e)),
+    );
+    return RLS_DENY_FILTER;
+  }
   // [ADR-0090 D10 / ADR-0139 D5.1 as amended] A DELEGATED (on-behalf-of)
   // context is scoped to the intersection of its own leg and its delegator's,
   // composed as the engine middleware chain composes a delegated find

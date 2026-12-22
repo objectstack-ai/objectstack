@@ -180,6 +180,7 @@ async function readerContext(
         positions: grants.positions,
         permissions: grants.permissions,
         ...(grants.permissionSetAddresses ? { permissionSetAddresses: grants.permissionSetAddresses } : {}),
+        ...(grants.organization_grants ? { organization_grants: grants.organization_grants } : {}),
         ...(grants.principalKind ? { principalKind: grants.principalKind, systemPermissions: [] } : {}),
         ...(Array.isArray(person.accessible_org_ids) ? {} : { accessible_org_ids: grants.accessible_org_ids }),
       } as ExecutionContext,

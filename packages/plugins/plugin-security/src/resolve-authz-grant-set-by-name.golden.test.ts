@@ -89,7 +89,7 @@ const sortDeep = (value: unknown): unknown => {
   return value;
 };
 
-async function resolverByPrincipal(posture: Posture): Promise<Record<string, unknown>> {
+async function resolverByPrincipal(posture: Posture): Promise<{ byPrincipal: Record<string, unknown>; otherOrganizations: Record<string, unknown> }> {
   const walled = posture !== 'single';
   if (walled) {
     process.env[POSTURE_ENV] = posture;
@@ -236,24 +236,38 @@ async function resolverByPrincipal(posture: Posture): Promise<Record<string, unk
   // (`resolve-authz-context.direct-permissions.test.ts`, core).
   // [ADR-0150 D3] `permissionSetAddresses` postdates it too, and is left out
   // the same way; the addresses are pinned in `permission-set-address.test.ts`.
+  // [ADR-0105 D4] So does `organization_grants`, returned beside the envelopes.
   const grantsOf = (userId: string, opts: { tenantId?: string }) =>
-    resolveUserAuthzGrants(engine, userId, opts).then(({ directPermissions: _channel, permissionSetAddresses: _addresses, ...grants }) => grants);
+    resolveUserAuthzGrants(engine, userId, opts).then(({ directPermissions: _channel, permissionSetAddresses: _addresses, organization_grants: _others, ...grants }) => grants);
   const byPrincipal: Record<string, unknown> = {};
+  const otherOrganizations: Record<string, unknown> = {};
   for (const [kind, userId] of Object.entries(principals)) {
     byPrincipal[kind] = {
       inOrganization: await grantsOf(userId, { tenantId: ORG }),
       noOrganization: await grantsOf(userId, {}),
       platformStanding: await hasPlatformAdminStanding(engine, userId),
     };
+    const held = async (opts: { tenantId?: string }) =>
+      (await resolveUserAuthzGrants(engine, userId, opts)).organization_grants?.map((g) => [g.organization_ids, g.permissions]);
+    otherOrganizations[kind] = [await held({ tenantId: ORG }), await held({})];
   }
-  return sortDeep(byPrincipal) as Record<string, unknown>;
+  return { byPrincipal: sortDeep(byPrincipal) as Record<string, unknown>, otherOrganizations };
 }
 
 describe('[ADR-0131 D4] the resolver reads a grant’s set by name — every principal answers the recorded golden', () => {
   for (const posture of ['single', 'group', 'isolated'] as const) {
     it(`${posture}: the envelope in the organization and outside it, and platform standing, per principal`, async () => {
-      const actual = await resolverByPrincipal(posture);
-      expect(actual).toEqual(GOLDEN[posture]);
+      const { byPrincipal, otherOrganizations } = await resolverByPrincipal(posture);
+      expect(byPrincipal).toEqual(GOLDEN[posture]);
+      // [ADR-0105 D4] Under `group` alone, a member with no active organization
+      // is told what it holds in the one it belongs to: the baseline, no stored set.
+      const baseline = posture === 'group' ? [[[ORG], ['member_default']]] : undefined;
+      expect(otherOrganizations).toEqual({
+        platformAdmin: [undefined, undefined],
+        organizationAdmin: [undefined, baseline],
+        member: [undefined, baseline],
+        agent: [undefined, baseline],
+      });
     });
   }
 });

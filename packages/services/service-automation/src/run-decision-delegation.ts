@@ -74,6 +74,7 @@ export function boundAsDecisionDelegation(segment: AutomationContext, delegation
     bounded.positions = [];
     bounded.permissions = [...delegation.ceiling];
     delete bounded.permissionSetAddresses;
+    delete bounded.organization_grants;
     // A rung is derived from the person's grants; a ceiling never carries one.
     delete bounded.posture;
     return bounded;

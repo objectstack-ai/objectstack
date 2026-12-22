@@ -4249,6 +4249,15 @@ export interface OperationContext {
   postHookWriteImageCheck?: PostHookWriteImageCheck;
 
   /**
+   * [ADR-0105 D4] The organization of the rows a recycle-bin verb acts on, as
+   * its entry records it. The verb names an entry and no live row, so an
+   * enforcement layer that judges a row by the grants held in the row's own
+   * organization reads it here. Absent when the verb names no single entry, or
+   * the entry's rows had no organization.
+   */
+  addressedOrganizationId?: string;
+
+  /**
    * [ADR-0142 D4] The by-id write PRECONDITION: an equality predicate over the
    * stored row (`{ <field>: <value> }`) the write is conditional on. Set by an
    * enforcement layer's middleware — the ownership gate sets `{ owner_id: null }`

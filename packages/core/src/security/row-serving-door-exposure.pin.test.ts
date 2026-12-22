@@ -95,6 +95,20 @@ const CALLERS: Record<string, Classification> = {
     decisionSite: 'packages/services/service-analytics/src/api-exposure-door.ts',
     pin: 'packages/services/service-analytics/src/__tests__/api-exposure-door.test.ts',
   },
+  'packages/plugins/plugin-security/src/security-plugin-object-admission.ts': {
+    kind: 'not-a-door',
+    reason:
+      'the admission\'s own body: under the group posture it asks itself once for each set of grants the caller holds, '
+      + 'and serves no rows',
+  },
+  'packages/plugins/plugin-security/src/security-plugin-organization-grants.ts': {
+    kind: 'not-a-door',
+    reason: 'keeps the organizations whose grants admit the object when a field projection spans several; it serves no rows',
+  },
+  'packages/plugins/plugin-security/src/security-plugin-read-filter.ts': {
+    kind: 'not-a-door',
+    reason: 'composes the read scope a door binds, leaving out the organizations whose grants do not admit the object; it serves no rows',
+  },
   'packages/plugins/plugin-security/src/security-plugin.ts': {
     kind: 'not-a-door',
     reason:

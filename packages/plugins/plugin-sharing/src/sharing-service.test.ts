@@ -1,6 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { ORGANIZATION_FACES_KEY } from '@objectstack/core';
 import { assertEngineDeleteDispatch } from '@objectstack/objectql';
 import {
   SharingService,
@@ -2809,5 +2810,119 @@ describe('[#35934] the set form fails closed per chunk', () => {
       return find(object, options);
     };
     expect(await svc.checkEditMany(V_DEAL, ids, VERDICT_CALLERS.member as never)).toEqual(['deny', 'deny']);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────
+// [ADR-0105 D4] Under `group` a row is judged by its OWN organization: by the
+// grants plugin-security stamped for it, and by that organization's business
+// units and queues.
+// ─────────────────────────────────────────────────────────────────────
+
+describe('[ADR-0105 D4] each organization\'s rows are scoped by what holds in that organization', () => {
+  const DEAL = {
+    name: 'deal',
+    sharingModel: 'private',
+    fields: { id: {}, name: {}, owner_id: {}, queue: { ...QUEUE_FIELD_DEF }, organization_id: {} },
+  };
+  const TEAMS: Record<string, string[]> = { org_a: ['bob', 'alice'], org_b: ['bob', 'dana'] };
+  const QUEUES: Record<string, string[]> = { org_a: ['intake'], org_b: ['triage'] };
+  const base = { userId: 'bob', tenantId: 'org_a', accessible_org_ids: ['org_a', 'org_b'], positions: [], permissions: ['active'] };
+  /** The operation's envelope as plugin-security leaves it: one entry per set of grants. */
+  const judged = (own: Record<string, unknown>, faces: Array<[string[], Record<string, unknown>]>): any => ({
+    ...base, ...own, [ORGANIZATION_FACES_KEY]: faces.map(([organizationIds, context]) => ({ organizationIds, context: { ...base, ...context } })),
+  });
+
+  let engine: ReturnType<typeof makeFakeEngine>;
+  const service = (over: Partial<SharingServiceOptions> = {}) => new SharingService({
+    engine,
+    tenancy: () => ({ posture: 'group' }),
+    hierarchyResolver: () => ({ resolveOwnerIds: async (ctx: any) => TEAMS[ctx.organizationId] ?? [ctx.userId] }),
+    ownershipQueues: () => ({
+      queuesOf: async (_user: string, org: string | null) => QUEUES[String(org)] ?? [],
+      isMember: async (_user: string, queue: string, org: string | null) => (QUEUES[String(org)] ?? []).includes(queue),
+    }),
+    ...over,
+  });
+  const read = async (context: any, svc = service()): Promise<string[]> =>
+    (await engine.find('deal', { where: await svc.buildReadFilter('deal', context) })).map((r: any) => r.id).sort();
+  const written = async (context: any, verb: 'update' | 'delete', svc = service()): Promise<string[]> => {
+    const bulk = (await engine.find('deal', { where: await svc.buildWriteFilter('deal', context, verb) })).map((r: any) => r.id).sort();
+    const ids = engine._tables.deal.map((r: any) => r.id);
+    const verdicts = await (verb === 'delete' ? svc.checkDeleteMany('deal', ids, context) : svc.checkEditMany('deal', ids, context));
+    expect(ids.filter((_: string, i: number) => verdicts[i] === 'allow').sort(), 'by id and by filter agree').toEqual(bulk);
+    return bulk;
+  };
+
+  beforeEach(() => {
+    engine = makeFakeEngine({ deal: DEAL, sys_record_share: {} });
+    engine._tables.deal = [
+      { id: 'a_alice', owner_id: 'alice', organization_id: 'org_a' },
+      { id: 'a_dana', owner_id: 'dana', organization_id: 'org_a' },
+      { id: 'a_intake', owner_id: null, queue: 'intake', organization_id: 'org_a' },
+      { id: 'a_triage', owner_id: null, queue: 'triage', organization_id: 'org_a' },
+      { id: 'b_alice', owner_id: 'alice', organization_id: 'org_b' },
+      { id: 'b_bob', owner_id: 'bob', organization_id: 'org_b' },
+      { id: 'b_dana', owner_id: 'dana', organization_id: 'org_b' },
+      { id: 'b_intake', owner_id: null, queue: 'intake', organization_id: 'org_b' },
+      { id: 'b_triage', owner_id: null, queue: 'triage', organization_id: 'org_b' },
+    ];
+  });
+
+  it('an access depth held in one organization reaches that organization\'s rows only', async () => {
+    const context = judged({ __readScope: 'org', __writeScope: 'org' }, [
+      [['org_a'], { __readScope: 'org', __writeScope: 'org' }],
+      [['org_b'], {}],
+    ]);
+    const all = ['a_alice', 'a_dana', 'a_intake', 'a_triage'];
+    expect(await read(context)).toEqual([...all, 'b_bob', 'b_triage']);
+    const bulk = (await engine.find('deal', { where: await service().buildWriteFilter('deal', context, 'delete') })).map((r: any) => r.id);
+    expect(bulk.sort()).toEqual([...all, 'b_bob']);
+    // By id, a row nobody owns stays refused to an `org` depth as before.
+    const verdicts = await service().checkDeleteMany('deal', ['a_alice', 'a_dana', 'b_alice', 'b_bob'], context);
+    expect(verdicts).toEqual(['allow', 'allow', 'deny', 'allow']);
+  });
+
+  it('a hierarchy depth held in every organization is answered by each organization\'s own units', async () => {
+    const context: any = {
+      ...base, __readScope: 'unit', __writeScope: 'unit',
+      organization_grants: [{ organization_ids: ['org_b'], positions: [], permissions: ['active'], systemPermissions: [] }],
+    };
+    const expected = ['a_alice', 'a_intake', 'b_bob', 'b_dana', 'b_triage'];
+    expect(await read(context)).toEqual(expected);
+    expect(await written(context, 'update')).toEqual(expected);
+    expect(await written(context, 'delete')).toEqual(['a_alice', 'b_bob', 'b_dana']);
+  });
+
+  it('a write bypass held in one organization writes, and manages the shares of, that organization\'s rows only', async () => {
+    const svc = service({
+      securityService: () => ({ hasWriteBypass: async (_object: string, c: any) => c.permissions.includes('bypass') }) as any,
+    });
+    const context = judged({ permissions: ['bypass'] }, [[['org_a'], { permissions: ['bypass'] }], [['org_b'], { permissions: [] }]]);
+    expect(await svc.checkEditMany('deal', ['a_dana', 'b_dana'], context)).toEqual(['allow', 'deny']);
+    expect([await svc.canManageShares('deal', 'a_dana', context), await svc.canManageShares('deal', 'b_dana', context)]).toEqual([true, false]);
+    // A context nobody stamped is planned from what it carries.
+    const plain = { ...base, permissions: ['bypass'] };
+    expect(await svc.checkEditMany('deal', ['a_dana', 'b_dana'], plain)).toEqual(['allow', 'deny']);
+    expect([await svc.canManageShares('deal', 'a_dana', plain), await svc.canManageShares('deal', 'b_dana', plain)]).toEqual([true, false]);
+  });
+
+  it('a record share opens its record whichever organization is active', async () => {
+    engine._tables.sys_record_share = [
+      { id: 's1', object_name: 'deal', record_id: 'b_alice', recipient_type: 'user', recipient_id: 'bob', access_level: 'edit' },
+    ];
+    const context = judged({}, [[['org_a'], {}], [['org_b'], { permissions: [] }]]);
+    expect(await read(context)).toContain('b_alice');
+    expect(await service().checkEdit('deal', 'b_alice', context)).toBe('allow');
+    expect(await service().checkDelete('deal', 'b_alice', context)).toBe('deny');
+  });
+
+  it('a delegated write takes each organization\'s delegator depth, never the agent\'s', async () => {
+    const context = judged({ userId: 'agent', onBehalfOf: { userId: 'bob' }, __writeScope: 'org', __delegatorWriteScope: 'org' }, [
+      [['org_a'], { userId: 'agent', onBehalfOf: { userId: 'bob' }, __writeScope: 'org', __delegatorWriteScope: 'org' }],
+      [['org_b'], { userId: 'agent', onBehalfOf: { userId: 'bob' }, __writeScope: 'org', __delegatorWriteScope: 'own' }],
+    ]);
+    const admits = (id: string) => service().admitsByIdWrite('deal', id, 'delete', context);
+    expect([await admits('a_dana'), await admits('b_dana'), await admits('b_bob')]).toEqual([true, false, true]);
   });
 });

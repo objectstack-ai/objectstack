@@ -293,6 +293,7 @@ export async function seedRunGrants(
             runContext.positions = [];
             runContext.permissions = [];
             delete (runContext as SeededRunContext).permissionSetAddresses;
+            delete (runContext as SeededRunContext).organization_grants;
             delete (runContext as SeededRunContext).posture;
         }
     }
@@ -317,6 +318,7 @@ export async function seedRunGrants(
         // (`resolveRunDataContext`'s system arm), where it narrows nothing.
         if (runContext.runAs !== 'system') delete (runContext as SeededRunContext).principalKind;
         delete (runContext as SeededRunContext).permissionSetAddresses;
+        delete (runContext as SeededRunContext).organization_grants;
     }
     // [ADR-0095 D1 · ADR-0093 D8.1, as amended] A `runAs:'system'` run that
     // names a user reads no grants — elevation lifts them — but the
@@ -371,6 +373,11 @@ export async function seedRunGrants(
                     // name two packages ship resolves to the one granted.
                     if (Array.isArray(grants.permissionSetAddresses)) {
                         (runContext as SeededRunContext).permissionSetAddresses = grants.permissionSetAddresses;
+                    }
+                    // [ADR-0105 D4] What the user holds in their other
+                    // organizations, from the same resolution.
+                    if (Array.isArray(grants.organization_grants)) {
+                        (runContext as SeededRunContext).organization_grants = grants.organization_grants;
                     }
                     if (grants.tenantId && !runContext.tenantId) runContext.tenantId = grants.tenantId;
                     // The rung the resolver derived from these same grants,
@@ -524,6 +531,7 @@ async function deciderSegmentContext(
     delete switched.positions;
     delete switched.permissions;
     delete switched.permissionSetAddresses;
+    delete switched.organization_grants;
     delete switched.org_user_ids;
     // [ADR-0093 D8.1, as amended] The trigger user's memberships are theirs:
     // the decider's are resolved below, beside the decider's grants.

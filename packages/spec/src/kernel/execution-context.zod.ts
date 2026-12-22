@@ -639,6 +639,32 @@ export const ExecutionContextSchema = lazySchema(() => z.object({
   accessible_org_ids: z.array(z.string()).optional(),
 
   /**
+   * [ADR-0105 D4] What this principal holds in its organizations beside the
+   * active one, resolved by `resolveAuthzContext` under the `group` posture.
+   *
+   * `group` reads span every membership, and a grant belongs to ONE
+   * organization, so a row is judged by the grants held in the row's own
+   * organization: this envelope's `positions` / `permissions` for a row of
+   * {@link tenantId}, the matching entry here for a row of another.
+   * Organizations in which the principal holds the same things share one entry.
+   *
+   * ⛔ Absence never widens: an organization in {@link accessible_org_ids} that
+   * no entry covers is judged by the member baseline alone, never by what the
+   * principal holds in the active organization. A server that builds a context
+   * by hand and copies {@link accessible_org_ids} copies this beside it.
+   * Server-constructed only, never client-supplied.
+   */
+  organization_grants: z.array(z.object({
+    organization_ids: z.array(z.string()),
+    positions: z.array(z.string()),
+    permissions: z.array(z.string()),
+    permissionSetAddresses: z.array(PermissionSetAddressSchema).optional(),
+    systemPermissions: z.array(z.string()),
+    posture: AuthzPostureSchema.optional(),
+    audience: z.literal('external').optional(),
+  })).optional().describe('What the principal holds in its organizations beside the active one, resolved under the group posture. A row is judged by the grants held in its own organization; an organization in accessible_org_ids that no entry covers is judged by the member baseline alone, never by the active organization\'s grants. Server-constructed only, never client-supplied.'),
+
+  /**
    * Pre-resolved dynamic-membership arrays for RLS (§7.3.1). The runtime
    * resolves set-membership that would otherwise need a subquery — team
    * members under a manager, accounts in a sales rep's territories,

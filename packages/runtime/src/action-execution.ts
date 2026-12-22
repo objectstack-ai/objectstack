@@ -3057,6 +3057,9 @@ export async function dispatchFlowAction(deps: ActionExecutionDeps,
         // empty too, since an empty set is the answer the organization wall
         // reads. See `SeededRunContext.accessible_org_ids`.
         ...(Array.isArray(ec?.accessible_org_ids) ? { accessible_org_ids: [...ec.accessible_org_ids] } : {}),
+        // [ADR-0105 D4] …and what the caller holds in each of them, which
+        // judges that organization's rows.
+        ...(Array.isArray(ec?.organization_grants) ? { organization_grants: [...ec.organization_grants] } : {}),
         // [#28099] The caller's already-resolved posture rung, the trigger
         // door's twin (`buildAutomationContext`): never re-derived or raised,
         // absent when the request carries none. See `AutomationContext.posture`.

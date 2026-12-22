@@ -31,6 +31,8 @@ export function contextOfUserGrants(userId: string, grants: UserAuthzGrants): Re
     systemPermissions: grants.systemPermissions,
     org_user_ids: grants.org_user_ids,
     accessible_org_ids: grants.accessible_org_ids,
+    // [ADR-0105 D4] …and what the user holds in each of them, as enforcement reads it.
+    ...(grants.organization_grants ? { organization_grants: grants.organization_grants } : {}),
     ...(grants.tabPermissions ? { tabPermissions: grants.tabPermissions } : {}),
     ...(grants.email != null ? { email: grants.email } : {}),
     ...(grants.posture ? { posture: grants.posture } : {}),

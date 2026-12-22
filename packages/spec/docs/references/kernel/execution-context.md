@@ -83,6 +83,7 @@ The agent chain a write descends from (ADR-0165 D6): the first run of the chain,
 | **tabPermissions** | `Record<string, Enum<'visible' \| 'hidden' \| 'default_on' \| 'default_off'>>` | optional |  |
 | **org_user_ids** | `string[]` | optional |  |
 | **accessible_org_ids** | `string[]` | optional |  |
+| **organization_grants** | `{ organization_ids: string[]; positions: string[]; permissions: string[]; permissionSetAddresses?: object[]; … }[]` | optional | What the principal holds in its organizations beside the active one, resolved under the group posture. A row is judged by the grants held in its own organization; an organization in accessible_org_ids that no entry covers is judged by the member baseline alone, never by the active organization's grants. Server-constructed only, never client-supplied. |
 | **rlsMembership** | `Record<string, string[]>` | optional |  |
 | **isSystem** | `boolean` | optional (default: `false`) |  |
 | **flowRunId** | `string` | optional |  |
@@ -119,6 +120,18 @@ The address of one granted permission set (ADR-0150 D3): the package that holds 
 | :--- | :--- | :--- | :--- |
 | **packageId** | `string \| null` | ✅ | The package that holds the permission set, a non-empty package id; `null` for a set no package holds (environment-authored, or registered by the platform). Always present: an address names its holder. |
 | **name** | `string` | ✅ | The permission set's name, as its holder declares it (never rewritten or prefixed). |
+
+### Nested Shape: `ExecutionContext.organization_grants[number]`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **organization_ids** | `string[]` | ✅ |  |
+| **positions** | `string[]` | ✅ |  |
+| **permissions** | `string[]` | ✅ |  |
+| **permissionSetAddresses** | `{ packageId: string \| null; name: string }[]` | optional |  |
+| **systemPermissions** | `string[]` | ✅ |  |
+| **posture** | `Enum<'PLATFORM_ADMIN' \| 'TENANT_ADMIN' \| 'MEMBER' \| 'EXTERNAL'>` | optional | ADR-0095 D2 posture rung — PLATFORM_ADMIN crosses the tenant wall where object posture permits; TENANT_ADMIN sees all rows in the org; MEMBER gets business RLS; EXTERNAL (an external organization member) reaches explicit grants only — shares, sharing rules, and grant RLS — never the OWD baseline. |
+| **audience** | `'external'` | optional |  |
 
 ### Nested Shape: `ExecutionContext.agentChain`
 

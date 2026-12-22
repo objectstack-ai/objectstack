@@ -3,7 +3,7 @@
 import type { AutomationContext } from '@objectstack/spec/contracts';
 import { AuthzPostureSchema, type AuthzPosture } from '@objectstack/spec/security';
 import type { ExecutionContext, PermissionSetAddressParsed } from '@objectstack/spec/kernel';
-import { markFlowWriteReferenceCheck, markRunCaller, runCallerGuest, type RunCaller } from '@objectstack/core';
+import { markFlowWriteReferenceCheck, markRunCaller, runCallerGuest, type OrganizationGrants, type RunCaller } from '@objectstack/core';
 import { markGuardRefusal } from './guard-refusal.js';
 import { readRootRun } from './root-run.js';
 import { runAgentChain } from './run-agent-chain.js';
@@ -80,6 +80,13 @@ export interface RunIdentityContext {
    * {@link permissions} and only with them ({@link runPermissionSetAddresses}).
    */
   permissionSetAddresses?: PermissionSetAddressParsed[];
+  /**
+   * [ADR-0105 D4] What the acting user holds in their organizations beside
+   * {@link tenantId}, the kernel `ExecutionContext.organization_grants`: a row of
+   * such an organization is judged by it. Carried with {@link permissions} and
+   * only with them ({@link runOrganizationGrants}).
+   */
+  organization_grants?: OrganizationGrants[];
   /**
    * The acting user's fellow-organization peers, the user included: the value
    * RLS reads as `current_user.org_user_ids` (`sys_user_org_members` and every
@@ -321,6 +328,12 @@ export interface SeededRunContext extends AutomationContext {
    */
   permissionSetAddresses?: PermissionSetAddressParsed[];
   /**
+   * [ADR-0105 D4] What the acting user holds in their other organizations, as
+   * the same resolver reports it. Seeded with the positions and permission sets,
+   * and removed with them wherever they are: it is the same person's grants.
+   */
+  organization_grants?: OrganizationGrants[];
+  /**
    * The acting user's posture rung, as the same resolver derives it for the
    * same user's request (`resolveUserAuthzGrants`, which
    * `resolveAuthzContext` copies onto a request's `ExecutionContext.posture`).
@@ -553,6 +566,17 @@ export function runPermissionSetAddresses(
 ): PermissionSetAddressParsed[] | undefined {
   const addresses = (context as SeededRunContext | undefined)?.permissionSetAddresses;
   return Array.isArray(addresses) ? addresses : undefined;
+}
+
+/**
+ * [ADR-0105 D4] What the run context carries of the acting user's grants in
+ * their other organizations ({@link SeededRunContext.organization_grants}), or
+ * `undefined` when it carries none: the member baseline then judges those
+ * organizations' rows.
+ */
+export function runOrganizationGrants(context: AutomationContext | undefined): OrganizationGrants[] | undefined {
+  const grants = (context as SeededRunContext | undefined)?.organization_grants;
+  return Array.isArray(grants) ? grants : undefined;
 }
 
 /**
@@ -853,6 +877,8 @@ export function resolveRunDataContext(context: AutomationContext | undefined): R
   };
   const addresses = Array.isArray(context.permissions) ? runPermissionSetAddresses(context) : undefined;
   if (addresses) out.permissionSetAddresses = addresses;
+  const organizationGrants = Array.isArray(context.permissions) ? runOrganizationGrants(context) : undefined;
+  if (organizationGrants) out.organization_grants = organizationGrants;
   const orgUserIds = runOrgUserIds(context);
   if (orgUserIds) out.org_user_ids = orgUserIds;
   // [ADR-0093 D8.1, as amended] The acting user's membership set, so the

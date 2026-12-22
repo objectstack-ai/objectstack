@@ -1,6 +1,11 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { computeTenantLayer0Verdict, isOutsideEveryOrganization, type TenantLayer0Input } from '@objectstack/core';
+import {
+  computeTenantLayer0Verdict,
+  isOutsideEveryOrganization,
+  organizationFaceMarkOf,
+  type TenantLayer0Input,
+} from '@objectstack/core';
 import type { TenantLayer0Verdict } from '@objectstack/spec/security';
 
 import { RLS_DENY_FILTER } from './rls-compiler.js';
@@ -97,6 +102,13 @@ export interface TenantLayer0Facts {
   isPlatformAdmin: boolean;
 }
 
+function accessibleOrganizationsOf(context: TenantLayer0Facts['context']): readonly string[] | undefined {
+  const reach = context?.accessible_org_ids as readonly string[] | undefined;
+  const face = organizationFaceMarkOf(context);
+  if (!face?.rows || !Array.isArray(reach)) return reach;
+  return reach.filter((id) => face.organizationIds.includes(id));
+}
+
 /** {@link TenantLayer0Facts} as the input {@link computeTenantLayer0Verdict} takes. */
 export function tenantLayer0InputOf(facts: TenantLayer0Facts): TenantLayer0Input {
   const { meta, objectFields, context } = facts;
@@ -105,7 +117,9 @@ export function tenantLayer0InputOf(facts: TenantLayer0Facts): TenantLayer0Input
     organizationId: context?.tenantId as string | undefined,
     // [ADR-0105 D2] The `group` wall's predicate. Resolved by
     // `resolveAuthzContext` and carried on the context — never re-derived here.
-    accessibleOrgIds: context?.accessible_org_ids as readonly string[] | undefined,
+    // [ADR-0105 D4] An envelope that selects rows under ONE organization's
+    // grants selects that organization's rows only.
+    accessibleOrgIds: accessibleOrganizationsOf(context),
     // [ADR-0093 D8.1, as amended] A person's data access requires a current
     // membership in the organization, under every posture. The walled rungs
     // already deny a person with none; under `single` this is the

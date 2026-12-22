@@ -184,6 +184,15 @@ import {
   getReadFilter,
   type ReadFilterHost,
 } from './security-plugin-read-filter.js';
+import {
+  contextForReachedRecord,
+  contextForRecord,
+  contextsForRecords,
+  fieldsInEveryOrganization,
+  readingContextsPerOrganization,
+  scopePerOrganization,
+  type OrganizationGrantsHost,
+} from './security-plugin-organization-grants.js';
 // [#25223 cut 9] The field readers: the derivation every field projection
 // shares, the readable projection and the posture a caller's gates read; the
 // methods of the same names below hand each body the members it reads
@@ -2443,8 +2452,12 @@ export class SecurityPlugin implements Plugin {
       const readLogger = () => this.logger;
       const readPermissionEvaluator = () => this.permissionEvaluator;
       const readQl = () => this.ql;
+      const readTenancyPosture = () => this.tenancyPosture;
       const readResolveKernelService = () => this.resolveKernelService;
-      const host: Pick<AuthzMiddlewareHost, 'addressedByIdWriteId' | 'addressedPredicateWrite' | 'assertControlledByParentWrite' | 'callerCannotReadAddressedRow' | 'collectRLSPolicies' | 'composeWriteTenantWall' | 'computeControlledByParentFilter' | 'computeForbiddenFieldWrites' | 'computeLayeredRlsFilter' | 'computePartialMaskRules' | 'computeQueryGuardFieldPerms' | 'computeRlsFilter' | 'computeTenantLayer0Only' | 'computeWriteCheckFilter' | 'delegatedAdminGate' | 'delegatorOwnWriteFloorOptions' | 'engineOperationScope' | 'epoch' | 'extractSingleId' | 'fieldMasker' | 'getCallerPreImage' | 'getObjectFieldNames' | 'logger' | 'maskOperationResult' | 'ownershipQueues' | 'permissionEvaluator' | 'ql' | 'raiseWriteWallRefusal' | 'readableRowsScopeForPredicateWrite' | 'resolveCallerPosture' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolveOperationPrincipals' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveVettedDelegator' | 'resolveWriteScopeForSharing' | 'writeCheckFieldOptions'> = {
+      const host: Pick<AuthzMiddlewareHost, 'addressedByIdWriteId' | 'addressedPredicateWrite' | 'assertControlledByParentWrite' | 'callerCannotReadAddressedRow' | 'collectRLSPolicies' | 'composeWriteTenantWall' | 'computeControlledByParentFilter' | 'computeForbiddenFieldWrites' | 'computeLayeredRlsFilter' | 'computePartialMaskRules' | 'computeQueryGuardFieldPerms' | 'computeRlsFilter' | 'computeTenantLayer0Only' | 'computeWriteCheckFilter' | 'delegatedAdminGate' | 'delegatorOwnWriteFloorOptions' | 'engineOperationScope' | 'epoch' | 'extractSingleId' | 'fieldMasker' | 'getCallerPreImage' | 'getObjectFieldNames' | 'getObjectSecurityMeta' | 'logger' | 'maskOperationResult' | 'ownershipQueues' | 'permissionEvaluator' | 'ql' | 'raiseWriteWallRefusal' | 'readableRowsScopeForPredicateWrite' | 'resolveCallerPosture' | 'resolveDelegatorForContext' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolveOperationPrincipals' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveVettedDelegator' | 'resolveWriteScopeForSharing' | 'tenancyPosture' | 'writeCheckFieldOptions'> = {
+        getObjectSecurityMeta: (...a) => this.getObjectSecurityMeta(...a),
+        resolveDelegatorForContext: (...a) => this.resolveDelegatorForContext(...a),
+        get tenancyPosture() { return readTenancyPosture(); },
         addressedByIdWriteId: (...a) => this.addressedByIdWriteId(...a),
         addressedPredicateWrite: (...a) => this.addressedPredicateWrite(...a),
         assertControlledByParentWrite: (...a) => this.assertControlledByParentWrite(...a),
@@ -2719,7 +2732,9 @@ export class SecurityPlugin implements Plugin {
     const readResolveKernelService = () => this.resolveKernelService;
     const readTenancyPosture = () => this.tenancyPosture;
     const readLogger = () => this.logger;
-    const host: Pick<ExplainAccessHost, 'baselinePermissionSets' | 'canReadObject' | 'checkControlledByParentWrite' | 'collectRLSPolicies' | 'computeLayeredRlsFilter' | 'computeQueryGuardFieldPerms' | 'computeReadPartialMaskRules' | 'computeRlsFilter' | 'delegatedAdminGate' | 'foldFieldRequiredPermissions' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'readRowById' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingReadFilter' | 'resolveSharingWriteVerdict' | 'resolveWriteScopeForSharing' | 'tenancyPosture'> = {
+    const host: Pick<ExplainAccessHost, 'baselinePermissionSets' | 'canReadObject' | 'checkControlledByParentWrite' | 'collectRLSPolicies' | 'computeLayeredRlsFilter' | 'computeQueryGuardFieldPerms' | 'computeReadPartialMaskRules' | 'computeRlsFilter' | 'contextForRecord' | 'contextsForRecords' | 'delegatedAdminGate' | 'foldFieldRequiredPermissions' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'readRowById' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingReadFilter' | 'resolveSharingWriteVerdict' | 'resolveWriteScopeForSharing' | 'tenancyPosture'> = {
+      contextForRecord: (...a) => this.contextForRecord(...a),
+      contextsForRecords: (...a) => this.contextsForRecords(...a),
       baselinePermissionSets: this.baselinePermissionSets,
       canReadObject: (...a) => this.canReadObject(...a),
       checkControlledByParentWrite: (...a) => this.checkControlledByParentWrite(...a),
@@ -3131,7 +3146,8 @@ export class SecurityPlugin implements Plugin {
     // [#25223 cut 10] The body moved to `security-plugin-authored-row-write.ts` (see `AuthoredRowWriteHost`).
     const readLogger = () => this.logger;
     const readQl = () => this.ql;
-    const host: Pick<AuthoredRowWriteHost, 'collectRLSPolicies' | 'computeLayeredRlsFilter' | 'logger' | 'ql' | 'resolvePermissionSetsForContext'> = {
+    const host: Pick<AuthoredRowWriteHost, 'collectRLSPolicies' | 'computeLayeredRlsFilter' | 'contextForRecord' | 'logger' | 'ql' | 'resolvePermissionSetsForContext'> = {
+      contextForRecord: (...a) => this.contextForRecord(...a),
       collectRLSPolicies: (...a) => this.collectRLSPolicies(...a),
       computeLayeredRlsFilter: (...a) => this.computeLayeredRlsFilter(...a),
       get logger() { return readLogger(); },
@@ -3165,7 +3181,9 @@ export class SecurityPlugin implements Plugin {
     context?: any,
   ): Promise<Record<string, unknown> | undefined> {
     const readLogger = () => this.logger;
-    const host: Pick<AuthoredRowWriteHost, 'collectRLSPolicies' | 'computeLayeredRlsFilter' | 'logger' | 'resolvePermissionSetsForContext'> = {
+    const host: Pick<AuthoredRowWriteHost, 'collectRLSPolicies' | 'computeLayeredRlsFilter' | 'getAuthoredRowWriteFilter' | 'logger' | 'resolvePermissionSetsForContext' | 'scopePerOrganization'> = {
+      getAuthoredRowWriteFilter: (...a) => this.getAuthoredRowWriteFilter(...a),
+      scopePerOrganization: (...a) => this.scopePerOrganization(...a),
       collectRLSPolicies: (...a) => this.collectRLSPolicies(...a),
       computeLayeredRlsFilter: (...a) => this.computeLayeredRlsFilter(...a),
       get logger() { return readLogger(); },
@@ -3237,7 +3255,10 @@ export class SecurityPlugin implements Plugin {
     const readDelegatedAdminGate = () => this.delegatedAdminGate;
     const readLogger = () => this.logger;
     const readPermissionEvaluator = () => this.permissionEvaluator;
-    const host: Pick<ReadFilterHost, 'computeControlledByParentFilter' | 'computeDelegatedReadFilter' | 'computeRlsFilter' | 'delegatedAdminGate' | 'getObjectSecurityMeta' | 'logger' | 'pendingApproverReadAdmission' | 'permissionEvaluator' | 'resolvePermissionSetsForContext' | 'resolveSharingReadFilter'> = {
+    const host: Pick<ReadFilterHost, 'canReadObject' | 'computeControlledByParentFilter' | 'computeDelegatedReadFilter' | 'computeRlsFilter' | 'delegatedAdminGate' | 'getObjectSecurityMeta' | 'getReadFilter' | 'logger' | 'pendingApproverReadAdmission' | 'permissionEvaluator' | 'resolvePermissionSetsForContext' | 'resolveSharingReadFilter' | 'scopePerOrganization'> = {
+      canReadObject: (...a) => this.canReadObject(...a),
+      getReadFilter: (...a) => this.getReadFilter(...a),
+      scopePerOrganization: (...a) => this.scopePerOrganization(...a),
       computeControlledByParentFilter: (...a) => this.computeControlledByParentFilter(...a),
       computeDelegatedReadFilter: (...a) => this.computeDelegatedReadFilter(...a),
       computeRlsFilter: (...a) => this.computeRlsFilter(...a),
@@ -3338,7 +3359,10 @@ export class SecurityPlugin implements Plugin {
    * `isSystem` skip.
    */
   async getReadableFields(object: string, context?: any): Promise<string[] | undefined> {
-    return this.computeReadableFields(object, context, { fallbackOnEmptySets: false });
+    const ask = (c: any) => this.computeReadableFields(object, c, { fallbackOnEmptySets: false });
+    // [ADR-0105 D4] One projection over the rows of several organizations.
+    const inEvery = await fieldsInEveryOrganization.call(this.organizationFieldsHost(), object, context, ask);
+    return inEvery ? inEvery.fields : ask(context);
   }
 
   /**
@@ -3402,6 +3426,55 @@ export class SecurityPlugin implements Plugin {
       get tenancyPosture() { return readTenancyPosture(); },
     };
     return computeMetadataReadableWithheldFields.call(host, object, context);
+  }
+
+  /** [ADR-0105 D4] The members the per-organization functions read (`security-plugin-organization-grants.ts`). */
+  private organizationGrantsHost(): Pick<
+    OrganizationGrantsHost,
+    'computeTenantLayer0Only' | 'ql' | 'resolveDelegatorForContext' | 'resolvePermissionSetsForContext' | 'tenancyPosture'
+  > {
+    const readQl = () => this.ql;
+    const readTenancyPosture = () => this.tenancyPosture;
+    return {
+      computeTenantLayer0Only: (...a) => this.computeTenantLayer0Only(...a),
+      get ql() { return readQl(); },
+      resolveDelegatorForContext: (...a) => this.resolveDelegatorForContext(...a),
+      resolvePermissionSetsForContext: (...a) => this.resolvePermissionSetsForContext(...a),
+      get tenancyPosture() { return readTenancyPosture(); },
+    };
+  }
+
+  private organizationFieldsHost(): ThisParameterType<typeof fieldsInEveryOrganization> {
+    return {
+      canReadObject: (...a) => this.canReadObject(...a),
+      readingContextsPerOrganization: (...a) => this.readingContextsPerOrganization(...a),
+    };
+  }
+
+  private scopePerOrganization(
+    ...args: Parameters<typeof scopePerOrganization>
+  ): ReturnType<typeof scopePerOrganization> {
+    return scopePerOrganization.call(this.organizationGrantsHost(), ...args);
+  }
+
+  private readingContextsPerOrganization(
+    ...args: Parameters<typeof readingContextsPerOrganization>
+  ): ReturnType<typeof readingContextsPerOrganization> {
+    return readingContextsPerOrganization.call(this.organizationGrantsHost(), ...args);
+  }
+
+  private contextForRecord(...args: Parameters<typeof contextForRecord>): ReturnType<typeof contextForRecord> {
+    return contextForRecord.call(this.organizationGrantsHost(), ...args);
+  }
+
+  private contextForReachedRecord(
+    ...args: Parameters<typeof contextForReachedRecord>
+  ): ReturnType<typeof contextForReachedRecord> {
+    return contextForReachedRecord.call(this.organizationGrantsHost(), ...args);
+  }
+
+  private contextsForRecords(...args: Parameters<typeof contextsForRecords>): ReturnType<typeof contextsForRecords> {
+    return contextsForRecords.call(this.organizationGrantsHost(), ...args);
   }
 
   private computeReadableFields(
@@ -3483,6 +3556,8 @@ export class SecurityPlugin implements Plugin {
   ): Promise<{ object: string; recordId: string; readable: string[]; editable: string[]; writable: boolean } | null | undefined> {
     const objectName = String(object ?? '');
     const id = String(recordId ?? '');
+    // [ADR-0105 D4] The grants of the record's own organization.
+    context = id ? await this.contextForRecord(objectName, id, 'update', context) : context;
     const mask = await this.resolveProjectionFieldMask(objectName, context, { fallbackOnEmptySets: false });
     if (mask.kind === 'answer' && mask.fields === undefined) return undefined;
     if (!id) return null;
@@ -3565,7 +3640,10 @@ export class SecurityPlugin implements Plugin {
    * fields, which it is not served at all.
    */
   async getQueryableFields(object: string, context?: any): Promise<string[] | undefined> {
-    return this.computeQueryableFields(object, context, { fallbackOnEmptySets: false });
+    const ask = (c: any) => this.computeQueryableFields(object, c, { fallbackOnEmptySets: false });
+    // [ADR-0105 D4] One query over the rows of several organizations.
+    const inEvery = await fieldsInEveryOrganization.call(this.organizationFieldsHost(), object, context, ask);
+    return inEvery ? inEvery.fields : ask(context);
   }
 
   /**
@@ -3758,7 +3836,9 @@ export class SecurityPlugin implements Plugin {
     const readLogger = () => this.logger;
     const readQl = () => this.ql;
     const readTenancyPosture = () => this.tenancyPosture;
-    const host: Pick<ObjectAdmissionHost, 'delegatedAdminGate' | 'logger' | 'objectReadAdmission' | 'pendingApproverReadAdmission' | 'ql' | 'resolveDelegatorForContext' | 'resolvePermissionSetsForContext' | 'tenancyPosture'> = {
+    const host: Pick<ObjectAdmissionHost, 'canReadObject' | 'delegatedAdminGate' | 'logger' | 'objectReadAdmission' | 'pendingApproverReadAdmission' | 'ql' | 'readingContextsPerOrganization' | 'resolveDelegatorForContext' | 'resolvePermissionSetsForContext' | 'tenancyPosture'> = {
+      canReadObject: (...a) => this.canReadObject(...a),
+      readingContextsPerOrganization: (...a) => this.readingContextsPerOrganization(...a),
       get delegatedAdminGate() { return readDelegatedAdminGate(); },
       get logger() { return readLogger(); },
       objectReadAdmission: (...a) => this.objectReadAdmission(...a),
@@ -5800,7 +5880,8 @@ export class SecurityPlugin implements Plugin {
     context?: any,
   ): Promise<ControlledByParentWriteOutcome> {
     // [#25223 cut 3] The body moved to `security-plugin-cbp-write-gate.ts` (see `CbpWriteGateHost`).
-    const host: Pick<CbpWriteGateHost, 'assertControlledByParentWrite' | 'declaresControlledByParent' | 'resolveOperationPrincipals'> = {
+    const host: Pick<CbpWriteGateHost, 'assertControlledByParentWrite' | 'contextForRecord' | 'declaresControlledByParent' | 'resolveOperationPrincipals'> = {
+      contextForRecord: (...a) => this.contextForRecord(...a),
       assertControlledByParentWrite: (...a) => this.assertControlledByParentWrite(...a),
       declaresControlledByParent: (...a) => this.declaresControlledByParent(...a),
       resolveOperationPrincipals: (...a) => this.resolveOperationPrincipals(...a),
@@ -6039,7 +6120,9 @@ export class SecurityPlugin implements Plugin {
   ): Promise<void> {
     // [#25223 cut 3] The body moved to `security-plugin-cbp-write-gate.ts` (see `CbpWriteGateHost`).
     const readPermissionEvaluator = () => this.permissionEvaluator;
-    const host: Pick<CbpWriteGateHost, 'assertMasterRowEditable' | 'declaresControlledByParent' | 'permissionEvaluator' | 'readRowById' | 'resolveCbpRelation'> = {
+    const host: Pick<CbpWriteGateHost, 'assertMasterRowEditable' | 'contextForReachedRecord' | 'declaresControlledByParent' | 'permissionEvaluator' | 'readRowById' | 'resolveCbpRelation' | 'resolvePermissionSetsForContext'> = {
+      contextForReachedRecord: (...a) => this.contextForReachedRecord(...a),
+      resolvePermissionSetsForContext: (...a) => this.resolvePermissionSetsForContext(...a),
       assertMasterRowEditable: (...a) => this.assertMasterRowEditable(...a),
       declaresControlledByParent: (...a) => this.declaresControlledByParent(...a),
       get permissionEvaluator() { return readPermissionEvaluator(); },

@@ -154,6 +154,37 @@ export function noteResolverStagedKeys(context: object, keys: Iterable<string>):
   for (const key of keys) state.resolverStaged.add(key);
 }
 
+/**
+ * Per `rlsMembership` bag, the keys this plugin staged on it. A bag travels by
+ * reference with every copy of an envelope, so the record sits on the bag.
+ */
+const STAGED_ON_BAG = new WeakMap<object, Set<string>>();
+
+/** Record that this plugin staged `keys` on `bag`, whose earlier contents came from `from`. */
+export function noteStagedOnBag(bag: object, keys: Iterable<string>, from?: object): void {
+  STAGED_ON_BAG.set(bag, new Set([
+    ...(STAGED_ON_BAG.get(bag) ?? []),
+    ...((from && STAGED_ON_BAG.get(from)) ?? []),
+    ...keys,
+  ]));
+}
+
+/**
+ * [ADR-0105 D4] `context` with the membership keys this plugin staged taken off
+ * again; the ones the caller's own envelope brought stay. They were read under
+ * one organization's grants, so an envelope that carries another's stages anew.
+ * `context` is a fresh object the caller owns.
+ */
+export function dropStagedMembership<T extends Record<string, unknown>>(context: T): T {
+  const out = context as Record<string, unknown>;
+  delete out.__rlsMembershipStaged;
+  const bag = out.rlsMembership;
+  if (!bag || typeof bag !== 'object') return context;
+  const staged = STAGED_ON_BAG.get(bag) ?? new Set<string>();
+  out.rlsMembership = Object.fromEntries(Object.entries(bag).filter(([key]) => !staged.has(key)));
+  return context;
+}
+
 // ── Which keys a predicate reads ───────────────────────────────────────────
 
 /** Parsed once per predicate text: the reads are a pure function of it. */
@@ -408,7 +439,9 @@ async function stageOneKey(
   const declaration = declarations[0];
   const outcome = await readDeclaredKey(host, context, declaration);
   if (outcome.status === 'resolved') {
-    bagOf(context)[key] = outcome.values;
+    const bag = bagOf(context);
+    bag[key] = outcome.values;
+    noteStagedOnBag(bag, [key]);
   } else {
     host.logger?.warn?.(
       `[security] membership key '${key}' (declared on '${declaration.object}') did not resolve for this ` +

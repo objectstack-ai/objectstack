@@ -171,6 +171,7 @@ export const ENTRY_EXECUTION_CONTEXT_FIELDS = [
   'authGate',
   'org_user_ids',
   'accessible_org_ids',
+  'organization_grants',
   'oauthScopes',
   'timezone',
   'locale',
@@ -425,6 +426,11 @@ function entryFields(
     // [ADR-0105 D2] The caller's org access set — the `group` posture's Layer 0
     // wall reads it directly, so every transport must carry it (commit 8e13ca876).
     accessible_org_ids: authz.accessible_org_ids,
+    // [ADR-0105 D4] …and what the caller holds in each of them, which is what
+    // judges that organization's rows. An agent's own grants are its ceiling,
+    // the same in every organization: the human it acts for is resolved on the
+    // delegator's leg, with their own.
+    organization_grants: agent ? undefined : authz.organization_grants,
     // OAuth provenance: surface the token's granted scopes so the MCP
     // dispatcher can narrow the exposed tool families (undefined for every
     // other provenance = not scope-limited).

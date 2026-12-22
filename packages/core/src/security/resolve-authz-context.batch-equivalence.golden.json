@@ -1919,7 +1919,12 @@
         "org_0196",
         "org_0197",
         "org_0198",
-        "org_0199"
+        "org_0199",
+        "org_0200",
+        "org_0201",
+        "org_0202",
+        "org_0203",
+        "org_0204"
       ],
       "email": "lim@x.com",
       "posture": "MEMBER"
@@ -1931,6 +1936,14 @@
           "user_id": "u_lim"
         },
         "limit": 200,
+        "isSystem": true
+      },
+      {
+        "object": "sys_member",
+        "where": {
+          "user_id": "u_lim"
+        },
+        "limit": 1000,
         "isSystem": true
       },
       {

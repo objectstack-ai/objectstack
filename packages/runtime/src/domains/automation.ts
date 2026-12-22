@@ -250,6 +250,9 @@ export function buildAutomationContext(body: any, context: HttpProtocolContext):
     // `SeededRunContext.accessible_org_ids` (`@objectstack/service-automation`)
     // names its readers.
     if (Array.isArray(ec?.accessible_org_ids)) automationContext.accessible_org_ids = [...ec.accessible_org_ids];
+    // [ADR-0105 D4] …and what the caller holds in each of them, which judges
+    // that organization's rows.
+    if (Array.isArray(ec?.organization_grants)) automationContext.organization_grants = [...ec.organization_grants];
     // [#28099] The caller's posture rung, already resolved beside the grants
     // above — forwarded, never re-derived or raised, absent when the request
     // carries none. The run carries those grants, so its setup does not

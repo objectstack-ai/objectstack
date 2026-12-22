@@ -40,6 +40,7 @@ fallback **input** to posture resolution. See
 |---|---|---|---|
 | Layer 0 organization wall | none between organizations — it denies only a person who holds no current membership | `organization_id IN accessible_org_ids` (union / MOAC) | `organization_id = <active organization>` |
 | Read reach | the whole dataset, subject to RBAC, for a current member | every organization the caller currently holds a membership in | the active organization only |
+| Grants that judge a row | the caller's | the caller's in the organization the row belongs to, whichever organization is active; the member baseline where they hold nothing more | the caller's in the active organization |
 | Shape | one logical tenant; sub-units modelled as business units in one tree | organizations are membership / invitation boundaries over one shared dataset | legal-entity / sovereignty isolation — the hard wall |
 | `organization_id` filled in on write | yes — the Default Organization | yes | yes |
 | Enterprise `@objectstack/organizations` | not needed | **required** | **required** |
@@ -47,8 +48,11 @@ fallback **input** to posture resolution. See
 | Org-management UI (create / switch org) | hidden | shown | shown |
 | Who writes the environment's metadata | any `manage_metadata` holder | the platform operator only | the platform operator only |
 
-Only the wall's **predicate** differs between `group` and `isolated`. Everything
-about how it composes is identical: Layer 0 is AND-composed ahead of, and
+Two things differ between `group` and `isolated`: the wall's **predicate**, and
+which organization's grants judge a row. A `group` member who is an administrator
+of one organization and a plain member of another administers the first one's rows
+and no others. To give someone the same access in both, grant it in both. How the
+wall composes is identical: Layer 0 is AND-composed ahead of, and
 independently of, business RLS, and no permissive business policy, sharing rule
 or `viewAllRecords` / `modifyAllRecords` superuser bit can widen it (ADR-0095
 W1/W2, ADR-0105 D2/D4). A walled posture with no resolvable scope — no active

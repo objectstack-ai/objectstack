@@ -18,6 +18,7 @@ import { SharedRecordIds, isPlatformObjectSchema, resolveInjectedColumnProvenanc
 import {
   normalizeTenancyPosture,
   postureEnforcesWall,
+  postureUsesUnionScope,
   type ExplainDecision,
   type ShareRecipientType,
   type TenancyPosture,
@@ -40,11 +41,19 @@ import {
 } from '@objectstack/objectql';
 // [Ruling of record 6355206139] The EXTERNAL rung's OWD floor — the stamp
 // plugin-security makes and this service reads, named once in core.
-import { owdForAudience } from '@objectstack/core';
+import {
+  anyOrganizationScope,
+  organizationFaceFor,
+  organizationFaceMarkOf,
+  organizationScopeOf,
+  owdForAudience,
+  stampedOrganizationFacesOf,
+} from '@objectstack/core';
 import { MEMBERSHIP_ROLE_EXTERNAL } from '@objectstack/spec/identity';
 import { WRITE_ACCESS_LEVELS, normalizeAccessLevel } from './access-level.js';
 import { primaryRecordReadArms, type PrimaryRecordArmEngine } from './primary-record-read-arm.js';
 import { hasPhantomOwnerAnchor, isFederatedObject } from './federated-phantom-anchors.js';
+import { delegatorLegOf, scopeForEachStampedOrganization } from './organization-scopes.js';
 import { DEFAULT_BYPASS_OBJECTS, ownedObjectBypassDisregardedNotice } from './bypass-objects.js';
 import {
   deleteRowsForDeletedRecords,
@@ -742,6 +751,12 @@ export interface SharingServiceOptions {
   };
 }
 
+/** The envelope a record is judged under, and the organization it is judged for. */
+interface RecordJudge {
+  readonly context: ExecutionContext;
+  readonly organizationId: string | null;
+}
+
 /**
  * [ADR-0111 D1] What `SharingService.ownerOrBypass` concluded about a record:
  * the caller owns it or holds the Modify-All bypass (`admit`), there is
@@ -751,7 +766,7 @@ export interface SharingServiceOptions {
 type OwnerOrBypassVerdict =
   | { readonly kind: 'admit' }
   | { readonly kind: 'refuse' }
-  | { readonly kind: 'undecided'; readonly owner: unknown };
+  | { readonly kind: 'undecided'; readonly owner: unknown; readonly judge: RecordJudge };
 
 /**
  * Default `ISharingService` implementation.
@@ -781,7 +796,7 @@ export class SharingService implements ISharingService {
    * the same context object is threaded through every gate one operation
    * touches, so a find and its per-record checks resolve membership once.
    */
-  private readonly callerQueueMemo = new WeakMap<object, Promise<string[]>>();
+  private readonly callerQueueMemo = new WeakMap<object, Map<string | null, Promise<string[]>>>();
 
   /**
    * [#8418] Objects that have already reported {@link
@@ -873,6 +888,12 @@ export class SharingService implements ISharingService {
     context: ExecutionContext,
   ): Promise<unknown | null> {
     if (this.shouldBypass(object, context)) return null;
+    // [ADR-0105 D4] Rows of several organizations: a scope for each set of grants.
+    return scopeForEachStampedOrganization(context, (envelope) => this.readFilterUnder(object, envelope));
+  }
+
+  /** {@link buildReadFilter} under one set of grants. */
+  private async readFilterUnder(object: string, context: ExecutionContext): Promise<unknown | null> {
 
     const schema = this.engine.getSchema?.(object);
     if (!schema) return null;
@@ -936,16 +957,9 @@ export class SharingService implements ISharingService {
       const approvalIds = [...(await this.pendingApproverReadGrants(object, context)).keys()];
       return approvalIds.length > 0 ? { id: { $in: approvalIds } } : { id: '__deny_all__' };
     }
-    const ownerIds = await this.resolveOwnerScopeIds(context, readScope);
-    const ownerMatch: Record<string, unknown> = ownerIds.length === 1
-      ? { [OWNER_FIELD]: ownerIds[0] }
-      : { [OWNER_FIELD]: { $in: ownerIds } };
-
     // [ADR-0142 D3] Beside the owner match: the records sitting in a queue the
     // caller belongs to.
-    const queueMatch = await this.queueSittingMatch(schema, context);
-    const disjuncts: unknown[] = [ownerMatch];
-    if (queueMatch) disjuncts.push(queueMatch);
+    const disjuncts: unknown[] = await this.ownershipMatches(schema, context, readScope, true);
     // [ADR-0155 D3] The records shared to the caller, as the share-grant leaf:
     // the engine hands it to the driver, which evaluates it as a semi-join on
     // `sys_record_share` under the fixed predicate (object, `user`, the
@@ -972,7 +986,7 @@ export class SharingService implements ISharingService {
     // failure to obtain the parents throws: the scope fails, ⛔ never served
     // without its arms.
     disjuncts.push(...(await primaryRecordReadArms(this.engine, object, context)));
-    return disjuncts.length === 1 ? ownerMatch : { $or: disjuncts };
+    return disjuncts.length === 1 ? disjuncts[0] : { $or: disjuncts };
   }
 
   /**
@@ -1038,7 +1052,16 @@ export class SharingService implements ISharingService {
     verb: 'update' | 'delete' = 'update',
   ): Promise<unknown | null> {
     if (this.shouldBypass(object, context)) return null;
+    // [ADR-0105 D4] As in {@link buildReadFilter}.
+    return scopeForEachStampedOrganization(context, (envelope) => this.writeFilterUnder(object, envelope, verb));
+  }
 
+  /** {@link buildWriteFilter} under one set of grants. */
+  private async writeFilterUnder(
+    object: string,
+    context: ExecutionContext,
+    verb: 'update' | 'delete',
+  ): Promise<unknown | null> {
     const schema = this.engine.getSchema?.(object);
     if (!schema) return null;
     // [Ruling of record 6355206139] The write half of the EXTERNAL OWD floor
@@ -1062,24 +1085,21 @@ export class SharingService implements ISharingService {
     // single-record gates refuse each one (`matchesOwnerScope` reads no owner);
     // the bulk scope admits nothing either, and no share row is consulted.
     if (hasPhantomOwnerAnchor(schema)) return { id: '__deny_all__' };
-    const ownerIds = await this.resolveOwnerScopeIds(context, writeScope);
-    const ownerMatch: Record<string, unknown> = ownerIds.length === 1
-      ? { [OWNER_FIELD]: ownerIds[0] }
-      : { [OWNER_FIELD]: { $in: ownerIds } };
 
     // [ADR-0111 D3] The verb boundary applied to BULK writes: a share widens
     // which rows a principal may *edit*, never which they may *delete*. So a
     // `delete({multi:true})` scopes to the owner/DEPTH set ALONE — the shared
     // record ids are NOT OR-ed in, exactly as the single-id `canDelete` gate
     // drops the share branch. Update keeps the share widening.
-    if (verb === 'delete') return ownerMatch;
+    if (verb === 'delete') {
+      const owned = await this.ownershipMatches(schema, context, writeScope, false);
+      return owned.length === 1 ? owned[0] : { $or: owned };
+    }
 
     // [ADR-0142 D3] The update arm only: a queue member edits what sits in the
     // queue and deletes none of it (rows, never verbs — the delete arm above
     // returned before this line).
-    const queueMatch = await this.queueSittingMatch(schema, context);
-    const disjuncts: unknown[] = [ownerMatch];
-    if (queueMatch) disjuncts.push(queueMatch);
+    const disjuncts: unknown[] = await this.ownershipMatches(schema, context, writeScope, true);
     // [ADR-0155 D3, ③ ruled A] The records shared to the caller at a
     // {@link WRITE_ACCESS_LEVELS} level, as the leaf's write form: the engine
     // admits it in the `where` of a predicate `update` only, and the driver
@@ -1089,7 +1109,7 @@ export class SharingService implements ISharingService {
     if (this.shareGrantsInertReason(object) === null) {
       disjuncts.push({ id: { $in: SharedRecordIds.write(object, context.userId, WRITE_ACCESS_LEVELS) } });
     }
-    return disjuncts.length === 1 ? ownerMatch : { $or: disjuncts };
+    return disjuncts.length === 1 ? disjuncts[0] : { $or: disjuncts };
   }
 
   /**
@@ -1098,13 +1118,18 @@ export class SharingService implements ISharingService {
    * `[]` with no queue service, no user, or for the guest; a failed
    * resolution is `[]` too (the basis fails closed).
    */
-  callerQueues(context: ExecutionContext): Promise<string[]> {
+  callerQueues(
+    context: ExecutionContext,
+    organizationId: string | null = context?.tenantId ? String(context.tenantId) : null,
+  ): Promise<string[]> {
     const queues = this.ownershipQueues?.();
     if (!queues || !context?.userId || isGuestPrincipal(context)) return Promise.resolve([]);
     const key = context as unknown as object;
-    let pending = this.callerQueueMemo.get(key);
+    let byOrganization = this.callerQueueMemo.get(key);
+    if (!byOrganization) this.callerQueueMemo.set(key, (byOrganization = new Map()));
+    let pending = byOrganization.get(organizationId);
     if (!pending) {
-      pending = queues.queuesOf(String(context.userId), context.tenantId ? String(context.tenantId) : null)
+      pending = queues.queuesOf(String(context.userId), organizationId)
         .catch((err: unknown) => {
           this.logger?.warn?.(
             '[sharing] queue membership could not be resolved — records sitting in queues are not reachable '
@@ -1113,9 +1138,53 @@ export class SharingService implements ISharingService {
           );
           return [];
         });
-      this.callerQueueMemo.set(key, pending);
+      byOrganization.set(organizationId, pending);
     }
     return pending;
+  }
+
+  /**
+   * [ADR-0105 D4] The organizations whose rows a scope composed under `context`
+   * may reach, where that can be more than the active one: under the `group`
+   * posture, on an object that carries the organization column. `null` leaves the
+   * active organization to answer for every row.
+   */
+  private organizationsReached(schema: any, context: ExecutionContext): readonly string[] | null {
+    if (!postureUsesUnionScope(this.effectiveTenancyPosture()) || !schema?.fields?.organization_id) return null;
+    const reach = organizationFaceMarkOf(context)?.organizationIds ?? context.accessible_org_ids;
+    return Array.isArray(reach) && reach.length > 0 ? reach : null;
+  }
+
+  /**
+   * The rows the caller reaches as an owner at `scope`'s depth, and, with
+   * `queues`, those sitting in a queue it belongs to. Both are facts of ONE
+   * organization (its business units, its queues), so where the scope reaches
+   * several, each organization's rows are matched by that organization's own.
+   */
+  private async ownershipMatches(
+    schema: any,
+    context: ExecutionContext,
+    scope: 'own' | 'own_and_reports' | 'unit' | 'unit_and_below' | 'org' | undefined,
+    queues: boolean,
+  ): Promise<Record<string, unknown>[]> {
+    const matchesIn = async (organizationId?: string): Promise<Record<string, unknown>[]> => {
+      const ownerIds = await this.resolveOwnerScopeIds(context, scope, organizationId);
+      const queueMatch = queues ? await this.queueSittingMatch(schema, context, organizationId) : null;
+      return [
+        { [OWNER_FIELD]: ownerIds.length === 1 ? ownerIds[0] : { $in: ownerIds } },
+        ...(queueMatch ? [queueMatch] : []),
+      ];
+    };
+    const deep = scope !== undefined && scope !== 'own' && scope !== 'org' && !!this.hierarchyResolver?.();
+    const asksQueues = queues && hasQueueColumn(schema) && !!this.ownershipQueues?.();
+    const reached = deep || asksQueues ? this.organizationsReached(schema, context) : null;
+    if (!reached) return matchesIn();
+    if (reached.length === 1) return matchesIn(reached[0]);
+    const scopes = await Promise.all(reached.map(async (organizationId) => {
+      const matches = await matchesIn(organizationId);
+      return organizationScopeOf([organizationId], matches.length === 1 ? matches[0] : { $or: matches });
+    }));
+    return [anyOrganizationScope(scopes)!];
   }
 
   /**
@@ -1123,9 +1192,11 @@ export class SharingService implements ISharingService {
    * `owner_id IS NULL AND queue IN (current_user.queues)`, or `null` when the
    * object has no provisioned `queue` column or the caller sits in no queue.
    */
-  private async queueSittingMatch(schema: any, context: ExecutionContext): Promise<Record<string, unknown> | null> {
+  private async queueSittingMatch(
+    schema: any, context: ExecutionContext, organizationId?: string,
+  ): Promise<Record<string, unknown> | null> {
     if (!hasQueueColumn(schema)) return null;
-    const names = await this.callerQueues(context);
+    const names = await this.callerQueues(context, organizationId);
     if (names.length === 0) return null;
     return { [OWNER_FIELD]: null, [QUEUE_FIELD]: names.length === 1 ? names[0] : { $in: names } };
   }
@@ -1143,16 +1214,17 @@ export class SharingService implements ISharingService {
     row: Record<string, unknown> | undefined,
     context: ExecutionContext,
     isMember: (queue: string, organizationId: string | null) => Promise<boolean>,
+    judgedOrganization: string | null = context.tenantId ? String(context.tenantId) : null,
   ): Promise<boolean> | false {
     if (!row || (row[OWNER_FIELD] != null && row[OWNER_FIELD] !== '')) return false;
     const queue = row[QUEUE_FIELD];
     if (typeof queue !== 'string' || queue === '') return false;
     // A row of another organization is never reached through a queue of this
-    // one: membership is per organization, and the request's is the active one.
+    // one: membership is per organization, and the request's is the active one,
+    // or the row's own where the row is judged by it ([ADR-0105 D4]).
     const rowOrg = row.organization_id == null || row.organization_id === '' ? null : String(row.organization_id);
-    const activeOrg = context.tenantId ? String(context.tenantId) : null;
-    if (rowOrg && activeOrg && rowOrg !== activeOrg) return false;
-    return isMember(queue, rowOrg ?? activeOrg);
+    if (rowOrg && judgedOrganization && rowOrg !== judgedOrganization) return false;
+    return isMember(queue, rowOrg ?? judgedOrganization);
   }
 
   /**
@@ -1489,10 +1561,81 @@ export class SharingService implements ISharingService {
     recordIds: readonly string[],
     context: ExecutionContext,
   ): Promise<SharingWriteVerdict[]> {
-    const count = recordIds.length;
-    if (count === 0) return [];
+    if (recordIds.length === 0) return [];
     const bypass = this.bypassVerdict(object, context);
     if (bypass) return recordIds.map(() => bypass);
+    let judged: RecordJudge[];
+    try {
+      judged = await this.judgesOf(object, recordIds, context);
+    } catch (err) {
+      const verdict = this.writeGateFailClosed(verb, object, recordIds, context, err);
+      return recordIds.map(() => verdict);
+    }
+    const verdicts: SharingWriteVerdict[] = new Array(recordIds.length);
+    for (const judge of new Set(judged)) {
+      const own = [...judged.keys()].filter((i) => judged[i] === judge);
+      const answers = await this.writeVerdictsUnder(verb, object, own.map((i) => recordIds[i]), judge);
+      own.forEach((i, k) => { verdicts[i] = answers[k]; });
+    }
+    return verdicts;
+  }
+
+  /**
+   * [ADR-0105 D4] What judges each record: the envelope carrying the grants the
+   * caller holds in the record's own organization, and that organization. One
+   * object per organization, so equal entries are the same object. Outside the
+   * `group` posture, and for an object or a record without an organization, the
+   * envelope given and its active organization.
+   */
+  private async judgesOf(
+    object: string,
+    recordIds: readonly string[],
+    context: ExecutionContext,
+  ): Promise<RecordJudge[]> {
+    const own: RecordJudge = { context, organizationId: activeOrganizationId(context) };
+    const schema = this.engine.getSchema?.(object);
+    if (!context?.userId || !this.organizationsReached(schema, context)) return recordIds.map(() => own);
+    const faces = stampedOrganizationFacesOf(context);
+    const byOrganization = new Map<string, RecordJudge>();
+    const judgeFor = (organizationId: string): RecordJudge => {
+      let judge = byOrganization.get(organizationId);
+      if (!judge) {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        let envelope: any;
+        if (faces) envelope = (faces.find((face) => face.organizationIds.includes(organizationId)) ?? faces[0]).context;
+        else if (organizationFaceMarkOf(context)) envelope = context;
+        else {
+          envelope = organizationFaceFor(context, organizationId);
+          // The access depth on the envelope was read from the active
+          // organization's grants, and says nothing about this one's.
+          if (envelope !== context && organizationId !== own.organizationId) {
+            envelope = { ...envelope, __writeScope: undefined };
+          }
+        }
+        byOrganization.set(organizationId, (judge = { context: envelope, organizationId }));
+      }
+      return judge;
+    };
+    const judges: RecordJudge[] = [];
+    for (let start = 0; start < recordIds.length; start += WRITE_VERDICT_CHUNK) {
+      const ids = recordIds.slice(start, start + WRITE_VERDICT_CHUNK);
+      const rowOf = await this.readWriteVerdictRows(object, ids, ['id', 'organization_id']);
+      for (const id of ids) {
+        const organizationId = rowOf(id)?.organization_id;
+        judges.push(typeof organizationId === 'string' && organizationId !== '' ? judgeFor(organizationId) : own);
+      }
+    }
+    return judges;
+  }
+
+  /** {@link writeVerdicts} for records one judge decides. */
+  private async writeVerdictsUnder(
+    verb: 'update' | 'delete',
+    object: string,
+    recordIds: readonly string[],
+    { context, organizationId }: RecordJudge,
+  ): Promise<SharingWriteVerdict[]> {
+    const count = recordIds.length;
 
     // Steps 2 to 4, decided once: nothing in them depends on the record.
     let queues: ReturnType<NonNullable<SharingServiceOptions['ownershipQueues']>> | undefined;
@@ -1533,7 +1676,7 @@ export class SharingService implements ISharingService {
     const writeScope = (context as any).__writeScope as ('own' | 'own_and_reports' | 'unit' | 'unit_and_below' | 'org' | undefined);
     let ownerSet: Promise<ReadonlySet<string>> | undefined;
     const owners = (): Promise<ReadonlySet<string>> =>
-      (ownerSet ??= this.resolveOwnerScopeIds(context, writeScope).then((ids) => new Set(ids.map(String))));
+      (ownerSet ??= this.resolveOwnerScopeIds(context, writeScope, organizationId).then((ids) => new Set(ids.map(String))));
     const memberships = new Map<string, Promise<boolean>>();
     const isMember = (queue: string, organizationId: string | null): Promise<boolean> => {
       const key = JSON.stringify([queue, organizationId]);
@@ -1562,7 +1705,7 @@ export class SharingService implements ISharingService {
         const undecided: number[] = [];
         for (let k = 0; k < chunkIds.length; k += 1) {
           const row = rowOf(chunkIds[k]);
-          if (queues && (await this.sitsInCallersQueue(row, context, isMember))) {
+          if (queues && (await this.sitsInCallersQueue(row, context, isMember, organizationId))) {
             chunkVerdicts[k] = 'allow';
           } else if (objectLevelError) {
             chunkVerdicts[k] = 'deny';
@@ -1859,12 +2002,7 @@ export class SharingService implements ISharingService {
     // [ADR-0090 D10] The delegator must ALSO be able to perform the write —
     // an on-behalf-of write may only touch rows the delegator could touch.
     if (ok && exec?.onBehalfOf?.userId) {
-      ok = await gate(object, recordId, {
-        ...exec,
-        userId: exec.onBehalfOf.userId,
-        onBehalfOf: undefined,
-        __writeScope: exec.__delegatorWriteScope,
-      });
+      ok = await gate(object, recordId, delegatorLegOf(exec, { of: '__writeScope', from: '__delegatorWriteScope' }));
     }
     if (ok) return true;
     // [#5493] Row-level write authority is ONE composite determination: an
@@ -1897,6 +2035,7 @@ export class SharingService implements ISharingService {
     // the row.
     const direct = await this.ownerOrBypass(object, recordId, context);
     if (direct.kind !== 'undecided') return direct.kind === 'admit';
+    const { judge } = direct;
     const owner = direct.owner;
 
     const probe = this.securityService?.();
@@ -1912,9 +2051,9 @@ export class SharingService implements ISharingService {
     // would reopen exactly the hole `hasWriteBypass` was chosen to avoid.
     if (owner != null && probe && typeof probe.resolveWriteScope === 'function') {
       try {
-        const scope = await probe.resolveWriteScope(object, context);
+        const scope = await probe.resolveWriteScope(object, judge.context);
         if (scope === 'unit' || scope === 'unit_and_below' || scope === 'own_and_reports') {
-          const ownerIds = await this.resolveOwnerScopeIds(context, scope);
+          const ownerIds = await this.resolveOwnerScopeIds(judge.context, scope, judge.organizationId);
           if (ownerIds.includes(String(owner))) return true;
         }
       } catch {
@@ -2062,8 +2201,15 @@ export class SharingService implements ISharingService {
       return { kind: 'refuse' };
     }
 
-    if (await this.hasModifyAllBypass(object, context)) return { kind: 'admit' };
-    return { kind: 'undecided', owner };
+    // [ADR-0105 D4] By the grants held in the record's own organization.
+    let judge: RecordJudge;
+    try {
+      [judge] = await this.judgesOf(object, [recordId], context);
+    } catch {
+      return { kind: 'refuse' };
+    }
+    if (await this.hasModifyAllBypass(object, judge.context)) return { kind: 'admit' };
+    return { kind: 'undecided', owner, judge };
   }
 
   /**
@@ -3113,6 +3259,7 @@ export class SharingService implements ISharingService {
   private async resolveOwnerScopeIds(
     context: ExecutionContext,
     scope: 'own' | 'own_and_reports' | 'unit' | 'unit_and_below' | 'org' | undefined,
+    organizationId: string | null = activeOrganizationId(context),
   ): Promise<string[]> {
     const me = String(context.userId);
     if (!scope || scope === 'own' || scope === 'org') return [me];
@@ -3135,7 +3282,6 @@ export class SharingService implements ISharingService {
       return [me];
     }
 
-    const organizationId = activeOrganizationId(context);
     if (organizationId === null && this.organizationScopeRequired()) {
       this.logger?.warn?.(
         '[sharing] hierarchy scope NOT widened: an organization wall is in force but the caller ' +
@@ -3167,7 +3313,7 @@ export class SharingService implements ISharingService {
           // The @deprecated compatibility alias, carried through unchanged for
           // resolvers that still read it. It is NOT the authority — a resolver
           // reading it alone is the shape #5858 ruled out.
-          tenantId: context.tenantId ?? null,
+          tenantId: organizationId === activeOrganizationId(context) ? context.tenantId ?? null : organizationId,
         },
         scope,
       );

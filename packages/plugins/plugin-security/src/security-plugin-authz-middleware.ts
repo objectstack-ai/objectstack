@@ -134,6 +134,7 @@ import { compiledPolicyNameOf, policyDeclaresClause } from './rls-compiler.js';
 import { andComposeLayers, intersectTenantLayer0Verdicts } from './tenant-layer.js';
 import { bindsWriteOptionTenantKeys, installWriteOptionTenantKeysWall, writeOptionTenantKeysVerdict } from './write-option-tenant-keys-wall.js';
 import { rlsOperationForVerb } from './lifecycle-verb-rls-operation.js';
+import { judgeByRowOrganization } from './security-plugin-organization-grants.js';
 import {
   unresolvedPostureDenialMessage,
   unresolvedPostureLogLine,
@@ -617,6 +618,7 @@ export interface AuthzMiddlewareHost {
   readonly permissionEvaluator: SecurityPlugin['permissionEvaluator'];
   readonly ql: SecurityPlugin['ql'];
   readonly resolveKernelService: SecurityPlugin['resolveKernelService'];
+  readonly tenancyPosture: SecurityPlugin['tenancyPosture'];
   addressedByIdWriteId: SecurityPlugin['addressedByIdWriteId'];
   addressedPredicateWrite: SecurityPlugin['addressedPredicateWrite'];
   assertControlledByParentWrite: SecurityPlugin['assertControlledByParentWrite'];
@@ -635,11 +637,13 @@ export interface AuthzMiddlewareHost {
   extractSingleId: SecurityPlugin['extractSingleId'];
   getCallerPreImage: SecurityPlugin['getCallerPreImage'];
   getObjectFieldNames: SecurityPlugin['getObjectFieldNames'];
+  getObjectSecurityMeta: SecurityPlugin['getObjectSecurityMeta'];
   maskOperationResult: SecurityPlugin['maskOperationResult'];
   ownershipQueues: SecurityPlugin['ownershipQueues'];
   raiseWriteWallRefusal: SecurityPlugin['raiseWriteWallRefusal'];
   readableRowsScopeForPredicateWrite: SecurityPlugin['readableRowsScopeForPredicateWrite'];
   resolveCallerPosture: SecurityPlugin['resolveCallerPosture'];
+  resolveDelegatorForContext: SecurityPlugin['resolveDelegatorForContext'];
   resolveOperationPrincipals: SecurityPlugin['resolveOperationPrincipals'];
   resolvePermissionSetsForContext: SecurityPlugin['resolvePermissionSetsForContext'];
   resolveHopWithheldFields: SecurityPlugin['resolveHopWithheldFields'];
@@ -684,7 +688,7 @@ function judgedUnderObjectName(opCtx: any, ql: IObjectQLEngine): any {
 
 /** The authorization middleware registration `SecurityPlugin#start` runs; the comment above its call there is its contract. */
 export function registerAuthzMiddleware(
-  this: Pick<AuthzMiddlewareHost, 'addressedByIdWriteId' | 'addressedPredicateWrite' | 'assertControlledByParentWrite' | 'callerCannotReadAddressedRow' | 'collectRLSPolicies' | 'composeWriteTenantWall' | 'computeControlledByParentFilter' | 'computeForbiddenFieldWrites' | 'computeLayeredRlsFilter' | 'computePartialMaskRules' | 'computeQueryGuardFieldPerms' | 'computeRlsFilter' | 'computeTenantLayer0Only' | 'computeWriteCheckFilter' | 'delegatedAdminGate' | 'delegatorOwnWriteFloorOptions' | 'engineOperationScope' | 'epoch' | 'extractSingleId' | 'fieldMasker' | 'getCallerPreImage' | 'getObjectFieldNames' | 'logger' | 'maskOperationResult' | 'ownershipQueues' | 'permissionEvaluator' | 'ql' | 'raiseWriteWallRefusal' | 'readableRowsScopeForPredicateWrite' | 'resolveCallerPosture' | 'resolveOperationPrincipals' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveVettedDelegator' | 'resolveWriteScopeForSharing' | 'writeCheckFieldOptions'>,
+  this: Pick<AuthzMiddlewareHost, 'addressedByIdWriteId' | 'addressedPredicateWrite' | 'assertControlledByParentWrite' | 'callerCannotReadAddressedRow' | 'collectRLSPolicies' | 'composeWriteTenantWall' | 'computeControlledByParentFilter' | 'computeForbiddenFieldWrites' | 'computeLayeredRlsFilter' | 'computePartialMaskRules' | 'computeQueryGuardFieldPerms' | 'computeRlsFilter' | 'computeTenantLayer0Only' | 'computeWriteCheckFilter' | 'delegatedAdminGate' | 'delegatorOwnWriteFloorOptions' | 'engineOperationScope' | 'epoch' | 'extractSingleId' | 'fieldMasker' | 'getCallerPreImage' | 'getObjectFieldNames' | 'getObjectSecurityMeta' | 'logger' | 'maskOperationResult' | 'ownershipQueues' | 'permissionEvaluator' | 'ql' | 'raiseWriteWallRefusal' | 'readableRowsScopeForPredicateWrite' | 'resolveCallerPosture' | 'resolveDelegatorForContext' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolveOperationPrincipals' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingWriteVerdict' | 'resolveVettedDelegator' | 'resolveWriteScopeForSharing' | 'tenancyPosture' | 'writeCheckFieldOptions'>,
   ctx: PluginContext,
   ql: IObjectQLEngine,
   metadata: IMetadataService,
@@ -694,7 +698,7 @@ export function registerAuthzMiddleware(
   // update (`record-row-write-probe.ts`), so the verdict is the gate's own.
   // The organization wall's per-run memo of its callers' resolved facts.
   const wallCallerGrants = new RunCallerFactsMemo<Awaited<ReturnType<typeof resolveUserAuthzGrants>>>();
-  const authzMiddleware: AuthzMiddlewareFn = async (opCtx: any, chainNext: () => Promise<void>) => {
+  const judgeUnderOneEnvelope: AuthzMiddlewareFn = async (opCtx: any, chainNext: () => Promise<void>) => {
     // [ADR-0129 D1] Judged under the object's name, never its storage name
     // (`judgedUnderObjectName`): the rebinding is the first statement, so no
     // step below reads the other.
@@ -832,6 +836,7 @@ export function registerAuthzMiddleware(
             positions: grants.positions,
             permissions: grants.permissions,
             ...(grants.permissionSetAddresses ? { permissionSetAddresses: grants.permissionSetAddresses } : {}),
+            ...(grants.organization_grants ? { organization_grants: grants.organization_grants } : {}),
             accessible_org_ids: Array.isArray(callerContext.accessible_org_ids)
               ? callerContext.accessible_org_ids
               : grants.accessible_org_ids,
@@ -1503,6 +1508,9 @@ export function registerAuthzMiddleware(
         );
       }
     }
+    // [ADR-0105 D4] Past this line the grants judged admit the object: what refuses
+    // now refuses the operation (`judgeByRowOrganization`).
+    opCtx.objectGatePassed = true;
 
     // 2.6. [ADR-0057 D1] Stash the grant's access DEPTH for this object so the
     //      sharing service can widen the owner-match (owner_id IN unit-set)
@@ -3429,6 +3437,11 @@ export function registerAuthzMiddleware(
     // branch above reads too — one masker for both.
     this.maskOperationResult(opCtx, permissionSets, secMeta, delegatorSets, await hopWithheld());
   };
+  // [ADR-0105 D4] Where one operation reaches the rows of several organizations,
+  // each row is judged by the grants held in its own.
+  const judgeByOrganization = judgeByRowOrganization.call(this, judgeUnderOneEnvelope);
+  const authzMiddleware: AuthzMiddlewareFn = (opCtx, chainNext) =>
+    judgeByOrganization(judgedUnderObjectName(opCtx, ql), chainNext);
   ql.registerMiddleware(authzMiddleware);
   return authzMiddleware;
 }

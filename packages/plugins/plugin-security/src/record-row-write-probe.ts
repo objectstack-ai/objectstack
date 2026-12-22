@@ -98,6 +98,13 @@ export function logGateRefusal(
     logger?.debug?.(args[0], { ...args[1], probe: true });
     return;
   }
+  // [ADR-0105 D4] One organization's answer, inside an operation that asks
+  // several. It refuses that organization's rows, not the operation, and the
+  // operation reports its own refusal (`judgeByRowOrganization`).
+  if ((opCtx as { quietGateRefusals?: unknown } | null | undefined)?.quietGateRefusals === true) {
+    logger?.debug?.(...args);
+    return;
+  }
   logger?.warn?.(...args);
 }
 

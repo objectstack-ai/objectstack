@@ -42,6 +42,7 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+import { matchesFilterCondition } from '@objectstack/formula';
 import { TENANT_SCOPE_FIELD_DEF, assertEngineFindOnePredicate } from '@objectstack/metadata-core';
 import type { PermissionSet } from '@objectstack/spec/security';
 import { ADMIN_FULL_ACCESS } from '@objectstack/spec/identity';
@@ -584,13 +585,16 @@ describe('[#15887 / ADR-0090 D10] the on-behalf-of INTERSECTION is recorded at t
     });
     await middleware(opCtx, engineTerminal(opCtx));
 
-    // Both walls really were composed onto this one operation, in order.
-    expect(injectedOrgWalls(opCtx)).toEqual([
-      { $in: ['org-1', 'org-2', 'org-3'] },
-      { $in: ['org-1', 'org-3', 'org-9'] },
-    ]);
+    // Both walls really bound this one operation: it is composed over the
+    // organizations BOTH reach ([ADR-0105 D4] each judged by the grants held in
+    // it), and admits exactly the rows the two walls ANDed admit.
+    expect(injectedOrgWalls(opCtx)).toEqual([{ $in: ['org-1', 'org-3'] }]);
+    const admits = (where: unknown) => [...new Set([...CALLER_ORGS, ...DELEGATOR_ORGS, 'org-7', null])].filter((organization_id) =>
+      matchesFilterCondition({ id: 'r1', status: 'open', owner_id: 'u1', organization_id }, where as never));
+    expect(admits({ $and: injectedOrgWalls(opCtx).map((organization_id) => ({ organization_id })) }))
+      .toEqual(admits({ $and: [{ organization_id: { $in: CALLER_ORGS } }, { organization_id: { $in: DELEGATOR_ORGS } }] }));
     // And the recorded verdict is what a row must satisfy to clear BOTH — a
-    // set that is neither injected clause. Dropping the intersection at the
+    // set neither wall names. Dropping the intersection at the
     // call site records the caller's three organizations while the composed
     // predicate admits two: the recorded verdict would then over-state the
     // batch's reach, on a wall the middleware itself narrowed.

@@ -77,6 +77,7 @@ import {
   type SharingSecurityProbe,
   type SharingTenancyProbe,
 } from './sharing-service.js';
+import { delegatorLegOf, scopeForEachStampedOrganization } from './organization-scopes.js';
 import {
   SharingRuleService,
   bindDeclaredRuleNameGuard,
@@ -1725,11 +1726,15 @@ export function buildSharingMiddleware(
       // `admin_full_access`; `manage_platform_settings` honoured as the legacy
       // gate those pages used) and keep the tenant-wide list.
       if (ctx.object === 'sys_record_share' && !exec?.isSystem) {
-        const caps: string[] = Array.isArray(exec?.systemPermissions) ? exec.systemPermissions : [];
-        if (!caps.includes('manage_sharing') && !caps.includes('manage_platform_settings')) {
-          const selfScope = exec?.userId
-            ? { $or: [{ recipient_id: exec.userId }, { granted_by: exec.userId }] }
+        // [ADR-0105 D4] The capability opens the shares of the organization it is held in.
+        const selfScope = await scopeForEachStampedOrganization(exec ?? {}, (envelope: any) => {
+          const caps: string[] = Array.isArray(envelope?.systemPermissions) ? envelope.systemPermissions : [];
+          if (caps.includes('manage_sharing') || caps.includes('manage_platform_settings')) return null;
+          return envelope?.userId
+            ? { $or: [{ recipient_id: envelope.userId }, { granted_by: envelope.userId }] }
             : { id: '__deny_all__' };
+        });
+        if (selfScope) {
           const ast: any = ctx.ast ?? {};
           // [#8430] Same two marks as the general read merge below — this
           // branch is a merge boundary too, and its scope is as
@@ -1763,12 +1768,9 @@ export function buildSharingMiddleware(
       // sees only rows BOTH identities may see (an over-privileged agent can
       // never exceed the user it stands in for). Non-delegated path unchanged.
       if (exec?.onBehalfOf?.userId) {
-        const delFilter = await service.buildReadFilter(ctx.object, {
-          ...exec,
-          userId: exec.onBehalfOf.userId,
-          onBehalfOf: undefined,
-          __readScope: exec.__delegatorReadScope,
-        });
+        const delFilter = await service.buildReadFilter(
+          ctx.object, delegatorLegOf(exec, { of: '__readScope', from: '__delegatorReadScope' }),
+        );
         // [#8430] The delegator's visibility filter is policy the caller never
         // wrote either. Marked on its own object, so the `$and` wrapper
         // `composeAnd` builds around the pair leaves both arms marked.
@@ -1935,12 +1937,9 @@ export function buildSharingMiddleware(
       let writeFilter = await service.buildWriteFilter(ctx.object, exec ?? {}, verb);
       // [ADR-0090 D10] Intersect the delegator's writable set for on-behalf-of.
       if (exec?.onBehalfOf?.userId) {
-        const delFilter = await service.buildWriteFilter(ctx.object, {
-          ...exec,
-          userId: exec.onBehalfOf.userId,
-          onBehalfOf: undefined,
-          __writeScope: exec.__delegatorWriteScope,
-        }, verb);
+        const delFilter = await service.buildWriteFilter(
+          ctx.object, delegatorLegOf(exec, { of: '__writeScope', from: '__delegatorWriteScope' }), verb,
+        );
         // [commit 83c661d97] Unmarked deliberately too — same ruling, same reasons as
         // above, not repeated here. Its read-path twin (the delegator's
         // `buildReadFilter`) IS marked `'policy'`; that difference is the ruled

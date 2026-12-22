@@ -94,11 +94,13 @@ export interface ObjectAdmissionHost {
   organizationWallRefusal: SecurityPlugin['organizationWallRefusal'];
   resolveDelegatorForContext: SecurityPlugin['resolveDelegatorForContext'];
   resolvePermissionSetsForContext: SecurityPlugin['resolvePermissionSetsForContext'];
+  canReadObject: SecurityPlugin['canReadObject'];
+  readingContextsPerOrganization: SecurityPlugin['readingContextsPerOrganization'];
 }
 
 /** The body of `SecurityPlugin#canReadObject`; the method's docblock there is its contract. */
 export async function canReadObject(
-  this: Pick<ObjectAdmissionHost, 'delegatedAdminGate' | 'logger' | 'objectReadAdmission' | 'pendingApproverReadAdmission' | 'ql' | 'resolveDelegatorForContext' | 'resolvePermissionSetsForContext' | 'tenancyPosture'>,
+  this: Pick<ObjectAdmissionHost, 'canReadObject' | 'delegatedAdminGate' | 'logger' | 'objectReadAdmission' | 'pendingApproverReadAdmission' | 'ql' | 'readingContextsPerOrganization' | 'resolveDelegatorForContext' | 'resolvePermissionSetsForContext' | 'tenancyPosture'>,
   object: string,
   context?: any,
 ): Promise<boolean> {
@@ -111,6 +113,10 @@ export async function canReadObject(
   if (isPrincipalLessContext(context)) return false;
 
   try {
+    // [ADR-0105 D4] Admitted where the grants of ANY organization the caller
+    // reaches admit it; the row scope then serves those organizations' rows.
+    const reading = await this.readingContextsPerOrganization(objectName, context, (c) => this.canReadObject(objectName, c));
+    if (reading) return reading.length > 0;
     const permissionSets = await this.resolvePermissionSetsForContext(context);
     //    [#21079] No sets resolved → the deny baseline (ADR-0056 D2): an
     //    empty list grants nothing, which is the middleware's step 2 answer.

@@ -131,6 +131,18 @@
  * `name` `$in` and its two-rows-a-name limit; no other read moved, no read was
  * added or dropped, and every `grants` envelope is byte-identical. Every
  * fixture resolves one leg sooner: the ledger no longer waits on wave 1.
+ *
+ * ⚠️ A ninth recorded move (a held row can narrow as well as grant, so a list
+ * cut short could answer with more than the principal holds): a read of the
+ * principal's OWN memberships, position assignments or permission-set grants
+ * that comes back AT its bound (200 / 200 / 100) is a first page, and is read
+ * to completion. ONE golden moved, `read-limits-truncate`, whose 205
+ * memberships came back at the bound: `grants.accessible_org_ids` gains the
+ * five the bound cut (`org_0200` … `org_0204`), and `queries` gains the
+ * completion read (`sys_member {user_id}`, limit 1,000), a leg of its own
+ * after wave 1, so the fixture resolves in three. The first reads and their
+ * bounds are unchanged, and so is every other fixture: none comes back at a
+ * bound.
  */
 
 import { readFileSync } from 'node:fs';
@@ -190,9 +202,10 @@ const BATCHED_LEGS: Record<string, number> = {
   'ai-seat-and-email-from-sys-user': 1,
   'ai-seat-denied': 1,
   'seeded-permissions-and-email': 1,
-  // [#29281] Two: the fellow-org read came back at its bound, so the
-  // membership is read to completion after wave 1, in a leg of its own.
-  'read-limits-truncate': 2,
+  // Three: the principal's own memberships came back at their bound and are
+  // read to completion after wave 1; then [#29281] the fellow-org read did too,
+  // and that membership is read to completion in a leg of its own.
+  'read-limits-truncate': 3,
   'no-active-org': 1,
 };
 
@@ -343,6 +356,8 @@ describe('[#10825] batched resolveUserAuthzGrants — equivalence with the seque
           // [#29281] …and the membership completion read (limit 10,000), which
           // exists only because wave 1's fellow-org read came back at its bound.
           .filter((c) => !(c.object === 'sys_member' && c.limit === 10000))
+          // …and the principal's own completion read (limit 1,000), for the same reason.
+          .filter((c) => !(c.object === 'sys_member' && 'user_id' in c.where && c.limit === 1000))
           .map((c) => c.object)
           .sort(),
       );

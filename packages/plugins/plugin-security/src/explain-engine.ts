@@ -87,7 +87,14 @@ import {
 import { grantSetNameOf } from './grant-permission-set-name.js';
 import { conferringGrantRows, directGrantEnds } from './explain-direct-grant-ends.js';
 import { holdsExternalPosition, humanBaselineFor } from './external-baseline.js';
-import { isExternalAudienceContext, positionGrantedSets, type ReadableIdsRefusalLog } from '@objectstack/core';
+import {
+  isExternalAudienceContext,
+  ORGANIZATION_FACE_KEY,
+  organizationFaceFor,
+  organizationFaceMarkOf,
+  positionGrantedSets,
+  type ReadableIdsRefusalLog,
+} from '@objectstack/core';
 // [ADR-0168, epic phase 2] Read-only provenance: an answer the organization's adjustment decides.
 import {
   deniedByAdjustment,
@@ -1136,6 +1143,15 @@ export async function resolveDelegatorContext(
   // `buildContextForUser` resolves it for them. Inheriting the live principal's
   // set would widen the delegator past their own memberships.
   if (user.email != null && user.email !== '') dctx.email = user.email;
+  // [ADR-0105 D4] An operation judged under one organization's grants
+  // intersects with what the delegator holds in THAT organization.
+  const face = organizationFaceMarkOf(context);
+  if (face && face.organizationIds.length > 0) {
+    return {
+      kind: 'resolved',
+      context: { ...organizationFaceFor(dctx, face.organizationIds[0]), [ORGANIZATION_FACE_KEY]: face },
+    };
+  }
   return { kind: 'resolved', context: dctx };
 }
 

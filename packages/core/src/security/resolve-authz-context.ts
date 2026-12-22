@@ -156,6 +156,8 @@ export interface ResolvedAuthzContext {
    * walls them out of every organization's tenant rows, `single` included.
    */
   accessible_org_ids: string[];
+  /** [ADR-0105 D4] {@link UserAuthzGrants.organization_grants}. */
+  organization_grants?: OrganizationGrants[];
   /**
    * [ADR-0095 D2/D3] The monotonic posture rung this principal resolves to,
    * DERIVED once here from held capability grants (never a better-auth role):
@@ -461,8 +463,8 @@ async function tryFind(
   fields?: readonly string[],
   /**
    * [#29281] The order to read in. Omitted asks for none — every read but the
-   * membership completion read ({@link readOrganizationMembersToCompletion}),
-   * which pages by id and so must say so rather than trust a driver's default.
+   * completion reads ({@link readRowsByIdToCompletion}),
+   * which page by id and so must say so rather than trust a driver's default.
    */
   orderBy?: ReadonlyArray<{ readonly field: string; readonly order: 'asc' | 'desc' }>,
 ): Promise<any[]> {
@@ -737,6 +739,7 @@ async function resolveAuthzContextInScope(input: ResolveAuthzInput): Promise<Res
     nowMs: input.nowMs,
     seedPermissions: ctx.permissions,
     seedEmail: ctx.email,
+    ...(keyPrincipal ? { otherOrganizations: 'baseline' as const } : {}),
   });
   // [#8287] An API key stamped with an organization is only as good as its
   // owner's CURRENT membership in that organization. Checked here, at VERIFY
@@ -883,6 +886,7 @@ async function resolveAuthzContextInScope(input: ResolveAuthzInput): Promise<Res
   ctx.systemPermissions = grants.systemPermissions;
   ctx.org_user_ids = grants.org_user_ids;
   ctx.accessible_org_ids = grants.accessible_org_ids;
+  if (grants.organization_grants) ctx.organization_grants = grants.organization_grants;
   if (grants.tabPermissions) ctx.tabPermissions = grants.tabPermissions;
   if (grants.posture) ctx.posture = grants.posture;
   if (grants.audience) ctx.audience = grants.audience;
@@ -931,6 +935,30 @@ export function vetOrganizationClaim(
   return accessibleOrgIds.includes(claimedOrganizationId) ? claimedOrganizationId : undefined;
 }
 
+/**
+ * [ADR-0105 D4] What one principal holds in organizations other than its active
+ * one, resolved by the same derivation as the active one's.
+ *
+ * Present only under the `group` posture, whose reads span every membership:
+ * there a row is judged by the grants held in the row's OWN organization, and
+ * these are they. Organizations in which the principal holds the same things
+ * share one entry. With an active organization the entries cover every other
+ * membership, and the envelope's own fields answer for the active one. With
+ * none, they cover every membership.
+ *
+ * ⛔ An organization in `accessible_org_ids` that no entry covers is not "no
+ * restriction": enforcement judges its rows by the member baseline alone.
+ */
+export interface OrganizationGrants {
+  organization_ids: string[];
+  positions: string[];
+  permissions: string[];
+  permissionSetAddresses?: PermissionSetAddressParsed[];
+  systemPermissions: string[];
+  posture?: AuthzPosture;
+  audience?: 'external';
+}
+
 /** The authorization grants a KNOWN user holds — a subset of {@link ResolvedAuthzContext}. */
 export interface UserAuthzGrants {
   positions: string[];
@@ -956,6 +984,8 @@ export interface UserAuthzGrants {
   org_user_ids: string[];
   /** [ADR-0105 D2] Organizations this user holds a currently-valid membership in. */
   accessible_org_ids: string[];
+  /** [ADR-0105 D4] {@link OrganizationGrants}: what the user holds in each organization beside the active one. */
+  organization_grants?: OrganizationGrants[];
   tabPermissions?: Record<string, 'visible' | 'hidden' | 'default_on' | 'default_off'>;
   posture?: AuthzPosture;
   /** [Ruling of record 6355206139] `'external'` for a holder of `org_external`. */
@@ -1033,6 +1063,14 @@ export interface ResolveUserAuthzGrantsOptions {
    * would then trust.
    */
   bypassGrantsCache?: boolean;
+  /**
+   * [ADR-0105 D4] What {@link UserAuthzGrants.organization_grants} holds for the
+   * organizations beside the active one. `held` (the default) is what the user
+   * holds there. `baseline` is what any member there holds, and nothing the user
+   * was granted: an API key is a stored credential of ONE organization, so it
+   * carries its owner's grants in that organization alone.
+   */
+  otherOrganizations?: 'held' | 'baseline';
   /**
    * [ADR-0090 D6] Record where each permission-set name came from, in
    * {@link UserAuthzGrants.permissionOrigins}. For a surface that DESCRIBES a
@@ -1216,39 +1254,92 @@ function warnOrganizationMembersOutgrewFirstRead(ql: unknown, organizationId: st
  * the membership's tail, and nothing is read after it.
  */
 async function readOrganizationMembersToCompletion(ql: any, organizationId: string): Promise<any[]> {
-  const members: any[] = [];
-  const seen = new Set<unknown>();
-  let after: unknown;
-  let reads = 0;
-  for (;;) {
-    const where = after === undefined
-      ? { organization_id: organizationId }
-      : { organization_id: organizationId, id: { $gt: after } };
-    const page = await tryFind(ql, 'sys_member', where, ORG_MEMBERS_PAGE_ROWS, undefined, ORG_MEMBER_PAGE_COLUMNS, ORG_MEMBER_PAGE_ORDER);
-    reads += 1;
-    const full = page.length >= ORG_MEMBERS_PAGE_ROWS;
-    for (const row of page) {
-      const id = row?.id;
-      const hasId = id !== undefined && id !== null && id !== '';
-      if ((hasId && seen.has(id)) || (!hasId && full)) {
-        throw new AuthzStoreUnavailableError('sys_member', new Error(
-          `The organization ${organizationId} membership read by id cannot continue past page ${reads}: `
-          + `${hasId ? `it returned the row ${String(id)} again, so the driver did not honour the cursor` : 'a row of a full page carries no id to resume after'}. `
-          + 'The membership cannot be read to completion.',
-        ));
-      }
-      if (hasId) seen.add(id);
-      members.push(row);
-    }
-    if (!full) break;
-    after = page[page.length - 1].id;
-  }
+  const { rows: members, reads } = await readRowsByIdToCompletion(
+    ql, 'sys_member', { organization_id: organizationId }, ORG_MEMBERS_PAGE_ROWS, ORG_MEMBER_PAGE_COLUMNS,
+    `organization ${organizationId} membership`,
+  );
   // A membership of exactly the bound filled the first read without outgrowing
   // it: its list was already complete, and there is nothing to say.
   if (members.length > ORG_MEMBERS_FIRST_READ_ROWS) {
     warnOrganizationMembersOutgrewFirstRead(ql, organizationId, members.length, reads);
   }
   return members;
+}
+
+/**
+ * The keyset walk {@link readOrganizationMembersToCompletion} and
+ * {@link completePrincipalRows} share: every row of `object` matching `where`, in
+ * pages of `pageRows` ordered by `id`, or a thrown
+ * {@link AuthzStoreUnavailableError} — never a list cut short. `subject` names
+ * what was being read, for the error.
+ */
+async function readRowsByIdToCompletion(
+  ql: any,
+  object: string,
+  where: Record<string, unknown>,
+  pageRows: number,
+  columns: readonly string[] | undefined,
+  subject: string,
+): Promise<{ rows: any[]; reads: number }> {
+  const rows: any[] = [];
+  const seen = new Set<unknown>();
+  let after: unknown;
+  let reads = 0;
+  for (;;) {
+    const page = await tryFind(
+      ql, object, after === undefined ? where : { ...where, id: { $gt: after } }, pageRows, undefined, columns, ORG_MEMBER_PAGE_ORDER,
+    );
+    reads += 1;
+    const full = page.length >= pageRows;
+    for (const row of page) {
+      const id = row?.id;
+      const hasId = id !== undefined && id !== null && id !== '';
+      if ((hasId && seen.has(id)) || (!hasId && full)) {
+        throw new AuthzStoreUnavailableError(object, new Error(
+          `The ${subject} read by id cannot continue past page ${reads}: `
+          + `${hasId ? `it returned the row ${String(id)} again, so the driver did not honour the cursor` : 'a row of a full page carries no id to resume after'}. `
+          + 'It cannot be read to completion.',
+        ));
+      }
+      if (hasId) seen.add(id);
+      rows.push(row);
+    }
+    if (!full) break;
+    after = page[page.length - 1].id;
+  }
+  return { rows, reads };
+}
+
+/** One page of {@link completePrincipalRows}'s read. */
+const PRINCIPAL_ROWS_PAGE_ROWS = 1000;
+
+/** The first wave's bounds on a principal's own rows; see {@link completePrincipalRows}. */
+const PRINCIPAL_FIRST_READ_ROWS = { sys_member: 200, sys_user_position: 200, sys_user_permission_set: 100 } as const;
+
+/**
+ * Every row of `object` held by `userId` — the memberships, position
+ * assignments or permission-set grants §3 to §6 resolve from — given the
+ * `first` read of them, bounded by {@link PRINCIPAL_FIRST_READ_ROWS}.
+ *
+ * A principal under the bound issues that one read. A read that came back AT
+ * it is a first page, not the holding, and is read again to completion: a held
+ * row can narrow as well as grant (a membership of the external population
+ * withholds the baseline, a set's field row or row policy restricts what
+ * another set opens), so a list cut short could answer with more than the
+ * principal holds.
+ */
+async function completePrincipalRows(
+  ql: any,
+  object: keyof typeof PRINCIPAL_FIRST_READ_ROWS,
+  userId: string,
+  first: any[],
+  columns?: readonly string[],
+): Promise<any[]> {
+  if (first.length < PRINCIPAL_FIRST_READ_ROWS[object]) return first;
+  const { rows } = await readRowsByIdToCompletion(
+    ql, object, { user_id: userId }, PRINCIPAL_ROWS_PAGE_ROWS, columns ? ['id', ...columns] : undefined, `principal's ${object} rows`,
+  );
+  return rows;
 }
 
 /**
@@ -2684,6 +2775,98 @@ export async function resolveUserAuthzGrants(
   const grantsCache = openUserGrantsCache(ql, userId, cacheOpts);
   if (grantsCache?.hit) return grantsCache.hit;
 
+  return resolveUserAuthzGrantsFrom(ql, userId, opts, { requestMemo, grantsCache });
+}
+
+/**
+ * The rows {@link resolveUserAuthzGrants} reads first, handed to a resolution
+ * of the same user in ANOTHER of their organizations
+ * ({@link otherOrganizationGrants}), already narrowed to that organization. It
+ * issues no read of its own for them.
+ */
+interface FirstWaveRows {
+  userRow: any;
+  members: any[];
+  userPositionRows: any[];
+  upsRowsAll: any[];
+  ledgerLeg: { ok: true; rows: any[] } | { ok: false; error: unknown };
+}
+
+/**
+ * [ADR-0105 D4] {@link UserAuthzGrants.organization_grants}: the same
+ * derivation, run once more for each organization beside the active one, over
+ * the rows the first wave already holds. No row is read for it.
+ *
+ * With no active organization no stored grant applies in any
+ * ({@link grantAppliesInTenant}), so each organization answers with the user's
+ * membership role there and nothing else.
+ */
+async function otherOrganizationGrants(
+  ql: any,
+  userId: string,
+  opts: ResolveUserAuthzGrantsOptions,
+  accessibleOrgIds: readonly string[],
+  first: FirstWaveRows,
+  nowMs: number,
+): Promise<OrganizationGrants[] | undefined> {
+  if (resolveTenancyPosture() !== 'group') return undefined;
+  const others = accessibleOrgIds.filter((id) => id !== opts.tenantId);
+  if (others.length === 0) return undefined;
+  const baseline = opts.otherOrganizations === 'baseline';
+  const stored = !baseline && !!opts.tenantId;
+  const byHolding = new Map<string, { organizationIds: string[]; rows: FirstWaveRows }>();
+  for (const organizationId of others) {
+    const own = (rows: any[]): any[] => rows.filter((r) => grantOrganizationOf(r) === organizationId);
+    const memberships = own(first.members);
+    const external = holdsExternalIdentity(heldPositionNames(memberships, [], organizationId, nowMs));
+    const rows: FirstWaveRows = {
+      userRow: first.userRow,
+      ledgerLeg: first.ledgerLeg,
+      // The population a membership names is no grant, so an external stays one.
+      members: baseline
+        ? [{ organization_id: organizationId, user_id: userId, role: external ? 'external' : 'member' }]
+        : memberships,
+      userPositionRows: stored ? own(first.userPositionRows) : [],
+      upsRowsAll: stored ? own(first.upsRowsAll) : [],
+    };
+    // Organizations holding the same things resolve once. Every grant row
+    // counts, a lapsed one included: it still says which holder a set is bound
+    // to (`boundGrantPackages`).
+    const key = JSON.stringify([
+      heldPositionNames(rows.members, rows.userPositionRows, organizationId, nowMs),
+      rows.upsRowsAll.map((r) => [grantSetNameOf(r) ?? null, r?.permission_set_package ?? null, isGrantActive(r, nowMs)]),
+    ]);
+    const same = byHolding.get(key);
+    if (same) same.organizationIds.push(organizationId);
+    else byHolding.set(key, { organizationIds: [organizationId], rows });
+  }
+  return Promise.all([...byHolding.values()].map(async ({ organizationIds, rows }) => {
+    const grants = await resolveUserAuthzGrantsFrom(ql, userId, { tenantId: organizationIds[0], nowMs }, { first: rows });
+    return {
+      organization_ids: organizationIds,
+      positions: grants.positions,
+      permissions: grants.permissions,
+      ...(grants.permissionSetAddresses ? { permissionSetAddresses: grants.permissionSetAddresses } : {}),
+      systemPermissions: grants.systemPermissions,
+      ...(grants.posture ? { posture: grants.posture } : {}),
+      ...(grants.audience ? { audience: grants.audience } : {}),
+    };
+  }));
+}
+
+/** The body of {@link resolveUserAuthzGrants}, past its caches. */
+async function resolveUserAuthzGrantsFrom(
+  ql: any,
+  userId: string,
+  opts: ResolveUserAuthzGrantsOptions,
+  from: {
+    first?: FirstWaveRows;
+    requestMemo?: ReturnType<typeof openRequestGrantsMemo>;
+    grantsCache?: ReturnType<typeof openUserGrantsCache>;
+  },
+): Promise<UserAuthzGrants> {
+  const { requestMemo, grantsCache } = from;
+
   // [ADR-0090 D6] The origin record, when asked for: each origin once per name.
   // Ordered by channel when the envelope is returned (see `permissionOrigins`).
   const origins = opts.withPermissionOrigins ? new Map<string, EffectivePermissionSetOrigin[]>() : undefined;
@@ -2715,8 +2898,8 @@ export async function resolveUserAuthzGrants(
   // where the session didn't supply an email) and the ai_seat synthesis below.
   // Read the row at most once per resolution — the two reads were a duplicate
   // query on the API-key path.
-  let userRowLoaded = false;
-  let userRow: any;
+  let userRowLoaded = from.first !== undefined;
+  let userRow: any = from.first?.userRow;
   const getUserRow = async (): Promise<any> => {
     if (!userRowLoaded) {
       userRowLoaded = true;
@@ -2760,17 +2943,28 @@ export async function resolveUserAuthzGrants(
   // here and raised in §6a: a switched-off permission set grants nothing,
   // whoever holds it.
   const platformAdminConfig = resolvePlatformAdminEmails();
-  const [, members, userPositionRows, orgMembersLeg, upsRowsAll, ledgerLeg] = await Promise.all([
+  const [, firstMembers, firstUserPositionRows, orgMembersLeg, firstUpsRows, ledgerLeg] = from.first
+    ? [undefined, from.first.members, from.first.userPositionRows, [] as any[], from.first.upsRowsAll, from.first.ledgerLeg] as const
+    : await Promise.all([
     getUserRow(),
-    tryFind(ql, 'sys_member', { user_id: userId }, 200, undefined, MEMBER_ROW_COLUMNS),
-    tryFind(ql, 'sys_user_position', { user_id: userId }, 200),
+    tryFind(ql, 'sys_member', { user_id: userId }, PRINCIPAL_FIRST_READ_ROWS.sys_member, undefined, MEMBER_ROW_COLUMNS),
+    tryFind(ql, 'sys_user_position', { user_id: userId }, PRINCIPAL_FIRST_READ_ROWS.sys_user_position),
     tenantId ? tryFind(ql, 'sys_member', { organization_id: tenantId }, ORG_MEMBERS_FIRST_READ_ROWS, undefined, ORG_MEMBER_PAGE_COLUMNS) : Promise.resolve([] as any[]),
-    tryFind(ql, 'sys_user_permission_set', { user_id: userId }, 100, undefined, GRANT_ROW_COLUMNS),
+    tryFind(ql, 'sys_user_permission_set', { user_id: userId }, PRINCIPAL_FIRST_READ_ROWS.sys_user_permission_set, undefined, GRANT_ROW_COLUMNS),
     readCatalogLedgerRows(ql).then(
       (rows): { ok: true; rows: any[] } => ({ ok: true, rows }),
       (error: unknown): { ok: false; error: unknown } => ({ ok: false, error }),
     ),
   ]);
+  // Rows handed in (`from.first`) are one organization's share of a holding
+  // already read to completion.
+  const [members, userPositionRows, upsRowsAll] = from.first
+    ? [firstMembers, firstUserPositionRows, firstUpsRows]
+    : await Promise.all([
+      completePrincipalRows(ql, 'sys_member', userId, firstMembers, MEMBER_ROW_COLUMNS),
+      completePrincipalRows(ql, 'sys_user_position', userId, firstUserPositionRows),
+      completePrincipalRows(ql, 'sys_user_permission_set', userId, firstUpsRows, GRANT_ROW_COLUMNS),
+    ]);
 
   // [ADR-0151 D3] An AI service account is the agent principal of its own
   // requests: it holds explicit grants only, under the agent ceiling.
@@ -3267,6 +3461,15 @@ export async function resolveUserAuthzGrants(
       if (list) permissionOrigins[name] = [...list].sort((a, b) => channelRank[a.kind] - channelRank[b.kind]);
     }
     grants.permissionOrigins = permissionOrigins;
+  }
+
+  // [ADR-0105 D4] What the user holds in their other organizations. A
+  // resolution made FOR one of those (`from.first`) answers for it alone.
+  if (!from.first) {
+    const others = await otherOrganizationGrants(ql, userId, opts, grants.accessible_org_ids, {
+      userRow, members, userPositionRows, upsRowsAll, ledgerLeg,
+    }, nowMs);
+    if (others) grants.organization_grants = others;
   }
 
   // [#11971] Store the fresh envelope (miss path only; the argument list is

@@ -122,6 +122,8 @@ export interface ExplainAccessHost {
   resolveSharingReadFilter: SecurityPlugin['resolveSharingReadFilter'];
   resolveSharingWriteVerdict: SecurityPlugin['resolveSharingWriteVerdict'];
   resolveWriteScopeForSharing: SecurityPlugin['resolveWriteScopeForSharing'];
+  contextForRecord: SecurityPlugin['contextForRecord'];
+  contextsForRecords: SecurityPlugin['contextsForRecords'];
 }
 
 /**
@@ -172,7 +174,7 @@ export async function mayDescribeAnotherUser(
 }
 
 /** The members of the security plugin the explain answer reads. */
-type ExplainCallerHost = Pick<ExplainAccessHost, 'baselinePermissionSets' | 'canReadObject' | 'checkControlledByParentWrite' | 'collectRLSPolicies' | 'computeLayeredRlsFilter' | 'computeQueryGuardFieldPerms' | 'computeReadPartialMaskRules' | 'computeRlsFilter' | 'delegatedAdminGate' | 'foldFieldRequiredPermissions' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'readRowById' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingReadFilter' | 'resolveSharingWriteVerdict' | 'resolveWriteScopeForSharing' | 'tenancyPosture'>;
+type ExplainCallerHost = Pick<ExplainAccessHost, 'baselinePermissionSets' | 'canReadObject' | 'checkControlledByParentWrite' | 'collectRLSPolicies' | 'computeLayeredRlsFilter' | 'computeQueryGuardFieldPerms' | 'computeReadPartialMaskRules' | 'computeRlsFilter' | 'contextForRecord' | 'contextsForRecords' | 'delegatedAdminGate' | 'foldFieldRequiredPermissions' | 'getObjectSecurityMeta' | 'logger' | 'permissionEvaluator' | 'ql' | 'readRowById' | 'resolveHopWithheldFields' | 'resolveKernelService' | 'resolvePermissionSetsForContext' | 'resolvePreImageFloorDrop' | 'resolveSharingReadFilter' | 'resolveSharingWriteVerdict' | 'resolveWriteScopeForSharing' | 'tenancyPosture'>;
 
 /**
  * The `security/explain` answer for a caller: the body both explain doors
@@ -716,8 +718,29 @@ async function explainForCallerSettledOnce(
   };
   // [#42434] Each operation is evaluated as the singular call evaluates it,
   // against the context settled once above, and settled on its own.
-  const evaluate = (op: ExplainOperation): Promise<ExplainDecision> => recordIds
-    ? explainRecordsForAsker(depsFor(undefined), (rid) => depsFor(rid), { object, operation: op, context: targetContext }, recordIds, asker)
-    : explainAccessForAsker(depsFor(recordId), { object, operation: op, context: targetContext, recordId }, asker);
+  // [ADR-0105 D4] A named record is explained as the operation judges it: by
+  // the grants the principal holds in the record's own organization.
+  const evaluate = async (op: ExplainOperation): Promise<ExplainDecision> => {
+    const reach = op === 'read' ? 'find' : 'update';
+    if (!recordIds) {
+      const context = recordId === undefined
+        ? targetContext
+        : await this.contextForRecord(object, recordId, reach, targetContext);
+      return explainAccessForAsker(depsFor(recordId), { object, operation: op, context, recordId }, asker);
+    }
+    const explained = (context: any, ids: readonly string[]) =>
+      explainRecordsForAsker(depsFor(undefined), (rid) => depsFor(rid), { object, operation: op, context }, ids, asker);
+    const contexts = await this.contextsForRecords(object, recordIds, reach, targetContext);
+    if (contexts.every((context) => context === targetContext)) return explained(targetContext, recordIds);
+    const byContext = new Map<any, string[]>();
+    contexts.forEach((context, i) => byContext.set(context, [...(byContext.get(context) ?? []), recordIds[i]]));
+    const decision = await explained(targetContext, []);
+    const recordOf = new Map<string, NonNullable<ExplainDecision['records']>[number]>();
+    for (const [context, ids] of byContext) {
+      const { records } = await explained(context, ids);
+      ids.forEach((id, i) => { if (records?.[i]) recordOf.set(id, records[i]); });
+    }
+    return { ...decision, records: recordIds.map((id) => recordOf.get(id)!) };
+  };
   return Promise.allSettled(operations.map(evaluate));
 }

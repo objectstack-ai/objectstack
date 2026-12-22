@@ -1571,6 +1571,8 @@ function bindRecordFileAccess(
         systemPermissions: grants.systemPermissions,
         org_user_ids: grants.org_user_ids,
         accessible_org_ids: grants.accessible_org_ids,
+        // [ADR-0105 D4] What the person holds in each of them beside this one.
+        ...(grants.organization_grants ? { organization_grants: grants.organization_grants } : {}),
         ...(grants.tabPermissions ? { tabPermissions: grants.tabPermissions } : {}),
         ...(grants.posture ? { posture: grants.posture } : {}),
         ...(grants.audience ? { audience: grants.audience } : {}),

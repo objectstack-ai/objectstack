@@ -186,6 +186,9 @@ export class ScopedContextFacet {
       // [ADR-0150 D3] Which package's set each of those names is, carried with
       // them and only with them.
       ...(needsGrants && grants.permissionSetAddresses ? { permissionSetAddresses: grants.permissionSetAddresses } : {}),
+      // [ADR-0105 D4] What the person holds in their other organizations, by
+      // the same rule.
+      ...(needsGrants && grants.organization_grants ? { organization_grants: grants.organization_grants } : {}),
       // [ADR-0151 D3] An AI service account is the agent principal of its own
       // calls, holding no system permission.
       ...(needsGrants && grants.principalKind ? { principalKind: grants.principalKind, systemPermissions: [] } : {}),

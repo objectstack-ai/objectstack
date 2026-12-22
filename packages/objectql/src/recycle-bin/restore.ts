@@ -92,6 +92,7 @@ import { SummaryRecomputeError, type SummaryRecomputeFailure } from '../summary-
 import { displayLabels } from '../duplicate-record-error.js';
 import type { ValidationMessageContext } from '../validation/record-validator.js';
 import { resolveTenantFieldName } from '../tenancy/system-write-organization.js';
+import { addressedOrganizationOf } from './capture.js';
 import { recycleBinCallRefusal, recycleBinWallDenies } from './purge.js';
 
 /**
@@ -506,7 +507,7 @@ export async function restoreRecycleBinEntry(
   const binDriver = this.getDriver(RECYCLE_BIN_OBJECT);
   const found = ((await binDriver.find(
     RECYCLE_BIN_OBJECT,
-    { object: RECYCLE_BIN_OBJECT, where: { id: entryId }, fields: ['id', 'object_name', 'record_id', 'snapshot', 'deleted_by', 'deleted_at'], limit: 1 },
+    { object: RECYCLE_BIN_OBJECT, where: { id: entryId }, fields: ['id', 'object_name', 'record_id', 'snapshot', 'deleted_by', 'deleted_at', 'organization_id'], limit: 1 },
     this.buildDriverOptions(RECYCLE_BIN_OBJECT, context),
   )) ?? []) as Array<Record<string, unknown>>;
   const entry = found[0];
@@ -514,7 +515,7 @@ export async function restoreRecycleBinEntry(
   if (options?.object !== undefined && entry.object_name !== options.object) return null;
   const id = String(entry.id);
   const snapshot = readSnapshot(id, entry.snapshot);
-  const opCtx: OperationContext = { object: entry.object_name, operation: 'restore', options: { context }, context };
+  const opCtx: OperationContext = { object: entry.object_name, operation: 'restore', options: { context }, context, ...addressedOrganizationOf(entry) };
   return await this.executeWithMiddleware(opCtx, async () => {
     if (recycleBinWallDenies.call(this, opCtx.context, opCtx.tenantLayer0Verdict)) return null;
     await assertCallerMayRestoreEntry.call(this, { id, object: entry.object_name as string, deletedBy: entry.deleted_by }, opCtx.context);

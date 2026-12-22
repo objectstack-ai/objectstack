@@ -66,6 +66,9 @@ export interface AuthoredRowWriteHost {
   collectRLSPolicies: SecurityPlugin['collectRLSPolicies'];
   computeLayeredRlsFilter: SecurityPlugin['computeLayeredRlsFilter'];
   resolvePermissionSetsForContext: SecurityPlugin['resolvePermissionSetsForContext'];
+  contextForRecord: SecurityPlugin['contextForRecord'];
+  getAuthoredRowWriteFilter: SecurityPlugin['getAuthoredRowWriteFilter'];
+  scopePerOrganization: SecurityPlugin['scopePerOrganization'];
 }
 
 /**
@@ -194,7 +197,7 @@ async function authoredRowWriteLayers(
 
 /** The body of `SecurityPlugin#checkAuthoredRowWrite`; the method's docblock there is its contract. */
 export async function checkAuthoredRowWrite(
-  this: Pick<AuthoredRowWriteHost, 'collectRLSPolicies' | 'computeLayeredRlsFilter' | 'logger' | 'ql' | 'resolvePermissionSetsForContext'>,
+  this: Pick<AuthoredRowWriteHost, 'collectRLSPolicies' | 'computeLayeredRlsFilter' | 'contextForRecord' | 'logger' | 'ql' | 'resolvePermissionSetsForContext'>,
   object: string,
   recordId: string,
   operation: AuthoredRowWriteOperation,
@@ -204,7 +207,9 @@ export async function checkAuthoredRowWrite(
     if (!object || recordId == null || recordId === '') return 'abstain';
     if (operation !== 'update' && operation !== 'delete') return 'abstain';
     if (!this.ql) return 'abstain';
-    const layers = await authoredRowWriteLayers.call(this, object, operation, context);
+    // [ADR-0105 D4] Judged by the grants of the record's own organization.
+    const judged = context?.userId ? await this.contextForRecord(object, recordId, operation, context) : context;
+    const layers = await authoredRowWriteLayers.call(this, object, operation, judged);
     if (layers == null) return 'abstain';
     const { layer0, layer1 } = layers;
 
@@ -245,7 +250,7 @@ export async function checkAuthoredRowWrite(
  * is the answer that widens nothing (the sharing middleware keeps its scope).
  */
 export async function getAuthoredRowWriteFilter(
-  this: Pick<AuthoredRowWriteHost, 'collectRLSPolicies' | 'computeLayeredRlsFilter' | 'logger' | 'resolvePermissionSetsForContext'>,
+  this: Pick<AuthoredRowWriteHost, 'collectRLSPolicies' | 'computeLayeredRlsFilter' | 'getAuthoredRowWriteFilter' | 'logger' | 'resolvePermissionSetsForContext' | 'scopePerOrganization'>,
   object: string,
   operation: AuthoredRowWriteOperation,
   context?: any,
@@ -253,6 +258,10 @@ export async function getAuthoredRowWriteFilter(
   try {
     if (!object) return undefined;
     if (operation !== 'update' && operation !== 'delete') return undefined;
+    // [ADR-0105 D4] An organization whose grants admit nothing contributes no arm.
+    const perOrganization = await this.scopePerOrganization(object, operation, context, async (faceContext) =>
+      (await this.getAuthoredRowWriteFilter(object, operation, faceContext)) ?? null);
+    if (perOrganization) return perOrganization.filter ?? undefined;
     const layers = await authoredRowWriteLayers.call(this, object, operation, context);
     if (layers == null) return undefined;
     const { layer0, layer1 } = layers;

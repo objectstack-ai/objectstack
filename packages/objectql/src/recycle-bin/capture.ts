@@ -92,6 +92,12 @@ const MISSING_BIN_NOTICE = 'missing-bin';
 /** How many ids one snapshot read names: the cascade walk's own `$in` batch. */
 const SNAPSHOT_READ_BATCH = 500;
 
+/** [ADR-0105 D4] `OperationContext.addressedOrganizationId` for a verb that acts on one entry, as a context fragment. */
+export function addressedOrganizationOf(entry: Record<string, unknown>): { addressedOrganizationId?: string } {
+  const organizationId = entry.organization_id;
+  return typeof organizationId === 'string' && organizationId !== '' ? { addressedOrganizationId: organizationId } : {};
+}
+
 /**
  * The engine's system-insert organization resolver
  * (`MiddlewareAndContextFacet.resolveSystemInsertOrganization`, ADR-0131 D9):

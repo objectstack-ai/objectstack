@@ -90,7 +90,7 @@ import { isPlatformOwnershipFloorPolicy } from './platform-ownership-policies.js
 import { modifyAllOwnerWriteTerm } from './modify-all-owner-delete-term.js';
 import { openModelEditGrantStands, withOpenModelEditGrant, writeAllowAdmitsRow } from './record-access-beside-authored-update.js';
 import { rlsOperationForVerb } from './lifecycle-verb-rls-operation.js';
-import { noteResolverStagedKeys, policiesReadCurrentUserKey, stageDeclaredMembershipKeys } from './object-membership-keys.js';
+import { noteResolverStagedKeys, noteStagedOnBag, policiesReadCurrentUserKey, stageDeclaredMembershipKeys } from './object-membership-keys.js';
 import { stageKernelQueues } from './kernel-queue-membership.js';
 import {
   computeTenantLayer0Verdict,
@@ -1004,6 +1004,9 @@ async function resolveAndStage(
   // [#25234] Which keys the resolver supplied, so a key a declaration claims
   // too can be withdrawn from the bag (one namespace, neither source wins).
   noteResolverStagedKeys(context, staged);
-  if (Object.keys(bag).length > 0) context.rlsMembership = bag;
+  if (Object.keys(bag).length > 0) {
+    noteStagedOnBag(bag, staged, context.rlsMembership);
+    context.rlsMembership = bag;
+  }
   return true;
 }

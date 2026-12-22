@@ -309,6 +309,14 @@ export interface FlowUserGrants {
    * resolver that omits it leaves the names to resolve caller-less.
    */
   permissionSetAddresses?: SeededRunContext['permissionSetAddresses'];
+  /**
+   * [ADR-0105 D4] What the user holds in their organizations beside
+   * {@link tenantId} (`resolveUserAuthzGrants`' own field). Run setup seeds it
+   * beside {@link permissions} ({@link SeededRunContext.organization_grants}). A
+   * resolver that omits it leaves the rows of those organizations to the member
+   * baseline.
+   */
+  organization_grants?: SeededRunContext['organization_grants'];
   tenantId?: string;
   /**
    * The user's peers in the organization the resolver was asked about, the

@@ -2735,6 +2735,9 @@ export class AutomationServicePlugin implements Plugin {
                         // the organization wall judges the run as it judges
                         // the user's own request.
                         accessible_org_ids: grants.accessible_org_ids,
+                        // [ADR-0105 D4] What the user holds in each of them
+                        // beside the run's organization.
+                        ...(grants.organization_grants ? { organization_grants: grants.organization_grants } : {}),
                         // The email the request path seeds through this same
                         // resolver (the user's `sys_user` email), so a row
                         // policy reading `current_user.email` resolves for the
