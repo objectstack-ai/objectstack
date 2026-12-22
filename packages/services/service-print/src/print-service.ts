@@ -36,7 +36,9 @@ import type { PrincipalSessionMinter, PrintSession } from './principal-session.j
  *     that failed its last probe, with everything else composed, is probed
  *     once more AFTER step 4 — so even that probe never starts a browser
  *     before every other refusal has had its say.
- *  3. **The page.** The request names the page it expects; it must exist
+ *  3. **The page.** The request names the page it expects. Where two installed
+ *     apps each ship a page of that name, it is the page of the request's own
+ *     app ({@link requestedPage}). It must exist
  *     (`RESOURCE_NOT_FOUND` / `404`), be a record page of the record's object,
  *     and declare `print` (`VALIDATION_ERROR` / `400` for each). Any print page
  *     of the object prints, the default record page or another one: the
@@ -229,6 +231,45 @@ function nonEmptyString(value: unknown): value is string {
  */
 function isRecordPageOf(page: Record<string, unknown>, object: string): boolean {
   return page.type === 'record' && page.object === object;
+}
+
+/** The package a registered item belongs to (`_packageId`), when it names one. */
+function packageOf(item: unknown): string | undefined {
+  const id = (item as { _packageId?: unknown } | null | undefined)?._packageId;
+  return nonEmptyString(id) ? id : undefined;
+}
+
+/**
+ * The page the request names, as its app has it. Page names are unique within
+ * a package, not across packages, so a read by bare name answers the page of
+ * the app installed first.
+ *
+ * `req.app` is a package id or an app name (the console's `matchAppBySegment`
+ * takes both). An app's name is read from the registry, whose item states the
+ * package it belongs to; a segment that names no app is taken as a package id.
+ *
+ * The console draws a named page from the pages bound to the record's object,
+ * so a page of that name on another object never stands in its way. Hence the
+ * first of these that is a record page of the object:
+ *
+ *  1. the app's own page. This read answers the environment's page, or the
+ *     app's customized one, before the shipped one, and another package's when
+ *     the app's package holds none of the name;
+ *  2. the page of the package that ships the object, for an app that opens
+ *     another app's records;
+ *  3. the page read by bare name.
+ *
+ * With none, the first answer is returned for the caller to refuse. A record
+ * page of the object that declares no `print` is an answer, not a miss: the
+ * app's page is refused rather than another app's printed in its place.
+ */
+function requestedPage(registry: PrintEngine['registry'], req: ValidRequest): Record<string, unknown> | undefined {
+  const read = (packageId?: string) => registry.getItem<Record<string, unknown>>('page', req.page, packageId);
+  const own = read(packageOf(registry.getItem('app', req.app)) ?? req.app);
+  for (const page of [own, read(packageOf(registry.getObject(req.object))), read()]) {
+    if (page && typeof page === 'object' && isRecordPageOf(page, req.object)) return page;
+  }
+  return own;
 }
 
 /**
@@ -477,7 +518,7 @@ export class PrintService implements IPrintService, IPrintDoorService {
   }
 
   private refuseUnlessPrintPage(engine: PrintEngine, req: ValidRequest): Record<string, unknown> {
-    const page = engine.registry.getItem<Record<string, unknown>>('page', req.page);
+    const page = requestedPage(engine.registry, req);
     if (!page || typeof page !== 'object') {
       printRefusal('RESOURCE_NOT_FOUND', 404, `There is no page named '${req.page}'.`);
     }
