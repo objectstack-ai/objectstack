@@ -206,4 +206,16 @@ describe('endpoints of a module the server boots with', () => {
     expect((await session.server.apiAs(session.admin, 'POST', '/data/beta_item', { name: 'from beta' })).status).toBe(201);
     await contested();
   }, 300_000);
+
+  it('a boot from a configuration that carries `packages[]` serves its modules\' endpoints too', async () => {
+    const dir = mkdtempSync(join(root, 'config-'));
+    const server = await bootStack({
+      manifest: HOST, packages: [{ manifest: { ...HOST, objects: [object('host_item')] } }, { manifest: BETA }],
+    } as never, { hostRoot: dir, automation: true } as never);
+    booted.push(server);
+    const session = { server, admin: await server.signIn(), member: await server.signUp('m5@example.com', 'Passw0rd!x9', 'Member') };
+    expect(await callers(session, 'beta/items')).toEqual(SERVED);
+    expect(await anonymous(session, 'beta/open')).toBe('403 PERMISSION_DENIED');
+    expect(await announced(session, 'beta')).toEqual(both('beta_host', 'beta_items', 'beta_open'));
+  }, 300_000);
 });
