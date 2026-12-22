@@ -59,6 +59,8 @@ import { I18nProvider } from '@object-ui/i18n';
 import { globalUndoManager } from '@object-ui/core';
 import { useAction } from '@object-ui/react';
 import { ConsoleActionRuntimeProvider } from '../useConsoleActionRuntime';
+// The source's `import()` target, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 
 const ZH = { defaultLanguage: 'zh', detectBrowserLanguage: false } as const;
 const EN = { defaultLanguage: 'en', detectBrowserLanguage: false } as const;

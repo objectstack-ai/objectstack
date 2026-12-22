@@ -93,6 +93,11 @@ import { toast } from 'sonner';
 import { I18nProvider } from '@object-ui/i18n';
 import { globalUndoManager, type UndoableOperation } from '@object-ui/core';
 import { AppContent } from '../AppContent';
+// The source's `import()` targets, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 
 const ZH = { defaultLanguage: 'zh', detectBrowserLanguage: false } as const;
 const EN = { defaultLanguage: 'en', detectBrowserLanguage: false } as const;

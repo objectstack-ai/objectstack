@@ -118,6 +118,8 @@ import { I18nProvider } from '@object-ui/i18n';
 import { globalUndoManager, type ActionDef } from '@object-ui/core';
 import { MetadataCtx } from '@object-ui/react';
 import { RecordDetailView } from './RecordDetailView';
+// The source's `import()` target, paid at collection (check:test-source-alias).
+import '@objectstack/formula/eval-permissions';
 
 const OBJECT_NAME = 'crm_call';
 const RECORD_ID = 'rec-call-1';
