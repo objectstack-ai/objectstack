@@ -62,6 +62,8 @@ interface Case {
   lang: keyof typeof COPY;
   exportGrant: boolean;
   name?: string;
+  /** The page's direction; left to right when absent. */
+  dir?: 'rtl';
 }
 
 const ENTRY = '\0list-view-name-room:entry';
@@ -109,7 +111,7 @@ function Bar() {
   const t = (key, opts) => (key === 'console.objectView.importExport' ? copy.io : (opts && opts.defaultValue) ?? key);
   const actions = copy.actions.slice(0, c.actions ?? 3).map((label, i) => ({ name: 'act_' + i, label, type: 'script', target: 'noop', locations: ['list'] }));
   const name = c.name ?? copy.name;
-  return h('div', { id: 'frame', className: '@container/list bg-background', style: { width: c.frame + 'px' } },
+  return h('div', { id: 'frame', dir: c.dir, className: '@container/list bg-background', style: { width: c.frame + 'px' } },
     h('div', { id: 'row', className: ROW.TOOLBAR_ROW + ' ' + ROW.TOOLBAR_ROW_LEADING_PHONE },
       h('div', { className: ROW.TOOLBAR_LEFT_GROUP_LEADING },
         h('div', { className: ROW.TOOLBAR_LEADING, 'data-testid': 'list-toolbar-leading' },
@@ -358,6 +360,26 @@ test.describe('the open view\'s name is readable in a full view bar (objectstack
       const drawn = r.acts.join(' | ');
       expect(drawn).toBe(seen.get(width) ?? drawn);
       seen.set(width, drawn);
+    }
+  });
+
+  test('in a right-to-left page every act folded on the way down comes back on the way up', async ({ page }) => {
+    test.setTimeout(120_000);
+    const compiled = await mount(page, { frame: 1600, lang: 'en', exportGrant: true, dir: 'rtl' });
+    expect(await page.getByTestId('list-toolbar-leading').evaluate((el) => getComputedStyle(el.parentElement!).direction), 'CONTROL: the row is laid out right to left').toBe('rtl');
+    const down = new Map<number, string[]>();
+    for (const width of [1600, 1100, 900, 700, 500]) {
+      await set(page, { frame: width });
+      await styleUntilStable(page, compiled);
+      const r = await read(page);
+      expect(named(r), `the name has ${r.name.box} of ${r.name.content} px at ${width}`).toBe(true);
+      down.set(width, r.acts);
+    }
+    expect(down.get(1600), 'CONTROL: a wide bar folds nothing').toContain(COPY.en.io);
+    expect(down.get(500), 'CONTROL: a narrow bar folds every button but New').toEqual(['\u22ef', COPY.en.create]);
+    for (const width of [700, 900, 1100, 1600]) {
+      await set(page, { frame: width });
+      expect((await read(page)).acts, `widened to ${width}`).toEqual(down.get(width));
     }
   });
 

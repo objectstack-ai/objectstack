@@ -33,6 +33,8 @@ const SETTINGS = 100;
 
 let listWidth = 0;
 let nameWidth = 0;
+/** The page reads right to left: every box is mirrored in the list. */
+let rtl = false;
 let observers: Array<{ callback: () => void; targets: Element[] }> = [];
 
 const inEnd = () => [...document.querySelectorAll<HTMLElement>('[data-testid="list-view-bar-end"] button')];
@@ -60,10 +62,12 @@ const resize = async (width: number) => { listWidth = width; await relayout(); }
 beforeEach(() => {
   observers = [];
   nameWidth = 58;
+  rtl = false;
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) { return box(this).width; });
   vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(function (this: HTMLElement) { return box(this).scroll ?? box(this).width; });
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-    const { width, right } = box(this);
+    const { width, right: end } = box(this);
+    const right = rtl ? listWidth - end + width : end;
     return { width, right, left: right - width, x: 0, y: 0, top: 0, bottom: 28, height: 28, toJSON: () => ({}) } as DOMRect;
   });
   vi.spyOn(HTMLElement.prototype, 'getClientRects').mockImplementation(() => [{}] as unknown as DOMRectList);
@@ -93,7 +97,7 @@ function Bar({ actions = ACTIONS, name = 'All Tasks', pinned, t: translate = t }
   return (
     <MemoryRouter>
       <ActionProvider>
-        <div data-testid="list" className="@container/list">
+        <div data-testid="list" className="@container/list" style={{ direction: rtl ? 'rtl' : 'ltr' }}>
           <div data-testid="group">
             <div data-testid="list-toolbar-leading">
               <button type="button" data-testid="list-view-switcher"><span data-testid="list-view-switcher-label">{name}</span></button>
@@ -172,6 +176,19 @@ describe('the view bar folds its acts until the open view\'s name has its due (o
   it('each act comes back at the width that has room for it, and not a pixel before', async () => {
     listWidth = 300;
     render(<Bar />);
+    await resize(whole() - CONTROL - 1);
+    expect(label(drawn())).toEqual(['Recalculate', 'Assign', '⋯', 'New']);
+    await resize(whole() - CONTROL);
+    expect(label(drawn())).toEqual(['Recalculate', 'Assign', 'Archive', '⋯', 'New']);
+    await resize(whole());
+    expect(label(drawn())).toHaveLength(6);
+  });
+
+  it('in a right-to-left page each act comes back at that same width', async () => {
+    rtl = true;
+    listWidth = 300;
+    render(<Bar />);
+    expect(label(drawn())).toEqual(['⋯', 'New']);
     await resize(whole() - CONTROL - 1);
     expect(label(drawn())).toEqual(['Recalculate', 'Assign', '⋯', 'New']);
     await resize(whole() - CONTROL);

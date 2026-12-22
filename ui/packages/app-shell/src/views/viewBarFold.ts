@@ -48,9 +48,12 @@ function readName(list: HTMLElement): NameReading | null {
     // (`display: contents`, below `sm`, where these acts are not drawn) has none.
     if (group.getClientRects().length === 0) return null;
     // What follows the group's last control is free, and past its edge is owed.
-    let end = -Infinity;
-    for (const child of group.children) end = Math.max(end, child.getBoundingClientRect().right);
-    const free = group.getBoundingClientRect().right - end - group.scrollLeft;
+    // Right to left, the last control is the leftmost, and `scrollLeft` is 0 or negative.
+    const box = group.getBoundingClientRect();
+    const controls = [...group.children].filter((c) => c.getClientRects().length > 0).map((c) => c.getBoundingClientRect());
+    const free = getComputedStyle(group).direction === 'rtl'
+        ? Math.min(...controls.map((c) => c.left)) - box.left + group.scrollLeft
+        : box.right - Math.max(...controls.map((c) => c.right)) - group.scrollLeft;
     const due = Math.min(label.scrollWidth, VIEW_NAME_READABLE_WIDTH);
     // A trigger squeezed under its icon and count overflows itself too.
     const clipped = trigger.scrollWidth - trigger.clientWidth;
