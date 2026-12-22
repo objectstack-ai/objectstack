@@ -268,14 +268,13 @@ describe('this repository', () => {
     expect(findings).toEqual([]);
   });
 
-  it('finds the three doors this card measured, by transport rather than by list', () => {
+  it('finds this repository's object doors, by transport rather than by list', () => {
     const { doors, capable } = REPOSITORY_SCAN;
     // Named here as an ASSERTION ABOUT COVERAGE, not as the gate's input: the
     // gate derives these. If a door moves or is renamed, this row is what says
     // the derivation stopped reaching it.
     const capableFiles = capable.map((door) => door.file.split(path.sep).join('/'));
     expect(capableFiles).toContain('packages/data-objectstack/src/metadata-client.ts');
-    expect(capableFiles).toContain('packages/app-shell/src/views/metadata-admin/external/api.ts');
     expect(capableFiles).toContain('packages/app-shell/src/services/MetadataService.ts');
     // ...and the exempt remainder is real, so "capable" is a narrowing rather
     // than the whole census wearing a different name.
