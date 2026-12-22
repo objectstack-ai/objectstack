@@ -73,6 +73,7 @@ import { jsonMembershipUnsupportedOnOracleError } from './sql-driver-predicate-e
 import { oneTypeList, presentRecordKey } from './exact-integer-read.js';
 import { assertExactKeyText } from './sql-driver-federated-key-text.js';
 import type { ReadPresentationKind } from './sql-driver-top-level.js';
+import { objectOf } from './builder-object.js';
 import type { SqlDriver } from './sql-driver.js';
 import { isDateOnInstantColumn, mysqlCalendarDaySql, sqliteCalendarDaySql, utcCalendarDaySql } from './date-on-instant-column.js';
 
@@ -167,6 +168,8 @@ export class FilterHelpersFacet {
 
   /** The body of `SqlDriver#coercionKey`; the method's docblock there is its contract. */
   static coercionKey(this: Pick<FilterHelpersHost, 'objectByPhysicalTable' | 'tableNameForBuilder'>, builder: any): string | null {
+    const object = objectOf(builder);
+    if (object !== undefined) return object;
     const physical = this.tableNameForBuilder(builder);
     if (physical == null) return null;
     return this.objectByPhysicalTable[physical] ?? physical;

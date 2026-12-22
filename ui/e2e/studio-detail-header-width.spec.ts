@@ -19,8 +19,9 @@ import { uiRoot } from '../scripts/ui-root.mjs';
  * pins the fold's ORDER against stubbed widths; this page proves the real row
  * computes it: on a wide column everything is whole in the row, on a narrow
  * one the identity chips (type, package, api name) leave for ⋯ first, then the
- * position text, the title keeps its readable width, and no box leaves the
- * row. The bundling follows `e2e/studio-item-header-title-width.spec.ts`.
+ * position text, then (objectstack#42964) the primary button and ⋯ take a line
+ * under the title, the title keeps its readable width, and no box leaves the
+ * row, also where the actions alone are wider than it. The bundling follows `e2e/studio-item-header-title-width.spec.ts`.
  *
  * ## What is real here and what is a fixture
  *
@@ -29,8 +30,8 @@ import { uiRoot } from '../scripts/ui-root.mjs';
  * the real Tailwind theme compiled for the classes on the page.
  *
  * FIXTURES: the props (an object "Lead" from package "CRM", a draft status, a
- * five-name list with the current item third, a "Publish" primary button and
- * one ⋯ item); the row width is set by the box around the header (its 24 px
+ * five-name list with the current item third, a "Publish" primary button, or
+ * the three a permission set or a page with a draft shows, and one ⋯ item); the row width is set by the box around the header (its 24 px
  * side padding included), not by the console's rail and aside; fonts are
  * whatever Chromium falls back to, so the assertions are relations (folded or
  * whole, inside the row), never one font's pixels.
@@ -75,6 +76,7 @@ import { DropdownMenuItem } from ${JSON.stringify(COMPONENTS)};
 import { StudioDetailHeader } from ${JSON.stringify(DETAIL_HEADER)};
 
 const h = React.createElement;
+const button = (id, label) => h('button', { key: id, type: 'button', 'data-testid': id, className: 'inline-flex h-7 shrink-0 items-center rounded-md bg-primary px-2.5 text-xs font-medium text-primary-foreground' }, label);
 const Icon = (props) => h('svg', { ...props, viewBox: '0 0 16 16', 'aria-hidden': 'true' }, h('rect', { x: 2, y: 2, width: 12, height: 12 }));
 
 createRoot(document.getElementById('root')).render(
@@ -91,7 +93,9 @@ createRoot(document.getElementById('root')).render(
       sequence: { names: ['account', 'contact', 'lead_qualification', 'opportunity', 'task'], current: 'lead_qualification' },
       onOpenItem: (name) => { window.__opened = name; },
       onClose: () => { window.__closed = (window.__closed ?? 0) + 1; },
-      primaryAction: h('button', { type: 'button', 'data-testid': 'probe-primary', className: 'inline-flex h-7 shrink-0 items-center rounded-md bg-primary px-2.5 text-xs font-medium text-primary-foreground' }, 'Publish'),
+      primaryAction: window.__crowded
+        ? h('div', { className: 'flex shrink-0 items-center gap-2' }, button('probe-discard', 'Discard the draft'), button('probe-explain', 'Explain who has access'), button('probe-primary', 'Save and publish'))
+        : button('probe-primary', 'Publish'),
       menu: h(DropdownMenuItem, { 'data-testid': 'probe-delete' }, 'Delete'),
     })),
 );
@@ -162,6 +166,10 @@ interface Reading {
   positionShown: boolean;
   /** The actions' fold stage, as the header marks it. */
   fold: string | null;
+  /** The actions are on a line of their own, under the title. */
+  ownLine: boolean;
+  /** Every button of the row lies inside it. */
+  buttonsInsideRow: boolean;
   /** Every box of the row lies inside it. */
   childrenInsideRow: boolean;
   /** ×, ‹, › and ⋯ are drawn inside the row. */
@@ -172,7 +180,7 @@ interface Reading {
 let bundle = '';
 
 /** Mount on a page whose stylesheet is there before the header, as in the console. */
-async function mount(page: Page, row: number): Promise<void> {
+async function mount(page: Page, row: number, crowded = false): Promise<void> {
   await page.setViewportSize({ width: row + HEADER_SIDE_PADDING, height: 400 });
   // First pass: collect the classes both forms of the header use.
   const compiled = new Set<string>();
@@ -181,9 +189,13 @@ async function mount(page: Page, row: number): Promise<void> {
     await page.setContent(
       `<!doctype html><html><head><style>html,body{margin:0}</style><style id="tailwind"></style></head><body><div id="root"></div></body></html>`,
     );
-    await page.evaluate((text) => {
-      document.getElementById('tailwind')!.textContent = text;
-    }, css);
+    await page.evaluate(
+      ([text, wide]) => {
+        document.getElementById('tailwind')!.textContent = text;
+        (window as unknown as { __crowded: boolean }).__crowded = wide;
+      },
+      [css, crowded] as const,
+    );
     await page.addScriptTag({ content: bundle, type: 'module' });
     await page.waitForSelector('[data-testid="studio-detail-title"]', { state: 'attached', timeout: 30_000 });
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
@@ -241,6 +253,10 @@ async function measure(page: Page): Promise<Reading> {
       inRow: { type: inRow('studio-detail-type'), package: inRow('studio-detail-package'), apiName: inRow('studio-item-api-name') },
       positionShown: !!position && position.getBoundingClientRect().width > 1,
       fold: actions.getAttribute('data-fold'),
+      ownLine:
+        actions.hasAttribute('data-own-line') &&
+        actions.getBoundingClientRect().top >= title.getBoundingClientRect().bottom,
+      buttonsInsideRow: Array.from(row.querySelectorAll('button')).every(inside),
       childrenInsideRow: boxes.every((el) => {
         const r = el.getBoundingClientRect();
         return r.left >= rowRect.left - 0.5 && r.right <= rowRect.right + 0.5;
@@ -253,8 +269,13 @@ async function measure(page: Page): Promise<Reading> {
   });
 }
 
-async function read(page: Page, row: number, testInfo: import('@playwright/test').TestInfo): Promise<Reading> {
-  await mount(page, row);
+async function read(
+  page: Page,
+  row: number,
+  testInfo: import('@playwright/test').TestInfo,
+  crowded = false,
+): Promise<Reading> {
+  await mount(page, row, crowded);
   const r = await measure(page);
   testInfo.annotations.push({ type: `studio-detail-header@${row}`, description: JSON.stringify(r) });
   process.stdout.write(`[studio-detail-header ${row}] ${JSON.stringify(r)}\n`);
@@ -273,6 +294,7 @@ test.describe('the Studio detail header at a wide and a narrow column (objectsta
     expect(r.inRow).toEqual({ type: true, package: true, apiName: true });
     expect(r.positionShown).toBe(true);
     expect(r.fold).toBeNull();
+    expect(r.ownLine).toBe(false);
     expect(r.title.clipped).toBe(false);
     expect(r.childrenInsideRow).toBe(true);
     expect(r.controlsInsideRow).toBe(true);
@@ -284,11 +306,13 @@ test.describe('the Studio detail header at a wide and a narrow column (objectsta
     const r = await read(page, 360, testInfo);
     expect(r.row.width).toBe(360);
     expect(r.inRow).toEqual({ type: false, package: false, apiName: false });
-    // Both of StudioItemHeader's stages are taken before the title is cut:
-    // the chips are in ⋯ and the position text is out of the row.
+    // Every stage of StudioItemHeader's is taken before the title is cut: the
+    // chips are in ⋯, the position text is out of the row, and the actions
+    // are under the title.
     expect(r.fold).toBe('labels');
     expect(r.positionShown).toBe(false);
-    expect(r.title.width).toBeGreaterThan(0);
+    expect(r.ownLine).toBe(true);
+    expect(r.title.width).toBeGreaterThan(80);
     expect(r.childrenInsideRow).toBe(true);
     expect(r.controlsInsideRow).toBe(true);
     expect(r.row.scrollWidth).toBeLessThanOrEqual(Math.ceil(r.row.width));
@@ -298,6 +322,23 @@ test.describe('the Studio detail header at a wide and a narrow column (objectsta
     const menu = page.getByRole('menu');
     await expect(menu.getByTestId('studio-item-header-folded-chips')).toContainText('CRM');
     await expect(menu.getByTestId('probe-delete')).toBeVisible();
+  });
+
+  test('a phone (342 px row), actions wider than the row: the title is readable and every button is inside (objectstack#42964)', async ({ page }, testInfo) => {
+    const r = await read(page, 342, testInfo, true);
+    expect(r.ownLine).toBe(true);
+    expect(r.title.width).toBeGreaterThan(80);
+    expect(r.buttonsInsideRow).toBe(true);
+    expect(r.childrenInsideRow).toBe(true);
+    expect(r.documentOverflowX).toBe(0);
+    // Each is what a tap at its centre hits.
+    for (const id of ['probe-discard', 'probe-explain', 'probe-primary', 'studio-detail-more', 'studio-detail-next']) {
+      await page.getByTestId(id).click({ trial: true });
+    }
+    // Widened, the same page goes back to one line with nothing folded.
+    await page.setViewportSize({ width: 1280 + HEADER_SIDE_PADDING, height: 400 });
+    await expect.poll(async () => (await measure(page)).ownLine).toBe(false);
+    expect((await measure(page)).fold).toBeNull();
   });
 
   test('narrow: the keyboard reaches ‹ ›, they step, and Esc triggers ×', async ({ page }, testInfo) => {

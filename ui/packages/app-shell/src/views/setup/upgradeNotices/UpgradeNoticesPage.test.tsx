@@ -17,7 +17,15 @@ import { MemoryRouter } from 'react-router-dom';
 
 const CRM = 'com.example.crm';
 
-const state = vi.hoisted(() => ({ canWrite: true, locale: 'zh-CN', answer: null as unknown }));
+const state = vi.hoisted(() => ({
+  canWrite: true,
+  locale: 'zh-CN',
+  answer: null as unknown,
+  /** The findings read when it is not `ready` (`failed`, `forbidden`). */
+  read: null as unknown,
+  suggestions: { state: 'read', rows: [] } as unknown,
+}));
+const refreshPositions = vi.hoisted(() => vi.fn(async () => undefined));
 const run = vi.hoisted(() => vi.fn());
 const keep = vi.hoisted(() => vi.fn());
 
@@ -41,9 +49,11 @@ vi.mock('../permission-sets/useSetupPermissionSets.js', () => ({
   }),
 }));
 vi.mock('../positions/useSetupPositions.js', () => ({
-  useSetupPositions: () => ({
-    positions: [{ name: 'crm_sales_rep', label: '销售代表' }, { name: 'crm_account_rep', label: '客户代表' }],
-    refresh: async () => undefined,
+  // As the real hook: the suggestions are read only for a caller who may decide them.
+  useSetupPositions: (opts: { canWrite: boolean }) => ({
+    positions: [{ name: 'crm_sales_rep', label: '销售代表' }, { name: 'crm_account_rep', label: '客户代表' }, { name: 'everyone', label: '全体成员' }],
+    suggestions: opts.canWrite ? state.suggestions : { state: 'idle' },
+    refresh: refreshPositions,
   }),
 }));
 
@@ -63,7 +73,7 @@ const ANSWER = {
 
 vi.mock('./useUpgradeFindings.js', () => ({
   useUpgradeFindings: (enabled = true) => ({
-    read: enabled ? { state: 'ready', answer: state.answer ?? ANSWER } : { state: 'off' },
+    read: !enabled ? { state: 'off' } : state.read ?? { state: 'ready', answer: state.answer ?? ANSWER },
     refresh: async () => undefined,
   }),
 }));
@@ -95,6 +105,8 @@ beforeEach(() => {
   state.canWrite = true;
   state.locale = 'zh-CN';
   state.answer = null;
+  state.read = null;
+  state.suggestions = { state: 'read', rows: [] };
   run.mockResolvedValue({ kind: 'done' });
   keep.mockResolvedValue({ kind: 'done' });
 });
@@ -285,5 +297,101 @@ describe('[#42617] a notice says its cell and values in the served catalog\'s wo
     expect(text()).toContain('「线索 × Restore own deleted」');
     expect(text()).toContain('「线索 × Read」：应用的默认是「Allowed」。你的设置是「Not allowed」');
     expect(text()).not.toMatch(/allowRestoreOwnDeleted|manageRecycleBin|viewAllFields|securityAccess/);
+  });
+});
+
+describe('[#42698] the sets apps suggest for every member, waiting for an administrator', () => {
+  const NONE = { apps: ANSWER.apps, planOnlyVendorAddedSets: [], findings: [] };
+  const suggestion = (id: string, set: string, extra: Record<string, unknown> = {}) => ({
+    id, package_id: CRM, permission_set_name: set, anchor: 'everyone', status: 'pending', ...extra,
+  });
+  const read = (...rows: unknown[]) => ({ state: 'read', rows });
+  const rows = () => screen.queryAllByTestId('upgrade-notices-suggestion').map((r) => r.dataset.set);
+
+  it('none waiting: the page is as it was, with and without upgrade notices', () => {
+    // Decided ones, and one for guests, are not waiting here.
+    state.suggestions = read(
+      suggestion('a', 'crm_sales_user', { status: 'confirmed', deployment_decision: true }),
+      suggestion('b', 'crm_quote_user', { status: 'dismissed' }),
+      suggestion('c', 'crm_guest', { anchor: 'guest' }),
+    );
+    draw();
+    expect(screen.queryByTestId('upgrade-notices-suggestions')).toBeNull();
+    expect(screen.getAllByTestId('upgrade-notice').length).toBeGreaterThan(0);
+    cleanup();
+    state.answer = NONE;
+    draw();
+    expect(screen.queryByTestId('upgrade-notices-suggestions')).toBeNull();
+    expect(screen.getByTestId('upgrade-notices-empty')).toHaveTextContent('没有升级提示');
+  });
+
+  it('one waiting: names the app and the set, leads to where it is decided, and the page never says there is nothing', () => {
+    state.answer = NONE;
+    state.suggestions = read(suggestion('a', 'crm_sales_user'));
+    draw();
+    const section = screen.getByTestId('upgrade-notices-suggestions');
+    expect(rows()).toEqual(['crm_sales_user']);
+    expect(section).toHaveTextContent('岗位「全体成员」');
+    expect(section).toHaveTextContent('销售用户');
+    expect(section).toHaveTextContent('CRM 建议把它给所有成员。接受前不会生效。');
+    expect(within(section).getByRole('link', { name: '去处理' })).toHaveAttribute(
+      'href',
+      '/apps/setup/component/security/access-directory/position/everyone/sets',
+    );
+    expect(screen.queryByTestId('upgrade-notices-empty')).toBeNull();
+  });
+
+  it('several waiting stand below the fail-open notices and above each app\'s, with one way in', () => {
+    state.suggestions = read(suggestion('a', 'crm_sales_user'), suggestion('b', 'hr_self_service', { package_id: 'com.example.hr' }));
+    draw();
+    expect(rows()).toEqual(['crm_sales_user', 'hr_self_service']);
+    // A set or an app with no label served is said by its name.
+    expect(screen.getAllByTestId('upgrade-notices-suggestion')[1]).toHaveTextContent('hr_self_servicecom.example.hr 建议');
+    expect(screen.getAllByTestId('upgrade-notices-suggestions-open')).toHaveLength(1);
+    const order = [...document.querySelectorAll('section')].map((s) => s.dataset.testid);
+    expect(order).toEqual(['upgrade-notices-attention', 'upgrade-notices-suggestions', 'upgrade-notices-app']);
+  });
+
+  it('a refused read says so with the server\'s sentence, offers another try, and keeps the upgrade notices', () => {
+    state.suggestions = { state: 'refused', sentence: 'platform operator only' };
+    draw();
+    const refused = screen.getByTestId('upgrade-notices-suggestions-refused');
+    expect(refused).toHaveTextContent('无法读取应用建议：platform operator only');
+    expect(screen.getByTestId('upgrade-notices-attention')).toBeInTheDocument();
+    expect(screen.getByTestId('upgrade-notices-app')).toBeInTheDocument();
+    fireEvent.click(within(refused).getByRole('button', { name: '重试' }));
+    expect(refreshPositions).toHaveBeenCalledTimes(1);
+  });
+
+  it('not read yet: the page waits instead of saying there is nothing', () => {
+    state.answer = NONE;
+    state.suggestions = { state: 'idle' };
+    draw();
+    expect(screen.queryByTestId('upgrade-notices-empty')).toBeNull();
+    expect(screen.getByTestId('upgrade-notices-loading')).toBeInTheDocument();
+  });
+
+  it('findings that could not be read do not hide the suggestions', () => {
+    state.read = { state: 'failed', message: 'boom' };
+    state.suggestions = read(suggestion('a', 'crm_sales_user'));
+    draw();
+    expect(screen.getByTestId('upgrade-notices-failed')).toHaveTextContent('boom');
+    expect(rows()).toEqual(['crm_sales_user']);
+  });
+
+  it('a caller who may not decide sees none of it', () => {
+    state.suggestions = read(suggestion('a', 'crm_sales_user'));
+    state.canWrite = false;
+    draw();
+    expect(screen.getByTestId('upgrade-notices-not-allowed')).toBeInTheDocument();
+    expect(rows()).toEqual([]);
+  });
+
+  it('en', () => {
+    installServedBundle(tables, 'en');
+    state.locale = 'en';
+    state.suggestions = read(suggestion('a', 'crm_sales_user'));
+    draw();
+    expect(within(screen.getByTestId('upgrade-notices-suggestions')).getByRole('link', { name: 'Review' })).toBeInTheDocument();
   });
 });

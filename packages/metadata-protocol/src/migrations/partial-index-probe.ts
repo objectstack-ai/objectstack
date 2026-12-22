@@ -718,7 +718,7 @@ export async function probeThenReplaceIndex(
 ): Promise<ProbeThenReplaceOutcome> {
     const family = catalogFamilyOf(client);
     // An index that already holds the wanted definition is left alone, with no
-    // DDL. Not on MySQL, whose arm compares the definition the probe built.
+    // DDL. MySQL's arm asks the same with its own, stricter comparison.
     if (table !== undefined && (family === 'postgres' || family === 'sqlite')) {
         const wantedSql = buildSql(indexName, client);
         const { verdict } = await readIndexStanding(exec, { table, indexName, wantedSql, client });
@@ -978,6 +978,49 @@ export function reportRetiredShadowColumn(
 }
 
 /**
+ * [#43078] Why this MySQL-family server cannot build an index over a functional
+ * key part, or `undefined` when nothing says it cannot. Read from the version:
+ * MariaDB has no functional key parts at any version, MySQL has them since
+ * 8.0.13. A version that cannot be read or parsed is no obstacle: the build is
+ * tried, and the server's own refusal answers.
+ */
+export async function readFunctionalKeyObstacle(exec: IndexExec): Promise<string | undefined> {
+    let version: string;
+    try {
+        const row = normalizeRows(await exec('SELECT VERSION() AS version'))[0];
+        version = String(row?.version ?? row?.VERSION ?? '');
+    } catch {
+        return undefined;
+    }
+    if (/mariadb/i.test(version)) return `the server is MariaDB (${version}), which has no functional key parts`;
+    const parsed = /^(\d+)\.(\d+)\.(\d+)/.exec(version);
+    if (!parsed) return undefined;
+    const [major, minor, patch] = parsed.slice(1).map(Number) as [number, number, number];
+    if (major * 10_000 + minor * 100 + patch >= 80_013) return undefined;
+    return `the server is MySQL ${version}, and functional key parts came with MySQL 8.0.13`;
+}
+
+/**
+ * [#43078] One spelling for a UNIQUE functional key, from the statement that
+ * builds it or from {@link MysqlIndexShape.definition}: MySQL stores the
+ * expression lower-cased, without spaces after commas, and its string literals
+ * as `_utf8mb4\'…\'`. `undefined` for a statement that keys anything else.
+ *
+ * ⛔ Equal must mean the same key. What is dropped is letter case, spaces, the
+ * charset introducer and the backslash before a quote; the only literal these
+ * statements carry is `''`. A server that spells it another way compares
+ * unequal, and then only pays for the probe.
+ */
+function comparableMysqlIndexKey(text: string): string | undefined {
+    const key = /^(?:CREATE UNIQUE INDEX `[^`]+` ON `[^`]+`|UNIQUE) (\(\(.*\)\))$/s.exec(text)?.[1];
+    return key
+        ?.replace(/\\'/g, "'")
+        .replace(/_\w+(?=')/g, '')
+        .replace(/\s+/g, '')
+        .toLowerCase();
+}
+
+/**
  * The same order on MySQL 8.0.13+, where the dialect-blind order cannot run at
  * all: MySQL has no `DROP INDEX IF EXISTS` and no `CREATE INDEX IF NOT EXISTS`,
  * so every statement of that order is `ER_PARSE_ERROR` there, each one logged
@@ -990,18 +1033,23 @@ export function reportRetiredShadowColumn(
  * 2. **The verdict is a read-back**, as on PostgreSQL: the probe's catalog
  *    definition is the target, and `'created'` is answered only when the real
  *    name reads back equal to it.
- * 3. **A real name that already holds the target is left alone.** The probe
- *    still runs (it is what proves the data still fits), but the real index is
- *    not dropped and rebuilt on every boot: a rebuild leaves the table without
- *    its key for the length of a DDL statement, and on this dialect each one
- *    is an online ALTER of the table.
+ * 3. **A real name that already holds the target is left alone**, and
+ *    [#43078] with no probe when the catalog already says so
+ *    ({@link comparableMysqlIndexKey}): the probe is DDL, which a server running
+ *    as a user without that right was refused on every boot, over an index that
+ *    was in place. A spelling the comparison does not know takes the probe, and
+ *    the real index is still not dropped and rebuilt: a rebuild leaves the table
+ *    without its key for the length of a DDL statement, and on this dialect each
+ *    one is an online ALTER of the table.
  *
  * After a replace, the hash-shadow column the previous index was keyed on is
  * retired ({@link retireMysqlShadowColumn}).
  *
- * A server with no functional key parts (MySQL before 8.0.13, MariaDB) refuses
- * the probe's CREATE with a syntax error — `'unsupported'` at `'probe'`,
- * nothing touched, exactly the verdict the dialect-blind order reached there.
+ * A server with no functional key parts (MySQL before 8.0.13, MariaDB) is
+ * `'unsupported'` at `'probe'` with nothing touched. [#43078] Its version says
+ * so ({@link readFunctionalKeyObstacle}) before the catalog is read, because
+ * those servers' `information_schema.statistics` has no `expression` column and
+ * the refused read was reported as the cause.
  */
 async function probeThenReplaceIndexMysql(
     exec: IndexExec,
@@ -1009,10 +1057,20 @@ async function probeThenReplaceIndexMysql(
 ): Promise<ProbeThenReplaceOutcome> {
     const unreadable = (detail: string): ProbeThenReplaceOutcome => ({ status: 'failed', detail, failedAt: 'probe' });
 
+    const wanted = comparableMysqlIndexKey(buildSql(indexName, client));
+    const obstacle = wanted === undefined ? undefined : await readFunctionalKeyObstacle(exec);
+    if (obstacle !== undefined) return { status: 'unsupported', detail: obstacle, failedAt: 'probe' };
+
     // Residue of a process that died mid-probe on an earlier boot.
     const residue = await readMysqlIndex(exec, table, probeIndexName);
     if ('error' in residue) return unreadable(residue.error);
     if (residue.shape !== undefined) await dropMysqlIndex(exec, table, probeIndexName);
+
+    const current = await readMysqlIndex(exec, table, indexName);
+    if ('error' in current) return unreadable(current.error);
+    if (current.shape !== undefined && wanted !== undefined && comparableMysqlIndexKey(current.shape.definition) === wanted) {
+        return { status: 'created' };
+    }
 
     try {
         await exec(buildSql(probeIndexName, client));
@@ -1028,8 +1086,6 @@ async function probeThenReplaceIndexMysql(
         return unreadable(`the probe index '${probeIndexName}' was created but its definition could not be read back`);
     }
 
-    const current = await readMysqlIndex(exec, table, indexName);
-    if ('error' in current) return unreadable(current.error);
     if (current.shape?.definition === target.shape.definition) return { status: 'created' };
 
     if (current.shape !== undefined) {

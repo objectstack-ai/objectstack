@@ -14,19 +14,30 @@ import {
   useRef,
   useSyncExternalStore,
 } from 'react';
-import { globalUndoManager, type UndoableOperation } from '@object-ui/core';
+import { captureUpdateUndoVersions, globalUndoManager, type UndoableOperation } from '@object-ui/core';
 
 export interface UseGlobalUndoOptions {
   /** DataSource to execute undo/redo operations. */
   dataSource?: {
     create(objectName: string, data: Record<string, unknown>): Promise<unknown>;
-    update(objectName: string, recordId: string, data: Record<string, unknown>): Promise<unknown>;
+    update(
+      objectName: string,
+      recordId: string,
+      data: Record<string, unknown>,
+      opts?: { ifMatch?: string },
+    ): Promise<unknown>;
     delete(objectName: string, recordId: string): Promise<unknown>;
   };
   /** Callback after successful undo. */
   onUndo?: (op: UndoableOperation) => void;
   /** Callback after successful redo. */
   onRedo?: (op: UndoableOperation) => void;
+  /**
+   * Callback when an undo or redo was refused because the record changed after
+   * the operation (objectstack#42809). Nothing was written, and the operation
+   * is off both stacks. Without it the refusal rejects the `undo` / `redo` call.
+   */
+  onConflict?: (op: UndoableOperation) => void;
 }
 
 function getSnapshot() {
@@ -56,30 +67,77 @@ function getCachedSnapshot() { return cachedSnapshot; }
 /** One mounted instance, as the undo/redo runners and the keyboard see it. */
 type OptionsRef = { readonly current: UseGlobalUndoOptions };
 
-async function executeOp(optionsRef: OptionsRef, op: UndoableOperation, data: Record<string, unknown>, mode: 'undo' | 'redo') {
+/** Run the operation's write; an `update` resolves the record it answered with. */
+async function executeOp(optionsRef: OptionsRef, op: UndoableOperation, mode: 'undo' | 'redo'): Promise<unknown> {
   const ds = optionsRef.current.dataSource;
-  if (!ds) return;
+  if (!ds) return undefined;
+  const data = mode === 'undo' ? op.undoData : op.redoData;
   const action = mode === 'undo'
     ? ({ create: 'delete', update: 'update', delete: 'create' } as const)[op.type]
     : op.type;
+  if (action === 'update') {
+    // objectstack#42809 — the version the record must still be at: the one this
+    // operation left it at (undo), or the one its undo left it at (redo).
+    const ifMatch = mode === 'undo' ? op.version : op.priorVersion;
+    return ifMatch
+      ? ds.update(op.objectName, op.recordId, data, { ifMatch })
+      : ds.update(op.objectName, op.recordId, data);
+  }
   if (action === 'delete') await ds.delete(op.objectName, op.recordId);
-  else if (action === 'update') await ds.update(op.objectName, op.recordId, data);
   else await ds.create(op.objectName, data);
+  return undefined;
 }
 
-async function runUndo(optionsRef: OptionsRef) {
-  const op = globalUndoManager.popUndo();
-  if (!op) return;
-  await executeOp(optionsRef, op, op.undoData, 'undo');
-  optionsRef.current.onUndo?.(op);
+/**
+ * The platform's 409 `CONCURRENT_UPDATE`, by its wire `code` or the adapter
+ * error's name: this package depends on no adapter.
+ */
+function isConcurrentUpdateError(err: unknown): boolean {
+  const e = err as { code?: unknown; name?: unknown } | null | undefined;
+  return e?.code === 'CONCURRENT_UPDATE' || e?.name === 'ConcurrentUpdateError';
 }
 
-async function runRedo(optionsRef: OptionsRef) {
-  const op = globalUndoManager.popRedo();
-  if (!op) return;
-  await executeOp(optionsRef, op, op.redoData, 'redo');
-  optionsRef.current.onRedo?.(op);
+/**
+ * The undo / redo still running, or `null`. They run one at a time: the version
+ * the next one sends is the one this one's write answers, so a second Ctrl+Z
+ * pressed before the first has landed waits for it.
+ */
+let running: Promise<void> | null = null;
+
+function inTurn(run: () => Promise<void>): Promise<void> {
+  const turn = running ? running.then(run) : run();
+  const settled: Promise<void> = turn.catch(() => undefined).then(() => {
+    if (running === settled) running = null;
+  });
+  running = settled;
+  return turn;
 }
+
+function runStep(optionsRef: OptionsRef, mode: 'undo' | 'redo'): Promise<void> {
+  return inTurn(async () => {
+    const op = mode === 'undo' ? globalUndoManager.popUndo() : globalUndoManager.popRedo();
+    if (!op) return;
+    let answer: unknown;
+    try {
+      answer = await executeOp(optionsRef, op, mode);
+    } catch (err) {
+      if (!isConcurrentUpdateError(err)) throw err;
+      globalUndoManager.discard(op);
+      const { onConflict } = optionsRef.current;
+      if (!onConflict) throw err;
+      onConflict(op);
+      return;
+    }
+    if (op.type === 'update') {
+      globalUndoManager.recordVersion(op, mode, captureUpdateUndoVersions(undefined, answer).version);
+    }
+    if (mode === 'undo') optionsRef.current.onUndo?.(op);
+    else optionsRef.current.onRedo?.(op);
+  });
+}
+
+const runUndo = (optionsRef: OptionsRef) => runStep(optionsRef, 'undo');
+const runRedo = (optionsRef: OptionsRef) => runStep(optionsRef, 'redo');
 
 // ── Keyboard shortcuts: ONE listener for the one shared stack (objectui#11081) ──
 //
@@ -142,6 +200,10 @@ function registerKeyboardInstance(optionsRef: OptionsRef): () => void {
  *
  * The returned `undo` / `redo` (e.g. a toast's Undo button) always run through
  * THIS instance's `dataSource` and callbacks.
+ *
+ * An undo or redo of an update is a guarded write: it sends the version the
+ * record was left at as `If-Match`, so a change made to the record since is
+ * kept, and `onConflict` is called instead of `onUndo` / `onRedo`.
  */
 export function useGlobalUndo(options: UseGlobalUndoOptions = {}) {
   const optionsRef = useRef(options);

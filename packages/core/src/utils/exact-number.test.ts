@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, expect, it } from 'vitest';
-import { exactNumberOf, isInexactInteger } from './exact-number.js';
+import { exactNumberOf, isInexactInteger, presentRecordKey } from './exact-number.js';
 
 describe('exactNumberOf: the number a decimal text names, only when no other text names it', () => {
   it.each([
@@ -23,5 +23,14 @@ describe('isInexactInteger', () => {
   it('is an integer outside the safe range, and nothing else', () => {
     expect([2 ** 53, -(2 ** 53), 1e21].map(isInexactInteger)).toEqual([true, true, true]);
     expect([2 ** 53 - 1, 0, 1.5, NaN, Infinity, '9007199254740993', 2n ** 60n, null].some(isInexactInteger)).toBe(false);
+  });
+});
+
+describe('presentRecordKey', () => {
+  it('is a number while one names the key exactly, else the key as stored', () => {
+    expect(['7', ' 7 ', '12.000', '9007199254740991'].map(presentRecordKey)).toEqual([7, 7, 12, Number.MAX_SAFE_INTEGER]);
+    expect(['9007199254740993', '-9007199254740993', 'abc', ''].map(presentRecordKey))
+      .toEqual(['9007199254740993', '-9007199254740993', 'abc', '']);
+    expect([7, null, undefined].map(presentRecordKey)).toEqual([7, null, undefined]);
   });
 });

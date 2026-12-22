@@ -60,6 +60,7 @@ import { REFERENCE_VALUE_TYPES, isComposedReadableIds } from '@objectstack/spec/
 import type { DriverOptions } from '@objectstack/spec/data';
 import type { FieldErrorCode } from '@objectstack/spec/api';
 import { validationFailure, VALIDATION_FAILED_STATUS } from '@objectstack/types';
+import { objectOf } from './builder-object.js';
 import { readableIdsLeafObject } from './readable-ids-leaf-object.js';
 import { withheldFilterError } from './sql-driver-top-level.js';
 import type { SqlDriver } from './sql-driver.js';
@@ -211,10 +212,13 @@ function sqliteKind(type: string): KeyColumn | undefined {
   return /^\s*(?:decimal|numeric)\s*\(\s*\d+\s*(?:,\s*0\s*)?\)\s*$/i.test(type) ? SQLITE_INTEGER : SQLITE_FRACTION;
 }
 
-/** `object`'s number columns, read once per table and knex client; `undefined` when the catalog did not answer. */
+/** The number columns of `object`, read once per table and knex client; `undefined` for a managed object, and when the catalog did not answer. */
 async function keyColumnsOf(host: KeyColumnHost, object: string, options?: DriverOptions): Promise<KeyColumns | undefined> {
   // No options: the root client is the cache's key, as the compile site reads it.
   const builder = host.getBuilder(object) as Knex.QueryBuilder;
+  // Only an external object is judged, and `getBuilder` marks its builder alone.
+  // On MySQL most filters carry some text, so a managed table must not cost a read.
+  if (objectOf(builder) === undefined) return undefined;
   const { client } = builder;
   let readings = readingsByClient.get(client);
   if (readings === undefined) readingsByClient.set(client, (readings = { byTable: new Map(), byObject: new Map() }));

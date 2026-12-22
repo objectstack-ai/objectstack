@@ -22,8 +22,9 @@
  *    sentence), and is returned as that answer, never re-worded here. Any
  *    other failure throws.
  *  - The confirm step reads a dry run, which runs the judgement made before any
- *    door (loose, target, the object judges, the set) and writes nothing, so a
- *    save-door judge can still refuse the real move. The confirm says so.
+ *    door (loose, target, the object judges, the permission-set owner, the set)
+ *    and writes nothing, so a save-door judge can still refuse the real move.
+ *    The confirm says so.
  */
 
 import type {

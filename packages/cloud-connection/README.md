@@ -175,6 +175,32 @@ the same three):
   removes. A relative path or a non-`http(s)` scheme is refused and named in
   the boot log, and no key is served.
 
+## A default logo per request
+
+`branding.logoUrl` on `GET /api/v1/runtime/config` is the logo the console, the
+sign-in page and link previews show. A host that serves many environments from
+one plugin cannot name their logos in the static `logoUrl` option, so it passes
+a resolver instead:
+
+```ts
+new RuntimeConfigPlugin({
+  resolveDefaultLogoUrl: async (c) => logoFor(c.req.header('host')), // your own lookup
+})
+```
+
+The first source that has a logo is served: the one saved in **Setup →
+Branding**, then the resolver, then the `logoUrl` option, then `OS_LOGO_URL`.
+With none, the console draws its built-in mark.
+
+- **Asked only when needed.** A request that has a Branding logo never calls the
+  resolver. `undefined` means "no logo for this request" and is not logged.
+- **Absolute `https:` only.** Any other address is refused and a throw is caught:
+  the deployment's own logo is served, and each of the two is logged once per
+  process.
+- **Public by definition.** The route is anonymous, so answer only a logo anyone
+  may see. Every console load waits for the answer: cache a remote lookup and
+  bound its wait.
+
 ## Boundary (open mechanism, closed intelligence)
 
 This package is **mechanism**: proxying a catalog, installing into the local

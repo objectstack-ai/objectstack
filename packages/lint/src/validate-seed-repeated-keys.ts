@@ -442,6 +442,26 @@ interface PackageWrittenRecord extends WrittenRecord {
 }
 
 /**
+ * [#39769] What two packages can do about a clash, in the words of the load's
+ * refusal (`crossSourceRemedy`, `@objectstack/metadata-protocol`). A masked
+ * column both set is refused without comparing the values, so giving it the
+ * same value is offered for the plain columns alone.
+ */
+function crossPackageRemedy(columns: readonly string[], masked: ComparableFields): string {
+  const plain = columns.filter((column) => !masked.has(column));
+  if (plain.length === columns.length) {
+    return 'Keep one value: one of the two packages stops setting the column on this record, gives it the same value, ' +
+      "or makes its dataset 'ignore'.";
+  }
+  if (plain.length === 0) {
+    return "Keep one value: one of the two packages stops setting the column on this record, or makes its dataset 'ignore'.";
+  }
+  const names = plain.map((column) => `'${column}'`).join(', ');
+  return 'Keep one value per column: one of the two packages stops setting the column on this record, or makes its ' +
+    `dataset 'ignore'. Giving both the same value settles ${names} only: a masked column is refused whatever its values.`;
+}
+
+/**
  * [#42086] The clashes between two package bodies of one composition, judged
  * by the union run once (never by a package's own run), in the load order:
  * dependency order, then `packages[]` where no dependency decides (ruling
@@ -534,8 +554,7 @@ function crossPackageClashes(stack: AnyRec): SeedRepeatedKeyFinding[] {
               `each value. The seed load keeps the value of ${first.label}, which stands earlier in the load ` +
               'order (dependency order, then packages[]), and refuses this record, naming both packages.',
             hint:
-              'Keep one value: one of the two packages stops setting the column on this record, gives it the same ' +
-              "value, or makes its dataset 'ignore'. Which value the load keeps follows the load order: a package " +
+              `${crossPackageRemedy(columns, masked)} Which value the load keeps follows the load order: a package ` +
               'loads after the packages it depends on, and reordering packages[] changes it only where neither ' +
               'depends on the other.',
           });

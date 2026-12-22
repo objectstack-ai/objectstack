@@ -25,6 +25,7 @@ vi.mock('../../console/notification-settings/slackDoors', async (importOriginal)
   SLACK_LINKS_SERVED_CAP: 2,
 }));
 
+import { LocalizationProvider } from '@object-ui/i18n';
 import { SchemaRendererProvider } from '@object-ui/react';
 import { MePermissionsProvider, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
 import { builtInLocales } from '@object-ui/i18n/locales';
@@ -33,6 +34,9 @@ import { SLACK_ACCOUNT_URL, SLACK_LINKS_URL } from '../../console/notification-s
 import { getAppComponent } from '../../services/componentRegistry';
 // The registry check loads every built-in page; pay the metadata admin's lint load at collection.
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 import '../../services/builtinComponents';
 
 const ACME = { id: 'acc1', workspace: 'Acme', workspaceId: 'T1', status: 'active' };
@@ -211,5 +215,28 @@ describe('Setup names the page', () => {
         }
       }
     }
+  });
+});
+
+// The browser is in UTC, the zone the suite runs in; the workspace is in Shanghai.
+describe('times in the workspace zone (objectstack#43098)', () => {
+  it('when a link was confirmed; none is a dash, one that is not a time is shown as it came', async () => {
+    const { fetch } = doors({
+      account: ACME,
+      links: [{ ...ADA, confirmedAt: '2026-12-21T21:04:05.000Z' }, BOB, { ...ADA, id: 'l3', confirmedAt: 'some day' }],
+    });
+    const page = (timezone: string | undefined) => (
+      <LocalizationProvider value={{ locale: 'en-US', timezone }}>
+        <SlackSetupPage />
+      </LocalizationProvider>
+    );
+    const view = render(page(undefined), { wrapper: host(fetch) });
+    const linkedAt = (id: string) => screen.getByTestId(`slack-setup-link-${id}`).querySelectorAll('td')[2];
+    await screen.findByTestId('slack-setup-link-l1');
+    expect(linkedAt('l1')).toHaveTextContent(/^12\/21\/2026, 9:04:05 PM$/);
+    view.rerender(page('Asia/Shanghai'));
+    expect(linkedAt('l1')).toHaveTextContent(/^12\/22\/2026, 5:04:05 AM$/);
+    expect(linkedAt('l2')).toHaveTextContent(/^—$/);
+    expect(linkedAt('l3')).toHaveTextContent(/^some day$/);
   });
 });

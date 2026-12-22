@@ -267,7 +267,9 @@ export function ObjectViewTitleSwitcher({
                             // Below `sm` the trigger is a 44 px touch target.
                             // One trigger, 28px tall and 13px like every control of the
                             // view bar (objectstack#35548): type icon, label, count, caret.
-                            'inline-flex h-7 min-w-0 max-w-full items-center gap-1.5 rounded-md px-1.5 text-left text-sm font-medium leading-none max-sm:min-h-11 max-sm:min-w-11',
+                            // It clips what it has no room for: its count is never
+                            // drawn over the control beside it (objectstack#42808).
+                            'inline-flex h-7 min-w-0 max-w-full items-center gap-1.5 overflow-hidden rounded-md px-1.5 text-left text-sm font-medium leading-none max-sm:min-h-11 max-sm:min-w-11',
                             // Inset: the title clips what overflows it (`truncate`), an outer ring included.
                             'hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
                             open && 'bg-muted',
@@ -278,7 +280,15 @@ export function ObjectViewTitleSwitcher({
                                 {createElement(ActiveIcon, { className: 'h-4 w-4' })}
                             </span>
                         )}
-                        <span className="truncate" data-testid="list-view-switcher-label">{activeLabel}</span>
+                        {/* Hovering a name cut short shows it whole, above the view's
+                            description, the trigger's own tooltip (objectstack#42808). */}
+                        <span
+                            className="truncate"
+                            title={description ? `${activeLabel}\n${description}` : activeLabel}
+                            data-testid="list-view-switcher-label"
+                        >
+                            {activeLabel}
+                        </span>
                         {count !== null && (
                             <span className="shrink-0 font-normal tabular-nums text-muted-foreground max-sm:hidden" data-testid="list-view-switcher-count">
                                 {count.toLocaleString(displayLocale)}

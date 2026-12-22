@@ -168,7 +168,7 @@ for (const cell of DIALECT_CELLS) {
     }
 
     if (mysql) {
-      it('MySQL: the catalog is read once per table, whatever the number of requests', async () => {
+      it('MySQL: the catalog is read once for an external table, and never for a managed one', async () => {
         const driver = new SqlDriver(c.config());
         try {
           const knex = driver.getKnex();
@@ -185,8 +185,7 @@ for (const cell of DIALECT_CELLS) {
             await driver.find(TEXTS, { where: { id: 'abc' } } as never, BYPASS);
             await driver.delete(TEXTS, 'abc', BYPASS);
           }
-          expect(reads.filter((table) => table === TEXTS)).toHaveLength(1);
-          expect(reads.filter((table) => table === MANAGED).length).toBeLessThanOrEqual(1);
+          expect(reads).toEqual([TEXTS]);
         } finally {
           await driver.getKnex().raw(`drop table if exists ${TEXTS}`);
           await driver.getKnex().raw(`drop table if exists ${MANAGED}`);

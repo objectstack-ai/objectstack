@@ -10,9 +10,8 @@
  * The admin's mental model is "who holds this role / AI seat" — so this is a
  * people-first list (name + email + remove), not a raw junction table. It reads
  * `sys_user_permission_set` for the set, resolves each `user_id` to a real
- * person, and uses the reusable `RecordPickerDialog` to assign more. Server-side
- * rules on the junction insert (e.g. the AI-seat cap) are caught and shown as a
- * friendly, localized inline message — not a raw developer error.
+ * person, and lets the admin remove a direct grant. It adds no holder: it
+ * links Setup's Usage tab for the set instead (objectstack#43085, below).
  *
  * ## By name, against the registry (objectui#7611, ADR-0131 D3/D4/D10)
  *
@@ -22,14 +21,6 @@
  *  - direct grants are the `sys_user_permission_set` rows whose `permission_set`
  *    column names the set — the by-name column the platform's grant readers
  *    key on (a grant with no name grants nothing through them);
- *  - ADD writes a grant by name alone, `{ user_id, permission_set }`. The set is
- *    the security catalog's definition of that name, so a set with no catalog
- *    row is granted like any other. The grant's legacy `permission_set_id`
- *    column is never written: no writer fills it and the server derives
- *    nothing from it (objectstack ADR-0131 D10, stage 6b-2-pre). A name the
- *    catalog does not hold is refused by the server (`400 VALIDATION_FAILED`,
- *    `reference_not_found` at `permission_set`), and the refusal is shown in
- *    the server's own words;
  *  - REMOVE deletes the direct grant's own row, by its id;
  *  - the positions that distribute the set are the registry's `position`
  *    definitions whose `permissionSets` list names it (ADR-0131 D4 — the
@@ -43,47 +34,36 @@
  * ({@link AssignedUsersSectionProps.holding}); the reads are the same, and
  * each grant and position is kept when the resolver reads it as this holder's
  * (`permission-set-holder.ts`: a grant by its `permission_set_package`, a
- * position from the package that declared it). ADD names the holder's package
- * in the grant's stored column, `permission_set_package`, where the name alone
- * does not address it. A position whose declaring package holds no set of the
+ * position from the package that declared it). The Setup link names that
+ * holder's package. A position whose declaring package holds no set of the
  * name is judged by that package's dependencies on the server, which this
  * section does not read; it is listed. With one holder the host passes none,
  * and every request and row is as before.
  *
  * Permission-set-agnostic: every role gets the same UI, and the AI seat
- * (`ai_seat`) is just one of them. The generic add-by-picker engine (spec
- * RecordRelatedListProps.add) powers the capability; this is the polished
- * surface for the high-value case.
+ * (`ai_seat`) is just one of them.
  *
- * ## Who may change the holders (objectui#12082)
+ * ## No Add: a new grant needs an end date and a reason (objectstack#43085)
  *
- * ADD and REMOVE are offered only where the caller holds the grant the server
- * asks of them, on the grant object itself — see {@link GRANT_OBJECT} and the
- * gate in the component. Listing the holders asks only to read, so a caller
- * who may read but not write the grants sees the list with no Add and no
- * Remove, and an empty list that does not tell them to click Add.
+ * Since objectstack#42648 the grant door refuses a new `sys_user_permission_set`
+ * row that carries no `valid_until` or no `reason`. This section's Add sent
+ * neither and had no field for them, so every Add it made was refused. Setup's
+ * Usage tab for the set (`PersonalExceptionsSection`) is the door that asks for
+ * both. So, under the list, this section draws the `SetupAssignmentsLink` that
+ * Studio's area draws, and it offers no Add, no picker and no "click Add"
+ * sentence. It is mounted only where no metadata area host is
+ * (`PermissionMatrixEditor`); Setup and Studio both mount one, and there the
+ * editor draws the link alone.
  *
- * ## Remove asks first; the picker offers members only (objectui#13408)
+ * ## Who may remove a holder (objectui#12082); Remove asks first (objectui#13408)
  *
- * The same shape as `PositionHoldersSection` (objectui#13337). Remove on a
- * direct grant opens a confirm that names the person; nothing is sent until
- * the admin confirms, and Cancel writes nothing. The picker offers the members
- * of the active organization only: the users its `sys_member` rows name, read
- * when the picker opens (`organization-members.ts`, shared with the positions
- * page) and handed to the picker as its hard filter. The server already
- * refuses a grant whose user holds no `sys_member` row in the organization the
- * row is stored in (objectstack's `grant-holder-membership-refusal` judges
- * `sys_user_permission_set` as it judges `sys_user_position`), so a non-member
- * offered here could only be refused. Where that refusal judges nothing — no
- * active organization (the grant is stored with none, a global grant) or a
- * composition that registers no `sys_member` — the picker keeps its whole
- * list, as the server does.
- *
- * Either way it leaves out the people who already hold the set, directly or
- * through a position (objectstack#39439): Add skips a holder, so offering one
- * offered a pick that does nothing. The picker's title says they are not
- * listed, and when every member already holds the set it stays shut and says
- * so.
+ * REMOVE is offered only where the caller holds the grant the server asks of
+ * them, on the grant object itself — see {@link GRANT_OBJECT} and the gate in
+ * the component. Listing the holders asks only to read, so a caller who may
+ * read but not write the grants sees the list with no Remove. The same shape
+ * as `PositionHoldersSection` (objectui#13337): Remove on a direct grant opens
+ * a confirm that names the person; nothing is sent until the admin confirms,
+ * and Cancel writes nothing.
  *
  * ## A set outside a delegated scope (objectstack#34741, ADR-0090 D6/D12)
  *
@@ -92,17 +72,16 @@
  * authority: `my-delegable-scope`, read through
  * `useAuth().describeDelegableScope` as the invite dialog reads it. Where that
  * report names delegated scopes and the set is in none of their
- * `assignablePermissionSets`, the gate refuses every Add and Remove of the set
- * (`DELEGATION_SCOPE_VIOLATION`), so neither is offered: no Add, no picker, no
- * Remove on any row, and no click-Add sentence ({@link outsideDelegatedScope}).
- * Nothing else is judged here — no business-unit subtree, no package holder,
- * no containment: a set the report allowlists keeps its controls, and a write
- * the gate still refuses (a target user outside the delegate's subtree) is
- * refused by the server, in its own words.
+ * `assignablePermissionSets`, the gate refuses every Remove of the set
+ * (`DELEGATION_SCOPE_VIOLATION`), so no row offers one
+ * ({@link outsideDelegatedScope}). Nothing else is judged here — no
+ * business-unit subtree, no package holder, no containment: a set the report
+ * allowlists keeps Remove, and a write the gate still refuses is refused by
+ * the server, in its own words.
  *
- * Every other report keeps the controls as the affordance gate above draws
- * them: none yet (read in flight), none at all (no runtime serves it, or the
- * read failed), a tenant-level administrator (`isTenantAdmin`), and a caller
+ * Every other report keeps Remove as the affordance gate above draws it: none
+ * yet (read in flight), none at all (no runtime serves it, or the read
+ * failed), a tenant-level administrator (`isTenantAdmin`), and a caller
  * holding no delegated scope — which is how the report draws an organization
  * administrator. The report does not tell an organization administrator who
  * also holds a delegated scope from a delegate, so such a caller is read as
@@ -124,35 +103,23 @@ import {
 } from '@object-ui/components';
 import { useAuth, type DelegableScope } from '@object-ui/auth';
 import { resolveAffordance, type SchemaLike } from '@object-ui/core';
-import { RecordPickerDialog } from '@object-ui/fields';
 import { usePermissions } from '@object-ui/permissions';
 import { extractWriteErrorMessage, useAdapter, useMetadata } from '@object-ui/react';
-import { Plus, X, Users, Loader2, AlertCircle } from 'lucide-react';
+import { X, Users, Loader2, AlertCircle } from 'lucide-react';
 import { useMetadataLocale } from './i18n.js';
-import { PermissionSetHolderPick } from './PermissionSetHolderPick.js';
 import { isZhLocale } from './schema-field-label.js';
-import { membershipOrganization, readOrganizationMemberIds, type MemberFilter } from './organization-members.js';
+import { useInRouterContext } from 'react-router-dom';
+import { SetupAssignmentsLink } from './SetupAssignmentsLink.js';
 import {
-  candidatePackage,
-  holderCandidatesOfError,
   holderPackageOf,
   holdingPackage,
-  PermissionSetHolderConflict,
   positionReach,
   storedGrantHolders,
-  type PermissionSetHolderCandidate,
   type PermissionSetHolding,
 } from './permission-set-holder.js';
 
-/** The object a permission set's direct grants are rows of: ADD creates one, REMOVE deletes one. */
+/** The object a permission set's direct grants are rows of: REMOVE deletes one. */
 const GRANT_OBJECT = 'sys_user_permission_set';
-
-/**
- * The add picker's hard filter: the organization's members who do not hold the
- * set yet, or — where the server judges no membership — everyone but the
- * holders (`$nin`). `undefined` when there is nothing to leave out.
- */
-type PickerFilter = MemberFilter | { id: { $nin: string[] } };
 
 export interface AssignedUsersSectionProps {
   /** The permission set's machine name (e.g. `ai_seat`, `admin_full_access`). */
@@ -193,10 +160,8 @@ interface AssignedRow {
 /**
  * Minimal locale-aware copy (zh vs everything-else) — keeps the surface in the user's language.
  *
- * The empty state is two sentences: `empty` says nobody holds the set, and
- * `emptyAddHint` tells the reader to click Add, so it is said only where the
- * Add button is offered (`canAdd`, in the component). `sentenceGap` joins
- * them: a space in English, none after a CJK full stop.
+ * The empty state is `empty` alone: it names no button, since the section
+ * offers no Add (objectstack#43085, module doc).
  */
 function useCopy() {
   const zh = isZhLocale(useMetadataLocale());
@@ -205,25 +170,13 @@ function useCopy() {
       zh
         ? {
             title: '已分配用户',
-            add: '添加用户',
             remove: '移除',
             empty: '还没有分配任何用户。',
-            emptyAddHint: '点击「添加用户」来分配。',
-            sentenceGap: '',
             loading: '加载中…',
-            pickTitle: '选择要分配的组织成员（已持有此权限集的人不在列表中）',
-            nameColumn: '姓名',
-            emailColumn: '邮箱',
-            noMembers: '本组织还没有可分配的成员。',
-            allMembersHold: '本组织的成员都已持有此权限集。',
-            membersFailed: '无法读取本组织的成员。',
             removeTitle: (who: string) => `将 ${who} 从此权限集移除？`,
             removeBody: (who: string) =>
               `${who} 将不再直接持有此权限集；分配它的岗位仍会授予它。之后可以重新添加。`,
             cancel: '取消',
-            seatFull: (n: number) =>
-              'AI 席位已用完(' + n + '/' + n + ')。请先移除一个用户,或在许可证中提升席位上限,再分配新用户。',
-            addFailed: '分配失败,请重试。',
             removeFailed: '移除失败,请重试。',
             loadFailed: '无法读取已分配用户。',
             countOf: (n: number) => n + ' 人',
@@ -239,25 +192,13 @@ function useCopy() {
           }
         : {
             title: 'Assigned Users',
-            add: 'Add user',
             remove: 'Remove',
             empty: 'No users assigned yet.',
-            emptyAddHint: 'Click "Add user" to assign.',
-            sentenceGap: ' ',
             loading: 'Loading…',
-            pickTitle: 'Select organization members to assign (people who already hold this set are not listed)',
-            nameColumn: 'Name',
-            emailColumn: 'Email',
-            noMembers: 'This organization has no members to assign yet.',
-            allMembersHold: 'Every member of this organization already holds this permission set.',
-            membersFailed: 'Could not read the members of this organization.',
             removeTitle: (who: string) => `Remove ${who} from this permission set?`,
             removeBody: (who: string) =>
               `${who} will no longer hold this permission set directly; a position that distributes it still grants it. You can add them again later.`,
             cancel: 'Cancel',
-            seatFull: (n: number) =>
-              'All ' + n + ' AI seat(s) are in use. Remove a user or raise the license cap before assigning another.',
-            addFailed: 'Failed to assign. Please try again.',
             removeFailed: 'Failed to remove. Please try again.',
             loadFailed: 'Could not read the users assigned to this set.',
             countOf: (n: number) => String(n),
@@ -319,18 +260,6 @@ const refusalSentence = (err: unknown): string => extractWriteErrorMessage(err) 
 
 const personLabel = (u: any): string =>
   u?.full_name || u?.name || u?.display_name || u?.email || String(u?.id ?? '');
-
-/**
- * objectstack#27433 — the picker shows what an assigned row shows: the
- * person's name and, beside it, their email, so two people of one name can be
- * told apart before either is granted the set. `name` is the field `sys_user`
- * declares as its `nameField`, and `email` is its login identity. The picker
- * draws only the columns the caller may read (`RecordPickerDialog`'s own read
- * rule), so for a caller who may not read `email` the name column stands alone.
- * The same shape as `PositionHoldersSection` (objectstack#27410).
- */
-const PICKER_NAME_FIELD = 'name';
-const PICKER_EMAIL_FIELD = 'email';
 
 /** The audience anchors: implicit memberships, noted rather than enumerated. */
 const ANCHOR_POSITIONS = new Set(['everyone', 'guest']);
@@ -463,7 +392,6 @@ export function AssignedUsersSection({ permissionSetName, onHoldersRead, holding
   const onHoldersReadRef = React.useRef(onHoldersRead);
   onHoldersReadRef.current = onHoldersRead;
   const c = useCopy();
-  const locale = useMetadataLocale();
 
   const metadataStore = useMetadata();
   // Read through a ref: the store's context value is rebuilt whenever any
@@ -483,17 +411,7 @@ export function AssignedUsersSection({ permissionSetName, onHoldersRead, holding
   const [unresolved, setUnresolved] = React.useState<AssignedRow[]>([]);
   /** Some listed position may be another holder's set on the server (`positionsMaybeOtherHolders`). */
   const [mayOverCount, setMayOverCount] = React.useState(false);
-  /**
-   * objectstack#32774 — a refused Add naming the name's holders, shown as the
-   * pick the other doors show; choosing one sends the grants again with that
-   * holder's package. The users still to grant ride with it.
-   */
-  const [addConflict, setAddConflict] = React.useState<{ conflict: PermissionSetHolderConflict; userIds: string[] } | null>(
-    null,
-  );
   const [loading, setLoading] = React.useState(true);
-  const [pickerOpen, setPickerOpen] = React.useState(false);
-  const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   /**
    * The holders read failed (objectui#12706). A refused read is not an empty
@@ -504,14 +422,6 @@ export function AssignedUsersSection({ permissionSetName, onHoldersRead, holding
   const [readFailure, setReadFailure] = React.useState<{ said: string } | null>(null);
   /** The direct grant whose Remove is being confirmed, or `null` while no confirm is open. */
   const [pendingRemove, setPendingRemove] = React.useState<AssignedRow | null>(null);
-  /**
-   * The picker's hard filter: the active organization's members who do not
-   * hold the set yet, by user id, or — where the server judges no membership
-   * (see the module note) — everyone but the holders ({@link PickerFilter}).
-   * Read when the picker opens, so a member added or removed since is counted.
-   */
-  const [memberFilter, setMemberFilter] = React.useState<PickerFilter | undefined>(undefined);
-  const [openingPicker, setOpeningPicker] = React.useState(false);
   const auth = useAuth();
   const activeOrganizationId = auth.activeOrganization?.id ?? null;
   const delegable = useDelegableScope(auth.describeDelegableScope, activeOrganizationId);
@@ -519,25 +429,23 @@ export function AssignedUsersSection({ permissionSetName, onHoldersRead, holding
   const outsideScope = outsideDelegatedScope(delegable, permissionSetName);
 
   /**
-   * May the caller add or remove a holder? Each is a write of a
-   * {@link GRANT_OBJECT} row, so each reads its row of the affordance-to-grant
-   * map (`resolveAffordance` in `@object-ui/core`), asked of that object with
-   * its schema as the registry serves it: ADD creates a junction row under the
-   * set, the `relatedNew` row a related list's Add existing reads; REMOVE
-   * deletes one, the `relatedRowDelete` row a related list row's Delete reads.
+   * May the caller remove a holder? Removing deletes a {@link GRANT_OBJECT}
+   * row, so it reads its row of the affordance-to-grant map
+   * (`resolveAffordance` in `@object-ui/core`), asked of that object with its
+   * schema as the registry serves it: the `relatedRowDelete` row a related
+   * list row's Delete reads.
    *
    * Setup's own gate is not this one. The Setup app asks `setup.access`, and
    * a caller can hold it while the server refuses their write of a grant row
-   * at its object CRUD step. So a closed row withholds its affordance: the Add
-   * button and the picker it opens, each row's Remove. With no permission
-   * provider every grant reads open, as before. objectstack's shipped
-   * organization administrator set (and its `_no_bypass` variant) holds both
-   * rows open — it creates and removes grant rows, never edits them (that
-   * repo's pin `organization_admin creates and removes assignment rows, never
-   * edits them — both variants`) — so it is offered Add and Remove; what it may
-   * create or remove is bounded on the server by the delegated-administration
-   * gate — and where its report puts the set outside every delegated scope
-   * the caller holds, neither is offered (`outsideScope`, module doc).
+   * at its object CRUD step. So a closed row withholds each row's Remove. With
+   * no permission provider every grant reads open, as before. objectstack's
+   * shipped organization administrator set (and its `_no_bypass` variant)
+   * holds the row open — it creates and removes grant rows, never edits them
+   * (that repo's pin `organization_admin creates and removes assignment rows,
+   * never edits them — both variants`) — so it is offered Remove; what it may
+   * remove is bounded on the server by the delegated-administration gate — and
+   * where its report puts the set outside every delegated scope the caller
+   * holds, Remove is not offered (`outsideScope`, module doc).
    */
   const perms = usePermissions();
   const grantSource = {
@@ -546,12 +454,7 @@ export function AssignedUsersSection({ permissionSetName, onHoldersRead, holding
     objectName: GRANT_OBJECT,
     perms,
   };
-  const canAdd = !outsideScope && resolveAffordance('relatedNew', grantSource).allowed;
   const canRemove = !outsideScope && resolveAffordance('relatedRowDelete', grantSource).allowed;
-  const memberOrganization = membershipOrganization(activeOrganizationId, metadataStore.objects);
-  /** `sys_user` as the registry serves it, for the picker's column read rule. */
-  const userSchema = ((metadataStore.objects ?? []).find((o) => (o as { name?: unknown } | null)?.name === 'sys_user') ??
-    null) as Record<string, unknown> | null;
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -680,129 +583,14 @@ export function AssignedUsersSection({ permissionSetName, onHoldersRead, holding
     void load();
   }, [load]);
 
-  const assignedIds = React.useMemo(() => new Set(rows.map((r) => r.userId)), [rows]);
+  /** The holder the Setup link opens on, named only where the name alone does not address it. */
   const addressing = holdingPackage(holding);
-
   /**
-   * Grant the set to `userIds`, in order. `packageId` names the holder's
-   * package in the grant's stored column; omitted, the holder this section is
-   * for, named only where the name alone does not address it.
-   * objectstack#32774 — a refusal naming the name's holders (either error
-   * body, read by `holderCandidatesOfError`) becomes the pick, with the users
-   * not yet granted; ⛔ no holder is chosen here.
-   *
-   * objectstack#32868 — the environment's button sends the grant by the name
-   * alone. Whether that is accepted is the server's answer, never assumed
-   * here. Where the registry serves the name, the environment's own set
-   * answers it, and the grant is stored. Where the registry holds the name
-   * nowhere and the security catalog falls back to the metadata service, that
-   * store refuses a name two packages hold, read by the name alone, even
-   * beside the environment's own row (`409 ambiguous-in-environment`, naming
-   * the packages only). That refusal is shown as the next pick, in the
-   * server's words, with the users still to grant: the environment is no
-   * longer offered, and nothing is sent until a holder is chosen.
+   * The Setup link is a router link, so it is drawn only inside a router: the
+   * console always mounts one, and a host with no router has no Setup to
+   * open.
    */
-  const addUsers = React.useCallback(
-    async (userIds: string[], packageId: string | undefined) => {
-      setBusy(true);
-      setError(null);
-      setAddConflict(null);
-      let at = 0;
-      try {
-        for (; at < userIds.length; at++) {
-          // By name: no catalog row is read and no legacy
-          // `permission_set_id` is written (module doc). The holder's package
-          // only where the name alone does not address it.
-          await adapter.create(GRANT_OBJECT, {
-            user_id: userIds[at],
-            permission_set: permissionSetName,
-            ...(packageId ? { permission_set_package: packageId } : {}),
-          });
-        }
-        await load();
-      } catch (err: any) {
-        const candidates = holderCandidatesOfError(err);
-        const raw = String(err?.body?.error ?? err?.error ?? err?.message ?? '');
-        const capMatch = raw.match(/(\d+)\s*of\s*(\d+)\s*seat/i);
-        if (candidates) {
-          setAddConflict({
-            conflict: new PermissionSetHolderConflict(refusalSentence(err) || c.addFailed, candidates),
-            userIds: userIds.slice(at),
-          });
-          if (at > 0) await load();
-        } else if (/cap reached|seat cap|ai[-_ ]?seat/i.test(raw)) {
-          setError(c.seatFull(capMatch ? Number(capMatch[2]) : rows.length));
-        } else {
-          const cleaned = raw.replace(/^\s*\[[^\]]*\]\s*/, '').trim();
-          setError(cleaned || c.addFailed);
-        }
-      } finally {
-        setBusy(false);
-        setPickerOpen(false);
-      }
-    },
-    [adapter, permissionSetName, load, rows.length, c],
-  );
-
-  const addPicked = React.useCallback(
-    async (records: any[]) => {
-      const userIds: string[] = [];
-      for (const u of records || []) {
-        const uid = u?.id != null ? String(u.id) : null;
-        if (!uid || assignedIds.has(uid)) continue;
-        userIds.push(uid);
-      }
-      await addUsers(userIds, addressing);
-    },
-    [addUsers, addressing, assignedIds],
-  );
-
-  const pickAddHolder = React.useCallback(
-    (candidate: PermissionSetHolderCandidate) => {
-      if (!addConflict) return;
-      void addUsers(addConflict.userIds, candidatePackage(candidate));
-    },
-    [addConflict, addUsers],
-  );
-
-  /**
-   * Open the picker over the active organization's members, as the positions
-   * page does: the user ids are that organization's `sys_member` rows, every
-   * page of them; a refused read is said in the server's words and the picker
-   * stays shut, since its list would otherwise offer people the server will
-   * refuse.
-   */
-  const openPicker = React.useCallback(async () => {
-    setError(null);
-    // objectstack#39439 — the picker offers only people who do not hold the
-    // set yet: a holder (direct or through a position) is one the add skips,
-    // so listing them offered a pick that does nothing.
-    const holders = [...assignedIds];
-    if (!memberOrganization) {
-      setMemberFilter(holders.length > 0 ? { id: { $nin: holders } } : undefined);
-      setPickerOpen(true);
-      return;
-    }
-    setOpeningPicker(true);
-    try {
-      const ids = await readOrganizationMemberIds(adapter, memberOrganization);
-      if (ids.length === 0) {
-        setError(c.noMembers);
-        return;
-      }
-      const offered = ids.filter((id) => !assignedIds.has(id));
-      if (offered.length === 0) {
-        setError(c.allMembersHold);
-        return;
-      }
-      setMemberFilter({ id: { $in: offered } });
-      setPickerOpen(true);
-    } catch (err) {
-      setError(refusalSentence(err) || c.membersFailed);
-    } finally {
-      setOpeningPicker(false);
-    }
-  }, [adapter, memberOrganization, assignedIds, c]);
+  const inRouter = useInRouterContext();
 
   const removeUser = React.useCallback(
     async (grantId: string) => {
@@ -811,8 +599,8 @@ export function AssignedUsersSection({ permissionSetName, onHoldersRead, holding
         await adapter.delete(GRANT_OBJECT, grantId);
         await load();
       } catch (err) {
-        // The row stays, and the refusal is said in the server's words, as a
-        // failed Add is (objectui#12706).
+        // The row stays, and the refusal is said in the server's words
+        // (objectui#12706).
         setError(refusalSentence(err) || c.removeFailed);
       }
     },
@@ -829,18 +617,6 @@ export function AssignedUsersSection({ permissionSetName, onHoldersRead, holding
             <span className="text-xs text-muted-foreground font-normal">{c.countOf(rows.length)}</span>
           )}
         </div>
-        {canAdd && (
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={busy || openingPicker}
-            onClick={() => void openPicker()}
-            className="gap-1 h-8 text-xs"
-          >
-            {busy || openingPicker ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
-            {c.add}
-          </Button>
-        )}
       </div>
 
       {error && (
@@ -861,12 +637,6 @@ export function AssignedUsersSection({ permissionSetName, onHoldersRead, holding
         >
           <AlertCircle className="h-3.5 w-3.5 mt-0.5 shrink-0" />
           <span>{readFailure.said || c.loadFailed}</span>
-        </div>
-      )}
-
-      {addConflict && (
-        <div className="mb-3" data-testid="assigned-users-add-pick">
-          <PermissionSetHolderPick conflict={addConflict.conflict} locale={locale} busy={busy} onPick={pickAddHolder} />
         </div>
       )}
 
@@ -895,8 +665,7 @@ export function AssignedUsersSection({ permissionSetName, onHoldersRead, holding
       ) : readFailure ? null : rows.length === 0 ? (
         !everyoneBound && (
           <div className="text-xs text-muted-foreground italic py-3">
-            {/* The click-Add sentence names a button only `canAdd` renders. */}
-            {canAdd ? c.empty + c.sentenceGap + c.emptyAddHint : c.empty}
+            {c.empty}
           </div>
         )
       ) : (
@@ -1000,24 +769,9 @@ export function AssignedUsersSection({ permissionSetName, onHoldersRead, holding
         </div>
       )}
 
-      {canAdd && (
-        <RecordPickerDialog
-          open={pickerOpen}
-          onOpenChange={(o: boolean) => setPickerOpen(o)}
-          multiple
-          dataSource={adapter}
-          objectName="sys_user"
-          objectSchema={userSchema}
-          columns={[
-            { field: PICKER_NAME_FIELD, label: c.nameColumn },
-            { field: PICKER_EMAIL_FIELD, label: c.emailColumn },
-          ]}
-          title={c.pickTitle}
-          baseFilter={memberFilter}
-          onSelect={() => {}}
-          onSelectRecords={(records: any[]) => void addPicked(records)}
-        />
-      )}
+      {/* objectstack#43085 — a new holder is added in Setup, which asks for the
+          grant's end date and reason (module doc). */}
+      {inRouter && <SetupAssignmentsLink kind="permission" name={permissionSetName} holderPackage={addressing} />}
       <AlertDialog
         open={pendingRemove !== null}
         onOpenChange={(open) => {

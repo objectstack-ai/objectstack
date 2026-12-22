@@ -18,7 +18,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
-import { servedPasswordLengthProblem, useAuth, usePasswordLengthRule, TurnstileWidget } from '@object-ui/auth';
+import { refusalText, servedPasswordLengthProblem, useAuth, usePasswordLengthRule, TurnstileWidget } from '@object-ui/auth';
 import { passwordDoorRefusalMessages, signUpCaptchaFailedMessage } from '@object-ui/app-shell';
 import { useObjectTranslation } from '@object-ui/i18n';
 import {
@@ -250,7 +250,9 @@ export function SetupPage() {
       const captchaRefusal = code === 'MISSING_RESPONSE' || code === 'VERIFICATION_FAILED';
       toast.error(
         t('auth.setup.failed', { defaultValue: 'Setup failed' }),
-        { description: captchaRefusal ? signUpCaptchaFailedMessage(t) : (err as Error).message },
+        { description: captchaRefusal
+            ? signUpCaptchaFailedMessage(t)
+            : refusalText(err as Error, passwordDoorRefusalMessages(t)) },
       );
     } finally {
       setSubmitting(false);
