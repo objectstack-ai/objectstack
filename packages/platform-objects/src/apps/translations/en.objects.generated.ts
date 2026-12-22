@@ -437,6 +437,17 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         confirmText: "Resume this AI service account? Its API keys work again at once, with the account's own grants. Its accountable owner must still be an active member of its organization.",
         successMessage: "AI service account resumed"
       },
+      set_service_account_owner: {
+        label: "Set Accountable Owner",
+        description: "Name another person as accountable for this AI service account. The account keeps its own permissions and API keys. A suspended account stays suspended until it is resumed.",
+        successMessage: "Accountable owner updated",
+        params: {
+          ownerId: {
+            label: "Accountable Owner",
+            helpText: "A person who is an active member of the account's organization. Anyone else is refused."
+          }
+        }
+      },
       update_my_profile: {
         label: "Update Profile",
         successMessage: "Profile updated"

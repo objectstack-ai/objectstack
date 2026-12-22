@@ -437,6 +437,17 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         confirmText: "恢復此 AI 服務帳號？其 API 金鑰會立即恢復可用，依帳號自己的授權行事。其負責人必須仍是所屬組織中的有效成員。",
         successMessage: "AI 服務帳號已恢復"
       },
+      set_service_account_owner: {
+        label: "設定負責人",
+        description: "為此 AI 服務帳號指定另一位負責人。帳號自己的權限和 API 金鑰保持不變。已暫停的帳號在被恢復之前仍保持暫停。",
+        successMessage: "負責人已更新",
+        params: {
+          ownerId: {
+            label: "負責人",
+            helpText: "須為該帳號所屬組織中的有效成員，指定其他人會被拒絕。"
+          }
+        }
+      },
       update_my_profile: {
         label: "更新資料",
         successMessage: "已更新資料"
