@@ -70,7 +70,7 @@ import {
 } from '../hooks/useNavMemberGates.js';
 import { resolveSetupAppPath } from './ConsoleShell.js';
 import { useSetupAliasApprovalsTarget } from './setupAliasApprovals.js';
-import { APP_ROUTE_METADATA_READS, collectRoutePaths, metadataReadsForAppRoute, recordPageRouteRecord } from './appRouteMetadataReads.js';
+import { APP_ROUTE_METADATA_READS, collectHostRoutes, metadataReadsForAppRoute, recordPageRouteRecord } from './appRouteMetadataReads.js';
 import { useRecordRouteFirstPaint } from '../views/recordPagePayload.js';
 import { enterAppBundle, objectViewRouteObject, prefetchObjectViewRows, readAppObjectScope } from './appObjectScope.js';
 import { keepEarlyBootAppBundle } from './earlyBootAppBundle.js';
@@ -542,12 +542,11 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
   // shows a skeleton in the route slot (below) instead of an empty list or a
   // "not found". The record-form overlay (`?form=`) edits a record of an object,
   // so it reads `object` on any route.
-  const hostRoutePaths = useMemo(
-    () => [...collectRoutePaths(extraRoutes), ...collectRoutePaths(extraRoutesNoApp)],
-    [extraRoutes, extraRoutesNoApp],
-  );
+  // objectstack#42692 — a host route declares its reads on the route itself.
+  const hostRoutes = useMemo(() => collectHostRoutes(extraRoutes, extraRoutesNoApp), [extraRoutes, extraRoutesNoApp]);
+  const hostRoutePaths = useMemo(() => hostRoutes.map(({ path }) => path), [hostRoutes]);
   const appSubPath = location.pathname.split('/').filter(Boolean).slice(2).join('/');
-  const routeReads = metadataReadsForAppRoute(appSubPath, hostRoutePaths);
+  const routeReads = metadataReadsForAppRoute(appSubPath, hostRoutes);
   // objectui#12980 — the route's element chunk loads beside its metadata reads,
   // so it is in hand when the splash gate below passes (see `preloadableLazy`).
   useEffect(() => {
@@ -587,7 +586,7 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
     activeApp,
     appSubPath,
     location.search,
-    hostRoutePaths,
+    hostRoutes,
     (pageName) => {
       // objectstack#28645 — the bundle's page when it holds this package's;
       // objectstack#29416 — else the page by name, prefer-local, and the

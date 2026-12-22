@@ -15,8 +15,11 @@
  * which reads the route table out of `AppContent.tsx` itself. So a new route
  * cannot skip its wait by being forgotten here; declare what its element reads.
  *
- * A route the host adds (`extraRoutes`, `extraRoutesNoApp`) is not known here,
- * so it waits for all four, the console's behaviour before this table.
+ * A route the host adds (`extraRoutes`, `extraRoutesNoApp`) has no row here: it
+ * declares its reads on the `<Route>` itself, as `handle.metadataReads`
+ * ({@link AppRouteHandle}, objectstack#42692), so the declaration cannot fall
+ * out of step with the route. ⛔ A host route that declares nothing waits for
+ * all four: until a bucket lands its readers see an empty list.
  */
 
 import { Children, Fragment, isValidElement, type ReactNode } from 'react';
@@ -26,6 +29,32 @@ export type LazyMetadataType = 'object' | 'dashboard' | 'report' | 'page';
 
 /** Every lazy bucket: what an unknown route waits for. */
 export const ALL_LAZY_METADATA_TYPES: readonly LazyMetadataType[] = ['object', 'dashboard', 'report', 'page'];
+
+/**
+ * What a host puts on the `handle` of a `<Route>` it adds to an app
+ * (`extraRoutes`, `extraRoutesNoApp`), objectstack#42692:
+ *
+ * ```tsx
+ * <Route path="system/settings" handle={{ metadataReads: [] } satisfies AppRouteHandle} element={…} />
+ * ```
+ *
+ * `metadataReads` names every whole metadata list the route's element reads
+ * off `useMetadata()` (`objects`, `dashboards`, `reports`, `pages`), the
+ * children it renders included. The route waits for those and no other. An
+ * empty list means it reads none, and the page is drawn without waiting. The
+ * shell around it (sidebar, top bar, command palette) reads its own names and
+ * is not the host's to declare. A route without the declaration waits for all
+ * four. A nested route also waits for what its parents' elements read.
+ */
+export interface AppRouteHandle {
+  metadataReads?: readonly LazyMetadataType[];
+}
+
+/** A route the host adds: its path below `/apps/:appName`, and the buckets it waits for. */
+export interface HostAppRoute {
+  path: string;
+  reads: readonly LazyMetadataType[];
+}
 
 const NONE: readonly LazyMetadataType[] = [];
 const OBJECT: readonly LazyMetadataType[] = ['object'];
@@ -103,40 +132,68 @@ export const APP_ROUTE_METADATA_READS: ReadonlyArray<{ path: string; reads: read
   { path: '*', reads: NONE },
 ];
 
+type RouteElementProps = {
+  path?: string;
+  index?: boolean;
+  children?: ReactNode;
+  handle?: unknown;
+  element?: ReactNode;
+  Component?: unknown;
+  lazy?: unknown;
+};
+
+function unionReads(a: readonly LazyMetadataType[], b: readonly LazyMetadataType[]): readonly LazyMetadataType[] {
+  return ALL_LAZY_METADATA_TYPES.filter((type) => a.includes(type) || b.includes(type));
+}
+
+/** What the route declares on its `handle`, or `undefined` when it declares nothing. */
+function declaredReads(props: RouteElementProps): readonly LazyMetadataType[] | undefined {
+  const reads = (props.handle as AppRouteHandle | null | undefined)?.metadataReads;
+  return Array.isArray(reads) ? reads : undefined;
+}
+
 /**
- * The `path` of every `<Route>` in a route fragment, nested paths joined and
- * an index route spelled as its parent's path.
+ * Every `<Route>` in the host's route fragments with the buckets it waits for,
+ * nested paths joined and an index route spelled as its parent's path. A path
+ * more than one fragment declares (`extraRoutes` and `extraRoutesNoApp`) waits
+ * for what either of them reads.
  */
-export function collectRoutePaths(node: ReactNode, parent = ''): string[] {
-  const out: string[] = [];
-  Children.forEach(node, (child) => {
-    if (!isValidElement(child)) return;
-    const props = child.props as { path?: string; index?: boolean; children?: ReactNode };
-    if (child.type === Fragment) {
-      out.push(...collectRoutePaths(props.children, parent));
-      return;
-    }
-    const own = typeof props.path === 'string' ? props.path : '';
-    const path = own ? (parent ? `${parent}/${own}` : own) : parent;
-    if (props.index || own) out.push(path || '/');
-    if (props.children) out.push(...collectRoutePaths(props.children, path));
-  });
-  return out;
+export function collectHostRoutes(...fragments: ReactNode[]): HostAppRoute[] {
+  const byPath = new Map<string, readonly LazyMetadataType[]>();
+  const walk = (node: ReactNode, parent: string, inherited: readonly LazyMetadataType[]) => {
+    Children.forEach(node, (child) => {
+      if (!isValidElement(child)) return;
+      const props = child.props as RouteElementProps;
+      if (child.type === Fragment) {
+        walk(props.children, parent, inherited);
+        return;
+      }
+      const own = typeof props.path === 'string' ? props.path : '';
+      const path = own ? (parent ? `${parent}/${own}` : own) : parent;
+      // A parent with no element of its own draws nothing, so it reads nothing.
+      const drawsNothing = !!props.children && !props.element && !props.Component && !props.lazy;
+      const reads = unionReads(inherited, declaredReads(props) ?? (drawsNothing ? NONE : ALL_LAZY_METADATA_TYPES));
+      if (props.index || own) {
+        const key = path || '/';
+        byPath.set(key, unionReads(byPath.get(key) ?? NONE, reads));
+      }
+      if (props.children) walk(props.children, path, reads);
+    });
+  };
+  for (const fragment of fragments) walk(fragment, '', NONE);
+  return [...byPath].map(([path, reads]) => ({ path, reads }));
 }
 
 /**
  * The buckets the route at `subPath` (the path below `/apps/:appName`) reads,
- * ranked the way `<Routes>` ranks them. `hostPaths` are the paths of the host's
- * extra routes, which wait for every bucket.
+ * ranked the way `<Routes>` ranks them. `hostRoutes` are the host's extra
+ * routes with what each waits for ({@link collectHostRoutes}).
  */
 export function metadataReadsForAppRoute(
   subPath: string,
-  hostPaths: readonly string[] = [],
+  hostRoutes: readonly HostAppRoute[] = [],
 ): readonly LazyMetadataType[] {
-  const routes = [
-    ...APP_ROUTE_METADATA_READS,
-    ...hostPaths.map((path) => ({ path, reads: ALL_LAZY_METADATA_TYPES })),
-  ];
+  const routes = [...APP_ROUTE_METADATA_READS, ...hostRoutes];
   const matches = matchRoutes(routes, `/${subPath.replace(/^\/+/, '')}`);
   return matches ? matches[matches.length - 1].route.reads : ALL_LAZY_METADATA_TYPES;
 }
