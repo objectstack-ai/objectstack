@@ -6,6 +6,7 @@
  * `message`, `status` and `details`.
  */
 
+import { APIError } from 'better-auth/api';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SetupAppTranslations } from '@objectstack/platform-objects/apps';
 import {
@@ -14,7 +15,6 @@ import {
   type AdminActor,
   type AdminUserEndpointDeps,
 } from './admin-user-endpoints.js';
-import { assertPasswordComplexity } from './auth-manager-password-session-policy.js';
 import { DEV_SEED_PASSWORD_CHOICE_REFUSAL } from './dev-seed-credential.js';
 
 const ACTOR: AdminActor = { id: 'admin-1', email: 'admin@example.com' };
@@ -23,9 +23,10 @@ const TOO_SIMPLE = 'Password must include at least 3 of: uppercase, lowercase, d
 /** Every shipped pack, by the language tag its Console sends. */
 const LANGUAGES = Object.keys(SetupAppTranslations);
 
-/** The policy itself, so the refusal is the error it really throws. */
-const complexityPolicy = (password: string) =>
-  assertPasswordComplexity.call({ config: { passwordRequireComplexity: true, passwordMinClasses: 3 } as never }, password);
+/** The error the policy really throws (`assertPasswordComplexity`): its code is on `body`. */
+const complexityPolicy = async () => {
+  throw new APIError('BAD_REQUEST', { code: 'PASSWORD_POLICY_VIOLATION', message: TOO_SIMPLE });
+};
 
 interface Door {
   name: string;
