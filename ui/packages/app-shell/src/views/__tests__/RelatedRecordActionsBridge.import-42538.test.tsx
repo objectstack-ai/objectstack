@@ -39,7 +39,8 @@ vi.mock('@object-ui/permissions', async (importOriginal) => {
 });
 
 const wizard = vi.hoisted(() => ({ props: null as any }));
-vi.mock('@object-ui/plugin-grid', () => ({
+vi.mock('@object-ui/plugin-grid', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   ImportWizard: (props: any) => {
     wizard.props = props;
     return <div data-testid="import-wizard" />;
