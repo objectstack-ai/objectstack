@@ -88,7 +88,7 @@
  * written until the user picks a new value.
  */
 
-import { wallClockToUtcMs } from '@objectstack/spec/browser-safe';
+import { utcInstantMs, wallClockToUtcMs } from '@objectstack/spec/browser-safe';
 import { fromDisplayWallClock, isRealCalendarDate, toDisplayWallClock } from './date-display.js';
 
 /** The control's own zone-less spelling: year, month, day, hour, minute, then optional second and fraction. */
@@ -96,6 +96,15 @@ const WALL_CLOCK_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(
 
 function pad2(n: number): string {
   return String(n).padStart(2, '0');
+}
+
+/**
+ * Four digits, the fewest a native control takes for a year. Typing 2026 in one
+ * passes through the years 2, 20 and 202, and `2-12-23T00:30` handed back to a
+ * controlled input blanks it under the person's hands (objectstack#43017).
+ */
+function pad4(n: number): string {
+  return String(n).padStart(4, '0');
 }
 
 /**
@@ -114,7 +123,7 @@ export function toDateInputValue(value: unknown): string {
   }
   const d = value instanceof Date ? value : new Date(String(value));
   if (Number.isNaN(d.getTime())) return '';
-  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  return `${pad4(d.getFullYear())}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 }
 
 /**
@@ -138,7 +147,7 @@ export function toDateTimeInputValue(value: unknown): string {
   if (Number.isNaN(d.getTime())) return '';
   const wall = new Date(toDisplayWallClock(d));
   return (
-    `${wall.getUTCFullYear()}-${pad2(wall.getUTCMonth() + 1)}-${pad2(wall.getUTCDate())}` +
+    `${pad4(wall.getUTCFullYear())}-${pad2(wall.getUTCMonth() + 1)}-${pad2(wall.getUTCDate())}` +
     `T${pad2(wall.getUTCHours())}:${pad2(wall.getUTCMinutes())}`
   );
 }
@@ -170,6 +179,34 @@ export function fromDateTimeInputValue(value: string): string {
   return fromDisplayWallClock(
     wallClockToUtcMs({ year, month, day, hour, minute, second, millisecond }),
   ).toISOString();
+}
+
+/** A date-time text that names no zone: `YYYY-MM-DDTHH:mm`, or a space for the `T`. */
+const ZONELESS_DATE_TIME_RE = /^(\d{4}-\d{2}-\d{2})[ T]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/;
+
+/**
+ * A date-time FILTER value as the server compares it (objectstack#43017): a
+ * text that names no zone is read as UTC (`utcInstantMs`, the platform's one
+ * reading of a comparand) and handed back as that instant's ISO text; anything
+ * else is handed back as it is.
+ *
+ * The filter editors used to store the clock a person typed with no zone, so
+ * saved filters hold such texts. ⛔ This is for SHOWING one, on the chip and in
+ * the editor: never write its answer over a stored value nobody edited, and
+ * never read the text on another clock, which would show a bound the query does
+ * not use. A new value is written as an instant by {@link fromDateTimeInputValue}.
+ *
+ * A bare `YYYY-MM-DD` is not this case. It is a day, and as an upper bound the
+ * server widens it to the whole day, so no one instant is what it means.
+ */
+export function zonelessDateTimeAsUtc<T>(value: T): T | string {
+  if (typeof value !== 'string') return value;
+  const text = value.trim();
+  const day = ZONELESS_DATE_TIME_RE.exec(text)?.[1];
+  // Judged before the parse, which would roll it (objectui#10474).
+  if (day === undefined || !isRealCalendarDate(day)) return value;
+  const ms = utcInstantMs(text);
+  return ms === null ? value : new Date(ms).toISOString();
 }
 
 /**

@@ -43,12 +43,12 @@
  *     reads the same family table the conversion does, so the type a value is
  *     converted TO and the input it is edited IN cannot drift apart.
  */
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { FilterBuilder, retypeFilterValue, operatorsForFieldType } from '../custom/filter-builder';
-import { RETIRED_FIELD_TYPES, resetRetiredFieldTypeReports } from '@object-ui/core';
+import { RETIRED_FIELD_TYPES, resetRetiredFieldTypeReports, setDisplayTimeZone } from '@object-ui/core';
 
 /**
  * One column per value family the builder can draw — and a SECOND text, numeric
@@ -416,7 +416,7 @@ describe('`retypeFilterValue` — the convertibility judgement, one family at a 
     expect(scalar('acme', 'boolean')).toBe('');
   });
 
-  it('date: what a date input can render, plus a zoneless timestamp’s date', () => {
+  it('date: what a date input can render, plus the day a timestamp is shown on', () => {
     expect(scalar('2024-03-05', 'date')).toBe('2024-03-05');
     expect(scalar('2024-03-05T14:30', 'date')).toBe('2024-03-05');
     expect(scalar('2024-03-05T14:30:59.500', 'date')).toBe('2024-03-05');
@@ -424,19 +424,31 @@ describe('`retypeFilterValue` — the convertibility judgement, one family at a 
     expect(scalar('2024-02-31', 'date')).toBe('');
     expect(scalar('2024-13-01', 'date')).toBe('');
     expect(scalar('05/03/2024', 'date')).toBe('');
-    // Zone-carrying: no input here renders it, and truncating by hand is the
-    // ambiguity the ruling says to refuse (the instant can fall on either day).
-    expect(scalar('2024-03-05T23:30:00Z', 'date')).toBe('');
-    expect(scalar('2024-03-05T23:30:00+08:00', 'date')).toBe('');
+    // Zone-carrying: what a datetime row holds since objectstack#43017. The day
+    // is the one the row showed, the display zone's, never the leading digits.
+    expect(scalar('2024-03-05T23:30:00Z', 'date')).toBe('2024-03-05');
+    setDisplayTimeZone('Asia/Shanghai');
+    try {
+      expect(scalar('2024-03-05T23:30:00Z', 'date')).toBe('2024-03-06');
+      expect(scalar('2024-03-05T23:30:00+08:00', 'date')).toBe('2024-03-05');
+      // A row saved with no zone was shown as the server reads it, as UTC.
+      expect(scalar('2024-03-05T23:30', 'date')).toBe('2024-03-06');
+    } finally {
+      setDisplayTimeZone(undefined);
+    }
+    expect(scalar('2024-02-31T10:00:00Z', 'date')).toBe('');
+    expect(scalar('2024-03-05T25:00Z', 'date')).toBe('');
     expect(scalar(20240305, 'date')).toBe('');
   });
 
-  it('datetime: a zoneless local timestamp only', () => {
+  it('datetime: a timestamp as written, with a zone or without one', () => {
     expect(scalar('2024-03-05T14:30', 'datetime')).toBe('2024-03-05T14:30');
     expect(scalar('2024-03-05T14:30:15', 'datetime')).toBe('2024-03-05T14:30:15');
     expect(scalar('2024-03-05', 'datetime')).toBe('');
     expect(scalar('2024-03-05T25:00', 'datetime')).toBe('');
-    expect(scalar('2024-03-05T14:30Z', 'datetime')).toBe('');
+    expect(scalar('2024-03-05T14:30Z', 'datetime')).toBe('2024-03-05T14:30Z');
+    expect(scalar('2024-03-05T14:30:00.000Z', 'datetime')).toBe('2024-03-05T14:30:00.000Z');
+    expect(scalar('2024-02-31T14:30:00Z', 'datetime')).toBe('');
   });
 
   it('time: a clock reading only', () => {
@@ -539,7 +551,7 @@ describe('`retypeFilterValue` — one shape at a time', () => {
       number: (v) => v === '' || typeof v === 'number',
       boolean: (v) => v === '' || typeof v === 'boolean',
       date: (v) => v === '' || /^\d{4}-\d{2}-\d{2}$/.test(String(v)),
-      datetime: (v) => v === '' || /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(String(v)),
+      datetime: (v) => v === '' || /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?Z?$/.test(String(v)),
       time: (v) => v === '' || /^\d{2}:\d{2}(:\d{2})?$/.test(String(v)),
       text: (v) => typeof v === 'string',
     };
@@ -586,5 +598,39 @@ describe('the value input each field type draws is unchanged by the refactor', (
     );
     expect(valueInput().type).toBe(inputType);
     unmount();
+  });
+});
+
+describe('a datetime row in the native input a host without a date widget draws (objectstack#43017)', () => {
+  // The control holds a clock and no zone. The row holds the instant that
+  // clock names in the display zone, the one the page shows.
+  const INSTANT = '2026-12-22T16:30:00.000Z';
+
+  beforeEach(() => setDisplayTimeZone('Asia/Shanghai'));
+  afterEach(() => setDisplayTimeZone(undefined));
+
+  it('stores the instant typed and shows it back as typed', () => {
+    const { onChange } = renderRow({ field: 'created_at', operator: 'after', value: '' });
+    fireEvent.change(valueInput(), { target: { value: '2026-12-23T00:30' } });
+    expect(lastRow(onChange).value).toBe(INSTANT);
+    expect(valueInput().value).toBe('2026-12-23T00:30');
+  });
+
+  it('shows a value saved with no zone as the server reads it, and does not rewrite it', () => {
+    const { onChange } = renderRow({ field: 'created_at', operator: 'after', value: '2026-12-23T00:30' });
+    expect(valueInput().value).toBe('2026-12-23T08:30');
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('a range stores the bound typed and leaves the other one as saved', () => {
+    const { onChange } = renderRow({
+      field: 'created_at',
+      operator: 'between',
+      value: ['2026-12-23T00:30', '2026-12-25T00:30'],
+    });
+    const [from, to] = [...document.querySelectorAll<HTMLInputElement>('input[type="datetime-local"]')];
+    expect([from.value, to.value]).toEqual(['2026-12-23T08:30', '2026-12-25T08:30']);
+    fireEvent.change(from, { target: { value: '2026-12-23T00:30' } });
+    expect(lastRow(onChange).value).toEqual([INSTANT, '2026-12-25T00:30']);
   });
 });

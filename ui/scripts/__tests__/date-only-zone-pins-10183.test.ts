@@ -149,6 +149,9 @@ const PINS = [
   // round a clock change of either zone too.
   'packages/plugin-gantt/src/__tests__/gantt.displayZone-43017.test.tsx',
   'packages/plugin-timeline/src/__tests__/timeline.displayZone-43017.test.tsx',
+  // objectstack#43017: a date-time filter saved with no zone is shown as the
+  // moment the server compares with, in a browser west and east of UTC.
+  'packages/plugin-list/src/conditions/__tests__/conditionDates.displayZone-43017.test.ts',
 ] as const;
 
 /** The vitest CLI entry, resolved rather than assumed at a `node_modules` path. */
