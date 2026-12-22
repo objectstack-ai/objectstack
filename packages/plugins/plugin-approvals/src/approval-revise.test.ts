@@ -685,6 +685,133 @@ describe('Send back for revision (ADR-0044)', () => {
     expect((await service.resubmit(b.id, { actorId: 'submitter' }, asUser('submitter'))).resumed).toBe(true);
   });
 
+  /**
+   * [#42184] A flow stored before the fan-out refusal (`flow-concurrent-pause.ts`)
+   * is armed `at-rest`, so one node may still lead to two approval steps. `a` is
+   * sent back before the slower branch reaches `b`: `b` opens on the same run,
+   * newer, while the run stands in `a`'s revise window. The engine closes `b`
+   * (it cannot park there); before the fix both doors then refused `a` as
+   * superseded for good, with the run parked and nothing able to move it.
+   */
+  describe('a parallel sibling does not supersede a returned request (#42184)', () => {
+    const approval = (id: string) => ({ id, type: 'approval', label: id, config: { approvers: [{ type: 'user', value: 'u1' }] } });
+    const edge = (source: string, target: string, label?: string, type?: string) =>
+      ({ id: `${source}_${target}_${label ?? ''}`, source, target, ...(label ? { label } : {}), ...(type ? { type } : {}) });
+    const submitter = asUser('submitter');
+
+    /** `a` returned with its run in the window, and the slower branch's `b` opened after it. */
+    async function returnedBesideSibling() {
+      let open!: () => void;
+      const gate = new Promise<void>((resolve) => { open = resolve; });
+      automation.registerNodeExecutor({
+        type: 'gate', async execute() { await gate; return { success: true }; },
+      });
+      const flow = {
+        name: 'stored_fan_out', label: 'Stored fan-out', type: 'autolaunched',
+        nodes: [
+          { id: 'start', type: 'start', label: 'Start' }, approval('a'), approval('b'),
+          { id: 'slow', type: 'gate', label: 'Slow' },
+          { id: 'window', type: APPROVAL_REVISE_NODE_TYPE, label: 'Window' },
+          { id: 'end', type: 'end', label: 'End' },
+        ],
+        edges: [
+          edge('start', 'a'), edge('start', 'slow'), edge('slow', 'b'),
+          edge('a', 'end', 'approve'), edge('a', 'end', 'reject'), edge('a', 'window', 'revise'),
+          edge('window', 'a', 'resubmit', 'back'),
+          edge('b', 'end', 'approve'), edge('b', 'end', 'reject'),
+        ],
+      };
+      // No new flow of this shape is accepted; a stored one arms with a finding.
+      expect(() => automation.registerFlow(flow.name, flow)).toThrow(/fans out to concurrent branches/);
+      automation.registerFlow(flow.name, flow, undefined, { posture: 'at-rest' });
+
+      const paused = await automation.execute(flow.name, {
+        object: 'fin_expense', record: { id: 'x1', amount: 900 }, userId: 'submitter',
+      });
+      expect(paused.status).toBe('paused');
+      const a = await pendingReq();
+      expect(a.flow_node_id).toBe('a');
+      await service.sendBack(a.id, { actorId: 'u1' }, asUser('u1'));
+      open();
+      const siblings = () => fake.find('sys_approval_request', { where: { flow_run_id: a.flow_run_id, flow_node_id: 'b' } });
+      await vi.waitFor(async () => { expect((await siblings()).map((r: any) => r.status)).toEqual(['recalled']); });
+      const [b] = await siblings();
+      expect(automation.listSuspendedRuns()).toMatchObject([{ runId: a.flow_run_id, nodeId: 'window' }]);
+      return { a, b, runId: a.flow_run_id as string };
+    }
+
+    /** What the get and the list serve for `id`. */
+    const served = async (id: string) => [
+      ((await service.getRequest(id, submitter)) as any).viewer.superseded,
+      ((await service.listRequests({}, submitter)).find((r) => r.id === id) as any).viewer.superseded,
+    ];
+
+    it('the returned request, older than its sibling, is resubmitted into its next round', async () => {
+      const { a, b, runId } = await returnedBesideSibling();
+      expect(String(b.created_at) > String(a.created_at), 'the sibling is the newer row').toBe(true);
+      expect(await served(a.id)).toEqual([false, false]);
+
+      expect((await service.resubmit(a.id, { actorId: 'submitter' }, submitter)).resumed).toBe(true);
+      expect(await pendingReq()).toMatchObject({ flow_run_id: runId, flow_node_id: 'a' });
+      // Its own next round does supersede it, on both doors and both reads.
+      expect(await served(a.id)).toEqual([true, true]);
+      await expect(service.resubmit(a.id, { actorId: 'submitter' }, submitter)).rejects.toThrow(/supersedes/);
+      await expect(service.recall(a.id, { actorId: 'submitter' }, submitter)).rejects.toThrow(/supersedes/);
+    });
+
+    it('and is recalled from its revise window, which ends the run', async () => {
+      const { a, runId } = await returnedBesideSibling();
+      const out = await service.recall(a.id, { actorId: 'submitter' }, submitter);
+      expect(out.request.status).toBe('recalled');
+      expect((await automation.getRun(runId))?.status).toBe('cancelled');
+    });
+
+    it.each([['before', 'areq_0'], ['after', 'areq_z']])(
+      'the two stamped the same instant, the returned id sorting %s: still live', async (_side, id) => {
+        const { a, b } = await returnedBesideSibling();
+        const stored = fake.tables.get('sys_approval_request')!;
+        Object.assign(stored.find((r) => r.id === a.id)!, { id, created_at: b.created_at });
+        expect(await served(id)).toEqual([false, false]);
+        expect((await service.resubmit(id, { actorId: 'submitter' }, submitter)).resumed).toBe(true);
+      });
+
+    it('CONTROL: a later step still supersedes, whether past the next round or before it', async () => {
+      // `second` sends its record back to `first`: the resubmit of `second`'s
+      // request opens a round of ANOTHER step.
+      automation.registerFlow('back_to_first', {
+        name: 'back_to_first', label: 'Back to first', type: 'autolaunched',
+        nodes: [
+          { id: 'start', type: 'start', label: 'Start' }, approval('first'), approval('second'),
+          { id: 'window', type: APPROVAL_REVISE_NODE_TYPE, label: 'Window' },
+          { id: 'end', type: 'end', label: 'End' },
+        ],
+        edges: [
+          edge('start', 'first'), edge('first', 'second', 'approve'), edge('first', 'end', 'reject'),
+          edge('first', 'window', 'revise'), edge('second', 'window', 'revise'),
+          edge('second', 'end', 'approve'), edge('second', 'end', 'reject'),
+          edge('window', 'first', 'resubmit', 'back'),
+        ],
+      });
+      await automation.execute('back_to_first', {
+        object: 'fin_expense', record: { id: 'x1', amount: 900 }, userId: 'submitter',
+      });
+      const first1 = await pendingReq();
+      await service.sendBack(first1.id, { actorId: 'u1' }, asUser('u1'));
+      await service.resubmit(first1.id, { actorId: 'submitter' }, submitter);
+      await service.decide((await pendingReq()).id, { decision: 'approve', actorId: 'u1' }, asUser('u1'));
+      const second = await pendingReq();
+      expect(second.flow_node_id).toBe('second');
+      expect(await served(first1.id), 'round 1 of `first`, the run now at `second`').toEqual([true, true]);
+
+      await service.sendBack(second.id, { actorId: 'u1' }, asUser('u1'));
+      expect(await served(second.id), 'the live returned request').toEqual([false, false]);
+      await service.resubmit(second.id, { actorId: 'submitter' }, submitter);
+      expect((await pendingReq()).flow_node_id).toBe('first');
+      expect(await served(second.id), 'the run went on at `first`').toEqual([true, true]);
+      await expect(service.recall(second.id, { actorId: 'submitter' }, submitter)).rejects.toThrow(/supersedes/);
+    });
+  });
+
   it('enforces the actor matrix: only pending approvers send back, only the submitter resubmits', async () => {
     registerReviseFlow();
     const { req } = await startFlow();

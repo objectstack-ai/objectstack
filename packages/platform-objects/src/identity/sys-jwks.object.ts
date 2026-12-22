@@ -9,8 +9,12 @@ import { ObjectSchema, Field } from '@objectstack/spec/data';
  * key pair used to sign and verify JWTs (id_tokens, JWT access tokens)
  * issued by this ObjectStack server when it acts as an OAuth/OIDC IdP.
  *
- * The plugin rotates keys automatically — older rows are kept until
- * `expires_at` so existing tokens can still be verified.
+ * Keys rotate every 90 days. `expires_at` is when a key stops SIGNING: the next
+ * signature after it mints the successor. The old key stays in `/jwks`, and
+ * keeps verifying the tokens it signed, for 30 days more; its row is not
+ * deleted. A key with no `expires_at`, minted before rotation was on, is given
+ * one at the next start. The durations and that pass live in plugin-auth's
+ * `signing-key-expiry-backfill.ts`.
  *
  * @namespace sys
  */

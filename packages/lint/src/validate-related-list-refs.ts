@@ -240,6 +240,30 @@ const POINTER_NOT_BODY_HINT =
   "Remove the group's relatedList: a record pointer list (a text field declaring referenceVia) is never a body " +
   'table. Name it in relatedLists to show it as a tab.';
 
+/**
+ * The clause of a `related-list-ref-unknown` sentence that spells the parent's
+ * inbound relationships ({@link spell}), up to the sentence's fixed close.
+ */
+const INBOUND_CLAUSE = /; (?:it has none|the inbound relationships are '[^']*'(?:, '[^']*')*)(?=\. Name the child object)/;
+
+/**
+ * [#42467] A `related-list-ref-unknown` sentence with its inbound-relationship
+ * clause taken out: the finding's identity across the runtime gate's passes.
+ *
+ * The sentence spells every inbound relationship of the parent, so a write
+ * that adds or removes one (an object save adding a lookup to the parent, or a
+ * record pointer, an inbound relationship of every object) respells a stored
+ * dangling name's finding without changing whether the entry dangles. The
+ * gate's differential compares whole sentences, so it read the stored
+ * condition as this write's and refused the save. Whether an entry dangles is
+ * the rule, the parent and the position (its `where` and `path`) and the
+ * entry's own words, all kept here; only the spelled list is dropped. Any
+ * other sentence is returned unchanged.
+ */
+export function relatedListRefStableMessage(message: string): string {
+  return message.replace(INBOUND_CLAUSE, '; (inbound relationships)');
+}
+
 /** The inbound relationships, spelled the way an entry may name them. */
 function spell(relationships: ReadonlyArray<{ child: string; field: string }>): string {
   if (relationships.length === 0) return 'it has none';
