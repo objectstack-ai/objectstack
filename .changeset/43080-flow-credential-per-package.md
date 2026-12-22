@@ -1,5 +1,5 @@
 ---
-'@objectstack/service-automation': patch
+'@objectstack/service-automation': minor
 '@objectstack/metadata-protocol': patch
 '@objectstack/spec': patch
 '@objectstack/cli': patch
