@@ -75,6 +75,7 @@ import { UPGRADE_REPORT_NOTIFICATION_TOPICS } from './upgrade-report-notificatio
 import { applyManagedWriteDenies } from './managed-object-write-denies.js';
 import { reportPackagedPermissionSetOverlays } from './packaged-permission-set-overlay-detection.js';
 import { registerObjectPostureGate } from './object-posture-gate.js';
+import { bindHeldCatalogNameReaders } from './held-catalog-name.js';
 import { registerPermissionSetSaveGates } from './agent-held-permission-set-edit-gate.js';
 import { registerPermissionExtensionAgentCeilingGate } from './permission-extension-agent-ceiling-gate.js';
 import { registerSecurityCatalogEcho, echoStoredSecurityCatalogOverlays } from './security-catalog-echo.js';
@@ -347,6 +348,9 @@ export function registerStartHooks(
         // names, so a position naming an agent ceiling set is refused at the
         // metadata door before it is stored (`agent-ceiling-grant-refusal.ts`).
         registerPositionAgentCeilingGate(protocol);
+        // A new position or permission set starts with no holders: the count
+        // the metadata door refuses such a create by (`held-catalog-name.ts`).
+        bindHeldCatalogNameReaders(ql, protocol, ctx.logger);
         // [commit 5619aace3 — maintainer ruling 2026-08-25, option B] The packaged-
         // permission-set lock's METADATA-door registration: the same
         // classifier and error classes the data door runs

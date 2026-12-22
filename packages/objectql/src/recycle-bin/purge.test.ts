@@ -19,7 +19,7 @@ import { bindHooksToEngine } from '../hook-binder.js';
 
 type Row = Record<string, unknown>;
 
-function makeDriver(opts: { deleteMany?: boolean } = {}) {
+function makeDriver(opts: { deleteMany?: boolean; aggregate?: boolean } = {}) {
   const stores = new Map<string, Map<string, Row>>();
   const storeFor = (o: string) => {
     let s = stores.get(o);
@@ -88,6 +88,17 @@ function makeDriver(opts: { deleteMany?: boolean } = {}) {
       return doomed.length;
     };
   }
+  if (opts.aggregate !== false) {
+    // Grouped counts on one column, the only shape the bin asks for.
+    driver.aggregate = async (o: string, ast: any, options: any) => {
+      const key = ast.groupBy[0] as string;
+      const counts = new Map<unknown, number>();
+      for (const r of await driver.find(o, { where: ast?.where }, options)) {
+        counts.set(r[key] ?? null, (counts.get(r[key] ?? null) ?? 0) + 1);
+      }
+      return [...counts].map(([value, n]) => ({ [key]: value, [ast.aggregations[0].alias]: n }));
+    };
+  }
   return driver;
 }
 
@@ -123,12 +134,12 @@ const sysThing = { name: 'sys_thing', label: 'Thing', fields: { id: text('id'), 
 
 interface Dispatch { object: string; operation: string; hasAst: boolean; hasId: boolean }
 
-async function makeEngine(options: { withBin?: boolean; deleteMany?: boolean } = {}) {
+async function makeEngine(options: { withBin?: boolean; deleteMany?: boolean; aggregate?: boolean } = {}) {
   const engine = new ObjectQL();
   // The multi-organization posture, so a caller's organization scopes its reads
   // and writes (the default under test is `single`, which scopes nothing).
   engine.setTenancyPostureProvider(() => 'isolated');
-  const driver = makeDriver({ deleteMany: options.deleteMany });
+  const driver = makeDriver({ deleteMany: options.deleteMany, aggregate: options.aggregate });
   engine.registerDriver(driver, true);
   await engine.init();
   const objects: any[] = [account, contact, loner, sysThing];
@@ -450,7 +461,58 @@ describe('what a `purge` dispatch says about the act (`options.recycleBin`)', ()
 
     await engine.empty('loner', ORG1_USER);
 
-    expect(acts).toEqual([{ object: 'loner', act: { kind: 'empty' }, result: 2 }]);
+    expect(acts).toEqual([{ object: 'loner', act: { kind: 'empty', removals: [{ organizationId: 'org_1', removed: 2 }] }, result: 2 }]);
+  });
+
+  it.each([
+    ['in bulk', {}],
+    ['one by one, on a driver with no `deleteMany`', { deleteMany: false }],
+    ['one by one, on a driver that cannot group', { aggregate: false }],
+  ])('an empty that reaches several organizations says how many went from each, removing %s', async (_how, options) => {
+    const { engine, driver } = await makeEngine(options);
+    const acts = recordActs(engine);
+    await seedEntries(engine, driver);
+    await engine.purge(entriesOf(driver).find((e) => e.record_id === 'l4')!.id as string, SYSTEM);
+    driver.seed('sys_recycle_bin', { id: 'e_none', object_name: 'loner', record_id: 'l9', organization_id: null });
+    acts.length = 0;
+
+    await expect(engine.empty('loner', SYSTEM)).resolves.toBe(4);
+
+    expect(entriesOf(driver).map((e) => e.record_id)).toEqual(['acc1']);
+    expect(acts).toEqual([{
+      object: 'loner',
+      act: { kind: 'empty', removals: [{ organizationId: 'org_1', removed: 2 }, { organizationId: 'org_2', removed: 1 }, { removed: 1 }] },
+      result: 4,
+    }]);
+  });
+
+  it.each([
+    ['in bulk', {}, 'deleteMany', 2, [{ organizationId: 'org_1', removed: 2 }]],
+    ['one by one', { deleteMany: false }, 'delete', 4, [{ organizationId: 'org_1', removed: 2 }, { organizationId: 'org_2', removed: 1 }]],
+  ] as const)('an empty that fails part way, removing %s, has said what is already gone', async (_how, options, verb, failingCall, removals) => {
+    const { engine, driver } = await makeEngine(options);
+    const seen: unknown[] = [];
+    engine.registerMiddleware(async (opCtx: any, next: () => Promise<void>) => {
+      try {
+        await next();
+      } finally {
+        if (opCtx.operation === 'purge') seen.push(opCtx.options.recycleBin);
+      }
+    });
+    await seedEntries(engine, driver);
+    const real = driver[verb];
+    let calls = 0;
+    driver[verb] = async (...args: unknown[]) => {
+      calls += 1;
+      if (calls === failingCall) throw new Error('connection lost');
+      return real(...args);
+    };
+
+    await expect(engine.empty('loner', SYSTEM)).rejects.toThrow('connection lost');
+
+    expect(seen).toEqual([{ kind: 'empty', removals }]);
+    const gone = removals.reduce((sum, r) => sum + r.removed, 0);
+    expect(entriesOf(driver).filter((e) => e.object_name === 'loner')).toHaveLength(4 - gone);
   });
 
   it('a permanent delete carries none: its delete hooks name the record', async () => {

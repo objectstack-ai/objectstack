@@ -237,6 +237,17 @@ const CALLERS: Record<string, Classification> = {
     wiring: { file: 'packages/services/service-analytics/src/analytics-service.ts', call: 'assertObjectsExposed(objects, provider' },
     pin: 'packages/services/service-analytics/src/__tests__/cross-object-relation-group-join.test.ts',
   },
+  // The analytics doors' own nested-relation filter condition, lowered by the engine as the data door's is.
+  'packages/services/service-analytics/src/analytics-service.ts': {
+    kind: 'decided',
+    read:
+      "the analytics doors' nested-relation filter condition (a query's or a dataset's `where`; the engine reads the " +
+      'related object to lower it), refused rather than withheld',
+    operation: 'aggregate',
+    decision: { file: 'packages/services/service-analytics/src/api-exposure-door.ts', fn: 'assertObjectsExposed' },
+    wiring: { file: 'packages/services/service-analytics/src/analytics-service.ts', call: 'this.assertQueryObjectsExposed(targets)' },
+    pin: 'packages/services/service-analytics/src/__tests__/api-exposure-door.test.ts',
+  },
   // [#35145] The MCP stdio bridge's `expand` (`query_records`), built as the data door builds it.
   'packages/mcp/src/stdio-data-bridge.ts': {
     kind: 'decided',
@@ -504,6 +515,16 @@ const CALLERS: Record<string, Classification> = {
     kind: 'not-a-served-read',
     reason: "names the related object in a refusal's wording; reads no record",
   },
+  // [#42913] A relation's comparand names a record of the target, so how the target is keyed decides how it is read.
+  'packages/objectql/src/number-comparand-declared-type-door.ts': {
+    kind: 'not-a-served-read',
+    reason:
+      "names the object a relation column in the caller's filter points at, only to read from the registry its DECLARED " +
+      '`id` type and whether it is an external object. That judges the comparand held against the relation value the ' +
+      'ADDRESSED object stores: one a database would round onto another key is refused (`INVALID_FILTER` / 400). It ' +
+      'reads no record of the target and serves nothing of the target to the caller. Pinned by ' +
+      '`packages/objectql/src/exact-key-comparand.test.ts` (the refusals assert the driver was never asked)',
+  },
   'packages/objectql/src/record-title.ts': {
     kind: 'not-a-served-read',
     reason: "the hook-body title accessor: author code inside a hook reads it, privileged like any engine call, not an API door",
@@ -666,6 +687,7 @@ describe('[#22661] every read that reaches a second object asks that object its 
         (c): c is Extract<Classification, { kind: 'decided' }> => c.kind === 'decided',
       );
       expect(decided.map((d) => d.decision.fn).sort()).toEqual([
+        'assertObjectsExposed',
         'assertObjectsExposed',
         'refuseUnservedRelationTarget',
         'relatedReadOf',

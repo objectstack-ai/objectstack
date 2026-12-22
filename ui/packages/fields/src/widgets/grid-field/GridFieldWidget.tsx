@@ -15,7 +15,7 @@ import {
   TooltipTrigger,
 } from '@object-ui/components';
 import { Plus, Trash2, SlidersHorizontal, Maximize2, Copy, GripVertical, Info } from 'lucide-react';
-import { formatDate, formatDateTime, resolveFieldRuleState, toDisplayDate, type FieldRulePredicate } from '@object-ui/core';
+import { formatDate, formatDateTime, getDisplayTimeZone, resolveFieldRuleState, subscribeDisplayTimeZone, toDisplayDate, type FieldRulePredicate } from '@object-ui/core';
 import { useDisplayLocale, useLocalization, formatDisplayNumber } from '@object-ui/i18n';
 import { currencySymbol } from '../../currency.js';
 import { LookupField } from '../LookupField.js';
@@ -208,8 +208,8 @@ const isTemporal = (t?: string) => t === 'date' || t === 'datetime' || t === 'ti
  *   2nd: the step's refusal of a nonexistent day (objectui#10026) never
  *   reached this cell (objectui#10301).
  * - `datetime` — an instant, rendered on `formatDateTime`'s `'compact'` face:
- *   local day + local time, the same basis `toDateTimeInputValue` uses for the
- *   editor, so the two never disagree about a real instant. ⚠️ It no longer
+ *   the display zone's day and time, the same clock `toDateTimeInputValue`
+ *   reads for the editor, so the two never disagree about a real instant. ⚠️ It no longer
  *   matches `DateTimeField`'s readonly rendering, and that is the RULING on
  *   objectui#8209 rather than a drift: both sites went to the one home
  *   `formatDateTime`, each on the face of its register — a dense grid cell is
@@ -459,10 +459,10 @@ function coerce(type: string | undefined, raw: string): any {
     const n = Number(raw);
     return Number.isNaN(n) ? raw : n;
   }
-  // `<input type="datetime-local">` hands back a ZONE-LESS local wall clock;
+  // `<input type="datetime-local">` hands back a ZONE-LESS wall clock;
   // storing that verbatim would put the write on a different basis from the
-  // read (`toDateTimeInputValue`), so a user in UTC+8 who picked 08:33 would
-  // store 08:33Z and see 16:33 back. The pair must be used as a pair — this is
+  // read (`toDateTimeInputValue`), so in a UTC+8 workspace a picked 08:33 would
+  // be stored as 08:33Z and read 16:33 back. The pair must be used as a pair — this is
   // the same contract `DateTimeField` follows (objectui#3127 / #3569).
   // `date` and `time` need no conversion: their controls already emit exactly
   // the stored shape (`YYYY-MM-DD`, `HH:mm`).
@@ -760,6 +760,9 @@ function GridFieldBody({
   // regional default → active UI language → 'en' (objectui#4468). Read here
   // and passed down, since `displayText` is a pure helper.
   const displayLocale = useDisplayLocale();
+  // A `datetime` cell is drawn on the display zone's clock, so the grid draws
+  // again when the host declares another zone (objectstack#42896).
+  React.useSyncExternalStore(subscribeDisplayTimeZone, getDisplayTimeZone, getDisplayTimeZone);
   // The editable `date` / `datetime` cell's notice for a stored nonexistent
   // day (objectui#10474, objectui#10567) — the sentences `DateField` and
   // `DateTimeField` show for it too. Since objectui#11131 also the grid's own

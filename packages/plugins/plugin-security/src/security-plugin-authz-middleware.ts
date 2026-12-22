@@ -3123,13 +3123,14 @@ export function registerAuthzMiddleware(
     // reference fields the caller cannot read (e.g. owner_id) and must not be
     // rejected.
     //
-    // [ADR-0142 D4] A by-id update's caller precondition (`expect`, the
-    // contract's `UpdatePreconditionOptions`) is a predicate over the stored
+    // [ADR-0142 D4] A by-id write's caller precondition (`expect`, the
+    // contract's `UpdatePreconditionOptions` and, since #42745, its
+    // `DeletePreconditionOptions`) is a predicate over the stored
     // row too: its 409 answers whether the field still holds the value named,
     // so a field the caller cannot read is refused there exactly as in `where`.
     // A by-id write carries no `ast`, so the precondition opens this step on
     // its own.
-    const callerExpect = opCtx.operation === 'update'
+    const callerExpect = opCtx.operation === 'update' || opCtx.operation === 'delete' || opCtx.operation === 'purge'
       ? (opCtx.options as { expect?: unknown } | undefined)?.expect
       : undefined;
     const hasCallerExpect = callerExpect !== null && typeof callerExpect === 'object';
@@ -3155,7 +3156,7 @@ export function registerAuthzMiddleware(
         // this middleware runs before its own RLS injection.
         const callerWhere = opCtx.options?.where;
         const guardTarget: Record<string, unknown> =
-          opCtx.operation === 'update' || opCtx.operation === 'delete'
+          hasCallerExpect || opCtx.operation === 'update' || opCtx.operation === 'delete'
             ? {
               where: hasCallerExpect
                 ? (callerWhere === undefined ? callerExpect : { $and: [callerWhere, callerExpect] })

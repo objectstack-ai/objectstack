@@ -12,7 +12,7 @@
 import '@testing-library/jest-dom/vitest';
 import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { I18nProvider, createI18n } from '@object-ui/i18n';
 
@@ -49,9 +49,12 @@ vi.mock('@object-ui/react', async (importOriginal) => {
   return { ...mod, useAdapter: () => dataSource };
 });
 
-// The source under test reaches a dynamic import of `@objectstack/lint`: its first
+// The source under test reaches these with a dynamic import: their first
 // load is paid here, at collection, never inside a case's clock (`check:test-source-alias`).
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import '@object-ui/plugin-detail';
 import { DataPillar } from './StudioDesignSurface';
 import { createEmptyDataSource, failOnAbsorbedFetchError } from './__tests__/emptyDataSource';
@@ -90,9 +93,10 @@ describe('the Data pillar’s object header shows the translation beside the sou
       tFormat('engine.studio.shownTranslated', 'en-US', { label: '任务', language: 'zh-CN' }),
       tFormat('engine.studio.shownTranslated', 'zh-CN', { label: '任务', language: 'zh-CN' }),
     ]).toContain(title);
-    // The source label is still the header's, first.
+    // The source label is still the header's, first. The header shows the name
+    // until the object is read, however long that takes: wait for the text.
     const h1 = (await header()).querySelector('h1') as HTMLElement;
-    expect(h1.textContent?.startsWith('Task')).toBe(true);
+    await waitFor(() => expect(h1).toHaveTextContent(/^Task/), { timeout: 8000 });
     expect(h1).toContainElement(translated);
   });
 

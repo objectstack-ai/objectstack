@@ -43,6 +43,27 @@ export type ConnectorPullRefusalReason =
     | 'records_not_array'
     | 'record_not_object'
     | 'mapping_apply_refused'
+    // [ADR-0153 D2] The connector source's page reader (`./connector-page-read.ts`).
+    /**
+     * A stored `paging` block the mapping's parse would refuse, or one whose
+     * `param` is `watermark.param` too; judged before the first call.
+     */
+    | 'paging_unhonourable'
+    /** The source answered a next cursor the pull had already been given, so the read would never end. */
+    | 'paging_cursor_repeated'
+    /** The value at `paging.nextPath` is neither text nor a number, so it cannot be sent as the next cursor. */
+    | 'paging_cursor_invalid'
+    /**
+     * The source does not move on: it answered the records of an earlier page
+     * again, or (`page` / `offset`) no records while `nextPath` says there are more.
+     */
+    | 'paging_not_advancing'
+    /**
+     * [ADR-0153 D6] A record of an incremental connector pull has no value at
+     * `watermark.field`. Refused before the page that carries it is written and
+     * before the read position moves.
+     */
+    | 'source_watermark_missing'
     // [ADR-0153 D2] The datasource source's windowed read (`./datasource-window-read.ts`).
     | 'sync_window_unsplittable'
     | 'sync_bounds_not_pushed'
@@ -70,9 +91,9 @@ export type ConnectorPullRefusalReason =
      * four places. Before any read, so nothing was read: the run row could not
      * be opened (before the mapping is read), could not be told what the pull
      * reads, or the position the last run committed could not be read. Or at a
-     * window's end: the position reached could not be stored, so the windows
-     * finished before stay written and the next run reads again from the last
-     * position stored.
+     * window's end, or after a connector source's last page: the position
+     * reached could not be stored, so the rows written before stay written and
+     * the next run reads again from the last position stored.
      */
     | 'run_record_unavailable';
 

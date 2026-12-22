@@ -358,6 +358,32 @@ const CASES: Array<{ rule: string; type: string; item: { name: string } & Record
         },
     },
     {
+        // A number filter on `name`, a text field: it compares the number typed
+        // as text and never as a number, yet it saved and published. The same
+        // rule refuses it, at the same seams.
+        rule: 'dashboard-filter-field-unknown',
+        type: 'dashboard',
+        item: {
+            name: 'deal_number_board',
+            label: 'Deal Number Board',
+            globalFilters: [{ name: 'deal_size', field: 'name', type: 'number' }],
+            widgets: [{ id: 'kpi_deals', type: 'metric', title: 'Deals', dataset: 'deals_live', values: ['deal_count'] }],
+        },
+    },
+    {
+        // A text filter on `amount`, a number field: the engine refuses a text
+        // search on it, so the widget failed to load whenever the filter held
+        // a value, yet it saved and published.
+        rule: 'dashboard-filter-field-unknown',
+        type: 'dashboard',
+        item: {
+            name: 'deal_text_board',
+            label: 'Deal Text Board',
+            globalFilters: [{ name: 'deal_search', field: 'amount', type: 'text' }],
+            widgets: [{ id: 'kpi_deals', type: 'metric', title: 'Deals', dataset: 'deals_live', values: ['deal_count'] }],
+        },
+    },
+    {
         // [#27445] Not one of #26707's six: a widget `filterBindings` key that
         // names no filter the dashboard declares (`regoin` for `region`). It
         // saved, read valid:true and PUBLISHED before; the new rule's verdict
