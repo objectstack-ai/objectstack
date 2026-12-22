@@ -430,6 +430,10 @@ export { isOwnPackageItem } from './protocol-own-package-item.js';
 export { packageDependencyClosure } from './protocol-write-package-scope.js';
 export { shadowedStoredRowsOf } from './stored-flow-slot.js';
 
+// [#39445] The write door's strip of the derived provenance stamps, exported so the automation
+// engine hashes a served flow body as the body this door stores. ⛔ No second key list.
+export { stripDerivedProvenance } from './protocol-package-bindings.js';
+
 // [ADR-0131 D6] The `unmanaged` install mode's walled-posture refusal — the
 // function `importUnmanagedPackage` raises, exported so the install door
 // (`@objectstack/cloud-connection` install-local) answers it with the same
