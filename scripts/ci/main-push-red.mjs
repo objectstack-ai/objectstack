@@ -26,11 +26,14 @@
 // a second red could pass unread. The workflow mints the fleet App token for
 // that one call.
 //
-// ONE OPEN CARD, one row per red push. A red `main` stays red for every push
-// until it is fixed, and a card for each of those would be the same card. The
-// rows are kept across refreshes, because the OLDEST one names the pull requests
-// that most likely broke it. A closed card is never reopened: red again after
-// that is a new card. Both rules, and the writes, are `fileOrRefreshCard`'s.
+// ONE OPEN CARD, one row per red push. Until a break is fixed, every push whose
+// run tests the broken package is red again, and a card for each of those would
+// be the same card. ⛔ A green push run in between proves nothing on its own: a
+// push run's Test Core tests only the packages that push affects. The card says
+// what does close it. The rows are kept across refreshes, because the OLDEST one
+// names the pull requests that most likely broke it. A closed card is never
+// reopened: red again after that is a new card. Both rules, and the writes, are
+// `fileOrRefreshCard`'s.
 //
 // Node builtins and sibling modules only: the job runs off a bare checkout with
 // no install step.
@@ -176,7 +179,8 @@ export function renderPushRedBody({ existingBody = '', runId, row, readAt }) {
     '- Start from the OLDEST row: its pull requests are the likely cause, and the later rows usually inherit the break.',
     '- Fix or revert within 2 hours. That is the limit the one-week trial of #43502 is judged by.',
     '- ⛔ Never skip, narrow or delete the failing test to make the push run green.',
-    '- Close this card once a push run on `main` has both suites green. A later red files a new card.',
+    '- Close this card once every test file its rows name has passed on `main` after the fix: in a push run that ran the file, or in a green 4-hourly full run. ⛔ A green push run alone is not enough: it tests only what that push affects, so an unrelated push is green over the break.',
+    '- A red after the card is closed files a new card.',
     '',
     ROWS_HEADING,
     '',

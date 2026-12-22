@@ -167,7 +167,8 @@ concurrency:
 # 27.7 and `Test UI` at 26.1, and the two took 55 % of a group's machine
 # minutes. Of the 83 queue reds they caused in a week, about 10 were real. So:
 #
-#   pull request  runs both, on the affected set, and the two contexts gate it;
+#   pull request  runs both, on the affected set. They stop a red pull request
+#                 only while `main`'s branch protection requires both contexts;
 #   merge queue   `test-plan`, `test`, `test-ui-plan` and `test-ui` all spell
 #                 `github.event_name != 'merge_group'`. ⛔ All four: a skipped
 #                 plan alone publishes no shard list, and the matrix then falls
@@ -4913,8 +4914,8 @@ jobs:
     # explain; and any lifecycle value such as the `abandoned` test-gate met
     # (run 31120902911). Two more skips pass: `test-ui-plan` succeeded and
     # planned no slot (`[]`, an empty selection), Test Core's reading; and a
-    # `merge_group` run, where these shards never start (#43502). Both still
-    # want `filter` green, so a dead filter is red on every event.
+    # `merge_group` run, where these shards never start (#43502). That one
+    # wants `filter` green, so a dead filter is red on the queue.
     #
     # Then it counts credentials, as test-gate does (objectstack#31914): one
     # `shard-attest-test-ui-k-of-16` from every slot the plan started, read
