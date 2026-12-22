@@ -5075,8 +5075,9 @@ export interface ActionParamReadLoad {
  * (`referenceTargetOf`: an inline param's `reference`, the bound field's, or a
  * `user` param's `sys_user`; a `tree` with none names the action's own
  * object). A param declaring `checkAsCaller: false` is left out: the author's
- * exemption. So is a value that names nothing (absent, `null`, `''`) and a
- * param whose target cannot be resolved.
+ * exemption. So is a value that names nothing (absent, `null`, `''`). A
+ * value that is not an id is refused `400`, and a param whose field or target
+ * cannot be resolved declines `503` ({@link actionParamUnverifiableError}).
  *
  * ⛔ Not the picker's `lookupFilters`: a filter narrows what a person is
  * offered; this is what the door accepts from any caller (REST, MCP, a
@@ -5105,9 +5106,14 @@ export async function actionParamCallerReads(
         let ownerName: string | undefined = routedOwns && !isObjectLessActionKey(objectName) ? objectName : undefined;
         if (typeof fieldRef === 'string' && fieldRef !== '') {
             const override: unknown = p.objectOverride;
-            const overridden = typeof override === 'string' && override !== '' && override !== objectName;
-            if (overridden) ownerName = override as string;
-            const owner = overridden ? await objectOf(override as string) : routedOwns ? obj : undefined;
+            const named = typeof override === 'string' && override !== '' ? override : undefined;
+            if (named !== undefined) ownerName = named;
+            // [#40212 L2 S5] The routed schema stands in for the named object only
+            // when the declaration owns that route; an object-less one routed under
+            // the object it names still reads that object's own schema.
+            const owner = named !== undefined && !(named === objectName && routedOwns)
+                ? await objectOf(named)
+                : routedOwns ? obj : undefined;
             field = owner?.fields?.[fieldRef];
             // [#40212 L2 S1] A field the door cannot resolve leaves the param's
             // type unknown, and an unknown type is not "not a reference":

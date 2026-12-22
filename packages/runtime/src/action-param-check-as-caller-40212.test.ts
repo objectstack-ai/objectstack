@@ -360,6 +360,13 @@ describe('[#40212 L2 M1/S1] a reference param the door cannot read is refused, n
         const objectLess = { name: 'pick', params: [{ name: 'campaign', field: 'campaign_id' }] };
         await expect(actionParamCallerReads(objectLess, OBJECT_DEF, OBJECT, { campaign: CAMPAIGN_ID }, async (n) => OBJECTS[n], 'global'))
             .rejects.toMatchObject({ status: 503 });
+        // [L2 S5] Routed under the very object its `objectOverride` names, an
+        // object-less declaration still reads that object's own schema.
+        const sameRoute = { name: 'pick', params: [{ name: 'campaign', field: 'campaign_ref', objectOverride: 'crm_member' }] };
+        expect(await actionParamCallerReads(sameRoute, MEMBER_DEF, 'crm_member', { campaign: CAMPAIGN_ID }, async (n) => OBJECTS[n], 'global'))
+            .toEqual([{ param: 'campaign', object: CAMPAIGN, ids: [CAMPAIGN_ID] }]);
+        expect(await actionParamCallerReads(sameRoute, OBJECT_DEF, OBJECT, { campaign: CAMPAIGN_ID }, async (n) => OBJECTS[n], 'global'))
+            .toEqual([{ param: 'campaign', object: CAMPAIGN, ids: [CAMPAIGN_ID] }]);
         const bareTree = { name: 'pick', params: [{ name: 'parent', type: 'tree' }] };
         await expect(actionParamCallerReads(bareTree, OBJECT_DEF, OBJECT, { parent: CASE_ID }, async (n) => OBJECTS[n], 'global'))
             .rejects.toMatchObject({ status: 503 });

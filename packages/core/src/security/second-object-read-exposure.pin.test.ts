@@ -276,7 +276,8 @@ const CALLERS: Record<string, Classification> = {
     reason:
       "the action door's reference-param check (`actionParamCallerReads`) names the object a lookup, master_detail, " +
       "user or tree param points at, so the door can read each id the caller passed, as the caller, before the action " +
-      'runs. It serves nothing of the target: no field, no title, no order and no match reaches the caller, and the ' +
+      'runs, through the runtime `callData(\'get\')`, which asks the target\'s exposure (`refuseUnexposedDataAction`) ' +
+      'before any row, as the data door does. It serves nothing of the target: no field, no title, no order and no match reaches the caller, and the ' +
       'only outcome is whether the action runs. A row the caller cannot read and a row that does not exist get the same ' +
       '404 RECORD_NOT_FOUND, so the read is no existence oracle; before the check the action ran on any id. It narrows ' +
       'the door and widens no read. Pinned by `packages/runtime/src/action-param-check-as-caller-40212.test.ts`',
