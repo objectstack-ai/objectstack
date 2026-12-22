@@ -229,9 +229,10 @@ function redactErrorText(text: string, isRedacted: (key: string) => boolean): st
         if (separator === undefined || at < from || !isRedacted(label.slice(-LABEL_MAX_LENGTH))) continue;
         const valueAt = at + whole.length;
         // A stack frame's `token.js:12:5` is a place in a file, and Zod's
-        // `Unrecognized key: "x"` names a key: neither carries a value.
+        // `Unrecognized key: "x"` and CEL's `No such key: x` name a key: none
+        // carries a value.
         if (separator === ':' && /\.(?:[cm]?[jt]sx?|json)$/i.test(label) && /\d/.test(source.charAt(valueAt))) continue;
-        if (label === 'key' && source.slice(Math.max(0, at - 13), at) === 'Unrecognized ') continue;
+        if (label === 'key' && separator === ': ' && /(?:Unrecognized|No such) $/.test(source.slice(Math.max(0, at - 13), at))) continue;
         LABELLED_VALUE.lastIndex = valueAt;
         const value = LABELLED_VALUE.exec(source)?.[0];
         if (value === undefined) continue;

@@ -127,6 +127,7 @@ const SECRET_TEXT = [
     'body {"client_secret":"hunter2 \\"hunter2","region":"eu"}',
     'body {\\"password\\":\\"hunter2 hunter2\\",\\"region\\":\\"eu\\"}',
     'refresh_tokens: ["hunter2", "hunter2"] region eu',
+    'No such key: region (API key: abc123 key=abc123 )',
 ].join('\n');
 const SECRET_TEXT_WITHHELD = [
     'connect postgres://***REDACTED***@db.internal:5432/crm failed',
@@ -138,6 +139,7 @@ const SECRET_TEXT_WITHHELD = [
     'body {"client_secret":"***REDACTED***","region":"eu"}',
     'body {\\"password\\":\\"***REDACTED***\\",\\"region\\":\\"eu\\"}',
     'refresh_tokens: ***REDACTED*** region eu',
+    'No such key: region (API key: ***REDACTED*** key=***REDACTED*** )',
 ].join('\n');
 
 /** Text a log line must keep word for word. */
