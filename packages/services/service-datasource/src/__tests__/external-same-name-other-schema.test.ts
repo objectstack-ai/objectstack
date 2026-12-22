@@ -158,9 +158,18 @@ describe('validating a bound object', () => {
     expect(await validate(MSSQL, external, 'legacy_code')).toEqual({ ok: false, kinds: ['missing_column'] });
   });
 
-  it('reports a table its schema does not have as missing', async () => {
-    const external = { remoteSchema: 'Archive', remoteName: 'Customers' };
-    expect(await validate(MSSQL, external, 'email')).toEqual({ ok: false, kinds: ['missing_table'] });
+  // `reporting.Orders` is a view over `Sales.Orders`: the object reads it, and
+  // the driver lists tables only, so the listing does not hold it.
+  it.each([
+    { external: { remoteSchema: 'reporting', remoteName: 'Orders' } },
+    { external: { remoteName: 'reporting.Orders' } },
+  ])('keeps passing for a view that has the name of a table in another schema: $external', async ({ external }) => {
+    expect(await validate(MSSQL, external, 'total')).toEqual(passes);
+  });
+
+  it('reports a name that no schema lists as missing', async () => {
+    const external = { remoteSchema: 'Sales', remoteName: 'Invoices' };
+    expect(await validate(MSSQL, external, 'total')).toEqual({ ok: false, kinds: ['missing_table'] });
   });
 
   it('keeps passing where the listing cannot judge the schema', async () => {

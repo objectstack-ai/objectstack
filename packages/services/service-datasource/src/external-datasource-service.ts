@@ -823,6 +823,11 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
    * lists its search path alone, so an object bound to a schema off the path is
    * compared by name, as before.
    *
+   * Where the schema lists no such table, one of that name in another schema
+   * answers, also as before: the listing leaves views out, so a table that is
+   * not listed may be a view the object reads correctly, and a `missing_table`
+   * would stop that app's start.
+   *
    * A bare name that fits tables of several schemas reads the login's default
    * schema, which is not known here, so the first one listed answers. A dotted
    * table answers only when no other does ([#42915]).
@@ -833,11 +838,13 @@ export class ExternalDatasourceService implements IExternalDatasourceService {
     remoteSchema: string | undefined,
   ): IntrospectedTable | undefined {
     const asked = parseQualified(remoteName);
-    const [table] = this.tablesNamed(
+    const listedSchema = (t: IntrospectedTable) => parseQualified(t.name).schema;
+    const [ownTable] = this.tablesNamed(
       schema,
       { name: asked.name, schemas: [asked.schema ?? remoteSchema] },
-      (t) => parseQualified(t.name).schema,
+      listedSchema,
     );
+    const table = ownTable ?? this.tablesNamed(schema, { name: asked.name, schemas: [] }, listedSchema)[0];
     return table ?? Object.values(schema.tables).find(
       (t) => dottedOwnName(t) !== undefined && (t.name === remoteName || parseQualified(t.name).name === asked.name),
     );
