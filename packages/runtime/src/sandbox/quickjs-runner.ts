@@ -820,8 +820,6 @@ export class QuickJSScriptRunner implements ScriptRunner {
     const apiTx = ctx.api as Record<string, unknown> | undefined;
     const installTxLeaf = (name: string, run: (flag: boolean) => Promise<boolean | void>): void => {
       const fn = vm.newFunction(name, (flagH) => {
-        // Read before the async work: the VM frees argument handles on return.
-        const flag = flagH !== undefined && vm.dump(flagH) === true;
         if (!caps.has('api.transaction')) {
           throwCapabilityDenial(
             vm,
@@ -830,6 +828,8 @@ export class QuickJSScriptRunner implements ScriptRunner {
             `capability 'api.transaction' not granted to ${origin.kind} '${origin.name}' (called ctx.api.transaction)`,
           );
         }
+        // Read before the async work: the VM frees argument handles on return.
+        const flag = flagH !== undefined && vm.dump(flagH) === true;
         const deferred = vm.newPromise();
         deferreds.add(deferred);
         void (async () => {
