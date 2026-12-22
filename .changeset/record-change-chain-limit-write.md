@@ -11,7 +11,7 @@ Skills-docs: none — no skill teaches the record-change chain limit; the flows 
 
 <!-- adr-0087: not-required (no-migration-prescription) no authorable key is added, removed or re-shaped, every flow still parses and no stored row is converted; what moves is that a write which would start a record-change run past the chain limit is refused at run time, and which start condition ends the chain is the author's choice, made by hand -->
 
-**BREAKING** inside a chain of record-change runs that is at its limit, a write that would start one more run is refused before anything is stored. It was stored before. This replaces what the chain limit's own entry in this release says: the write that would have started the refused run no longer succeeds.
+**BREAKING** inside a chain of record-change runs that is at its limit, a write that would start one more run is refused before anything is stored.
 
 - **What is refused.** A create, an update or a delete made by the last run the limit allows, or by a script or a hook inside it, when a record-change flow is armed on that object for that event, before-save and after-save alike. Also a write whose roll-up updates a parent that such a flow starts on. A record is never saved without the flow that should have run for it.
 - **The start condition is not considered.** A flow whose condition would have been false counts too, because the record can still change before it is stored.
