@@ -18,7 +18,7 @@
  */
 
 import { importMappingEntrySources, type MappingArtifactLike } from '@objectstack/core';
-import type { IntrospectedSchema, Logger } from '@objectstack/spec/contracts';
+import type { IntrospectedSchema, IntrospectedTable, Logger } from '@objectstack/spec/contracts';
 import { isVirtualSearchField } from '@objectstack/spec/data';
 import type { SyncReadPath, SyncWindowQuery } from './datasource-window-read.js';
 import type { ConnectorPullRefusalReason } from './pull-refusal.js';
@@ -180,13 +180,16 @@ export class DatasourceDriftJudge {
     note: SyncDriftNote = 'unjudged, no rows read';
     private done = false;
     private readonly remoteOf = new Map<string, string>();
+    /** The remote table as the binding names it, with its schema when the binding gives one. */
     private readonly remoteTable: string;
 
     constructor(private readonly init: DatasourceDriftInit) {
         // `columnMap` is remote column → field.
         const columnMap = isPlainObject(init.external.columnMap) ? init.external.columnMap : {};
         for (const [remote, field] of Object.entries(columnMap)) if (typeof field === 'string') this.remoteOf.set(field, remote);
-        this.remoteTable = typeof init.external.remoteName === 'string' ? init.external.remoteName : init.object;
+        const { remoteName, remoteSchema } = init.external;
+        const table = typeof remoteName === 'string' && remoteName ? remoteName : init.object;
+        this.remoteTable = typeof remoteSchema === 'string' && remoteSchema ? `${remoteSchema}.${table}` : table;
     }
 
     /** Judge on the first rows read; every later call answers at once. */
@@ -276,11 +279,7 @@ export class DatasourceDriftJudge {
         } catch {
             return undefined;
         }
-        const unqualified = (name: string) => name.slice(name.lastIndexOf('.') + 1);
-        const tables = Object.values(schema?.tables ?? {});
-        const exact = tables.filter((t) => t.name === this.remoteTable);
-        const found = exact.length > 0 ? exact : tables.filter((t) => unqualified(t.name) === unqualified(this.remoteTable));
-        const columns = found.flatMap((t) => t.columns.map((c) => c.name));
+        const columns = sourceTable(Object.values(schema?.tables ?? {}), this.remoteTable)?.columns.map((c) => c.name) ?? [];
         return columns.length > 0 ? new Set(columns) : undefined;
     }
 
@@ -315,6 +314,20 @@ export class DatasourceDriftJudge {
     private isVirtual(field: string): boolean {
         return isVirtualSearchField(this.definition(field) as never);
     }
+}
+
+/**
+ * The one listed table that is the source's, or `undefined` when the listing
+ * cannot say. A table listed under the binding's own name is it. Otherwise one
+ * that adds a qualifier the binding leaves out is, when no other table fits.
+ * A table of the same name in another schema never is, and one listed without
+ * the schema the binding names may be any schema's, so it settles nothing.
+ */
+function sourceTable(tables: readonly IntrospectedTable[], bound: string): IntrospectedTable | undefined {
+    const exact = tables.filter((t) => t.name === bound);
+    if (exact.length > 0) return exact.length === 1 ? exact[0] : undefined;
+    const fits = tables.filter((t) => t.name.endsWith(`.${bound}`) || bound.endsWith(`.${t.name}`));
+    return fits.length === 1 && fits[0].name.length > bound.length ? fits[0] : undefined;
 }
 
 function isInvalidFilter(error: unknown): boolean {

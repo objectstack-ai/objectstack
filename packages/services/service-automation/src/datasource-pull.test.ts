@@ -1237,6 +1237,11 @@ describe('[ADR-0153 D6] drift: a mapped column the source no longer has refuses 
     };
     const pull = (h: Harness) => pullConnectorSource(h.deps, { mapping: MAPPING.name, context: SYSTEM });
     const MARKING = { ...MAPPING, datasourceSource: { ...MAPPING.datasourceSource, full: true, deletePolicy: 'mark' } };
+    /** An introspection that lists `tables`, each with its columns. */
+    const listed = (tables: Record<string, string[]>) => async () => ({
+        dialect: 'wh', introspectedAt: at(0),
+        tables: Object.fromEntries(Object.entries(tables).map(([name, columns]) => [name, { name, columns: columns.map((column) => ({ name: column })) }])),
+    });
     /** Two rows copied once, with a recording logger and the introspection the automation plugin hands over. */
     async function copied(over: Parameters<typeof harness>[1] = {}, amounts: Array<number | null> = [10, 20]) {
         const warns: string[] = [];
@@ -1330,6 +1335,20 @@ describe('[ADR-0153 D6] drift: a mapped column the source no longer has refuses 
         expect((await refusalOf(pull(h))).reason).toBe('source_column_missing');
     });
 
+    it('a table of the same name in another schema does not stop the refusal', async () => {
+        const source = { ...SOURCE, external: { ...SOURCE.external, remoteSchema: 'sales' } };
+        const { h } = await copied({ source });
+        await h.erp.knex.raw('alter table ERP_ORDERS drop column AMOUNT');
+        const listing = (tables: Record<string, string[]>) => listed(tables) as never;
+        h.deps.introspect = listing({ 'hr.ERP_ORDERS': ['ORDER_NO', 'UPDATED_AT', 'AMOUNT'], 'sales.ERP_ORDERS': ['ORDER_NO', 'UPDATED_AT'] });
+        const err = await refusalOf(pull(h));
+        expect([err.reason, err.message.includes("'sales.ERP_ORDERS'")]).toEqual(['source_column_missing', true]);
+        // Listed without a schema, the table may be any schema's: the read's own proof stands.
+        h.deps.introspect = listing({ ERP_ORDERS: ['ORDER_NO', 'UPDATED_AT', 'AMOUNT'] });
+        expect((await refusalOf(pull(h))).reason).toBe('source_column_missing');
+        expect(await copies(h.ql)).toEqual([]);
+    });
+
     it('INVALID_FILTER with another cause names no column: when the introspection lists it, or when the same read fails without the predicate', async () => {
         const { h, warns } = await copied({}, [null, null]);
         const findData = h.deps.protocol.findData.bind(h.deps.protocol);
@@ -1385,11 +1404,11 @@ describe('[ADR-0153 D6] drift: a mapped column the source no longer has refuses 
     describe('through a plugin driver, whose read proves nothing: its introspection is asked, once', () => {
         const WH = { ...SOURCE, name: 'wh_order', datasource: 'wh', external: { remoteName: 'orders', columnMap: { ORDER_NO: 'id', AMT: 'amount' } } };
         const DEF = { name: 'wh', driver: 'com_vendor_wh', schemaMode: 'external', external: { rowCap: 10 } };
-        async function warehouse(columns: string[] | undefined) {
+        async function warehouse(columns: string[] | Record<string, string[]> | undefined, binding: Rec = {}) {
             const warns: string[] = [];
             const rows = [{ id: 'W-1', updated_at: at(1) }, { id: 'W-2', updated_at: at(2) }];
             const h = await harness([], {
-                source: WH, runs: true, logger: { debug() {}, info() {}, error() {}, warn: (m: string) => { warns.push(m); } },
+                source: { ...WH, external: { ...WH.external, ...binding } }, runs: true, logger: { debug() {}, info() {}, error() {}, warn: (m: string) => { warns.push(m); } },
                 mapping: { ...MAPPING, datasourceSource: { ...MAPPING.datasourceSource, object: 'wh_order' } },
             }, (ql) => {
                 ql.registerDriver({
@@ -1402,7 +1421,7 @@ describe('[ADR-0153 D6] drift: a mapped column the source no longer has refuses 
             h.meta.datasource.set('wh', DEF);
             const introspect = vi.fn(async () => {
                 if (!columns) throw new Error('does not support introspectSchema()');
-                return { dialect: 'wh', introspectedAt: at(0), tables: { orders: { name: 'orders', columns: columns.map((name) => ({ name })) } } };
+                return listed(Array.isArray(columns) ? { orders: columns } : columns)();
             });
             h.deps.introspect = introspect as never;
             return { h, warns, introspect };
@@ -1425,6 +1444,23 @@ describe('[ADR-0153 D6] drift: a mapped column the source no longer has refuses 
             expect(err.message).toContain("'AMT'");
             expect(err.message).toContain("'amt', which differs only by letter case");
             expect(await copies(h.ql)).toEqual([]);
+        });
+
+        const WITH = ['ORDER_NO', 'updated_at', 'AMT'];
+        const WITHOUT = ['ORDER_NO', 'updated_at'];
+        const SALES = { remoteSchema: 'sales' };
+        it.each<[string, Rec, Record<string, string[]>, string]>([
+            ['the bound schema has the column, another table does not', SALES, { orders: WITHOUT, 'sales.orders': WITH }, 'judged'],
+            ['the bound schema lacks it, another table does not', SALES, { orders: WITH, 'sales.orders': WITHOUT }, 'source_column_missing'],
+            ['a dotted remoteName, only another schema listed', { remoteName: 'sales.orders' }, { 'hr.orders': WITHOUT }, 'unjudged, columns not readable'],
+            ['a schema bound, the table listed without one', SALES, { orders: WITHOUT }, 'unjudged, columns not readable'],
+            ['no schema bound, one table fits', {}, { 'sales.orders': WITHOUT, 'sales.other': WITH }, 'source_column_missing'],
+            ['no schema bound, two tables fit', {}, { 'hr.orders': WITHOUT, 'sales.orders': WITHOUT }, 'unjudged, columns not readable'],
+            ['no schema bound, the table listed by that very name', {}, { orders: WITH, 'sales.orders': WITHOUT }, 'judged'],
+        ])('only the source\'s own table answers — %s', async (_name, binding, tables, answer) => {
+            const { h } = await warehouse(tables, binding);
+            const outcome = await pull(h).then((r) => r.drift, (e: ConnectorPullError) => e.reason);
+            expect([outcome, (await copies(h.ql)).length]).toEqual([answer, answer === 'source_column_missing' ? 0 : 2]);
         });
     });
 });

@@ -27,7 +27,9 @@ export const entry: SemanticMigration = {
     + 'no fault edge, so every run fails until the mapping or the source is fixed. An incremental pull of a '
     + 'source that declares no response shape is not judged: its run record says `drift: unjudged`.',
   acceptanceCriteria:
-    'One full pull of every sourced mapping completes, and its `sys_sync_run` row reads `drift: judged`. A pull '
+    'One full pull of every sourced mapping completes, and its `sys_sync_run` row reads `drift: judged`. '
+    + 'Two other values are no fault of the mapping: `unjudged, no rows read` for a source that is empty, and '
+    + '`unjudged, columns not readable` where the columns of the remote table cannot be listed. A pull '
     + 'of a mapping that names a field the source lacks ends `failed` with `failure_reason: '
     + 'source_column_missing`, and no row of the target changes.',
   relevantWhen: { kind: 'stack-declares', keys: ['mappings'] },

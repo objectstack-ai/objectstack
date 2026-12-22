@@ -22,4 +22,4 @@ Fix: restore the field at the source, name the field that replaced it, or remove
 
 Each pull's `sys_sync_run` row has a new field, `drift`: `judged`, or `unjudged, …` with the reason. `@objectstack/core` exports `importMappingEntrySources`, the source names one `fieldMapping` entry reads.
 
-<!-- adr-0087: registered mapping-source-field-gone-refuses-pull -->
+<!-- adr-0087: registered mapping-source-field-gone-refuses-pull, sourced-mapping-upserts-into-synced-object -->
