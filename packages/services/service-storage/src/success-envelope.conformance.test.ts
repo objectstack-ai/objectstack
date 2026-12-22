@@ -272,7 +272,10 @@ describe('storage success envelope (#3689)', () => {
     },
     {
       // The Office preview's JSON door, the first ask: the copy is being made
-      // (objectstack#42570; a fake converter on a loopback port).
+      // (objectstack#42570; a fake converter on a loopback port). The first ask
+      // starts the conversion and answers before it ends, so the case then waits
+      // for its end: a conversion left running holds one of the two slots this
+      // process has, and the next preview case would wait for it.
       name: 'GET /files/:fileId/preview/url (generating)',
       schema: FilePreviewUrlResponseSchema,
       status: 202,
@@ -280,13 +283,20 @@ describe('storage success envelope (#3689)', () => {
       run: async () => {
         const adapter = await tmpAdapter();
         const store = new StorageMetadataStore(null);
-        const routes = mount(adapter, store, { preview: { converterUrl: 'http://converter.invalid' } });
-        await adapter.upload('user/pv0.docx', Buffer.from('PK office'));
-        await store.createFile({
-          id: 'pv0', key: 'user/pv0.docx', name: 'a.docx', size: 9, status: 'committed',
-          mime_type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-        });
-        return drive(routes, 'GET', `${BASE}/files/:fileId/preview/url`, { params: { fileId: 'pv0' } });
+        const fake = await startFakeConverter();
+        try {
+          const routes = mount(adapter, store, { preview: { converterUrl: fake.url } });
+          await adapter.upload('user/pv0.docx', Buffer.from('PK office'));
+          await store.createFile({
+            id: 'pv0', key: 'user/pv0.docx', name: 'a.docx', size: 9, status: 'committed',
+            mime_type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          });
+          const first = await drive(routes, 'GET', `${BASE}/files/:fileId/preview/url`, { params: { fileId: 'pv0' } });
+          await readyPreview(routes, 'pv0');
+          return first;
+        } finally {
+          await fake.close();
+        }
       },
     },
     {
