@@ -7067,6 +7067,11 @@
       "pinned": 1
     },
     {
+      "file": "packages/services/service-print/src/print-caller-locale-42930.test.ts",
+      "verb": "findOne",
+      "pinned": 1
+    },
+    {
       "file": "packages/services/service-queue/src/db-queue-adapter-13993-idempotency-window-materialisation.test.ts",
       "verb": "delete",
       "pinned": 1
