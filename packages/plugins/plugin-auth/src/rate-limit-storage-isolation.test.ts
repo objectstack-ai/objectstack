@@ -274,6 +274,42 @@ describe('@objectstack/plugin-auth — ./rate-limit-storage stays free of better
     expect(pkg.files).toContain('dist');
   });
 
+  // The files the case below judges, read while this file is COLLECTED: reading
+  // every consumer source is loading, and on a busy runner with a cold disk it
+  // took more than half of the case's 10 s limit.
+  //
+  // Each root is bound by NAME above and handed to `readdirSync` by that name,
+  // rather than looped over as `join(REPO, root)` with `root` an array element.
+  // That is not a style preference: `check:cross-package-test-inputs` learns a
+  // DIRECTORY input only when a directory-read consumes an expression it can
+  // resolve, and its own header lists "a directory read whose path is only a
+  // loop variable" among the shapes that yield no name. Written as a loop the
+  // two globs below would be declared but UNHELD — nothing would fail if a
+  // later edit deleted them, which is the #9763 failure mode (prose holding a
+  // radius) one level up. Written this way the gate rosters both directories
+  // and fails if the declaration stops covering them.
+  //
+  // A missing directory lists nothing here, so the case can name it.
+  const trees = [
+    existsSync(RUNTIME_SRC) ? readdirSync(RUNTIME_SRC, { recursive: true, withFileTypes: true }) : [],
+    existsSync(SERVICE_SMS_SRC) ? readdirSync(SERVICE_SMS_SRC, { recursive: true, withFileTypes: true }) : [],
+  ];
+  const namingFiles: Array<{ file: string; raw: string }> = [];
+  for (const entries of trees) {
+    for (const entry of entries) {
+      if (!entry.isFile() || !entry.name.endsWith('.ts')) continue;
+      const file = join(entry.parentPath, entry.name);
+      const raw = readFileSync(file, 'utf8');
+      // Only a file that names the package is kept, because stripping comments
+      // is the slow step. This loses no offender: an offender is an import whose
+      // specifier text IS this literal, and `stripComments` only deletes comment
+      // characters and copies a string literal unchanged, so that text is
+      // already in the raw source. A file that names it only in a comment is
+      // kept, stripped and judged like any other.
+      if (raw.includes('@objectstack/plugin-auth')) namingFiles.push({ file, raw });
+    }
+  }
+
   it('no cross-package consumer reaches the counter through the package ROOT', () => {
     // The other half of the invariant. Switching an import back to
     // `@objectstack/plugin-auth` costs nothing visible — it type-checks, it
@@ -281,16 +317,6 @@ describe('@objectstack/plugin-auth — ./rate-limit-storage stays free of better
     // that package. Scanned by directory rather than by filename so moving a
     // consumer file does not quietly retire the check.
     const COUNTER_SYMBOLS = /\b(incrementFixedWindow|createLazyCounterStore|InProcessCounterStore|CounterStore|FixedWindowCount|LazyCounterStoreOptions)\b/;
-    // Each root is bound by NAME above and handed to `readdirSync` by that name,
-    // rather than looped over as `join(REPO, root)` with `root` an array element.
-    // That is not a style preference: `check:cross-package-test-inputs` learns a
-    // DIRECTORY input only when a directory-read consumes an expression it can
-    // resolve, and its own header lists "a directory read whose path is only a
-    // loop variable" among the shapes that yield no name. Written as a loop the
-    // two globs below would be declared but UNHELD — nothing would fail if a
-    // later edit deleted them, which is the #9763 failure mode (prose holding a
-    // radius) one level up. Written this way the gate rosters both directories
-    // and fails if the declaration stops covering them.
     expect(
       existsSync(RUNTIME_SRC),
       'packages/runtime/src — consumer directory moved; re-point this check',
@@ -300,27 +326,11 @@ describe('@objectstack/plugin-auth — ./rate-limit-storage stays free of better
       'packages/services/service-sms/src — consumer directory moved; re-point this check',
     ).toBe(true);
     const offenders: string[] = [];
-    const trees = [
-      readdirSync(RUNTIME_SRC, { recursive: true, withFileTypes: true }),
-      readdirSync(SERVICE_SMS_SRC, { recursive: true, withFileTypes: true }),
-    ];
-    for (const entries of trees) {
-      for (const entry of entries) {
-        if (!entry.isFile() || !entry.name.endsWith('.ts')) continue;
-        const file = join(entry.parentPath, entry.name);
-        const raw = readFileSync(file, 'utf8');
-        // Stripping comments is the slow step, and most of these files never
-        // name the package. Skipping them loses no offender: an offender is an
-        // import whose specifier text IS this literal, and `stripComments`
-        // only deletes comment characters and copies a string literal
-        // unchanged, so that text is already in the raw source. A file that
-        // names it only in a comment is still stripped and judged below.
-        if (!raw.includes('@objectstack/plugin-auth')) continue;
-        for (const m of stripComments(raw).matchAll(FROM)) {
-          if (m[2] !== '@objectstack/plugin-auth') continue;
-          if (COUNTER_SYMBOLS.test(m[1]!)) {
-            offenders.push(`${relative(REPO, file)} -> ${m[1]!.trim()} from the package root`);
-          }
+    for (const { file, raw } of namingFiles) {
+      for (const m of stripComments(raw).matchAll(FROM)) {
+        if (m[2] !== '@objectstack/plugin-auth') continue;
+        if (COUNTER_SYMBOLS.test(m[1]!)) {
+          offenders.push(`${relative(REPO, file)} -> ${m[1]!.trim()} from the package root`);
         }
       }
     }
