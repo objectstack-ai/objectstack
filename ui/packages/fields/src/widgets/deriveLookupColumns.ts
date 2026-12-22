@@ -128,7 +128,7 @@ export function deriveFilterColumns(
   const out: RecordPickerFilterColumn[] = [];
   for (const column of columns ?? []) {
     if (typeof column === 'string' || !column.type) continue;
-    if (!Object.hasOwn(FILTER_TYPE_BY_COLUMN_TYPE, column.type)) continue;
+    if (!Object.prototype.hasOwnProperty.call(FILTER_TYPE_BY_COLUMN_TYPE, column.type)) continue;
     out.push({ field: column.field, label: column.label, type: FILTER_TYPE_BY_COLUMN_TYPE[column.type]! });
   }
   return out;
