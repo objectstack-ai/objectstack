@@ -4,7 +4,7 @@
 
 fix(plugin-approvals): an approval link is spent only by a decision
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 An approve link on a step with a `required` decision output answered `500 Internal Server Error`. The request stayed pending, and the link then said "Already used".
