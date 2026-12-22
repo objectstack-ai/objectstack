@@ -13,10 +13,11 @@
  * database refused every one of them.
  *
  * SQLite runs always. SQL Server and Oracle, the two dialects the defect was
- * reported on, run where `OS_TEST_MSSQL_URL` / `OS_TEST_ORACLE_URL` name a
- * server and are a named skip otherwise; `OS_EXPECT_MSSQL_FEDERATION=1` /
- * `OS_EXPECT_LIVE_ORACLE=1` turn that skip into a failure. No CI job provisions
- * either server today.
+ * reported on, and PostgreSQL and MySQL, whose uuid and generated keys refused
+ * the platform's id the same way (#43023), run where `OS_TEST_MSSQL_URL`,
+ * `OS_TEST_ORACLE_URL`, `OS_TEST_POSTGRES_URL` and `OS_TEST_MYSQL_URL` name a
+ * server and are a named skip otherwise; each cell's `expectEnv` set to `1`
+ * turns that skip into a failure. No CI job provisions SQL Server or Oracle.
  */
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -31,7 +32,7 @@ import { bootStack, type VerifyStack } from '@objectstack/verify';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 interface Dialect {
-  id: 'sqlite' | 'mssql' | 'oracle';
+  id: 'sqlite' | 'postgres' | 'mysql' | 'mssql' | 'oracle';
   /** The env var naming a live server; `undefined` for the dialect that needs none. */
   env?: string;
   expectEnv?: string;
@@ -57,6 +58,29 @@ const DIALECTS: readonly Dialect[] = [
     column: (name) => name,
     text: 'text',
     stamp: 'text',
+    identity: 'INTEGER PRIMARY KEY',
+  },
+  {
+    id: 'postgres',
+    env: 'OS_TEST_POSTGRES_URL',
+    expectEnv: 'OS_EXPECT_LIVE_DIALECT_MATRIX',
+    config: () => ({ client: 'pg', connection: process.env.OS_TEST_POSTGRES_URL!, schemaMode: 'external' }),
+    column: (name) => name,
+    text: 'varchar(100)',
+    stamp: 'timestamptz',
+    uuid: 'uuid PRIMARY KEY',
+    uuidDefault: 'uuid DEFAULT gen_random_uuid() PRIMARY KEY',
+    identity: 'bigint GENERATED ALWAYS AS IDENTITY (START WITH 100) PRIMARY KEY',
+  },
+  {
+    id: 'mysql',
+    env: 'OS_TEST_MYSQL_URL',
+    expectEnv: 'OS_EXPECT_LIVE_DIALECT_MATRIX',
+    config: () => ({ client: 'mysql2', connection: process.env.OS_TEST_MYSQL_URL!, schemaMode: 'external' }),
+    column: (name) => name,
+    text: 'varchar(100)',
+    stamp: 'datetime(3)',
+    identity: 'bigint AUTO_INCREMENT PRIMARY KEY',
   },
   {
     id: 'mssql',
@@ -146,7 +170,7 @@ for (const dialect of DIALECTS) {
 
     const keyType = (f: Fixture): string =>
       f.key === 'varchar' ? `${dialect.text} NOT NULL PRIMARY KEY` : dialect[f.key]!;
-    const q = (name: string): string => (dialect.id === 'mssql' ? `[${name}]` : `"${name}"`);
+    const q = (name: string): string => (dialect.id === 'mssql' ? `[${name}]` : dialect.id === 'mysql' ? `\`${name}\`` : `"${name}"`);
     const raw = (sql: string): Promise<unknown> => (remote as unknown as { knex: { raw(s: string): Promise<unknown> } }).knex.raw(sql);
     const drop = async (): Promise<void> => {
       for (const f of FIXTURES) await raw(`DROP TABLE ${q(dialect.column(f.object))}`).catch(() => undefined);
