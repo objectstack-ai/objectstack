@@ -35,6 +35,8 @@ import { MemoryRouter, Route, Routes, useLocation, useParams } from 'react-route
 // The matrix reaches `@objectstack/lint`'s dynamic imports; their first load is
 // paid here, at collection, never inside a case's clock (`check:test-source-alias`).
 import '@objectstack/lint';
+import '@objectstack/formula/formula-return';
+import '@objectstack/formula/eval-permissions';
 
 const BASE_PKG = 'hotcrm';
 const CUSTOM_PKG = 'hotcrm.custom';
