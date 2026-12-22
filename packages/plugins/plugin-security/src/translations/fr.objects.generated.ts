@@ -54,11 +54,11 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       valid_until: {
         label: "Valide jusqu’au",
-        help: "L’attribution prend fin à ce moment (UTC). Laissez vide pour aucune date de fin. Obligatoire pour un accès d’urgence et pour une attribution à un agent d’IA. Elle se termine à l’heure, sans tâche planifiée à attendre."
+        help: "L’attribution prend fin à ce moment (UTC). Obligatoire lorsque vous attribuez un ensemble d’autorisations directement à une personne. Elle se termine à l’heure, sans tâche planifiée à attendre."
       },
       reason: {
         label: "Motif",
-        help: "Pourquoi cette attribution existe. Obligatoire pour les attributions déléguées et d’accès d’urgence. Pour un agent d’IA, indiquez la tâche pour laquelle il a reçu l’accès."
+        help: "Pourquoi cette personne a besoin de cet ensemble d’autorisations. Obligatoire lorsque vous attribuez un ensemble d’autorisations directement à une personne. Pour un agent d’IA, indiquez la tâche pour laquelle il a reçu l’accès."
       },
       last_certified_at: {
         label: "Dernière certification le",

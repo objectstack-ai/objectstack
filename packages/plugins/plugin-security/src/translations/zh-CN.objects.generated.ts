@@ -54,11 +54,11 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
       },
       valid_until: {
         label: "失效时间",
-        help: "分配到此时间即失效（按 UTC 计）。留空则长期有效。紧急提权和授予 AI 智能体的分配必须填写。到时即失效，无需等待任何定时任务。"
+        help: "分配到此时间即失效（按 UTC 计）。直接给个人授予权限集时必须填写。到时即失效，无需等待任何定时任务。"
       },
       reason: {
         label: "原因",
-        help: "做此分配的原因。委派和紧急提权的分配必须填写。授予 AI 智能体时，请写明它为哪项任务获得授权。"
+        help: "此人为什么需要这个权限集。直接给个人授予权限集时必须填写。授予 AI 智能体时，请写明它为哪项任务获得授权。"
       },
       last_certified_at: {
         label: "最近认证时间",
