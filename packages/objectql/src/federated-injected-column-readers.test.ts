@@ -378,6 +378,11 @@ const READERS: Record<string, Row> = {
     disposition: 'row-value',
     why: 'reads the tenant column off the snapshotted row to scope the unique probe; a federated row has none, so the probe matches the value alone',
   },
+  // [ADR-0105 D4] A restore is judged in the organization the entry belongs to.
+  'recycle-bin/restore.ts#restoreRecycleBinEntry :: organization_id': {
+    disposition: 'row-value',
+    why: "reads the tenant column off the recycle bin's own entry, a row of a platform table the engine provisions, never of the federated object the entry came from",
+  },
   'relation-filter-lowering.ts#admitRelationCondition :: referenceTargetOf()': {
     disposition: 'caller-predicate',
     why: "lowers a relation condition the caller wrote; it names an injected column only when the caller did",

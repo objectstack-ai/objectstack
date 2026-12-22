@@ -357,7 +357,7 @@ describe('[#10825] batched resolveUserAuthzGrants — equivalence with the seque
           // exists only because wave 1's fellow-org read came back at its bound.
           .filter((c) => !(c.object === 'sys_member' && c.limit === 10000))
           // …and the principal's own completion read (limit 1,000), for the same reason.
-          .filter((c) => !(c.object === 'sys_member' && 'user_id' in c.where && c.limit === 1000))
+          .filter((c) => !(c.object === 'sys_member' && 'user_id' in (c.where as Record<string, unknown>) && c.limit === 1000))
           .map((c) => c.object)
           .sort(),
       );
