@@ -363,6 +363,11 @@ const READERS: Record<string, Row> = {
     disposition: 'row-value',
     why: "reads the tenant column off the snapshotted root row; a federated row has none, so the entry takes the deleting context's organization",
   },
+  // [#42991] An empty removes and counts its entries one organization at a time.
+  'recycle-bin/purge.ts#emptyRecycleBin :: resolveTenantFieldName()': {
+    disposition: 'row-value',
+    why: "groups and filters the recycle bin's own entries by their tenant column, rows of a platform table the engine provisions, never of the federated object the entries came from",
+  },
   // [#42681] A purge says which organization the entry it removes belongs to, so the audit row lands there.
   'recycle-bin/purge.ts#purgeRecycleBinEntry :: resolveTenantFieldName()': {
     disposition: 'row-value',
@@ -510,9 +515,17 @@ const READERS: Record<string, Row> = {
   },
   // The update stamps an all-dropped update leaves unwritten: a set of payload KEYS, judged
   // against the payload in hand, never a column read.
-  'engine-update-payload-id.ts#withoutAddressOnFederatedWrite :: isFederatedObject()': {
+  'engine-update-payload-id.ts#isFederatedNumberKeyed :: isFederatedObject()': {
     disposition: 'not-a-read',
-    why: 'keeps the row address out of the SET payload of an external table; it reads and names no injected column',
+    why: 'keeps the row address out of the SET payload of an external table, and writes nothing when only the address is left; it reads and names no injected column',
+  },
+  'exact-key-comparand.ts#mayBeKeyedByNumber :: isFederatedObject()': {
+    disposition: 'not-a-read',
+    why: 'asks whether the remote key may be a number where the object declares no id; it reads and names no injected column',
+  },
+  'number-comparand-declared-type-door.ts#declaredFactsOf :: referenceTargetOf()': {
+    disposition: 'not-a-read',
+    why: 'asks how the related record is keyed, to judge the comparand the caller wrote; it reads no row and names no column of its own',
   },
   'engine-update.ts#<module> :: updated_at': { disposition: 'not-a-read', why: VOCABULARY },
   'engine-update.ts#<module> :: updated_by': { disposition: 'not-a-read', why: VOCABULARY },

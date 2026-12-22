@@ -43,12 +43,22 @@
  * as "the date was lost" and retyped it (which is the only way the display bug
  * could turn into a data change).
  *
+ * ## Whose wall clock (objectstack#42896)
+ *
+ * The control shows and takes digits and names no zone, so this pair decides
+ * which clock they are read on: the DISPLAY zone (`setDisplayTimeZone` in
+ * `date-display.ts`), the one the detail page and the list cell write the same
+ * instant in. Read on the browser's clock instead, a datetime typed by a
+ * viewer outside the workspace's zone came back on the detail page as another
+ * time, and near midnight as another day. Every control a person types a
+ * datetime in goes through this pair, so none of them reads a clock of its own.
+ *
  * ## Why a round trip, and not just a formatter
  *
  * Formatting on the way IN without converting on the way OUT would be the
  * worse bug: the control would then be read as UTC but written back as a naive
- * local string, so a user in UTC+8 who picked "08:33" would store 08:33Z and
- * see 16:33 on the detail page. Read basis and write basis must be the same
+ * string, so in a UTC+8 workspace a picked "08:33" would be stored as 08:33Z
+ * and read 16:33 on the detail page. Read basis and write basis must be the same
  * one, so `toDateTimeInputValue` / `fromDateTimeInputValue` are a pair and are
  * used as a pair.
  *
@@ -78,7 +88,11 @@
  * written until the user picks a new value.
  */
 
-import { isRealCalendarDate } from './date-display.js';
+import { wallClockToUtcMs } from '@objectstack/spec/browser-safe';
+import { fromDisplayWallClock, isRealCalendarDate, toDisplayWallClock } from './date-display.js';
+
+/** The control's own zone-less spelling: year, month, day, hour, minute, then optional second and fraction. */
+const WALL_CLOCK_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3})\d*)?)?$/;
 
 function pad2(n: number): string {
   return String(n).padStart(2, '0');
@@ -105,10 +119,10 @@ export function toDateInputValue(value: unknown): string {
 
 /**
  * Stored value → `<input type="datetime-local">` value (`YYYY-MM-DDTHH:mm`),
- * expressed in the viewer's local wall clock — the same instant the detail
- * page shows, so opening the editor never appears to move the time.
+ * expressed in the display zone's wall clock — the digits the detail page and
+ * the list cell show, so opening the editor never appears to move the time.
  *
- * A value that is ALREADY a zone-less local datetime is truncated to minutes
+ * A value that is ALREADY a zone-less wall clock is truncated to minutes
  * in place instead of being round-tripped through `Date`, which would
  * reinterpret it and then re-render it, twice risking an off-by-a-zone shift.
  */
@@ -122,18 +136,20 @@ export function toDateTimeInputValue(value: unknown): string {
   }
   const d = value instanceof Date ? value : new Date(String(value));
   if (Number.isNaN(d.getTime())) return '';
+  const wall = new Date(toDisplayWallClock(d));
   return (
-    `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}` +
-    `T${pad2(d.getHours())}:${pad2(d.getMinutes())}`
+    `${wall.getUTCFullYear()}-${pad2(wall.getUTCMonth() + 1)}-${pad2(wall.getUTCDate())}` +
+    `T${pad2(wall.getUTCHours())}:${pad2(wall.getUTCMinutes())}`
   );
 }
 
 /**
  * `<input type="datetime-local">` value → stored value (ISO-8601, UTC).
  *
- * The control hands us a zone-less local wall clock; `new Date()` reads that
- * form as local time, which is the inverse of what `toDateTimeInputValue`
- * wrote — the pair is what keeps read and write on one basis.
+ * The control hands us a zone-less wall clock. It is read in the display zone,
+ * the inverse of what `toDateTimeInputValue` wrote: the pair is what keeps read
+ * and write on one basis. `fromDisplayWallClock` states how a reading a
+ * daylight-saving change skips or repeats resolves.
  *
  * An unparseable string is returned untouched rather than blanked: dropping a
  * value the user can see in the box would be a data loss dressed up as a fix.
@@ -145,7 +161,15 @@ export function fromDateTimeInputValue(value: string): string {
   if (isImpossibleStoredDay(value)) return value;
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return value;
-  return d.toISOString();
+  const m = WALL_CLOCK_RE.exec(value);
+  // Anything else says its own zone (`Z`, an offset) and already is an instant.
+  if (!m) return d.toISOString();
+  const [year, month, day, hour, minute, second, millisecond] = m
+    .slice(1)
+    .map((digits, i) => Number(i === 6 ? (digits ?? '').padEnd(3, '0') : (digits ?? 0)));
+  return fromDisplayWallClock(
+    wallClockToUtcMs({ year, month, day, hour, minute, second, millisecond }),
+  ).toISOString();
 }
 
 /**
