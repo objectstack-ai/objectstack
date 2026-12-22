@@ -16,14 +16,18 @@
  * nameless action was confirmed under the host's generic "Confirm Action" /
  * "Continue", and a named one under its machine name (`pause_all`).
  *
- * Each row reads what the confirmation handler received: the `title` and
- * `confirmText` the console's `ActionConfirmDialog` draws.
+ * The confirm rows read what the confirmation handler received: the `title`
+ * and `confirmText` the console's `ActionConfirmDialog` draws.
+ *
+ * The runner names the action by the same `label` in its default success toast
+ * (an action with no `successMessage`), so the toast rows read that text for an
+ * action that asks nothing first.
  */
 
 import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { ComponentRegistry } from '@object-ui/core';
-import type { ActionContext, ActionDef, ActionResult, ConfirmationHandler } from '@object-ui/core';
+import type { ActionContext, ActionDef, ActionResult, ConfirmationHandler, ToastHandler } from '@object-ui/core';
 import { ActionProvider } from '@object-ui/react';
 import { I18nProvider } from '@object-ui/i18n';
 import '../renderers/basic/elements';
@@ -37,29 +41,32 @@ const PAUSE = {
 
 let api: Mock<(action: ActionDef, ctx: ActionContext) => Promise<ActionResult>>;
 let confirm: Mock<ConfirmationHandler>;
+let toast: Mock<ToastHandler>;
 
 beforeEach(() => {
   api = vi.fn(async () => ({ success: true }));
   confirm = vi.fn(async () => true);
+  toast = vi.fn();
 });
 
-/** Presses the button drawn in `language` and answers the confirm handler's arguments. */
-async function confirmCallFor(
-  language: string,
-  face: string,
-  action: Record<string, unknown>,
-) {
+/** Draws the button in `language`, presses it and waits for the action to run. */
+async function press(language: string, face: string, action: Record<string, unknown>) {
   const C = ComponentRegistry.get('element:button');
   if (!C) throw new Error('element:button not registered');
   render(
     <I18nProvider config={{ defaultLanguage: language, detectBrowserLanguage: false }}>
-      <ActionProvider handlers={{ api }} onConfirm={confirm}>
+      <ActionProvider handlers={{ api }} onConfirm={confirm} onToast={toast}>
         <C schema={{ type: 'element:button', properties: { label: BUTTON_LABEL, action } } as never} />
       </ActionProvider>
     </I18nProvider>,
   );
   fireEvent.click(screen.getByRole('button', { name: face }));
   await waitFor(() => expect(api).toHaveBeenCalledTimes(1));
+}
+
+/** Presses the button and answers the confirm handler's arguments. */
+async function confirmCallFor(language: string, face: string, action: Record<string, unknown>) {
+  await press(language, face, action);
   expect(confirm).toHaveBeenCalledTimes(1);
   return confirm.mock.calls[0];
 }
@@ -96,5 +103,22 @@ describe('element:button names an unlabelled inline action by the button (object
       label: { en: 'Pause the workforce', 'zh-CN': '暂停整个团队' },
     });
     expect(options).toEqual({ title: '暂停整个团队', confirmText: '暂停整个团队' });
+  });
+
+  // An action with neither `confirmText` nor `successMessage`: the runner's
+  // default success toast is the only place the label shows.
+  const QUIET = { type: 'api', target: '/api/v1/workforce/pause' };
+
+  it.each([
+    ['nameless', 'en', 'Pause all', QUIET, 'Pause all completed'],
+    ['nameless', 'zh-CN', '全部暂停', QUIET, '“全部暂停”已完成'],
+    ['named', 'en', 'Pause all', { ...QUIET, name: 'pause_all' }, 'Pause all completed'],
+    ['named', 'zh-CN', '全部暂停', { ...QUIET, name: 'pause_all' }, '“全部暂停”已完成'],
+  ])('a %s action that asks nothing toasts the button\'s %s text', async (_kind, language, face, action, text) => {
+    await press(language, face, action);
+    await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
+    expect(confirm).not.toHaveBeenCalled();
+    expect(toast.mock.calls[0][0]).toBe(text);
+    expect(toast.mock.calls[0][1]).toEqual(expect.objectContaining({ type: 'success' }));
   });
 });

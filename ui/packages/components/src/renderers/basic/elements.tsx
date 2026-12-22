@@ -374,9 +374,10 @@ function ElementButtonRenderer({ schema }: { schema: any }) {
       // An inline action's own `label` is optional in the spec: "the button
       // supplies its own label" (`ElementButtonPropsSchema.action`). So one
       // without it takes the text on the button, and the confirm and param
-      // dialogs name what was pressed. Supplied before the localizer runs,
-      // which would otherwise fall back to the action's machine `name`; a
-      // bundle entry at that name still wins, as for a declared label.
+      // dialogs, and the success toast of an action with no `successMessage`,
+      // name what was pressed. Supplied before the localizer runs, which would
+      // otherwise fall back to the action's machine `name`; a bundle entry at
+      // that name still wins, as for a declared label.
       const action = localizeActionTexts(
         undefined,
         pickLocalized(declaredAction.label, language) ? declaredAction : { ...declaredAction, label },
