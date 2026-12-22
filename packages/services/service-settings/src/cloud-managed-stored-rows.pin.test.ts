@@ -30,21 +30,29 @@ const STORED = [
   { namespace: 'storage', key: 'max_upload_mb', value: 5 },
 ];
 
+interface StoredRow { id: string; namespace: string; key: string; value: unknown; encrypted: boolean }
+
+/** A data engine holding `rows` in the deployment-wide store and nothing in the scoped one. */
+function engineOver(rows: StoredRow[]) {
+  const tables: Record<string, any[]> = { sys_platform_setting: rows, sys_setting: [] };
+  return {
+    async find(object: string, query: { where?: Record<string, unknown>; limit?: number }) {
+      const where = Object.entries(query.where ?? {});
+      const found = (tables[object] ?? []).filter((row) => where.every(([k, v]) => row[k] === v));
+      return typeof query.limit === 'number' ? found.slice(0, query.limit) : found;
+    },
+  };
+}
+
 /** A service whose store already holds {@link STORED}, saved while nothing was managed. */
 async function boot(store: 'engine' | 'memory', declared: Record<string, string> = {}) {
   hosted(false);
   const rows = STORED.map((r, i) => ({ id: `s${i}`, encrypted: false, ...r }));
-  const engine = {
-    find: async (object: string, query: { where: { namespace: string }; limit?: number }) => {
-      const found = object === 'sys_platform_setting' ? rows.filter((r) => r.namespace === query.where.namespace) : [];
-      return query.limit === undefined ? found : found.slice(0, query.limit);
-    },
-  };
   // Filled in after the rows are saved: a variable already set locks the save.
   const env: Record<string, string> = {};
   // The own provider needs a key saved with it; the value is a fake.
   const crypto = Object.assign(new NoopCryptoAdapter(), { confidential: true });
-  const service = new SettingsService({ env, crypto, ...(store === 'engine' ? { engine: engine as any } : {}) });
+  const service = new SettingsService({ env, crypto, ...(store === 'engine' ? { engine: engineOver(rows) as any } : {}) });
   for (const m of builtinSettingsManifests) {
     service.registerManifest((m.namespace === 'ai' ? withAiEmbedderSection(m) : m) as any);
   }
