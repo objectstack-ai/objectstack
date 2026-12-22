@@ -98,7 +98,11 @@
  *    object as the parent: its `fieldGroups` and each `place[].group`, at the
  *    top level or, with `packages[]`, in each package body (each group once).
  *    The group's `relatedList` name is judged too (`related-list-ref-unknown`,
- *    the object's verdict, on the same children).
+ *    the object's verdict, on the same children), and so is what it names
+ *    (#42462): a group naming record pointers only, or an FK whose list is
+ *    suppressed, is `related-list-group-not-body`, with the object's sentence
+ *    opened by the extension's position (`extensionGroupNotBodyRefusal`,
+ *    `@objectstack/spec/data`).
  *
  * ## The built-in tabs and an entry's own columns (#35897, #35899)
  *
@@ -139,6 +143,7 @@
  */
 
 import {
+  extensionGroupNotBodyRefusal,
   fieldGroupBodyTableRefusal,
   fieldGroupPointerListRefusal,
   isPointerRelatedListChild,
@@ -563,8 +568,9 @@ export function validateRelatedListRefs(stack: AnyRec, options?: RelatedListRefO
   // child the placement names (its package's own, so in view where the
   // extension is authored). Its placing groups (`fieldGroups`, `place[].group`)
   // are judged as an object's are, the extended object as the parent: the
-  // group's `relatedList` name (`related-list-ref-unknown`) and the child field
-  // names it writes (`related-list-column-unknown`).
+  // group's `relatedList` name (`related-list-ref-unknown`), the child field
+  // names it writes (`related-list-column-unknown`), and (#42462) whether it
+  // may place what it names (`related-list-group-not-body`).
   //
   // Read as `objectExtensionsByTarget` reads them: with `packages[]`, each
   // package body; without it, the top level. An artifact's top level repeats
@@ -588,7 +594,19 @@ export function validateRelatedListRefs(stack: AnyRec, options?: RelatedListRefO
         const where = `object extension of "${target}" › ${key}`;
         const path = `${at}objectExtensions[${j}].${position}`;
         judgeName(target, owner, group.relatedList, `${position}.relatedList`, where, `${path}.relatedList`);
-        judgeGroupNames(group, owner, position, namedByFor(target, group.relatedList), where, path);
+        const named = namedByFor(target, group.relatedList);
+        judgeGroupNames(group, owner, position, named, where, path);
+        // [#42462] A group naming what it cannot place: record pointers only, or an FK whose list is suppressed.
+        const refusal = extensionGroupNotBodyRefusal(target, position, group.relatedList, named);
+        if (refusal === undefined) return;
+        findings.push({
+          severity: 'error',
+          rule: RELATED_LIST_GROUP_NOT_BODY,
+          where,
+          path: `${path}.relatedList`,
+          message: refusal.message,
+          hint: refusal.pointer ? POINTER_NOT_BODY_HINT : NOT_BODY_HINT,
+        });
       };
       if (Array.isArray(ext.fieldGroups)) {
         ext.fieldGroups.forEach((group, i) => judgeExtensionGroup(group, `fieldGroups[${i}]`, 'fieldGroups'));

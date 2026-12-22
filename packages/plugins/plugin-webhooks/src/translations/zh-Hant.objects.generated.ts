@@ -128,5 +128,13 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "最近投遞"
       }
     }
+  },
+  sys_http_delivery: {
+    fields: {
+      webhook_id: {
+        label: "Webhook",
+        help: "發出這次投遞的 Webhook。流程發出的呼叫，以及在程式碼中宣告的 Webhook（它沒有自己的記錄），此處為空。"
+      }
+    }
   }
 };

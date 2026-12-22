@@ -13,8 +13,8 @@
  * longer `async`: it returns the promise the moved function makes.
  *
  * [#38905 item 5] {@link listSuspendedRuns} and {@link readSuspendedRuns} read
- * the parked runs, so `SuspensionModule` (./engine-suspension.ts), which owns
- * them, is the one that calls those two bodies.
+ * the parked runs, so `SuspendedRunsModule` (./engine-suspended-runs.ts, #40550),
+ * which owns them, is the one that calls those two bodies.
  */
 
 import type { ExecutionStatus, FlowParsed } from '@objectstack/spec/automation';
@@ -36,7 +36,8 @@ import {
     type SuspendedRun,
 } from './engine.js';
 import type { RunModule } from './engine-run.js';
-import type { SuspensionModule } from './engine-suspension.js';
+import type { SuspendedRunsModule } from './engine-suspended-runs.js';
+import type { ConsumedSuspensionModule } from './engine-consumed-suspension.js';
 import type { EngineCollaborators } from './engine-collaborators.js';
 import { sharedAdvancingRunToLogEntry } from './advancing-run-registry.js';
 
@@ -47,31 +48,31 @@ import { sharedAdvancingRunToLogEntry } from './advancing-run-registry.js';
  * the log writer and the two row converters) off `RunModule` (#38905 item 4),
  * which calls the run log bodies with its own state, a suspension member (the
  * parked runs, the store, the cache-only set, the journal and the eviction)
- * off `SuspensionModule` (#38905 item 5), which calls {@link listSuspendedRuns}
- * and {@link readSuspendedRuns}, and every other member off
- * `AutomationEngine`. Each function takes the `Pick` of the members its
+ * off the module that owns it (#40550), of which `SuspendedRunsModule` calls
+ * {@link listSuspendedRuns} and {@link readSuspendedRuns}, and every other
+ * member off `AutomationEngine`. Each function takes the `Pick` of the members its
  * own body reads, and its caller passes exactly those. Methods go as late-bound closures, so a spy or test
  * double set on the instance is still the one called. A field the class assigns
  * only at its declaration or in its constructor goes by value, so the value
  * passed is the field, including where an async body reads it after an
  * `await`. `store` goes through a getter, because
- * `SuspensionModule#setSuspendedRunStore` replaces it: each read in the body
+ * `SuspendedRunsModule#setSuspendedRunStore` replaces it: each read in the body
  * reads the current store, as it did through `this`.
  */
 export interface RunHistoryHost {
     readonly listRunsPage: AutomationEngine['listRunsPage'];
     readonly executionLogs: RunModule['executionLogs'];
-    readonly store: SuspensionModule['store'];
+    readonly store: SuspendedRunsModule['store'];
     readonly suspendedRunToLogEntry: RunModule['suspendedRunToLogEntry'];
     readonly logger: EngineCollaborators['logger'];
     readonly runRecordToLogEntry: RunModule['runRecordToLogEntry'];
-    readonly suspendedRuns: SuspensionModule['suspendedRuns'];
-    readonly cacheOnlySuspensions: SuspensionModule['cacheOnlySuspensions'];
-    readonly evictConsumedSuspension: SuspensionModule['evictConsumedSuspension'];
+    readonly suspendedRuns: SuspendedRunsModule['suspendedRuns'];
+    readonly cacheOnlySuspensions: SuspendedRunsModule['cacheOnlySuspensions'];
+    readonly evictConsumedSuspension: SuspendedRunsModule['evictConsumedSuspension'];
     readonly maxLogSize: RunModule['maxLogSize'];
     readonly runSummaryLog: RunModule['runSummaryLog'];
     readonly compactStepsForHistory: RunModule['compactStepsForHistory'];
-    readonly consumedSuspensions: SuspensionModule['consumedSuspensions'];
+    readonly consumedSuspensions: ConsumedSuspensionModule['consumedSuspensions'];
     readonly recordLog: RunModule['recordLog'];
     readonly advancingRuns: EngineCollaborators['advancingRuns'];
 }
@@ -653,7 +654,7 @@ export function listSuspendedRuns(this: Pick<RunHistoryHost, 'suspendedRuns'>): 
     }));
 }
 
-/** The body of `SuspensionModule#readSuspendedRuns`, moved unedited; that method's docblock is its contract. */
+/** The body of `SuspendedRunsModule#readSuspendedRuns`, moved unedited; that method's docblock is its contract. */
 export async function readSuspendedRuns(
     this: Pick<RunHistoryHost, 'store' | 'logger' | 'suspendedRuns' | 'cacheOnlySuspensions' | 'evictConsumedSuspension'>,
     onEnumerationFailure: 'degrade' | 'throw',

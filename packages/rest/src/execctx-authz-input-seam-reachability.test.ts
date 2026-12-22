@@ -374,7 +374,7 @@ function mount(rest: RestServer): Map<string, RouteHandler> {
     server,
     () => ({ publish: async () => ({ success: true }) }) as any,
     '/api/v1',
-    { resolveExecutionContext: (req: any) => rest.resolvePackageRouteExecutionContext(req) } as any,
+    { resolveTenancyPosture: async () => undefined, resolveExecutionContext: (req: any) => rest.resolvePackageRouteExecutionContext(req) } as any,
   );
   return routes;
 }

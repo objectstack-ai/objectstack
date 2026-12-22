@@ -123,7 +123,9 @@
  *    same way, with the same hint: it holds a list or an object rather than
  *    one value. A
  *    registry-injected column, and a leaf on an object outside this stack,
- *    stay unjudged. A `{ $record }` nested
+ *    stay unjudged. Under `notIn` (#42083) the path is the other way round: it
+ *    must END at a multi-valued field, whose whole list the picker sends, and
+ *    a path that ends at one value, or hops through a list, is refused. A `{ $record }` nested
  *    deeper inside a literal (`value: { any: { $record: 'x' } }`) is an
  *    opaque literal to the parse, and this rule does not name it either: no
  *    reader resolves that shape, nothing first-party writes it, and the
@@ -311,7 +313,13 @@ import {
   type GraphField,
   type ObjectGraph,
 } from './object-graph.js';
-import { judgeActionParamLookupFilters } from './validate-object-field-refs.action-params.js';
+import {
+  judgeActionParamLookupFilters,
+  RECORD_LIST_PRESCRIPTION,
+  RECORD_LIST_RULE,
+  takesRecordList,
+  type ActionParamFilterJudges,
+} from './validate-object-field-refs.action-params.js';
 import {
   classifyDottedFilterHead,
   isMultiValueField,
@@ -549,6 +557,10 @@ interface FieldNameSlot {
    * refused at the leaf. Judged only on a path the family's resolution did
    * not already refuse, and only on AUTHORED fields: a registry-injected
    * column, or a leaf on an object outside the stack, stays unjudged.
+   *
+   * [#42083] That is the rule under a scalar operator. An entry whose operator
+   * takes a list ({@link takesRecordList}) is judged for the opposite: its
+   * path must end at a list.
    */
   singleValued?: boolean;
   /** [#34378] The hint when {@link singleValued} refuses a path. */
@@ -802,6 +814,45 @@ export function validateObjectFieldRefs(stack: AnyRec): ObjectFieldRefFinding[] 
     if (verdict?.kind !== 'ok' || verdict.injected) return undefined;
     const leafWhat = nonScalar(verdict.meta);
     return leafWhat ? { how: 'ends at', field: verdict.field, object: verdict.object, what: leafWhat } : undefined;
+  };
+
+  /**
+   * [#42083] {@link multiValuedSegment}'s counterpart under an operator that
+   * takes a list ({@link takesRecordList}): where a path that resolved fails
+   * to END at one. The first segment of a hop must still read one row, so a
+   * multi-valued or structured one is named as there; the segment the path
+   * ends at must be multi-valued (`isMultiValueField`). `undefined` = it ends
+   * at a list, or not judgeable here (the same two cases).
+   */
+  const notListSegment: typeof multiValuedSegment = (objectName, segments) => {
+    const fault = (m: GraphField | undefined): string | undefined => {
+      if (typeof m?.type !== 'string') return undefined;
+      if (isMultiValueField({ type: m.type, multiple: m.multiple === true })) return undefined;
+      return STRUCTURED_JSON_TYPES.has(m.type) ? 'a structured field' : 'a single-valued field';
+    };
+    if (segments.length < 2) {
+      const what = fault(graph.get(objectName)?.fields.get(segments[0]!));
+      return what ? { how: 'names', field: segments[0]!, object: objectName, what } : undefined;
+    }
+    const head = multiValuedSegment(objectName, segments.slice(0, 1));
+    if (head) return { ...head, how: 'goes through' };
+    const verdict = resolveFieldPath(graph, objectName, segments.join('.'));
+    if (verdict?.kind !== 'ok' || verdict.injected) return undefined;
+    const what = fault(verdict.meta);
+    return what ? { how: 'ends at', field: verdict.field, object: verdict.object, what } : undefined;
+  };
+
+  /** Judge how many values a resolved `$record` path reads against what the entry's operator takes. */
+  const judgeRecordArity: ActionParamFilterJudges['judgeRecordArity'] = (at, objectName, segments, entry) => {
+    const takesList = takesRecordList(entry);
+    const fault = takesList ? notListSegment(objectName, segments) : multiValuedSegment(objectName, segments);
+    if (!fault) return;
+    refuseKey(
+      { where: at.where, path: at.path },
+      `${at.subject} "${segments.join('.')}" ${fault.how} "${fault.field}", ${fault.what} on object "${fault.object}"; `
+        + (takesList ? RECORD_LIST_RULE : 'a $record comparand is one value under a scalar operator.'),
+      takesList ? RECORD_LIST_PRESCRIPTION : at.singleValuedPrescription,
+    );
   };
 
   /** The declared slice of `name` on `objectName` — authored, else registry-injected. */
@@ -1131,16 +1182,14 @@ export function validateObjectFieldRefs(stack: AnyRec): ObjectFieldRefFinding[] 
           // multi-valued head, or a multi-valued leaf behind one hop — or
           // (#34562) an OBJECT: a structured head or leaf. The comparand is
           // one value under a scalar operator, so it is refused.
+          // [#42083] Under `notIn` it must read a list, and is judged for that.
           if (!hit && slot.singleValued) {
-            const multi = multiValuedSegment(against, segments);
-            if (multi) {
-              refuseKey(
-                { where, path },
-                `${subject} "${read.name}" ${multi.how} "${multi.field}", ${multi.what} on object `
-                  + `"${multi.object}"; a $record comparand is one value under a scalar operator.`,
-                slot.singleValuedPrescription ?? slot.prescription,
-              );
-            }
+            judgeRecordArity(
+              { subject, where, path, singleValuedPrescription: slot.singleValuedPrescription ?? slot.prescription },
+              against,
+              segments,
+              entry,
+            );
           }
         });
       }
@@ -1159,7 +1208,7 @@ export function validateObjectFieldRefs(stack: AnyRec): ObjectFieldRefFinding[] 
 
   // ── actions[].params[].lookupFilters — a param's own picker filters ──
   // The walk lives in the sibling module; the judges are this rule's.
-  judgeActionParamLookupFilters(stack, graph, { judge, refuseKey, multiValuedSegment });
+  judgeActionParamLookupFilters(stack, graph, { judge, refuseKey, judgeRecordArity });
 
   return findings;
 }

@@ -16,6 +16,10 @@
  *   cog glyph; an entry whose `user_id` could not be resolved to a name (a
  *   deleted or unreadable user) is the only unknown, and reads "Unknown user"
  *   (or `unknownUserText`) with a "?" avatar.
+ * - An entry an AI employee wrote (`AgentMarkedHistoryEntry`) draws the AI
+ *   mark. Its `user_name` is a composed line, not a name, so no initials are
+ *   read from it; and `user_avatar` belongs to the user it ran as, so that
+ *   photo is not drawn either.
  * - Never re-fetches data on its own; relies on the caller to resolve
  *   `user_name` / `user_avatar` from `user_id` and to provide a pre-computed
  *   `changes` diff so this component stays presentation-only and SSR-safe.
@@ -39,7 +43,7 @@ import {
 import { useDisplayLocale, useSafeTranslate } from '@object-ui/i18n';
 import { useSafeFieldLabel } from '@object-ui/react';
 import { getPersonInitials } from '@object-ui/fields';
-import { Cog } from 'lucide-react';
+import { Bot, Cog } from 'lucide-react';
 import { hasCellValue } from './emptiness';
 
 export interface HistoryChange {
@@ -68,6 +72,15 @@ export interface HistoryEntry {
    */
   detailsWithheld?: boolean;
   [extra: string]: unknown;
+}
+
+/**
+ * What `record:history` hands this timeline for an entry an AI employee wrote.
+ * Package-local, not exported from the package index: only the block that read
+ * the row's performer keys can state it.
+ */
+export interface AgentMarkedHistoryEntry extends HistoryEntry {
+  agentActor?: true;
 }
 
 /**
@@ -258,13 +271,21 @@ export function HistoryTimeline({
             (isSystemActor ? systemActorText : unknownUserText || 'Unknown user');
           const absoluteWhen = formatAbsolute(entry.created_at, resolvedLocale);
           const relativeWhen = formatRelative(entry.created_at, resolvedLocale);
-          const avatarUrl = typeof entry.user_avatar === 'string' ? entry.user_avatar : undefined;
+          const isAgentActor = (entry as AgentMarkedHistoryEntry).agentActor === true;
+          const avatarUrl =
+            !isAgentActor && typeof entry.user_avatar === 'string' ? entry.user_avatar : undefined;
           return (
             <li key={(entry.id as React.Key) ?? idx} className="flex items-start gap-3">
               <Avatar className="h-8 w-8 mt-0.5 shrink-0">
                 {avatarUrl ? <AvatarImage src={avatarUrl} alt={displayName} /> : null}
                 <AvatarFallback className="text-[10px] font-medium">
-                  {isSystemActor ? (
+                  {isAgentActor ? (
+                    <Bot
+                      className="h-4 w-4 text-muted-foreground"
+                      aria-hidden="true"
+                      data-testid="history-agent-actor-glyph"
+                    />
+                  ) : isSystemActor ? (
                     <Cog
                       className="h-4 w-4 text-muted-foreground"
                       aria-hidden="true"

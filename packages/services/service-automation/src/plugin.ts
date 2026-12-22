@@ -263,6 +263,12 @@ export interface AutomationServicePluginOptions {
      */
     runSummaryLog?: RunSummaryLogLevel;
     /**
+     * The longest chain of record-change runs, each started by a write the run
+     * before it made, forwarded to the engine unchanged — see
+     * {@link AutomationEngineOptions.maxRecordChangeChainDepth}. Defaults to 16.
+     */
+    maxRecordChangeChainDepth?: number;
+    /**
      * [#19834] This kernel's scheduled-work policy, forwarded to the engine
      * unchanged — see {@link AutomationEngineOptions.scheduledWorkPolicy}.
      * Absent, the deployment default (`OS_AUTOMATION_SCHEDULED_WORK_ENABLED`)
@@ -2002,7 +2008,7 @@ export class AutomationServicePlugin implements Plugin {
             this.syncRunLedgerAbsenceSaid = true;
             ctx.logger.warn(
                 `[Automation] pulls run with no run record: ${SYNC_RUN_OBJECT} ${this.syncRunObjectRegistered ? 'is registered, but no data engine serves it' : 'was never registered (no manifest service)'}. `
-                + 'A datasource pull keeps no read position, so every run reads from watermark.start and rewrites every row it reads, '
+                + 'A pull keeps no read position, so every run reads from the start and rewrites every row it reads, '
                 + 'and no run history is kept. Compose ObjectQLPlugin before AutomationServicePlugin.',
             );
         }
@@ -2272,6 +2278,7 @@ export class AutomationServicePlugin implements Plugin {
         this.engine = new AutomationEngine(ctx.logger, undefined, {
             maxLogSize: this.options.maxLogSize,
             runSummaryLog: this.options.runSummaryLog,
+            maxRecordChangeChainDepth: this.options.maxRecordChangeChainDepth,
             scheduledWorkPolicy: this.options.scheduledWorkPolicy,
             credentialResolver: this.options.credentialResolver,
         });

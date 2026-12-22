@@ -409,6 +409,14 @@ mounted, `useUpload()` falls back to a local adapter that keeps the file in a
 `sys_file` id, so the pick shows an "upload did not complete" error and the
 field stores nothing.
 
+### File upload in one cell
+
+`FileField` draws a full-size dropzone. With `compact` it draws one **Upload**
+button instead, for a host that gives the field one cell among others: the
+record page's edit state passes it (objectstack#42944). A file dropped on the
+button or on the file list under it is still uploaded, and the camera button,
+progress, errors and file list are the same.
+
 ### File uploads in line-item grids
 
 `GridField` (the master-detail line-items grid) supports `type: 'file'` columns:

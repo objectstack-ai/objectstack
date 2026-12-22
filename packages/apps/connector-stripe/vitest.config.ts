@@ -4,9 +4,15 @@ import { defineConfig } from 'vitest/config';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { workspaceDistWithoutSourceMaps } from '../../../scripts/vitest-workspace-dist-maps.mjs';
+
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
+  // [#39940] Memory. Whole suite, `VITEST_MAX_WORKERS=3`, RSS summed over the
+  // vitest process tree: 4.35 GB with the workspace `dist/` maps, 2.05 GB
+  // without. The plugin's header says why.
+  plugins: [workspaceDistWithoutSourceMaps()],
   test: {
     // A late console.* must not redden a green suite: the boot test starts a
     // whole kernel, whose logger can write after teardown. Mechanism and

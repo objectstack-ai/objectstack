@@ -3,7 +3,13 @@
 import { defineConfig } from 'vitest/config';
 import path from 'node:path';
 
+import { workspaceDistWithoutSourceMaps } from '../../../scripts/vitest-workspace-dist-maps.mjs';
+
 export default defineConfig({
+  // [#39940] Memory. Whole suite, `VITEST_MAX_WORKERS=3`, RSS summed over the
+  // vitest process tree: 6.45 GB with the workspace `dist/` maps, 2.96 GB
+  // without. The plugin's header says why.
+  plugins: [workspaceDistWithoutSourceMaps()],
   resolve: {
     // ARRAY form with an ANCHORED pattern, deliberately: a bare-string `find`
     // matches by PREFIX, so a key whose replacement is a FILE also swallows
