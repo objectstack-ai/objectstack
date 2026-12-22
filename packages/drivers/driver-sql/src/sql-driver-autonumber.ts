@@ -63,6 +63,7 @@ import { StorageNameMapping } from '@objectstack/spec/system';
 import { isUniqueViolationError, uniqueViolationColumn } from '@objectstack/types';
 import type { Knex } from 'knex';
 import { GLOBAL_TENANT } from './schema-drift.js';
+import { lockConflictRefusal } from './sql-driver-lock-conflict.js';
 import type { AutoNumberReservation, SqlDriver } from './sql-driver.js';
 import { SEQUENCES_TABLE } from './sql-driver.js';
 
@@ -215,9 +216,13 @@ export async function getNextSequenceValue(this: Pick<AutonumberHost, 'attemptWi
   // ⛔ Never retried inside a caller's transaction: the deadlock already rolled
   // that transaction back, and the caller's earlier writes with it, so
   // anything issued after it would autocommit outside the caller's unit of
-  // work. The caller gets the driver's own error to retry its whole unit.
-  if (parentTrx) return issue();
-  return issueOwningTransaction(issue);
+  // work. The caller retries its whole unit.
+  // [#42843] Here and past the last attempt below, a lost lock is a `LOCK_CONFLICT`.
+  try {
+    return await (parentTrx ? issue() : issueOwningTransaction(issue));
+  } catch (error) {
+    throw lockConflictRefusal(error) ?? error;
+  }
 }
 
 /**

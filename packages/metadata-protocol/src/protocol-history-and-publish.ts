@@ -48,7 +48,8 @@ import type { MutationProjectionOutcome } from './protocol-mutation-events.js';
 import { PREFLIGHT_AUDIT_CODE, withPendingAudit } from './protocol-audit-entry.js';
 import type { PublishMetaItemRequest } from './protocol-door-requests.js';
 import { withRefusalAudit } from './protocol-refusal-audit.js';
-import { besideOwnItemHoldersRefusal, environmentActionPublishSlotRefusal, packagelessHolderRefusal, packagelessRowHeldBaseAddress } from './protocol-save.js';
+import { besideOwnItemHoldersRefusal, disabledRowHoldersRefusal, environmentActionPublishSlotRefusal, packagelessHolderRefusal, packagelessRowHeldBaseAddress } from './protocol-save.js';
+import { soleEnabledRowHolder } from './protocol-enabled-holders.js';
 import { overlayMemberWhere } from './migrations/overlay-index.js';
 import { isMissingTableError } from '@objectstack/metadata/errors';
 import { readPublishBackfillRequest } from './protocol-publish-backfill-request.js';
@@ -932,9 +933,24 @@ export class ProtocolHistoryAndPublishFacet {
                 draftKey = base;
                 promoteInto = base;
             } else if (address.kind === 'ambiguous') {
-                draftKey = null;
-                promoteInto = null;
-                addressRefusal = packagelessAddressAmbiguityRefusal('publish', request.type, request.name, address.candidates);
+                // [#42707, #38753] …or the one enabled holder beside a disabled
+                // package's draft ({@link soleEnabledRowHolder}), promoted at
+                // its address, as the bare draft save and discard act there;
+                // else refused naming only the enabled holders the read counts
+                // ({@link disabledRowHoldersRefusal}, ruling 6893582352: a
+                // disabled package is no holder). Before, the refusal named
+                // the raw draft bindings, the disabled package among them.
+                const sole = soleEnabledRowHolder(host, singularType, request.name, request.member, address.candidates);
+                if (sole !== undefined) {
+                    draftKey = sole;
+                    promoteInto = sole;
+                } else {
+                    draftKey = null;
+                    promoteInto = null;
+                    addressRefusal = disabledRowHoldersRefusal(
+                        host, 'publish', request.type, singularType, request.name, request.member, address.candidates,
+                    ) ?? packagelessAddressAmbiguityRefusal('publish', request.type, request.name, address.candidates);
+                }
             } else {
                 draftKey = address.key;
                 promoteInto = address.into;
