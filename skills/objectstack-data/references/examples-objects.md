@@ -96,17 +96,17 @@ export const SupportCase = ObjectSchema.create({
     subject:     { type: 'text', required: true, maxLength: 255 },
     description: { type: 'richtext' },
     status:      { type: 'select', required: true, options: [
-      { label: 'New',       value: 'new', default: true },
-      { label: 'Open',      value: 'open' },
+      { label: 'New', value: 'new', default: true },
+      { label: 'Open', value: 'open' },
       { label: 'Escalated', value: 'escalated', color: '#e74c3c' },
-      { label: 'Resolved',  value: 'resolved',  color: '#2ecc71' },
-      { label: 'Closed',    value: 'closed' },
+      { label: 'Resolved', value: 'resolved', color: '#2ecc71' },
+      { label: 'Closed', value: 'closed' },
     ]},
     priority:    { type: 'select', options: [
-      { label: 'Low',    value: 'low' },
+      { label: 'Low', value: 'low' },
       { label: 'Medium', value: 'medium', default: true },
-      { label: 'High',   value: 'high',   color: '#e67e22' },
-      { label: 'Urgent', value: 'urgent',  color: '#e74c3c' },
+      { label: 'High', value: 'high', color: '#e67e22' },
+      { label: 'Urgent', value: 'urgent', color: '#e74c3c' },
     ]},
     account:     { type: 'lookup', reference: 'account', required: true },
     contact:     { type: 'lookup', reference: 'contact' },
@@ -226,6 +226,7 @@ import { ObjectSchema } from '@objectstack/spec/data';
 
 export const Task = ObjectSchema.create({
   name: 'task',
+  sharingModel: 'private',
   enable: { searchable: true },
   fields: {
     name: { type: 'text', required: true },
