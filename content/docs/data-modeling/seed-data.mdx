@@ -930,13 +930,16 @@ rows an `ignore` dataset created. A column that an `upsert` dataset, or another
 `update` dataset, also sets on the same key is different: set it in one of the two
 only, or give both the same value. Two values never settle, because every load would
 write the row once with each, so wherever the load compares the two values it refuses
-the later record (`seed-record-key-repeated`), and `os validate` reports the pair
-first when both datasets are in the stack it reads. That holds inside one package and
-between two: there the record of the package later in the load order is the one
-refused, and a `secret` or `password` column both packages set on the key is refused
-whatever the two values are, so set that one in one package only. A reference column
-is not compared: two targets there are not refused, and the row is rewritten on every
-load.
+the later record. `os validate` reports most such pairs first
+(`seed-record-key-repeated`) when both datasets are in the stack it reads; a pair that
+differs only on a `date`, `datetime` or `time` column is judged by the load alone. Two
+datasets whose `env` or `locale` lists share nothing are never judged.
+
+The refusal holds inside one package and between two: there the record of the package
+later in the load order is the one refused, and a `secret` or `password` column both
+packages set on the key is refused whatever the two values are, so set that one in one
+package only. A reference column is not compared: two targets there are not refused,
+and the row is rewritten on every load.
 
 ### Declare a dependency no field expresses
 
