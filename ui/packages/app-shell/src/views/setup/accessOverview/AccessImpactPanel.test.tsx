@@ -13,6 +13,9 @@
  *     and a set to add that resolves nothing — and the row-level rules line;
  *  4. a failed, refused, unparseable or slow read says the list could not be
  *     computed, and the request sent is the change plus the page, nothing else.
+ *
+ * objectstack#43096 — the save dialog that mounts it: the title and the buttons
+ * outside one scrolling region, everything else inside it, the panel included.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -507,5 +510,75 @@ describe('[#41802] the save dialog the position and permission-set pages share m
     render(<ConfirmWriteDialog title="t" body="b" confirm="ok" onConfirm={async () => null} onClose={() => {}} />);
     expect(screen.queryByTestId('access-impact')).toBeNull();
     expect(held.fetch).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * [#43096] The test DOM computes no layout, so nothing here can say Save is ON
+ * SCREEN: that was measured in Chromium and the readings are on the pull
+ * request. These pin the structure the measurement rests on.
+ */
+describe('[#43096] the save dialog keeps its title and buttons outside its one scrolling region', () => {
+  const REFUSAL = '保存被拒绝';
+  async function openFull() {
+    held.fetch.mockReset();
+    held.fetch.mockResolvedValue({ ok: true, status: 200, json: async () => ({ success: true, data: S23 }) });
+    render(
+      <ConfirmWriteDialog
+        testId="full"
+        title="保存岗位"
+        body="说明"
+        confirm="保存"
+        onConfirm={async () => REFUSAL}
+        onClose={() => {}}
+        changes={{ added: ['CRM 只读'], removed: ['CRM 销售用户'] }}
+        delegateLosses={[{ delegate: '外勤委派管理员', offList: ['CRM 只读'] }]}
+        impact={[{ person: '王芳', detail: '失去' }]}
+        impactChange={CHANGE}
+        impactLabels={labels}
+      >
+        <label data-testid="choice">
+          <input type="checkbox" />
+        </label>
+      </ConfirmWriteDialog>,
+    );
+    await vi.waitFor(() => expect(screen.getByTestId('access-impact')).toHaveAttribute('data-state', 'ready'));
+    return { content: screen.getByTestId('full'), body: screen.getByTestId('position-confirm-body') };
+  }
+
+  it('bounds the dialog, scrolls everything it can be handed, and leaves the title, Cancel and Save out of it', async () => {
+    const { content, body } = await openFull();
+    for (const token of ['flex', 'flex-col', 'max-h-[90vh]']) expect(content).toHaveClass(token);
+    expect(content).not.toHaveClass('overflow-y-auto');
+    for (const token of ['min-h-0', 'flex-1', 'overflow-y-auto']) expect(body).toHaveClass(token);
+
+    fireEvent.click(screen.getByTestId('position-confirm-ok'));
+    await screen.findByText(REFUSAL);
+    const scrolled = ['position-save-changes', 'position-delegate-warning', 'position-save-impact', 'access-impact', 'choice', 'position-confirm-error'];
+    for (const id of scrolled) expect(body).toContainElement(screen.getByTestId(id));
+    expect(body).toContainElement(screen.getByText('说明'));
+    expect(content).toHaveAccessibleDescription('说明');
+
+    const outside = [screen.getByRole('heading', { name: '保存岗位' }), screen.getByRole('button', { name: '取消' }), screen.getByTestId('position-confirm-ok')];
+    for (const element of outside) {
+      expect(content).toContainElement(element);
+      expect(body).not.toContainElement(element);
+    }
+  });
+
+  it('the panel gives up its own height limit here, and keeps it in a host that does not scroll', async () => {
+    await openFull();
+    expect(screen.getByTestId('access-impact')).not.toHaveClass('overflow-y-auto');
+    cleanup();
+    render(<AccessImpactPanel change={CHANGE} labels={labels} read={async () => ({ ok: true, answer: AccessImpactAnswerSchema.parse(S23) })} />);
+    await vi.waitFor(() => expect(screen.getByTestId('access-impact')).toHaveClass('max-h-[40vh]', 'overflow-y-auto'));
+  });
+
+  it('the scrolling region takes the keyboard and has a name; focus still opens on Cancel', async () => {
+    const { body } = await openFull();
+    expect(screen.getByRole('button', { name: '取消' })).toHaveFocus();
+    expect(screen.getByRole('region', { name: '保存岗位' })).toBe(body);
+    act(() => body.focus());
+    expect(body).toHaveFocus();
   });
 });
