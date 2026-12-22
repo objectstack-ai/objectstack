@@ -94,7 +94,7 @@ const EMPTY: AccessUpgradeReport = {
 const labelText = (value: unknown): string | undefined => (typeof value === 'string' && value.trim() !== '' ? value : undefined);
 
 /** Every locale the `i18n` service holds, and the metadata route's resolve options for `requested`. */
-function labelTranslation(i18n: Partial<II18nService> | undefined, requested: string): { bundle: TranslationBundle; options: ResolveOptions } | undefined {
+function labelTranslation(i18n: Partial<II18nService> | undefined, requested: string): { bundle: TranslationBundle; locale: string; options: ResolveOptions } | undefined {
   if (typeof i18n?.getLocales !== 'function' || typeof i18n.getTranslations !== 'function') return undefined;
   try {
     const bundle: Record<string, unknown> = {};
@@ -104,10 +104,12 @@ function labelTranslation(i18n: Partial<II18nService> | undefined, requested: st
     }
     const fallback = labelText(i18n.getFallbackLocale?.());
     const authored = labelText(i18n.getSourceLocale?.()) ?? labelText(i18n.getDefaultLocale?.());
+    const locale = resolveBundleLocale(bundle, requested) ?? requested;
     return {
       bundle: bundle as TranslationBundle,
+      locale,
       options: {
-        locale: resolveBundleLocale(bundle, requested) ?? requested,
+        locale,
         ...(fallback !== undefined ? { fallbackChain: [fallback] } : {}),
         ...(authored !== undefined ? { defaultLocale: authored } : {}),
       },
@@ -125,7 +127,7 @@ export function accessSentencesFor(requested: string | undefined, sources: Acces
 
   const { engine, bodiesOf } = sources;
   const translation = labelTranslation(sources.i18n, requested);
-  const served = translation?.bundle[translation.options.locale]?.messages as Record<string, unknown> | undefined;
+  const served = translation?.bundle[translation.locale]?.messages as Record<string, unknown> | undefined;
   const pack = SecurityTranslations[locale]?.messages as Record<string, unknown> | undefined;
 
   const entry = (key: string): string | undefined => {
