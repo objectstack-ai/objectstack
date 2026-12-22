@@ -4,6 +4,7 @@ import type { Plugin, PluginContext, TenancyPostureSource } from '@objectstack/c
 import { classifyAdmissionTenancyPosture } from '@objectstack/core';
 import type { IAuthService, IHttpServer } from '@objectstack/spec/contracts';
 import type { TenancyPosture } from '@objectstack/spec/security';
+import { resolvePrintLocale } from './caller-locale.js';
 import { createChromiumDriver } from './chromium-driver.js';
 import {
   describeConsoleUrl,
@@ -75,7 +76,7 @@ export class PrintServicePlugin implements Plugin {
   async init(ctx: PluginContext): Promise<void> {
     const placement = resolvePrintPlacement(this.options, process.env);
     this.placement = placement;
-    const driver = placement.state === 'configured' ? createChromiumDriver(placement.resolved) : null;
+    const driver = placement.state === 'configured' ? createChromiumDriver(placement.resolved, undefined, { logger: ctx.logger }) : null;
     const optional = <T>(name: string): T | undefined => {
       try {
         return ctx.getService<T>(name) ?? undefined;
@@ -88,6 +89,7 @@ export class PrintServicePlugin implements Plugin {
       driver,
       getEngine: () => optional<PrintEngine>('objectql'),
       getMinter: () => principalSessionMinterOf(optional<IAuthService>('auth')),
+      resolveLocale: (context) => resolvePrintLocale(ctx, context),
       logger: ctx.logger,
       // [#36840] The print door for a kernel with no `http.server` (a hosted
       // tenant kernel): the runtime dispatcher's `/print` domain forwards the

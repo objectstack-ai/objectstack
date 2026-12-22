@@ -294,10 +294,11 @@ async function resolveCaller(req: IHttpRequest, deps: PrintRoutesDeps): Promise<
     authz,
     // No OAuth access token is accepted here: those are honoured at the MCP door alone.
     oauth: undefined,
-    // The print renders in the console under the user's own minted session,
-    // which resolves the user's language there; the door's context carries none.
+    // The print service reads the caller's saved language and the
+    // organization's defaults itself, for every caller (`caller-locale.ts`);
+    // what only this request knows is the language it was made in.
     localization: undefined,
-    requestLocale: undefined,
+    requestLocale: requestLocaleOf(req),
     // The REST face's choice: the session bearer is not carried onto the envelope.
     accessToken: undefined,
     authGate: authz.authGate,
@@ -344,12 +345,13 @@ function printRequestOf(body: unknown): PrintRecordRequest | string {
 }
 
 /**
- * The language this door's own 5xx sentences are written in: the request's top
- * `Accept-Language` tag. The console sends its UI language on every call, and
+ * The language the request was made in: its top `Accept-Language` tag. This
+ * door's own 5xx sentences are written in it, and the caller's context carries
+ * it, so the PDF is rendered in it when the user has saved no language. The console sends its UI language on every call, and
  * the `/actions` door's in-process forward of a `type: 'api'` action carries
  * the caller's header across, so a print clicked as an action is answered in
  * the same language. The door reads no query parameter, so `?locale` is no
- * source here. It picks the language of the door's words and nothing else.
+ * source here.
  */
 function requestLocaleOf(req: IHttpRequest): string | undefined {
   const header = req.headers?.['accept-language'] ?? req.headers?.['Accept-Language'];
