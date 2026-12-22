@@ -1,5 +1,5 @@
 ---
-'@object-ui/plugin-list': minor
+'@object-ui/plugin-list': patch
 ---
 
 fix(plugin-list): the counts in a list's filter dropdown cover the whole filtered set, not the loaded page
