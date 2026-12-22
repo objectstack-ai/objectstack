@@ -284,9 +284,12 @@ export const RowTableSecondaryPartSchema = z
       .describe('Dotted path into one row, e.g. `disabled.byName`.'),
     label: label('The word drawn before the value, e.g. `Turned off by`.').optional(),
     format: z
-      .enum(['text', 'datetime'])
+      .enum(['text', 'date', 'datetime'])
       .optional()
-      .describe('`text` as written (the default), or `datetime` as an instant in the viewer\'s locale and time zone.'),
+      .describe(
+        '`text` as written (the default), `date` as a day or `datetime` as an instant, both in the viewer\'s locale '
+        + 'and time zone.',
+      ),
   })
   .superRefine((part, ctx) => {
     if (isBlankCopy(part.label)) {
@@ -297,7 +300,7 @@ export const RowTableSecondaryPartSchema = z
 /**
  * One `row-table` column. `path` / `label` / `format` are `resultDialog.fields`'
  * vocabulary (`@objectstack/spec` `ActionSchema`), with `text` shared and
- * `datetime`, `enum` and `badge` this block's own members.
+ * `date`, `datetime`, `enum` and `badge` this block's own members.
  */
 export const RowTableColumnSchema = z
   .strictObject({
@@ -311,11 +314,12 @@ export const RowTableColumnSchema = z
       .describe('Dotted path into one row, e.g. `owner.name`.'),
     label: label('The column heading.'),
     format: z
-      .enum(['text', 'datetime', 'enum', 'badge'])
+      .enum(['text', 'date', 'datetime', 'enum', 'badge'])
       .optional()
       .describe(
-        'How the column draws its value: `text` as written (the default), `datetime` as an instant in the '
-        + 'viewer\'s display locale and time zone, `enum` through the column\'s `enum` label map, `badge` as a '
+        'How the column draws its value: `text` as written (the default), `date` as a day and `datetime` as an '
+        + 'instant, both in the viewer\'s display locale and time zone (a date with no time is the day it names in '
+        + 'every zone), `enum` through the column\'s `enum` label map, `badge` as a '
         + 'status chip coloured by the column\'s `tones`.',
       ),
     enum: z
@@ -432,7 +436,8 @@ export const RowTableRowActionParamSchema = z
  * (`action:button`) `url` and `api` vocabulary, run through the same action
  * runner; a `url` target is judged by `@objectstack/spec`'s
  * `navigationTargetRefusal`, the grammar a page button's url target is judged
- * by, by reference. `visible` is the action family's row predicate, and
+ * by, by reference. `successMessage` is the object action's success toast
+ * (objectstack#41403), its `{{ }}` holes filled by that runner. `visible` is the action family's row predicate, and
  * `variant: 'danger'` the object action's destructive mark (objectstack#41480),
  * the one value of its `variant` a menu entry draws. The
  * block's reader (`readRowTableActions`, `@object-ui/app-shell`) refuses the
@@ -473,6 +478,11 @@ export const RowTableRowActionSchema = z
     confirmText: label(
       'Asked before the action runs. With `params`, the question heading the dialog the inputs are drawn in.',
     ).optional(),
+    successMessage: label(
+      'For `type: \'api\'`: the success toast\'s text; a line naming the action\'s `label` when omitted. '
+      + '`{{ record.FIELD }}` holes are filled from the row (a dotted path, such as `{{ record.owner.email }}`), '
+      + '`{{ result.FIELD }}` from the endpoint\'s answer. A refusal\'s toast is the server\'s sentence either way.',
+    ).optional(),
     variant: z
       .enum(['danger'])
       .optional()
@@ -496,6 +506,30 @@ export const RowTableRowActionSchema = z
       ctx.addIssue({ code: 'custom', path: [path], message: `A row action's \`${path}\` is blank: write ${what}.` });
     if (isBlankCopy(action.label)) blank('label', 'the menu entry\'s text');
     if (isBlankCopy(action.confirmText)) blank('confirmText', 'the question, or drop `confirmText`');
+    if (action.successMessage !== undefined) {
+      if (action.type !== 'api') {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['successMessage'],
+          message: '`successMessage` is read only by a row action of `type: \'api\'`.',
+        });
+      }
+      const sentences = typeof action.successMessage === 'string'
+        ? [action.successMessage]
+        : Object.values(action.successMessage);
+      if (sentences.some((sentence) => sentence.trim() === '')) {
+        blank('successMessage', 'what the success toast says, or drop `successMessage`');
+      }
+      // `target`'s spelling: the runner shows it as written in this copy.
+      if (sentences.some((sentence) => sentence.includes('${'))) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['successMessage'],
+          message: 'A row action\'s `successMessage` fills `{{ }}` holes, and a `${…}` token there is shown as '
+            + 'written: write `{{ record.FIELD }}` for a row value, or `{{ result.FIELD }}` for one of the answer.',
+        });
+      }
+    }
     const visible = action.visible;
     if (visible !== undefined && (typeof visible === 'string' ? visible : visible.source).trim() === '') {
       blank('visible', 'a CEL predicate over the row, or drop `visible`');
