@@ -95,8 +95,11 @@ vi.mock('@object-ui/react', async (importOriginal) => {
   return { ...mod, useAdapter: () => dataSource };
 });
 
-// The source reaches a dynamic `import('@objectstack/lint')`: its first load is paid at collection (`check:test-source-alias`).
+// The source reaches these with a dynamic `import()`: their first load is paid at collection (`check:test-source-alias`).
 import '@objectstack/lint';
+import '@objectstack/metadata-core';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 // The object load awaits this module too (`loadDraftPinSchemas`), so the waits below time the pillar, not the import.
 import '../../specApiSchemas';
 import '@object-ui/plugin-detail';
