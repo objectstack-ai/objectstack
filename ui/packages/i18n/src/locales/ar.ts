@@ -2674,6 +2674,17 @@ const ar = {
         sms: "دعوة عبر الرسائل النصية",
         temporary: "كلمة مرور لمرة واحدة",
       },
+      notSavedTitle: "تم الاستيراد، لكن جزءًا من الصف لم يُحفظ",
+      notSaved: {
+        fields: "الحقول",
+        positions: "المناصب",
+        manager: "المدير",
+        notAllowed: "لا يحق لك تغييره",
+        duplicate: "القيمة مستخدمة بالفعل",
+        notFound: "غير موجود",
+        unreadable: "تعذّرت قراءة الخلية",
+      },
+      ignoredTitle: "الأعمدة التي لم يحفظها الاستيراد، وعدد الصفوف التي تحتوي على قيمة",
     },
     ai: {
       pendingDrafts: {

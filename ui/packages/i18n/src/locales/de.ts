@@ -2426,6 +2426,17 @@ const de = {
         sms: "SMS-Einladung",
         temporary: "Einmalpasswort",
       },
+      notSavedTitle: "Importiert, aber ein Teil der Zeile wurde nicht gespeichert",
+      notSaved: {
+        fields: "Felder",
+        positions: "Positionen",
+        manager: "Vorgesetzte",
+        notAllowed: "Sie dürfen dies nicht ändern",
+        duplicate: "der Wert wird bereits verwendet",
+        notFound: "nicht gefunden",
+        unreadable: "die Zelle konnte nicht gelesen werden",
+      },
+      ignoredTitle: "Spalten, die der Import nicht gespeichert hat, und Anzahl der Zeilen mit Wert",
     },
     ai: {
       pendingDrafts: {

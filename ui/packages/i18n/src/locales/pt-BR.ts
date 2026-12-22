@@ -2485,6 +2485,17 @@ const pt = {
         sms: "Convite por SMS",
         temporary: "Senha de uso único",
       },
+      notSavedTitle: "Importado, mas parte da linha não foi salva",
+      notSaved: {
+        fields: "Campos",
+        positions: "Cargos",
+        manager: "Gestor",
+        notAllowed: "você não pode alterá-lo",
+        duplicate: "o valor já está em uso",
+        notFound: "não encontrado",
+        unreadable: "não foi possível ler a célula",
+      },
+      ignoredTitle: "Colunas que a importação não salvou e quantas linhas tinham valor",
     },
     ai: {
       pendingDrafts: {
