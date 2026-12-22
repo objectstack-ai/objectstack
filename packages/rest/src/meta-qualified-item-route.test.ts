@@ -799,14 +799,17 @@ describe('#32244 — the bare read of an action name two packages hold answers 4
         expect(messageOf(answer)).toContain(`package "${B}" binds it to object "contact"`);
     });
 
-    it('CONTROL — `/layers` and `/published` of a name one package holds answer as before', async () => {
+    it('CONTROL — `/layers` and `/published` of a name one package holds serve it', async () => {
         shipAction(A, 'account');
         const layers = await drive('/api/v1/meta/:type/:name/layers', { type: 'action', name: 'approve' });
         expect([layers.status, layers.body?.code?.label], JSON.stringify(layers.body)).toEqual([200, 'alpha']);
-        // This harness wires no metadata service, so a read the judge passes
-        // reaches the code-store fallback and answers its 501, never the 409.
+        // [#43337] This harness wires no metadata service: the layered read's
+        // code layer answers, never the 409 and no longer the 501.
         const published = await drive('/api/v1/meta/:type/:name/published', { type: 'action', name: 'approve' });
-        expect([published.status, codeOf(published)], JSON.stringify(published.body)).toEqual([501, 'NOT_IMPLEMENTED']);
+        expect([published.status, published.body?.label], JSON.stringify(published.body)).toEqual([200, 'alpha']);
+        // A name nothing holds still answers the 501 of a kernel with no code store.
+        const none = await drive('/api/v1/meta/:type/:name/published', { type: 'action', name: 'no_such_action' });
+        expect([none.status, codeOf(none)], JSON.stringify(none.body)).toEqual([501, 'NOT_IMPLEMENTED']);
     });
 });
 

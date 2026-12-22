@@ -8,8 +8,12 @@
  *
  * A link serves one calendar view, named when the link was made:
  *  - a **package view** of the object (`view_source: 'package'`), read as the
- *    `view` item `<object>.<name>` through the metadata service, or, where no
- *    such item exists, the object's own `listViews.<name>`;
+ *    `view` item `<object>.<name>`, or, where no such item exists, the
+ *    object's own `listViews.<name>`. Both are what `GET /meta` serves: the
+ *    `protocol` service's by-name read, so an installed package's view serves
+ *    and a disabled or uninstalled one's does not. The metadata service, which
+ *    holds what the booted artifact shipped, answers only on a kernel with no
+ *    `protocol` service;
  *  - one of the owner's **own views** (`view_source: 'personal'`), the
  *    `sys_personal_view` row, read AS THE OWNER, so a view the owner deleted
  *    or no longer reaches serves nothing.
@@ -65,6 +69,16 @@ export interface CalendarFeedMetadata {
    * (`IMetadataService.getDiagnosed`). Optional there, so optional here.
    */
   getDiagnosed?(type: string, name: string): Promise<{ data?: unknown; degraded: boolean; errors: string[] }>;
+}
+
+/**
+ * The slice of the `protocol` service the feed reads views through: the served
+ * by-name read behind `GET /meta/:type/:name`. It answers no `item` for a name
+ * nothing serves, and rejects for a name whose holders it cannot tell apart
+ * (`409`) and for a store it could not read.
+ */
+export interface CalendarFeedServedRead {
+  getMetaItem(ref: { type: string; name: string }): Promise<{ item?: unknown } | undefined>;
 }
 
 /** A calendar view, as the feed reads it. */
@@ -139,18 +153,44 @@ export function calendarViewOf(
 }
 
 /**
+ * The view item and the object a package view is looked up in, as the kernel
+ * serves them ({@link CalendarFeedServedRead}); the metadata service's answers
+ * where no `protocol` service exists.
+ */
+function packageViewReads(served: CalendarFeedServedRead | undefined, metadata: CalendarFeedMetadata | undefined): {
+  view(name: string): Promise<unknown>;
+  object(name: string): Promise<unknown>;
+} | undefined {
+  if (served) {
+    const read = async (type: string, name: string) => (await served.getMetaItem({ type, name }))?.item;
+    return { view: (name) => read('view', name), object: (name) => read('object', name) };
+  }
+  if (!metadata) return undefined;
+  return {
+    view: (name) => metadata.get('view', name).catch(() => undefined),
+    object: (name) => (typeof metadata.getObject === 'function' ? metadata.getObject(name) : metadata.get('object', name)),
+  };
+}
+
+/**
  * Resolve the calendar view a link names, as its owner reaches it now, or
  * `undefined` when it no longer serves a calendar.
+ *
+ * A served read that refuses (an ambiguous name) or fails answers no
+ * view, and the object's own list views are not looked at in its place: one of
+ * that name could state another audience than the view that could not be read.
  */
 export async function resolveCalendarView(input: {
   source: CalendarFeedViewSource;
   viewName: string;
   objectName: string;
   engine: CalendarFeedEngine;
+  /** The `protocol` service; `undefined` only where the kernel has none. */
+  served: CalendarFeedServedRead | undefined;
   metadata: CalendarFeedMetadata | undefined;
   ownerContext: Record<string, any>;
 }): Promise<ResolvedCalendarView | undefined> {
-  const { source, viewName, objectName, engine, metadata, ownerContext } = input;
+  const { source, viewName, objectName, engine, served, metadata, ownerContext } = input;
   if (source === 'personal') {
     const row = asRecord(await engine.findOne('sys_personal_view', {
       where: { id: viewName, user_id: ownerContext.userId },
@@ -163,17 +203,25 @@ export async function resolveCalendarView(input: {
     }
     return calendarViewOf(config, objectName, labelText(row.label, viewName), ownerContext);
   }
-  if (!metadata) return undefined;
+  const reads = packageViewReads(served, metadata);
+  if (!reads) return undefined;
   // A view item is named `<object>.<key>`; the Console may hand either spelling.
   const itemName = viewName.startsWith(`${objectName}.`) ? viewName : `${objectName}.${viewName}`;
-  const item = asRecord(await metadata.get('view', itemName).catch(() => undefined));
+  let item: Record<string, any> | undefined;
+  try {
+    item = asRecord(await reads.view(itemName));
+  } catch {
+    return undefined;
+  }
   if (item) {
+    // The audience is asked at both positions a view item can state it, as the
+    // `/meta` read gate asks it (`filterViewForUser`): here on the item, and
+    // in `calendarViewOf` on its body.
+    if (!holdsAudience(item.requiredPermissions, ownerContext)) return undefined;
     const config = asRecord(item.config) ?? item;
     return calendarViewOf(config, objectName, labelText(item.label ?? config.label, viewName), ownerContext);
   }
-  const object = asRecord(typeof metadata.getObject === 'function'
-    ? await metadata.getObject(objectName).catch(() => undefined)
-    : await metadata.get('object', objectName).catch(() => undefined));
+  const object = asRecord(await reads.object(objectName).catch(() => undefined));
   const listView = asRecord(asRecord(object?.listViews)?.[viewName]);
   return listView ? calendarViewOf(listView, objectName, viewName, ownerContext) : undefined;
 }

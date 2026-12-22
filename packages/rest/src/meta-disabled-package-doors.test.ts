@@ -277,6 +277,48 @@ describe('[#24210] RestServer: /published and /state of a disabled package\'s it
 });
 
 /**
+ * [#43337] The metadata service holds what the booted artifact shipped, and no
+ * install writes to it. The specimens are registered under a package the way
+ * an install registers them, and the snapshot stub answers nothing for them.
+ */
+describe('[#43337] RestServer: /published of an item the metadata service does not hold', () => {
+    const FORM_VIEW = {
+        name: 'demo_gadget.edit', object: 'demo_gadget', viewKind: 'form', label: 'demo form',
+        config: { type: 'simple', sections: [{ label: 'Main', fields: ['name'] }] },
+    };
+
+    it('the package\'s code layer, as the plain read; the missing name\'s answer while it is disabled; served again', async () => {
+        const host = setup();
+        await seed(host.protocol, host.registry);
+        host.registry.registerItem('dashboard', { name: 'demo_code_dash', label: 'demo code', widgets: [] } as any, 'name', PKG);
+        const served = async () => {
+            const [plain, published] = [await host.plain('dashboard', 'demo_code_dash'), await host.published('dashboard', 'demo_code_dash')];
+            return [plain.status, plain.body?.item?.label, published.status, published.body?.label];
+        };
+        expect(await served()).toEqual([200, 'demo code', 200, 'demo code']);
+        // The metadata service was asked first.
+        expect(host.snapshot.getPublished).toHaveBeenCalledWith('dashboard', 'demo_code_dash');
+
+        host.registry.disablePackage(PKG);
+        expect(await host.published('dashboard', 'demo_code_dash')).toEqual(await host.published('dashboard', 'no_such_dash'));
+        expect(await served()).toEqual([404, undefined, 404, undefined]);
+
+        host.registry.enablePackage(PKG);
+        expect(await served()).toEqual([200, 'demo code', 200, 'demo code']);
+    }, 60_000);
+
+    it('a name whose plain read serves no item is not served from its code layer either: a form filed as a view', async () => {
+        const host = setup();
+        await seed(host.protocol, host.registry);
+        host.registry.registerItem('view', FORM_VIEW as any, 'name', PKG);
+        // The premise: the layered read does report the body.
+        expect((await host.protocol.getMetaItemLayered({ type: 'view', name: FORM_VIEW.name }))?.code).toMatchObject({ viewKind: 'form' });
+        expect((await host.plain('view', FORM_VIEW.name)).status).toBe(404);
+        expect(await host.published('view', FORM_VIEW.name)).toEqual({ status: 404, body: { error: { code: 'NOT_FOUND', message: 'Not found' } } });
+    }, 60_000);
+});
+
+/**
  * [#24210] The flag's answer with its `Link` set aside: that header names the
  * item's own path, so it differs from the missing name's by the name alone.
  */
@@ -465,7 +507,9 @@ describe('[#32183] RestServer: a name an enabled and a disabled package both shi
         // [contract review M4] The snapshot's copy is the disabled holder's: never served; the
         // enabled holder's code layer is.
         ['page', 'stamped_page', 'healthy code', 'healthy code', undefined, 'healthy code'],
-        ['dashboard', 'row_one_dash', 'healthy code', 'healthy code', undefined, undefined],
+        // [#43337] The metadata service has no copy (no install writes to it): the enabled holder's
+        // code layer is served, as the plain read serves it.
+        ['dashboard', 'row_one_dash', 'healthy code', 'healthy code', undefined, 'healthy code'],
         ['dashboard', 'row_both_dash', 'healthy row', 'healthy code', 'healthy row', 'healthy row'],
     ] as const;
 
@@ -497,8 +541,7 @@ describe('[#32183] RestServer: a name an enabled and a disabled package both shi
             expect([layers.status, layers.body?.code?.label, layers.body?.overlay?.label, layers.body?.effective?.label, name], JSON.stringify(layers.body))
                 .toEqual([200, code, overlay, overlay ?? code, name]);
             const served = await host.published(type, name);
-            if (published === undefined) expect([served.status, name]).toEqual([404, name]);
-            else expect([served.status, served.body?.label, name], JSON.stringify(served.body)).toEqual([200, published, name]);
+            expect([served.status, served.body?.label, name], JSON.stringify(served.body)).toEqual([200, published, name]);
             for (const answer of [read, layers, served]) expect(JSON.stringify(answer.body ?? null)).not.toMatch(/disabled (code|row)/);
         }
         // [contract review M4] The snapshot is read at the enabled holder's package, so a type the

@@ -1423,6 +1423,9 @@ export function registerMetaItemPublishedRoute(this: MetaItemPublishedRouteHost,
                     // snapshot can be the disabled holder's body.
                     let mixedOwner: string | undefined;
                     let mixedHolders: readonly string[] = [];
+                    // [#43337] The plain read answered no item, so the code
+                    // layer below is not served as this name's either.
+                    let plainReadHasNone = false;
                     if (publishedMetaType !== 'object' && publishedMetaType !== 'package'
                         && typeof publishedProtocol?.getMetaItem === 'function') {
                         // [#30218] The REQUEST's environment's engine,
@@ -1435,6 +1438,7 @@ export function registerMetaItemPublishedRoute(this: MetaItemPublishedRouteHost,
                         if (typeof registry?.isPackageDisabled === 'function') {
                             const envelope = await publishedProtocol.getMetaItem({ type, name });
                             withheld = registry.isPackageDisabled(envelope?.packageId) === true;
+                            plainReadHasNone = envelope?.item === undefined || envelope?.item === null;
                             const owner = envelope?.packageId;
                             const ownerType = publishedMetaType;
                             if (!withheld && typeof owner === 'string' && typeof registry.packageScopedHoldersOf === 'function'
@@ -1518,10 +1522,24 @@ export function registerMetaItemPublishedRoute(this: MetaItemPublishedRouteHost,
                         return;
                     }
 
+                    // [#43337] The code layer the layered read found, served
+                    // where the metadata service has no answer: that service
+                    // holds what the booted artifact shipped, and no install
+                    // writes to it, so an item of a package installed since
+                    // is there and nowhere below. Only where the plain read
+                    // serves the name too (a disabled package holds none,
+                    // ADR-0150; a `view` read serves no form, ADR-0159 D7).
+                    const servedCode = plainReadHasNone ? undefined : publishedCode;
+
                     const svc = await this.resolveMetadataService(environmentId, req);
                     if (typeof (svc as any)?.getPublished !== 'function') {
+                        if (servedCode !== undefined) {
+                            await servePublished(servedCode);
+                            return;
+                        }
                         // [#8297] Reached ONLY when the overlay consult above
-                        // found nothing (a null `layered.overlay`) — so this is
+                        // found nothing (a null `layered.overlay`) and
+                        // [#43337] no code layer either — so this is
                         // no longer "this kernel cannot answer /published" (the
                         // pre-#8278 reading); it is the narrower, rarer
                         // condition the message below actually states: nothing
@@ -1573,6 +1591,7 @@ export function registerMetaItemPublishedRoute(this: MetaItemPublishedRouteHost,
                         && typeof stamp === 'string' && stamp !== '' && stamp !== 'sys_metadata') {
                         data = publishedCode;
                     }
+                    if (data === undefined) data = servedCode;
                     // The 404 this route could never produce before. An
                     // item that exists but was never published still
                     // answers 200 with its current definition — that is
