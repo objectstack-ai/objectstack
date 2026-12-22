@@ -22,7 +22,7 @@ import { ServerReadScope, usePermissions } from '@object-ui/permissions';
 import { useDisplayLocale, useLocalization, pickLocalized } from '@object-ui/i18n';
 import { ActionProvider, useObjectTranslation, useObjectLabel, useActionTextLocalizer, usePageAssignment, isRecordPageOf, useMetadata, RecordContextProvider, SchemaRenderer, ElementApiRereadScope, createElementApiReread, DiscussionContextProvider, HighlightFieldsProvider, InlineEditProvider, resolveApprovalLock, useGlobalUndo, useDataInvalidation, notifyDataChanged, subscribeDataChanges, dataChangeMatches, useRowPredicate, usePredicateScope, classifyLoadError, answeredLoadFailure, extractWriteErrorMessage, isExternalWriteRefusal } from '@object-ui/react';
 import type { AnsweredLoadFailure } from '@object-ui/react';
-import { auditRowDetailsWithheld, buildExpandFields, captureUpdateUndoData, recordDelete, resolveAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, resolveRecordIdParamSeed, userActionPredicates, withoutDeniedFields, type AffordanceGrantPrincipal, type SchemaLike } from '@object-ui/core';
+import { auditRowDetailsWithheld, buildExpandFields, captureUpdateUndoData, captureUpdateUndoVersions, recordDelete, resolveAffordance, resolveOwnRowDelete, ownsOwnRowDoorRow, resolveRecordIdParamSeed, userActionPredicates, withoutDeniedFields, type AffordanceGrantPrincipal, type SchemaLike } from '@object-ui/core';
 import { toast } from 'sonner';
 import { useRecordPresence, PresenceAvatars } from '@object-ui/collaboration';
 import { Database, ArrowLeft, ChevronLeft, ChevronRight, Lock, AlertTriangle, RotateCw, Printer, FileText, CheckCircle2, Inbox, X } from 'lucide-react';
@@ -1685,6 +1685,12 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
       else notifyRecordChanged();
       toast.success(t('actions.undone'));
     },
+    // objectstack#42809 — the record changed after the action: nothing was
+    // written, and the re-read shows the values that were kept.
+    onConflict: (op) => {
+      notifyDataChanged({ objectName: op.objectName, recordId: op.recordId });
+      toast.error(t('form.conflictTitle'), { description: t('actions.undoConflict') });
+    },
   });
 
   const toastHandler = useCallback((message: string, options?: { type?: string; duration?: number; description?: string; undo?: { label?: string } }) => {
@@ -2037,7 +2043,8 @@ export function RecordDetailView({ dataSource, objects, onEdit, objectNameOverri
                 undoMissing = written.filter((k) => captureUpdateUndoData([k], record, objectFields) === undefined);
               }
             }
-            await dataSource.update(targetObject, String(targetId), params);
+            const updated = await dataSource.update(targetObject, String(targetId), params);
+            if (undo) Object.assign(undo, captureUpdateUndoVersions(pageRecord, updated));
             if (undoMissing) {
               console.warn(
                 '[RecordDetailView] `undoable` action succeeded but offers no Undo: the record it ran on '
