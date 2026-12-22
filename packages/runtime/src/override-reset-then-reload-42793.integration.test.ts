@@ -31,6 +31,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { MetadataManager } from '@objectstack/metadata';
 import type { ObjectQL } from '@objectstack/objectql';
 import { Runtime } from './runtime.js';
 import { createStandaloneStack } from './standalone-stack.js';
@@ -139,10 +140,11 @@ describe('[#42793] a reload after an override was saved and reset reaches every 
     expect(door, 'the stack composes the artifact door').toBeDefined();
     const protocol = kernel.getService('protocol') as any;
     await protocol.ensureCustomizationPackage({ basePackageId: PACKAGE_ID });
-    const collections: Map<string, Map<string, any>> = (kernel.getService<ObjectQL>('objectql').registry as any).metadata;
+    const { registry } = kernel.getService<ObjectQL>('objectql');
+    const collections = (registry as unknown as { metadata: Map<string, Map<string, { label?: string }>> }).metadata;
     return {
       protocol,
-      metadata: kernel.getService('metadata') as any,
+      metadata: kernel.getService<MetadataManager>('metadata'),
       reload: async (v: string) => {
         writeFileSync(artifactPath, JSON.stringify(artifact(v)), 'utf-8');
         await door._reloadAndAnnounce(pluginCtx, { path: artifactPath }, [artifactPath]);
