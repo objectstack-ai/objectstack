@@ -279,8 +279,8 @@ const insertTicket = (ql: ObjectQL, title: string) => ql.insert(TICKET, { title 
  * `require`s its better-sqlite3 dialect and the native addon when a `SqlDriver`
  * is constructed and first connects, and the whole boot path runs uncompiled.
  * Paid here, at module top, that is collection time, which no case's budget
- * clocks; paid inside the first case it took more than twice a sibling's time,
- * and on a loaded shard it passed the 5 s default. No case here polls or waits:
+ * clocks. Paid inside the first case, it made that case about twice its
+ * siblings' time, and on a loaded shard that passed the 5 s default. No case here polls or waits:
  * each ends when its two boots end.
  */
 try {
