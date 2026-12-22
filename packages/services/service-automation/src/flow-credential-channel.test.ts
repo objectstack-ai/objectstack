@@ -566,6 +566,7 @@ describe('a credential stored before it belonged to one package', () => {
         const both = new FlowCredentialChannel(() => ql as never, { ...heldBy(), storedPackagesOf: async () => [P1, P2] });
         const publish = { name: NAME, packageId: P1, state: 'draft', item: inbound() } as const;
         await conflictOf(both.heldPaths(publish));
+        await channel.prune({ name: NAME, packageId: P2, deletedState: 'draft', liveStates: new Set() });
         await conflictOf(channel.heldPaths(publish));
         await channel.store({ name: NAME, packageId: P1, state: 'draft', body: inbound({ hook: ROTATED }) });
         expect(await both.heldPaths(publish)).toEqual(['nodes.0.config.secret']);
@@ -713,6 +714,62 @@ describe('the first boot settles whose each credential saved by an earlier relea
         // Not given later either, when the draft is gone.
         expect(await channelFor(ql, P1).settleStoredRows(always)).toEqual(nothing);
         await refusedRead(channelFor(ql, P1, P2), P1);
+    });
+
+    it('only a stored flow that names no package holds it: the credential is left as it was, and follows the flow to the package that ships it', async () => {
+        const ql = await ledgerBoot();
+        await earlier(ql, null, { hook: HOOK });
+        const before = await channelRows(ql);
+        const alone = channelFor(ql, '');
+        expect(await alone.settleStoredRows(always)).toEqual(nothing);
+        expect(await channelRows(ql)).toEqual(before);
+        expect(await read(alone)).toBe(HOOK);
+        expect(await receipts(ql)).toHaveLength(1);
+        // The shipping package is back: the stored flow is its customization.
+        const shipped = channelFor(ql, P1);
+        expect(await shipped.settleStoredRows(always)).toEqual(nothing);
+        expect(await read(shipped, P1)).toBe(HOOK);
+    });
+
+    it('a second package has only a draft of it: no read, judgement or draft delete changes the live credential', async () => {
+        for (const named of [null, P1]) {
+            const ql = await ledgerBoot();
+            await earlier(ql, named, { hook: HOOK });
+            // P1 is live and has a draft too; P2 has a draft.
+            const channel = new FlowCredentialChannel(() => ql as never, {
+                ...heldBy(P1), storedPackagesOf: async (_name, states) => (states.includes('draft') ? [P1, P2] : [P1]),
+            });
+            await channel.settleStoredRows(always);
+            const before = await channelRows(ql);
+            const unchanged = async (after: string) => {
+                expect(await channelRows(ql), after).toEqual(before);
+                expect(await read(channel), after).toBe(HOOK);
+            };
+            // P2's draft, read or judged, has no credential of its own to keep.
+            const judged = channel.heldPaths({ name: NAME, packageId: P2, state: 'draft', item: inbound() });
+            if (named === null) await conflictOf(judged);
+            else expect(await judged).toEqual([]);
+            await unchanged('the judgement of the other draft');
+            // P1's own draft in the served form keeps the live credential, and publishes with it.
+            expect(await channel.heldPaths({ name: NAME, packageId: P1, state: 'draft', item: inbound() })).toEqual(['nodes.0.config.secret']);
+            await channel.promote({ name: NAME, packageId: P1, body: inbound() });
+            await unchanged('the publish of its own draft');
+            const alone = channelFor(ql, P1);
+            await alone.prune({ name: NAME, packageId: P2, deletedState: 'draft', liveStates: new Set() });
+            await unchanged('the delete of the other draft');
+            // CONTROL: a package whose live flow went did hold the name.
+            await alone.prune({ name: NAME, packageId: P2, liveStates: new Set() });
+            await refusedRead(alone);
+        }
+    });
+
+    it('a save refused for want of a crypto provider leaves every stored credential as it was', async () => {
+        const ql = await ledgerBoot();
+        await earlier(ql, null, { hook: HOOK });
+        const before = await channelRows(ql);
+        (ql as unknown as { setCryptoProvider(provider: unknown): void }).setCryptoProvider(undefined);
+        await expect(channelFor(ql, P1, P2).store({ name: NAME, packageId: P1, state: 'active', body: inbound({ hook: ROTATED }) })).rejects.toMatchObject({ status: 503 });
+        expect(await channelRows(ql)).toEqual(before);
     });
 
     it('who holds a name cannot be read, or a package has yet to arrive: nothing is marked, and the next boot is the first', async () => {

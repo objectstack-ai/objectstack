@@ -2187,7 +2187,7 @@ export class AutomationServicePlugin implements Plugin {
         let protocol: {
             registerCredentialChannel?(type: string, channel: unknown): void;
             registerPublishMaterializer?(type: string, materializer: (args: { body: unknown; packageId?: string | null }) => Promise<unknown>): void;
-            registerMutationProjector?(type: string, projector: (evt: { name?: unknown; state?: unknown; packageId?: string | null }) => Promise<void>): void;
+            registerMutationProjector?(type: string, projector: (evt: { name?: unknown; state?: unknown; packageId?: string | null; deletedState?: 'draft' }) => Promise<void>): void;
         } | undefined;
         try {
             protocol = ctx.getService('protocol');
@@ -2228,6 +2228,7 @@ export class AutomationServicePlugin implements Plugin {
             await channel.prune({
                 name: evt.name,
                 packageId: evt.packageId,
+                deletedState: evt.deletedState,
                 liveStates: await storedFlowStates(engine, evt.name, evt.packageId),
             });
         });

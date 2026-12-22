@@ -65,7 +65,8 @@
  *  - `unplaced` — such a row, marked while two or more packages held the name,
  *    or while nobody did: the next package to take the name is not its owner.
  *    It serves nobody, also after one of the packages has gone, until the
- *    credential is saved again or an operator binds the row after review.
+ *    credential is saved again. An operator may bind one that names no package,
+ *    while two or more packages hold the name (`os migrate stored-references bind`).
  *
  * A read that needs a row nobody can place is refused, and names the flow.
  *
@@ -518,7 +519,9 @@ export class FlowCredentialChannel implements FlowCredentialSource {
      * good when two or more packages hold the name: its value may be any of
      * theirs, and one of them leaving does not say whose. So too when nobody
      * holds it, so that no later holder is taken for its owner. Run at boot
-     * ({@link settleStoredRows}) and before a write.
+     * ({@link settleStoredRows}) and by a write that lands. ⛔ Never by a read
+     * or a judgement: those ask {@link standingOf}, which refuses the same rows
+     * and leaves them as they are.
      *
      * @param holders the packages that hold the name ({@link holdersIn}).
      * @param first the one pass that also gives a row to its one holder: every
@@ -559,9 +562,12 @@ export class FlowCredentialChannel implements FlowCredentialSource {
     /**
      * Is `holder`, the one holder of `name`, known to be the package whose flow
      * it is? Not when all that is found is a customization package's stored
-     * row: the package it customizes is missing from this boot.
+     * row: the package it customizes is missing from this boot. Nor when it is
+     * a stored flow that names no package: the package that ships the name may
+     * be missing, or come later, and that flow is then its customization.
      */
     private isSettledHolder(name: string, holder: string): boolean {
+        if (holder === '') return false;
         return customizationBasePackageId(holder) === null || this.holdersOf(name)?.includes(holder) === true;
     }
 
@@ -623,6 +629,8 @@ export class FlowCredentialChannel implements FlowCredentialSource {
             if (packages.size > 0) report.unplaced.push({ name, packages: [...packages], keys: [...keys] });
             if (!first) continue;
             if (holders.draft.length === 0 && holders.active.length === 0) report.unheld.push(name);
+            // A flow that names no package keeps its row as it is, and there is nothing to do about it.
+            else if (holders.draft.length === 1 && holders.draft[0] === '') continue;
             else if (packages.size === 0 && [...drafts, ...rows].some((row) => row.claim === 'earlier')) report.undecided.push(name);
         }
         if (first) await this.recordFirstPass(engine);
@@ -689,8 +697,7 @@ export class FlowCredentialChannel implements FlowCredentialSource {
             return stripFlowCredentialValues(args.body);
         }
         const holders = await this.holdersIn(args.name, args.state);
-        const rows = await this.marked(engine!, args.name, args.state, holders);
-        const own = this.ownRows(rows, owner, holders);
+        const own = this.ownRows(await this.readRows(engine!, args.name, args.state), owner, holders);
 
         // 1. Every explicit value FIRST. With no crypto provider the engine
         //    refuses the first write before any row exists, so a refused save
@@ -748,6 +755,8 @@ export class FlowCredentialChannel implements FlowCredentialSource {
         //    sets, or drops, at a position nobody else can claim.
         const set = new Set(explicit.map((p) => positionKey(p.nodeId, p.key)));
         for (const [k, row] of own) if (!live.has(k)) await this.deleteRow(engine!, row);
+        // Marked only now: a save refused above leaves every row as it was.
+        const rows = await this.marked(engine!, args.name, args.state, holders);
         for (const row of rows) {
             if (this.isSpentBy(row, owner, holders) && (set.has(keyOf(row)) || !live.has(keyOf(row)))) await this.deleteRow(engine!, row);
         }
@@ -780,8 +789,10 @@ export class FlowCredentialChannel implements FlowCredentialSource {
      * credential is withheld (absent) and HELD by the channel for the package
      * whose flow it is — read as present, exactly as the carry-forward's
      * restored positions are. For a draft being published (`state: 'draft'`) a
-     * draft row or the active row it would keep both count. Path spelling:
-     * `redactedKeys`' (`nodes.0.config.secret`).
+     * draft row or the active row it would keep both count, each judged by the
+     * packages that hold the name in its own state: a package with only a draft
+     * is no holder of a live credential. Path spelling: `redactedKeys`'
+     * (`nodes.0.config.secret`). Judges only: writes nothing.
      *
      * A withheld position whose only row nobody can place is refused, so the
      * author is told to save the credential again rather than that the flow
@@ -793,14 +804,19 @@ export class FlowCredentialChannel implements FlowCredentialSource {
         const engine = this.resolveEngine();
         if (!engine) return [];
         const owner = this.writtenFor(args.name, args.packageId);
-        const holders = await this.holdersIn(args.name, args.state);
-        const active = await this.marked(engine, args.name, 'active', holders);
-        const rows = args.state === 'draft' ? [...await this.marked(engine, args.name, 'draft', holders), ...active] : active;
+        const states: readonly FlowCredentialState[] = args.state === 'draft' ? ['draft', 'active'] : ['active'];
+        const judged: Array<{ row: ChannelRow; holders: readonly string[] | undefined }> = [];
+        for (const state of states) {
+            const holders = await this.holdersIn(args.name, state);
+            for (const row of await this.readRows(engine, args.name, state)) judged.push({ row, holders });
+        }
+        const rows = judged.map(({ row }) => row);
         if (owner === undefined || this.ownership === undefined) {
             const any = new Set(rows.map(keyOf));
             return absent.filter((p) => any.has(positionKey(p.nodeId, p.key))).map((p) => p.path);
         }
-        const answers = answering(rows, (row) => standingOf(row, owner, holders));
+        const holdersOfRow = new Map(judged.map(({ row, holders }) => [row.id, holders]));
+        const answers = answering(rows, (row) => standingOf(row, owner, holdersOfRow.get(row.id)));
         const held = absent.filter((p) => answers.has(positionKey(p.nodeId, p.key)));
         const unplaced = held.filter((p) => answers.get(positionKey(p.nodeId, p.key))!.standing === 'unplaced');
         if (unplaced.length > 0) throw new FlowCredentialSaveAgainRefusal(args.name, owner, unplaced.map((p) => p.key));
@@ -840,9 +856,11 @@ export class FlowCredentialChannel implements FlowCredentialSource {
             if (draft.length > 0 || active.some((row) => !kept.has(keyOf(row)))) throw this.sharedNameWriteRefusal(args.name);
             return { promoted: 0, removed: 0 };
         }
-        const holders = await this.holdersIn(args.name, 'draft');
+        // Each state's rows by that state's holders: a draft beside this one holds no live name.
+        const holders = await this.holdersIn(args.name, 'active');
         const rows = await this.marked(engine, args.name, 'active', holders);
-        const draft = this.ownRows(await this.marked(engine, args.name, 'draft', holders), owner, holders);
+        const drafting = await this.holdersIn(args.name, 'draft');
+        const draft = this.ownRows(await this.marked(engine, args.name, 'draft', drafting), owner, drafting);
         const active = this.ownRows(rows, owner, holders);
         const set = new Set<string>();
         let promoted = 0;
@@ -878,8 +896,17 @@ export class FlowCredentialChannel implements FlowCredentialSource {
      * that package no longer stores, so a credential never outlives the flow it
      * belonged to — and a later flow of the same name never inherits it. The
      * last holder's delete drops every row of the name.
+     *
+     * `deletedState: 'draft'` says that only a draft went. Its package was no
+     * holder of the live name by it, so the live rows stay as they are. Absent:
+     * the caller cannot say, and the package is taken for a live holder.
      */
-    async prune(args: { name: string; liveStates: ReadonlySet<FlowCredentialState>; packageId?: string | null }): Promise<number> {
+    async prune(args: {
+        name: string;
+        liveStates: ReadonlySet<FlowCredentialState>;
+        packageId?: string | null;
+        deletedState?: FlowCredentialState;
+    }): Promise<number> {
         const engine = this.resolveEngine();
         if (!engine) return 0;
         const owner = this.writtenFor(args.name, args.packageId);
@@ -888,6 +915,7 @@ export class FlowCredentialChannel implements FlowCredentialSource {
             if (args.liveStates.has(state)) continue;
             const holders = await this.holdersIn(args.name, 'draft');
             const last = holders === undefined || holders.length === 0;
+            if (state === 'active' && args.deletedState === 'draft' && !last) continue;
             // The deleted flow held the name beside whoever holds it now.
             const rows = await this.marked(engine, args.name, state, owner === undefined ? holders : [...new Set([...holders ?? [], owner])]);
             for (const row of rows) {

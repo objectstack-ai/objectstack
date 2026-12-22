@@ -658,6 +658,11 @@ export async function bindStoredPackageReference(
   const answer = ask(registry, reference.type, name, caller);
   const candidates = candidatesOf(registry, answer, name);
   if (answer.status === 'resolved') {
+    // [#43080] A flow credential the boot left refused stays so, whoever holds the name now.
+    if (reference.d8 === 'R9') {
+      return refuse('resolved', `"${name}" now resolves to one holder, so there is nothing to choose. If the server's log says that `
+        + 'this flow credential cannot be used, no boot binds it: save it again on the flow. Otherwise it works as it is. Nothing written.');
+    }
     return refuse('resolved', `"${name}" now resolves to one holder, so there is nothing to choose: `
       + 'the next server boot binds it (a package holder), or the null is its spelling (the environment\'s or the platform\'s). Nothing written.');
   }

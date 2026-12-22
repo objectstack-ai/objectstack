@@ -52,6 +52,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
+import { SchemaRegistry } from '@objectstack/objectql';
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir, userInfo } from 'node:os';
@@ -515,6 +516,21 @@ describe('os migrate stored-references bind', () => {
     }
     expect((await shareRow(db)).package_id ?? null).toBeNull();
   }, CASE_TIMEOUT_MS);
+
+  // [#43080] The boot leaves a refused flow credential refused, so the bind may not promise that the next boot binds it.
+  it('a flow credential whose name one package holds by now is told to be saved again, not to wait for the next boot', async () => {
+    const registry = new SchemaRegistry({ multiTenant: false });
+    registry.logLevel = 'silent';
+    registry.registerObject({ name: 'sys_flow_credential', fields: {} } as never, A);
+    registry.registerItem('flow', { name: 'inbound', _packageId: A } as never, 'name' as never, A);
+    const update = vi.fn();
+    const engine = { find: async () => [{ id: 'c1', flow_name: 'inbound', flow_package: null }], update } as unknown as StoredReferenceEngine;
+    const outcome = await bindStoredPackageReference(engine, registry as never, { table: 'sys_flow_credential', id: 'c1', packageId: A });
+    expect(outcome).toMatchObject({ outcome: 'refused', reason: 'resolved' });
+    expect((outcome as { message: string }).message).toContain('save it again on the flow');
+    expect((outcome as { message: string }).message).not.toContain('the next server boot binds it');
+    expect(update).not.toHaveBeenCalled();
+  });
 
   it('CONTROL: a database of one package has nothing to bind', async () => {
     writeArtifact(CONTROL);

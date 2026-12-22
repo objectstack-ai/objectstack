@@ -381,6 +381,31 @@ describe('the first boot after an upgrade', () => {
         }
     }, 120_000);
 
+    it('a second package has only a draft of it: reading, publishing and deleting drafts leave the live secret working', async () => {
+        const { stack, admin, lines } = await upgraded(async (before, as) => {
+            await put(before, as, `${own}&mode=draft`, inbound(SHIPPED, {}, 'Drafted'));
+        });
+        try {
+            expect(lines).toHaveLength(1);
+            expect(lines[0]).toContain('was left as it was');
+            const pair = inPair(`/meta/flow/${SHIPPED}`, CRM);
+            const works = async (after: string) => expect(await hookOf(stack, CRM), after).toBe(ADMIN_HOOK);
+            await works('the boot');
+            const read = await stack.apiAs(admin, 'GET', `${own}&state=draft`);
+            expect(read.status, await read.clone().text()).toBe(200);
+            await works('a read of the other draft');
+            await put(stack, admin, `${pair}&mode=draft`, declaredOverride(inbound(SHIPPED, {}, 'Relabelled'), CRM, '1.0.0'));
+            const published = await stack.apiAs(admin, 'POST', inPair(`/meta/flow/${SHIPPED}/publish`, CRM), {} as never);
+            expect(published.status, await published.clone().text()).toBe(200);
+            await works('the publish of its own draft');
+            const dropped = await stack.apiAs(admin, 'DELETE', `${own}&state=draft`);
+            expect(dropped.status, await dropped.clone().text()).toBe(200);
+            await works('the delete of the other draft');
+        } finally {
+            await stack.stop();
+        }
+    }, 120_000);
+
     it('two hold it, one of them disabled: neither is given it, and the log says once what to do', async () => {
         const { stack, admin, lines } = await upgraded(async (before, as) => {
             await put(before, as, own, inbound(SHIPPED, { hook: OWN_HOOK }, 'Own'));
