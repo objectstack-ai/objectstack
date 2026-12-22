@@ -45,6 +45,9 @@
 
 import { describe, it, expect } from 'vitest';
 import ts from 'typescript';
+// Paid at collection: the source under test loads this driver from inside a
+// function, which would otherwise fall in a case's own clock.
+import '@objectstack/driver-sql';
 import type { IntrospectedSchema } from '@objectstack/spec/contracts';
 import { ObjectSchema } from '@objectstack/spec/data';
 import {
