@@ -1,25 +1,9 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
-import { resolveInjectedSystemColumns } from '@objectstack/spec/data';
 import type { Page } from '@objectstack/spec/ui';
 
 import { SysOrganization } from '../identity/sys-organization.object.js';
-
-/**
- * Every field `sys_organization` has with no package extending it: the ones the
- * object declares, and the ones the platform adds when it registers the object
- * (the same plan the registry injects from; today that is `id` alone, because
- * the object is `managedBy: 'better-auth'`).
- *
- * Read off the object, not listed by hand: a field this object gains later is
- * hidden here too, so it reaches this page only by an edit to the page.
- */
-const ORGANIZATION_OWN_FIELDS: string[] = [
-  ...new Set<string>([
-    ...Object.keys(SysOrganization.fields),
-    ...resolveInjectedSystemColumns(SysOrganization).names,
-  ]),
-];
+import { detailsWithAddedFields } from './own-fields.js';
 
 /**
  * sys_organization — Record Detail Page (`kind: 'full'`)
@@ -28,8 +12,11 @@ const ORGANIZATION_OWN_FIELDS: string[] = [
  * page so an admin can manage the membership graph from a single place
  * instead of switching between three separate Setup list views.
  *
- * The page is `kind: 'full'`: it owns its own tab strip, so it is drawn as
- * authored at every width. It was a `kind: 'slotted'` page overriding only
+ * The page is `kind: 'full'`: it owns its own tab strip, and it is drawn as
+ * authored on the desktop full page. A phone and the side preview draw the
+ * platform's standard page instead (#36150, `recordPageSurface.ts` in
+ * `ui/packages/app-shell`), which shows an added field with no help from this
+ * page. It was a `kind: 'slotted'` page overriding only
  * the `tabs` slot until that slot retired (#27053 — the record page now
  * composes its strip from the object's roles and relationship flags, and a
  * page that needs its own strip is `kind: 'full'`). The rebuild is faithful
@@ -99,7 +86,7 @@ export const SysOrganizationDetailPage: Page = {
           },
         },
         { type: 'record:highlights', properties: { fields: ['slug'] } },
-        { type: 'record:details', properties: { hideFields: ORGANIZATION_OWN_FIELDS, sections: [{ group: '*' }] } },
+        { type: 'record:details', properties: detailsWithAddedFields(SysOrganization) },
         {
           type: 'page:tabs',
           properties: {

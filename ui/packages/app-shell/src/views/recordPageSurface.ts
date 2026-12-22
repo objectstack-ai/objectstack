@@ -48,8 +48,9 @@
  *   can be decided only there.
  * - `sys_user` — the Security tab (two-factor, backup codes, account deletion),
  *   effective access and the AI assistants tab have no object-level place, and
- *   the standard page would open one tab per lookup to `sys_user`. Held until
- *   an object can name its record page's tabs (objectstack#35897).
+ *   the standard page would open one tab per lookup to `sys_user`. Kept for
+ *   good (maintainer ruling 7954957871 on objectstack#42792): the user page is
+ *   not to be replaced by the standard page.
  * - `sys_environment` — Cloud's system record, drawn by its 组织设置
  *   (Organization settings) page: the 应用 (Apps) and 常规 (General) tabs and
  *   their actions (rename the organization, cancel it, uninstall an app) are
