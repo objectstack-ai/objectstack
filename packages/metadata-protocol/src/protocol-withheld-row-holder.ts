@@ -13,7 +13,7 @@ import { boundObjectOf } from '@objectstack/metadata/stored-item-package';
  * [#32183] The package holding `(type, name)` when every package that holds
  * it is disabled; `undefined` when none holds it or an enabled one does.
  * Read over every holder (`includeDisabledPackages`). Optional-called, as
- * {@link isItemOfDisabledPackage} is: a registry without the two reads hides
+ * `isItemOfDisabledPackage` is: a registry without the two reads hides
  * nothing more.
  */
 export function disabledOnlyHolderOf(registry: any, type: string, name: string): string | undefined {

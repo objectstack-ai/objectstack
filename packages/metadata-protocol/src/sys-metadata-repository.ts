@@ -1170,7 +1170,10 @@ export class SysMetadataRepository implements MetadataRepository {
    *    draft discard naming no package take): the package-unbound draft, else
    *    the one package's draft, else, with two or more packages' drafts,
    *    `ambiguousPackages`, refused by {@link put} as above. No draft at all
-   *    keeps the package-less semantics of a brand-new item drafted first.
+   *    keeps the package-less semantics of a brand-new item drafted first, and
+   *    so does a disabled package's one draft beside the environment's own
+   *    published row, which is passed over
+   *    ([#42826] {@link draftsWithheldBesideEnvironmentItem}).
    *
    * [#22877] A write addresses ONE bundle member of a type whose identity is
    * a pair: `member` is that member as {@link OVERLAY_MEMBER_COLUMN} stores
@@ -1235,8 +1238,9 @@ export class SysMetadataRepository implements MetadataRepository {
         // discard naming no package take ({@link unboundItemDraftAddress}).
         // A package-unbound draft keeps the address; with none, the one
         // package's draft is the address, never a package-unbound draft
-        // minted beside it; two or more packages' drafts is refused by
-        // {@link put}, as for two packages' active rows.
+        // minted beside it, unless a disable withholds that draft beside the
+        // environment's own published row (#42826); two or more packages'
+        // drafts is refused by {@link put}, as for two packages' active rows.
         const draftWhere: Record<string, unknown> = { ...activeWhere, state: 'draft' };
         const draftRows = await this.withoutLegacyOrganizationRows(
           await this.engine.find('sys_metadata', { where: draftWhere, context }),

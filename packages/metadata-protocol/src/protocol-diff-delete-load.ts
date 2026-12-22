@@ -869,8 +869,9 @@ export class ProtocolDiffDeleteLoadFacet {
                         addressRefusal = holderRefusal;
                         throw addressRefusal;
                     }
-                    // [#42826] …and, of a type the registry does not read by
-                    // package, the discard of a disabled package's draft.
+                    // [#42826] …and, of every type, the discard of a draft
+                    // that is still a disabled package's
+                    // ({@link disabledDraftAddressRefusal}).
                     const disabledRefusal = draftAddress?.kind === 'draft'
                         ? disabledDraftAddressRefusal(host, 'delete', request.type, request.name, draftAddress.key)
                         : undefined;

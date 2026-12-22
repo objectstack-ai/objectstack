@@ -1068,8 +1068,8 @@ export class ProtocolSaveFacet {
                 unbound: active.unbound || draftAddress.drafts.unbound,
             });
             if (holderRefusal) throw holderRefusal;
-            // [#42826] …and, of a type the registry does not read by package,
-            // a draft that would land in a disabled package.
+            // [#42826] …and, of every type, a draft that would still land in
+            // a disabled package ({@link disabledDraftAddressRefusal}).
             const disabledRefusal = disabledDraftAddressRefusal(host, 'save', request.type, request.name, draftAddress.into);
             if (disabledRefusal) throw disabledRefusal;
         }
@@ -4108,12 +4108,22 @@ export function packagelessHolderRefusal(
  * `packageId` is the package the save writes under, or the binding of the
  * draft the discard removes; `undefined` for any other address.
  *
- * Asked after {@link packagelessHolderRefusal}, which answers the types the
- * registry reads by package and judges no other type. The same family (`409
- * RESOURCE_CONFLICT`, the `?package=` remedy), and like it names no disabled
- * package. FROM (`main` a9696c4d): the save wrote the disabled package's
- * draft and the discard removed it, for a `view`, `action`, `position`,
- * `translation`, `doc` and every other type not read by package.
+ * Asked of EVERY type, after {@link packagelessHolderRefusal}, wherever that
+ * one answered `undefined`:
+ *  - a type the registry does not read by package (`view`, `action`,
+ *    `position`, `translation`, `doc` and others), which it never judges;
+ *  - a type it does read by package (`app`, `skill`, `dashboard` and others),
+ *    where the registry holds the environment's own item beside the disabled
+ *    package's published row, or an enabled package's item with no stored
+ *    row: that one finds a holder to serve, but the draft address is still
+ *    the disabled package's. (Beside an enabled holder the discard acts at
+ *    that holder's address and never asks this, `soleEnabledRowHolder`; an
+ *    item a managed package ships is refused earlier, `NOT_OVERRIDABLE`.)
+ *
+ * The same family (`409 RESOURCE_CONFLICT`, the `?package=` remedy), and like
+ * it names no disabled package. FROM (`main` a9696c4d): wherever this now
+ * answers, the save wrote the disabled package's draft and the discard
+ * removed it.
  */
 export function disabledDraftAddressRefusal(
     host: Pick<ProtocolHost, 'engine'>,

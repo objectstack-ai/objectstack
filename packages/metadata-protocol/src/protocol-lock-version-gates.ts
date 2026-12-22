@@ -543,10 +543,12 @@ export async function packagelessDraftAddress(
     // [#23657] Bound to none: the rule the draft save's address takes too
     // ({@link unboundItemDraftAddress}, in `resolveWriteHead`).
     // [#42826] …which passes over a disabled package's lone draft beside the
-    // environment's own published row, as the reads do.
+    // environment's own published row, as the reads do. The rows judged are
+    // the package-unbound ones, as in `resolveWriteHead`: this read also
+    // returns the type's other spelling, whose rows may be bound.
     const published = active.unbound && draftRows.candidates.length === 1 && !draftRows.unbound
         ? (await this.readItemActiveRows(type, name))
-            .filter((row) => ((row as { bundle_member?: string | null }).bundle_member ?? null) === (overlayMemberValue(type, member) ?? null))
+            .filter((row) => !row.package_id && ((row as { bundle_member?: string | null }).bundle_member ?? null) === (overlayMemberValue(type, member) ?? null))
         : [];
     const address = unboundItemDraftAddress(
         draftRows,

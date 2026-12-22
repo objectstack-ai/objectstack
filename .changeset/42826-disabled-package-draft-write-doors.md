@@ -7,7 +7,7 @@ fix(metadata-protocol)!: a write naming no package never lands on a disabled pac
 Clause-②: no (narrowing)
 Metadata-protocol: none
 
-<!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value, public export or stored row changes; what narrows is where three draft writes naming no package land when the name's draft belongs to a disabled package, which the draft reads already withhold and which has no rewritten form -->
+<!-- adr-0087: not-required (no-migration-prescription) no authorable key, accepted value or stored row changes, and the one public type touched, `SysMetadataEngine`, only gains an optional member (`registry`); what narrows is where three draft writes naming no package land when the name's draft belongs to a disabled package, which the draft reads already withhold and which has no rewritten form -->
 
 **BREAKING** narrowing of the draft save, the draft discard and the per-item publish, for a request that names no package. No switch restores the old behaviour.
 
@@ -22,8 +22,11 @@ The draft reads withhold a disabled package's draft, but these writes still reac
   - the discard is refused `409 RESOURCE_CONFLICT` and removes nothing.
 
   Types read by package (`app`, `page`, `dashboard` and others) already refused both.
-- **Where an enabled package ships the name in code** (`position`, `form`): the discard is refused `409 RESOURCE_CONFLICT`.
+- **With the environment's own published row beside the disabled package's own**, every type, those read by package included (`skill`, `permission`, `email_template`, `webhook` and others): the draft save and the discard are refused `409 RESOURCE_CONFLICT`, the save also where the package has no draft yet.
+- **Where an enabled package holds the name with no stored row**:
+  - the discard is refused `409 RESOURCE_CONFLICT` for `position` and `form` shipped in code;
+  - the draft save is refused `409 RESOURCE_CONFLICT` for the types read by package whose save was accepted there (`dashboard`, `report`, `email_template`), where the item is not a managed package's. A managed package's item was already refused `403 NOT_OVERRIDABLE`.
 
-Unchanged: every draft of an enabled package, and every write that names its package. The per-item publish naming no package still makes a disabled package's lone draft live in two cases: for a type not read by package, with no published item or only that package's own; and for an `app`, `page` or `action` whose name an enabled package ships in code.
+Unchanged: every draft of an enabled package, and every write that names its package. The per-item publish naming no package still makes a disabled package's lone draft live in two cases (#43328): for a type not read by package, with no published item or only that package's own; and for an `app`, `page` or `action` whose name an enabled package ships in code.
 
 To write the disabled package's draft, name the package (`?package=` on the REST door, `packageId` in process) or enable it.
