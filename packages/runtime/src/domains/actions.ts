@@ -360,10 +360,23 @@ function shippingPackageOf(declaration: { action: unknown; obj: unknown }): stri
  * path. `RESOURCE_CONFLICT` is the standard-catalog member for it — ⛔ no new
  * error code is minted for a case that already has one.
  *
- * Best-effort by construction: the collection needs a metadata service, and a
- * deployment without one cannot enumerate declarations at all. It then flips
- * the row the caller asked for rather than inventing a conflict — the same
- * posture `resolveActionByName` takes when it cannot see a second declaration.
+ * [#43414] The declarations counted are the ones the server SERVES: the
+ * `protocol` service's merged object and action listings, the read the
+ * invocation doors resolve from. The metadata service alone misses a standalone
+ * action that an installed package binds to another package's object or to no
+ * object: no package door writes an action there, so the flip answered 200 and
+ * its one row stopped both. The merged listings also withhold a disabled
+ * package's declarations, which hold no name (ADR-0150 D3); the ledger row
+ * outlives the disable and addresses the name again once the package is enabled.
+ *
+ * The metadata service is read where the merged listings are not to be had: a
+ * host with no such protocol, or one whose listing throws — an engine with no
+ * metadata store passes step 3, and what that service holds must still count.
+ *
+ * Best-effort by construction: a deployment with neither source cannot
+ * enumerate declarations at all. It then flips the row the caller asked for
+ * rather than inventing a conflict — the same posture `resolveActionByName`
+ * takes when it cannot see a second declaration.
  */
 async function refuseAmbiguousActionActivation(
     deps: DomainHandlerDeps,
@@ -373,9 +386,10 @@ async function refuseAmbiguousActionActivation(
 ): Promise<HttpDispatcherResult | undefined> {
     let declarations: Array<{ action: any; objectName: string }> = [];
     try {
-        const meta = await deps.resolveService(context, 'metadata', context?.environmentId);
-        if (!meta) return undefined;
-        declarations = await actionExec.collectActionDeclarations(deps, meta);
+        const served = await servedActionListings(deps, context);
+        const meta = served ? undefined : await deps.resolveService(context, 'metadata', context?.environmentId);
+        if (!served && !meta) return undefined;
+        declarations = await actionExec.collectActionDeclarations(deps, meta, served?.objects, served?.actions);
     } catch {
         return undefined; // cannot enumerate → no conflict can be asserted
     }
@@ -395,6 +409,24 @@ async function refuseAmbiguousActionActivation(
             { code: 'RESOURCE_CONFLICT' },
         ),
     };
+}
+
+/**
+ * The two merged listings {@link refuseAmbiguousActionActivation} counts from,
+ * or `undefined` where this host does not serve both.
+ */
+async function servedActionListings(
+    deps: DomainHandlerDeps,
+    context: HttpProtocolContext,
+): Promise<{ objects: any[]; actions: any[] } | undefined> {
+    try {
+        const protocol = await deps.resolveService(context, 'protocol', context?.environmentId);
+        const objects = await actionExec.readMergedItems(protocol, 'object');
+        const actions = await actionExec.readMergedItems(protocol, 'action');
+        return objects && actions ? { objects, actions } : undefined;
+    } catch {
+        return undefined;
+    }
 }
 
 export function createActionsDomain(deps: DomainHandlerDeps): DomainRoute {
