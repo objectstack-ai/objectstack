@@ -28,9 +28,8 @@
 | `beforeDelete` | Before deleting a record (single **or** bulk `multi:true`) | Check dependencies, prevent deletion |
 | `afterDelete` | After deleting a record (single **or** bulk) | Clean up related data, notify users |
 
-> **Why so few?** The read events fire for `findOne` as well as `find` (the event
-> attaches to record materialization, not the engine method), so one subscription
-> covers every read shape — there is no `beforeFindOne`/`afterFindOne`. Likewise the
+> **Why so few?** The read events fire for `findOne` as well as `find`, so one
+> subscription covers every read shape — there is no `beforeFindOne`/`afterFindOne`. Likewise the
 > write events fire on bulk `multi:true` operations, so there is no `*Many` event. A
 > bulk write hands hooks **no** row-scoping predicate: it lives on the engine-internal
 > `OperationContext.ast`, so the RLS / sharing filters composed onto it bind
@@ -130,8 +129,10 @@ condition: P`previous.done != true && record.done == true`
 
 **`beforeFind` / `afterFind` carry no row:** `record` is the read's request and
 `previous` is unbound. Only `record.ast` (the query) and `record.options` (the
-caller's options) evaluate, on any target if every event is a read event; a
-hook also listing a write event reads them as the object's fields.
+caller's options) evaluate, on any target if every event is a read event; on a
+hook also listing a write event they are judged as the object's fields. A member
+the read did not set faults, under `!= null` too: guard it with
+`has(record.ast.limit) && record.ast.limit > 1000`.
 Any other `record.` or `previous` read is refused. Decide in the
 hook body (`ctx.input`, `ctx.user`), or split the read event into its own hook.
 
@@ -506,15 +507,10 @@ const org = ctx.user?.organizationId ?? ctx.session?.organizationId;
 ```
 
 ```typescript
-// beforeFind, afterFind
+// beforeFind, afterFind: the read's request
 {
-  query: {
-    filter: { status: 'active' },
-    sort: [{ field: 'created_at', order: 'desc' }],
-    limit: 50,
-    offset: 0,
-  },
-  options: { includeCount: true },
+  ast: { object: 'task', where: { done: true }, limit: 100 },
+  options: { where: { done: true }, limit: 100 },
 }
 ```
 
@@ -740,7 +736,7 @@ file, default-exported, then listed in the stack's `hooks` array (method 1).
 
 ✅ **DO** — set `async: true` for non-critical background work; go through
 `ctx.api` for cross-object operations; refuse a business rule by a
-[declared code](#declared-refusals-refusals); test hooks in isolation.
+[declared code](#declared-refusals-refusals).
 
 ❌ **DON'T** — do expensive work in `before*` (it blocks the transaction); write
 business records to another datasource from a `before*` hook through `ctx.api`

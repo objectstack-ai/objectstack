@@ -200,7 +200,7 @@ conditionals.
   then: {
     name: 'payment_within_invoice',
     type: 'script',
-    // `invoice.amount` is `required`: a null passes publish and refuses the write
+    // `invoice.amount` must be `required`: null passes publish and refuses the write
     condition: P`record.amount != null && record.amount > record.invoice.amount`,
     message: 'A payment cannot exceed its invoice',
   },
