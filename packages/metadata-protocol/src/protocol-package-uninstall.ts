@@ -38,6 +38,7 @@ import { isCustomizationPackage } from '@objectstack/spec/kernel';
 import { asObjectDefaultVisibilityWrite } from './protocol-object-default-visibility-judge.js';
 import { asPermissionSetAdjustmentWrite } from './protocol-permission-set-adjustment-judge.js';
 import { asPositionAdjustmentWrite } from './protocol-position-adjustment-judge.js';
+import { asOwnRowRemoval } from './protocol-environment-row-removal.js';
 import { overlayMemberValue } from './migrations/overlay-index.js';
 import type { DeletePackageRequest, DeletePackageResponse, ObjectStackProtocolImplementation, PackageUninstallRecord } from './protocol.js';
 import { canonicalMetaType, captureUninstallDeclared, metadataReadFailureError, packagePersistFailureError, remainingRowsPhrase } from './protocol.js';
@@ -299,7 +300,7 @@ export async function deletePackage(this: Pick<PackageUninstallHost, 'deleteMeta
         // answers `undefined`, whatever its row's column holds.
         const member = overlayMemberValue(String(row.type), row.bundle_member);
         try {
-            const removal = await this.deleteMetaItem(withPairUninstallPass(request.packageId, {
+            const removal = await this.deleteMetaItem(asOwnRowRemoval(withPairUninstallPass(request.packageId, {
                 type: row.type,
                 name: row.name,
                 state,
@@ -309,10 +310,12 @@ export async function deletePackage(this: Pick<PackageUninstallHost, 'deleteMeta
                 // package, the delete of a name a second package also
                 // holds was a driver-order pick between the two rows
                 // (and is now refused).
+                // [#42323] …and removes that row alone ({@link asOwnRowRemoval}):
+                // the environment's own row of an item it ships stays.
                 packageId: request.packageId,
                 ...(request.actor ? { actor: request.actor } : {}),
                 ...(dropStorage ? { dropStorage: true } : {}),
-            }));
+            })));
             // [#43339] A delete that found nothing to remove is not itself a
             // deletion: the receipt counts the row only when it is gone.
             if (removal?.reset === false && await isRowStillStored(this, row)) {
@@ -453,8 +456,8 @@ async function isRowStillStored(host: Pick<PackageUninstallHost, 'findEnvironmen
  */
 function reportRowLeftStored(packageId: string, row: any, state: 'active' | 'draft'): void {
     console.error(
-        `[protocol.deletePackage] '${packageId}' was uninstalled, but its ${state} row of ${row.type}/${row.name} `
-        + `(sys_metadata id '${row.id}') is still stored: the metadata delete finds no row at that address, so the `
+        `[protocol.deletePackage] The uninstall of '${packageId}' left its ${state} row of ${row.type}/${row.name} stored `
+        + `(sys_metadata id '${row.id}'): the metadata delete finds no row at that address, so the `
         + 'uninstall does not count it, and nothing else will report it. Remove the row from sys_metadata by its id.',
     );
 }

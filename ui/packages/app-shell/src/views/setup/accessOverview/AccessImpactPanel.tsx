@@ -31,7 +31,7 @@
  */
 
 import * as React from 'react';
-import { Button } from '@object-ui/components';
+import { Button, cn } from '@object-ui/components';
 import { createAuthenticatedFetch } from '@object-ui/auth';
 import {
   ACCESS_IMPACT_DEFAULT_LIMIT,
@@ -417,9 +417,11 @@ export interface AccessImpactPanelProps {
   omitNotices?: readonly AccessImpactNoticeCode[];
   /** The door's read; tests hand in their own. */
   read?: typeof readAccessImpact;
+  /** `false` where the host dialog scrolls everything it asks itself, so the panel is no scroll area inside another. */
+  bounded?: boolean;
 }
 
-export function AccessImpactPanel({ change, labels, omitNotices, read = readAccessImpact }: AccessImpactPanelProps): React.ReactElement {
+export function AccessImpactPanel({ change, labels, omitNotices, read = readAccessImpact, bounded = true }: AccessImpactPanelProps): React.ReactElement {
   const { c } = useAccessOverviewCopy();
   const [panel, setPanel] = React.useState<PanelState>({ state: 'loading' });
   // Re-keyed on the change's content, never on the object's identity.
@@ -486,8 +488,8 @@ export function AccessImpactPanel({ change, labels, omitNotices, read = readAcce
   const l = labelsWithDefaults(labels);
   const seenMore = countedAsMore(people);
   return (
-    // Scrolls inside the dialog it sits in, so a long answer never pushes the dialog's buttons off the screen.
-    <section className="max-h-[40vh] space-y-1.5 overflow-y-auto text-sm" data-testid="access-impact" data-state="ready">
+    // Scrolls inside a dialog that does not, so a long answer never pushes the dialog's buttons off the screen.
+    <section className={cn('space-y-1.5 text-sm', bounded && 'max-h-[40vh] overflow-y-auto')} data-testid="access-impact" data-state="ready">
       <h3 className="text-xs font-medium text-muted-foreground">{c('impact.title')}</h3>
       <p data-testid="access-impact-total" data-total={answer.total} data-holders={holders}>
         {answer.total === 0 ? c('impact.none', { holders }) : c('impact.total', { total: answer.total, holders })}

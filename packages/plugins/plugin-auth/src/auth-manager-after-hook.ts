@@ -526,7 +526,7 @@ export async function globalAfterHook(this: AfterHookHost, ctx: any) {
     // as before.
     if (signInAcrossChange) throw signInAcrossChange;
     if (door === 'email') {
-      await causeBannedUserRefusal(ctx);
+      await causeBannedUserRefusal(ctx, this.getDataEngine());
       return;
     }
   }
