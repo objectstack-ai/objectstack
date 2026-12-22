@@ -5,7 +5,7 @@ import type { IAuditCheckpointSigner, ICryptoProvider } from '@objectstack/spec/
 import { isMissingTableError } from '@objectstack/types';
 import { canonicalDatetime, chainValueOf, leafHash, leafInput, rowIdOf, sealChainFieldOf, type SealedFieldTypes } from './canonical.js';
 import { AUDIT_AMENDMENT_OBJECT, AUDIT_CHECKPOINT_OBJECT, AUDIT_SIGNING_KEY_OBJECT, checkpointSeedContext, columnSaltsOf, decodeCheckpointSeed } from './seed.js';
-import { AUDIT_SEAL_WINDOW_MS } from './sealer.js';
+import { AUDIT_SEAL_OVERDUE_MS, AUDIT_SEAL_WINDOW_MS } from './sealer.js';
 import {
   amendmentBodyFromRow,
   chainKeyOf,
@@ -55,6 +55,9 @@ const SECRET_OBJECT = 'sys_secret';
  *    it, it starts at or before the newest window such a checkpoint names
  *    (so a chain a fault left behind reads unsealed), or it ends at or before
  *    the object's highest trusted `sealed_through`.
+ *  - **Rows sealing is behind on.** A row past the last sealed window whose own
+ *    window ended more than {@link AUDIT_SEAL_OVERDUE_MS} ago is counted per
+ *    chain ({@link AuditUncoveredRows}). It has no verdict and fails nothing.
  *
  * The report passes ({@link AuditVerifyReport.ok}) when no chain fault was
  * found and no row is `modified`, `missing` or `late` unsealed. Nothing here
@@ -144,6 +147,20 @@ export interface AuditDanglingRedaction {
   readonly sequence: number;
 }
 
+/**
+ * Rows of one chain past their sealing time that no checkpoint covers: their
+ * window ended more than {@link AUDIT_SEAL_OVERDUE_MS} ago, and it is later
+ * than every sealed one. They have no verdict yet, because nothing was sealed
+ * to judge them against.
+ */
+export interface AuditUncoveredRows {
+  readonly object: string;
+  readonly chain: string;
+  readonly rows: number;
+  /** The start of the oldest window holding one. */
+  readonly oldest_window: string;
+}
+
 export interface AuditVerifyReport {
   /** No chain fault, and no row `modified`, `missing` or `late` unsealed: exit 0 (D9). */
   readonly ok: boolean;
@@ -161,6 +178,12 @@ export interface AuditVerifyReport {
   readonly rows: readonly AuditRowFinding[];
   readonly faults: readonly AuditChainFault[];
   readonly dangling: readonly AuditDanglingRedaction[];
+  /**
+   * The rows sealing is behind on, by chain ({@link AuditUncoveredRows}), in
+   * the run's scope. They do not change {@link ok}. `null` from the offline
+   * check: a proof bundle does not carry them.
+   */
+  readonly uncovered: readonly AuditUncoveredRows[] | null;
 }
 
 /** The format of the proof bundle `os audit verify --out` writes (D9). */
@@ -300,6 +323,8 @@ export abstract class VerdictLedger {
   private readonly faults: AuditChainFault[] = [];
   private readonly findings: AuditRowFinding[] = [];
   private readonly dangling: AuditDanglingRedaction[] = [];
+  /** The rows no checkpoint covers yet; `null` where the check cannot see them. */
+  protected readonly uncovered: Map<string, { object: string; chain: string; rows: number; oldest: number }> | null = null;
   private readonly chains = new Map<string, { object: string; chain: string; checkpoints: number; counts: AuditVerdictCounts }>();
 
   constructor(private readonly scope: { readonly orgs?: readonly string[]; readonly from?: Date; readonly to?: Date }, now: number) {
@@ -340,6 +365,9 @@ export abstract class VerdictLedger {
       rows: this.findings,
       faults: this.faults,
       dangling: this.dangling,
+      uncovered: this.uncovered && [...this.uncovered.values()]
+        .sort((a, b) => cmp(a.object, b.object) || cmp(a.chain, b.chain))
+        .map(({ object, chain, rows, oldest }) => ({ object, chain, rows, oldest_window: iso(oldest) })),
     };
   }
 
@@ -456,6 +484,8 @@ export function anchoredPublicKeyOf(
 
 /** The live check: the ledger read from the hot store and the archive, keys vouched for by the anchor. */
 class LedgerCheck extends VerdictLedger {
+  protected override readonly uncovered = new Map<string, { object: string; chain: string; rows: number; oldest: number }>();
+
   constructor(private readonly options: AuditVerifyOptions) {
     super(options, (options.now ?? Date.now)());
   }
@@ -490,6 +520,14 @@ class LedgerCheck extends VerdictLedger {
   }
 
   // ── what only the live check reads ────────────────────────────────────────
+
+  /** Count one row of `chain` in window `start` that no checkpoint covers. Windows are walked oldest first. */
+  leaveUncovered(object: string, chain: string, start: number): void {
+    const key = `${object}\u0000${chain}`;
+    const entry = this.uncovered.get(key);
+    if (entry) entry.rows += 1;
+    else this.uncovered.set(key, { object, chain, rows: 1, oldest: start });
+  }
 
   get engine(): AuditVerifierEngine {
     return this.options.engine;
@@ -1053,7 +1091,7 @@ class ObjectCheck extends ChainCheck<LedgerCheck> {
     const inScopeWindows = [...new Set([...this.heads.values()]
       .filter((h) => this.check.inScope(h.chain) && this.check.inRange(h.windowStart))
       .map((h) => h.windowStart))].sort((a, b) => a - b);
-    // Rows are read up to the last window sealed; a row after it is not yet due, and has no verdict.
+    // Rows are judged up to the last window sealed; a row after it has no verdict (`countUncovered`).
     let sealedEnd = this.watermark;
     for (const start of this.sealedWindows) sealedEnd = Math.max(sealedEnd, start + AUDIT_SEAL_WINDOW_MS);
     const rowsTo = Math.min(sealedEnd, this.check.rowRangeHi);
@@ -1073,6 +1111,27 @@ class ObjectCheck extends ChainCheck<LedgerCheck> {
       if (this.held.has(id)) continue; // listed by a checkpoint of another window (its created_at moved)
       this.check.judge({ object: this.name, chain, row: id, verdict: 'late', sealed: false, sequence: null });
       this.bundle?.unsealed.push({ chain, row: id });
+    }
+    await this.countUncovered(sealedEnd);
+  }
+
+  /**
+   * The rows after the last window sealed whose own window is overdue: sealing
+   * is behind, or stopped. A row of a window still settling, or of a pass that
+   * is simply due, is not counted.
+   */
+  private async countUncovered(sealedEnd: number): Promise<void> {
+    const to = Math.min(windowOf(this.check.checkTime - AUDIT_SEAL_OVERDUE_MS), this.check.rowRangeHi);
+    let cursor = Math.max(sealedEnd, this.check.rowRangeLo);
+    while (cursor < to) {
+      const next = await this.firstRowAt(cursor, to);
+      if (next === null) return;
+      const start = windowOf(next);
+      for (const [id, row] of await this.windowRows(start)) {
+        const chain = chainKeyOf(chainValueOf(row, this.chainField));
+        if (this.check.inScope(chain) && !this.held.has(id) && !this.unheld.has(id)) this.check.leaveUncovered(this.name, chain, start);
+      }
+      cursor = start + AUDIT_SEAL_WINDOW_MS;
     }
   }
 

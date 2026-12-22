@@ -85,6 +85,7 @@ export type {
   AuditProofBundleObject,
   AuditRowFinding,
   AuditRowVerdict,
+  AuditUncoveredRows,
   AuditVerdictCounts,
   AuditVerifierEngine,
   AuditVerifyOptions,

@@ -1,0 +1,15 @@
+---
+'@objectstack/plugin-audit': patch
+'@objectstack/cli': patch
+---
+
+fix(plugin-audit): audit sealing goes on at any rate of writes, on every supported store
+
+Clause-②: yes (widening)
+Metadata-protocol: none
+
+GHSA-2747-cqx6-pgxr. A checkpoint part now holds at most 10,000 rows and at most what a text column of the checkpoints' store holds. On MySQL, whose `TEXT` column holds 65,535 bytes, that is up to 978 rows a part, fewer where row ids are long. A busier hour is sealed as more consecutive parts of one unbroken chain. PostgreSQL and SQLite seal as before. No column and no checkpoint format changes, and there is nothing to migrate or to set.
+
+A chain that is behind catches up by itself on the next passes, and one info line names the chains and the hours that were sealed late. If the database still refuses a chain's checkpoint row, only that chain waits: an error line names the chain, the hour and what to do, and the other chains are sealed.
+
+`os audit verify` now also counts the rows past their sealing time that no checkpoint covers yet, per chain and with their oldest hour: a warning in the text output, and the new `uncovered` field of the JSON report (`null` for `--bundle`). They do not change the verdict or the exit code.

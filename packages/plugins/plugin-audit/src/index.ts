@@ -295,6 +295,7 @@ export type {
   AmendmentSignedBody,
   AuditProofBundle,
   AuditRowVerdict,
+  AuditUncoveredRows,
   AuditSealLockEngine,
   AuditSealLockFinish,
   AuditSealLockHold,

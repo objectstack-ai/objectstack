@@ -7,7 +7,7 @@
  * ## The rule
  *
  * `old_value`, `new_value` and `metadata` are JSON text of no declared length,
- * and a store's text column has an end ({@link TEXT_COLUMN_BYTES}). One
+ * and a store's text column has an end ({@link textColumnBytes}). One
  * `beforeInsert` hook on the ledger, so every writer of it is held to the rule:
  * the CRUD mirror, the event writers of this package, and the services that
  * insert their own rows. On a store with no such end, and for an entry that
@@ -43,6 +43,7 @@
  */
 
 import { createHash } from 'node:crypto';
+import { textColumnBytes } from './text-column.js';
 
 const LEDGER_OBJECT = 'sys_audit_log';
 
@@ -51,13 +52,6 @@ export const LEDGER_ENTRY_COLUMNS = ['old_value', 'new_value', 'metadata'] as co
 
 /** The key a cut mark stands under. */
 export const TRUNCATED_KEY = '$truncated';
-
-/**
- * The most bytes one text column holds, by the driver's own `dialectName`.
- * MySQL's `TEXT` ends at 65,535 bytes; PostgreSQL's and SQLite's hold more than
- * one write can carry, so they are not named and nothing is cut there.
- */
-const TEXT_COLUMN_BYTES: ReadonlyMap<unknown, number> = new Map([['mysql', 65_535]]);
 
 /** Hooks run in ascending priority: after every other before-insert hook on the ledger, whenever it was registered. */
 const BOUND_PRIORITY = Number.MAX_SAFE_INTEGER;
@@ -126,8 +120,7 @@ export function installAuditEntryBound(engine: AuditEntryBoundEngine, packageId:
   engine.registerHook(
     'beforeInsert',
     (ctx: any) => {
-      const driver = engine.getDriverForObject?.(LEDGER_OBJECT) as { dialectName?: unknown } | undefined;
-      const maxBytes = TEXT_COLUMN_BYTES.get(driver?.dialectName);
+      const maxBytes = textColumnBytes(engine.getDriverForObject?.(LEDGER_OBJECT));
       if (maxBytes === undefined) return;
       const data = ctx?.input?.data;
       for (const row of Array.isArray(data) ? data : [data]) {

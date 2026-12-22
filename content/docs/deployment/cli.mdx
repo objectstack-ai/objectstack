@@ -820,6 +820,13 @@ Each row a checkpoint lists reads as one of:
 A row in a sealed window that no checkpoint lists is reported `late` and **unsealed**: on
 the host alone it cannot be told from a forged insert.
 
+Rows later than the last sealed window have no verdict yet. Those whose hour ended more
+than 70 minutes before the check should have been sealed by then, so the report counts
+them per chain with their oldest hour: a warning in the text output, `uncovered` in
+`--json`. They mean sealing is behind or stopped, not that a row was changed, and they do
+not change the verdict or the exit code. The count is `null` for `--bundle`, because a
+bundle does not carry these rows.
+
 A checkpoint removed from a chain shows as a gap in the chain's links, unless it was the
 chain's newest: the links cannot see that one. Its rows then read `late` and unsealed
 while their window still counts as sealed (another checkpoint of the object names that

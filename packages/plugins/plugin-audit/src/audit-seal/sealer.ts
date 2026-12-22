@@ -11,7 +11,8 @@ import type {
   LockHandle,
 } from '@objectstack/spec/contracts';
 import { takesSignedExpiry, type SignedExpiryRegistryLike } from '@objectstack/objectql';
-import { isMissingTableError } from '@objectstack/types';
+import { isMissingTableError, validationFailureDetails } from '@objectstack/types';
+import { textColumnBytes } from '../text-column.js';
 import {
   AUDIT_SEAL_CANON_VERSION,
   CanonicalFormError,
@@ -63,7 +64,10 @@ import { anchoredPublicKeyOf, SigningKeyTrust } from './verifier.js';
  * the cluster lock `audit.sealer`, it seals each sealed object's rows into
  * signed checkpoints per chain (organization, or the deployment) per window:
  * consecutive parts of at most {@link AUDIT_SEAL_MAX_LEAVES} leaves each
- * (S7, D4 as amended 2026-11-14), cut in D1 order, the last one final.
+ * (S7, D4 as amended 2026-11-14), cut in D1 order, the last one final. A part
+ * also ends where its id or hash list would pass what a text column of the
+ * checkpoints' store holds (`text-column.ts`), so sealing goes on at any rate
+ * of writes on every store.
  *
  * A pass, per sealed object:
  *
@@ -94,8 +98,11 @@ import { anchoredPublicKeyOf, SigningKeyTrust } from './verifier.js';
  * chain for the rest of the pass; the other chains are sealed, and each chain
  * resumes from its own oldest unsealed window, since every chain carries its
  * own cursor. The watermark never advances past a window a skipped chain
- * leaves unsealed. Every other fault — the lock, the signer, the crypto
- * provider, the storage — stops the whole object's pass.
+ * leaves unsealed. A checkpoint row the database refuses for its values
+ * ({@link isRefusedRow}) is chain-local too, until {@link MAX_REFUSED_CHAINS}
+ * chains in a row are refused with nothing written between them. Every other
+ * fault — the lock, the signer, the crypto provider, the storage — stops the
+ * whole object's pass.
  *
  * D3 as amended (seat ruling 6885005594, E): beside `audit.sealer`, each
  * pass try-locks the audit seal lock (`seal-lock.ts`), a database session lock
@@ -114,6 +121,13 @@ import { anchoredPublicKeyOf, SigningKeyTrust } from './verifier.js';
 export const AUDIT_SEAL_WINDOW_MS = 60 * 60 * 1000;
 /** How long after a window ends it is sealed. No operator knob. */
 export const AUDIT_SEAL_SETTLE_MS = 10 * 60 * 1000;
+/**
+ * How long after a window ends its rows still wait for a pass that is simply
+ * due: the settle lag, and one window for the pass to come round. Past it, a
+ * row no checkpoint covers is overdue (`verifier.ts`), and a window sealed then
+ * was sealed late.
+ */
+export const AUDIT_SEAL_OVERDUE_MS = AUDIT_SEAL_SETTLE_MS + AUDIT_SEAL_WINDOW_MS;
 /** How far back late rows are looked for. No operator knob. */
 export const AUDIT_SEAL_LATE_HORIZON_MS = 7 * 24 * 60 * 60 * 1000;
 /** The cluster lock a pass holds. */
@@ -145,6 +159,12 @@ export const AUDIT_SEAL_MAX_LEAVES = 10_000;
 export const AUDIT_SEAL_MAX_IDLE_WINDOWS_PER_PASS = AUDIT_SEAL_LATE_HORIZON_MS / AUDIT_SEAL_WINDOW_MS;
 /** Sign attempts of one checkpoint before the pass gives up (the S1 loop). */
 const MAX_SIGN_ATTEMPTS = 3;
+/** Chains in a row whose checkpoint row the database refuses, nothing written between them, before the fault is the store's. */
+const MAX_REFUSED_CHAINS = 3;
+/** The bytes one leaf hash takes in its list: 64 hex digits, two quotes and a comma. */
+const LEAF_HASH_BYTES = 67;
+/** Chains the catch-up line names before it counts the rest. */
+const CAUGHT_UP_CHAINS_SHOWN = 5;
 /** The key id a body is built with before the signer has named one. */
 const NO_KEY_YET = 'unknown';
 
@@ -245,16 +265,43 @@ const iso = (ms: number): string => new Date(ms).toISOString();
 
 /**
  * S4: a fault that belongs to one chain — a row of it a canonical rule
- * refuses, or a malformed checkpoint of it. It skips that chain only.
+ * refuses, a malformed checkpoint of it, or a checkpoint row of it the store
+ * refuses. It skips that chain only; `remedy` is what the report says to do.
  */
 class ChainFault extends Error {
-  constructor(readonly chainKey: string, readonly fault: unknown) {
+  constructor(readonly chainKey: string, readonly fault: unknown, readonly remedy?: string) {
     super(faultOf(fault));
   }
 }
 
 /** Whether `err` is chain-local when it is thrown reading one chain's row or checkpoint (S4). */
 const isChainLocal = (err: unknown): boolean => err instanceof CanonicalFormError || err instanceof SignedBodyError;
+
+/** The store refused {@link MAX_REFUSED_CHAINS} chains' checkpoint rows in a row: the fault is the store's, and the pass stops. */
+class StoreRefusal extends Error {
+  constructor(readonly fault: unknown) {
+    super(fault instanceof Error ? fault.message : String(fault));
+    this.name = 'StoreRefusal';
+  }
+}
+
+/**
+ * Whether the row was refused for its VALUES: the `VALIDATION_FAILED` answer
+ * the SQL driver gives a value its database will not store, or, where the
+ * driver could not trace the refusal to one field, the database's own SQLSTATE
+ * of class 22, data exception (`sqlState` on MySQL, `code` on Postgres). Such
+ * a fault is the row's; a lost connection, a missing table or a full disk is
+ * the store's.
+ */
+const isRefusedRow = (err: unknown): boolean => {
+  if (validationFailureDetails(err)) return true;
+  const { sqlState, code } = (err ?? {}) as { sqlState?: unknown; code?: unknown };
+  return [sqlState, code].some((state) => typeof state === 'string' && /^22[0-9A-Z]{3}$/.test(state));
+};
+
+const REFUSED_ROW_REMEDY =
+  `The database refused the checkpoint's row for its values: compare the columns of ${AUDIT_CHECKPOINT_OBJECT} with the ` +
+  'ones the platform creates (`os migrate plan` lists each difference), and widen the one named here.';
 
 /**
  * A fault as a report line may quote it: its code and the driver's own reason,
@@ -331,6 +378,8 @@ export class AuditSealer {
    * three, it reads nothing until the cutoff moves to the next day.
    */
   private readonly drainedAt = new Map<string, string>();
+  /** The windows each chain of a sealed object had sealed late, until {@link reportCaughtUp} says so. */
+  private readonly behind = new Map<string, Map<string, LateSpan>>();
   private readonly now: () => number;
 
   constructor(private readonly options: AuditSealerOptions) {
@@ -373,17 +422,43 @@ export class AuditSealer {
    * S4: each chain a chain-local fault skipped, at `error`, once per cause per
    * {@link REPORT_REPEAT_MS} while it lasts; a chain sealed again is forgotten.
    */
-  private reportSkipped(object: string, skipped: ReadonlyMap<string, { fault: string; from: number }>): void {
+  private reportSkipped(object: string, skipped: ReadonlyMap<string, ChainSkip>): void {
     for (const cause of this.reported.keys()) {
       if (!cause.startsWith(`chain:${object}:`)) continue;
       if (![...skipped.keys()].some((key) => cause.startsWith(`chain:${object}:${key}:`))) this.reported.delete(cause);
     }
-    for (const [key, { fault, from }] of skipped) {
+    for (const [key, { fault, from, remedy }] of skipped) {
       this.report(`chain:${object}:${key}:${fault}`, () =>
         `AuditSealer: '${object}' chain '${key}' is skipped (${fault}) — its rows from the window of ${iso(from)} on are ` +
         'NOT being sealed, and no checkpoint\'s sealed_through passes that window; every other chain is sealed. ' +
-        'Each pass retries the chain from that window. Fix the fault named here.');
+        `Each pass retries the chain from that window. ${remedy ?? 'Fix the fault named here.'}`);
     }
+  }
+
+  /**
+   * Say, once at `info`, that `object` is sealed up to date again, and which
+   * windows of which chains were sealed later than {@link AUDIT_SEAL_OVERDUE_MS}
+   * after they ended. A backlog longer than one pass is one line, when it is
+   * done; a chain still skipped waits for its own.
+   */
+  private reportCaughtUp(object: string, pass: ObjectPass): void {
+    const behind: Map<string, LateSpan> = this.behind.get(object) ?? new Map();
+    for (const [key, span] of pass.sealedLate) {
+      const seen = behind.get(key);
+      behind.set(key, seen ? { from: Math.min(seen.from, span.from), to: Math.max(seen.to, span.to), windows: seen.windows + span.windows } : span);
+    }
+    this.behind.set(object, behind);
+    if (!pass.drained) return;
+    const caughtUp = [...behind].filter(([key]) => !pass.skipped.has(key));
+    if (caughtUp.length === 0) return;
+    for (const [key] of caughtUp) behind.delete(key);
+    const named = caughtUp.slice(0, CAUGHT_UP_CHAINS_SHOWN)
+      .map(([key, { from, to, windows }]) => `chain '${key}', ${windows} window(s) between ${iso(from)} and ${iso(to)}`);
+    if (caughtUp.length > named.length) named.push(`and ${caughtUp.length - named.length} more chain(s)`);
+    this.options.logger.info(
+      `AuditSealer: '${object}' caught up. Sealed later than due: ${named.join('; ')}. Their rows are proven unchanged ` +
+        "since each checkpoint's sealed_at, not since their window ended.",
+    );
   }
 
   /**
@@ -540,13 +615,16 @@ export class AuditSealer {
           await pass.run();
           for (const cause of this.reported.keys()) if (cause.startsWith(`object:${plan.name}:`)) this.reported.delete(cause);
         } catch (err) {
-          const fault = faultOf(err);
+          const fault = faultOf(err instanceof StoreRefusal ? err.fault : err);
           this.report(`object:${plan.name}:${fault}`, () =>
             `AuditSealer: sealing '${plan.name}' FAILED (${fault}) — its rows from this point on are not being ` +
-            'sealed until a pass gets past it; each pass retries. Fix the fault named here.');
+            `sealed until a pass gets past it; each pass retries. ${err instanceof StoreRefusal ? REFUSED_ROW_REMEDY : 'Fix the fault named here.'}`);
         } finally {
           written += pass?.written ?? 0;
-          if (pass) this.reportSkipped(plan.name, pass.skipped);
+          if (pass) {
+            this.reportSkipped(plan.name, pass.skipped);
+            this.reportCaughtUp(plan.name, pass);
+          }
           if (pass?.idleStop) this.reportIdleStop(plan.name, pass.idleStop, pass.skipped);
         }
       }
@@ -647,6 +725,20 @@ export class AuditSealer {
 /** Stored expiry amendments one page of a head or floor read takes, newest first, while it looks for an admitted one. */
 const LAST_EXPIRY_PAGE = 50;
 
+/** S4: a chain put out for the rest of a pass: why, from which window it stays unsealed, and what to do about it. */
+interface ChainSkip {
+  readonly fault: string;
+  readonly from: number;
+  readonly remedy?: string;
+}
+
+/** The windows of one chain sealed late: the start of the first, the end of the last, and how many. */
+interface LateSpan {
+  readonly from: number;
+  readonly to: number;
+  readonly windows: number;
+}
+
 /** One pass over one sealed object. */
 class ObjectPass {
   private readonly heads = new Map<string, ChainHead | null>();
@@ -659,7 +751,13 @@ class ObjectPass {
   /** S4: each chain's own cursor, the start of the window after its last `window` checkpoint. */
   private readonly cursors = new Map<string, number>();
   /** S4: the chains a chain-local fault put out for the rest of this pass, and the window each stays unsealed from. */
-  readonly skipped = new Map<string, { fault: string; from: number }>();
+  readonly skipped = new Map<string, ChainSkip>();
+  /** The windows this pass sealed late, by chain. */
+  readonly sealedLate = new Map<string, LateSpan>();
+  /** Whether the walk reached the last due window: nothing due is left but what a skipped chain holds. */
+  drained = false;
+  /** Chains whose checkpoint row was refused since the last one written. */
+  private refusedInARow = 0;
   /** S7: the chains whose newest `window` part is not final — the window they resume, and its next part. */
   private readonly resume = new Map<string, { window: number; next: number }>();
   /** review#3 S1: where the walk stopped on its bound of windows that seal nothing, if it did. */
@@ -750,7 +848,10 @@ class ObjectPass {
     let cursor: number | null = this.floor;
     if (cursor === null) {
       const oldest = await this.firstRowAt(null, due);
-      if (oldest === null) return this.written;
+      if (oldest === null) {
+        this.drained = true;
+        return this.written;
+      }
       cursor = windowOf(oldest);
     }
     // Windows oldest first from the floor; each chain is sealed from its own cursor. A window that only re-reads
@@ -760,7 +861,10 @@ class ObjectPass {
     // that seals something and the floor moves on.
     for (let n = 0, idle = 0; n < MAX_WINDOWS_PER_PASS;) {
       const next = await this.firstRowAt(cursor, due);
-      if (next === null) break;
+      if (next === null) {
+        this.drained = true;
+        break;
+      }
       if (idle >= AUDIT_SEAL_MAX_IDLE_WINDOWS_PER_PASS) {
         this.idleStop = { at: windowOf(next), windows: idle };
         break;
@@ -794,7 +898,11 @@ class ObjectPass {
    */
   private skip(key: string, fault: unknown, at: number): void {
     if (this.skipped.has(key)) return;
-    this.skipped.set(key, { fault: faultOf(fault instanceof ChainFault ? fault.fault : fault), from: Math.max(this.cursorOf(key), at) });
+    this.skipped.set(key, {
+      fault: faultOf(fault instanceof ChainFault ? fault.fault : fault),
+      from: Math.max(this.cursorOf(key), at),
+      ...(fault instanceof ChainFault && fault.remedy !== undefined ? { remedy: fault.remedy } : {}),
+    });
   }
 
   /**
@@ -1027,8 +1135,9 @@ class ObjectPass {
       try {
         await this.writeChain(key, chains.get(key)!, start, kind, watermark);
       } catch (err) {
-        // S4: only a chain-local fault of this chain skips it — a malformed checkpoint of it, or a row of it a
-        // canonical rule refuses as its part is hashed; every other fault stops the object's pass.
+        // S4: only a chain-local fault of this chain skips it — a malformed checkpoint of it, a row of it a
+        // canonical rule refuses as its part is hashed, or a checkpoint row of it the database refuses; every
+        // other fault stops the object's pass.
         if (!(err instanceof CanonicalFormError) && !(err instanceof ChainFault && err.chainKey === key)) throw err;
         this.skip(key, err, start);
         continue;
@@ -1036,14 +1145,50 @@ class ObjectPass {
       if (kind === 'window') {
         this.cursors.set(key, start + AUDIT_SEAL_WINDOW_MS);
         this.resume.delete(key);
+        const end = start + AUDIT_SEAL_WINDOW_MS;
+        if (this.now - end >= AUDIT_SEAL_OVERDUE_MS) {
+          const seen = this.sealedLate.get(key);
+          this.sealedLate.set(key, { from: seen?.from ?? start, to: end, windows: (seen?.windows ?? 0) + 1 });
+        }
       }
     }
     if (kind === 'window') this.watermark = Math.max(this.watermark ?? watermark, watermark);
   }
 
   /**
-   * S7: one chain's rows of window `start` as consecutive checkpoints of at
-   * most N leaves, cut in D1 order, the last one final. A `window` sealing
+   * `rows` cut into consecutive parts, in order. A part holds at most N rows
+   * (S7), and no more than fit the checkpoint row's text columns on this
+   * store: `row_ids` and `leaf_hashes` are each a JSON list with one member a
+   * row. N is the format's; the bytes are the store's, asked of its driver, and
+   * nothing an operator or a tenant sets. Rows gone by the second read only
+   * make a part smaller.
+   */
+  private partsOf<R extends { readonly id: string }>(rows: readonly R[]): R[][] {
+    const maxLeaves = Math.max(1, Math.floor(this.options.maxLeaves ?? AUDIT_SEAL_MAX_LEAVES));
+    const maxBytes = textColumnBytes(this.checkpoints) ?? Number.POSITIVE_INFINITY;
+    const parts: R[][] = [];
+    // `[`, then each member with the `,` or `]` after it.
+    let ids = 1;
+    let hashes = 1;
+    for (const row of rows) {
+      const id = Buffer.byteLength(JSON.stringify(row.id), 'utf8') + 1;
+      const part = parts[parts.length - 1];
+      if (part && part.length < maxLeaves && ids + id <= maxBytes && hashes + LEAF_HASH_BYTES <= maxBytes) {
+        part.push(row);
+        ids += id;
+        hashes += LEAF_HASH_BYTES;
+      } else {
+        parts.push([row]);
+        ids = 1 + id;
+        hashes = 1 + LEAF_HASH_BYTES;
+      }
+    }
+    return parts;
+  }
+
+  /**
+   * S7: one chain's rows of window `start` as consecutive checkpoints
+   * ({@link partsOf}), cut in D1 order, the last one final. A `window` sealing
    * that resumes a window a stopped pass left continues its part count and
    * seals only the rows no checkpoint lists yet.
    */
@@ -1059,18 +1204,17 @@ class ObjectPass {
       const listed = await this.listedIn(start, key);
       rows = rows.filter((r) => !listed.has(r.id));
     }
-    const ordered = [...rows].sort(leafOrder);
-    const size = Math.max(1, Math.floor(this.options.maxLeaves ?? AUDIT_SEAL_MAX_LEAVES));
+    const parts = this.partsOf([...rows].sort(leafOrder));
     const first = resumed?.window === start ? resumed.next : 0;
-    for (let at = 0; at < ordered.length; at += size) {
+    for (const [at, part] of parts.entries()) {
       const seed = generateCheckpointSeed();
-      const leaves = await this.leavesOf(key, seed, ordered.slice(at, at + size), start);
+      const leaves = await this.leavesOf(key, seed, part, start);
       // Every row of the part went since the window was read: nothing is written, and its index is not reused, so
       // part_index may skip one, and a window whose last part emptied has no final part. Nothing reads either.
       if (leaves.length === 0) continue;
       await this.writeCheckpoint(key, chain.tenantId, seed, leaves, start, kind, watermark, {
-        part_index: first + at / size,
-        final_part: at + size >= ordered.length,
+        part_index: first + at,
+        final_part: at === parts.length - 1,
       });
     }
   }
@@ -1199,13 +1343,24 @@ class ObjectPass {
       // M1: an insert can reject after its row is stored (an afterInsert hook that throws, a lost
       // acknowledgement), so the seed is kept either way: a stored checkpoint whose seed was dropped could
       // never be recomputed. Unstored, the seed is an orphan for `os secret orphans`.
-      const stored = await this.storedCheckpoint(chainKey, { sequence }).catch(() => undefined);
+      let readBack = true;
+      const stored = await this.storedCheckpoint(chainKey, { sequence }).catch(() => {
+        readBack = false;
+        return undefined;
+      });
       if (stored?.seed_handle !== handle.id) {
         // N2: another checkpoint holds this sequence, so the unique index proves this seed can never be
-        // stored: it is dropped. With no row read back, whether this insert stored is unknown, and it is kept.
-        if (stored !== undefined) await dropAuditSealSecret(engine, handle.id);
+        // stored: it is dropped. So is the seed of a row the database refused for its values, once the read
+        // back finds none. With no row read back otherwise, whether this insert stored is unknown, and it is kept.
+        const refused = readBack && stored === undefined && isRefusedRow(err);
+        if (stored !== undefined || refused) await dropAuditSealSecret(engine, handle.id);
         this.heads.delete(chainKey);
-        throw err;
+        if (!refused) throw err;
+        this.refusedInARow += 1;
+        if (this.refusedInARow < MAX_REFUSED_CHAINS) throw new ChainFault(chainKey, err, REFUSED_ROW_REMEDY);
+        // The store refuses every chain, so the one report of the stopped pass says so, not one a chain.
+        for (const [key, skip] of this.skipped) if (skip.remedy === REFUSED_ROW_REMEDY) this.skipped.delete(key);
+        throw new StoreRefusal(err);
       }
       this.options.logger.warn(`AuditSealer: the checkpoint insert reported a failure (${faultOf(err)}) after its row was stored; it stands`, {
         sealed_object: this.plan.name, chain_key: chainKey, sequence,
@@ -1213,6 +1368,7 @@ class ObjectPass {
     }
     this.heads.set(chainKey, { sequence, digest: checkpointDigest(body) });
     this.written += 1;
+    this.refusedInARow = 0;
     await this.deliver(body, keyId, signature);
   }
 

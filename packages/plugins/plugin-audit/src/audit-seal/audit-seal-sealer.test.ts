@@ -1,6 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import type { IAuditCheckpointSigner, IClusterService, LockHandle } from '@objectstack/spec/contracts';
+import { validationFailure } from '@objectstack/types';
 import { describe, expect, it } from 'vitest';
 import { checkpointBodyFromRow, checkpointDigest, signedBodyBytes, verifyAuditLedger, type CheckpointSignedBody } from './index.js';
 import { bindingCrypto, lockableStore, memoryEngine, recordingLogger, sessionLockDatabase } from './seal-store.testkit.js';
@@ -335,6 +336,166 @@ describe('per-chain isolation: only a chain-local fault skips a chain, and only 
     const report = await verifyAuditLedger({ engine: s.engine, crypto: s.crypto, now: () => s.clock.now });
     expect(report.rows.map((r) => [r.chain, r.row, r.verdict, r.sealed])).toEqual([['org:org_b', 'b1', 'late', false]]);
     expect(report.ok).toBe(false);
+  });
+});
+
+describe('sealing goes on at any rate of writes, on every supported store', () => {
+  const COLUMN_BYTES = 65_535;
+  const errors = (s: ReturnType<typeof setup>) => s.logger.lines.filter((l) => l.level === 'error').map((l) => l.message);
+  const caughtUp = (s: ReturnType<typeof setup>) => s.logger.lines.filter((l) => l.level === 'info' && /caught up/.test(l.message)).map((l) => l.message);
+  const verify = (s: ReturnType<typeof setup>) => verifyAuditLedger({ engine: s.engine, crypto: s.crypto, now: () => s.clock.now });
+  const bytesOf = (value: unknown) => Buffer.byteLength(value as string, 'utf8');
+  const listed = (s: ReturnType<typeof setup>) =>
+    s.checkpoints().map((c) => [c.tenant_id, c.kind, c.window_start, c.sequence, c.part_index, c.final_part, c.row_ids.length]);
+  /** `n` rows of one chain in hour `h`, ids in time order. */
+  const busy = (n: number, h: number, tenant: string | null = 'org_a', id = (i: number) => `${tenant}-${h}-${String(i).padStart(5, '0')}`) =>
+    Array.from({ length: n }, (_, i) => row(id(i), new Date(DAY0 + h * H + i * 100).toISOString(), tenant));
+  /** A row refused for its values, in each form a driver reports one: traced to its field, or the database's own SQLSTATE. */
+  const REFUSALS = {
+    'the driver names the field': () => validationFailure('refused', [{ field: 'leaf_hashes', code: 'max_length', message: 'refused' }]),
+    'MySQL answers a data exception': () => Object.assign(new Error('refused'), { sqlState: '22001' }),
+    'Postgres answers a data exception': () => Object.assign(new Error('refused'), { code: '22001' }),
+  };
+  /** Refuses the checkpoint rows `when` picks; `lift()` takes them again. */
+  function refusing(s: ReturnType<typeof setup>, when: (r: Record<string, unknown>) => boolean, refusal: () => unknown = REFUSALS['the driver names the field']) {
+    const insert = s.engine.insert.bind(s.engine);
+    const state = { on: true };
+    s.engine.insert = async (object, r, o) => {
+      if (state.on && object === 'sys_audit_checkpoint' && when(r)) throw refusal();
+      return insert(object, r, o);
+    };
+    return { lift: () => void (state.on = false) };
+  }
+  /** A store whose text columns hold 65,535 bytes, by the name of its dialect, and whose checkpoint rows are held to that. */
+  function boundedStore(options: Parameters<typeof setup>[0] = {}) {
+    const s = setup(options);
+    lockableStore(s.hot, sessionLockDatabase('mysql'));
+    refusing(s, (r) => [r.row_ids, r.leaf_hashes].some((list) => bytesOf(list) > COLUMN_BYTES));
+    return s;
+  }
+
+  it('seals a busy hour in full: each part within what a column of the store holds, the chain unbroken into the next hour', async () => {
+    const s = boundedStore();
+    s.hot.table('ledger_probe').push(...busy(2_000, 8), ...busy(3, 9));
+    expect(await s.sealer.runPass()).toBe(4);
+    expect(listed(s)).toEqual([
+      ['org_a', 'window', at(8, 0), 0, 0, false, 978],
+      ['org_a', 'window', at(8, 0), 1, 1, false, 978],
+      ['org_a', 'window', at(8, 0), 2, 2, true, 44],
+      ['org_a', 'window', at(9, 0), 3, 0, true, 3],
+    ]);
+    expect(errors(s)).toEqual([]);
+    const report = await verify(s);
+    expect(report).toMatchObject({ ok: true, faults: [], uncovered: [], totals: { unmodified: 2_003, late: 0, unsealed: 0 } });
+    expect(await s.sealer.runPass()).toBe(0);
+  });
+
+  it('ends a part at the id list where that one is the longer, counted in bytes as stored', async () => {
+    const s = boundedStore();
+    // 255 characters each: ASCII ones, then ones of two bytes a character and a quote JSON escapes.
+    s.hot.table('ledger_probe').push(
+      ...busy(300, 8, 'org_a', (i) => `${String(i).padStart(5, '0')}${'x'.repeat(250)}`),
+      ...busy(300, 9, 'org_a', (i) => `${String(i).padStart(5, '0')}"${'é'.repeat(249)}`),
+    );
+    await s.sealer.runPass();
+    expect(listed(s).map((c) => [c[2], c[4], c[5], c[6]])).toEqual([
+      [at(8, 0), 0, false, 254], [at(8, 0), 1, true, 46],
+      [at(9, 0), 0, false, 129], [at(9, 0), 1, false, 129], [at(9, 0), 2, true, 42],
+    ]);
+    for (const stored of s.hot.table('sys_audit_checkpoint')) expect(bytesOf(stored.row_ids)).toBeLessThanOrEqual(COLUMN_BYTES);
+    expect(errors(s)).toEqual([]);
+    expect((await verify(s)).ok).toBe(true);
+  });
+
+  it('seals late rows within the same limit', async () => {
+    const s = boundedStore();
+    s.hot.table('ledger_probe').push(row('first', at(10, 59)));
+    await s.sealer.runPass();
+    s.hot.table('ledger_probe').push(...busy(1_000, 10));
+    expect(await s.sealer.runPass()).toBe(2);
+    expect(listed(s).slice(1).map((c) => [c[1], c[6]])).toEqual([['late', 978], ['late', 22]]);
+    expect((await verify(s)).ok).toBe(true);
+  });
+
+  it('cuts no part for bytes on a store whose columns have no such end', async () => {
+    const s = setup();
+    lockableStore(s.hot, sessionLockDatabase('postgres'));
+    s.hot.table('ledger_probe').push(...busy(2_000, 8));
+    expect(await s.sealer.runPass()).toBe(1);
+    expect(listed(s)).toEqual([['org_a', 'window', at(8, 0), 0, 0, true, 2_000]]);
+  });
+
+  it('resumes a chain that fell behind by itself, as window checkpoints verify accepts, and says once which hours were sealed late', async () => {
+    const s = boundedStore();
+    s.hot.table('ledger_probe').push(...busy(5, 6));
+    s.clock.now = DAY0 + 7 * H + 15 * 60_000;
+    expect(await s.sealer.runPass()).toBe(1); // sealed when due
+    expect(caughtUp(s)).toEqual([]);
+
+    // The chain stops at 07:00: no checkpoint row of it is taken, and later hours wait behind it.
+    const stopped = refusing(s, () => true);
+    s.hot.table('ledger_probe').push(...busy(1_200, 7), ...busy(4, 8), ...busy(4, 10));
+    s.clock.now = DAY0 + 12 * H + 30 * 60_000;
+    expect(await s.sealer.runPass()).toBe(0);
+    expect(caughtUp(s)).toEqual([]);
+    expect((await verify(s)).uncovered).toEqual([{ object: 'ledger_probe', chain: 'org:org_a', rows: 1_208, oldest_window: at(7, 0) }]);
+
+    stopped.lift();
+    expect(await s.sealer.runPass()).toBe(4);
+    expect(listed(s).slice(1)).toEqual([
+      ['org_a', 'window', at(7, 0), 1, 0, false, 978],
+      ['org_a', 'window', at(7, 0), 2, 1, true, 222],
+      ['org_a', 'window', at(8, 0), 3, 0, true, 4],
+      ['org_a', 'window', at(10, 0), 4, 0, true, 4],
+    ]);
+    expect(await verify(s)).toMatchObject({ ok: true, faults: [], rows: [], uncovered: [], totals: { unmodified: 1_213 } });
+    expect(caughtUp(s)).toEqual([expect.stringContaining(`chain 'org:org_a', 3 window(s) between ${at(7, 0)} and ${at(11, 0)}`)]);
+    expect(await s.sealer.runPass()).toBe(0);
+    expect(caughtUp(s)).toHaveLength(1);
+  });
+
+  it('says a backlog longer than one pass in one line, when it is done, and names at most five chains', async () => {
+    const s = setup();
+    s.clock.now = DAY0 + 40 * H;
+    for (let h = 0; h < 30; h++) s.hot.table('ledger_probe').push(row(`a${h}`, at(h, 10)));
+    for (const org of ['b', 'c', 'd', 'e', 'f', 'g']) s.hot.table('ledger_probe').push(row(org, at(1, 20), `org_${org}`));
+    await s.sealer.runPass();
+    expect(caughtUp(s)).toEqual([]);
+    await s.sealer.runPass();
+    expect(caughtUp(s)).toEqual([expect.stringMatching(/chain 'org:org_a', 30 window\(s\).*'org:org_e', 1 window\(s\).*and 2 more chain\(s\)/)]);
+  });
+
+  it.each(Object.entries(REFUSALS))('skips only the chain whose checkpoint row the store refuses (%s): an error names chain, hour and remedy, the others seal, and it resumes', async (_form, refusal) => {
+    const s = setup();
+    const org = refusing(s, (r) => r.tenant_id === 'org_b', refusal);
+    s.hot.table('ledger_probe').push(row('a1', at(8, 10)), row('b1', at(8, 20), 'org_b'), row('c1', at(8, 30), 'org_c'), row('a2', at(9, 10)), row('b2', at(9, 20), 'org_b'));
+    expect(await s.sealer.runPass()).toBe(3);
+    expect(s.checkpoints().map((c) => [c.tenant_id, c.row_ids])).toEqual([['org_a', ['a1']], ['org_c', ['c1']], ['org_a', ['a2']]]);
+    expect(errors(s)).toEqual([expect.stringMatching(/chain 'org:org_b'.*NOT being sealed.*sys_audit_checkpoint.*os migrate plan/)]);
+    expect(errors(s)[0]).toContain(at(8, 0));
+    // The seed of a row the store refused can never be stored: none is left behind.
+    expect(s.hot.table('sys_secret').filter((r) => r.namespace === 'ledger_probe').map((r) => r.id).sort())
+      .toEqual(s.checkpoints().map((c) => c.seed_handle).sort());
+    expect(caughtUp(s)[0]).not.toContain('org_b');
+    const behind = await verify(s);
+    expect(behind.ok).toBe(false);
+    expect(behind.totals).toMatchObject({ late: 2, unsealed: 2 });
+
+    org.lift();
+    expect(await s.sealer.runPass()).toBe(2);
+    expect(s.checkpoints().slice(3).map((c) => [c.tenant_id, c.kind, c.sequence, c.row_ids])).toEqual([['org_b', 'window', 0, ['b1']], ['org_b', 'window', 1, ['b2']]]);
+    expect(caughtUp(s)[1]).toContain(`chain 'org:org_b', 2 window(s)`);
+    expect((await verify(s)).ok).toBe(true);
+  });
+
+  it('stops the pass when the store refuses chain after chain: that fault is the store\'s', async () => {
+    const s = setup();
+    let refused = 0;
+    refusing(s, () => (refused += 1) > 0);
+    for (const org of ['a', 'b', 'c', 'd', 'e']) s.hot.table('ledger_probe').push(row(org, at(8, 10), `org_${org}`));
+    expect(await s.sealer.runPass()).toBe(0);
+    expect(refused).toBe(3);
+    expect(errors(s)).toEqual([expect.stringMatching(/sealing 'ledger_probe' FAILED.*sys_audit_checkpoint.*os migrate plan/)]);
   });
 });
 
@@ -673,7 +834,7 @@ describe('the lock: audit.sealer, its fencing token on each checkpoint (D3, Q2 (
     await s.sealer.runPass();
     s.clock.now += H;
     await s.sealer.runPass();
-    const info = s.logger.lines.filter((l) => l.level === 'info');
+    const info = s.logger.lines.filter((l) => l.level === 'info' && !/caught up/.test(l.message));
     expect(info).toHaveLength(1);
     expect(info[0].message).toMatch(/in-process only/);
     expect(BigInt(s.checkpoints()[0].fencing_token)).toBeGreaterThan(0n);
@@ -807,7 +968,7 @@ describe('what the sealer writes, and where (ruling 3d)', () => {
     s.hot.table('ledger_probe').push(row('r1', at(8, 10)));
     expect(await sealer.runPass()).toBe(1);
     expect(delivered).toEqual(['checkpoint']);
-    expect(s.logger.lines.map((l) => l.level)).toEqual(['info', 'warn']);
+    expect(s.logger.lines.filter((l) => !/caught up/.test(l.message)).map((l) => l.level)).toEqual(['info', 'warn']);
   });
 });
 

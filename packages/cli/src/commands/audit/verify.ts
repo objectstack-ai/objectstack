@@ -467,6 +467,20 @@ export default class AuditVerify extends Command {
       console.log(chalk.red('  Chain faults:'));
       for (const f of report.faults) console.log(`    ${chalk.red(f.kind)}  ${f.object} ${f.chain}: ${f.message}`);
     }
+    if (report.uncovered && report.uncovered.length > 0) {
+      const rows = report.uncovered.reduce((n, u) => n + u.rows, 0);
+      console.log('');
+      printWarning(
+        `Sealing is behind: ${rows} row(s) past their sealing time are in no checkpoint yet, so this check says nothing about them. ` +
+          'If `os serve` is running, its AuditSealer error lines name the cause.',
+      );
+      for (const u of report.uncovered.slice(0, ROWS_SHOWN)) {
+        console.log(`    ${u.object} ${u.chain}: ${u.rows} row(s), the oldest in the hour of ${u.oldest_window}`);
+      }
+      if (report.uncovered.length > ROWS_SHOWN) {
+        console.log(chalk.dim(`    … and ${report.uncovered.length - ROWS_SHOWN} more chain(s); --json lists every one.`));
+      }
+    }
     console.log('');
     const t = report.totals;
     if (report.ok) {

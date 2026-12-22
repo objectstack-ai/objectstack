@@ -104,10 +104,11 @@ async function sealedLedger(options: { objects?: unknown[] } = {}) {
   return { ...store, crypto, signer, sealer, clock, ledger, checkpoints, checkpoint, verifyNow, bundleNow, keyId, amend, commitmentOf };
 }
 
-/** A report as the live and the offline check must agree on it: the fault texts and the check's time aside. */
+/** A report as the live and the offline check must agree on it: the fault texts, the check's time and the uncovered rows (no bundle carries them) aside. */
 const comparable = (report: AuditVerifyReport) => ({
   ...report,
   checked_at: undefined,
+  uncovered: undefined,
   faults: report.faults.map(({ message: _message, ...fault }) => fault),
 });
 
@@ -220,6 +221,47 @@ describe('late rows (D3, D9)', () => {
     const report = await s.verifyNow();
     expect(report.ok).toBe(true);
     expect(report.rows).toEqual([]);
+  });
+});
+
+describe('rows sealing is behind on: counted per chain, with no verdict', () => {
+  it('counts the rows no checkpoint covers with their oldest hour, and leaves ok as it is', async () => {
+    const s = await sealedLedger();
+    s.ledger.push(row('w1', at(12, 20)), row('w2', at(13, 10)), row('w3', at(14, 10), null));
+    s.clock.now = DAY0 + 20 * H;
+    const report = await s.verifyNow();
+    expect(report.uncovered).toEqual([
+      { object: 'ledger_probe', chain: 'deployment', rows: 1, oldest_window: at(14, 0) },
+      { object: 'ledger_probe', chain: 'org:org_a', rows: 2, oldest_window: at(12, 0) },
+    ]);
+    expect(report.ok).toBe(true);
+    expect(report.rows).toEqual([]);
+    expect((await s.verifyNow({ orgs: ['org_a'] })).uncovered!.map((u) => u.chain)).toEqual(['org:org_a']);
+    expect((await s.verifyNow({ from: new Date(at(13, 0)) })).uncovered!.map((u) => [u.chain, u.rows])).toEqual([['deployment', 1], ['org:org_a', 1]]);
+    expect((await s.verifyNow({ to: new Date(at(13, 0)) })).uncovered!.map((u) => [u.chain, u.rows])).toEqual([['org:org_a', 1]]);
+  });
+
+  it('does not count a row of the current hour, nor one whose pass is simply due', async () => {
+    const s = await sealedLedger();
+    s.ledger.push(row('due', at(12, 20)));
+    for (const [h, m, rows] of [[12, 40, 0], [13, 30, 0], [14, 9, 0], [14, 10, 1]]) {
+      s.clock.now = Date.parse(at(h, m));
+      expect((await s.verifyNow()).uncovered!.reduce((n, u) => n + u.rows, 0), `at ${h}:${m}`).toBe(rows);
+    }
+  });
+
+  it('counts the rows of a ledger nothing sealed yet, the archive\'s among them', async () => {
+    const s = await sealedLedger();
+    s.hot.table('sys_audit_checkpoint').splice(0);
+    s.archive.table('ledger_probe').push(...s.ledger.splice(0, 1));
+    const report = await s.verifyNow();
+    expect(report.uncovered!.map((u) => [u.chain, u.rows])).toEqual([['deployment', 1], ['org:org_a', 3]]);
+  });
+
+  it('answers null offline: a proof bundle does not carry them', async () => {
+    const s = await sealedLedger();
+    const offline = await verifyAuditProofBundle(await s.bundleNow(), { trustedKeys: [s.keyId], now: () => s.clock.now });
+    expect(offline.uncovered).toBeNull();
   });
 });
 
