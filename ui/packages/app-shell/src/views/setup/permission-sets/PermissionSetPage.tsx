@@ -61,6 +61,7 @@ import { AdministratorCapabilityNotice, carriesAdministratorCapability } from '@
 import { PersonalExceptionsSection } from './exceptions/PersonalExceptionsSection.js';
 import { SourceBadge } from '../positions/positionsUi.js';
 import { ConfirmWriteDialog } from '../positions/ConfirmWriteDialog.js';
+import { joinSentences } from '../positions/PositionPage.js';
 import { isWriteConflict, refusalSentence } from '../positions/positionWrites.js';
 import { refusedForHierarchyScope, usePermissionSetsCopy, type PermissionSetsC } from './permissionSetsCopy.js';
 import {
@@ -215,7 +216,7 @@ export function PermissionSetPage(): React.ReactElement {
   const { pathname } = useLocation();
   const paths = setPaths(pathname, rest);
   const { data, canWrite } = usePermissionSetsContext();
-  const { c } = usePermissionSetsCopy();
+  const { c, locale } = usePermissionSetsCopy();
   const navigate = useNavigate();
   const client = useMetadataClient();
   const sourceOf = useSourceOf();
@@ -751,7 +752,7 @@ export function PermissionSetPage(): React.ReactElement {
         <ConfirmWriteDialog
           testId="permission-set-delete-confirm"
           title={c('delete.title', { label })}
-          body={[
+          body={joinSentences(locale, [
             used.length > 0
               ? c(people === null ? 'delete.usedNoCount' : 'delete.used', {
                   positions: used.map((p) => positionLabel(data.positionsByName, p)).join(c('delete.listSep')),
@@ -759,7 +760,7 @@ export function PermissionSetPage(): React.ReactElement {
                 })
               : c('delete.unused'),
             c('delete.final'),
-          ].join('')}
+          ])}
           confirm={c('delete.confirm')}
           onClose={() => setDialog(null)}
           onConfirm={async () => {

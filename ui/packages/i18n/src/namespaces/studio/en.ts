@@ -752,6 +752,9 @@ const STUDIO_EN: Record<string, string> = {
   'engine.inspector.flowNode.kv.value': 'Value',
   'engine.inspector.flowNode.kv.remove': 'Remove entry',
   'engine.inspector.flowNode.kv.empty': 'No entries yet.',
+  // objectstack#42689 — a row the map cannot store: it has no key, or an earlier row has the same one.
+  'engine.inspector.flowNode.kv.missingKey': 'This value has no key, so it is not saved. Enter a key, or remove this entry.',
+  'engine.inspector.flowNode.kv.duplicateKey': 'An entry above already uses this key, so this one is not saved. Use another key, or remove this entry.',
   // objectui#7588 — the per-value text / expression toggle on a `value`-role
   // map (the assignment node's `assignments`); see `flow-value-envelope.ts`.
   'engine.inspector.flowNode.kv.asExpression': 'Write as a formula',
@@ -4173,7 +4176,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.overview.technical': 'Technical details',
   'engine.studio.overview.notSet': 'Not set',
   'engine.studio.overview.readOnlySource': '{source}. Read-only: it cannot be changed directly.',
-  'engine.studio.overview.pendingNote': 'Changes the AI assistant drafted wait here until you publish them. Your own saves go live at once.',
+  'engine.studio.overview.pendingNote': 'Changes here take effect only when you publish them: what the AI assistant drafted, and some of your own saves, such as permission sets.',
   'engine.studio.overview.loadFailed': 'Could not read this package: {error}',
   'engine.studio.overview.loading': 'Reading this package…',
   // objectstack#37958 — the header's Export on a package with customizations,

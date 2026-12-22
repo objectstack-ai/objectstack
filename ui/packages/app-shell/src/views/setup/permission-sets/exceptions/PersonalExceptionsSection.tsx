@@ -24,7 +24,8 @@
  *    has ended gets a fresh row in its place, in one atomic batch
  *    (`planException`, `planReAdd`).
  *  - 补填到期, on a row an administrator wrote with no end, updates its
- *    `valid_until` (and its reason, when one is typed).
+ *    `valid_until` (and its reason, when one is typed). A set the account was
+ *    created with has no end by design and is not asked for one.
  *  - 提前结束 asks, then sets `valid_until` to now: the row ends, it is not
  *    deleted, the meaning an ended member row has.
  *  - A row the platform maintains (`isSystemPermissionSetGrant`) is listed as
@@ -470,7 +471,7 @@ export function PersonalExceptionsSection({
   );
 }
 
-/** The end column: system grants, legacy rows with no end (marked), an end soon (marked), a start later. */
+/** The end column: system grants, legacy rows with no end (marked), sets the account was created with (not marked), an end soon (marked), a start later. */
 function Until({ row, nowMs, zone, c }: { row: ExceptionRow; nowMs: number; zone: string; c: PermissionSetsC }): React.ReactElement {
   const soon = 'text-amber-700 dark:text-amber-400';
   if (row.system) return <span className="text-muted-foreground">{c('ex.system')}</span>;
@@ -478,6 +479,14 @@ function Until({ row, nowMs, zone, c }: { row: ExceptionRow; nowMs: number; zone
     statusOf(row, nowMs) === 'scheduled' && row.validFrom !== null ? (
       <span className="mr-1 text-muted-foreground">{c('ex.from', { date: dayOf(row.validFrom, zone) })}</span>
     ) : null;
+  if (row.validUntil === null && !isLegacyOpenEnded(row)) {
+    return (
+      <span className="text-muted-foreground" data-testid="permission-set-exception-account-creation">
+        {from}
+        {c('ex.atCreation')}
+      </span>
+    );
+  }
   if (row.validUntil === null) {
     return (
       <span className={cn('whitespace-nowrap', soon)} data-testid="permission-set-exception-no-end">

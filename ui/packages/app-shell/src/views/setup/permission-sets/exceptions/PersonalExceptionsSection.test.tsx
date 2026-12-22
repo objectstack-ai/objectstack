@@ -200,6 +200,24 @@ describe('the rows', () => {
     expect(within(rowOf('u_3')).queryByTestId('permission-set-exception-soon')).toBeNull();
   });
 
+  it('a set the account was created with is not marked as missing an end; a legacy row beside it is', async () => {
+    rows = rows.map((r) => (r.id === 'ups_3' ? { ...r, valid_until: null, reason: null, granted_at_account_creation: true } : r));
+    const view = await mount();
+    expect(shownUsers()).toEqual(['u_1', 'u_2', 'u_3', 'u_9']);
+    const created = rowOf('u_3');
+    expect(within(created).getByTestId('permission-set-exception-until')).toHaveTextContent('Long-term · given when the account was created');
+    expect(within(created).queryByTestId('permission-set-exception-no-end')).toBeNull();
+    expect(within(created).queryByTestId('permission-set-exception-fix')).toBeNull();
+    expect(within(created).getByTestId('permission-set-exception-end')).toBeInTheDocument();
+    expect(within(rowOf('u_1')).getByTestId('permission-set-exception-no-end')).toBeInTheDocument();
+    expect(within(rowOf('u_1')).getByTestId('permission-set-exception-fix')).toBeInTheDocument();
+    expect(screen.getByText('Personal exceptions (3)')).toBeInTheDocument();
+    view.unmount();
+    locale.value = 'zh-CN';
+    await mount();
+    expect(rowOf('u_3')).toHaveTextContent('长期 · 创建账号时授予');
+  });
+
   it('a row the platform maintains is granted by the system and offers no write', async () => {
     await mount();
     const sys = rowOf('u_9');

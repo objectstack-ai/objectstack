@@ -10,9 +10,9 @@
  *  - permission sets: `GET /meta/permission?include=usage`, for their labels,
  *    packages and the one-line summary of each, and what an adjusted set grants
  *    in force, which the notice before a grant is judged by;
- *  - packages: `GET /api/v1/packages`, for an app's name and whether this
- *    caller may write a package. A refused read leaves it `null`: every item in
- *    a package is then read as an app's, never as writable;
+ *  - packages: `GET /api/v1/packages/summary`, for an app's name and whether
+ *    this caller may write a package. A refused read leaves it `null`: every
+ *    item in a package is then read as an app's, never as writable;
  *  - the everyone anchor's suggestions: `GET /security/suggested-bindings`,
  *    asked only of a caller who may author (the door answers 403 to anyone
  *    else). A refusal is kept with its sentence, so the page says why the
@@ -22,7 +22,7 @@
 
 import * as React from 'react';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
-import { fetchPackages } from '../../studio-design/packages-io.js';
+import { fetchPackageSummaries } from '../../studio-design/packageSummaryRead.js';
 import { listSuggestedBindings, type SuggestedBinding } from '../../../services/suggestedBindingsApi.js';
 import type { PackageFacts, ServedPermissionSet, ServedPosition } from './positionsModel.js';
 
@@ -65,7 +65,7 @@ export function useSetupPositions(opts: { canWrite: boolean }): SetupPositionsDa
     const [positions, sets, packages, suggestions] = await Promise.allSettled([
       client.list<ServedPosition>('position', { include: 'grants' }),
       client.list<ServedPermissionSet>('permission', { include: 'usage' }),
-      fetchPackages(),
+      fetchPackageSummaries(),
       canWrite ? listSuggestedBindings() : Promise.resolve(null),
     ]);
     if (mine !== generation.current) return;

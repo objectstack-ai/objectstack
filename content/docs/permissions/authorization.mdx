@@ -346,7 +346,10 @@ optional **effective-dating columns** — `valid_from` / `valid_until` (half-ope
 `[from, until)`, UTC; null = unbounded). On `sys_user_permission_set` a set
 given to a person directly must state its `valid_until` and its `reason`: see
 [Assigning permission sets](/docs/permissions/permission-sets#assigning-permission-sets)
-for the rule and for the writes it does not judge.
+for the rule and for the writes it does not judge. The read-only
+`granted_at_account_creation` on that table marks the set an account was created
+with, which has no end date by design. It changes nothing about what the grant
+gives.
 
 ADR-0091 D1 declared four further nullable columns on both grant tables:
 `reason`, `delegated_from`, `last_certified_at`, `certified_by`. Three of the
