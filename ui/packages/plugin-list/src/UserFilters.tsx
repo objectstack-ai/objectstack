@@ -572,7 +572,8 @@ interface DropdownFiltersProps {
   fields: NonNullable<NonNullable<ListViewSchema['userFilters']>['fields']>;
   objectDef?: any;
   objectDefPending: boolean;
-  data: any[];
+  data?: any[];
+  optionCounts?: UserFilterCounts;
   onFilterChange: (filters: any[]) => void;
   maxVisible?: number;
   className?: string;
@@ -664,7 +665,7 @@ function typingOf(field: ResolvedField): string {
   return JSON.stringify([field.type, field.options.map(o => o.value)]);
 }
 
-function DropdownFilters({ fields, objectDef, objectDefPending, data, onFilterChange, maxVisible, className, initialSelections, onSelectionsChange, handleRef }: DropdownFiltersProps) {
+function DropdownFilters({ fields, objectDef, objectDefPending, data, optionCounts, onFilterChange, maxVisible, className, initialSelections, onSelectionsChange, handleRef }: DropdownFiltersProps) {
   const { fieldLabel, translateOptions } = useSafeFieldLabel();
   const moreLabel = useMoreLabel();
   const tt = useSafeTranslate();
