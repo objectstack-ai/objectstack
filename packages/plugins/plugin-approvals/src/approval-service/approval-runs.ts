@@ -834,7 +834,7 @@ export class ApprovalRuns {
    * #13807 above is about THIS run failing to resume. A DIFFERENT run can
    * strand as a side effect of this one succeeding: `runId` parks inside a
    * subflow, so resuming it can bubble into a PARENT that consumed ITS OWN
-   * suspension and then failed downstream (`SuspensionModule.bubbleToParent`,
+   * suspension and then failed downstream (`SubflowBubbleModule.bubbleToParent`,
    * `service-automation`). Before the #16472 family ruling that fact reached
    * nobody — `resumed: true`, no `resumeError`, and the `runId` this method
    * returns names the run that is genuinely fine, never the stranded parent.
