@@ -10,13 +10,16 @@
  * and a real service registry are in `protocol.runtime-authoring-gate.test.ts`.
  */
 import { describe, expect, it } from 'vitest';
+import { RuntimeAuthoringIssueSchema } from '@objectstack/spec/api';
 import { findHierarchyScopeGrants } from '@objectstack/spec/security';
+import { PLATFORM_LOCALE_TAGS } from '@objectstack/spec/system';
 
 import {
     evaluateRuntimeAuthoringGate,
     HIERARCHY_SCOPE_CAPABILITY_REQUIRED,
     type RuntimeAuthoringIssue,
 } from './runtime-authoring-gate.js';
+import { HIERARCHY_SCOPE_USER_TEXT } from './runtime-authoring-gate.user-text.js';
 
 const managerSet = (grant: Record<string, unknown> = { allowRead: true, readScope: 'unit_and_below' }) => ({
     name: 'sales_manager',
@@ -95,5 +98,81 @@ describe('#26188 — hierarchy scope without a resolver (pure gate)', () => {
     it('only a permission write is judged', () => {
         const verdict = judge({ type: 'object', state: 'draft' });
         expect(verdict.advisories).toEqual([]);
+    });
+});
+
+describe('hierarchy scope without a resolver: the sentence the author reads', () => {
+    const OBJECTS = [{ name: 'opportunity', label: 'Deal', fields: {} }];
+    const refusalOf = (over: Parameters<typeof judge>[0] = {}) =>
+        hierarchyIssues((judge(over).error as any).issues)[0]!;
+    const setOf = (key: string, scope: string) => managerSet({ allowRead: true, allowEdit: true, [key]: scope });
+
+    it('every platform locale has its own sentence', () => {
+        expect(Object.keys(HIERARCHY_SCOPE_USER_TEXT).sort()).toEqual([...PLATFORM_LOCALE_TAGS].sort());
+        const said = PLATFORM_LOCALE_TAGS.map((tag) => refusalOf({ objects: OBJECTS, userTextLocales: [tag] }).userMessage);
+        expect(new Set(said).size).toBe(PLATFORM_LOCALE_TAGS.length);
+    });
+
+    it('in every locale, each scope on each axis reads differently, names both labels, and shows no metadata key', () => {
+        for (const tag of PLATFORM_LOCALE_TAGS) {
+            const said: string[] = [];
+            for (const key of ['readScope', 'writeScope']) {
+                for (const scope of ['own_and_reports', 'unit', 'unit_and_below']) {
+                    const issue = refusalOf({ body: setOf(key, scope), objects: OBJECTS, userTextLocales: [tag] });
+                    expect(RuntimeAuthoringIssueSchema.safeParse(issue).success).toBe(true);
+                    const text = issue.userMessage!;
+                    expect(text, tag).toContain('Sales Manager');
+                    expect(text, tag).toContain('Deal');
+                    expect(text, tag).not.toMatch(/undefined|Scope\b|own_and|unit|hierarchy|sales_manager|opportunity/);
+                    said.push(text);
+                }
+            }
+            expect(new Set(said).size, tag).toBe(6);
+        }
+    });
+
+    it('a Chinese author reads the set, the object, the setting and the change to make, in Setup\'s words', () => {
+        expect(refusalOf({ objects: OBJECTS, userTextLocales: ['zh-CN', 'en'] }).userMessage).toBe(
+            '权限集“Sales Manager”中“Deal”的“记录范围（看）”设为“本部门及下级”，当前环境不支持这一档：'
+            + '拥有该权限集的人实际只能触及自己的记录。请改为“本人”或“全组织”。',
+        );
+    });
+
+    it('the workspace default answers for a locale outside the table, and English when no locale is stated', () => {
+        const english = refusalOf({ objects: OBJECTS }).userMessage;
+        expect(english).toBe(
+            'In permission set "Sales Manager", "Record scope (view)" for "Deal" is set to "Department and below", which this '
+            + 'environment does not support: people with this set would reach only their own records. Choose "Own" or '
+            + '"Whole organization" instead.',
+        );
+        expect(refusalOf({ objects: OBJECTS, userTextLocales: ['xx', 'de'] }).userMessage)
+            .toBe(refusalOf({ objects: OBJECTS, userTextLocales: ['de'] }).userMessage);
+        expect(refusalOf({ objects: OBJECTS, userTextLocales: ['xx'] }).userMessage).toBe(english);
+    });
+
+    it('a thing with no usable label is named by its API name; a batch draft of the object supplies its label', () => {
+        const unlabelled = refusalOf({
+            body: { ...managerSet(), label: ' ' },
+            objects: [{ name: 'opportunity', label: { en: 'Deal' } }],
+        }).userMessage;
+        expect(unlabelled).toContain('"sales_manager"');
+        expect(unlabelled).toContain('"opportunity"');
+        const pending = { objects: [{ name: 'opportunity', label: 'Bid', fields: {} }] };
+        expect(refusalOf({ objects: OBJECTS, pending }).userMessage).toContain('"Bid"');
+    });
+
+    it('a draft\'s warning carries the sentence in the request\'s language too', () => {
+        const [advisory] = judge({ state: 'draft', userTextLocales: ['zh-CN'] }).advisories;
+        expect(advisory!.severity).toBe('warning');
+        expect(advisory!.userMessage).toBe(HIERARCHY_SCOPE_USER_TEXT['zh-Hans']({
+            permissionSet: 'Sales Manager', object: 'opportunity', key: 'readScope', scope: 'unit_and_below',
+        }));
+    });
+
+    it('the language changes nothing but the sentence', () => {
+        const { userMessage: zh, ...zhRest } = refusalOf({ userTextLocales: ['zh-CN'] });
+        const { userMessage: en, ...enRest } = refusalOf();
+        expect(zh).not.toBe(en);
+        expect(zhRest).toEqual(enRest);
     });
 });

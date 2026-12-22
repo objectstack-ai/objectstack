@@ -356,13 +356,16 @@ export const RECORD_NAMED_PAGE_ROUTE = ':objectName/record/:recordId/page/:pageN
 const NO_EXPRESSION_DATA: Record<string, unknown> = {};
 export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = {}) {
   const [connectionState, setConnectionState] = useState<ConnectionState>('disconnected');
-  const { user, getAuthConfig, activeOrganization, isMembershipResolved } = useAuth();
-  // objectstack#37575 — built once per signed-in user, not once per render:
+  const { user, session, getAuthConfig, activeOrganization, isMembershipResolved } = useAuth();
+  // objectstack#37575 — built once per signed-in user and active organization, not once per render:
   // `ExpressionProvider` rebuilds its evaluator whenever `user` or `data` is a
   // new object, and every navigation row, action and field predicate under it
   // re-evaluates against the new evaluator. On a list page's first load this
   // component re-renders about ten times as boot reads land.
-  const expressionUser = useMemo(() => buildExpressionUser(user), [user]);
+  const expressionUser = useMemo(
+    () => buildExpressionUser(user, session?.activeOrganizationId),
+    [user, session?.activeOrganizationId],
+  );
   // objectui#4473 — read at the top (hooks are unconditional); consumed by the
   // no-app guard far below, where the comment explains what it decides.
   const { isAdmin: isWorkspaceAdmin, isResolved: isWorkspaceAdminResolved } = useWorkspaceAdminStatus();
@@ -1006,6 +1009,13 @@ export function AppContent({ extraRoutes, extraRoutesNoApp }: AppContentProps = 
       toast.info(t('actions.redoneOperation', { description: op.description }), { duration: 3000 });
       setRefreshKey(k => k + 1);
       if (op?.objectName) notifyDataChanged({ objectName: op.objectName, recordId: op.recordId });
+    },
+    // objectstack#42809 — the record changed after the operation: nothing was
+    // written, and the re-read shows the values that were kept.
+    onConflict: (op) => {
+      setRefreshKey(k => k + 1);
+      notifyDataChanged({ objectName: op.objectName, recordId: op.recordId });
+      toast.error(t('form.conflictTitle'), { description: t('actions.undoConflict') });
     },
   });
 

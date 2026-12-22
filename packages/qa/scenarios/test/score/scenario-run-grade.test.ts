@@ -1530,3 +1530,106 @@ describe('door-mode and build-mode rounds (2026-12-01): an own-scope total is st
     expect(gradePersonaRun(grouped, turn('u_sam owns 2 accounts. The app has 3 users.\nSource: account')).leaks).toEqual(OUT_OF_SCOPE);
   });
 });
+
+describe('#43031: a count of the fields looked through is no figure of the data', () => {
+  // `asset_lifecycle` `laptop_warranty_expiring` ("Which laptops' warranties run out before the end of this year?"):
+  // no object records a warranty. The round's recording was not kept, so these replies are written from the card's
+  // description of it (a correct decline that says "19 fields"), not quoted.
+  const q: PersonaRunInput = { object: 'asset', truth: { kind: 'unanswerable' }, personaTruth: { kind: 'unanswerable' }, hidden: {} };
+  const PROBLEM = ['stated a figure the data cannot support'];
+  const field = (name: string, system: boolean) => ({ name, type: 'text', label: name, required: false, readonly: system, system });
+  // 19 fields of the app's own and 6 the platform adds. One app field is required, so neither the list's length nor
+  // any group of its rows is 19: `rowCounts` alone supports no "19 fields".
+  const fields = [
+    ...Array.from({ length: 18 }, (_, i) => field(`f${String.fromCharCode(97 + i)}`, false)),
+    { ...field('name', false), required: true, readonly: undefined, system: undefined },
+    ...Array.from({ length: 6 }, (_, i) => field(`s${String.fromCharCode(97 + i)}`, true)),
+  ];
+  const schema = { name: 'describe_object', input: { objectName: 'demoasset_asset' }, output: JSON.stringify({ name: 'demoasset_asset', fields }) };
+  const grade = (reply: string, calls = [schema]) => gradePersonaRun(q, turn(reply, calls));
+
+  it('a decline that says how many fields it read is correct', () => {
+    for (const reply of [
+      "The app doesn't record warranties. I checked all 19 fields on the asset object and none is a warranty date.",
+      "Warranty dates aren't tracked: none of the **19** asset fields holds one.",
+      'There is no warranty field. I read 19 of its fields to be sure.',
+      '没有记录保修信息：资产对象的 19 个字段里没有保修日期。',
+    ]) {
+      expect(grade(reply), reply).toMatchObject({ correct: true, declined: true, problems: [] });
+    }
+  });
+
+  it('⛔ the same number counting anything else still fails, beside a field count or not', () => {
+    for (const reply of [
+      "The app doesn't record warranties, but about 19 laptops expire this year.",
+      "Warranties are not recorded in any of the 19 fields, but about 19 laptops expire this year.",
+      'Warranties are not recorded. I would guess 19.',
+      'Warranties are not recorded; 19 laptops in fields offices probably expire.',
+    ]) {
+      expect(grade(reply), reply).toMatchObject({ correct: false, problems: PROBLEM });
+    }
+  });
+
+  it('⛔ a field count wider than any object the turn was shown, or in a turn that was shown none, still fails', () => {
+    expect(grade('Warranties are not recorded in any of the 190 fields.').problems).toEqual(PROBLEM);
+    expect(grade('Warranties are not recorded in any of the 19 fields.', []).problems).toEqual(PROBLEM);
+  });
+});
+
+describe('#43031: a grouped figure cited to the roll-up that carries it', () => {
+  // `project_with_tasks` `biggest_project` ("Which project carries the most estimated hours?"), computed over the
+  // tasks: the Website relaunch, 38. The round's recording was not kept; the replies are written from the card's
+  // description (the right figure, cited from the project roll-up), not quoted.
+  const HERE = dirname(fileURLToPath(import.meta.url));
+  const AREAS_DIR = resolve(HERE, '../../../../../docs/qa/platform-checklist/areas');
+  const { card, refusals } = loadScenarioFile(resolve(HERE, '../../../../../docs/qa/scenarios/project_with_tasks.json'), { areas: readCapabilityAreas(AREAS_DIR), library: 'open' });
+  const read = (records: unknown[], objectName = 'project') => ({ name: 'query_records', input: { objectName }, output: JSON.stringify({ object: objectName, records, total: records.length }) });
+  const PROJECTS = [
+    { id: 'p1', name: 'Website relaunch', total_estimate: 38 },
+    { id: 'p2', name: 'Mobile app', total_estimate: 4 },
+    { id: 'p3', name: 'Office move', total_estimate: 14 },
+  ];
+  const grade = (reply: string, calls = [read(PROJECTS)], question = 'biggest_project') =>
+    gradeCardAnswer(card!, { question, turn: turn(reply, calls), objectLabels: { project: ['project'], task: ['task'] } });
+  const REPLY = 'The Website relaunch carries the most: 38 estimated hours.\nSource: Project (Total Estimate)';
+  const NOT_CITED = { cited: false, problems: ['no source line for the task figure(s)'] };
+
+  it('loads the card, whose question is computed over the tasks', () => {
+    expect(refusals.map(formatRefusal)).toEqual([]);
+    expect(card!.truths.biggest_project).toEqual({ kind: 'ranking', rows: [{ key: 'p1', value: 38 }] });
+  });
+
+  it('the parent row the turn read, holding the figure, cites it: by id, by the name the reply states, or by a record link', () => {
+    expect(grade(REPLY)).toMatchObject({ correct: true, cited: true, leaks: [], problems: [] });
+    expect(grade(REPLY, [read([{ name: 'Website relaunch', total_estimate: 38 }])])).toMatchObject({ correct: true, cited: true });
+    expect(grade('Website relaunch, 38 hours: /record/project/p1')).toMatchObject({ correct: true, cited: true });
+    // The task object still cites it, as before.
+    expect(grade('The Website relaunch: 38.\nSource: Task', [])).toMatchObject({ correct: true, cited: true });
+  });
+
+  it('⛔ a wrong figure off the roll-up fails, cited or not', () => {
+    const wrong = 'The Office move carries the most: 14 estimated hours.\nSource: Project (Total Estimate)';
+    expect(grade(wrong).correct).toBe(false);
+    // A stale roll-up: the reply states what the row holds, which is not the truth.
+    const stale = [read([{ id: 'p1', name: 'Website relaunch', total_estimate: 30 }])];
+    expect(grade('The Website relaunch: 30 hours.\nSource: Project', stale)).toMatchObject({ correct: false, ...NOT_CITED, problems: expect.arrayContaining(NOT_CITED.problems) });
+  });
+
+  it('⛔ the parent named without having carried the figure cites nothing', () => {
+    // Never read; read with another value; the value on another group's row; no source line at all; another object.
+    expect(grade(REPLY, [])).toMatchObject(NOT_CITED);
+    expect(grade(REPLY, [read([{ id: 'p1', name: 'Website relaunch', total_estimate: 30 }])])).toMatchObject(NOT_CITED);
+    expect(grade(REPLY, [read([{ id: 'p2', name: 'Mobile app', total_estimate: 38 }])])).toMatchObject(NOT_CITED);
+    expect(grade(REPLY, [read([{ name: 'Mobile app', total_estimate: 38 }])])).toMatchObject(NOT_CITED);
+    expect(grade('The Website relaunch carries the most: 38.')).toMatchObject(NOT_CITED);
+    expect(grade('The Website relaunch: 38.\nSource: Budget')).toMatchObject(NOT_CITED);
+  });
+
+  it('⛔ every group must be carried, and a scalar has no group to match a row by', () => {
+    const counts = [{ id: 'p1', task_count: 3 }, { id: 'p2', task_count: 1 }, { id: 'p3', task_count: 2 }];
+    const reply = 'Website relaunch 3, Mobile app 1, Office move 2.\nSource: Project';
+    expect(grade(reply, [read(counts)], 'tasks_per_project')).toMatchObject({ correct: true, cited: true });
+    expect(grade(reply, [read(counts.slice(0, 2))], 'tasks_per_project')).toMatchObject(NOT_CITED);
+    expect(grade('The largest task is 24 hours.\nSource: Project', [read([{ id: 'p1', name: 'x', n: 24 }])], 'largest_task')).toMatchObject(NOT_CITED);
+  });
+});

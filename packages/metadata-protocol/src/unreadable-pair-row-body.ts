@@ -1,19 +1,26 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * [ADR-0168 D4.7] The stored body of a pair adjustment row that does not
- * parse, as the doors below the item modules hold it: the repository's item
- * (`SysMetadataRepository#rowToItem`), the `_lock` gate (`item-lock.ts`) and
- * the generic doors' Setup-only judges. It depends on nothing, so each of them
- * can import it.
+ * [ADR-0168 D4.7] The stored body of a pair adjustment row that cannot be
+ * read (it does not parse, it is not an object, or it names no target), as
+ * the doors below the item modules hold it: the repository's item
+ * (`SysMetadataRepository#rowToItem`) and its no-op check, the `_lock` gate
+ * (`item-lock.ts`), the generic doors' Setup-only judges and the Setup object
+ * default-visibility write. It depends on nothing, so each of them can import
+ * it. Which bodies cannot be read is the item modules' own rule
+ * (`unreadableStoredObjectExtensionReason` and its two twins); the two are
+ * held equal by `protocol-unreadable-pair-row.test.ts`.
  *
  * Such a row is the pair's unreadable difference: the boot serves it closed
  * and names it, and the administrator repairs or deletes it. Its body is
- * served as {@link unreadableStoredBody}, an empty frozen object asked by
- * identity ({@link unreadableStoredBodyReason}), never a parse error thrown
- * out of a read, a delete or a Setup write. It declares no key: no lock, no
- * `sharingModel`, no set. A body of any other type that does not parse still
- * throws where it threw.
+ * served as {@link unreadableStoredBody}, a frozen object asked by identity
+ * ({@link unreadableStoredBodyReason}), never a parse error thrown out of a
+ * read, a delete or a Setup write. It declares no content: no `sharingModel`,
+ * no set, no field, so no door compares a write against a value the pair is
+ * not served. The one thing it keeps is an item lock (`_lock` and its
+ * siblings) a body that parses still declares: the `_lock` gate reads it, as
+ * for any row. A body of any other type that does not parse still throws
+ * where it threw.
  */
 
 /** The three stored adjustment shapes of ADR-0168 D3. */
@@ -27,9 +34,13 @@ export function isPairAdjustmentType(type: unknown): boolean {
 /** The bodies {@link unreadableStoredBody} made, each with why it cannot be read. */
 const UNREADABLE_BODIES = new WeakMap<object, string>();
 
-/** The body a pair row whose stored bytes do not parse is held as: empty, frozen, and known by identity. */
-export function unreadableStoredBody(reason: string): Record<string, unknown> {
-    const body = Object.freeze({}) as Record<string, unknown>;
+/**
+ * The body a pair row whose stored body cannot be read is held as: frozen,
+ * known by identity, and empty but for the item lock `stored` declares.
+ */
+export function unreadableStoredBody(reason: string, stored?: Record<string, unknown>): Record<string, unknown> {
+    const lock = Object.entries(stored ?? {}).filter(([key]) => key.startsWith('_lock'));
+    const body = Object.freeze(Object.fromEntries(lock)) as Record<string, unknown>;
     UNREADABLE_BODIES.set(body, reason);
     return body;
 }
@@ -46,15 +57,22 @@ export function bodyDoesNotParseReason(err: unknown): string {
 
 /**
  * A stored row's body (`metadata`, a string or an object), parsed: for a
- * pair adjustment row (`type`) whose bytes do not parse, the
- * {@link unreadableStoredBody}; for any other row, the parse error, thrown.
+ * pair adjustment row (`type`) whose body cannot be read, the
+ * {@link unreadableStoredBody}; for a row of any other type, the body as it
+ * parses, or the parse error, thrown.
  */
 export function storedPairRowDocument(type: string, row: { metadata?: unknown }): unknown {
-    if (typeof row.metadata !== 'string') return row.metadata;
-    if (!isPairAdjustmentType(type)) return JSON.parse(row.metadata);
+    if (!isPairAdjustmentType(type)) return typeof row.metadata === 'string' ? JSON.parse(row.metadata) : row.metadata;
+    let body: unknown;
     try {
-        return JSON.parse(row.metadata);
+        body = typeof row.metadata === 'string' ? JSON.parse(row.metadata) : row.metadata;
     } catch (err) {
         return unreadableStoredBody(bodyDoesNotParseReason(err));
     }
+    if (typeof body !== 'object' || body === null || Array.isArray(body)) return unreadableStoredBody('its body is not an object');
+    const { extend } = body as { extend?: unknown };
+    if (typeof extend !== 'string' || extend === '') {
+        return unreadableStoredBody('its body names no target (no `extend`)', body as Record<string, unknown>);
+    }
+    return body;
 }

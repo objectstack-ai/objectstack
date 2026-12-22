@@ -48,6 +48,10 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Accordé par",
         help: "L’utilisateur qui a accordé cet ensemble d’autorisations."
       },
+      granted_at_account_creation: {
+        label: "Attribué à la création du compte",
+        help: "Oui lorsque l’utilisateur a reçu cet ensemble d’autorisations à la création de son compte, par la création d’un utilisateur ou l’ajout d’utilisateurs SSO. Une telle attribution ne nécessite ni date de fin ni motif. La plateforme renseigne ce champ ; il est vide pour toute autre attribution et pour celles antérieures à cet enregistrement."
+      },
       valid_from: {
         label: "Valide à partir du",
         help: "L’attribution prend effet à ce moment. Laissez vide pour un effet immédiat. Elle commence à l’heure, sans tâche planifiée à attendre."
