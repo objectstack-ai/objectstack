@@ -21,7 +21,16 @@
 import React from 'react';
 import { useRecordContext } from '@object-ui/react';
 import { HistoryTimeline, type HistoryActionField, type HistoryEntry } from '../HistoryTimeline';
-import { activityActorName, activityImpersonatorName, composeImpersonatedActor, IMPERSONATED_ACTOR_FALLBACK } from './recordActivityFeed';
+import {
+  activityActorLine,
+  activityActorName,
+  activityAgentPerformer,
+  activityImpersonatorName,
+  composeImpersonatedActor,
+  AGENT_ACTOR_FALLBACK,
+  AGENT_RUN_FALLBACK,
+  IMPERSONATED_ACTOR_FALLBACK,
+} from './recordActivityFeed';
 import { useSafeTranslate } from '@object-ui/i18n';
 import { activityRowDetailsWithheld } from '@object-ui/core';
 
@@ -190,6 +199,12 @@ export const RecordHistoryRenderer: React.FC<RecordHistoryRendererProps> = ({
   const tt = useSafeTranslate();
   const impersonatedActorTemplate = tt('detail.impersonatedActor', IMPERSONATED_ACTOR_FALLBACK);
   const unknownUserLabel = tt('detail.unknownUser', 'Unknown');
+  const systemActorLabel = tt('detail.systemActor', 'System');
+  // An AI employee's write names the agent and the run in the reader's
+  // language, by the templates `record:activity` and the field history fill
+  // (objectstack#41776, objectstack#42232).
+  const agentActorTemplate = tt('detail.agentActor', AGENT_ACTOR_FALLBACK);
+  const agentRunTemplate = tt('detail.agentRun', AGENT_RUN_FALLBACK);
 
   const [fetched, setFetched] = React.useState<HistoryEntry[] | null>(null);
   const [selfLoading, setSelfLoading] = React.useState(false);
@@ -234,6 +249,19 @@ export const RecordHistoryRenderer: React.FC<RecordHistoryRendererProps> = ({
               // A write made from an impersonation session names the
               // administrator beside the user: 「Dev Admin 代王工操作」.
               user_name: (() => {
+                // An AI employee's write: 「AI 员工 工单摘要员（以 Dev Admin
+                // 身份） · 运行 run_7」, the one line the activity feed shows.
+                // A subject it cannot name reads as the timeline's own face
+                // for that row: System with no actor id, else Unknown.
+                if (activityAgentPerformer(r)) {
+                  return activityActorLine(
+                    r,
+                    activityActorId(r) == null ? systemActorLabel : unknownUserLabel,
+                    impersonatedActorTemplate,
+                    unknownUserLabel,
+                    { actor: agentActorTemplate, run: agentRunTemplate },
+                  );
+                }
                 const name = activityActorName(r);
                 const admin = activityImpersonatorName(r, unknownUserLabel);
                 return admin
@@ -251,7 +279,18 @@ export const RecordHistoryRenderer: React.FC<RecordHistoryRendererProps> = ({
       .catch(() => { if (!cancelled) setFetched([]); })
       .finally(() => { if (!cancelled) setSelfLoading(false); });
     return () => { cancelled = true; };
-  }, [canSelfFetch, dataSource, objectName, recordId, limit, impersonatedActorTemplate, unknownUserLabel]);
+  }, [
+    canSelfFetch,
+    dataSource,
+    objectName,
+    recordId,
+    limit,
+    impersonatedActorTemplate,
+    unknownUserLabel,
+    systemActorLabel,
+    agentActorTemplate,
+    agentRunTemplate,
+  ]);
 
   const entries: HistoryEntry[] = hostEntries ?? fetched ?? [];
   const loading = hostLoading ?? (canSelfFetch && fetched === null ? selfLoading || true : false);
