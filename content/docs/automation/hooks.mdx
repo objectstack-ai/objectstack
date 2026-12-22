@@ -358,8 +358,10 @@ What this means when you write a blocking handler:
   event on its own.
 
 A [flow](/docs/automation/flows#when-an-after-trigger-flow-runs) on a
-`record-after-*` trigger is not part of the unit: it runs once the unit commits,
-never when it rolls back, and whoever opened the unit waits for it.
+`record-after-*` trigger is not part of any unit in the table, the cascading
+delete included: it runs once the unit commits, never when it rolls back, and
+whoever opened the unit waits for it. What it looks up is the data as the whole
+unit left it, so a parent deleted in the same operation is not found.
 
 Before hooks carry no such caveat: they run before the write is issued, and
 throwing from one refuses the operation outright. A `before*` hook's own

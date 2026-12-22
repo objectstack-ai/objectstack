@@ -319,9 +319,11 @@ export function runAfterOpenUnitsCommit(
  * it. With none, `body` runs WHERE IT IS and is awaited here. That covers a
  * unit whose end this engine is never told of (a handle opened on the driver
  * directly): run outside it, `body` would wait for the connection that unit
- * holds, and the unit's owner for `body`. `body` handles its own failures: at
- * the commit a throw is swallowed with no log. ⛔ Never route work there that
- * must commit or roll back with the caller's unit.
+ * holds, and the unit's owner for `body`. It also covers the handle of a unit
+ * this engine did open, passed explicitly from another async context: `body`
+ * then runs inside that unit, even one that later rolls back. `body` handles
+ * its own failures: at the commit a throw is swallowed with no log. ⛔ Never
+ * route work there that must commit or roll back with the caller's unit.
  */
 export function runAwaitedAfterOpenUnitsCommit(
   txStore: Pick<AsyncLocalStorage<QueuedUnitEntry | undefined>, 'getStore' | 'exit'> | undefined,
