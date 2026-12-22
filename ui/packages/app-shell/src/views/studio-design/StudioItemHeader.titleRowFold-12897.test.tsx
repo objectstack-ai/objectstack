@@ -25,6 +25,11 @@
  * a pair's edits are saved) sits under the title row, never in it: a note as
  * wide as the row leaves the fold as it was. The stub gives the note its width
  * wherever it is, so a note drawn inside the row takes the title's room.
+ *
+ * objectstack#42964 (the own-line describe block) — once both stages are taken
+ * and the title is still short, the actions take a line under it. The stub
+ * then draws their box as wide as the row and gives the title what the first
+ * line leaves; each action answers its own width, which the header reads.
  */
 
 import '@testing-library/jest-dom/vitest';
@@ -76,6 +81,11 @@ const labelsShown = () => !document.querySelector('[data-fold="labels"]');
 const labelledWidth = () =>
   document.querySelectorAll('[data-studio-fold-label]').length * (ACTION_GLYPH + (labelsShown() ? ACTION_LABEL : 0));
 const actionsWidth = () => chipWidth() + OPEN_IN_DATA + toolsWidth() + ownMoreWidth() + labelledWidth();
+/** objectstack#42964 — ‹ ›, and whether the actions are on a line of their own. */
+const PAGER = 64;
+const pagerWidth = () => (screen.queryByTestId('probe-pager') ? PAGER : 0);
+const ownLine = () => !!document.querySelector('[data-own-line]');
+const inActions = (el: Element) => !!el.parentElement?.matches('[data-slot="item-actions"]');
 /** The kind chip, while the row holds it (objectstack#29693: it can fold into the menu). */
 const kindChipWidth = () => {
   const chip = screen.queryByTestId('hdr-kind-chip');
@@ -88,7 +98,13 @@ const noteInRowWidth = () => {
 };
 /** The title's box: what the row leaves it, capped at its text. */
 const titleBox = () =>
-  Math.max(0, Math.min(TITLE_TEXT, layout.row - ICON - kindChipWidth() - actionsWidth() - noteInRowWidth()));
+  Math.max(
+    0,
+    Math.min(
+      TITLE_TEXT,
+      layout.row - ICON - kindChipWidth() - pagerWidth() - (ownLine() ? 0 : actionsWidth()) - noteInRowWidth(),
+    ),
+  );
 
 beforeEach(() => {
   layout.row = 632;
@@ -122,7 +138,14 @@ beforeEach(() => {
         // with no stylesheet here it is a box as wide as the chips it holds.
         if (this.dataset.slot === 'identity-chips') return rect(kindChipWidth());
         if (this.tagName === 'SPAN') return rect(ICON);
-        if (this.tagName === 'DIV') return rect(actionsWidth());
+        if (this.dataset.slot === 'item-pager') return rect(PAGER);
+        if (this.tagName === 'DIV') return rect(ownLine() ? layout.row : actionsWidth() + pagerWidth());
+      }
+      if (inActions(this)) {
+        // objectstack#42964 — the actions one by one, read while they are on their own line.
+        if (this.dataset.testid === 'probe-pager') return rect(PAGER);
+        if (this.querySelector('[data-studio-fold-label]')) return rect(ACTION_GLYPH + (labelsShown() ? ACTION_LABEL : 0));
+        if (this.textContent === 'Open in Data') return rect(OPEN_IN_DATA);
       }
       return realRect.call(this);
     }),
@@ -259,7 +282,13 @@ function FoldingLeaf({
   onToggle = () => {},
   kind = 'View',
   note,
+  pager = false,
+  bare = false,
 }: {
+  /** objectstack#42964 — the header has ‹ ›. */
+  pager?: boolean;
+  /** objectstack#42964 — no chip and no tools: nothing the first two stages could fold. */
+  bare?: boolean;
   /** What the kind chip holds: its word, or (objectstack#29692) the override mark. */
   kind?: React.ReactNode;
   onOpen?: (id: string) => void;
@@ -277,10 +306,13 @@ function FoldingLeaf({
       title={TITLE}
       titleProps={{ 'data-testid': 'hdr-title', title: INTERNAL_ID }}
       chips={
-        <span className={STUDIO_KIND_CHIP} data-testid="hdr-kind-chip">
-          {kind}
-        </span>
+        bare ? undefined : (
+          <span className={STUDIO_KIND_CHIP} data-testid="hdr-kind-chip">
+            {kind}
+          </span>
+        )
       }
+      pager={pager ? <div data-testid="probe-pager">‹ ›</div> : undefined}
       foldMenu={foldMenu ? { label: 'More', testId: 'hdr-more' } : undefined}
       note={note}
       tabs={<button type="button">Fields</button>}
@@ -288,7 +320,7 @@ function FoldingLeaf({
         <>
           {labelled && <StudioCustomizeButton block={null} baseLabel="HotCRM" locale="en" onCustomize={onCustomize} />}
           {labelled && <FlowLedgerSwitch checked reading="on" busy={false} locale="en" onToggle={onToggle} />}
-          <ProbeTools onOpen={onOpen} />
+          {!bare && <ProbeTools onOpen={onOpen} />}
           <button type="button">Open in Data</button>
         </>
       }
@@ -410,12 +442,14 @@ describe('the fold order: chips and tools, then labels, then the title (objectst
     expect(titleBox()).toBeGreaterThanOrEqual(READABLE);
   });
 
-  it('the title is cut last: at 300 px both stages are taken and the ⋯ stays in the row', () => {
-    layout.row = 300;
+  it('the title is cut last: at 180 px every step is taken, the ⋯ is there, and the tooltip says the title whole', () => {
+    layout.row = 180;
     render(<FoldingLeaf labelled />);
     expect(actions()).toHaveAttribute('data-fold', 'labels');
+    expect(actions()).toHaveAttribute('data-own-line');
     expect(screen.getByTestId('hdr-more')).toBeInTheDocument();
-    expect(titleBox()).toBeLessThan(READABLE);
+    // The first line leaves 180 − 32 = 148 px of the title's 178.
+    expect(titleBox()).toBeLessThan(TITLE_TEXT);
     expect(screen.getByTestId('hdr-title')).toHaveAttribute('title', `${TITLE}\n${INTERNAL_ID}`);
   });
 
@@ -458,6 +492,84 @@ describe('the fold order: chips and tools, then labels, then the title (objectst
     expect(entry).toHaveAttribute('role', 'menuitem');
     fireEvent.click(entry);
     expect(screen.getByRole('menu')).toBeInTheDocument();
+  });
+});
+
+describe('the last step: the actions take a line under the title (objectstack#42964)', () => {
+  let rangeSpy: { mockRestore: () => void } | null = null;
+  beforeEach(() => {
+    rangeSpy = vi.spyOn(Range.prototype, 'getBoundingClientRect').mockImplementation(() => rect(READABLE));
+  });
+  afterEach(() => {
+    rangeSpy?.mockRestore();
+    rangeSpy = null;
+  });
+
+  const titleRow = () => screen.getByTestId('hdr-title').parentElement as HTMLElement;
+  const actions = () => titleRow().querySelector<HTMLElement>('[data-slot="item-actions"]')!;
+  const pager = () => screen.getByTestId('probe-pager');
+
+  it('at 300 px, with both stages taken and the title still short, the actions move under it and the title keeps its line', () => {
+    layout.row = 300;
+    render(<FoldingLeaf labelled />);
+    // On one line: 300 − 32 − 2 × 28 − 137 − 32 = 43 px of the title's 120 readable.
+    expect(actions()).toHaveAttribute('data-own-line');
+    expect(actions()).toHaveClass('basis-full', 'flex-wrap');
+    expect(titleRow()).toHaveClass('flex-wrap');
+    expect(titleBox()).toBe(TITLE_TEXT);
+    // The same actions, all there: the menu too.
+    expect(actions()).toContainElement(screen.getByText('Open in Data'));
+    expect(actions()).toContainElement(screen.getByTestId('hdr-more'));
+  });
+
+  it('‹ › leads the actions on one line, and stays beside the title when they move', () => {
+    render(<FoldingLeaf pager />);
+    expect(actions().firstElementChild).toBe(pager());
+    expect(actions()).not.toHaveAttribute('data-own-line');
+    // Folded: 380 − 32 − 64 − 137 − 32 = 115 px, short of 120.
+    resizeRow(380);
+    expect(actions()).toHaveAttribute('data-own-line');
+    expect(actions()).not.toContainElement(pager());
+    expect(titleRow()).toContainElement(pager());
+    expect(pager().compareDocumentPosition(actions()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('they come back beside the title once it keeps its width there: one line again at 430 px, everything whole at 700 px', () => {
+    render(<FoldingLeaf labelled />);
+    resizeRow(300);
+    expect(actions()).toHaveAttribute('data-own-line');
+    // 430 − 32 − 56 − 137 − 32 = 173 px beside the icon-only actions.
+    resizeRow(430);
+    expect(actions()).not.toHaveAttribute('data-own-line');
+    expect(actions()).toHaveAttribute('data-fold', 'labels');
+    expect(titleRow()).not.toHaveClass('flex-wrap');
+    resizeRow(700);
+    expect(actions()).not.toHaveAttribute('data-fold');
+    expect(screen.getByTestId('hdr-kind-chip')).toBeInTheDocument();
+  });
+
+  it('a row with nothing to fold goes straight to two lines, and back', () => {
+    render(<FoldingLeaf bare />);
+    resizeRow(270);
+    // 270 − 32 − 137 = 101 px of title on one line.
+    expect(actions()).toHaveAttribute('data-own-line');
+    resizeRow(300);
+    expect(actions()).not.toHaveAttribute('data-own-line');
+    expect(actions()).not.toHaveAttribute('data-fold');
+  });
+
+  it('CONTROL: at the row where the title keeps exactly its readable width, the actions stay beside it', () => {
+    layout.row = 377;
+    render(<FoldingLeaf labelled />);
+    // 377 − 32 − 56 − 137 − 32 = 120 px.
+    expect(actions()).toHaveAttribute('data-fold', 'labels');
+    expect(actions()).not.toHaveAttribute('data-own-line');
+  });
+
+  it('CONTROL: a header whose pillar names no fold menu keeps one line at any width', () => {
+    layout.row = 200;
+    render(<FoldingLeaf foldMenu={false} />);
+    expect(actions()).not.toHaveAttribute('data-own-line');
   });
 });
 
