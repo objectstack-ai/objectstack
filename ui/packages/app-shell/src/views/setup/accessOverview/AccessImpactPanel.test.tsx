@@ -347,6 +347,80 @@ describe('[#41802] the linkage notices, one sentence per code', () => {
   });
 });
 
+/**
+ * objectstack#43018. The answers are the door's own shape, as measured on the
+ * real platform objects: a rule written for every object, added, answers `*`
+ * for the objects no rule limited, and one entry per object whose own default
+ * row scope it replaces: an object of the app, and the system objects.
+ */
+describe('[#43018] a rule written for every object is one notice', () => {
+  const SET = ['showcase_contributor'];
+  const APP_OBJECT = 'showcase_task';
+  const SYSTEM = ['sys_account', 'sys_jwks', 'sys_team_member'];
+  const entries = (objects: readonly string[]) => objects.map((object) => ({ object, permissionSets: SET }));
+  const changed = (object: string, people = 1, permissionSets = SET) => notice('record_rules_changed', { object, permissionSets, people });
+  const every = (code: 'record_rule_limits_records' | 'record_rule_lifted') => notice(code, { object: '*', permissionSets: SET, people: 1 });
+  const ruled = (notices: AccessImpactAnswer['notices'], lost: readonly string[], gained: readonly string[]) => answer({
+    total: 1,
+    counts: { holders: 1, unchanged: 0, unchangedStillAllowed: 0, changedStillAllowed: 0 },
+    people: [person({
+      userId: 'u_li', name: '李娜',
+      lost: { ...empty, recordRules: entries(lost) }, gained: { ...empty, recordRules: entries(gained) },
+    })],
+    notices,
+  });
+  const OWN = [APP_OBJECT, ...SYSTEM];
+  const ADDED = ruled(
+    [every('record_rule_limits_records'), changed(APP_OBJECT), changed('sys_account', 1), changed('sys_jwks', 1), changed('sys_team_member', 3)],
+    ['*', ...OWN], OWN,
+  );
+
+  it.each([
+    ['en',
+      'On 3 system objects, the rules that limit which records people can see change with permission set "Showcase Contributor". People who may no longer see some of the records they see today: at most 3 on any one of them.',
+      'sys_account (1), sys_jwks (1), sys_team_member (3)',
+      '李娜 — may see different records of 任务, 3 system objects than today; may see fewer records of every other object.'],
+    ['zh-CN',
+      '在 3 个系统对象上，限定能看到哪些记录的规则会随权限集「Showcase Contributor」改变。其中每个对象最多有 3 人保存后可能看不到现在能看到的一部分记录。',
+      'sys_account（1 人）、sys_jwks（1 人）、sys_team_member（3 人）',
+      '李娜 —— 能看到的任务、3 个系统对象的记录可能和现在不同；能看到的其他各对象记录可能变少。'],
+  ])('added: system objects are counted in it with their names kept, and the app object is named (%s)', async (locale, sentence, names, line) => {
+    held.locale = locale;
+    await draw(ADDED);
+    const [one, own, ...rest] = screen.getAllByTestId('access-impact-notice');
+    expect(rest).toEqual([]);
+    expect(one).toHaveAttribute('data-code', 'record_rule_limits_records');
+    expect(within(one).getByTestId('access-impact-system-objects')).toHaveTextContent(sentence);
+    expect(within(one).getByTestId('access-impact-system-names')).toHaveTextContent(names);
+    expect(own).toHaveAttribute('data-code', 'record_rules_changed');
+    expect(own).toHaveTextContent('任务');
+    expect(own.className).toContain('warning');
+    expect(lines()).toEqual([line]);
+  });
+
+  it('taken off: the notice that some see more is drawn as a warning, for the system objects where they may see fewer', async () => {
+    held.locale = 'en';
+    await draw(ruled([every('record_rule_lifted'), ...OWN.map((o) => changed(o))], OWN, ['*', ...OWN]));
+    const [one, own, ...rest] = screen.getAllByTestId('access-impact-notice');
+    expect(rest).toEqual([]);
+    expect(one).toHaveAttribute('data-code', 'record_rule_lifted');
+    expect(one.className).toContain('warning');
+    expect(own).toHaveTextContent('任务');
+    expect(lines()).toEqual(['李娜 — may see different records of 任务, 3 system objects than today; may see more records of every other object.']);
+  });
+
+  it.each([
+    ['no rule for every object is part of the change', [changed('sys_account'), changed('sys_jwks')], 2],
+    ['their rules come from another set', [every('record_rule_limits_records'), changed('sys_account', 1, ['showcase_ops']), changed('sys_jwks', 1, ['showcase_ops'])], 3],
+    ['there is only one', [every('record_rule_limits_records'), changed('sys_account')], 2],
+  ])('system objects keep a notice each where %s', async (_what, notices, drawn) => {
+    await draw(ruled(notices, notices.map((n) => String(n.params.object)), []));
+    expect(screen.getAllByTestId('access-impact-notice')).toHaveLength(drawn);
+    expect(screen.queryByTestId('access-impact-system-objects')).toBeNull();
+    expect(screen.getAllByTestId('access-impact-notice').map((n) => n.textContent).join()).toContain('sys_account');
+  });
+});
+
 describe('[#41802] the read never blocks: failure, refusal and slowness', () => {
   it('a failed read says the list could not be computed', async () => {
     render(<AccessImpactPanel change={CHANGE} read={async () => ({ ok: false, reason: 'HTTP 503' })} />);

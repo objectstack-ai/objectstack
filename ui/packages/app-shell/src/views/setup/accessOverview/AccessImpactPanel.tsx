@@ -17,7 +17,9 @@
  *    still shown, S37 delegated list, S39 external members, a set to add that
  *    resolves nothing, a change to the row-level rules that limit what people
  *    see of an object), and the changed sets whose row-level rules the
- *    answer does not evaluate.
+ *    answer does not evaluate. A rule written for every object is one notice:
+ *    the system objects whose own rules it replaces are counted in it, their
+ *    names one tap away, and every other object keeps a notice of its own.
  *
  * Every sentence is read from the door's fields; the panel decides nothing
  * and derives no provenance of its own (risk R1). An answer that does not
@@ -39,6 +41,7 @@ import {
   type AccessImpactPersonParsed,
   type AccessImpactRequest,
 } from '@objectstack/spec/security';
+import { hasPlatformObjectPrefix } from '@objectstack/spec/browser-safe';
 import { apiBase } from '../../../utils/apiBase.js';
 import { useAccessOverviewCopy, type AccessOverviewCopyKey } from './accessOverviewCopy.js';
 
@@ -160,6 +163,53 @@ function objectParts(objects: ReadonlyArray<{ object: string; cells: readonly st
 /** An object a row-level rule is written for; `*` is a rule written for every object. */
 const ruledObject = (name: string, c: Copy, l: ImpactLabels) => (name === '*' ? c('impact.everyObject') : l.object(name));
 
+/** An object whose row-level rules a change alters, and the sets that carry the rules. */
+interface RuledObject {
+  readonly object: string;
+  readonly permissionSets: readonly string[];
+}
+
+/** Whether `every` is an entry for every object that also answers for `rule`: its sets carry the rules of it. */
+const answersFor = (every: RuledObject, rule: RuledObject): boolean =>
+  every.object === '*' && rule.permissionSets.every((set) => every.permissionSets.includes(set));
+
+/**
+ * The system objects said as a count: two or more, beside an entry for every
+ * object (`*`) whose sets include theirs, so the rule written for every object
+ * is what reaches them. Any other object, and one system object alone, is named.
+ */
+function countedSystemObjects<T extends RuledObject>(rules: readonly T[], beside: readonly RuledObject[]): T[] {
+  const counted = rules.filter((r) => hasPlatformObjectPrefix(r.object) && beside.some((e) => answersFor(e, r)));
+  return counted.length > 1 ? counted : [];
+}
+
+/**
+ * What a change of row-level rules does to the records a person sees, one
+ * clause per direction. The clause about every object comes last, as "every
+ * other object" where the line already said something else of one.
+ */
+function recordRuleClauses(person: AccessImpactPersonParsed, c: Copy, l: ImpactLabels): string[] {
+  const [fewer, more] = [person.lost.recordRules ?? [], person.gained.recordRules ?? []];
+  const both = fewer.filter((r) => more.some((m) => m.object === r.object));
+  const only = (rules: typeof fewer) => rules.filter((r) => !both.some((x) => x.object === r.object));
+  const isEvery = (r: RuledObject) => r.object === '*';
+  const others = [...fewer, ...more].some((r) => !isEvery(r));
+  // Only objects of `lost` are counted: each has a notice, and the notice holds the names.
+  const counted = countedSystemObjects(fewer, [...fewer, ...more]);
+  const words = (rules: typeof fewer) => {
+    const system = rules.filter((r) => counted.includes(r));
+    return [
+      ...rules.filter((r) => !isEvery(r) && !system.includes(r)).map((r) => l.object(r.object)),
+      ...(system.length > 0 ? [c('impact.systemObjects', { n: system.length })] : []),
+      ...(rules.some(isEvery) ? [c(others ? 'impact.everyOtherObject' : 'impact.everyObject')] : []),
+    ].join(c('impact.sep'));
+  };
+  return ([['impact.seeFewer', only(fewer)], ['impact.seeMore', only(more)], ['impact.seeOther', both]] as const)
+    .filter(([, rules]) => rules.length > 0)
+    .sort(([, a], [, b]) => Number(a.some(isEvery)) - Number(b.some(isEvery)))
+    .map(([key, rules]) => c(key, { objects: words(rules) }));
+}
+
 const quoted = (names: readonly string[], c: Copy) => names.map((name) => c('impact.quoted', { name })).join(c('impact.sep'));
 
 /** What a delta (or a remaining source) gives, as the parts after 「将不能」/「将能」/「仍能」. */
@@ -233,13 +283,7 @@ export function personImpactDetail(
     );
   }
   // The row-level rules on an object they read change: which records that shows or hides is not known.
-  const [fewer, more] = [person.lost.recordRules ?? [], person.gained.recordRules ?? []];
-  const both = fewer.filter((r) => more.some((m) => m.object === r.object));
-  const ruled = (rules: typeof fewer) => rules.map((r) => ruledObject(r.object, c, l)).join(c('impact.sep'));
-  const only = (rules: typeof fewer) => rules.filter((r) => !both.some((x) => x.object === r.object));
-  if (only(fewer).length > 0) clauses.push(c('impact.seeFewer', { objects: ruled(only(fewer)) }));
-  if (only(more).length > 0) clauses.push(c('impact.seeMore', { objects: ruled(only(more)) }));
-  if (both.length > 0) clauses.push(c('impact.seeOther', { objects: ruled(both) }));
+  clauses.push(...recordRuleClauses(person, c, l));
   const removed = new Set(change.permissionSetsRemoved ?? []);
   for (const r of person.remaining) {
     // Unchanged because another position carries the very set taken off (S23 张伟).
@@ -314,6 +358,30 @@ export function noticeSentence(
 const WARNING_NOTICES: ReadonlySet<AccessImpactNoticeCode> = new Set([
   'external_member_holders', 'record_rule_limits_records', 'record_rules_changed',
 ]);
+
+type Notice = AccessImpactAnswerParsed['notices'][number];
+
+/** One system object of a notice for every object, and how many people may see fewer of its records. */
+interface SystemObjectChange extends RuledObject {
+  readonly people: number;
+}
+
+/**
+ * The notices as they are drawn. The changes a rule written for every object
+ * makes to system objects' own rules join that rule's one notice; nothing is
+ * dropped, and an object of an app keeps its own notice.
+ */
+function drawnNotices(notices: readonly Notice[]): Array<{ notice: Notice; system: SystemObjectChange[] }> {
+  const read = (notice: Notice) => ({
+    notice, object: str(notice.params.object), permissionSets: strings(notice.params.permissionSets), people: num(notice.params.people),
+  });
+  const every = notices.filter((n) => n.code.startsWith('record_rule')).map(read).filter((r) => r.object === '*');
+  const counted = countedSystemObjects(notices.filter((n) => n.code === 'record_rules_changed').map(read), every);
+  const joins = (r: RuledObject) => every.find((e) => answersFor(e, r))?.notice;
+  return notices
+    .filter((notice) => !counted.some((r) => r.notice === notice))
+    .map((notice) => ({ notice, system: counted.filter((r) => joins(r) === notice) }));
+}
 
 type PanelState =
   | { state: 'loading' }
@@ -393,7 +461,8 @@ export function AccessImpactPanel({ change, labels, omitNotices, read = readAcce
   const { answer, people } = panel;
   const holders = answer.counts.holders;
   const omitted = new Set(omitNotices ?? []);
-  const notices = answer.notices.filter((n) => !omitted.has(n.code));
+  const notices = drawnNotices(answer.notices.filter((n) => !omitted.has(n.code)));
+  const l = labelsWithDefaults(labels);
   return (
     <section className="space-y-1.5 text-sm" data-testid="access-impact" data-state="ready">
       <h3 className="text-xs font-medium text-muted-foreground">{c('impact.title')}</h3>
@@ -455,23 +524,38 @@ export function AccessImpactPanel({ change, labels, omitNotices, read = readAcce
           {c('impact.floor')}
         </p>
       )}
-      {notices.map((notice, i) => (
-        <p
+      {notices.map(({ notice, system }, i) => (
+        <div
           key={`${notice.code}:${i}`}
           className={
-            WARNING_NOTICES.has(notice.code)
+            WARNING_NOTICES.has(notice.code) || system.length > 0
               ? 'rounded-md border border-warning/30 bg-warning-subtle px-3 py-2 font-medium text-warning-subtle-foreground'
               : undefined
           }
           data-testid="access-impact-notice"
           data-code={notice.code}
         >
-          {noticeSentence(notice, c, labels)}
-        </p>
+          <p>{noticeSentence(notice, c, labels)}</p>
+          {system.length > 0 && (
+            <>
+              <p className="mt-1" data-testid="access-impact-system-objects">
+                {c('impact.notice.systemObjects', {
+                  n: system.length,
+                  sets: quoted([...new Set(system.flatMap((r) => r.permissionSets))].sort().map(l.set), c),
+                  people: Math.max(...system.map((r) => r.people)),
+                })}
+              </p>
+              <details className="mt-1 text-xs font-normal" data-testid="access-impact-system-names">
+                <summary className="cursor-pointer py-1">{c('impact.systemObjectNames')}</summary>
+                {system.map((r) => c('impact.systemObjectPeople', { object: l.object(r.object), people: r.people })).join(c('impact.sep'))}
+              </details>
+            </>
+          )}
+        </div>
       ))}
       {answer.rowLevelRules.permissionSets.length > 0 && (
         <p className="text-muted-foreground" data-testid="access-impact-row-level">
-          {c('impact.rowLevel', { sets: quoted(answer.rowLevelRules.permissionSets.map(labelsWithDefaults(labels).set), c) })}
+          {c('impact.rowLevel', { sets: quoted(answer.rowLevelRules.permissionSets.map(l.set), c) })}
         </p>
       )}
     </section>
