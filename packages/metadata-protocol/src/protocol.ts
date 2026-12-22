@@ -7912,13 +7912,11 @@ export class ObjectStackProtocolImplementation implements
      * publish and the draft discard naming none. `packageId` is that draft's
      * binding, `null` for the package-unbound draft alone.
      *
-     * An `ambiguous` address (two or more packages) serves the
-     * package-unbound draft `headAt` answers there. `bestEffort` marks that
-     * address: with no package-unbound draft stored, [#42621, #42667] the
-     * draft's holders decide (`judgeAmbiguousDraftHolders`). Two or more
-     * ENABLED packages are refused (409) naming them, one is served at its
-     * address under its `version`, and none (only disabled packages hold
-     * drafts) is no pending draft. No first match is left (ADR-0048 §3.3).
+     * An `ambiguous` address (`bestEffort`: two or more packages) serves the
+     * package-unbound draft `headAt` answers there. With none stored, [#42621,
+     * #42667] the holders decide (`judgeAmbiguousDraftHolders`): two or more
+     * ENABLED are refused (409), one is served under its `version`, none is no
+     * pending draft. No first match is left (ADR-0048 §3.3).
      *
      * Before, the read took its content from the item's ACTIVE rows
      * ({@link packagelessReadAddress}). Over an item never published into a
