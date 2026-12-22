@@ -3,6 +3,10 @@
 import { z } from 'zod';
 import { lazySchema } from '../shared/lazy-schema';
 
+// Declared in the zod-free `./loose-metadata-item`, so a browser's first load reads
+// them without this schema module (`@objectstack/spec/browser-safe`).
+export { isLooseMetadataItem, isPackageLessMetadataItem } from './loose-metadata-item';
+
 /**
  * ## `GET /api/v1/meta/_loose-counts` — how many items belong to no package (#42690)
  *
