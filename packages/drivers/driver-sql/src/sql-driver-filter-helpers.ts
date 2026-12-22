@@ -70,6 +70,7 @@ import {
 } from './sql-driver-oracle-dialect.js';
 import type { OracleUuidBindingRole } from './sql-driver-oracle-dialect.js';
 import { jsonMembershipUnsupportedOnOracleError } from './sql-driver-predicate-emitters.js';
+import { oneTypeList, presentRecordKey } from './exact-integer-read.js';
 import type { ReadPresentationKind } from './sql-driver-top-level.js';
 import type { SqlDriver } from './sql-driver.js';
 import { isDateOnInstantColumn, mysqlCalendarDaySql, sqliteCalendarDaySql, utcCalendarDaySql } from './date-on-instant-column.js';
@@ -184,9 +185,12 @@ export class FilterHelpersFacet {
   }
 
   /** The body of `SqlDriver#coerceFilterValue`; the method's docblock there is its contract. */
-  static coerceFilterValue(this: Pick<FilterHelpersHost, 'booleanFields' | 'coerceFilterValue' | 'isMssql' | 'isOracle' | 'isSqlite' | 'oracleRawUuidFieldsByObject' | 'oracleUuidBinding' | 'storageDatetimeValue' | 'temporalFieldKind' | 'toDateOnly'>, table: string | null, field: string, value: any): any {
+  static coerceFilterValue(this: Pick<FilterHelpersHost, 'booleanFields' | 'coerceFilterValue' | 'isMssql' | 'isMysql' | 'isOracle' | 'isSqlite' | 'oracleRawUuidFieldsByObject' | 'oracleUuidBinding' | 'storageDatetimeValue' | 'temporalFieldKind' | 'toDateOnly'>, table: string | null, field: string, value: any): any {
     if (value == null || !table) return value;
-    if (Array.isArray(value)) return value.map((v) => this.coerceFilterValue(table, field, v));
+    if (Array.isArray(value)) {
+      const members = value.map((v) => this.coerceFilterValue(table, field, v));
+      return this.isMysql ? oneTypeList(members) : members;
+    }
 
     // [#35341] A boolean comparand against a declared scalar boolean column is
     // bound the way `formatInput` binds the write (`sqliteBooleanBinding`), so
@@ -315,7 +319,7 @@ export class FilterHelpersFacet {
     // node-postgres and by mysql2, so `aggregate()` / `distinct()` would present
     // a declared numeric field as a string on exactly the dialects `find()` now
     // presents it as a number. One class, one answer, on every door.
-    if (this.numericFields[table]?.includes(field)) return 'number';
+    if (this.numericFields[table]?.includes(field)) return field === 'id' ? 'record_key' : 'number';
     return null;
   }
 
@@ -358,6 +362,9 @@ export class FilterHelpersFacet {
         // `AGGREGATE_ANSWER_KIND`, so the analytics native-SQL face presents
         // a count or a total with this same function.
         return presentAsNumber(value);
+      case 'record_key':
+        // A numeric `id`, as `formatOutput` presents it on a `find()` row.
+        return presentRecordKey(value);
     }
   }
 

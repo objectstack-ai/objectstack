@@ -24,6 +24,8 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+// Loaded here, outside the clocked bodies (the clocked-window rule of `check-test-source-alias.mjs`).
+import '@objectstack/driver-sql';
 import { CODE_DEFINED_CREDENTIAL_ROUTE } from '@objectstack/spec/data';
 import {
   DatasourceConnectionService,
@@ -197,6 +199,61 @@ describe('the slot — read only for a code-defined name on the declared connect
     const { svc, read } = service({ codeNames: ['default'] });
     await svc.connect({ name: 'default', driver: 'sqlite', config: { filename: ':memory:' } }, { ...BOOT, asDefault: true });
     expect(read).not.toHaveBeenCalled();
+  });
+});
+
+describe('a `default` the host resolved from a code-declared datasource', () => {
+  const PRIMARY: ConnectableDatasource = { name: 'default', driver: 'postgres', config: { url: 'postgres://svc@db/app' }, bootCritical: true };
+  const AS_WAREHOUSE = { ...BOOT, asDefault: true, credentialDatasource: 'warehouse' };
+
+  it('reads the slot of the DECLARED name, and only that one', async () => {
+    const { svc, read, seen } = service({ codeNames: ['warehouse', 'default'] });
+    await svc.connect(PRIMARY, AS_WAREHOUSE);
+    expect(read.mock.calls).toEqual([['OS_DATASOURCE_WAREHOUSE_PASSWORD']]);
+    expect(seen).toEqual([{ name: 'default', secret: VALUE }]);
+  });
+
+  it('keeps the guards: provenance, the declared trigger, a declared credential', async () => {
+    const outside = service({ codeNames: ['default'] });
+    await outside.svc.connect(PRIMARY, AS_WAREHOUSE);
+    expect(outside.read).not.toHaveBeenCalled();
+
+    const admin = service();
+    await admin.svc.connect(PRIMARY, { ...AS_WAREHOUSE, context: { origin: 'runtime', trigger: 'runtime-admin' } });
+    expect(admin.read).not.toHaveBeenCalled();
+
+    const declared = service({ secrets: { resolve: async () => 'declared-secret' } });
+    await declared.svc.connect({ ...PRIMARY, external: { credentialsRef: 'sys_secret:1' } }, AS_WAREHOUSE);
+    expect(declared.read).not.toHaveBeenCalled();
+    expect(declared.seen[0]?.secret).toBe('declared-secret');
+  });
+
+  it('is ignored without `asDefault`: a datasource never reads the slot of another', async () => {
+    const { svc, read } = service({ codeNames: ['warehouse'] });
+    await svc.connect({ ...warehouse, name: 'other' }, { ...BOOT, credentialDatasource: 'warehouse' });
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('and the same datasource connected under its own name share one variable: no collision', async () => {
+    const { svc, seen } = service();
+    await svc.connect(PRIMARY, AS_WAREHOUSE);
+    expect((await svc.connect(warehouse, BOOT)).status).toBe('connected');
+    expect(seen.map((s) => s.secret)).toEqual([VALUE, VALUE]);
+  });
+
+  it('a refused login names the variable when it is unset, and the switch too when the host left it off', async () => {
+    const reasonOf = async (opts: Parameters<typeof service>[0]) => {
+      const { svc, lines } = service({ ...opts, connectFails: true });
+      const reason = await svc.connect(PRIMARY, AS_WAREHOUSE).then(() => '', (err: Error) => err.message);
+      expect([reason, ...lines].join('\n')).not.toContain(VALUE);
+      return reason;
+    };
+    const unset = await reasonOf({ env: {} });
+    expect(unset).toContain('OS_DATASOURCE_WAREHOUSE_PASSWORD');
+    expect(unset).not.toContain(DATASOURCE_ENV_CREDENTIALS_SWITCH);
+    const off = await reasonOf({ slot: false });
+    expect(off).toContain('OS_DATASOURCE_WAREHOUSE_PASSWORD');
+    expect(off).toContain(DATASOURCE_ENV_CREDENTIALS_SWITCH);
   });
 });
 

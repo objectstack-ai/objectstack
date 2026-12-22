@@ -377,10 +377,28 @@ describe('#42789 — a payload id written identically to where.id takes the form
     ['another row', '2', '1'],
     ['another row, as a number', 2, '1'],
     ['two spellings the caller chose', '1', 1],
-    ['a key the double cannot hold', '9007199254740993', '9007199254740993'],
   ])('still refused: %s', async (_name, payloadId, whereId) => {
     const { calls, refusal } = await write({ id: payloadId, title: 'x' }, { where: { id: whereId } });
     expect(refusal).toEqual(MISMATCH);
+    expect(calls).toEqual([]);
+  });
+
+  it('a key past 2^53 binds as the text it is', async () => {
+    const id = '9007199254740993';
+    const { calls, refusal } = await write({ id, title: 'x' }, { where: { id } });
+    expect(refusal).toBeNull();
+    expect(calls).toEqual([{ fn: 'update', id, data: { title: 'x' } }]);
+  });
+
+  it.each(['remote_ticket', 'remote_text_keyed', 'local_ticket'])('a payload id that is a number past 2^53 is refused, with no where to compare it with: %s', async (object) => {
+    const { calls, refusal } = await write({ id: 2 ** 53, title: 'x' }, {} as EngineUpdateOptions, object);
+    expect(refusal).toMatchObject({ code: 'VALIDATION_FAILED' });
+    expect(calls).toEqual([]);
+  });
+
+  it.each([[{}], [{ id: '1' }]])('%j holds no column to write, so an external row keyed by a number is not written', async (data) => {
+    const { calls, refusal } = await write(data, { where: { id: '1' } });
+    expect(refusal).toBeNull();
     expect(calls).toEqual([]);
   });
 
