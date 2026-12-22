@@ -70,11 +70,22 @@ interface TransactionJoinableEngine {
  *
  * The savepoint is the open handle's own nested transaction, the form
  * `SqlDriver` opens for itself, and it is published as the ambient one while
- * `write` runs. So everything the write sets off, its hooks included, runs in
- * it, belongs to the same driver and waits for the same commit as the
- * transaction around it, and a savepoint opened inside nests under it. `write`
- * must not name a transaction handle of its own: knex starts a second savepoint
- * of one handle only when the first has ended.
+ * `write` runs. So what the write sets off and waits for, its blocking hooks
+ * included, runs in it and belongs to the same driver, and a savepoint opened
+ * inside nests under it. An `async` after-hook does not run in it: it waits for
+ * the commit of the transaction around it.
+ *
+ * What a rollback to the savepoint undoes, and what it does not:
+ *
+ *  - Every statement the transaction ran since the savepoint opened, also one
+ *    that other code ran beside `write`. So while it runs, the caller awaits
+ *    this one write and starts nothing else in the transaction.
+ *  - Not the work queued for the commit (`runAfterOpenUnitsCommit`, an `async`
+ *    after-hook). The queue is the outer transaction's, so work queued in
+ *    `write` before it threw still runs when that transaction commits.
+ *
+ * `write` must not name a transaction handle of its own: knex starts a second
+ * savepoint of one handle only when the first has ended.
  *
  * With no ambient transaction open, or a handle with no nested form (the memory
  * driver, MongoDB), `write` runs as it is.
