@@ -196,6 +196,17 @@ describe('[#41804] 「保持」 (ruling 7910347415): a row kept under the instal
     expect(groupNotices(noVersion).flatMap((g) => g.findings)).toEqual([kept]);
   });
 
+  it('a cell the app\'s upgrades left as it was is not listed, on the page or in a banner; the row\'s changed cell still is', () => {
+    const own = f({ class: 'in_force_wider_than_app', type: 'position_extension', name: 'crm_sales_rep', cell: 'addSets.showcase_contributor', basedOn: '4.0.0' });
+    const changed = f({ class: 'in_force_narrower_than_app', type: 'position_extension', name: 'crm_sales_rep', cell: 'removeSets.crm_sales_user', basedOn: '4.0.0' });
+    const answer = readFindingsAnswer({ findings: [{ ...own, requiresAcknowledgement: true, unchanged: true }, changed], apps })!;
+    expect(groupNotices(answer).flatMap((g) => g.findings)).toEqual([changed]);
+    expect(findingsFor(answer, 'position_extension', 'crm_sales_rep')).toEqual([changed]);
+    expect(keepsRow(answer, { type: 'position_extension', name: 'crm_sales_rep', package: CRM })).toBe(true);
+    // Not marked (no install record): listed, as an app loaded from code is.
+    expect(groupNotices({ ...answer, findings: [own] }).flatMap((g) => g.findings)).toEqual([own]);
+  });
+
   it('one block per row in a group; 保持 offered only when every open notice of the row is about a value in force', () => {
     const lost = f({ class: 'orphan_tightening_lost', type: 'permission_extension', name: 'crm_old_set' });
     const wider = f({ class: 'in_force_wider_than_app', type: 'permission_extension', name: 'crm_sales_user', cell: 'objects.crm_lead.allowDelete' });

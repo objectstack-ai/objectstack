@@ -36,6 +36,12 @@ export interface ItemTypeTabsContext {
   draft: Record<string, unknown>;
   /** The item as last read from the server (its published definition), when known. */
   baseline?: Record<string, unknown>;
+  /**
+   * The package holding the item, as the page addresses it: the layered read's
+   * package, else the address's `?package=` (ADR-0150 D4). Absent when the page
+   * names no single package.
+   */
+  packageId?: string;
   /** Whether a draft of the item is pending on the server (the header's "Unpublished draft" chip). */
   hasDraft?: boolean;
   /** The tab that is open, so a hook can refresh what it shows. */

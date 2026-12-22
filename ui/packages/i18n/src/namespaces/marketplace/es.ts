@@ -263,6 +263,8 @@ const es = {
         intro: "Revise cada hallazgo a continuación. Al confirmar se instala la actualización con estos cambios tal como se indican.",
         refused: "Este entorno de ejecución pide confirmar los hallazgos de acceso indicados abajo antes de esta actualización. Revíselos y vuelva a confirmar.",
         refusedUnreadable: "Este entorno de ejecución pide confirmar cambios en lo que cubren las decisiones de acceso tomadas aquí, pero su respuesta no los enumera, así que esta actualización no se puede confirmar desde la consola.",
+        refusedControlPlane: "El plano de control pide confirmar los hallazgos de acceso indicados abajo antes de esta actualización. Revíselos y vuelva a confirmar.",
+        refusedUnreadableControlPlane: "El plano de control pide confirmar cambios en lo que cubren las decisiones de acceso tomadas aquí, pero su respuesta no los enumera, así que esta actualización no se puede confirmar desde la consola.",
         confirm: "Confirmar hallazgos y actualizar",
       },
       targetNamespace: {

@@ -6835,7 +6835,7 @@ function validateCrossReferences(
         if (entry.transform === 'javascript') {
           errors.push(
             `Mapping '${m.name}' uses transform 'javascript', which the import path does not execute ` +
-              `(no server-side sandbox). Use none/constant/map/split/join/lookup, ` +
+              `(no server-side sandbox). Use none/constant/map/split/join/trim/uppercase/lowercase/lookup, ` +
               `or model the logic as a flow.`,
           );
         }

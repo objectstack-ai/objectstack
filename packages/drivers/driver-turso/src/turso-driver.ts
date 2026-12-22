@@ -1985,6 +1985,14 @@ export class TursoDriver extends SqlDriver {
       // embedded-replica modes run SqlDriver's own compile and inherit `true`.
       ...(this.transportMode === 'remote' ? { aggregationFilter: false } : {}),
 
+      // [#34549] The remote transport takes no row lock: its `find()` is handed
+      // no driver options, so a `lockRows` request sent straight to this driver
+      // would be answered with unlocked rows and no word of it. Inheriting
+      // SqlDriver's `true` promised that lock to a caller that reads the bit
+      // first, as its TSDoc in `data/driver.zod.ts` asks. Local and
+      // embedded-replica modes run SqlDriver's own `find()` and inherit `true`.
+      ...(this.transportMode === 'remote' ? { lockRows: false } : {}),
+
       // [ADR-0155 D4] `fixedReadLeaves` is inherited in every mode: local and
       // embedded-replica modes run SqlDriver's compile, and remote mode's
       // transport compiles the leaf with its own (`fixedInnerReadSQL`).

@@ -6,8 +6,8 @@
  * database that an earlier release created:
  *
  *  - an insert that leaves the digest unset stores it empty, even where the
- *    column still carries the old physical DEFAULT 'none' (the temporary
- *    owner-side hook, `preference-digest-unset.ts`, until #36245);
+ *    column still carries the old physical DEFAULT 'none' (the owner-side
+ *    hook, `preference-digest-unset.ts`, which says when it can go);
  *  - the legacy `none` nobody chose becomes empty ONCE, across every
  *    organization, recorded in `sys_migration`; only the rows read before the
  *    claim are rewritten, so a `none` written during the pass, or after it,
