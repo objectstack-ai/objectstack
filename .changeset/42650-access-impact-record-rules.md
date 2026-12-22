@@ -1,11 +1,14 @@
 ---
 '@objectstack/spec': patch
 '@objectstack/core': patch
+'@object-ui/app-shell': patch
 ---
 
 fix(core): the access-impact preview says where a row-level rule newly limits records
 
 Permission sets add grants up, but a row-level rule narrows what the grants opened, and an object no rule reaches is not narrowed. So a set added to a position could cut the records its members already saw, with no word of it before the save. `POST /api/v1/security/access-impact` now answers it: a person who read an object with no row-level rule and comes under one carries `lost.recordRules` (the object and the sets whose rules apply) and counts as changed, and the notice `record_rule_limits_records` names the object and how many people it reaches. Taking off the set that carried the only rule answers the reverse, `gained.recordRules` and `record_rule_lifted`. Rules are not evaluated, so no record count is given, and how rules are enforced is unchanged.
+
+In Setup, the confirm dialog that shows who a change really affects now says it before saving: the person's line reads "may see fewer records of Task", and a highlighted notice names the permission set, the object and how many people it reaches. The reverse is said when the set comes off.
 
 Clause-②: yes (widening)
 Metadata-protocol: none

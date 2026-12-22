@@ -280,8 +280,8 @@ describe('[#41802] the linkage notices, one sentence per code', () => {
   it.each([
     ['zh-CN', 'lost', '权限集「Showcase Contributor」限定了能看到哪些任务记录。有 1 人现在不受这种限定，保存后能看到的记录可能变少。', '李娜 —— 能看到的任务记录可能变少。'],
     ['zh-CN', 'gained', '保存后有 1 人能看到的任务记录可能变多：权限集「Showcase Contributor」的限定不再对他们起作用。', '李娜 —— 能看到的任务记录可能变多。'],
-    ['en', 'lost', 'Permission set "Showcase Contributor" limits which records of 任务 people can see. 1 people have no such limit today and may see fewer records after you save.', '李娜 — may see fewer records of 任务.'],
-    ['en', 'gained', '1 people may see more records of 任务 after you save: the limit from permission set "Showcase Contributor" no longer applies to them.', '李娜 — may see more records of 任务.'],
+    ['en', 'lost', 'Permission set "Showcase Contributor" limits which records of 任务 people can see. People with no such limit today who may see fewer records after you save: 1.', '李娜 — may see fewer records of 任务.'],
+    ['en', 'gained', 'Permission set "Showcase Contributor" no longer limits which records of 任务 some people can see. People who may see more records after you save: 1.', '李娜 — may see more records of 任务.'],
   ] as const)('a row-level rule that starts or stops limiting an object is said before the save (%s, %s)', async (locale, side, sentence, line) => {
     held.locale = locale;
     await draw(ruled(side));
