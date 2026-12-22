@@ -363,12 +363,12 @@
  * Two limits. The enqueue a seat is about to make does not exist yet, and would
  * not count: the human half is read off what is on record now, so an authorized
  * approval or the ruled-narrowing arm is what the words say is owed. And a
- * changeset is read at the pull request's HEAD, while the
- * queue reads the merged text: they differ only when `main` changed that same
- * changeset since the branch point. The leg is asked for this repository's own
- * pull requests; any other repository's queue is not this file's to answer for,
- * and one line says so. `--test` and `--branch` have no pull request body and
- * say on stderr that they did not ask.
+ * changeset is read at the pull request's HEAD, while the queue reads the merged
+ * text: they differ only when `main` changed that same changeset since the
+ * branch point. The leg is asked for this repository's own pull requests; any
+ * other repository's queue is not this file's to answer for, and one line says
+ * so. `--test` and `--branch` have no pull request body and say on stderr that
+ * they did not ask.
  *
  * ## The FORK predicate (maintainer ruling, 2026-09-21)
  *
@@ -1236,8 +1236,9 @@
  * API to answer at all, and it costs `1 + ceil(files / 100)` reads: one
  * `GET /pulls/{n}` for the `changed_files` count the page walk proves itself
  * against, then the pages — plus the narrowed leg's changeset reads (its header
- * section), none on a pull request that touches no changeset. It reuses the sweep's channel chain and its proxy
- * re-arm; it opens no second client and wants no second token.
+ * section), none on a pull request that touches no changeset. It reuses the
+ * sweep's channel chain and its proxy re-arm; it opens no second client and
+ * wants no second token.
  */
 
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
