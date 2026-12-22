@@ -253,6 +253,13 @@ type DeleteMetaItemRequest = {
      * per-item publish naming none promotes.
      */
     packageId?: string | null;
+    /**
+     * Server-stated: why the holders of the name are not judged
+     * (`protocol-held-name.ts`). `move-in`: the same step puts the same
+     * definition back in its package. `uninstall`: the package goes, and an
+     * app's uninstall is not judged. No request body reaches it.
+     */
+    heldNameExemption?: 'move-in' | 'uninstall';
 };
 
 // Shared with `protocol.ts` and the sibling preamble modules; module-private before the move.

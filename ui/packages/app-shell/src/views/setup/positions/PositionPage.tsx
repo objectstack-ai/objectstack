@@ -56,6 +56,8 @@ import {
 import { tabsFor } from './positionTabs.js';
 import { PositionFormDialog } from './PositionFormDialog.js';
 import { ConfirmWriteDialog, usePositionImpactLabels } from './ConfirmWriteDialog.js';
+import { HeldDeleteDialog } from './HeldDeleteDialog.js';
+import { MEMBER_OBJECT, MEMBER_PAGE_SIZE, MEMBER_POSITION_FIELD, memberRowsOf, truncatedAnswer } from './members/membersModel.js';
 import { deletePosition, draftUnreadableSentence, refusalSentence, restoreAppDefault } from './positionWrites.js';
 import { overviewReturnOf } from './overviewReturn.js';
 import { useShellSidebarExpandSlot } from '../../../layout/shellPageActionsSlot.js';
@@ -368,27 +370,34 @@ export function PositionPage(): React.ReactElement {
         </ConfirmWriteDialog>
       )}
       {deleting && (
-        <ConfirmWriteDialog
+        <HeldDeleteDialog
           testId="position-delete-confirm"
           title={c('delete.title', { position: label })}
           body={c('delete.body', {
             who: count === null ? c('delete.whoUnknown') : c('delete.whoCount', { n: count }),
           })}
           confirm={c('delete.confirm')}
+          object={MEMBER_OBJECT}
+          readRows={async (source) => {
+            const res = await source.find(MEMBER_OBJECT, { $filter: { [MEMBER_POSITION_FIELD]: position.name }, $top: MEMBER_PAGE_SIZE });
+            const ids = memberRowsOf(res).map((row) => row.id);
+            return { ids, truncated: truncatedAnswer(res, ids.length) };
+          }}
           onClose={() => setDeleting(false)}
-          onConfirm={async () => {
+          runDelete={async () => {
             const outcome = await deletePosition(
               client,
               position.name,
               typeof position._packageId === 'string' ? position._packageId : null,
             );
-            if (outcome.kind === 'pending-draft') return c('write.pendingDraft');
-            if (outcome.kind === 'draft-unreadable') return draftUnreadableSentence(outcome.error, c);
-            if (outcome.kind === 'refused') return c('write.failed', { reason: refusalSentence(outcome.error) });
+            if (outcome.kind === 'pending-draft') return { kind: 'said', sentence: c('write.pendingDraft') };
+            if (outcome.kind === 'draft-unreadable') return { kind: 'said', sentence: draftUnreadableSentence(outcome.error, c) };
+            return outcome.kind === 'refused' ? outcome : { kind: 'done' };
+          }}
+          onDone={async () => {
             toast.success(c('delete.done', { position: label }));
             await data.refresh();
             navigate(paths.list);
-            return null;
           }}
         />
       )}

@@ -3,7 +3,7 @@
 /**
  * The stored assignments that carry a catalog name: the seam between the
  * plugin that owns the assignment tables, which counts, and the metadata door,
- * which refuses the create (`protocol-held-name.ts` in
+ * which refuses the create and the delete (`protocol-held-name.ts` in
  * `@objectstack/metadata-protocol`).
  *
  * Assignments name a position, and grants a permission set, by NAME
@@ -32,15 +32,19 @@ export interface CatalogNameHolders {
   readonly visibleHolders?: readonly string[];
   /** Invitations that would store such a row when accepted, told apart from the holders. */
   readonly pendingInvitations?: number;
+  /** The positions that hand the permission set out, when it is being removed. */
+  readonly positions?: readonly string[];
   /** As {@link countDisclosable}, for {@link pendingInvitations}. */
   readonly pendingInvitationsDisclosable?: boolean;
 }
 
-/** The definition about to be created. */
+/** The definition about to be created, or removed. */
 export interface CatalogNameHolderSubject {
   readonly name: string;
-  /** The package it lands in, or `null` for none. */
+  /** The package it lands in, or is removed from; `null` for none. */
   readonly packageId: string | null;
+  /** The definition stands today and this write removes it: the rows are judged as they will read once it is gone. */
+  readonly removing?: true;
   /** The user whose write this is, when the door names one: whose reading decides which holders are named. */
   readonly actor?: string;
 }

@@ -263,9 +263,9 @@ const EN = {
   'edit.save': 'Save',
 
   'delete.title': 'Delete permission set “{label}”?',
-  'delete.used': 'It is used by “{positions}”, {n} people in all. After deleting they lose these permissions at once.',
-  'delete.usedNoCount': 'It is used by “{positions}”. After deleting its holders lose these permissions at once.',
+  'delete.used': 'It is used by “{positions}”. Take it out of them first; it cannot be deleted while a position uses it. ',
   'delete.unused': 'No position or person uses it.',
+  'delete.direct': 'It is given to {n} people directly. After deleting they lose these permissions at once. ',
   'delete.final': 'This cannot be undone.',
   'delete.confirm': 'Delete permission set',
   'delete.done': 'Deleted permission set “{label}”',
@@ -609,9 +609,9 @@ const ZH: Record<PermissionSetsCopyKey, string> = {
   'edit.save': '保存',
 
   'delete.title': '删除权限集「{label}」？',
-  'delete.used': '正在被 「{positions}」 使用，共 {n} 人。删除后他们立即失去这些权限。',
-  'delete.usedNoCount': '正在被 「{positions}」 使用。删除后持有人立即失去这些权限。',
+  'delete.used': '正在被「{positions}」使用，要先从这些岗位中移出，才能删除。',
   'delete.unused': '没有岗位或个人在用。',
+  'delete.direct': '直接授予了 {n} 人。删除后他们立即失去这些权限。',
   'delete.final': '删除后无法恢复。',
   'delete.confirm': '删除权限集',
   'delete.done': '已删除权限集「{label}」',

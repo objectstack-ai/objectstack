@@ -1,0 +1,156 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * Setup's delete of a position or a permission set, and its second step while
+ * people still hold it: 「移除这 N 条分配并删除」.
+ *
+ * The first confirm sends the delete alone. The server refuses it
+ * (`409 RESOURCE_CONFLICT`) while assignments still carry the name, after every
+ * other door passed, so a delete refused for another reason removes nobody. The
+ * dialog then stays open, says the server's reason, and offers to remove the
+ * assignments this caller can read and delete again.
+ *
+ * Every removal is the caller's own data write, one row at a time, so the
+ * server decides each. What the caller may not remove, or cannot read (another
+ * organization's, a pending invitation), still holds the name: the definition
+ * is kept, and the dialog says how many went and why the rest stay.
+ */
+
+import * as React from 'react';
+import { useAdapter } from '@object-ui/react';
+import { errorCodeIs } from '@object-ui/types';
+import { ConfirmWriteDialog } from './ConfirmWriteDialog.js';
+import { refusalSentence } from './positionWrites.js';
+import { usePositionsCopy } from './positionsCopy.js';
+import { isRowAlreadyGone } from './members/membersModel.js';
+
+/** The slice of a `DataSource` the removals use. */
+export interface HeldRowSource {
+  find(resource: string, params?: Record<string, unknown>): Promise<unknown>;
+  delete(resource: string, id: string): Promise<unknown>;
+}
+
+/** The assignments of the item this caller can read, a page of them. */
+export interface HeldRows {
+  ids: readonly string[];
+  /** The server holds more than were read. */
+  truncated: boolean;
+}
+
+/** What the delete itself answered. */
+export type HeldDeleteOutcome =
+  | { kind: 'done' }
+  | { kind: 'refused'; error: unknown }
+  /** Stopped before the server was asked, in words. */
+  | { kind: 'said'; sentence: string };
+
+/** Did the delete door refuse because the name is still held? The one conflict it answers for an item named with its package. */
+export function isHeldRefusal(error: unknown): boolean {
+  return (error as { status?: unknown } | null)?.status === 409 && errorCodeIs(error, 'RESOURCE_CONFLICT');
+}
+
+/** Remove the rows, page by page, until none is left that this caller can remove. */
+export async function removeHeldRows(
+  source: HeldRowSource,
+  object: string,
+  read: (source: HeldRowSource) => Promise<HeldRows>,
+): Promise<{ removed: number; refused: number; error: unknown }> {
+  /** Rows not to try again: refused, or gone already. */
+  const settled = new Set<string>();
+  let removed = 0;
+  let refused = 0;
+  let error: unknown = null;
+  for (;;) {
+    const page = await read(source);
+    const next = page.ids.filter((id) => !settled.has(id));
+    for (const id of next) {
+      try {
+        await source.delete(object, id);
+        removed += 1;
+      } catch (failure) {
+        settled.add(id);
+        if (isRowAlreadyGone(failure)) continue;
+        refused += 1;
+        error ??= failure;
+      }
+    }
+    if (!page.truncated || next.length === 0) break;
+  }
+  return { removed, refused, error };
+}
+
+export interface HeldDeleteDialogProps {
+  testId: string;
+  title: string;
+  body: string;
+  confirm: string;
+  /** The object that stores the assignments. */
+  object: string;
+  readRows: (source: HeldRowSource) => Promise<HeldRows>;
+  runDelete: () => Promise<HeldDeleteOutcome>;
+  onDone: () => Promise<void>;
+  onClose: () => void;
+}
+
+export function HeldDeleteDialog({ testId, title, body, confirm, object, readRows, runDelete, onDone, onClose }: HeldDeleteDialogProps) {
+  const { c } = usePositionsCopy();
+  const source = useAdapter() as unknown as HeldRowSource | null;
+  const [held, setHeld] = React.useState<HeldRows | null>(null);
+
+  /** The rows left to offer, or none when they cannot be read: the server's reason stands alone then. */
+  const readHeld = async (): Promise<HeldRows | null> => {
+    if (!source) return null;
+    try {
+      const rows = await readRows(source);
+      return rows.ids.length > 0 ? rows : null;
+    } catch {
+      return null;
+    }
+  };
+
+  const deleteAlone = async (): Promise<string | null> => {
+    const outcome = await runDelete();
+    if (outcome.kind === 'said') return outcome.sentence;
+    if (outcome.kind === 'refused') {
+      if (isHeldRefusal(outcome.error)) setHeld(await readHeld());
+      return c('write.failed', { reason: refusalSentence(outcome.error) });
+    }
+    await onDone();
+    return null;
+  };
+
+  const removeAndDelete = async (): Promise<string | null> => {
+    let result: Awaited<ReturnType<typeof removeHeldRows>>;
+    try {
+      result = await removeHeldRows(source!, object, readRows);
+    } catch (error) {
+      return c('write.failed', { reason: refusalSentence(error) });
+    }
+    if (result.refused > 0) {
+      setHeld(await readHeld());
+      return c('delete.heldSomeRefused', { n: result.removed, m: result.refused, reason: refusalSentence(result.error) });
+    }
+    const outcome = await runDelete();
+    if (outcome.kind === 'done') {
+      await onDone();
+      return null;
+    }
+    setHeld(null);
+    const reason = outcome.kind === 'said' ? outcome.sentence : refusalSentence(outcome.error);
+    return outcome.kind === 'refused' && isHeldRefusal(outcome.error)
+      ? c('delete.heldLeft', { n: result.removed, reason })
+      : c('delete.heldRemovedOnly', { n: result.removed, reason });
+  };
+
+  const n = held ? `${held.ids.length}${held.truncated ? '+' : ''}` : '';
+  return (
+    <ConfirmWriteDialog
+      testId={testId}
+      title={title}
+      body={held ? c('delete.heldBody', { n }) : body}
+      confirm={held ? c('delete.heldConfirm', { n }) : confirm}
+      onClose={onClose}
+      onConfirm={held ? removeAndDelete : deleteAlone}
+    />
+  );
+}

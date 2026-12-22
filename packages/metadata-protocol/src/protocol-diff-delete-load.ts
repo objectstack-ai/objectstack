@@ -85,6 +85,7 @@ import { deleteTakesRepositoryPath, runsPackagedBaseRemovalDoor } from './protoc
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
 import { isObjectDefaultVisibilityWrite, objectDefaultVisibilityAppDefault, objectDefaultVisibilityChange, objectDefaultVisibilityChangeRefusal } from './protocol-object-default-visibility-judge.js';
 import { isPermissionSetAdjustmentWrite, permissionSetAdjustmentChanges, permissionSetAdjustmentDoorRefusalError } from './protocol-permission-set-adjustment-judge.js';
+import { heldNameDeleteRefusal } from './protocol-held-name.js';
 import { isPositionAdjustmentWrite, positionAdjustmentChanges, positionAdjustmentDoorRefusalError } from './protocol-position-adjustment-judge.js';
 
 /**
@@ -496,7 +497,7 @@ export class ProtocolDiffDeleteLoadFacet {
     }
 
     /** [#28355] The body of {@link deleteMetaItem} before its refusal audit; that method's docblock is the contract. */
-    static async deleteMetaItemUnaudited(host: Pick<ProtocolHost, 'assertLockAllowsDelete' | 'declinesStoredRow' | 'dropObjectStorage' | 'dropStorageRemainingRowsRefusal' | 'emitMetadataMutation' | 'engine' | 'environmentId' | 'findEnvironmentRow' | 'getOverlayRepo' | 'isArtifactBacked' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'metadataConflictRefusal' | 'originGatedRemovalRefusal' | 'packagedArtifactOwner' | 'packagedBaseRefusal' | 'packagelessAddress' | 'packagelessDraftAddress' | 'packagelessOverlayWriteRefusal' | 'readItemActiveRows' | 'recordMetadataAudit' | 'recordOptimisticConflictAudit' | 'refuseOrganizationScopedWrite' | 'refusePackagedBaseRemoval' | 'registryAllowsOverlay' | 'restoreArtifactRegistryView' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'runMutationProjector' | 'shippedArtifactsOf' | 'shouldDropStorage' | 'storedParentForToken' | 'applyRegistryWriteThrough' | 'readActiveOverlayRows' | 'storedOverlayEntries' | 'expandStoredViewContainers'>, request: DeleteMetaItemRequest): Promise<{
+    static async deleteMetaItemUnaudited(host: Pick<ProtocolHost, 'authoringChannel' | 'assertLockAllowsDelete' | 'declinesStoredRow' | 'dropObjectStorage' | 'dropStorageRemainingRowsRefusal' | 'emitMetadataMutation' | 'engine' | 'environmentId' | 'findEnvironmentRow' | 'getOverlayRepo' | 'isArtifactBacked' | 'isOverlayAllowed' | 'isRuntimeCreateAllowed' | 'metadataConflictRefusal' | 'originGatedRemovalRefusal' | 'packagedArtifactOwner' | 'packagedBaseRefusal' | 'packagelessAddress' | 'packagelessDraftAddress' | 'packagelessOverlayWriteRefusal' | 'readItemActiveRows' | 'recordMetadataAudit' | 'recordOptimisticConflictAudit' | 'refuseOrganizationScopedWrite' | 'refusePackagedBaseRemoval' | 'registryAllowsOverlay' | 'restoreArtifactRegistryView' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'runMutationProjector' | 'shippedArtifactsOf' | 'shouldDropStorage' | 'storedParentForToken' | 'applyRegistryWriteThrough' | 'readActiveOverlayRows' | 'storedOverlayEntries' | 'expandStoredViewContainers'>, request: DeleteMetaItemRequest): Promise<{
             success: boolean;
             message?: string;
             reset?: boolean;
@@ -723,6 +724,8 @@ export class ProtocolDiffDeleteLoadFacet {
             let visibilityRefusal: Error | undefined;
             // [ADR-0168 D3.3] The refusal of a removal of an app set's adjustment: rethrown as it is.
             let adjustmentRefusal: Error | undefined;
+            // The refusal of a removal whose name stored assignments still carry: rethrown as it is.
+            let heldRefusal: Error | undefined;
 
             try {
                 const targetState: 'active' | 'draft' = request.state === 'draft' ? 'draft' : 'active';
@@ -1068,6 +1071,17 @@ export class ProtocolDiffDeleteLoadFacet {
                     );
                     throw dropRefusal;
                 }
+                // A position or permission set that people still hold is not
+                // deleted (`protocol-held-name.ts`): judged once every other
+                // door passed, before anything is written. A reset to the
+                // shipped definition is not judged, nor is a draft discard.
+                if (targetState === 'active' && request.heldNameExemption === undefined) {
+                    heldRefusal = await heldNameDeleteRefusal(host, {
+                        singularType: singularTypeForRepo, name: request.name, packageId,
+                        stillShipped: shippedUnderAddress, ...(request.actor ? { actor: request.actor } : {}),
+                    });
+                    if (heldRefusal) throw heldRefusal;
+                }
 
                 // Last-write-wins parent resolution unless the caller pinned
                 // an explicit version (Studio's "Reset" button is unpinned;
@@ -1285,6 +1299,7 @@ export class ProtocolDiffDeleteLoadFacet {
                     || (dropRefusal !== undefined && err === dropRefusal)
                     || (visibilityRefusal !== undefined && err === visibilityRefusal)
                     || (adjustmentRefusal !== undefined && err === adjustmentRefusal)
+                    || (heldRefusal !== undefined && err === heldRefusal)
                 ) throw err;
                 if (err instanceof ConflictError) {
                     // [#21207] Keyed values or none in the text and attributes.

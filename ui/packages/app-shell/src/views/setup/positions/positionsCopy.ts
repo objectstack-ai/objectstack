@@ -198,6 +198,11 @@ const EN = {
   'delete.whoUnknown': 'Its holders',
   'delete.confirm': 'Delete position',
   'delete.done': 'Deleted position “{position}”',
+  'delete.heldBody': 'You can remove the assignments you can see ({n}) and delete it in one step. Those people lose what it grants at once. This cannot be undone.',
+  'delete.heldConfirm': 'Remove {n} and delete',
+  'delete.heldSomeRefused': 'Removed {n}. {m} could not be removed, so nothing was deleted: {reason}',
+  'delete.heldLeft': 'Removed {n}, but it was kept because it is still in use: {reason} Assignments in other organizations are removed from there.',
+  'delete.heldRemovedOnly': 'Removed {n}, but it was not deleted: {reason}',
 
   'write.failed': 'Not saved: {reason}',
   'write.conflict': 'Someone else changed this position just now. It has been read again; please try once more.',
@@ -455,6 +460,11 @@ const ZH: Record<PositionsCopyKey, string> = {
   'delete.whoUnknown': '担任这个岗位的人',
   'delete.confirm': '删除岗位',
   'delete.done': '已删除岗位「{position}」',
+  'delete.heldBody': '可以一步移除您能看到的 {n} 条分配并删除。这些人会立即失去它带来的权限，删除后无法恢复。',
+  'delete.heldConfirm': '移除这 {n} 条并删除',
+  'delete.heldSomeRefused': '已移除 {n} 条，另有 {m} 条无法移除，所以没有删除：{reason}',
+  'delete.heldLeft': '已移除 {n} 条，但它仍在使用，所以保留了：{reason}其他组织里的分配要到那些组织里移除。',
+  'delete.heldRemovedOnly': '已移除 {n} 条，但没有删除成功：{reason}',
 
   'write.failed': '保存没有成功：{reason}',
   'write.conflict': '这个岗位刚被别人改过，已重新读取。请再操作一次。',

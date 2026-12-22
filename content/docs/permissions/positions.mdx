@@ -102,6 +102,24 @@ position or set is never refused for having holders. Installing an app, managed
 or as an editable copy, is not judged. Importing the organization customization
 package is: it stops at the item whose name is still held.
 
+### Deleting a position that people hold
+
+Deleting a position while assignments or pending invitations still carry its name
+is refused with `409 RESOURCE_CONFLICT`, and nothing is deleted. A commit revert
+that would remove the position lists it in its result's `failed`. For a
+permission set, the direct grants count, and so does every position that hands
+the set out: take the set out of those positions first.
+
+In Setup, the delete dialog then offers to remove the assignments you can see and
+delete in one step. Each removal is your own write, so it follows your
+permissions. If any assignment is left, for example in another organization, the
+position is kept and the dialog says so. To stop a position from granting
+anything while its holders stay assigned, deactivate it instead.
+
+Resetting a customized position or set to the version its app ships is not a
+delete, and neither is moving an item into a package. Uninstalling an app is not
+judged.
+
 ## Built-in identity positions (ADR-0068)
 
 `current_user.positions` is a string array — the only canonical field (there

@@ -306,6 +306,7 @@ export async function deletePackage(this: Pick<PackageUninstallHost, 'deleteMeta
                 packageId: request.packageId,
                 ...(request.actor ? { actor: request.actor } : {}),
                 ...(dropStorage ? { dropStorage: true } : {}),
+                heldNameExemption: 'uninstall',
             }));
             deleted.push({ type: row.type, name: row.name, state });
         } catch (e: any) {
