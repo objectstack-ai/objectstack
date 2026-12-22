@@ -4,7 +4,8 @@
  * [#42788] `os validate`'s and `os build`'s half of the refusal of an object
  * extension that would stop people from signing up: a field a package adds to
  * a table the sign-in library writes, set so that the library's own row is
- * refused or collides.
+ * refused or collides. An owner field declared again beyond its display
+ * properties is refused with them.
  *
  * ## One judge, not a second rule
  *

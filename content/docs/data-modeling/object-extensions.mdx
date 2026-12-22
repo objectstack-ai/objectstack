@@ -521,10 +521,12 @@ library's own writes cannot satisfy, whichever package carries it:
 
 | Refused setting | Write instead |
 |:---|:---|
-| `required: true`, or `storage.notNull: true`, with no default, with an empty default or with `defaultValue: 'current_user'` (nobody is signed in when a person signs up) | A default that is not empty, or drop the setting and ask the person for the value later |
+| `required: true` with no default, with an empty default or with `defaultValue: 'current_user'` (nobody is signed in when a person signs up) | A default that is not empty, or drop the setting and ask the person for the value later |
+| `storage.notNull: true` with no default or with `defaultValue: 'current_user'` | A default, or drop the setting |
 | `requiredWhen` that is true for a new person, with no default | A condition that is false on a new row, or a default |
 | A default the field itself refuses, such as one below its `min` | A default inside the field's own bounds |
 | `unique: true` on a field with a fixed default, or a unique index whose fields all hold the same value for every new person (`email_verified` on `sys_user`, for example) | Drop the default, or add a field that differs per person, such as `email`, to the index |
+| One of the object's own fields declared again with more than its display properties changed, even where sign-ups would still work | `fieldPatches` for the display properties, or a field of your own under a new name |
 
 ```ts
 // Refused: every sign-up would fail.
@@ -534,7 +536,7 @@ employee_code: { type: 'text', label: 'Employee code', required: true }
 employee_code: { type: 'text', label: 'Employee code', required: true, defaultValue: 'unset' }
 ```
 
-Where the same package declares a `beforeInsert` hook on that object, a missing value is a
+Where the same package declares a `beforeInsert` hook on that object, a missing or empty value is a
 warning that names the field and the hook, because the hook may fill it. A hook that code
 registers when the server starts is on no declaration, so these doors cannot see it: give
 the field a default too.

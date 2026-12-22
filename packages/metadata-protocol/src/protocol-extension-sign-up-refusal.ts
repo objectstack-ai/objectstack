@@ -14,9 +14,10 @@
  * This module is the ONE judge. `os validate` and `os build` (`@objectstack/cli`)
  * ask it about every extension the stack carries, and the marketplace install
  * door (`@objectstack/cloud-connection`) asks it about the package it is
- * handed. The setting decides, never the package: no id, namespace or field
- * suffix is read, and the platform's own extension of `sys_sso_provider` is
- * judged like any other.
+ * handed. The setting decides, never the package: rules 1 to 5 read no id,
+ * namespace or field suffix, rule 6 reads the id only to leave an owner's
+ * extension of its own object alone, and the platform's own extension of
+ * `sys_sso_provider` is judged like any other.
  *
  * ## What is refused
  *
@@ -27,17 +28,19 @@
  *  3. A default the field's own validation refuses, such as one below `min`.
  *     The engine applies a default before it validates, so this refuses every
  *     write, whether or not the field is required.
- *  4. `storage.notNull` with no value once the defaults are applied.
+ *  4. `storage.notNull` with no value once the defaults are applied. An empty
+ *     string is a value here, as it is to the database.
  *  5. `unique` over a constant, on the field or on an index: every field of the
  *     key holds the same value on each new row, from a default or from the
  *     library itself, so only the first row can be written.
- *  6. An owner field declared again beyond its display properties: the verdict
- *     and the sentence are {@link judgeRedeclaredOwnerFields}'s.
+ *  6. An owner field declared again beyond its display properties, whether or
+ *     not that would stop a sign-up: the verdict and the sentence are
+ *     {@link judgeRedeclaredOwnerFields}'s.
  *
  * ## What is a warning instead
  *
- *  - A missing value (1, 2, 4) when the same package declares a `beforeInsert`
- *    hook on that object. The hook may fill the field, and such an app signs
+ *  - A missing or empty value (1, 2, 4) when the same package declares a
+ *    `beforeInsert` hook on that object. The hook may fill the field, and such an app signs
  *    people up; what a hook writes cannot be read off its declaration.
  *    A hook that code registers at start is on no declaration, so it lifts
  *    nothing here: such a package gives the field a default, which its hook
@@ -86,7 +89,7 @@ export type ExtensionSignUpRule =
     | 'unique'
     | 'redeclared-owner-field';
 
-/** One setting of an extension that stops the sign-in library's writes, or may. */
+/** One refused setting of an extension of the sign-in library's tables, or one that may stop its writes. */
 export interface ExtensionSignUpFinding {
     /** Where the setting sits in the judged body, e.g. `objectExtensions[0].fields.acme_code`. */
     path: string;
@@ -384,7 +387,7 @@ export function judgeExtensionSignUp(subject: SignUpRefusalSubject): ExtensionSi
                     : f.body.defaultValue === undefined || f.body.defaultValue === null
                         ? 'has no default'
                         : 'its default is empty';
-                if (hook !== undefined && value.kind === 'empty') {
+                if (hook !== undefined) {
                     warnings.push(field(f, rule,
                         `${label} ${demand} and ${why}. The package's own hook '${hook}' runs before the row is created, so this is not `
                         + `refused, but if the hook leaves the field empty, ${stops}. A default is the safe way to fill it.`));
@@ -453,7 +456,7 @@ export function judgeExtensionSignUp(subject: SignUpRefusalSubject): ExtensionSi
         for (const { path, body } of target.indexes) {
             if (!body.unique || !Array.isArray(body.fields) || body.fields.length === 0) continue;
             const key = body.fields.filter((k): k is string => typeof k === 'string');
-            if (!key.every((k) => { const v = values[k]; return v?.kind === 'constant'; })) continue;
+            if (key.length === 0 || !key.every((k) => { const v = values[k]; return v?.kind === 'constant'; })) continue;
             const named = typeof body.name === 'string' ? ` '${body.name}'` : '';
             refusals.push({
                 path, rule: 'unique', object, field: undefined, index: key, packageId,

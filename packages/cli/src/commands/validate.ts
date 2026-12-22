@@ -1102,7 +1102,7 @@ export default class Validate extends Command {
         }
         const n = signUp.refusals.length;
         console.log('');
-        printError(`${n} object extension setting${n > 1 ? 's' : ''} would stop people from signing in or being created`);
+        printError(`${n} object extension setting${n > 1 ? 's' : ''} refused on the sign-in tables`);
         printBulletList(
           signUp.refusals.map((r) => `${r.path} [${r.code}] ${r.message}`),
           { noun: 'extension refusal(s)', remedy: JSON_FULL_LIST_REMEDY },

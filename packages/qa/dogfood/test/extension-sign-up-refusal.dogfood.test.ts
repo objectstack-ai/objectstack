@@ -214,7 +214,8 @@ describe('a setting the judge admits signs people up (#42788)', () => {
     ['required', 'required', user({ required: true })],
     ['requiredWhen', 'required-when', user({ requiredWhen: cel('true') })],
     ['storage.notNull', 'not-null', user({ storage: { notNull: true } })],
-  ])('%s with no default, filled by the package\'s own beforeInsert hook: a warning', async (_what, rule, extensions) => {
+    ['required, empty-string default', 'required', user({ required: true, defaultValue: '' })],
+  ])('%s with no value, filled by the package\'s own beforeInsert hook: a warning', async (_what, rule, extensions) => {
     const verdict = judge(extensions, APP, [{ name: 'fill', object: 'sys_user', events: ['beforeInsert'] }]);
     expect(verdict.refusals).toEqual([]);
     expect(verdict.warnings.map((w) => w.rule)).toEqual([rule]);

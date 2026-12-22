@@ -197,7 +197,9 @@ describe('judgeExtensionSignUp — a warning, not a refusal', () => {
         ['required', { type: 'text', required: true }],
         ['required-when', { type: 'text', requiredWhen: cel('true') }],
         ['not-null', { type: 'text', storage: { notNull: true } }],
-    ])('a missing value (%s) when the package declares a beforeInsert hook on the object', (rule, field) => {
+        ['required', { type: 'text', required: true, defaultValue: '' }],
+        ['required-when', { type: 'text', requiredWhen: cel('true'), defaultValue: '' }],
+    ])('a missing or empty value (%s) when the package declares a beforeInsert hook on the object', (rule, field) => {
         const v = onUser(field, { hooks });
         expect(v.refusals).toEqual([]);
         expect(v.warnings.map((w) => w.rule)).toEqual([rule]);
@@ -212,8 +214,7 @@ describe('judgeExtensionSignUp — a warning, not a refusal', () => {
         expect(rules(onUser({ type: 'text', required: true }, { hooks: other }))).toEqual(['required']);
     });
 
-    it('a hook does not excuse a default that breaks the write, nor a constant key', () => {
-        expect(rules(onUser({ type: 'text', required: true, defaultValue: '' }, { hooks }))).toEqual(['required']);
+    it('a hook does not excuse a default outside its own bounds, nor a constant key', () => {
         expect(rules(onUser({ type: 'number', min: 5, defaultValue: 1 }, { hooks }))).toEqual(['default-refused']);
         expect(rules(onUser({ type: 'text', unique: true, defaultValue: 'x' }, { hooks }))).toEqual(['unique']);
     });

@@ -175,7 +175,7 @@ describe('#42788: os validate and os build refuse an extension that would stop p
     for (const door of [validate, build]) {
       const answered = await door('required');
       expect(answered.code).toBe(1);
-      expect(answered.stdout).toContain('1 object extension setting would stop people from signing in or being created');
+      expect(answered.stdout).toContain('1 object extension setting refused on the sign-in tables');
       expect(answered.stdout).toContain(`${FIELD} [VALIDATION_ERROR]`);
       expect(answered.stdout).toContain('nobody could sign up or be created');
       expect(answered.stdout).not.toContain('Build complete');
