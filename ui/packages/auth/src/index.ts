@@ -41,6 +41,9 @@ export { LoginForm, type LoginFormProps, type LoginFormLabels } from './LoginFor
 // let a host hold the typed sign-in password outside the form that drops it.
 export { type LoginFormSignInStep } from './ForcedPasswordChangeStep.js';
 export { RegisterForm, type RegisterFormProps, type RegisterFormLabels } from './RegisterForm.js';
+// How a refusal's `code` and `details.cause` pick the host's sentence: one
+// reading for the forms here and the console's own password pages.
+export { refusalText, refusalSentence } from './refusal-text.js';
 // The password length rule the server serves on its public auth config
 // (objectstack#40443): every console password form states and checks it.
 export {

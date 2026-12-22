@@ -18,7 +18,8 @@ vi.mock('@object-ui/react', async (importOriginal) => ({
 }));
 
 import { AiServiceTypeGate } from './AiServiceTypeGate';
-import { resetAiServicePresenceCache } from '../../hooks/useAiService';
+import { useEffect } from 'react';
+import { readAiServicePresence, resetAiServicePresenceCache } from '../../hooks/useAiService';
 
 const OPEN_EDITION = { routes: { data: '/api/v1/data' }, services: { ai: { enabled: false, status: 'unavailable' } } };
 const AI_SERVED = {
@@ -102,5 +103,47 @@ describe('AiServiceTypeGate (objectstack#42404)', () => {
     // One answer, one render: a new adapter object neither asks again nor re-renders.
     expect(renders).toBe(1);
     expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  // objectstack#43258 — a list page is one page across every type's list.
+  it('keeps the page mounted between an ordinary type and an AI one, once the deployment has answered', async () => {
+    adapter = { getDiscovery: async () => AI_SERVED };
+    // Studio's menu asked at mount, before anyone could click an entry.
+    await readAiServicePresence(adapter as { getDiscovery: () => Promise<unknown> });
+    let mounts = 0;
+    function List() {
+      useEffect(() => {
+        mounts += 1;
+      }, []);
+      return <div data-testid="the-page">page</div>;
+    }
+    const at = (type: string) => (
+      <AiServiceTypeGate type={type}>
+        <List />
+      </AiServiceTypeGate>
+    );
+    const view = render(at('object'));
+    for (const type of ['agent', 'tool', 'flow', 'skill', 'object']) {
+      view.rerender(at(type));
+      expect(screen.getByTestId('the-page')).toBeInTheDocument();
+    }
+    await new Promise((r) => setTimeout(r, 20));
+    expect(mounts).toBe(1);
+  });
+
+  it('shows the notice at once where the deployment is already known to serve no AI, and the next list again', async () => {
+    adapter = { getDiscovery: async () => OPEN_EDITION };
+    await readAiServicePresence(adapter as { getDiscovery: () => Promise<unknown> });
+    const at = (type: string) => (
+      <AiServiceTypeGate type={type}>
+        <div data-testid="the-page">page</div>
+      </AiServiceTypeGate>
+    );
+    const view = render(at('object'));
+    view.rerender(at('agent'));
+    expect(screen.getByTestId('ai-service-absent')).toBeInTheDocument();
+    expect(screen.queryByTestId('the-page')).not.toBeInTheDocument();
+    view.rerender(at('object'));
+    expect(screen.getByTestId('the-page')).toBeInTheDocument();
   });
 });
