@@ -104,7 +104,7 @@ import { UnmanagedCopyAction, UnmanagedCopyBadge } from './UnmanagedCopyInstalle
 import { useDependencyMissingText } from './dependencyMissing.js';
 import { useProtocolCheckSkippedText } from './protocolCheckSkipped.js';
 import { ProtocolCheckSkippedNote } from './ProtocolCheckSkippedNote.js';
-import { extensionsBeyondPackage, installPreviewOf, sampleRecordsForLocale, type InstallPreview } from './installPreview.js';
+import { extensionsBeyondPackage, installPreviewOf, sampleRecordsForLocale, suggestedGrantLabel, type InstallPreview } from './installPreview.js';
 import { languageName, seedLanguageDiffers, useInstallConfirmReadings } from './installConfirmReadings.js';
 import {
   forgetSampleData,
@@ -140,7 +140,7 @@ import { DetailLanguagesGroup } from './MarketplaceLanguages.js';
 import { SCHEMA_UPGRADE_CONFIRMATION_REQUIRED, schemaUpgradeRefusalOf, useSchemaUpgradePlan } from './schemaUpgradePlan.js';
 import { SchemaUpgradeFindings } from './SchemaUpgradeFindings.js';
 import { InstallConfirmFindings } from './InstallConfirmFindings.js';
-import { confirmationsWith, installConfirmActionKey, installConfirmRefusalOf, installConfirmUnreadableKey, type InstallConfirmations, type InstallConfirmRefusal } from './installConfirmations.js';
+import { ACCESS_UPGRADE_CONFIRMATION_REQUIRED, confirmationsWith, installConfirmActionKey, installConfirmRefusalOf, installConfirmUnreadableKey, type InstallConfirmations, type InstallConfirmRefusal } from './installConfirmations.js';
 
 /**
  * Whether a cloud install lands in the environment this console renders, read
@@ -562,6 +562,20 @@ function MarketplacePackagePageBody() {
     readable: !getCloudBase(),
   });
   const schemaUpgradePlan = schemaUpgrade.plan;
+  // objectstack#42663 — a hosted install the control plane stopped over its
+  // access findings, kept with the package and environment it was for. No plan
+  // route answers these ahead of time, so only a refusal brings them: they are
+  // drawn in the dialog and the next click sends their token. `answered` keeps
+  // the token riding along once the control plane has moved on to the schema
+  // refusal, with the findings no longer drawn.
+  const [hostedAccess, setHostedAccess] = useState<{
+    packageId: string;
+    environmentId: string;
+    refusal: Extract<InstallConfirmRefusal, { family: 'accessUpgrade' }>;
+    answered: boolean;
+  } | null>(null);
+  const accessStop = hostedAccess && hostedAccess.packageId === packageId && hostedAccess.environmentId === selectedEnv ? hostedAccess : null;
+  const accessPending = accessStop && !accessStop.answered ? accessStop.refusal : null;
   useEffect(() => {
     if (!namespaceFieldShown || !packageId) return;
     let cancelled = false;
@@ -653,6 +667,7 @@ function MarketplacePackagePageBody() {
     setDialogUpdate(update);
     setInstallOpen(true);
     setInstallResult(null);
+    setHostedAccess(null);
     // objectstack#41380 — a reopened dialog is a new install: the last one's
     // served reading named its environment, not the one about to be picked.
     served.reset();
@@ -836,7 +851,9 @@ function MarketplacePackagePageBody() {
         ...(askedNamespace ? { targetNamespace: askedNamespace } : {}),
         // Confirms exactly the findings the dialog shows; nothing to confirm sends no key.
         ...(schemaUpgradePlan.status === 'confirm' ? { confirmSchemaUpgrade: schemaUpgradePlan.findingSet } : {}),
+        ...(accessStop ? { confirmAccessUpgrade: accessStop.refusal.findingSet } : {}),
       });
+      setHostedAccess(null);
       const name = data?.package ? localizePackage(data.package as any, language).displayName : packageId;
       // An unmanaged copy (ADR-0131 D6) is the environment's own base, not a
       // package installation: the Installed state does not flip, and no app is
@@ -934,6 +951,17 @@ function MarketplacePackagePageBody() {
         // The panel says what the refusal asks for in the console's words, not
         // the envelope's (which names a request field nobody here can send).
         schemaUpgrade.refuse(schemaUpgradeRefusalOf(e));
+        setHostedAccess(accessStop ? { ...accessStop, answered: true } : null);
+      } else if (errorCodeIs(e, ACCESS_UPGRADE_CONFIRMATION_REQUIRED)) {
+        // Its findings, or fresh ones when a token no longer matches; a refusal
+        // that lists none is said in the console's words, as above.
+        const refusal = installConfirmRefusalOf(e)?.refusal;
+        if (refusal?.family === 'accessUpgrade') {
+          setHostedAccess({ packageId, environmentId: selectedEnv, refusal, answered: false });
+        } else {
+          setHostedAccess(null);
+          setInstallResult({ ok: false, message: t(installConfirmUnreadableKey('accessUpgrade', 'controlPlane')) });
+        }
       } else {
         setInstallResult({ ok: false, message: installRefusalText(e) });
       }
@@ -2359,8 +2387,9 @@ function MarketplacePackagePageBody() {
               {localPreviewRead.preview.suggestedGrants.some((set) => !confirmReadings.acceptedGrants.has(set)) && (
                 <ul className="space-y-1" data-testid="install-preview-suggestions">
                   {localPreviewRead.preview.suggestedGrants.filter((set) => !confirmReadings.acceptedGrants.has(set)).map((set) => (
-                    // objectstack#39802 — the set's label, its name only without one.
-                    <li key={set}>{t('marketplace.install.preview.suggestsEveryone', { set: localPreviewRead.preview?.suggestedGrantLabels[set] ?? set })}</li>
+                    // objectstack#39802, #40900 — the set's label in the reader's
+                    // language, its name only without one.
+                    <li key={set}>{t('marketplace.install.preview.suggestsEveryone', { set: localPreviewRead.preview ? suggestedGrantLabel(localPreviewRead.preview, set, language) : set })}</li>
                   ))}
                 </ul>
               )}
@@ -2600,6 +2629,7 @@ function MarketplacePackagePageBody() {
           )}
 
           {!envsError && <SchemaUpgradeFindings plan={schemaUpgradePlan} refused={schemaUpgrade.refused} />}
+          {!envsError && accessPending && <InstallConfirmFindings refusal={accessPending} door="controlPlane" />}
 
           {containsCode && !envsError && (
             <div className="space-y-3">
@@ -2656,7 +2686,9 @@ function MarketplacePackagePageBody() {
                 onClick={doInstall}
                 disabled={!selectedEnv || installing || installResult?.ok === true || deploy !== null || served.state !== null || (containsCode && !acknowledged) || extensionsUnacknowledged || namespaceLoading || schemaUpgradePlan.status === 'loading'}
               >
-                {schemaUpgradePlan.status === 'confirm' && !installing
+                {accessPending && !installing
+                  ? t(installConfirmActionKey('accessUpgrade'))
+                  : schemaUpgradePlan.status === 'confirm' && !installing
                   ? t('marketplace.install.schemaUpgrade.confirm')
                   : dialogUpdate
                     ? (installing ? t('marketplace.action.updating') : t('marketplace.action.updateTo', { defaultValue: 'Update' }))

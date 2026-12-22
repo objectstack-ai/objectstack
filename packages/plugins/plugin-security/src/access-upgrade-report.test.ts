@@ -27,9 +27,11 @@ import {
   type DeclaredRuleLike,
   ACCESS_UPGRADE_NOTICE_LISTED_LIMIT,
   accessUpgradeNotice,
+  accessUpgradeSummary,
   accessAdjustmentSentence,
 } from './access-upgrade-report.js';
 import { ObjectKernel } from '@objectstack/core';
+import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import { ObjectQL, ObjectQLPlugin } from '@objectstack/objectql';
 import { SetupAppTranslations } from '@objectstack/platform-objects/apps';
 import { SecurityTranslations } from './translations/index.js';
@@ -728,6 +730,59 @@ describe('item 6: the access adjustments after the upgrade are the plan\'s findi
   ]);
   const shape = (f: AccessAdjustmentFinding) => [f.class, f.type, f.name, f.cell ?? null];
 
+  it('[ADR-0168 D4.7] names an object that keeps the customer\'s default visibility when the rest of its row is not registered', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const ql = new ObjectQL();
+    (ql.registry as { logLevel?: string }).logLevel = 'silent';
+    ql.registerApp(V410 as any);
+    ql.registerApp({ ...PAIR_BODY, objectExtensions: [], positionExtensions: [], permissionExtensions: [] } as any);
+    const protocol = new ObjectStackProtocolImplementation(ql as any, () => new Map(), undefined) as any;
+    const stored = (keys: Record<string, unknown>) => protocol.registerStoredObjectExtension({ extend: 'crm_account', sharingModel: 'public_read', ...keys }, PAIR);
+    expect(() => stored({ fields: { odd__c: { label: 'Odd' } } })).toThrow(expect.objectContaining({ code: 'INVALID_METADATA', status: 422 }));
+
+    const d = deployment({});
+    (d.engine as any).registry = ql.registry;
+    const refused = await boot(d, 'single');
+    expect(refused.report.keptDefaultVisibility).toEqual([{ object: 'crm_account', packageId: PAIR, sharingModel: 'public_read' }]);
+    // The value itself is judged as any other: in force, against the app's.
+    expect(refused.report.adjustments.map(shape)).toEqual([['in_force_wider_than_app', 'object_extension', 'crm_account', 'sharingModel']]);
+    expect(refused.log.error.mock.calls.filter(([, , meta]) => meta?.keptDefaultVisibility !== undefined)).toHaveLength(1);
+    expect((refused.messaging.emit.mock.calls[0]![0].payload.findings as any).keptDefaultVisibility).toHaveLength(1);
+
+    stored({ fields: { odd__c: text } });
+    const corrected = await boot(d, 'single');
+    expect(corrected.report.keptDefaultVisibility).toBeUndefined();
+    expect(corrected.report.adjustments).toEqual(refused.report.adjustments);
+    expect(accessUpgradeSummary(corrected.report)).not.toHaveProperty('keptDefaultVisibility');
+  });
+
+  it('[ADR-0168 D4.7] names an object as keeping the customer\'s default visibility only where that value is in force', async () => {
+    const ql = new ObjectQL();
+    (ql.registry as { logLevel?: string }).logLevel = 'silent';
+    const zone = { name: 'crm_zone', sharingModel: 'private', fields: { name: text } };
+    // Beside two objects that take the adjustment, stored in the reverse of the listing order: one that takes none,
+    // one another app ships, and one this app no longer ships.
+    const OTHER = 'com.example.other';
+    ql.registerApp({ id: OTHER, name: OTHER, version: '1.0.0', type: 'app', namespace: 'other', objects: [{ name: 'other_note', sharingModel: 'private', fields: { name: text } }] } as any);
+    ql.registerApp({ ...V410, objects: [...(V410 as any).objects, zone,
+      { name: 'crm_account_line', sharingModel: 'controlled_by_parent', fields: { account: { type: 'master_detail', reference: 'crm_account', required: true } } },
+    ] } as any);
+    ql.registerApp({ ...PAIR_BODY, objectExtensions: [], positionExtensions: [], permissionExtensions: [] } as any);
+    const protocol = new ObjectStackProtocolImplementation(ql as any, () => new Map(), undefined) as any;
+    const targets = ['crm_zone', 'other_note', 'crm_gone', 'crm_account_line', 'crm_account'];
+    for (const extend of targets) {
+      expect(() => protocol.registerStoredObjectExtension({ extend, sharingModel: 'public_read', fields: { odd__c: { label: 'Odd' } } }, PAIR)).toThrow();
+    }
+    // Each value is held by the registry, so only the verdict on it tells them apart.
+    expect(targets.filter((name) => ql.registry.getObjectContributors(name).some((c) => c.packageId === PAIR))).toEqual(targets);
+    const d = deployment({});
+    (d.engine as any).registry = ql.registry;
+    const report = await collectAccessUpgradeFindings(d.engine, d);
+    expect(report.adjustments.filter((f) => f.class === 'orphan_harmless').map((f) => f.name)).toEqual(['crm_gone', 'other_note']);
+    expect(report.adjustments.map(shape)).toContainEqual(['orphan_tightening_lost', 'object_extension', 'crm_account_line', 'sharingModel']);
+    expect(report.keptDefaultVisibility?.map((k) => k.object)).toEqual(['crm_account', 'crm_zone']);
+  });
+
   it('the boot report lists the plan\'s findings (less the plan-only information line), and the rows are untouched', async () => {
     // The installed version, booted with the engine plugin: its `manifest` service answers the plan.
     const kernel = new ObjectKernel({ logger: { level: 'silent' }, gracefulShutdown: false } as any);
@@ -812,9 +867,63 @@ describe('item 6: the access adjustments after the upgrade are the plan\'s findi
     const notice = accessUpgradeNotice(first.report);
     expect(notice.keyedText.bodyKey).toBe('messages.securityAccessUpgradeNoticeBody');
     expect(notice.body).toContain("Object 'crm_account', sharingModel: the app's value is private; your setting public_read is still in force and is wider than the app's. Review it in Setup");
-    expect(notice.body).toContain("Position 'sales_manager': the app renamed sales_manager to crm_sales_manager, and your adjustment stays on the old name, so this tightening no longer takes effect in the new version.");
+    // [#42617] The position a rename leads to by its label param, over the app's label for it.
+    expect(notice.body).toContain("Position 'sales_manager': the app renamed sales_manager to Sales manager, and your adjustment stays on the old name, so this tightening no longer takes effect in the new version. Set it again on Sales manager in Setup.");
+    const renamedTo = notice.keyedText.params.findings.list.slice(0, 2).map((item) => item.params.renamedTo);
+    expect(renamedTo).toEqual(expect.arrayContaining([
+      { position: 'crm_sales_manager', fallback: 'Sales manager' },
+      // The field a rename leads to: no label served for it here, so its fallback is `object.field`.
+      { object: 'crm_account', field: 'mobile', fallback: 'crm_account.mobile' },
+    ]));
     const second = await run();
     expect(second.messaging.emit.mock.calls[0][0].dedupKey).toBe(call.dedupKey);
+  });
+
+  // [#42617] What a line names besides the adjusted item: the position or
+  // field a rename leads to, and the set an app adds, by the messaging
+  // service's typed label params over the labels the app declares.
+  it('[#42617] a renamed position and field are named by label; the plan sentence keeps API names', async () => {
+    const upgraded = await engineAt(V410);
+    const d = deployment({});
+    (d.engine as any).registry = upgraded.registry;
+    const served = d.engine.getObject;
+    (d.engine as any).getObject = (name: string) => (name === 'crm_account'
+      ? { name, label: 'Account', fields: { name: { type: 'text' }, mobile: { type: 'text', label: 'Mobile' } } }
+      : served(name));
+    const r = await boot(d, 'single');
+    expect(r.report.adjustmentLabels?.field).toEqual({ 'crm_account.mobile': 'Mobile' });
+    expect(r.report.adjustmentLabels?.position_extension).toEqual({ crm_sales_rep: 'Sales rep', crm_sales_manager: 'Sales manager' });
+    const list = accessUpgradeNotice(r.report).keyedText.params.findings.list;
+    expect(list.map((item) => item.params.renamedTo).slice(0, 2)).toEqual(expect.arrayContaining([
+      { position: 'crm_sales_manager', fallback: 'Sales manager' },
+      { object: 'crm_account', field: 'mobile', fallback: 'Mobile' },
+    ]));
+    const body = accessUpgradeNotice(r.report).body;
+    expect(body).toContain('the app renamed crm_account.phone to Mobile, and your adjustment stays on the old name');
+    expect(body).toContain('Set it again on Mobile in Setup.');
+    // The plan's sentence (a developer surface) keeps the API names.
+    const field = r.report.adjustments.find((f) => f.renamedTo === 'crm_account.mobile')!;
+    expect(accessAdjustmentSentence(field)).toContain('Set it again on crm_account.mobile in Setup.');
+  });
+
+  it('[#42617] the set an app adds is named by its label param, over the label its manifest declares', () => {
+    const f: AccessAdjustmentFinding = {
+      class: 'vendor_added_set', type: 'position_extension', name: 'crm_sales_rep', package: CRM, set: 'crm_quote_user', requiresAcknowledgement: false,
+    } as AccessAdjustmentFinding;
+    const report = {
+      orphans: [], reEnablements: [], collisions: [], brokenReferences: [], uncoveredDenies: [], agentCeilingClamps: [], absent: [],
+      adjustments: [f],
+      adjustmentLabels: { position_extension: { crm_sales_rep: 'Sales rep' }, permission_extension: { crm_quote_user: 'Quote user' } },
+    };
+    const [item] = accessUpgradeNotice(report).keyedText.params.findings.list;
+    expect(item.params).toMatchObject({
+      name: { position: 'crm_sales_rep', fallback: 'Sales rep' },
+      set: { permissionSet: 'crm_quote_user', fallback: 'Quote user' },
+    });
+    expect(item.fallback).toBe("Position 'Sales rep': the new version of the app adds the permission set Quote user to it, and it is in force beside your adjustment. No action is needed.");
+    // No `{ key }` label param is left on the line.
+    expect(JSON.stringify(item.params)).not.toMatch(/"key":"(permissions|positions)\./);
+    expect(accessAdjustmentSentence(f)).toContain('adds the permission set crm_quote_user to it');
   });
 
   /**
@@ -870,8 +979,12 @@ describe('item 6: the access adjustments after the upgrade are the plan\'s findi
     const list = call.keyedText.params.findings.list as Array<{ key: string; params: Record<string, unknown>; fallback: string }>;
     expect(list.at(-1)).toMatchObject({
       key: 'messages.securityAccessUpgradeItemAdjustmentVendorAddedSet',
-      // [#42587] The position by its label, resolved per recipient by its translation key.
-      params: expect.objectContaining({ name: { key: 'positions.crm_sales_rep.label', fallback: 'Sales rep' }, set: 'crm_quote_user' }),
+      // [#42617] The position and the added set by their typed label params, resolved per recipient
+      // as `/meta` serves them (the set's manifest entry carries no label here, so its name stands).
+      params: expect.objectContaining({
+        name: { position: 'crm_sales_rep', fallback: 'Sales rep' },
+        set: { permissionSet: 'crm_quote_user', fallback: 'crm_quote_user' },
+      }),
       fallback: "Position 'Sales rep': the new version of the app adds the permission set crm_quote_user to it, and it is in force beside your adjustment. No action is needed.",
     });
     // The line is part of the finding set: the digest moves with it, and holds across boots.
@@ -1007,9 +1120,9 @@ describe('item 6: the access adjustments after the upgrade are the plan\'s findi
     });
 
     // Fork 2's common part: the set, position and object are named by label,
-    // resolved per recipient — the set and position by their translation key
-    // with the authored label as fallback, the object by its label param. The
-    // cell and the values are not reworded here.
+    // resolved per recipient — [#42617] each by its typed label param over the
+    // authored label, never a `{ key }` read through the catalog's
+    // default-locale fallback. The cell and the values are not reworded here.
     it('names the set, position and object by label; the plan sentence keeps API names', async () => {
       const labelled = structuredClone(V410) as any;
       labelled.permissions.find((p: any) => p.name === 'crm_sales_user').label = 'Sales user';
@@ -1026,8 +1139,8 @@ describe('item 6: the access adjustments after the upgrade are the plan\'s findi
       const notice = accessUpgradeNotice(r.report);
       const names = notice.keyedText.params.findings.list.map((item) => item.params.name);
       expect(names).toEqual(expect.arrayContaining([
-        { key: 'permissions.crm_sales_user.label', fallback: 'Sales user' },
-        { key: 'positions.crm_sales_rep.label', fallback: 'Sales rep' },
+        { permissionSet: 'crm_sales_user', fallback: 'Sales user' },
+        { position: 'crm_sales_rep', fallback: 'Sales rep' },
         { object: 'crm_opportunity', fallback: 'Opportunity' },
       ]));
       expect(notice.body).toContain("Permission set 'Sales user', objects.crm_account.allowExport");
@@ -1038,10 +1151,10 @@ describe('item 6: the access adjustments after the upgrade are the plan\'s findi
       const set = r.report.adjustments.find((f) => f.type === 'permission_extension')!;
       expect(accessAdjustmentSentence(set)).toContain("Permission set 'crm_sales_user'");
 
-      // No label read: the key falls back to the API name, and the object param still resolves per recipient.
+      // No label read: the param falls back to the API name, and still resolves per recipient.
       const bare = accessUpgradeNotice(unlabelled.report).keyedText.params.findings.list.map((item) => item.params.name);
       expect(bare).toEqual(expect.arrayContaining([
-        { key: 'permissions.crm_sales_user.label', fallback: 'crm_sales_user' },
+        { permissionSet: 'crm_sales_user', fallback: 'crm_sales_user' },
         { object: 'crm_opportunity', fallback: 'crm_opportunity' },
       ]));
     });

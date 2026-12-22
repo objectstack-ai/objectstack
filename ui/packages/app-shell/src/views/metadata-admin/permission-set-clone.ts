@@ -63,7 +63,10 @@
  * `404` (no such source), `409` (the name is taken — the message explains why
  * and suggests a free one), `501` and `503`: every one is the server's own
  * sentence, shown in the dialog as sent. The fallback string is used only when
- * the answer carried no message at all.
+ * the answer carried no message at all. The findings a refused publish names
+ * (`error.details.issues`) ride on the rejection as `issues`, as the metadata
+ * client's own error carries them, so a dialog can tell one rule's refusal
+ * from another without reading the sentence (objectstack#42658).
  */
 
 import { actionErrorDetail } from '@object-ui/core';
@@ -146,11 +149,18 @@ function refusalCode(json: unknown): unknown {
   return error && typeof error === 'object' ? error.code : body?.code;
 }
 
+/** The refusal's findings (`error.details.issues`), or `undefined` when it names none. */
+function refusalIssues(json: unknown): unknown[] | undefined {
+  const issues = (json as { error?: { details?: { issues?: unknown } | null } | null } | null)?.error?.details?.issues;
+  return Array.isArray(issues) ? issues : undefined;
+}
+
 /**
  * Clone `source` through the door — `sourcePackage`'s set of that name when
  * one is given. Resolves to the saved copy's name (empty when the answer names
  * none), the package it landed in, and the server's notice. A refusal rejects
- * with the server's own message; `fallback` words one only when the answer has
+ * with the server's own message, and its findings as `issues` when it names
+ * any; `fallback` words one only when the answer has
  * none. A refusal naming the name's holders rejects as a
  * {@link PermissionSetHolderConflict}; a copy with no package to land in
  * rejects as a {@link PermissionSetLandingRequired}. `landingPackage`, when
@@ -187,7 +197,8 @@ export async function clonePermissionSet(
     if (res.status === 422 && refusalCode(json) === 'WRITABLE_PACKAGE_REQUIRED') {
       throw new PermissionSetLandingRequired(message);
     }
-    throw new Error(message);
+    const issues = refusalIssues(json);
+    throw issues ? Object.assign(new Error(message), { issues }) : new Error(message);
   }
   const data = envelopeData(json);
   const created = (data.permissionSet as { name?: unknown } | null | undefined)?.name;

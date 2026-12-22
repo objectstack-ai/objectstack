@@ -21,6 +21,7 @@
  * not move.
  */
 
+import { judgeAmbiguousDraftHolders } from './protocol-draft-holders.js';
 import {
     itemDiscriminator,
     // [#21059] The tenant marker the hydrator writes on every stored row it
@@ -84,7 +85,7 @@ import { boundPackageOf, withRowBinding } from './protocol-package-bindings.js';
 import type { RowlessExpandedView } from './protocol-stored-overlay-types.js';
 import { type ServedOverrideRow, isServedOverrideRowOf } from './served-override.js';
 import { installedManifestsOfEngine } from './installed-manifests.js';
-import { declaredMemberOverrideAddressOf, isAnotherHoldersCopy, ownItemHoldersRefusal, rowHeldBaseAddressOf, servedAddressJudgment } from './protocol-meta-item-face.js';
+import { declaredMemberOverrideAddressOf, isAnotherHoldersCopy, ownItemHoldersRefusal, rowHeldBaseAddressOf, servedAddressJudgment, withheldByDisable } from './protocol-meta-item-face.js';
 import { servesEnvironmentRowBesideShippers } from './protocol-environment-row-beside-shippers.js';
 import { packagelessAddressAmbiguityRefusal } from './sys-metadata-repository.js';
 import { withLayeredReadAdvisories } from './metadata-read-advisor.js';
@@ -298,6 +299,7 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
         : await declaredMemberOverrideAddressOf(host, request.type, request.name, resolveBundleMemberSelector(request.type, request.member))
             ?? await rowHeldBaseAddressOf(host, request.type, request.name, resolveBundleMemberSelector(request.type, request.member));
     const draftPackageId = request.packageId;
+    const callerPackageId = servedAddress === undefined ? request.packageId : undefined;
     if (declaredOverrideAt !== undefined) request = { ...request, packageId: declaredOverrideAt };
     // [#26699] Ruling 6116165299 (Q2 i), extended to this read by the
     // option-A ruling on #26649: ONE member of a bundled type, the
@@ -816,8 +818,8 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
     // at the same address: the requested package's draft when one is named,
     // else the draft {@link strictDraftReadAddress} names (the address the
     // draft save, the per-item publish and the discard naming none act on),
-    // with that read's best-effort first match when two or more packages hold
-    // drafts and none is package-unbound. Read as the `overlay` layer is read:
+    // judged as that read judges it when two or more packages hold drafts and
+    // none is package-unbound ({@link judgeAmbiguousDraftHolders}). Read as the `overlay` layer is read:
     // the stored body through the conversion chain and nothing else. ⛔ Not
     // governed (no injected columns), not translated, no `_packageId` stamp:
     // an edit buffer built from it and saved back writes what the author
@@ -844,13 +846,24 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
                     : draftAddress ? { packageId: draftAddress.packageId } : {}),
                 ...memberOption(member),
             }))?.row;
+            // [#42667] Two or more packages and no package-unbound draft:
+            // the strict draft read's judgment ({@link
+            // judgeAmbiguousDraftHolders}): two or more enabled draft
+            // holders refused naming them, one served at its address, none
+            // (only disabled packages hold drafts) no pending draft. Before,
+            // the layer took the first draft row of any package.
             if (!draftRow && draftAddress?.bestEffort) {
-                draftRow = (await host.findServedOverlayRow({
-                    type: request.type,
-                    name: request.name,
-                    state: 'draft',
-                    ...memberOption(member),
-                }))?.row;
+                const judged = await judgeAmbiguousDraftHolders(host, request.type, request.name, member);
+                if (judged.kind === 'refused') throw judged.error;
+                if (judged.kind === 'served') {
+                    draftRow = (await host.findServedOverlayRow({
+                        type: request.type,
+                        name: request.name,
+                        state: 'draft',
+                        packageId: judged.packageId,
+                        ...memberOption(member),
+                    }))?.row;
+                }
             }
             // ADR-0160 D7: a draft row the stored seam yields no item of (an
             // action row of the retired type) is no pending draft.
@@ -868,12 +881,21 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
                 // no draft here. The layer itself stays the draft as stored.
                 // [#32849] A draft read at the address the strict draft read
                 // takes is no exact address's.
+                const stamped = withRowBinding(draft, (draftRow as { package_id?: unknown }).package_id);
                 if (exactAddress && draftPackageId) {
-                    const stamped = withRowBinding(draft, (draftRow as { package_id?: unknown }).package_id);
                     if ((isPackageLessRow(draftRow) && declinesPackageLessRowAt(host, request.type, request.name, draftRow as ServedOverrideRow))
                         || exactQualifierItem(host, request, exactAddress, stamped, member) !== stamped) {
                         draft = null;
                     }
+                }
+                // [#42708] A draft a disable withholds is no pending draft, as
+                // the strict draft read answers it ({@link withheldByDisable}),
+                // judged for the package the caller named, if any.
+                if (draft !== null && await withheldByDisable(host, {
+                    type: request.type, name: request.name,
+                    ...(callerPackageId ? { packageId: callerPackageId } : {}),
+                }, stamped, 'served') !== undefined) {
+                    draft = null;
                 }
             }
         } catch (error) {

@@ -9,9 +9,9 @@
  *
  * The clean-up is the inactive arm of the directory's lifecycle callback
  * (`AuthManager#reconcileScimUserLifecycle`): the ban, the end of sessions
- * opened as the user, the API key revocation, the suspension of the AI service
- * accounts the person is accountable for, the end of the person's
- * registrations and the removal of their local password. Each step after the
+ * opened as the user, the API key revocation, the deletion of the person's
+ * calendar links, the suspension of the AI service accounts the person is
+ * accountable for, the end of the person's registrations and the removal of their local password. Each step after the
  * ban is best-effort, so one that does not finish never fails the
  * deprovision; it is reported once at `error`, and the next SCIM Users write
  * that leaves the person inactive runs it again, whatever that write changes,

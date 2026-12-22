@@ -6025,6 +6025,436 @@
           "ref": "#41822"
         }
       ]
+    },
+    {
+      "id": "access-security.installed-app-default-visibility-adjustment",
+      "title": "An installed app's object default visibility is adjusted in place from Access Overview: a tightening saves at once, a widening only with its confirmation, restore deletes the stored value, and unadjustable objects say why",
+      "since": "v19.1",
+      "status": "active",
+      "revision": 1,
+      "priority": "P1",
+      "surface": "mixed",
+      "personas": [
+        "admin (holds manage_metadata; makes every change)",
+        "member holding the app's position (reads back with their own session)",
+        "delegated admin (the refused leg)"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "showcase booted as code (`os dev --ui --seed-admin`, fresh database) with examples/app-crm compiled and installed into it as a package (`os package install dist/objectstack.json`), so CRM is an installed app and Showcase a code-declared one",
+          "two member personas on a CRM position (e.g. crm_sales_rep, crm_sales_manager) and one delegated-admin persona, created by the admin"
+        ],
+        "knownGaps": []
+      },
+      "steps": [
+        "as admin open Setup → Access & Sharing → Access Overview; screenshot the row of crm_opportunity (app value public_read_write)",
+        "Change → Only the owner → save; read GET /api/v1/security/object-default-visibility/crm_opportunity",
+        "as each member persona list crm_opportunity records before and after the change",
+        "on showcase_contact (app value private) PUT the widening public_read without confirmWidening, then with confirmWidening and changeNote",
+        "PUT a change on crm_opportunity_line_item (controlled_by_parent child) and on sys_user",
+        "Restore app default on crm_opportunity; read the object_extension row of com.example.crm.custom from sys_metadata",
+        "as the delegated admin PUT a change on crm_opportunity"
+      ],
+      "acceptance": [
+        {
+          "clause": "a tightening saves with no confirmation and the door answers effective, appDefault and adjusted: true",
+          "oracle": "api",
+          "verify": "the PUT answers 200 with effective private, appDefault public_read_write, adjusted true; the stored object_extension row of the .custom pair carries sharingModel private and basedOn",
+          "evidence": "the PUT trace + the sys_metadata row"
+        },
+        {
+          "clause": "the change reaches members at once, read back with the member's own session",
+          "oracle": "api",
+          "verify": "a member who listed the other users' opportunities before lists only their own after, with no restart",
+          "evidence": "the before/after list counts per persona"
+        },
+        {
+          "clause": "a widening is refused without confirmWidening and saved with it",
+          "oracle": "api",
+          "verify": "the first PUT answers 400 VALIDATION_FAILED naming confirmWidening; the second answers 200",
+          "evidence": "the two PUT traces"
+        },
+        {
+          "clause": "an object that takes no change is refused with its reason and nothing is stored",
+          "oracle": "api",
+          "verify": "the child answers 400 with reason controlled_by_parent and names the master; sys_user answers 400 with reason platform_object; GET on each answers adjustable false",
+          "evidence": "the refusal bodies"
+        },
+        {
+          "clause": "Access Overview marks the adjusted row Adjusted with the app value beside it, and Restore app default deletes the stored value",
+          "oracle": "screenshot",
+          "verify": "the row reads Adjusted and App default: Everyone can edit; after restore the row has no mark and no object_extension sharingModel is stored for crm_opportunity",
+          "evidence": "the two screenshots + the sys_metadata read"
+        }
+      ],
+      "negative": [
+        "a delegated admin (no manage_metadata) is refused 403 at the door",
+        "a widening saved without its confirmation is a FAIL"
+      ],
+      "traps": [
+        "wrong-persona",
+        "stale-console-bundle"
+      ],
+      "source": [
+        "packages/runtime/src/domains/object-default-visibility.ts#handleObjectDefaultVisibilityRequest (the door: GET list and one, PUT with confirmWidening, changeNote, acknowledge)",
+        "packages/runtime/src/domains/object-default-visibility.ts#OBJECT_DEFAULT_VISIBILITY_BODY_KEYS",
+        "content/docs/permissions/adjusting-installed-apps.mdx (the administrator page these clauses check)",
+        "ADR-0168 D3; #41807 part A walkthrough, scenarios S3 to S7"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-21",
+          "change": "new — the phase-2 default-visibility adjustment, written from the #41807 walkthrough (S3, S5, S6, S7) with the admin page",
+          "ref": "#41807"
+        }
+      ]
+    },
+    {
+      "id": "access-security.installed-app-position-adjustment",
+      "title": "An installed app's position is adjusted in place: sets added and removed reach holders at once, the page marks it Adjusted, a single permission lands in a supplemental set, and Restore app default deletes the row",
+      "since": "v19.1",
+      "status": "active",
+      "revision": 1,
+      "priority": "P1",
+      "surface": "mixed",
+      "personas": [
+        "admin (holds manage_metadata)",
+        "a holder of crm_sales_rep, a holder of crm_finance_approver, and a holder of crm_finance_approver plus crm_sales_manager (read-backs)"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "showcase booted as code (`os dev --ui --seed-admin`, fresh database) with examples/app-crm compiled and installed into it as a package (`os package install dist/objectstack.json`), so CRM is an installed app and Showcase a code-declared one",
+          "the three holder personas, positions written as sys_user_position rows by the admin"
+        ],
+        "knownGaps": []
+      },
+      "steps": [
+        "Setup → Access & Sharing → Positions → Sales Representative → Permission sets → Add permission set → Showcase Contributor → Add",
+        "as the rep holder read showcase_invoice; as the finance holder read it too",
+        "Finance Approver → Remove on CRM Sales User → read the impact dialog → Save",
+        "as the finance holder and the two-position holder read crm_account",
+        "Sales Manager → What they can do → Add permission → Opportunity, Read, Whole organization → Add",
+        "Finance Approver → More → Compare with app default; then More → Restore app default → confirm",
+        "read the position_extension rows of com.example.crm.custom from sys_metadata after each write"
+      ],
+      "acceptance": [
+        {
+          "clause": "adding a set stores the difference in the .custom pair and reaches the holder at once",
+          "oracle": "api",
+          "verify": "PUT /api/v1/security/positions/crm_sales_rep/adjustment answers outcome saved; the stored position_extension row carries addSets with the set and its package and basedOn; the rep holder reads showcase_invoice (200), the finance holder still 403",
+          "evidence": "the write trace, the row, the two reads"
+        },
+        {
+          "clause": "removing an app set takes it from holders who get it only from this position, and the impact dialog names who keeps it",
+          "oracle": "api",
+          "verify": "the row carries removeSets [crm_sales_user]; the finance holder gets 403 on crm_account while the two-position holder still reads it; POST /api/v1/security/access-impact answers changed false for the two-position holder with remaining naming the set",
+          "evidence": "the row, the reads, the impact answer"
+        },
+        {
+          "clause": "the page shows the Adjusted badge, the added set as Added by your organization and the removed set greyed with Restore",
+          "oracle": "screenshot",
+          "verify": "the position page header and Permission sets tab",
+          "evidence": "screenshot"
+        },
+        {
+          "clause": "a single permission lands in a supplemental set only this position uses, added to the position by the same action",
+          "oracle": "api",
+          "verify": "a permission row labelled \"Sales Manager · supplemental permissions\" is stored and the position_extension row adds it; the manager holder reads all opportunities, the rep holder does not gain them",
+          "evidence": "the two rows + reads"
+        },
+        {
+          "clause": "Restore app default deletes the row and the holder gets the app set back",
+          "oracle": "api",
+          "verify": "no position_extension row for crm_finance_approver remains; sys_metadata_history carries the delete with its note; the finance holder reads crm_account again",
+          "evidence": "the history rows + read"
+        }
+      ],
+      "negative": [
+        "a delegated admin is refused 403 at the position adjustment door",
+        "a position authored in the environment answers reason not_adjustable at the door: it is edited directly, not adjusted"
+      ],
+      "traps": [
+        "wrong-persona",
+        "auth-state-leak",
+        "stale-console-bundle"
+      ],
+      "source": [
+        "packages/runtime/src/domains/position-adjustment.ts#handlePositionAdjustmentWrite (PUT /security/positions/NAME/adjustment; both lists empty deletes the row)",
+        "ui/packages/app-shell/src/views/setup/positions/positionsCopy.ts (the Adjusted badge, Added by your organization, Restore app default, Add permission words)",
+        "packages/runtime/src/domains/position-adjustment.test.ts (unit pins of the door)",
+        "content/docs/permissions/adjusting-installed-apps.mdx (the administrator page these clauses check)",
+        "ADR-0168 D3.2; #41807 part A walkthrough, scenarios S10 to S14"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-21",
+          "change": "new — the phase-2 position adjustment, written from the #41807 walkthrough (S10, S11, S12, S14) with the admin page",
+          "ref": "#41807"
+        }
+      ]
+    },
+    {
+      "id": "access-security.installed-app-permission-set-adjustment",
+      "title": "An installed app's permission set is adjusted cell by cell: a tightening saves at once, a widening only with Confirm and save, audience floors refuse, and Restore or Restore all puts the app value back",
+      "since": "v19.1",
+      "status": "active",
+      "revision": 1,
+      "priority": "P1",
+      "surface": "mixed",
+      "personas": [
+        "admin (holds manage_metadata)",
+        "holders of crm_sales_user and of crm_sales_manager (read-backs)",
+        "a member with no position (everyone only)"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "showcase booted as code (`os dev --ui --seed-admin`, fresh database) with examples/app-crm compiled and installed into it as a package (`os package install dist/objectstack.json`), so CRM is an installed app and Showcase a code-declared one"
+        ],
+        "knownGaps": []
+      },
+      "steps": [
+        "Setup → Access & Sharing → Permission Sets → CRM Sales User → Adjust; turn Account Export off; save; read the save dialog",
+        "as a holder GET /api/v1/data/crm_account/export?format=csv before and after",
+        "turn Invoice Read on (an object the set lacks); save without and then with the confirmation",
+        "on showcase_member_default (held by everyone) try to add a system permission such as manage_metadata",
+        "Restore on the one widened cell; then Restore all on another adjusted set",
+        "open the set's Change log tab"
+      ],
+      "acceptance": [
+        {
+          "clause": "a tightening is saved as one cell in a permission_extension row of the .custom pair and reaches holders at once",
+          "oracle": "api",
+          "verify": "the row carries extend crm_sales_user, package com.example.crm, basedOn and objects.crm_account.allowExport false; a holder's export answers 403 EXPORT_NOT_PERMITTED (200 before), their account read still 200",
+          "evidence": "the row + the two export traces"
+        },
+        {
+          "clause": "a widening needs confirmWidening; the page asks Confirm and save and marks the change Gives more",
+          "oracle": "api",
+          "verify": "PUT /api/v1/security/permission-sets/crm_sales_user/adjustment without it answers 400 naming the widened cell; with it 200, and a manager holder reads showcase_invoice",
+          "evidence": "the two traces + read; a screenshot of the save dialog"
+        },
+        {
+          "clause": "a set every member holds refuses a change everyone may not have",
+          "oracle": "api",
+          "verify": "the dry run answers 400 with reason audience_floor",
+          "evidence": "the refusal body"
+        },
+        {
+          "clause": "the set page marks adjusted cells with the app value and counts them",
+          "oracle": "screenshot",
+          "verify": "the set shows \"N adjusted\", the cell framed with \"App default: allowed\", the row Adjusted",
+          "evidence": "screenshot"
+        },
+        {
+          "clause": "Restore on a cell and Restore all return the app value, and the Change log lists each save and restore with its author and note",
+          "oracle": "api",
+          "verify": "after Restore all no permission_extension row remains for that set and holders get the app value; sys_metadata_history carries one row per save and restore",
+          "evidence": "the history rows + screenshot of the Change log"
+        }
+      ],
+      "negative": [
+        "the record access rules of an app set cannot be switched in an adjustment (the page says to use New similar)",
+        "an app set is read-only through the generic metadata door: PUT /api/v1/meta/permission/crm_sales_user answers 403"
+      ],
+      "traps": [
+        "wrong-persona",
+        "stale-console-bundle"
+      ],
+      "source": [
+        "packages/runtime/src/domains/permission-set-adjustment.ts#handlePermissionSetAdjustmentWrite (PUT /security/permission-sets/NAME/adjustment, ?package and ?dryRun)",
+        "packages/runtime/src/domains/permission-set-adjustment.ts#PERMISSION_SET_ADJUSTMENT_QUERY_PARAMS",
+        "ui/packages/app-shell/src/views/setup/permission-sets/permissionSetsCopy.ts (Adjust, Restore all, Confirm and save, Change log words)",
+        "packages/plugins/plugin-security/src/permission-extension-authz.test.ts (the adjusted cell at every enforcing surface)",
+        "content/docs/permissions/adjusting-installed-apps.mdx (the administrator page these clauses check)",
+        "ADR-0168 D3.1; #41807 part A walkthrough, scenarios S2, S15 to S20, S42"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-21",
+          "change": "new — the phase-2 permission-set adjustment, written from the #41807 walkthrough (S2, S15, S17, S19, S20, S42) with the admin page",
+          "ref": "#41807"
+        }
+      ]
+    },
+    {
+      "id": "access-security.upgrade-notices-decisions",
+      "title": "After an app upgrade, Setup → Upgrade Notices lists the adjustments the installed version touches, and each action does what the page says: adopt, keep my settings, clean up, move to the new name, delete",
+      "since": "v19.1",
+      "status": "active",
+      "revision": 1,
+      "priority": "P1",
+      "surface": "mixed",
+      "personas": [
+        "admin (holds manage_metadata)",
+        "holders of the adjusted CRM positions (read-backs)"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "showcase booted as code (`os dev --ui --seed-admin`, fresh database) with examples/app-crm compiled and installed into it as a package (`os package install dist/objectstack.json`), so CRM is an installed app and Showcase a code-declared one",
+          "a local fixture upgrade of examples/app-crm (never committed): a later version that makes Account private, Opportunity public_read, renames crm_finance_approver with renamedFrom, and adds a set to crm_sales_rep; rebuilt with `os build` and installed with `os package install`",
+          "before the upgrade: Account public_read and Opportunity private by adjustment, Finance Approver with CRM Sales User removed"
+        ],
+        "knownGaps": [
+          "the walkthrough (#41807 part A) saw the customer's own added sets listed under Needs your attention after an upgrade that did not change those positions; record which notices the page lists, and judge the actions, not the list's completeness"
+        ]
+      },
+      "steps": [
+        "install the upgrade with `--dry-run`, then for real; read the stop and its --confirm-access-upgrade token; confirm",
+        "open Setup → Access & Sharing → Upgrade Notices; screenshot",
+        "on Account (yours wider): Keep my settings → confirm",
+        "on Opportunity (yours narrower): Adopt the app's default → confirm",
+        "on the renamed position: as its holder read crm_account; then Move to the new name → confirm; read again",
+        "open the set and position pages that carry notices and read their banners"
+      ],
+      "acceptance": [
+        {
+          "clause": "the upgrade stops before installing when a tightening stops taking effect or a kept value is wider than the new app value, and installs once confirmed with the printed token",
+          "oracle": "log",
+          "verify": "the install answers the stop with each finding and the retry carrying the token; the confirmed retry installs",
+          "evidence": "the two command outputs"
+        },
+        {
+          "clause": "the page lists the fail-open notices first under Needs your attention, and the set, position and object pages carry a banner linking to it",
+          "oracle": "screenshot",
+          "verify": "the page and one banner",
+          "evidence": "screenshots"
+        },
+        {
+          "clause": "Keep my settings re-stamps the row with the installed version after a confirmation, and its notices leave the page",
+          "oracle": "api",
+          "verify": "the object_extension row for crm_account keeps public_read and its basedOn is the installed version; the notice is gone from the page; a member still reads accounts as before",
+          "evidence": "the row before/after + screenshot"
+        },
+        {
+          "clause": "Adopt the app's default deletes the value; when the app value gives more it asks first",
+          "oracle": "api",
+          "verify": "a confirmation names that people gain access; after it the crm_opportunity row is gone and a rep lists all opportunities again",
+          "evidence": "the dialog screenshot + the read"
+        },
+        {
+          "clause": "Move to the new name writes the adjustment under the new name and deletes the old row in one confirmed act; until then the tightening does not apply",
+          "oracle": "api",
+          "verify": "before the move the renamed position's holder reads crm_account; after it the row extends the new name with removeSets and basedOn the installed version, the old row is gone, and the holder gets 403",
+          "evidence": "the reads + the two rows"
+        }
+      ],
+      "negative": [
+        "an upgrade that changed any adjustment row by itself is a FAIL",
+        "a notice action that answers success while the row is unchanged is a FAIL: read the row back"
+      ],
+      "traps": [
+        "stale-dist",
+        "stale-console-bundle",
+        "eventual-consistency"
+      ],
+      "source": [
+        "packages/runtime/src/domains/access-adjustment-findings.ts#handleAccessAdjustmentFindingsRequest (GET /security/access-adjustment-findings, the read the page, the plan and the boot report share)",
+        "ui/packages/app-shell/src/views/setup/upgradeNotices/upgradeNoticesModel.ts#noticeActionsOf (what each notice offers)",
+        "ui/packages/app-shell/src/views/setup/upgradeNotices/upgradeNoticesModel.ts#asksConfirmation",
+        "ui/packages/app-shell/src/views/setup/upgradeNotices/upgradeNoticesModel.ts#keepsRow",
+        "packages/cloud-connection/src/marketplace-install-local-access-upgrade.test.ts (the install stop and its token)",
+        "content/docs/permissions/adjusting-installed-apps.mdx (the administrator page these clauses check)",
+        "ADR-0168 D2; #41807 part A walkthrough, scenarios S8, S9, S32, S34"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-21",
+          "change": "new — the phase-2 upgrade notices, written from the #41807 walkthrough (S8, S9, S32, S34) with the admin page",
+          "ref": "#41807"
+        }
+      ]
+    },
+    {
+      "id": "access-security.customization-pair-disable-delete",
+      "title": "Disabling an app's .custom pair withholds every adjustment until it is enabled again, deleting it removes them, both confirmations list what changes first, and the app cannot be uninstalled while its pair exists",
+      "since": "v19.1",
+      "status": "active",
+      "revision": 1,
+      "priority": "P1",
+      "surface": "mixed",
+      "personas": [
+        "admin (holds manage_metadata and manage_platform_settings)",
+        "holders of the adjusted CRM positions (read-backs)"
+      ],
+      "fixtures": {
+        "app": "showcase",
+        "requires": [
+          "showcase booted as code (`os dev --ui --seed-admin`, fresh database) with examples/app-crm compiled and installed into it as a package (`os package install dist/objectstack.json`), so CRM is an installed app and Showcase a code-declared one",
+          "com.example.crm.custom holding at least one tightening (a removed set), one default-visibility change and one added set"
+        ],
+        "knownGaps": []
+      },
+      "steps": [
+        "GET /api/v1/security/package-access-census?package=com.example.crm.custom",
+        "Setup → Apps & AI → Installed Apps → the .custom package → Disable; read the dialog; tick the acknowledgement; Disable",
+        "as each holder read the objects the adjustments touch; then Enable and read again",
+        "try to uninstall com.example.crm while the pair exists",
+        "Delete the .custom package from its page; read the dialog; confirm; read sys_metadata and the holders again"
+      ],
+      "acceptance": [
+        {
+          "clause": "the census names each tightening and default-visibility change and counts the widenings",
+          "oracle": "api",
+          "verify": "the census answer lists the adjustments with their direction; the disable dialog shows the same lists",
+          "evidence": "the census body + dialog screenshot"
+        },
+        {
+          "clause": "the confirm button stays disabled until the acknowledgement is ticked when a tightening or a visibility change is listed",
+          "oracle": "dom",
+          "verify": "the Disable button is disabled before the tick and enabled after",
+          "evidence": "two DOM reads or screenshots"
+        },
+        {
+          "clause": "disable withholds every adjustment and keeps the rows; enable brings them all back",
+          "oracle": "api",
+          "verify": "while disabled each holder gets the app value (a removed set grants again, an added set no longer does, the object follows the app default); the rows are still in sys_metadata; after Enable the adjusted values hold again",
+          "evidence": "the reads in the three states + the row count"
+        },
+        {
+          "clause": "the app cannot be uninstalled while its pair exists",
+          "oracle": "api",
+          "verify": "the uninstall answers 409 RESOURCE_CONFLICT naming the pair",
+          "evidence": "the refusal body"
+        },
+        {
+          "clause": "delete removes the pair and every adjustment row it holds, and the app values apply",
+          "oracle": "api",
+          "verify": "DELETE /api/v1/packages/com.example.crm.custom answers 200; no object_extension, position_extension or permission_extension row of the pair remains; holders get the app values",
+          "evidence": "the delete trace, the sys_metadata read, the holder reads"
+        }
+      ],
+      "negative": [
+        "a delete that answers 400 PACKAGE_DELETE_PARTIAL and leaves adjustment rows stored is a FAIL",
+        "an adjustment that is in force again after the pair was deleted is a FAIL"
+      ],
+      "traps": [
+        "wrong-persona",
+        "cache-staleness"
+      ],
+      "source": [
+        "packages/runtime/src/domains/package-access-census.ts#collectPackageAccessCensus (GET /security/package-access-census)",
+        "ui/packages/app-shell/src/views/metadata-admin/packageAccessCensus.tsx#censusNeedsAcknowledgement",
+        "packages/runtime/src/domains/package-access-census.http.pin.test.ts",
+        "packages/runtime/src/package-pair-uninstall-adjustments.http.pin.test.ts (the delete removes the pair's adjustment rows)",
+        "content/docs/permissions/adjusting-installed-apps.mdx (the administrator page these clauses check)",
+        "ADR-0168 R8; ruling A on #42535; #41807 part A walkthrough, scenarios S30 and S46"
+      ],
+      "history": [
+        {
+          "revision": 1,
+          "date": "2026-12-21",
+          "change": "new — disabling and deleting the customization pair, written from the #41807 walkthrough (S30, S46) with the admin page",
+          "ref": "#41807"
+        }
+      ]
     }
   ]
 }

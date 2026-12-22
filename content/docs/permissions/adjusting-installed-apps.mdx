@@ -1,0 +1,220 @@
+---
+title: Adjusting an installed app's access — positions, permission sets and default visibility
+navTitle: Adjusting Installed Apps
+description: "For administrators: change who can do what in an app you installed without copying it, read the Adjusted marks, restore the app's values, and decide what happens to your changes when the app upgrades."
+---
+
+You installed an app, and its positions and permission sets almost fit your
+organization: one position should not see invoices, another should also use a
+second app, one object should be private here. You change them **in place**.
+You do not copy the position or the set, and you do not edit the app. The app
+keeps its names, so the approvals, sharing rules and queues that use them keep
+working, and every value you did not change keeps following the app's upgrades.
+
+This page is the administrator's manual for that. Where a step is the same as
+for your own positions and sets, the
+[Administrator guide](/docs/permissions/administrator-guide) explains it.
+
+## Who can adjust
+
+Every change on this page takes the `manage_metadata` capability, the
+capability a system administrator holds. Without it, Setup shows the values
+and the marks and offers no change. A
+[delegated administrator](/docs/permissions/delegated-administration) does not
+adjust an app's positions, sets or default visibility: they keep assigning
+people within their scope, and that scope reads the position as you adjusted
+it. A position that now distributes a set outside a delegate's list of
+assignable sets is no longer theirs to assign, and the save dialog names the
+delegates who lose it before you confirm.
+
+## What you can adjust
+
+Three things, each on its own page under **Setup → Access & Sharing**.
+
+### Who sees an object's records by default
+
+**Access Overview** lists every object an installed app ships, with who sees
+its records by default: only the owner, everyone can view, or everyone can
+edit. **Change** on a row sets your value. A wider value than the app's is
+saved only after you confirm it. Detail objects that follow a master, objects
+with no owner field and platform objects take no change, and the row says why.
+The full rules are in
+[Change who sees an app's records by default](/docs/permissions/administrator-guide#change-who-sees-an-apps-records-by-default).
+
+### Which permission sets a position distributes
+
+Open the position under **Positions**. On the **Permission sets** tab:
+
+- **Add permission set** adds a set from any installed app, or one of your
+  own, to the app's position. The dialog says how many people it applies to,
+  and it applies to them at once.
+- **Remove** on one of the app's sets takes it off this position. Before you
+  save, the dialog lists who is affected: a person who also gets the set from
+  another position keeps it, and the dialog says so.
+- **Add permission** on the **What they can do** tab adds a single object
+  permission (read, create, edit, delete or export) to this position only. It
+  goes into a supplemental permission set that only this position uses,
+  labelled "*position* · supplemental permissions". For the record scope,
+  choose the object default, **Own** or **Whole organization**: the department
+  levels need the hierarchy of the enterprise edition, and without it the save
+  is refused.
+
+A set brings everything it grants, its record access rules included. A rule
+that limits its holders to their own records applies to every holder of the
+set, so adding such a set can narrow what the position's members saw before.
+After adding a set, check a member's access with
+[Explain](/docs/permissions/explain) or by impersonating them.
+
+### What a permission set grants
+
+Open the set under **Permission Sets** and choose **Adjust** at the top right.
+Change the cells you need: an object's operations and record scope, a field's
+visibility, a system function, whether an app is shown. Saving lists every
+change and who it reaches: the positions that use the set and how many people
+hold it. A change that **gives more** than holders have now is saved only after
+you confirm it with **Confirm and save**. The note you add is kept in the
+set's **Change log**.
+
+Two things stay with the app. Its record access rules are not switched in an
+adjustment: to change them, copy the set with **New similar**. And a set that
+every member or every visitor holds refuses a change that would give them
+access everyone may not have; grant it through a set fewer people hold
+instead.
+
+## What "Adjusted" means
+
+Setup marks every place your organization changed, and the mark is the same
+word in each place: **Adjusted** (已调整 in Chinese).
+
+- A position you changed carries the **Adjusted** badge. A line under its name
+  says what differs from the app's default: the sets you added and the sets you
+  removed. A set you added reads **Added by your organization**; a set you
+  removed stays listed, greyed, as removed from this position, with
+  **Restore** beside it.
+- A permission set you changed shows how many cells are adjusted, in the list
+  and on its page. Each adjusted cell is framed and shows the app's value
+  ("App default: allowed"), and the object's row reads **Adjusted**.
+- An object whose default visibility you changed reads **Adjusted** in Access
+  Overview, with the app's value beside yours ("App default: Only the owner").
+
+**Compare with app default**, on the position's and the set's page, lists only
+what differs: in force now on the left, the app's value on the right.
+
+Your adjustments are stored in the app's paired customization package, named
+after the app with `.custom` at the end and listed under **Setup → Apps & AI →
+Installed Apps**. The first adjustment creates it. Only Setup writes it: an
+adjustment is changed on the pages above, not by editing that package.
+
+## Restore the app's value
+
+Restoring removes your change, and from then on the value follows the app
+again, its later versions included.
+
+- **One cell of a set**: **Restore** on the cell.
+- **A whole set**: **Restore all**. The dialog lists the cells that go back and
+  who gets the app's values at once.
+- **One set on a position**: **Restore** beside a removed set, or **Remove** on
+  a set you added.
+- **A whole position**: **More → Restore app default**. The dialog says how
+  many sets it takes off and brings back, and offers to delete the
+  supplemental set no position will use any more.
+- **An object's default visibility**: **Restore app default** on its row.
+
+Saving a value equal to the app's is the same act: nothing is stored for it.
+Every save and every restore is recorded with who made it and the note.
+
+## Take a permission away from one position only
+
+A permission set's cells apply to every position that uses the set. To take a
+permission away from one position and keep it on the others, do it in two
+steps:
+
+1. **Remove it on the set.** Adjust the set and turn the cell off. Every
+   position that uses the set loses it. The save dialog points out this route.
+2. **Add it back on the positions that keep it.** On each of those positions,
+   **What they can do → Add permission** adds the same permission into the
+   position's supplemental set.
+
+Then check one member of each position with
+[Explain](/docs/permissions/explain): the person on the first position no
+longer has the permission, and the people on the others still do.
+
+## When the app upgrades
+
+An upgrade never changes an adjustment by itself. Your values stay in force,
+and Setup tells you where the app's new values and yours now differ.
+
+**Before the upgrade.** When the new version would turn one of your
+tightenings into something that no longer takes effect, or keeps a value of
+yours that now gives more than the app's new one, the upgrade stops before
+anything is installed and lists those findings; it goes ahead once they are
+confirmed. On the command line this is the `--confirm-access-upgrade` token of
+[`os package install`](/docs/deployment/cli#os-package-install).
+
+**After the upgrade: Setup → Access & Sharing → Upgrade Notices.** The page
+lists each adjustment the installed version touches, one notice each, with the
+cases that need you first under **Needs your attention**: a tightening that no
+longer takes effect, and a value of yours that is wider than the app's
+default. The set's page, the position's page and the object's row in Access
+Overview carry a banner with the number of notices and a link to the page.
+
+What each notice offers:
+
+| The notice says | You can | What happens |
+|:---|:---|:---|
+| Your value is still in force and differs from the app's new default | **Adopt the app's default** | Your value is removed and the app's applies. When the app's value gives more than yours, a confirmation says that people gain access at once. |
+| The same, for every notice of one object, set or position | **Keep my settings** | After a confirmation, every adjustment of that object, set or position stays as it is, recorded as checked against the installed version, and its notices leave the page. |
+| Your value is now the same as the app's, or no longer does anything | **Clean up** | The leftover value is removed. |
+| The app renamed a position you adjusted | **Move to the new name** or **Clean up** | After a confirmation, your adjustment is written under the new name and the row under the old name is deleted. Until you move it, it does not apply to the renamed position. |
+| Your adjustment cannot be read any more, so it does not apply | **Delete this adjustment** | The adjustment is deleted; set it again on the set's page. |
+| The app added a permission set to a position you adjusted | nothing to decide | The app's set is in force alongside your changes. |
+
+Adopting a value that gives less, cleaning up and deleting act at once, with no
+confirmation. Each action reports what it did, or why the server refused it.
+
+## Disable or delete the customization package
+
+The app's `.custom` package carries all your adjustments to that app, so
+switching it off or deleting it acts on all of them at once. Both are under
+**Setup → Apps & AI → Installed Apps**, on the package's page.
+
+- **Disable** withholds every adjustment: each tightening stops applying,
+  each object returns to the app's default visibility, and each widening is
+  taken back. The adjustments stay stored, and **Enable** brings them all back.
+- **Delete** removes every adjustment the package holds, and the app's values
+  apply. A deleted adjustment does not come back by itself: set it again in
+  Setup.
+
+Before you confirm either, the dialog lists the tightenings that stop applying,
+the objects whose default visibility changes, and how many widenings are taken
+back. When it lists a tightening or a visibility change, you tick that you
+understand before the button is enabled. The delete dialog also names the
+places outside the app that use one of its permission sets, such as a position
+you created, which grant nothing once the app itself is uninstalled.
+
+To uninstall the app itself, delete its customization package first: while
+the package exists, uninstalling the app is refused, and the refusal names the
+package.
+
+## Move adjustments to another environment
+
+Positions and permission sets you created yourself live in your organization's
+customization package, and that package moves:
+[`os package export`](/docs/deployment/cli#os-package-export) writes it, and
+installing that export in the target environment brings the positions and sets
+across. In the target, the adjustments made there apply to them as well.
+
+Adjustments to an installed app do not move that way today. The export writes
+the app's `.custom` package, but installing it in another environment is
+refused: its adjustments are made only in Setup. To reproduce them, make the
+same adjustments in Setup in the target environment, with **Compare with app
+default** on each position and set as your list.
+
+## See also
+
+- [Administrator guide](/docs/permissions/administrator-guide) — positions,
+  permission sets and default visibility for your own work.
+- [Permission Sets](/docs/permissions/permission-sets) — the full model.
+- [Positions](/docs/permissions/positions)
+- [Delegated administration](/docs/permissions/delegated-administration)
+- [Explain Engine](/docs/permissions/explain)
