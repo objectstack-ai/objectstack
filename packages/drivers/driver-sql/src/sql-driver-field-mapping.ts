@@ -241,10 +241,8 @@ export class FieldMappingFacet {
 /**
  * Whether the external object's column map gives the remote column `column` to
  * a field other than `field`. `createdAt` and `updatedAt` resolve to a column
- * spelled as the field they are an alias of, which is the same field. SQLite,
- * MySQL and SQL Server resolve a column name without regard to case, so the
- * names are compared that way there; PostgreSQL and Oracle resolve a quoted
- * name exactly.
+ * spelled as the field they are an alias of, which is the same field. The names
+ * are compared as {@link comparesColumnNamesExactly} says.
  */
 function columnOfAnotherField(
   host: Pick<FieldMappingHost, 'columnFieldByObject' | 'isOracle' | 'knex'>,
@@ -252,11 +250,22 @@ function columnOfAnotherField(
   field: string,
   column: string,
 ): boolean {
-  const exact = host.isOracle || (host.knex?.client as { dialect?: string } | undefined)?.dialect === 'postgresql';
   const fields = host.columnFieldByObject[object];
-  const remote = mappedColumn(fields, column, exact);
+  const remote = mappedColumn(fields, column, comparesColumnNamesExactly(host));
   const owner = remote === undefined ? undefined : fields?.[remote];
   return owner !== undefined && owner !== field && owner !== column;
+}
+
+/**
+ * Whether the dialect tells two column names apart that differ in case only,
+ * so that `external.columnMap` is matched exactly: the PostgreSQL family
+ * (`pg`, `pgnative`, `cockroachdb`) and Oracle, which resolve a quoted name as
+ * it is written. SQLite, MySQL, SQL Server and Redshift do not. The ONE place
+ * this is decided, for a field on its way to a column and for a row's keys on
+ * their way back.
+ */
+export function comparesColumnNamesExactly(host: Pick<FieldMappingHost, 'isOracle' | 'knex'>): boolean {
+  return host.isOracle || (host.knex?.client as { dialect?: string } | undefined)?.dialect === 'postgresql';
 }
 
 /**

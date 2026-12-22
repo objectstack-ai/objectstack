@@ -156,6 +156,9 @@ for (const cell of [...DIALECT_CELLS, MSSQL_CELL, ORACLE_CELL]) {
           expect(row).toMatchObject({ id: 'r1', gamma: 'a-1' });
           for (const key of ['alpha', 'ALPHA']) expect(row).not.toHaveProperty(key);
         }
+        const detail = await driver.findOne('ext_field', { where: { id: 'r1' } });
+        expect(detail).toMatchObject({ id: 'r1', gamma: 'a-1' });
+        for (const key of ['alpha', 'ALPHA']) expect(detail).not.toHaveProperty(key);
         await driver.update('ext_field', 'r1', { gamma: 'set' });
         expect((await stored())[0]).toMatchObject({ id: 'r1', alpha: 'set' });
       });
@@ -208,9 +211,39 @@ for (const cell of [...DIALECT_CELLS, MSSQL_CELL, ORACLE_CELL]) {
         await knex(REMOTE).where('id', 'r1').update({ ALPHA: 'upper' });
         register({ ALPHA: 'gamma' }, ['alpha', 'beta', 'gamma']);
         expect(await driver.findOne('ext_field', { where: { alpha: 'a-1' } })).toMatchObject({ id: 'r1', alpha: 'a-1', gamma: 'upper' });
+        expect((await driver.find('ext_field', { orderBy: [{ field: 'id', order: 'asc' }] })).map((r) => [r.id, r.alpha, r.gamma ?? null]))
+          .toEqual([['r1', 'a-1', 'upper'], ['r2', 'a-2', null]]);
+        expect((await driver.find('ext_field', { where: { gamma: 'upper' } })).map((r) => r.id)).toEqual(['r1']);
         await driver.update('ext_field', 'r1', { alpha: 'set' });
         expect((await stored())[0]).toMatchObject({ alpha: 'set', ALPHA: 'upper' });
       });
     });
   });
 }
+
+describe('a field and a row key match the column map alike, under every client name', () => {
+  // No server: `remoteColumn` and `formatOutput` are asked directly.
+  for (const [client, exact] of [
+    ['better-sqlite3', false], ['mysql2', false], ['mssql', false], ['redshift', false],
+    ['pg', true], ['pgnative', true], ['cockroachdb', true], ['oracledb', true],
+  ] as const) {
+    it(`${client}: names that differ in case only are ${exact ? 'two columns' : 'one column'}`, async () => {
+      const driver = new SqlDriver({ client, connection: {}, useNullAsDefault: true, schemaMode: 'external' } as unknown as ConstructorParameters<typeof SqlDriver>[0]);
+      try {
+        driver.registerExternalObject({
+          name: 'ext_field',
+          external: { remoteName: REMOTE, columnMap: { ALPHA: 'gamma' } },
+          fields: { alpha: { type: 'text' }, gamma: { type: 'text' } },
+        });
+        const asked = driver as unknown as {
+          remoteColumn(object: string, field: string, fallback: string): string;
+          formatOutput(object: string, row: Record<string, unknown>): Record<string, unknown>;
+        };
+        expect(asked.remoteColumn('ext_field', 'alpha', 'alpha') === 'alpha').toBe(exact);
+        expect(asked.formatOutput('ext_field', { id: 'r1', alpha: 'a-1' })).toEqual({ id: 'r1', [exact ? 'alpha' : 'gamma']: 'a-1' });
+      } finally {
+        await driver.disconnect().catch(() => {});
+      }
+    });
+  }
+});

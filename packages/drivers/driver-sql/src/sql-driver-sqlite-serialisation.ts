@@ -36,7 +36,7 @@ import {
 import type { SqlDriver } from './sql-driver.js';
 import { presentRecordKey } from './exact-integer-read.js';
 import { isDateOnInstantColumn, utcMidnightOfDay } from './date-on-instant-column.js';
-import { mappedColumn } from './sql-driver-field-mapping.js';
+import { comparesColumnNamesExactly, mappedColumn } from './sql-driver-field-mapping.js';
 
 /**
  * The `SqlDriver` members the bodies of {@link SqliteSerialisationFacet} read — every one of
@@ -195,6 +195,7 @@ export interface SqliteSerialisationHost {
   readonly isOracle: SqlDriver['isOracle'];
   readonly isSqlite: SqlDriver['isSqlite'];
   readonly jsonFields: SqlDriver['jsonFields'];
+  readonly knex: SqlDriver['knex'];
   readonly mediaFields: SqlDriver['mediaFields'];
   readonly numericFields: SqlDriver['numericFields'];
   readonly numericValueFields: SqlDriver['numericValueFields'];
@@ -462,7 +463,7 @@ export class SqliteSerialisationFacet {
   }
 
   /** The body of `SqlDriver#formatOutput`; the method's docblock there is its contract. */
-  static formatOutput(this: Pick<SqliteSerialisationHost, 'booleanFields' | 'columnFieldByObject' | 'dateFields' | 'datetimeFields' | 'isMssql' | 'isMysql' | 'isOracle' | 'isSqlite' | 'jsonFields' | 'mediaFields' | 'numericFields' | 'numericValueFields' | 'timeFields' | 'toDateOnly' | 'toTimeOnly'>, object: string, data: any): any {
+  static formatOutput(this: Pick<SqliteSerialisationHost, 'booleanFields' | 'columnFieldByObject' | 'dateFields' | 'datetimeFields' | 'isMssql' | 'isMysql' | 'isOracle' | 'isSqlite' | 'jsonFields' | 'knex' | 'mediaFields' | 'numericFields' | 'numericValueFields' | 'timeFields' | 'toDateOnly' | 'toTimeOnly'>, object: string, data: any): any {
     if (!data) return data;
 
     // External columnMap (ADR-0015): rename physical remote-column keys to local
@@ -480,7 +481,7 @@ export class SqliteSerialisationFacet {
       // it is the same column, and it is presented under the field it is mapped to.
       // A row that also has the map's own spelling comes from a table whose names
       // do differ by case (a SQL Server collation): only that key is the mapped one.
-      const exact = !(this.isSqlite || this.isMysql || this.isMssql);
+      const exact = comparesColumnNamesExactly(this);
       const renamed: Array<[field: string, column: string]> = [];
       for (const column of Object.keys(data)) {
         const remoteCol = mappedColumn(colToField, column, exact);
