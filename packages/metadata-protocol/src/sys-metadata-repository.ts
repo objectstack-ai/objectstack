@@ -109,7 +109,7 @@ import { draftChangedPaths, mergeDraftChanges, storedDraftChanges, type DraftCha
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
 import { legacyOrganizationRowsRead } from './protocol-legacy-organization-rows.js';
 import { lockMetadataName, lockMetadataNames } from './sys-metadata-name-lock.js';
-import { lockEventLogAndReadNewestSeq } from './sys-metadata-event-seq-lock.js';
+import { lockEventLogAndReadNewestSeq, releaseEventLogBootstrapLock } from './sys-metadata-event-seq-lock.js';
 
 /**
  * Canonicalise a driver-materialised timestamp into the ISO-8601 string the
@@ -936,7 +936,17 @@ export class SysMetadataRepository implements MetadataRepository {
   private async withTxn<T>(cb: (ctx: any) => Promise<T>): Promise<T> {
     if (typeof this.engine.transaction === 'function') {
       // ADR-0067 D2: after a transaction that does not commit, the reads answer only committed rows.
-      return retireOverlayCacheOnRollback(this.engine, () => this.engine.transaction!(cb));
+      return retireOverlayCacheOnRollback(this.engine, () =>
+        this.engine.transaction!(async (ctx: any) => {
+          try {
+            return await cb(ctx);
+          } finally {
+            // [#42731] MySQL's first-row turn, when this write took it (a log
+            // with no numbered row): let go on this connection, never in the pool.
+            await releaseEventLogBootstrapLock(this.engine, this.historyTable, ctx);
+          }
+        }),
+      );
     }
     return cb(undefined);
   }

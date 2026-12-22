@@ -55,9 +55,16 @@
  *
  * ## Where it does not reach, said out loud
  *
- * - A MySQL log with no numbered row yet has nothing to lock (locking the
- *   empty index is the gap lock above), so the first saves of a fresh
- *   database still meet each other as before this lock.
+ * - A MySQL log with no numbered row yet has no first row to lock, and
+ *   locking the empty index is the gap lock above. Its first writers take
+ *   turns under a session lock instead (`GET_LOCK`, named for the database
+ *   and the table), from before their locking read of the newest number to
+ *   the end of the repository's transaction callback, where
+ *   {@link releaseEventLogBootstrapLock} lets it go on the same connection.
+ *   Held that short, it cannot outlive the transaction on a pooled
+ *   connection; the next writer's locking read then waits on the row this one
+ *   inserted until it commits. Once one numbered row has committed, every
+ *   writer takes the first-row lock and this lock is never asked for again.
  * - A PostgreSQL session set to REPEATABLE READ or SERIALIZABLE reads its
  *   snapshot after the lock, as MySQL would without the locking read.
  * - The lock is held to commit, so a transaction that numbers a row and then
@@ -86,15 +93,37 @@ export function eventLogLockKey(table: string): string {
 }
 
 /** The statements of each dialect, for a table name this module never takes from a caller's input. */
-export function eventLogLockStatements(table: string): { postgresMax: string; mysqlFirstRow: string; mysqlLockFirstRow: string; mysqlMax: string } {
+export function eventLogLockStatements(table: string): {
+    postgresMax: string;
+    mysqlFirstRow: string;
+    mysqlLockFirstRow: string;
+    mysqlMax: string;
+    mysqlBootstrapLock: string;
+    mysqlBootstrapRelease: string;
+} {
     return {
         postgresMax: `select max("event_seq") as seq from "${table}"`,
         mysqlFirstRow: `select \`event_seq\` as seq from \`${table}\` where \`event_seq\` is not null order by \`event_seq\` asc limit 1`,
         mysqlLockFirstRow:
             `select \`event_seq\` as seq from \`${table}\` where \`event_seq\` is not null order by \`event_seq\` asc limit 1 for update`,
         mysqlMax: `select \`event_seq\` as seq from \`${table}\` where \`event_seq\` is not null order by \`event_seq\` desc limit 1 for update`,
+        mysqlBootstrapLock: `select get_lock(${MYSQL_BOOTSTRAP_LOCK_NAME}, ${MYSQL_BOOTSTRAP_LOCK_WAIT_SECONDS}) as seq`,
+        mysqlBootstrapRelease: `select release_lock(${MYSQL_BOOTSTRAP_LOCK_NAME}) as seq`,
     };
 }
+
+/**
+ * The MySQL session lock's name, as SQL with one binding (the table): MySQL
+ * lock names are server-wide, so the database is part of it, hashed to stay
+ * inside the 64-character limit.
+ */
+const MYSQL_BOOTSTRAP_LOCK_NAME = `concat('os_event_seq_', left(sha2(concat(database(), '.', ?), 256), 40))`;
+
+/** How long a first writer waits for another's turn, as InnoDB's default lock wait. */
+const MYSQL_BOOTSTRAP_LOCK_WAIT_SECONDS = 50;
+
+/** The open transactions (their handles) that hold the MySQL session lock, until released. */
+const bootstrapLockHolders = new WeakMap<object, true>();
 
 /** The tables this lock may name; the name is interpolated into the statements. */
 const EVENT_LOG_TABLES: ReadonlySet<string> = new Set(['sys_metadata_history']);
@@ -146,10 +175,52 @@ export async function lockEventLogAndReadNewestSeq(
     if (dialect === 'mysql') {
         // A plain read first: a log with no numbered row has no row to lock,
         // and a locking read of the empty index would take the gap lock this
-        // module's header rules out.
-        if (seqOf(await run(sql.mysqlFirstRow)) === null) return undefined;
+        // module's header rules out. Such a log's writers take the session
+        // lock instead ("Where it does not reach").
+        if (seqOf(await run(sql.mysqlFirstRow)) === null) {
+            const handle = options.transaction;
+            if (handle === null || (typeof handle !== 'object' && typeof handle !== 'function')) return undefined;
+            if (!bootstrapLockHolders.has(handle)) {
+                if (seqOf(await run(sql.mysqlBootstrapLock, [table])) !== 1) {
+                    throw new Error(
+                        `Could not take the turn to number the first ${table} row within ` +
+                            `${MYSQL_BOOTSTRAP_LOCK_WAIT_SECONDS} s: another write is numbering it. Nothing was written; save again.`,
+                    );
+                }
+                bootstrapLockHolders.set(handle, true);
+            }
+            return seqOf(await run(sql.mysqlMax)) ?? 0;
+        }
         await run(sql.mysqlLockFirstRow);
         return seqOf(await run(sql.mysqlMax)) ?? 0;
     }
     return undefined;
+}
+
+/**
+ * Let go of the MySQL session lock {@link lockEventLogAndReadNewestSeq} took
+ * for a log with no numbered row, on the transaction's own connection, when
+ * this transaction holds it; otherwise nothing runs. The repository calls it
+ * as its transaction callback ends, whatever the outcome, so the lock never
+ * rides the connection back into the pool. A release that fails is reported
+ * once at `error`: the connection keeps the lock, and the next first writer
+ * handed that connection would number past it unserialized.
+ */
+export async function releaseEventLogBootstrapLock(engine: unknown, table: string, context?: unknown): Promise<void> {
+    const { driver, options } = legacyOrganizationRowsRead(engine, table, context);
+    const handle = options.transaction;
+    if (handle === null || (typeof handle !== 'object' && typeof handle !== 'function')) return;
+    if (!bootstrapLockHolders.delete(handle)) return;
+    const execute = (driver as { execute?: (sql: string, params?: unknown[], opts?: unknown) => Promise<unknown> } | undefined)?.execute;
+    if (typeof execute !== 'function') return;
+    try {
+        await execute.call(driver, eventLogLockStatements(table).mysqlBootstrapRelease, [table], { transaction: handle });
+    } catch (error) {
+        console.error(
+            `[SysMetadataRepository] Could not release the session lock that numbers the first ${table} row: ` +
+                `the pooled connection still holds it, and other writes of a first row wait on it until that ` +
+                `connection closes. Restarting the process closes it.`,
+            error,
+        );
+    }
 }
