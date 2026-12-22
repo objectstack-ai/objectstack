@@ -844,6 +844,33 @@ function heldForWinner(engine: AutomationEngine, entry: FlowPrecedenceWinner): F
     return slots.length === 1 ? engine.getFlowSlot(slots[0].packageId, entry.name) : null;
 }
 
+/**
+ * [#42772] The package slots of `name` this plugin armed from the view
+ * (`synced`) whose package the view no longer serves the name for, while the
+ * view still serves it (`contenders`, never empty): a flow deleted from one of
+ * the packages that hold it. Read off the package each body is stamped with —
+ * a declared override is served in its base's envelope, so the base's slot
+ * stands for it. The one slot of a name served only by bodies naming no
+ * package is not one of them: such a body is armed in it.
+ */
+function slotsGoneFromView(
+    engine: AutomationEngine,
+    name: string,
+    contenders: readonly unknown[],
+    synced: ReadonlySet<string>,
+): string[] {
+    const served = new Set<unknown>();
+    for (const item of contenders) {
+        const packageId = (item as { _packageId?: unknown } | null | undefined)?._packageId;
+        if (typeof packageId === 'string' && packageId !== '') served.add(packageId);
+    }
+    if (served.size === 0 && engine.getFlowSlots(name).length < 2) return [];
+    return [...synced].filter((identity) => {
+        const slot = parseFlowSlotIdentity(identity);
+        return slot.name === name && slot.packageId !== null && !served.has(slot.packageId);
+    });
+}
+
 /** [#31696] The mutation sync's mark of a winner's slot (see `mutationArmedFlows`). */
 function winnerMark(entry: FlowPrecedenceWinner): string {
     return flowSlotIdentity(entry.holder ?? null, entry.name);
@@ -6488,7 +6515,9 @@ export class AutomationServicePlugin implements Plugin {
      *  - **gone from the view** (deleted) — it is unregistered, through
      *    `withdrawFlow` as the re-sync's teardown is. Only a flow this plugin
      *    armed from the view: a flow a caller registered straight into the
-     *    engine, with no stored row, is not the store's to take away.
+     *    engine, with no stored row, is not the store's to take away;
+     *  - **gone for one package, held by another** ([#42772]) — the same, for
+     *    that package's slot only: the other package's flow stays armed.
      *
      * The read names no organization, as the boot's does, so a mutation never
      * arms a flow beyond the reach the boot gives it. A definition the engine
@@ -6506,14 +6535,25 @@ export class AutomationServicePlugin implements Plugin {
         if (!defs) return;
         const reported = new Set(names);
         const contenders = defs.filter((def) => typeof def?.name === 'string' && reported.has(def.name));
+        const armed: string[] = [];
+        const unregistered: string[] = [];
+        // [#42772] Before precedence is asked, not after the winners register:
+        // while a deleted flow's slot stands, the engine answers no one owner
+        // for the name, so the shipped flow left would rank as a stored row and
+        // be refused over two slots.
+        for (const name of reported) {
+            const served = contenders.filter((def) => def.name === name);
+            if (served.length === 0) continue;
+            const gone = slotsGoneFromView(engine, name, served, this.syncedFlowNames);
+            for (const identity of gone) this.mutationArmedFlows.delete(identity);
+            unregistered.push(...this.withdrawSyncedSlots(ctx, engine, gone));
+        }
         // [#31696] A name two packages hold has a winner per package.
         const resolved = new Map<string, FlowPrecedenceWinner[]>();
         for (const entry of this.resolveFlowContenders(ctx, contenders)) {
             resolved.set(entry.name, [...(resolved.get(entry.name) ?? []), entry]);
         }
 
-        const armed: string[] = [];
-        const unregistered: string[] = [];
         for (const name of names) {
             const entries = resolved.get(name);
             if (!entries) {
@@ -6522,20 +6562,7 @@ export class AutomationServicePlugin implements Plugin {
                 for (const mark of [...this.mutationArmedFlows.keys()]) {
                     if (parseFlowSlotIdentity(mark).name === name) this.mutationArmedFlows.delete(mark);
                 }
-                for (const identity of synced) {
-                    this.syncedFlowNames.delete(identity);
-                    const { packageId } = parseFlowSlotIdentity(identity);
-                    if (engine.getFlowSlot(packageId, name) === null) continue;
-                    try {
-                        engine.withdrawFlowSlot(packageId, name);
-                        unregistered.push(name);
-                    } catch (err) {
-                        ctx.logger.warn('[Automation] a flow deleted from the metadata store could not be unregistered', {
-                            flow: name,
-                            ...describeThrownForLog(err),
-                        });
-                    }
-                }
+                unregistered.push(...this.withdrawSyncedSlots(ctx, engine, synced));
                 continue;
             }
             for (const entry of entries) {
@@ -6568,6 +6595,31 @@ export class AutomationServicePlugin implements Plugin {
                     + `${unregistered.length > 0 ? ` (${unregistered.join(', ')})` : ''}`,
             );
         }
+    }
+
+    /**
+     * Withdraw the slots `identities` name, which this plugin armed from the
+     * view and the view no longer arms ({@link syncMutatedFlows}). Answers the
+     * flow name of each slot withdrawn; one the engine no longer holds is only
+     * forgotten.
+     */
+    private withdrawSyncedSlots(ctx: PluginContext, engine: AutomationEngine, identities: readonly string[]): string[] {
+        const withdrawn: string[] = [];
+        for (const identity of identities) {
+            this.syncedFlowNames.delete(identity);
+            const { packageId, name } = parseFlowSlotIdentity(identity);
+            if (engine.getFlowSlot(packageId, name) === null) continue;
+            try {
+                engine.withdrawFlowSlot(packageId, name);
+                withdrawn.push(name);
+            } catch (err) {
+                ctx.logger.warn('[Automation] a flow deleted from the metadata store could not be unregistered', {
+                    flow: name,
+                    ...describeThrownForLog(err),
+                });
+            }
+        }
+        return withdrawn;
     }
 
     async destroy(): Promise<void> {
