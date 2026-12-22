@@ -19,13 +19,15 @@
  *  - so do a dataset, a report and a dashboard over the field (the types
  *    `JUDGED_AGAINST_STORAGE_FOLD` names, `protocol-authoring-gate.ts`); a page
  *    is not one of them and is still judged against the served object;
- *  - only the withheld names come from that fold: a field the disabled package
- *    redeclares is judged as the served object declares it.
+ *  - a field the disabled package redeclares is judged as the served object
+ *    declares it, and a body refused there is judged once more with the disabled
+ *    package's definition: only a body wrong both ways is refused, with the
+ *    first refusal.
  *
  * Test-path resolution: the protocol is `@objectstack/metadata-protocol`'s
  * `dist/`, so a change there is read here after that package is rebuilt.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ServiceObject } from '@objectstack/spec/data';
 import { ObjectStackProtocolImplementation, resetEnvWritableMetadataTypes } from '@objectstack/metadata-protocol';
 import { SysMetadataAuditObject, SysMetadataCommitObject, SysMetadataHistoryObject } from '@objectstack/metadata-core';
@@ -100,7 +102,7 @@ async function boot(redeclared: Record<string, unknown> = {}) {
   for (const o of [SysMetadataHistoryObject, SysMetadataAuditObject, SysMetadataCommitObject]) engine.registry.registerObject(o as any, 'test-package');
   engine.registerApp({
     id: Q, name: 'expenses', version: '1.0.0', namespace: 'crm', type: 'app',
-    objects: [{ name: O, label: 'Expense', fields: { name: { name: 'name', label: 'Name', type: 'text' }, amount: { name: 'amount', label: 'Amount', type: 'number' } } }],
+    objects: [{ name: O, label: 'Expense', fields: { name: { name: 'name', label: 'Name', type: 'text' }, amount: { name: 'amount', label: 'Amount', type: 'number' }, note: { name: 'note', label: 'Note', type: 'text' } } }],
     views: [{
       object: O,
       listViews: {
@@ -146,6 +148,7 @@ async function outcome(fn: () => Promise<unknown>) {
       code: e?.code,
       status: e?.status,
       rules: Array.isArray(issues) ? issues.map((i: any) => i?.rule ?? i?.code) : [],
+      paths: Array.isArray(issues) ? issues.map((i: any) => i?.path) : [],
       message: String(e?.message ?? ''),
     };
   }
@@ -344,7 +347,7 @@ describe('[#42179] a dataset, a report and a dashboard over a field a disabled p
   }
 });
 
-describe('[#42179] a field a disabled package redeclares is judged as the owner declares it', () => {
+describe('[#42179] a field a disabled package redeclares: the owner\'s definition first, then the package\'s', () => {
   /** P adds `crm_project` AND redeclares Q's own `amount` (a number) as text. */
   const REDECLARED = { amount: { name: 'amount', label: 'Amount', type: 'text' } };
   const sumOf = (field: string) => ({
@@ -367,12 +370,68 @@ describe('[#42179] a field a disabled package redeclares is judged as the owner 
       .toMatchObject({ ok: false, code: 'INVALID_METADATA', status: 422, rules: ['measure-aggregate-field-type-refused'] });
   });
 
-  it('the other direction: a sum over the owner\'s text that P redeclares as a number is refused while P is off', async () => {
-    const { registry, protocol } = await boot({ name: { name: 'name', label: 'Name', type: 'number' } });
-    expect(await saveInPair(protocol, 'dataset', sumOf('name')), 'control: with P on it is a number and saves').toEqual({ ok: true });
+  /** P adds `crm_project` AND redeclares Q's own `name` (a text) as a number. */
+  const REDECLARED_NAME = { name: { name: 'name', label: 'Name', type: 'number' } };
+  const refusedSum = { ok: false, code: 'INVALID_METADATA', status: 422, rules: ['measure-aggregate-field-type-refused'] };
+
+  it('the other direction: a sum over the owner\'s text that P redeclares as a number, saved while P was on, is renamed while P is off', async () => {
+    const { registry, protocol } = await boot(REDECLARED_NAME);
+    expect(await saveInPair(protocol, 'dataset', sumOf('name')), 'precondition: with P on it is a number and saves').toEqual({ ok: true });
     registry.disablePackage(P);
-    expect(await saveInPair(protocol, 'dataset', sumOf('name')))
-      .toMatchObject({ ok: false, code: 'INVALID_METADATA', status: 422, rules: ['measure-aggregate-field-type-refused'] });
+    const served = (await protocol.getMetaItem({ type: 'object', name: O })).item;
+    expect(served.fields.name.type, 'precondition: the served object carries the owner\'s text').toBe('text');
+
+    expect(await saveInPair(protocol, 'dataset', { ...sumOf('name'), label: 'Renamed' })).toEqual({ ok: true });
+    expect((await protocol.getMetaItem({ type: 'dataset', name: 'crm_custom_expense_totals' })).item.label).toBe('Renamed');
+    expect(await saveInPair(protocol, 'dataset', sumOf('crm_project')), 'control: wrong by both definitions').toMatchObject(refusedSum);
+  });
+
+  it('a body wrong by both definitions is refused with the first refusal, the one about the fields as served', async () => {
+    const { registry, protocol } = await boot({ ...REDECLARED, ...REDECLARED_NAME });
+    const mixed = {
+      ...sumOf('name'),
+      measures: [
+        { name: 'name_total', aggregate: 'sum', field: 'name', synonyms: ['name total'] },
+        { name: 'amount_total', aggregate: 'sum', field: 'amount', synonyms: ['amount total'] },
+      ],
+    };
+    const at = (measure: number) => ({ ...refusedSum, paths: [`datasets.crm_custom_expense_totals.measures[${measure}].aggregate`] });
+    expect(await saveInPair(protocol, 'dataset', mixed), 'P on: `amount` is P\'s text').toMatchObject(at(1));
+    registry.disablePackage(P);
+    expect(await saveInPair(protocol, 'dataset', mixed), 'P off: `name` is the owner\'s text').toMatchObject(at(0));
+    expect(await saveInPair(protocol, 'dataset', sumOf('name')), 'control: each half alone saves').toEqual({ ok: true });
+    expect(await saveInPair(protocol, 'dataset', sumOf('amount')), 'control: each half alone saves').toEqual({ ok: true });
+  });
+
+  it('a body the served definitions accept is judged once', async () => {
+    const { registry, protocol } = await boot(REDECLARED);
+    registry.disablePackage(P);
+    const fold = vi.spyOn(registry, 'foldObjectExtendersOnto');
+    const storageFolds = () => fold.mock.calls.filter(([name, , options]: any[]) => name === O && options?.includeDisabledExtensions === true).length;
+    expect(await saveInPair(protocol, 'dataset', sumOf('amount'))).toEqual({ ok: true });
+    expect(storageFolds(), 'accepted on the first reading: the second is never asked').toBe(1);
+    expect(await saveInPair(protocol, 'dataset', sumOf('crm_project')), 'refused').toMatchObject(refusedSum);
+    expect(storageFolds(), 'refused on the first reading: the second is asked').toBe(3);
+  });
+
+  it('a warning is the one of the reading that accepted the body', async () => {
+    /** A board of lanes by `name`, warned when `name` is not a field with options. */
+    const lanesByName = async (protocol: any, summed?: string) => {
+      const item = await servedViewBody(protocol, (config) => ({
+        ...config, type: 'kanban', kanban: { groupByField: 'name', columns: ['name'], ...(summed ? { summary: { type: 'sum', field: summed } } : {}) },
+      }));
+      const saved = await protocol.saveMetaItem({ type: 'view', name: VIEW, item, packageId: PAIR });
+      return (saved.advisories ?? []).map((advisory: any) => advisory.rule);
+    };
+    const uncategorical = 'list-view-kanban-group-field-uncategorical';
+    const { registry, protocol } = await boot({
+      name: { name: 'name', label: 'Name', type: 'select', options: [{ label: 'Travel', value: 'travel' }] },
+      note: { name: 'note', label: 'Note', type: 'number' },
+    });
+    expect(await lanesByName(protocol), 'P on: `name` is P\'s select').not.toContain(uncategorical);
+    registry.disablePackage(P);
+    expect(await lanesByName(protocol), 'P off, accepted as served: `name` is the owner\'s text').toContain(uncategorical);
+    expect(await lanesByName(protocol, 'note'), 'P off, accepted only by P\'s definitions').not.toContain(uncategorical);
   });
 
   it('with P on, the redeclared definition is the served one and is what the door judges', async () => {

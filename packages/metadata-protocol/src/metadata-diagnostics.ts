@@ -785,7 +785,10 @@ export async function withListViewFieldWarnings<T>(
  * redeclare a field another contributor declares, and its definition is
  * neither what the object serves nor what the query runs on while it is off.
  * Taken from the storage fold, a `sum` over the owner's number was refused as
- * one over the disabled package's text.
+ * one over the disabled package's text. The gate asks the storage fold's own
+ * reading second, of a body this one refuses
+ * ({@link withDisabledRedeclarationsFolded}), so a body right only with the
+ * package on keeps saving too.
  *
  * The runtime authoring gate applies it to the merged universe (registered
  * and stored halves alike), so a stored overlay of an extended object is
@@ -798,6 +801,41 @@ export async function withListViewFieldWarnings<T>(
  * so the read and the save door judge one body alike.
  */
 export function withDisabledExtensionsFolded(registry: unknown, objects: unknown[]): unknown[] {
+    return foldDisabledExtensions(registry, objects, withServedFieldDefinitions);
+}
+
+/**
+ * [#42179] The second reading of the same objects: the plain storage fold,
+ * where a field a disabled package redeclares carries THAT package's
+ * definition, as it will be served once the package is enabled again.
+ * `undefined` when no disabled package redeclares a field of any of them: the
+ * two readings are then one, and there is nothing further to ask. A field left
+ * alone is the same object in both, so the comparison is by reference.
+ *
+ * The save gate asks it only of a body the served definitions refuse
+ * ({@link withDisabledExtensionsFolded}). An item saved while the package was
+ * on is right by this reading alone, and renaming it while the package is off
+ * must not be refused.
+ */
+export function withDisabledRedeclarationsFolded(registry: unknown, objects: unknown[]): unknown[] | undefined {
+    let redeclares = false;
+    const folded = foldDisabledExtensions(registry, objects, (storage, served) => {
+        const { fields } = storage;
+        const servedFields = served.fields;
+        if (isRec(fields) && isRec(servedFields)) {
+            redeclares ||= Object.keys(servedFields).some((name) => fields[name] !== servedFields[name]);
+        }
+        return storage;
+    });
+    return redeclares ? folded : undefined;
+}
+
+/**
+ * The fold both readings above share: each object a disabled package withholds
+ * a field of, as `read` answers it from the storage fold and the served
+ * object, and every other object by reference.
+ */
+function foldDisabledExtensions(registry: unknown, objects: unknown[], read: (storage: Rec, served: Rec) => Rec): unknown[] {
     const r = registry as {
         getWithheldExtensionFields?: (name: string) => Record<string, unknown>;
         foldObjectExtendersOnto?: (name: string, base: unknown, options?: { includeDisabledExtensions?: true }) => unknown;
@@ -812,7 +850,7 @@ export function withDisabledExtensionsFolded(registry: unknown, objects: unknown
             if (storage === object || storage === null || typeof storage !== 'object') return object;
             changed = true;
             const packageId = (object as { _packageId?: unknown })._packageId;
-            const judged = withServedFieldDefinitions(storage as Rec, object as Rec);
+            const judged = read(storage as Rec, object as Rec);
             return packageId === undefined ? judged : { ...judged, _packageId: packageId };
         } catch {
             // The fold is a read over in-memory contributors; a failure leaves
