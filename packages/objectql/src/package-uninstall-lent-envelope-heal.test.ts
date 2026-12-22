@@ -1026,6 +1026,67 @@ describe('[#37500] an uninstall hands the row its package lent an envelope back 
       });
     }
 
+    // [#42183, contract review 7955252927 S1] No query of the store is
+    // ordered. Measured on the SQL driver over SQLite: a read by type runs
+    // along the overlay index, so by name, and the boot's read of every active
+    // row does not. A kernel with an environment is laid by its boot alone, so
+    // the relay lays the views in the order of the boot's read there.
+    for (const [kernel, environmentId] of KERNELS) {
+      it(`[#42183] ${kernel}, a store that returns a read by type by name and the boot's read as stored: A uninstalled, each name equals a restart with no list read`, async () => {
+        const rows = [viewItem(all, null, 'env item'), ...rowsOf(null)];
+        const byIndex = (b: ReturnType<typeof bootC>) => {
+          const plain = b.engine.find.getMockImplementation()!;
+          b.engine.find.mockImplementation(async (object, opts) => {
+            const hits = await plain(object, opts);
+            return opts?.where?.type === undefined ? hits : [...hits].sort((x, y) => (String(x.name) < String(y.name) ? -1 : 1));
+          });
+          return b;
+        };
+        const fresh = byIndex(bootC(rows, environmentId));
+        await fresh.hydrate('view');
+        expect(fresh.entry(all), 'PREMISE: the row this kernel lays last').toMatchObject({ label: environmentId === undefined ? 'env item' : 'env all' });
+        const p = byIndex(bootC(rows, environmentId));
+        p.installA();
+        await p.hydrate('view');
+        p.registry.uninstallPackage(A);
+        await settle();
+        for (const n of NAMES) expect(p.entry(n), n).toEqual(fresh.entry(n));
+      });
+    }
+
+    // [contract review 7955252927 N1] On a kernel with an environment no later
+    // read would take a wrongly laid row out again.
+    it('[#42183] a view deleted while the relay reads the store does not stand again', async () => {
+      const gone = viewItem('account.gone', null, 'env gone');
+      const rows = [...rowsOf(null), gone];
+      const p = bootC(rows, 'env_1');
+      type Middleware = (ctx: { object: string; operation: string }, next: () => Promise<void>) => Promise<void>;
+      const middleware: Middleware[] = [];
+      Object.assign(p.engine, {
+        writeEpoch: { current: 0, bump: () => 0, subscribe: () => () => {} },
+        registerMiddleware: (fn: Middleware) => { middleware.push(fn); },
+      });
+      p.installA();
+      await p.hydrate('view');
+      expect(p.entry('account.gone'), 'PREMISE').toMatchObject({ label: 'env gone' });
+      const plain = p.engine.find.getMockImplementation()!;
+      let deleted = 0;
+      p.engine.find.mockImplementation(async (object, opts) => {
+        const hits = await plain(object, opts);
+        if (object === 'sys_metadata' && opts?.where?.type === undefined && deleted++ === 0) {
+          for (const fn of middleware) await fn({ object: 'sys_metadata', operation: 'delete' }, async () => { rows.splice(rows.indexOf(gone), 1); });
+          p.registry.unregisterItem('view', 'account.gone');
+        }
+        return hits;
+      });
+      p.registry.uninstallPackage(A);
+      await settle();
+      expect(deleted, 'the relay read again after the write').toBe(2);
+      expect(p.entry('account.gone')).toBeUndefined();
+      const restarted = await restartWith(rows, [], 'env_1');
+      for (const n of NAMES) expect(p.entry(n), n).toEqual(restarted.entry(n));
+    });
+
     /** Reads of the type's stored rows, the relay's own read. */
     const viewReads = (p: ReturnType<typeof boot>) => p.engine.find.mock.calls.filter(([object, opts]) => (
       object === 'sys_metadata' && opts?.where?.type === 'view' && opts.where.state === 'active' && opts.where.name === undefined)).length;
@@ -1099,7 +1160,17 @@ describe('[#37500] an uninstall hands the row its package lent an envelope back 
         p.registry.uninstallPackage(A);
         await settle();
         for (const n of NAMES) expect(p.entry(n), n).toEqual(restarted.entry(n));
-        expect(error.mock.calls.filter((call) => String(call[0]).includes("the stored view 'account.broken' could not be laid"))).toHaveLength(1);
+        const said = (what: string) => error.mock.calls.filter((call) => String(call[0]).includes(what)).length;
+        expect(said("the stored view 'account.broken' could not be laid")).toBe(1);
+        expect(said('Repair or delete that stored view')).toBe(1);
+        installC(p.ql);
+        await settle();
+        expect(said("the stored view 'account.broken' could not be laid"), 'the same failure is not said again').toBe(1);
+        // [contract review 7955252927 N2] It does not hide another failure.
+        p.engine.find.mockImplementation(async () => { throw new Error('store down'); });
+        p.registry.uninstallPackage(C);
+        await settle();
+        expect(said('the stored views could not be read')).toBe(1);
       } finally {
         error.mockRestore();
       }
