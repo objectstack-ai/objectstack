@@ -109,11 +109,7 @@ import { draftChangedPaths, mergeDraftChanges, storedDraftChanges, type DraftCha
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
 import { legacyOrganizationRowsRead } from './protocol-legacy-organization-rows.js';
 import { lockMetadataName, lockMetadataNames } from './sys-metadata-name-lock.js';
-import {
-  isEventSeqRefusal,
-  lockEventLogAndReadNewestSeq,
-  refusedStatementLeavesTransactionOpen,
-} from './sys-metadata-event-seq-lock.js';
+import { lockEventLogAndReadNewestSeq } from './sys-metadata-event-seq-lock.js';
 
 /**
  * Canonicalise a driver-materialised timestamp into the ISO-8601 string the
@@ -3336,10 +3332,6 @@ export class SysMetadataRepository implements MetadataRepository {
    * the parent write back with it. A retry there would be wrong: Postgres
    * aborts the whole transaction on the refusal, so a second statement in it
    * only fails again. The in-memory and file-SQLite engines take this branch.
-   * [#42731] One exception: on MySQL, whose refusal rolls back only the
-   * statement, an `event_seq` refusal (met only while the log has no numbered
-   * row to lock, `sys-metadata-event-seq-lock.ts`) is answered by the next
-   * number, in the same transaction, within the same cap.
    *
    * ## With no transaction: re-derive a taken `event_seq`, or undo
    *
@@ -3392,21 +3384,7 @@ export class SysMetadataRepository implements MetadataRepository {
         await this.engine.insert(this.historyTable, { ...row, event_seq: seq }, { context: writeContext });
         return seq;
       } catch (error) {
-        if (transactional) {
-          // [#42731] MySQL's empty-log path took no lock, so a first writer
-          // can meet another on the same number; MySQL refused only this
-          // statement, and the next number is tried in the same transaction
-          // (`refusedStatementLeavesTransactionOpen`). Nowhere else.
-          if (
-            attempt < attempts &&
-            isEventSeqRefusal(error, this.historyTable) &&
-            refusedStatementLeavesTransactionOpen(this.engine, this.historyTable, ctx)
-          ) {
-            seq += 1;
-            continue;
-          }
-          throw error;
-        }
+        if (transactional) throw error;
         refusal = error;
       }
       const refused = refusal as { code?: unknown; object?: unknown; field?: unknown } | null | undefined;
