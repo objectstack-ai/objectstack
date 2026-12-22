@@ -15,8 +15,11 @@
  * alone, so a relative path would resolve against the wrong host and an
  * `http:` image would not load.
  *
- * Nothing here can fail the request: a resolver that throws or answers
- * anything else leaves the deployment's own logo in place, with one warning.
+ * A throw or a refused answer does not fail the request: the deployment's own
+ * logo is served, and each of the two is logged once per process. No logo for
+ * this request (`undefined`, `null` or an empty string) is not logged. The
+ * wait is not bounded here: a resolver that never settles holds the request
+ * open, so the host must bound it.
  */
 
 /** What the resolver reads of the request. The object handed over is the HTTP server's own context. */

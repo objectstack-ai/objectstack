@@ -11,6 +11,6 @@ Metadata-protocol: none
 
 `GET /api/v1/runtime/config` serves `branding.logoUrl` from the first of these that has one: the logo saved in Setup → Branding, `resolveDefaultLogoUrl`, the `logoUrl` option, `OS_LOGO_URL`. The resolver is asked only when no Branding logo is served.
 
-Only an absolute `https:` URL is taken from it. Any other answer, or a throw, leaves the deployment's own logo in place and is logged once per process. The route is anonymous, so the resolver must answer only a logo anyone may see.
+Only an absolute `https:` URL is taken from it. Any other address is refused and a throw is caught: the deployment's own logo is served, and each of the two is logged once per process. `undefined` means no logo for this request and is not logged. The route is anonymous, so the resolver must answer only a logo anyone may see.
 
 A host that passes no resolver serves what it served before.

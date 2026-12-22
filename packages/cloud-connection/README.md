@@ -193,9 +193,10 @@ Branding**, then the resolver, then the `logoUrl` option, then `OS_LOGO_URL`.
 With none, the console draws its built-in mark.
 
 - **Asked only when needed.** A request that has a Branding logo never calls the
-  resolver. `undefined` means "no logo for this request".
-- **Absolute `https:` only.** Any other answer is ignored, and so is a throw: the
-  deployment's own logo is served, and the log says why once per process.
+  resolver. `undefined` means "no logo for this request" and is not logged.
+- **Absolute `https:` only.** Any other address is refused and a throw is caught:
+  the deployment's own logo is served, and each of the two is logged once per
+  process.
 - **Public by definition.** The route is anonymous, so answer only a logo anyone
   may see. Every console load waits for the answer: cache a remote lookup and
   bound its wait.

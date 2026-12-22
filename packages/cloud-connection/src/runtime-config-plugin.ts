@@ -82,19 +82,20 @@
  * host's constructor option, then `OS_PRODUCT_NAME` / `OS_LOGO_URL` /
  * `OS_BRAND_COLOR`, then the built-in default — so the settings layer's
  * manifest default is never served. `logoUrl` has one more source, between the
- * setting and the host's option: the host's per-request `resolveDefaultLogoUrl`
- * (#41467, `runtime-config-default-logo.ts`), for a host whose one plugin
- * serves many environments. The derived fields follow the served
- * values unless configured themselves: `productShortName` and `pwaDescription`
- * the name, `pwaThemeColor` the colour. `brandColor` keeps its one meaning:
- * the console's browser and installed-app theme colour, beside each app's own
- * `AppBranding` colours, with no precedence between them.
+ * setting and the host's option: the host's per-request
+ * `resolveDefaultLogoUrl` (#41467, `runtime-config-default-logo.ts`), for a
+ * host whose one plugin serves many environments. The derived fields follow
+ * the served values unless configured themselves: `productShortName` and
+ * `pwaDescription` the name, `pwaThemeColor` the colour. `brandColor` keeps
+ * its one meaning: the console's browser and installed-app theme colour,
+ * beside each app's own `AppBranding` colours, with no precedence between
+ * them.
  *
- * ⛔ No tenant data reaches this anonymous door under a walled posture. The
- * settings service offers the namespace only where no organization wall
- * stands (`service-settings`' `UNWALLED_ONLY_NAMESPACES`), and this door reads
- * it only when the service lists it — absent, there is nothing to read and the
- * deployment's branding is all that is served. Present, the read names no
+ * ⛔ The settings read brings no tenant data to this anonymous door under a
+ * walled posture. The settings service offers the namespace only where no
+ * organization wall stands (`service-settings`' `UNWALLED_ONLY_NAMESPACES`),
+ * and this door reads it only when the service lists it — absent, there is
+ * nothing to read and no setting is served. Present, the read names no
  * organization, which under `single` resolves the deployment's one
  * organization, the same read `plugin-auth` makes for `workspace_name`. This
  * plugin resolves no organization from the request before sign-in. A host's
@@ -838,11 +839,12 @@ export interface RuntimeConfigPluginConfig {
      *
      * Asked on each request that has no Branding logo to serve; its answer
      * outranks `logoUrl` and `OS_LOGO_URL`. `undefined` (or an empty string)
-     * means "no logo for this request" and falls through to them.
+     * means "no logo for this request" and falls through to them, unlogged.
      *
      * ⛔ Only an absolute `https:` URL is served. Anything else (a relative
-     * path, `http:`, `data:`, `javascript:`) is ignored, and so is a throw:
-     * the deployment's own logo is served and one warning says why.
+     * path, `http:`, `data:`, `javascript:`) is refused and a throw is caught:
+     * the deployment's own logo is served, and each of the two is logged once
+     * per process.
      *
      * ⛔ The route is ANONYMOUS and the answer reaches the sign-in page and
      * link previews: answer only a logo anyone may see. Every console load
