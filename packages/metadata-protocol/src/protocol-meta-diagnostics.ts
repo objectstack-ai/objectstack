@@ -19,8 +19,9 @@
  * The shape #23050 set for `rest-server.ts` (its `data-action-routes.ts`
  * header carries the full reasoning), as `protocol-batch-data.ts` applies it.
  * The class keeps the method — the published `dist/*.d.ts` lists its name,
- * docblock, signature and position — and its body is one literal of exactly
- * the {@link MetaDiagnosticsHost} members it reads, plus a `.call`. The method
+ * docblock, signature and position — and its body is a `.call` on the class's
+ * shared host (`protocolHost`), of which the function below is typed to read
+ * exactly the {@link MetaDiagnosticsHost} members. The method
  * is no longer `async`: it returns the moved function's own promise, so a
  * caller awaits the same promise the body settles, with no extra wrapper. Each
  * member is handed over as a closure that calls it on the protocol at call
