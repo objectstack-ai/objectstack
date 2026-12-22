@@ -323,3 +323,62 @@ describe('a finished run says which body it ran, by content, after a restart', (
         expect((await store.loadTerminal(parked.runId!))?.flowChecksum).toBe(hashSpec(v1, 'flow'));
     });
 });
+
+/**
+ * `suspendedRunFlow` answers the body a waiting run resumes on, off the same
+ * resolution the resume uses, so a reader can show the run its own steps.
+ */
+describe('a waiting run says which flow body it resumes on (suspendedRunFlow)', () => {
+    it('after a republish: the body it started on, and the run stays parked and resumes on it', async () => {
+        const store = new InMemorySuspendedRunStore();
+        const { engine, ran } = engineOver(store);
+        const v1 = taggedFlow('expense', { tag: 'v1' });
+        engine.registerFlow('expense', v1 as never);
+        const runId = await park(engine, 'expense');
+        expect(await engine.suspendedRunFlow(runId), 'nothing republished: the armed body itself').toBe(await engine.getFlow('expense'));
+
+        engine.registerFlow('expense', taggedFlow('expense', { holdId: 'approve_v2', tag: 'v2', version: 2 }) as never);
+        const own = await engine.suspendedRunFlow(runId);
+        expect(engine.getFlowBodyChecksum(own)).toBe(hashSpec(v1, 'flow'));
+        expect(own?.nodes.map((n) => n.id)).toContain('approve');
+
+        expect(await engine.hasSuspendedRun(runId), 'the read consumed nothing').toBe(true);
+        expect((await engine.resume(runId)).success).toBe(true);
+        expect(ran).toEqual(['v1']);
+        expect(await engine.suspendedRunFlow(runId), 'the run is over').toBeUndefined();
+    });
+
+    it('after a restart: read back from the history, and a history outage throws', async () => {
+        const store = new InMemorySuspendedRunStore();
+        const first = engineOver(store);
+        const v1 = taggedFlow('expense', { tag: 'v1' });
+        first.engine.registerFlow('expense', v1 as never);
+        const runId = await park(first.engine, 'expense');
+
+        const second = engineOver(store);
+        second.engine.registerFlow('expense', taggedFlow('expense', { tag: 'v2', version: 2 }) as never);
+        let outage = true;
+        second.engine.setFlowHistorySource(async (_name, checksum) => {
+            if (outage) throw new Error('history down');
+            return checksum === hashSpec(v1, 'flow') ? (v1 as never) : null;
+        });
+        await expect(second.engine.suspendedRunFlow(runId)).rejects.toThrow('history down');
+        outage = false;
+        expect(second.engine.getFlowBodyChecksum(await second.engine.suspendedRunFlow(runId))).toBe(hashSpec(v1, 'flow'));
+    });
+
+    it('a body that is lost answers the armed one, as the resume does; no run, or a run that can never resume, answers undefined', async () => {
+        const store = new InMemorySuspendedRunStore();
+        const first = engineOver(store);
+        first.engine.registerFlow('expense', taggedFlow('expense', { tag: 'v1' }) as never);
+        const runId = await park(first.engine, 'expense');
+
+        const second = engineOver(store);
+        expect(await second.engine.suspendedRunFlow(runId), 'its flow is not registered').toBeUndefined();
+        expect(await second.engine.suspendedRunFlow('run_unknown')).toBeUndefined();
+        second.engine.registerFlow('expense', taggedFlow('expense', { tag: 'v2', version: 2 }) as never);
+        expect(await second.engine.suspendedRunFlow(runId)).toBe(await second.engine.getFlow('expense'));
+        second.engine.registerFlow('expense', taggedFlow('expense', { holdId: 'renamed', tag: 'v3', version: 3 }) as never);
+        expect(await second.engine.suspendedRunFlow(runId), 'its node is gone').toBeUndefined();
+    });
+});

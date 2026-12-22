@@ -49,6 +49,11 @@ import {
   protectGetSessionJwtHook,
   resolveJwtSigningAlgorithm,
 } from './jwt-key-algorithm.js';
+import {
+  backfillSigningKeyExpiry,
+  SIGNING_KEY_GRACE_PERIOD_SECONDS,
+  SIGNING_KEY_ROTATION_INTERVAL_SECONDS,
+} from './signing-key-expiry-backfill.js';
 import { createSigningFailureKeyringRetirer, createSigningKeyReader } from './signing-key-read-cache.js';
 
 /**
@@ -110,9 +115,20 @@ export async function buildJwtPlugin(this: Pick<PluginAssemblyHost, 'config' | '
     );
   }
 
+  // [#40269] A key minted before rotation was on carries no expiry and would
+  // never rotate: it is given one here, before this instance signs anything.
+  await backfillSigningKeyExpiry({ engine: this.config.dataEngine });
+
   const jwtPlugin = jwt({
     schema: buildJwtPluginSchema(),
-    jwks: { keyPairConfig },
+    // [#40269, ruling record 7879707054] A key signs for 90 days; the next
+    // signature then mints its successor, and the old key stays in `/jwks` for
+    // the grace period (`signing-key-expiry-backfill.ts`).
+    jwks: {
+      keyPairConfig,
+      rotationInterval: SIGNING_KEY_ROTATION_INTERVAL_SECONDS,
+      gracePeriod: SIGNING_KEY_GRACE_PERIOD_SECONDS,
+    },
     // [#24061] The keyring read goes through `createSigningKeyReader` on
     // every host: it holds the rows across requests only while no
     // `sys_jwks` write has passed this engine's middleware since they were

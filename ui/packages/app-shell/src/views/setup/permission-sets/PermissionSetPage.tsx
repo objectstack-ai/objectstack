@@ -61,7 +61,7 @@ import { PersonalExceptionsSection } from './exceptions/PersonalExceptionsSectio
 import { SourceBadge } from '../positions/positionsUi.js';
 import { ConfirmWriteDialog } from '../positions/ConfirmWriteDialog.js';
 import { isWriteConflict, refusalSentence } from '../positions/positionWrites.js';
-import { usePermissionSetsCopy, type PermissionSetsC } from './permissionSetsCopy.js';
+import { refusedForHierarchyScope, usePermissionSetsCopy, type PermissionSetsC } from './permissionSetsCopy.js';
 import {
   anchorGuardOf,
   anchorsOf,
@@ -455,6 +455,8 @@ export function PermissionSetPage(): React.ReactElement {
         if (isWriteConflict(outcome.error)) {
           await data.refresh();
           setSaveError(c('save.conflict'));
+        } else if (refusedForHierarchyScope(outcome.error)) {
+          setSaveError(c('save.scopeNotEnforced'));
         } else {
           setSaveError(c('save.failed', { reason: refusalSentence(outcome.error) }));
         }
@@ -631,7 +633,7 @@ export function PermissionSetPage(): React.ReactElement {
         )}
         <Routes>
           <Route index element={<Navigate to={`${paths.set}/objects`} replace />} />
-          <Route path="objects" element={<ObjectPermissionsTab definition={current} onChange={onChange} adjust={adjustView} />} />
+          <Route path="objects" element={<ObjectPermissionsTab definition={current} onChange={onChange} adjust={adjustView} enforcedScopesOnly />} />
           <Route
             path="system"
             element={<SystemFunctionsTab definition={current} onChange={onChange} capabilities={capabilities} adjust={adjustView} />}

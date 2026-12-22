@@ -687,7 +687,9 @@ interface RlsFilterOptions {
    * an `edit` share, the record's queue) admits it. Beside an authored update
    * policy the row is then admitted whole, as a member without the bit is
    * admitted on the same basis (ruling of record 7403226966, B), and its
-   * defaulted post-image check is inert likewise. Read only for a holder; the
+   * defaulted post-image check is inert likewise. For a row the holder owns
+   * only the post-image check is handed it ([#40217]): the owner term admits
+   * the pre-image. Read only for a holder; the
    * bypass itself stays out (ADR-0066 ①). See `modify-all-holder-record-access.ts`.
    */
   modifyAllRecordAccess?: boolean;

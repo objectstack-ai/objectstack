@@ -62,9 +62,10 @@
  * admits the row, that composition has a term that admits every row, so the
  * stand-in check is inert, as on the object without the rule. A declared
  * `check` still bounds the write (ruling of record 7063130499, A). A Modify
- * All holder's row admitted by record access alone is checked as a member's
- * is; one admitted by the composition carrying its owner term has that
- * composition as its stand-in check, owner term included.
+ * All holder's row that record access admits (the holder owns it, [#40217]
+ * ruling of record 7879726543, or an `edit` share or the queue gives it) is
+ * checked as a member's is; any other row has the composition carrying the
+ * owner term as its stand-in check.
  *
  * Delete is not read here, and neither is Layer 0 (the tenant wall).
  */

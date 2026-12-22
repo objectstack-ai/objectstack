@@ -23,7 +23,8 @@
  *   organization-less or foreign-organization row, no membership row.
  * - DELEGATES (non-tenant-admins holding ≥1 `adminScope`) may write ONLY
  *   what one of their scopes fully approves: the right kind of action
- *   (manageAssignments), inside their BU subtree, handing out only
+ *   (manageAssignments), inside their BU subtree — an assignment's anchor and
+ *   the user it is given to alike — handing out only
  *   allowlisted sets, with STRICT containment whenever the granted set itself
  *   carries an adminScope. A position assignment hands out every set it
  *   grants — the sets its definition lists. The rows it governs are the two assignment tables
@@ -295,6 +296,19 @@ export interface DelegableScopeReport {
   placeableBusinessUnitIds: string[];
   /** Positions the caller may assign — every set they distribute is allowlisted. */
   assignablePositions: string[];
+}
+
+/** What a caller of {@link DelegatedAdminGate.assert} may say of the write besides the operation context. */
+export interface DelegatedAdminAssertOptions {
+  /**
+   * [ADR-0105 D8] The write is an invitation's placement, dry-run at issuance:
+   * the invitee has no user id yet, so an assignment row that names no user is
+   * judged on its anchor and its position alone. A row that names a user is
+   * judged on that user whatever this says. Only the invitation-placement
+   * service passes it; it is an argument of the call, never read from the
+   * operation context or the payload.
+   */
+  inviteePending?: boolean;
 }
 
 interface HeldScope {
@@ -666,7 +680,7 @@ interface GrantSetJudgment {
   unresolved?: string;
 }
 
-/** The holder a direct-grant row names (`user_id`), or `null` when it names none. */
+/** The holder a direct-grant or assignment row names (`user_id`), or `null` when it names none. */
 function grantHolderOf(row: any): string | null {
   return row?.user_id ? String(row.user_id) : null;
 }
@@ -684,7 +698,8 @@ function grantHolderOf(row: any): string | null {
  * target user is judged on its memberships alone.
  *
  * The test is the gate's own reason, never the schema shape of a grant's
- * `user_id`, and it holds for every target user the gate judges: the holder a
+ * `user_id`, and it holds for every target user the gate judges: the user a
+ * written assignment names or keeps, the holder a
  * direct-grant write names (an insert, an update pointing the grant at another
  * user), the holder a stored grant keeps (a delete, an update that leaves
  * `user_id` as stored), the holder an update pointing the grant at another
@@ -783,18 +798,18 @@ export class DelegatedAdminGate {
   /** Per-call caches (BU subtrees, position bindings) live on the instance
    *  only for the duration of one assert — recreated each call for freshness. */
 
-  async assert(opCtx: any): Promise<void> {
+  async assert(opCtx: any, options: DelegatedAdminAssertOptions = {}): Promise<void> {
     if (!GOVERNED_OBJECTS.has(opCtx?.object)) return;
     if (!GOVERNED_OPERATIONS.has(opCtx?.operation)) return;
 
     // Authority first: a refused write throws here and is never stamped.
-    await this.authorize(opCtx);
+    await this.authorize(opCtx, options);
     // Then provenance, on every admitted path — see {@link GRANTED_BY_OBJECTS}.
     stampWriter(opCtx, opCtx.context?.userId);
   }
 
   /** The authority decision for a governed write: returns when admitted, throws when refused. */
-  private async authorize(opCtx: any): Promise<void> {
+  private async authorize(opCtx: any, options: DelegatedAdminAssertOptions): Promise<void> {
     const ctx = opCtx.context ?? {};
     // Every business-unit anchor this call resolves is resolved in the
     // caller's own organization — see {@link callerOrganizationId}.
@@ -931,7 +946,7 @@ export class DelegatedAdminGate {
 
     switch (opCtx.object) {
       case 'sys_user_position':
-        return this.assertAssignmentWrite(opCtx, held);
+        return this.assertAssignmentWrite(opCtx, held, options);
       case 'sys_user_permission_set':
         return this.assertDirectGrantWrite(opCtx, held);
     }
@@ -1397,8 +1412,8 @@ export class DelegatedAdminGate {
   }
 
   /**
-   * [ADR-0090 D12] The stored holder a direct-grant update takes the grant
-   * from when it points the grant at another user (`t.prev`'s `user_id`), as
+   * [ADR-0090 D12] The stored holder a direct-grant or assignment update takes
+   * the row from when it points the row at another user (`t.prev`'s `user_id`), as
    * the gate judges it: its business units through the caller's own read
    * ({@link targetUserUnits}), exactly as the holder the write names is
    * judged, and whether a refusal may name it — only when the caller's own
@@ -1714,8 +1729,19 @@ export class DelegatedAdminGate {
 
   // ── sys_user_position: user ↔ position assignments ──────────────────
 
-  private async assertAssignmentWrite(opCtx: any, held: HeldScope[]): Promise<void> {
+  private async assertAssignmentWrite(
+    opCtx: any,
+    held: HeldScope[],
+    options: DelegatedAdminAssertOptions,
+  ): Promise<void> {
     const targets = await this.delegatedTargets(opCtx);
+    // [ADR-0090 D12; ruling on #26059, Q3] A write that gives or keeps an
+    // assignment is judged on its user too: the anchor says which unit the
+    // position is held in, never whether its holder is one the delegate
+    // administers. A removal only takes away what the row's anchor, inside the
+    // subtree, already puts in the delegate's hands, so it is judged on that
+    // anchor alone: a holder who has left the subtree can still be removed.
+    const removes = opCtx.operation === 'delete' || opCtx.operation === 'purge';
     for (const t of targets) {
       const buId = t.next?.business_unit_id ?? null;
       const positionSide = t.next && (t.next.position != null || !t.prev) ? 'next' : 'prev';
@@ -1725,6 +1751,20 @@ export class DelegatedAdminGate {
       // only when the caller wrote or reads it ({@link mayName}); the verdict
       // is the stored row's either way.
       const positionNamed = mayName(t, positionSide, 'position');
+      // The user is judged exactly as a direct grant's is: through the caller's
+      // own read ({@link targetUserUnits}), so a user the caller cannot read is
+      // answered as an id naming no user is.
+      const targetUserId = removes ? null : grantHolderOf(t.next ?? t.prev);
+      const judgesUser = !removes && !(targetUserId === null && options.inviteePending === true);
+      const userBUs = targetUserId
+        ? await this.targetUserUnits(opCtx.context, targetUserId)
+        : new Set<string>();
+      // An update that points a stored assignment at another user takes it from
+      // its stored user, who is judged as the user it is given to is — both ends
+      // of the move, as for a direct grant.
+      const fromHolder = t.next && t.prev && grantHolderOf(t.prev) !== targetUserId
+        ? await this.storedHolderJudged(opCtx.context, t)
+        : null;
 
       const failure = this.firstApprovalFailure(held, (s) => {
         if (!s.scope.manageAssignments) return 'the scope does not grant manageAssignments';
@@ -1764,6 +1804,22 @@ export class DelegatedAdminGate {
             positionNamed ? undefined : "a permission set the assignment's position distributes",
           );
           if (contained) return contained;
+        }
+        if (judgesUser) {
+          if (!targetUserId) return 'the assignment names no target user';
+          if (![...userBUs].some((bu) => s.subtree.has(bu))) {
+            return outsideScope(mayName(t, t.next ? 'next' : 'prev', 'user_id')
+              ? `target user '${targetUserId}' is outside the delegated subtree`
+              : "the assignment's target user is outside the delegated subtree");
+          }
+        }
+        if (fromHolder) {
+          if (!fromHolder.userId) return 'the existing assignment names no target user — only a tenant admin may move it';
+          if (![...fromHolder.units].some((bu) => s.subtree.has(bu))) {
+            return outsideScope(fromHolder.named
+              ? `target user '${fromHolder.userId}' is outside the delegated subtree`
+              : "the assignment's target user is outside the delegated subtree");
+          }
         }
         return null;
       });
