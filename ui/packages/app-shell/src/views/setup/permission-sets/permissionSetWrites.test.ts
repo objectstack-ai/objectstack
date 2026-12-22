@@ -11,6 +11,7 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import { deleteSet, readSetForWrite, writeSetLive } from './permissionSetWrites';
+import { emitSaveAdvisories, type TranslateFn } from '../../../providers/saveAdvisoryToast';
 
 const PKG = 'com.example.app.custom';
 
@@ -107,5 +108,41 @@ describe('[#41280] deleteSet', () => {
     const client = { reset: vi.fn(async () => ({ success: true })) };
     expect(await deleteSet(client as never, 'south', PKG)).toEqual({ kind: 'published' });
     expect(client.reset).toHaveBeenCalledWith('permission', 'south', { packageId: PKG });
+  });
+});
+
+describe('[objectstack#42683] writeSetLive holds the draft\'s advisory toast until the publish answers', () => {
+  const FINDING = { severity: 'warning' as const, rule: 'hierarchy-scope-capability-required', message: 'no hierarchy resolver' };
+  const t = ((key: string, options?: Record<string, unknown>) => {
+    let out = String(options?.defaultValue ?? key);
+    for (const [k, v] of Object.entries(options ?? {})) out = out.split(`{{${k}}}`).join(String(v));
+    return out;
+  }) as TranslateFn;
+  // The adapter's listener: the draft save's 200 raises a save-door advisory event as it returns.
+  function advisingClient(sink: { warning: ReturnType<typeof vi.fn> }, over: Record<string, unknown> = {}) {
+    return writeClient({
+      save: vi.fn(async (type: string, name: string) => {
+        emitSaveAdvisories({ type, name, door: 'save', mode: 'draft', advisories: [FINDING] }, t, sink);
+        return { success: true, version: 'v-draft', state: 'draft' };
+      }),
+      ...over,
+    });
+  }
+
+  it('a refused publish raises no "Saved" toast over the dialog\'s refusal', async () => {
+    const sink = { warning: vi.fn() };
+    const refused = Object.assign(new Error('refused'), { status: 422, code: 'VALIDATION_FAILED' });
+    const client = advisingClient(sink, { publish: vi.fn(async () => { throw refused; }) });
+    const outcome = await writeSetLive(client as never, { name: 'south', packageId: PKG, body: {}, pin: { ifMatch: 'v-pub' } });
+    expect(outcome).toEqual({ kind: 'refused', error: refused });
+    expect(sink.warning).not.toHaveBeenCalled();
+  });
+
+  it('a publish that lands tells the findings once, as "Published"', async () => {
+    const sink = { warning: vi.fn() };
+    const outcome = await writeSetLive(advisingClient(sink) as never, { name: 'south', packageId: PKG, body: {}, pin: { ifMatch: 'v-pub' } });
+    expect(outcome).toEqual({ kind: 'published' });
+    expect(sink.warning).toHaveBeenCalledTimes(1);
+    expect(sink.warning.mock.calls[0][0]).toMatch(/^Published/);
   });
 });
