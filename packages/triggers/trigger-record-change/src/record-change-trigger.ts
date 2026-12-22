@@ -108,6 +108,13 @@ export interface RecordChangeDataEngine {
     getOwnedSummaryDescriptors?(parent: string): readonly { readonly childObject: string }[];
     /** Optional: run `fn` around every engine operation, once per call and ahead of its hooks. */
     registerMiddleware?(fn: (op: EngineOperation, next: () => Promise<void>) => Promise<void>): void;
+    /**
+     * [#42804] Optional: run a flow once the write's unit of work has
+     * committed, awaited by whoever opened that unit (the ObjectQL engine's
+     * member of that name, `unit-detach.ts`). Typed structurally; an engine
+     * without it runs the flow where the hook fires, inside the unit.
+     */
+    runAwaitedAfterOpenUnitsCommit?(body: () => Promise<void>): Promise<void>;
 }
 
 /** What {@link RecordChangeTrigger} reads of an engine operation. */
@@ -368,25 +375,47 @@ export class RecordChangeTrigger implements FlowTrigger {
 
         const packageId = `${TRIGGER_PREFIX}:${binding.flowName}`;
 
+        // Error isolation: a flow failure must NEVER break the CRUD write
+        // that triggered it. Log (loudly — ERROR reaches stderr, which
+        // survives the CLI's boot-quiet stdout window) and swallow.
+        const logFailure = (err: unknown): void => {
+            const log = this.logger.error?.bind(this.logger) ?? this.logger.warn.bind(this.logger);
+            log(
+                `[record-change] flow '${binding.flowName}' execution failed: ${(err as Error)?.message ?? String(err)}`,
+            );
+        };
+
         const handler = async (ctx: HookContext): Promise<void> => {
             try {
                 if (this.startsNoRun(binding, ctx)) return;
                 const automationCtx = await this.buildContext(binding, ctx);
-                try {
-                    await callback(automationCtx);
-                } finally {
-                    // [#28251] The write answers once this handler returns, so
-                    // a notice set after this point (a resumed leg) refuses.
-                    closeSaveNoticeChannel(automationCtx);
+                const run = async (): Promise<void> => {
+                    try {
+                        await callback(automationCtx);
+                    } catch (err) {
+                        logFailure(err);
+                    } finally {
+                        // [#28251] The write answers once this run returns, so
+                        // a notice set after this point (a resumed leg) refuses.
+                        closeSaveNoticeChannel(automationCtx);
+                    }
+                };
+                // [#42804, ADR-0077] The flow is no part of the triggering
+                // write's transaction. An after-event flow runs once the unit
+                // the write is in commits, never when it rolls back, and the
+                // write still answers only when the run has returned. Run
+                // inside the unit, it held the unit's connection for as long
+                // as an outside call took (on SQLite the only one), and a
+                // statement of it that failed on PostgreSQL aborted the write.
+                // The roots above are read at the dispatch, as they were. A
+                // before-event flow must run before the row is stored.
+                if (ctx.event?.startsWith('after') && typeof this.engine.runAwaitedAfterOpenUnitsCommit === 'function') {
+                    await this.engine.runAwaitedAfterOpenUnitsCommit(run);
+                } else {
+                    await run();
                 }
             } catch (err) {
-                // Error isolation: a flow failure must NEVER break the CRUD write
-                // that triggered it. Log (loudly — ERROR reaches stderr, which
-                // survives the CLI's boot-quiet stdout window) and swallow.
-                const log = this.logger.error?.bind(this.logger) ?? this.logger.warn.bind(this.logger);
-                log(
-                    `[record-change] flow '${binding.flowName}' execution failed: ${(err as Error)?.message ?? String(err)}`,
-                );
+                logFailure(err);
             }
         };
 
