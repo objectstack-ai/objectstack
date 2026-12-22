@@ -2083,10 +2083,14 @@ export async function selfTest() {
   // @objectstack/scenarios: its suite loads every card under
   // `docs/qa/scenarios/background/*.json` and pins its gold answers, covered
   // only through the `docs/**` root in `crosspkg`, like #34920's. Twenty-six.
+  // Plus, since #42848, the one doc page that card declared for
+  // @objectstack/cli: the documented transaction hook pin runs the example in
+  // `api/error-handling-server.mdx`, covered only through the same
+  // `content/**` root, like #38590's. Twenty-seven.
   const preFix = judge(fixtureWorkflow({ core: real.filters?.core, crosspkg: ['scripts/**'] }), CROSS_PACKAGE_TEST_INPUTS);
   assert(
-    new Set(uncoveredGlobs(preFix)).size === 26,
-    `rolling \`crosspkg\` back to its pre-#10015 list uncovers the ten it fixed plus #10848's one plus #10178's two plus #12201's one plus #12924's one plus #14561's one plus #14824's three plus #15818's two plus #18650's one plus #29972's one plus #30289's one plus #31017's one plus #31729's one plus #34920's one plus #38590's one plus #40918's one, minus the three under the \`skills/**\` build input \`core\` now covers -- got ${new Set(uncoveredGlobs(preFix)).size}`,
+    new Set(uncoveredGlobs(preFix)).size === 27,
+    `rolling \`crosspkg\` back to its pre-#10015 list uncovers the ten it fixed plus #10848's one plus #10178's two plus #12201's one plus #12924's one plus #14561's one plus #14824's three plus #15818's two plus #18650's one plus #29972's one plus #30289's one plus #31017's one plus #31729's one plus #34920's one plus #38590's one plus #40918's one plus #42848's one, minus the three under the \`skills/**\` build input \`core\` now covers -- got ${new Set(uncoveredGlobs(preFix)).size}`,
   );
   assert(
     !uncoveredGlobs(preFix).includes('skills/**'),
@@ -2125,6 +2129,10 @@ export async function selfTest() {
   assert(
     uncoveredGlobs(preFix).includes('content/docs/deployment/environment-variables.mdx'),
     `-- and #29972 added the OS_TRUSTED_APP_SCHEMES reference page, by name`,
+  );
+  assert(
+    uncoveredGlobs(preFix).includes('content/docs/api/error-handling-server.mdx'),
+    `-- and #42848 added the page whose transaction example the cli runs, by name`,
   );
   assert(
     uncoveredGlobs(preFix).includes('docs/qa/scenarios/*.json'),

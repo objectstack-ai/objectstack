@@ -539,6 +539,49 @@ describe('FilePreviewDialog — Office through the storage preview door (objects
     expect(openSpy).toHaveBeenCalledWith('https://s/copy.pdf', '_blank', 'noopener,noreferrer');
   });
 
+  it('a workbook copy cut to its first rows says so above the frame (objectstack#42573)', async () => {
+    renderDialog({
+      files: [{ id: 'f1', name: 'ledger.xlsx', mimeType: XLSX }],
+      resolvePreviewUrl: async () => ({ url: 'https://s/copy.pdf', truncation: { maxSheetRows: 1000, maxWorkbookRows: 10000 } }),
+    });
+    expect(await viewOf()).toBe('office');
+    expect(frameOf()?.getAttribute('src')).toBe('https://s/copy.pdf');
+    expect(
+      screen.getByText('Showing the first 1000 rows of each sheet. Download the file for the full content.'),
+    ).toBeInTheDocument();
+  });
+
+  it('a whole copy, as a bare link or an answer without truncation, carries no such line (objectstack#42573)', async () => {
+    const files: FilePreviewItem[] = [
+      { id: 'f1', name: 'a.xlsx', mimeType: XLSX },
+      { id: 'f2', name: 'b.xlsx', mimeType: XLSX },
+    ];
+    const resolvePreviewUrl = vi.fn(async (file: FilePreviewItem) =>
+      file.id === 'f1' ? 'https://s/a.pdf' : { url: 'https://s/b.pdf' },
+    );
+    const { rerender } = renderDialog({ files, resolvePreviewUrl });
+    expect(await viewOf()).toBe('office');
+    expect(document.querySelector('[data-preview-truncation]')).toBeNull();
+    rerender(
+      <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }}>
+        <FilePreviewDialog files={files} index={1} open onOpenChange={() => {}} resolvePreviewUrl={resolvePreviewUrl} />
+      </I18nProvider>,
+    );
+    await waitFor(() => expect(frameOf()?.getAttribute('src')).toBe('https://s/b.pdf'));
+    expect(document.querySelector('[data-preview-truncation]')).toBeNull();
+  });
+
+  it('on a phone, the cut copy says so beside the new-tab button (objectstack#42573)', async () => {
+    vi.stubGlobal('innerWidth', 375);
+    renderDialog({
+      files: [{ id: 'f1', name: 'ledger.xlsx', mimeType: XLSX }],
+      resolvePreviewUrl: async () => ({ url: 'https://s/copy.pdf', truncation: { maxSheetRows: 500, maxWorkbookRows: 2000 } }),
+    });
+    expect(await viewOf()).toBe('pdf-outside');
+    const view = screen.getByTestId('file-preview-dialog').querySelector('[data-preview-state="pdf-outside"]') as HTMLElement;
+    expect(within(view).getByText('Showing the first 500 rows of each sheet. Download the file for the full content.')).toBeInTheDocument();
+  });
+
   it('previous and next across an image, a PDF and a docx never draw one file\'s answer for another', async () => {
     const files: FilePreviewItem[] = [
       { id: 'f1', name: 'a.png', mimeType: 'image/png' },

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 /**
- * Setup → permission sets, 「调整」 mode: does this deployment enforce the
+ * Setup's access pages: does this deployment enforce the
  * hierarchy record depths (本人及下属 / 本部门 / 本部门及下级)? ADR-0168 R12.
  *
  * The answer is the discovery document's `capabilities.hierarchyScopes`
@@ -19,8 +19,10 @@
  * scope select then offers only the depths every build enforces
  * (`scopeChoicesOf`).
  *
- * Asked only while an app's set is being adjusted: Studio's set editor mounts
- * the same tabs without an adjustment and never asks.
+ * Asked only where Setup lets the person choose a depth: an app's set being
+ * adjusted, the organization's own set being edited (objectstack#42658), and a
+ * position's 「添加权限」 (objectstack#42649). Studio's set editor mounts the same
+ * tabs over a draft and never asks.
  */
 
 import * as React from 'react';

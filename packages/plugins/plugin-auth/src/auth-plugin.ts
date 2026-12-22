@@ -103,6 +103,7 @@ import { personalViewCallerResolver, registerPersonalViewRoutes, PERSONAL_VIEW_R
 import { createPersonalViewDoorsService } from './personal-view-door-member.js';
 import { createTaskNoteDoorsService, mountTaskNoteDoors } from './task-note-door-member.js';
 import { createCalendarFeedDoorsService } from './calendar-feed-door-member.js';
+import { createCalendarFeedRateLimiter, type CalendarFeedRateLimiter } from './calendar-feed-rate-limit.js';
 import { registerCalendarFeedRoutes, type CalendarFeedDoorEngine, type CalendarFeedRoutesDeps, type CalendarFeedSettings } from './calendar-feed-routes.js';
 import type { CalendarFeedMetadata } from './calendar-feed-source.js';
 import { registerMembershipEndedSessionTrigger } from './membership-ended-session.js';
@@ -122,6 +123,7 @@ import { SYS_USER_PROFILE_EDIT_FIELDS } from './sys-user-writable-fields.js';
 import { backfillScimProvisionedIdentitySource } from './scim-identity-source.js';
 import { MANAGED_EXTENSION_EDITABLE_FIELDS } from './managed-extension-fields.js';
 import { runSetInitialPassword } from './set-initial-password.js';
+import { unlinkedSignInWays } from './unlinked-sign-in.js';
 import { createEngineSsoProviderConfigReader, runRegisterSsoProviderFromForm, runRegisterSamlProviderFromForm, runRequestDomainVerification, runSetSsoAttributeMapping, runSetSsoGroupsClaim, runShowSsoAttributeMapping, runShowSsoGroupsClaim, runSsoProviderDeleteImpact, runUpdateSsoProviderFromForm, runVerifyDomain, type AuthRequestHandler, type SsoProviderConfigEngine } from './register-sso-provider.js';
 import { runResendVerificationEmail } from './send-verification-email.js';
 import { runSysSessionRevoke, sysSessionRevokeDepsFor } from './sys-session-revoke.js';
@@ -831,6 +833,8 @@ export class AuthPlugin implements Plugin {
   private invitationPreviewCounters: (() => Promise<CounterStore>) | null = null;
   /** The per-address window of the signed-out application-name read counts here; set in `init()`. */
   private oauthClientNameCounters: (() => Promise<CounterStore>) | null = null;
+  /** The calendar feed door's per-token budget, one for both of its faces; set in `init()`. */
+  private calendarFeedRateLimiter: CalendarFeedRateLimiter | null = null;
 
   constructor(options: AuthPluginOptions = {}) {
     this.options = {
@@ -1005,6 +1009,18 @@ export class AuthPlugin implements Plugin {
         degradedImpact:
           'The limit is still enforced, but PER NODE: an N-node deployment admits up to N× the configured ' +
           'reads per address per window',
+      });
+      // The calendar feed door's per-token window (`calendar-feed-rate-limit.ts`).
+      this.calendarFeedRateLimiter = createCalendarFeedRateLimiter({
+        counterStore: createLazyCounterStore({
+          resolveCache,
+          logger: ctx.logger,
+          subject: 'calendar feed rate limit',
+          degradedImpact:
+            'The limit is still enforced, but PER NODE: an N-node deployment admits up to N× the configured ' +
+            'reads per calendar link per window',
+        }),
+        logger: ctx.logger,
       });
     }
 
@@ -4156,6 +4172,11 @@ export class AuthPlugin implements Plugin {
       getAuth: () => (this.authManager ?? undefined) as unknown as RequestAuthService | undefined,
       tenancy: () => this.tenancy ?? undefined,
       resolveDeleteCaller: this.personalViewDoorDeps().resolveCaller,
+      getRateLimiter: () => {
+        // Never an unmetered read: the door answers this as its fault.
+        if (!this.calendarFeedRateLimiter) throw new Error('the calendar feed rate limit was never wired');
+        return this.calendarFeedRateLimiter;
+      },
     };
   }
 
@@ -6085,6 +6106,7 @@ export class AuthPlugin implements Plugin {
           (c.req.queries() ?? {}) as Record<string, string[]>,
           readSsoProviderConfigs,
           engine,
+          unlinkedSignInWays(this.authManager!),
         );
         return c.json(body, status as any);
       } catch (error) {
@@ -6469,27 +6491,6 @@ export class AuthPlugin implements Plugin {
           }
         }
 
-        // Public-cache JWKS: it's static JSON that only changes when the
-        // signing key rotates (default ~30 days). better-auth doesn't set
-        // any Cache-Control header, so every relying party currently
-        // re-fetches it on every JWT verification (≈700 ms warm against a
-        // Container DO + Neon). Add a conservative public cache so CF's
-        // edge can short-circuit repeated fetches. The 5-min freshness +
-        // 24 h SWR window is well inside better-auth's default rotation
-        // and matches what most IdPs publish (Auth0, Cognito, Google).
-        try {
-          const url = c.req.url as string;
-          if (response.ok && /\/jwks(\?|$)/.test(url)) {
-            const existing = response.headers.get('cache-control');
-            if (!existing) {
-              response.headers.set(
-                'cache-control',
-                'public, max-age=300, stale-while-revalidate=86400',
-              );
-            }
-          }
-        } catch { /* best-effort header annotation */ }
-
         return response;
       } catch (error) {
         // [#32637] On the private table an exception is not answered here: it
@@ -6710,7 +6711,8 @@ export class AuthPlugin implements Plugin {
     // Cache-Control for OIDC discovery docs. These describe stable issuer
     // configuration (endpoints, supported scopes, signing algs); they
     // change only on app redeploy. CF edge can short-circuit repeated
-    // fetches and dramatically cut SSO first-call latency.
+    // fetches and dramatically cut SSO first-call latency. They carry no
+    // signing key: `/jwks` does, and sets its own lifetime (`jwksCacheControl`).
     const DISCOVERY_CACHE = 'public, max-age=300, stale-while-revalidate=86400';
     const withDiscoveryCache = async (handler: (req: Request) => Promise<Response> | Response, req: Request): Promise<Response> => {
       const resp = await handler(req);

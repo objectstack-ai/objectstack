@@ -176,11 +176,12 @@ function objectqlRecordTrigger(ql: () => ObjectQL, automation: () => AutomationE
 
 const kernels: ObjectKernel[] = [];
 const dirs: string[] = [];
-afterEach(async () => {
+const tearDown = async () => {
     vi.restoreAllMocks();
     for (const k of kernels.splice(0)) await k.shutdown().catch(() => {});
     for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
-});
+};
+afterEach(tearDown);
 
 /**
  * Boot the composition on `file`. `start` runs in a plugin that starts after
@@ -272,6 +273,21 @@ async function measuredBoot(
 }
 
 const insertTicket = (ql: ObjectQL, title: string) => ql.insert(TICKET, { title }, { context: SYS } as never);
+
+/**
+ * [#42359] The file's first boot pays loads no static import reaches: knex
+ * `require`s its better-sqlite3 dialect and the native addon when a `SqlDriver`
+ * is constructed and first connects, and the whole boot path runs uncompiled.
+ * Paid here, at module top, that is collection time, which no case's budget
+ * clocks. Paid inside the first case, it made that case about twice its
+ * siblings' time, and on a loaded shard that passed the 5 s default. No case here polls or waits:
+ * each ends when its two boots end.
+ */
+try {
+    await measuredBoot(['override', 'legacy'], async (ql) => { await insertTicket(ql, 'warm-up'); });
+} finally {
+    await tearDown();
+}
 
 describe('[#28717] a declared .custom flow override is armed from the first boot pull', () => {
     for (const rows of [['override', 'legacy'], ['legacy', 'override']] as const) {

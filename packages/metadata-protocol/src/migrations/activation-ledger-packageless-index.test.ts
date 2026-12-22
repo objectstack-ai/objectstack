@@ -169,6 +169,19 @@ describe('the MySQL-family arms (statement and verdict)', () => {
         expect(log.error).not.toHaveBeenCalled();
     });
 
+    it('[#42845] PostgreSQL: a role that does not own the table meets no refusal over an index that stands', async () => {
+        const refused: string[] = [];
+        const exec: IndexExec = async (sql) => {
+            if (/^SELECT /.test(sql)) return { rows: [{ present: 1 }] };
+            refused.push(sql);
+            throw Object.assign(new Error('must be owner of table sys_metadata_activation'), { code: '42501' });
+        };
+        const log = { warn: vi.fn(), error: vi.fn() };
+        expect(await ensureActivationLedgerPackagelessIndex(exec, log, { client: 'pg' })).toEqual({ status: 'created' });
+        expect(refused).toEqual([]);
+        expect(log.error).not.toHaveBeenCalled();
+    });
+
     it('a catalog read that fails is never read as present: the build runs as before', async () => {
         const seen: string[] = [];
         const exec: IndexExec = async (sql) => {
@@ -246,6 +259,8 @@ describe('[#21418] a bound sentinel reaches no carrier this migration writes', (
         [inspect(result, { depth: 8 }), ...[...log.error.mock.calls, ...log.warn.mock.calls].map((c) => inspect(c, { depth: 8 }))].join('\n');
 
     const presentTable = async (sql: string) => {
+        // [#42845] The table is there; the index is not.
+        if (sql.includes(ACTIVATION_LEDGER_PACKAGELESS_INDEX_NAME)) return [];
         if (/information_schema|sqlite_master|to_regclass|WHERE 1 = 0/i.test(sql)) return [[{ present: 1 }]];
         return [];
     };

@@ -49,7 +49,8 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
           scim_manager_unresolved: "Responsable SCIM no resuelto",
           restore: "Restauración",
           identity_linked: "Identidad vinculada",
-          identity_unlinked: "Identidad desvinculada"
+          identity_unlinked: "Identidad desvinculada",
+          purge: "Eliminación permanente"
         }
       },
       user_id: {

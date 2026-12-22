@@ -2302,7 +2302,7 @@ export class AutomationEngine implements IAutomationService {
         return this.suspension.hasSuspendedRun(runId);
     }
     /** [ADR-0090 D10] The delegation a paused run carries, for the resume doors: see ./run-resume-delegation.ts. */ suspendedRunDelegation(runId: string) { return this.suspension.suspendedRunDelegation(runId); }
-
+    /** The flow body a paused run resumes on, `undefined` when none waits under the id: see `SuspensionModule#suspendedRunFlow`. */ suspendedRunFlow(runId: string) { return this.suspension.suspendedRunFlow(runId); }
     /**
      * [#26477] Why the suspension behind `runId` can never be resumed — its
      * flow is no longer registered, or the node it parked on was edited away

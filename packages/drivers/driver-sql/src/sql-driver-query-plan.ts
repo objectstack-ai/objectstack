@@ -55,6 +55,7 @@ export interface QueryPlanHost {
   mapSortField: SqlDriver['mapSortField'];
   primeMssqlGuidColumns: SqlDriver['primeMssqlGuidColumns'];
   primeOracleRawUuidColumns: SqlDriver['primeOracleRawUuidColumns'];
+  remoteColumn: SqlDriver['remoteColumn'];
 }
 
 /** The bodies of the "Query Plan Analysis" section of `SqlDriver`: a stateless facet, called by the class's stubs. */
@@ -65,7 +66,7 @@ export class QueryPlanFacet {
   }
 
   /** The body of `SqlDriver#analyzeQuery`; the method's docblock there is its contract. */
-  static async analyzeQuery(this: Pick<QueryPlanHost, 'applyFilters' | 'applyTenantScope' | 'config' | 'getBuilder' | 'isMssql' | 'isMysql' | 'isOracle' | 'isPostgres' | 'isSqlite' | 'knex' | 'mapSortField' | 'primeMssqlGuidColumns' | 'primeOracleRawUuidColumns'>, object: string, query: DriverQuery, options?: DriverOptions): Promise<any> {
+  static async analyzeQuery(this: Pick<QueryPlanHost, 'applyFilters' | 'applyTenantScope' | 'config' | 'getBuilder' | 'isMssql' | 'isMysql' | 'isOracle' | 'isPostgres' | 'isSqlite' | 'knex' | 'mapSortField' | 'primeMssqlGuidColumns' | 'primeOracleRawUuidColumns' | 'remoteColumn'>, object: string, query: DriverQuery, options?: DriverOptions): Promise<any> {
     // [#31395] SQL Server: which columns are GUIDs, before a text operator compiles.
     if (this.isMssql) await this.primeMssqlGuidColumns(object, query.where);
     // [ADR-0155 O2] PostgreSQL: the key type a fixed-read leaf's inner read is cast to.
@@ -89,7 +90,9 @@ export class QueryPlanFacet {
     this.applyTenantScope(builder, object, options);
 
     if (query.fields) {
-      builder.select(query.fields);
+      // [#42785] The columns `find()` selects and sorts by, so the plan is the
+      // plan of the statement it runs on a federated object too.
+      builder.select(query.fields.map((f) => this.remoteColumn(object, f, this.mapSortField(f))));
     } else {
       builder.select('*');
     }
@@ -100,7 +103,7 @@ export class QueryPlanFacet {
 
     if (query.orderBy && Array.isArray(query.orderBy)) {
       for (const sort of query.orderBy) {
-        builder.orderBy(this.mapSortField(sort.field), sort.order || 'asc');
+        builder.orderBy(this.remoteColumn(object, sort.field, this.mapSortField(sort.field)), sort.order || 'asc');
       }
     }
 

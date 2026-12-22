@@ -2,6 +2,7 @@
 
 import type { Connector } from '@objectstack/spec/integration';
 import { resilientFetch } from '@objectstack/spec/shared';
+import { assertSendableHeaders, fetchWithinCredentialOrigin, readConnectorAnswer, withoutBorrowedCredentialThrown } from '@objectstack/types';
 
 /**
  * Slack connector — a *concrete* connector (ADR-0018 §Addendum) and the second
@@ -154,14 +155,23 @@ export function createSlackConnector(opts: SlackConnectorOptions): SlackConnecto
             Authorization: `Bearer ${opts.token}`,
         };
 
-        const response = await resilientFetch(`${baseUrl}/${method}`, {
-            method: 'POST',
-            headers,
-            body: JSON.stringify(params),
-        }, { fetchImpl: opts.fetchImpl });
+        // The token goes only to the origin of `baseUrl`, and no error of the
+        // call carries it (`@objectstack/types`, shared with the rest connector).
+        const auth = { type: 'bearer', token: opts.token } as const;
+        let response: Response;
+        try {
+            assertSendableHeaders(def.name, headers, auth);
+            response = await resilientFetch(`${baseUrl}/${method}`, {
+                method: 'POST',
+                headers,
+                body: JSON.stringify(params),
+            }, { fetchImpl: fetchWithinCredentialOrigin(opts.fetchImpl, auth) });
+        } catch (err) {
+            throw withoutBorrowedCredentialThrown(err, auth);
+        }
 
         // The Slack Web API always answers with JSON; `ok` is the real outcome.
-        const body = (await response.json()) as Record<string, unknown>;
+        const body = await readConnectorAnswer(def.name, response, auth, () => response.json() as Promise<Record<string, unknown>>);
         const ok = body.ok === true;
         return {
             ok,

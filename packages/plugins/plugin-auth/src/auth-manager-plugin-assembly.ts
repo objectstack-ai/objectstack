@@ -49,7 +49,12 @@ import {
   protectGetSessionJwtHook,
   resolveJwtSigningAlgorithm,
 } from './jwt-key-algorithm.js';
-import { createSigningFailureKeyringRetirer, createSigningKeyReader } from './signing-key-read-cache.js';
+import {
+  backfillSigningKeyExpiry,
+  SIGNING_KEY_GRACE_PERIOD_SECONDS,
+  SIGNING_KEY_ROTATION_INTERVAL_SECONDS,
+} from './signing-key-expiry-backfill.js';
+import { createSigningFailureKeyringRetirer, createSigningKeyReader, withJwksCacheControl } from './signing-key-read-cache.js';
 
 /**
  * The `AuthManager` members the functions below read — every one of them, and
@@ -110,9 +115,20 @@ export async function buildJwtPlugin(this: Pick<PluginAssemblyHost, 'config' | '
     );
   }
 
+  // [#40269] A key minted before rotation was on carries no expiry and would
+  // never rotate: it is given one here, before this instance signs anything.
+  await backfillSigningKeyExpiry({ engine: this.config.dataEngine });
+
   const jwtPlugin = jwt({
     schema: buildJwtPluginSchema(),
-    jwks: { keyPairConfig },
+    // [#40269, ruling record 7879707054] A key signs for 90 days; the next
+    // signature then mints its successor, and the old key stays in `/jwks` for
+    // the grace period (`signing-key-expiry-backfill.ts`).
+    jwks: {
+      keyPairConfig,
+      rotationInterval: SIGNING_KEY_ROTATION_INTERVAL_SECONDS,
+      gracePeriod: SIGNING_KEY_GRACE_PERIOD_SECONDS,
+    },
     // [#24061] The keyring read goes through `createSigningKeyReader` on
     // every host: it holds the rows across requests only while no
     // `sys_jwks` write has passed this engine's middleware since they were
@@ -122,11 +138,12 @@ export async function buildJwtPlugin(this: Pick<PluginAssemblyHost, 'config' | '
     // reads exactly what it read before: better-auth's stock read, or, on a
     // host without Ed25519, the host-usable keyring that hides keys this
     // host cannot import (#3585).
+    // [#42875] The `/jwks` answer's cache lifetime is set from the same rows.
     adapter: {
-      getJwks: createSigningKeyReader({
+      getJwks: withJwksCacheControl(createSigningKeyReader({
         engine: this.config.dataEngine,
         read: ed25519Supported ? undefined : createHostUsableJwksReader(),
-      }),
+      })),
     },
   });
 
