@@ -74,8 +74,8 @@ export interface CalendarFeedMetadata {
 /**
  * The slice of the `protocol` service the feed reads views through: the served
  * by-name read behind `GET /meta/:type/:name`. It answers no `item` for a name
- * nothing serves, and rejects for a name two packages hold and for a store it
- * could not read.
+ * nothing serves, and rejects for a name whose holders it cannot tell apart
+ * (`409`) and for a store it could not read.
  */
 export interface CalendarFeedServedRead {
   getMetaItem(ref: { type: string; name: string }): Promise<{ item?: unknown } | undefined>;
@@ -176,7 +176,7 @@ function packageViewReads(served: CalendarFeedServedRead | undefined, metadata: 
  * Resolve the calendar view a link names, as its owner reaches it now, or
  * `undefined` when it no longer serves a calendar.
  *
- * A served read that refuses (a name two packages hold) or fails answers no
+ * A served read that refuses (an ambiguous name) or fails answers no
  * view, and the object's own list views are not looked at in its place: one of
  * that name could state another audience than the view that could not be read.
  */

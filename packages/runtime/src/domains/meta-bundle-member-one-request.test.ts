@@ -219,15 +219,16 @@ describe('[#34682] naming no member and naming the canonical member are one requ
                 published: shape(await get(b.kernel, '/meta/dashboard/row_dash/published'), doc),
             }).toEqual({ leg, read: [200, rowDash], published: [200, rowDash] });
 
-            // Not the member selector's: an item only code ships has no published
-            // document, bundled or not, so `/published` answers 404 beside the
-            // plain read's 200 for the CONTROL type exactly as for a bundle.
+            // Not the member selector's: [#43337] an item only a package's code
+            // ships is served by `/published` as by the plain read, for the
+            // CONTROL type exactly as for a bundle's canonical member, though
+            // the metadata service holds neither here.
             for (const [type, name, label] of [['dashboard', 'ship_dash', 'ship dash'], ['email_template', 'ship_both_mail', 'ship en']] as const) {
                 expect({
                     leg, type,
                     read: (shape(await get(b.kernel, `/meta/${type}/${name}`), (u) => u?.item?.label)),
                     published: shape(await get(b.kernel, `/meta/${type}/${name}/published`), (d) => d?.label),
-                }).toEqual({ leg, type, read: [200, label], published: [404, 'RESOURCE_NOT_FOUND'] });
+                }).toEqual({ leg, type, read: [200, label], published: [200, label] });
             }
         };
 

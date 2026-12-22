@@ -158,6 +158,19 @@ describe.each([
             booted!.engine.registry.enablePackage(DISABLED);
         }
     });
+
+    it('[#43337] a name whose plain read serves no item is not served from its code layer either: a form filed as a view', async () => {
+        const name = 'qa_thing.edit';
+        booted!.engine.registry.registerItem('view', {
+            name, object: 'qa_thing', viewKind: 'form', label: 'enabled code', config: { type: 'simple', sections: [{ label: 'Main', fields: ['name'] }] },
+        } as any, 'name' as never, ENABLED);
+        // The premise: the layered read does report the body.
+        expect((await booted!.kernel.getService<any>('protocol').getMetaItemLayered({ type: 'view', name }))?.code).toMatchObject({ viewKind: 'form' });
+        for (const path of [`/meta/view/${name}`, `/meta/view/${name}/published`]) {
+            const answer = await get(booted!.kernel, path);
+            expect([path, answer.status, codeOf(answer.body)], JSON.stringify(answer.body)).toEqual([path, 404, 'RESOURCE_NOT_FOUND']);
+        }
+    });
 });
 
 // ---------------------------------------------------------------------------

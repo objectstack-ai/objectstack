@@ -277,6 +277,48 @@ describe('[#24210] RestServer: /published and /state of a disabled package\'s it
 });
 
 /**
+ * [#43337] The metadata service holds what the booted artifact shipped, and no
+ * install writes to it. The specimens are registered under a package the way
+ * an install registers them, and the snapshot stub answers nothing for them.
+ */
+describe('[#43337] RestServer: /published of an item the metadata service does not hold', () => {
+    const FORM_VIEW = {
+        name: 'demo_gadget.edit', object: 'demo_gadget', viewKind: 'form', label: 'demo form',
+        config: { type: 'simple', sections: [{ label: 'Main', fields: ['name'] }] },
+    };
+
+    it('the package\'s code layer, as the plain read; the missing name\'s answer while it is disabled; served again', async () => {
+        const host = setup();
+        await seed(host.protocol, host.registry);
+        host.registry.registerItem('dashboard', { name: 'demo_code_dash', label: 'demo code', widgets: [] } as any, 'name', PKG);
+        const served = async () => {
+            const [plain, published] = [await host.plain('dashboard', 'demo_code_dash'), await host.published('dashboard', 'demo_code_dash')];
+            return [plain.status, plain.body?.item?.label, published.status, published.body?.label];
+        };
+        expect(await served()).toEqual([200, 'demo code', 200, 'demo code']);
+        // The metadata service was asked first.
+        expect(host.snapshot.getPublished).toHaveBeenCalledWith('dashboard', 'demo_code_dash');
+
+        host.registry.disablePackage(PKG);
+        expect(await host.published('dashboard', 'demo_code_dash')).toEqual(await host.published('dashboard', 'no_such_dash'));
+        expect(await served()).toEqual([404, undefined, 404, undefined]);
+
+        host.registry.enablePackage(PKG);
+        expect(await served()).toEqual([200, 'demo code', 200, 'demo code']);
+    }, 60_000);
+
+    it('a name whose plain read serves no item is not served from its code layer either: a form filed as a view', async () => {
+        const host = setup();
+        await seed(host.protocol, host.registry);
+        host.registry.registerItem('view', FORM_VIEW as any, 'name', PKG);
+        // The premise: the layered read does report the body.
+        expect((await host.protocol.getMetaItemLayered({ type: 'view', name: FORM_VIEW.name }))?.code).toMatchObject({ viewKind: 'form' });
+        expect((await host.plain('view', FORM_VIEW.name)).status).toBe(404);
+        expect(await host.published('view', FORM_VIEW.name)).toEqual({ status: 404, body: { error: { code: 'NOT_FOUND', message: 'Not found' } } });
+    }, 60_000);
+});
+
+/**
  * [#24210] The flag's answer with its `Link` set aside: that header names the
  * item's own path, so it differs from the missing name's by the name alone.
  */

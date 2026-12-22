@@ -950,10 +950,12 @@ describe('#31699 — a webhook name two packages hold: the item read and the pub
         expect(labelOf(await read('/webhook/alpha/task_changed'))).toBe('alpha webhook');
     });
 
-    it('CONTROL — one holder: the item read serves it, and the published read answers as before (nothing published: 404)', async () => {
+    it('CONTROL — one holder: the item read serves it, and so does the published read', async () => {
         ship('webhook', 'solo_hook', A);
         expect(labelOf(await read('/webhook/solo_hook'))).toBe('alpha webhook');
-        expect((await read('/webhook/solo_hook/published')).status).toBe(404);
+        // [#43337] The metadata service holds no copy here: the holder's code layer answers.
+        const published = await read('/webhook/solo_hook/published');
+        expect([published.status, published.body?.data?.label], JSON.stringify(published.body)).toEqual([200, 'alpha webhook']);
     });
 
     // [#31699 PR 2 × #32183] Both reads judge the served holders (#32497,
@@ -963,13 +965,13 @@ describe('#31699 — a webhook name two packages hold: the item read and the pub
     // holder's when it is the enabled one and 404 when it is the disabled one,
     // and the first registered again once both are enabled. This branch's
     // round-3 head 2200b8c9, before #32497, answered 409 naming both.
-    it.each([['alpha first', [A, B]], ['beta first', [B, A]]] as const)('[FROM the first registered, or 404 when it is the disabled one, TO the enabled holder\'s] one enabled and one disabled holder (%s): the item read serves the enabled one, the published read answers as for it alone (404, nothing published); re-enabled, both 409, where the item read served the first registered', async (_order, order) => {
+    it.each([['alpha first', [A, B]], ['beta first', [B, A]]] as const)('[FROM the first registered, or 404 when it is the disabled one, TO the enabled holder\'s] one enabled and one disabled holder (%s): the item read serves the enabled one, and so does the published read; re-enabled, both 409, where the item read served the first registered', async (_order, order) => {
         for (const id of order) ship('webhook', 'twin_hook', id);
         registry.disablePackage(B);
         const item = await read('/webhook/twin_hook');
         expect([item.status, labelOf(item)], JSON.stringify(item.body)).toEqual([200, 'alpha webhook']);
         const published = await read('/webhook/twin_hook/published');
-        expect([published.status, JSON.stringify(published.body).includes(B)], JSON.stringify(published.body)).toEqual([404, false]);
+        expect([published.status, published.body?.data?.label, JSON.stringify(published.body).includes(B)], JSON.stringify(published.body)).toEqual([200, 'alpha webhook', false]);
         registry.enablePackage(B);
         for (const path of ['/webhook/twin_hook', '/webhook/twin_hook/published']) {
             expect((await read(path)).status, path).toBe(409);

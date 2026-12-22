@@ -42,10 +42,10 @@
  *     door applies: a hold, not a revocation, so the link serves again once
  *     the owner meets the policy;
  *  6. the view is gone, is no longer a calendar view, or is out of the owner's
- *     reach (a package view whose metadata cannot be read, or whose name two
- *     packages hold, counts as gone, and so does one whose package is disabled
- *     or uninstalled); or
- *     the read of its records is refused.
+ *     reach (a package view whose metadata cannot be read, or whose name is
+ *     ambiguous between packages, counts as gone, and so does one whose
+ *     package is disabled or uninstalled); or the read of its records is
+ *     refused.
  * Each is judged on every read, so no removal path needs a hook to revoke a
  * link. A read that fails is a fault, never an empty or a reduced calendar:
  * `503` when the authorization store cannot be read or the authentication
