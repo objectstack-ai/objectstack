@@ -76,6 +76,8 @@
 //   - §2.0 — 2 green. Pure scanner self-tests; no producer is involved.
 //   - §3 — 3 red, 1 green. The green one is the driver-fault row guard.
 
+// The source under test loads this lazily; paid here, during collection, not on a test's clock.
+import '@objectstack/lint';
 import { describe, it, expect, vi } from 'vitest';
 import { declaredUserMessage, resolveThrownHttpError } from '@objectstack/types';
 import { ErrorCode } from '@objectstack/spec/api';
