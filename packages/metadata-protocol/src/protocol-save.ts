@@ -3952,19 +3952,34 @@ export async function packagelessRowHeldBaseDraftAddress(
 /**
  * [#42324, #34402 ruling A 7666203447, ADR-0150 D3, #34348] Throws the
  * refusal a save naming no package answers beside a package's OWN stored
- * item of a name another enabled package ships: the holders the read and the
- * delete naming no package count ({@link ownItemHoldersRefusal}), named each,
- * `409 RESOURCE_CONFLICT`, nothing written. Returns when there is no such
- * second holder, leaving the save's own address judgment as it was.
+ * item of a name another enabled package ships
+ * ({@link besideOwnItemHoldersRefusal}), nothing written. Returns when there
+ * is no such second holder, leaving the save's own address judgment as it was.
  */
 export async function refuseBesideOwnItemHolders(
-    host: Pick<ProtocolHost, 'engine' | 'shippedArtifactsOf' | 'readItemActiveRows' | 'declinesStoredRow' | 'rethrowUnlessMetadataStoreUnprovisioned'>,
-    requestType: string, type: string, name: string, member: string | undefined,
+    host: OwnItemHoldersHost, requestType: string, type: string, name: string, member: string | undefined,
 ): Promise<void> {
+    const refusal = await besideOwnItemHoldersRefusal(host, 'save', requestType, type, name, member);
+    if (refusal) throw refusal;
+}
+
+type OwnItemHoldersHost = Pick<ProtocolHost, 'engine' | 'shippedArtifactsOf' | 'readItemActiveRows' | 'declinesStoredRow' | 'rethrowUnlessMetadataStoreUnprovisioned'>;
+
+/**
+ * [#42324, #42531] The refusal a save or a per-item publish naming no package
+ * answers beside a package's OWN stored item of a name another enabled package
+ * ships: the holders the read and the delete naming no package count
+ * ({@link ownItemHoldersRefusal}), named each, `409 RESOURCE_CONFLICT`.
+ * `undefined` when there is no such second holder.
+ */
+export async function besideOwnItemHoldersRefusal(
+    host: OwnItemHoldersHost, verb: 'save' | 'publish',
+    requestType: string, type: string, name: string, member: string | undefined,
+): Promise<(Error & { code: 'RESOURCE_CONFLICT'; status: 409 }) | undefined> {
     const ownItems = await ownItemHoldersRefusal(host, type, name, member);
-    if (!ownItems) return;
-    throw packagelessAddressAmbiguityRefusal(
-        'save', requestType, name,
+    if (!ownItems) return undefined;
+    return packagelessAddressAmbiguityRefusal(
+        verb, requestType, name,
         ownItems.refusal.candidates.flatMap((candidate) => (candidate.kind === 'package' ? [candidate.packageId] : [])),
     );
 }
