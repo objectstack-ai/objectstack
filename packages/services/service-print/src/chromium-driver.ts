@@ -2,6 +2,7 @@
 
 import { describeEndpoint, type PrintPlacement, type ResolvedPrintPlacement } from './config.js';
 import type { RegisteredErrorCode, StandardErrorCode } from '@objectstack/spec/api';
+import type { PrintLocale } from './caller-locale.js';
 import type { PrintSessionCookie } from './principal-session.js';
 
 /**
@@ -58,13 +59,24 @@ import type { PrintSessionCookie } from './principal-session.js';
  * document's fonts, so a glyph is never printed from a fallback that a web
  * font was about to replace.
  *
+ * ## The language and time zone
+ *
+ * The context is opened in the caller's language and time zone when the render
+ * names them ({@link ChromiumRenderInput}), so `navigator.language`,
+ * `Accept-Language` and `Intl` answer as the caller's own browser would. A
+ * browser that refuses one still prints: the page is opened without it, and
+ * the driver logs what it dropped.
+ *
  * The PDF takes its sheet size and margins from the page's own `@page` rule
  * (`preferCSSPageSize`): the print declaration is mapped to CSS once, by the
  * console, and never a second time here.
  */
 
-/** What a render needs: the page to load, the session to load it as, and its time budget. */
-export interface ChromiumRenderInput {
+/**
+ * What a render needs: the page to load, the session to load it as, the
+ * language and time zone to load it in, and its time budget.
+ */
+export interface ChromiumRenderInput extends PrintLocale {
   /** The console URL of the record's print page. */
   url: string;
   /** The requesting user's short-lived session cookie. A secret: never logged. */
@@ -90,7 +102,7 @@ const POLL_INTERVAL_MS = 100;
 /** The subset of playwright-core's browser this driver uses. */
 interface BrowserHandle {
   version(): string;
-  newContext(): Promise<ContextHandle>;
+  newContext(options?: PrintLocale): Promise<ContextHandle>;
   close(): Promise<void>;
 }
 interface ContextHandle {
@@ -168,6 +180,18 @@ function printReady(stablePolls: number): boolean {
   return page.__objectstackPrintStable >= stablePolls;
 }
 
+/**
+ * The context options to try, in order: everything asked for, then with one
+ * value less, then none. A render that names neither has one attempt.
+ */
+function localeAttempts({ locale, timezoneId }: PrintLocale): PrintLocale[] {
+  const attempts: PrintLocale[] = [];
+  if (locale !== undefined && timezoneId !== undefined) attempts.push({ locale, timezoneId });
+  if (locale !== undefined) attempts.push({ locale });
+  if (timezoneId !== undefined) attempts.push({ timezoneId });
+  return [...attempts, {}];
+}
+
 const FONTS_READY = `document.fonts.ready.then(() => true)`;
 
 /**
@@ -227,6 +251,7 @@ class PlaywrightChromiumDriver implements ChromiumDriver {
     private readonly resolved: ResolvedPrintPlacement,
     private readonly launcher: () => Promise<ChromiumLauncher>,
     private readonly closeGraceMs: number,
+    private readonly logger?: DriverLogger,
   ) {
     this.placement = resolved.placement;
   }
@@ -325,10 +350,41 @@ class PlaywrightChromiumDriver implements ChromiumDriver {
     const render = (async (): Promise<Buffer> => {
       held.opened = await this.open(remaining());
       await stillWanted();
-      held.context = await held.opened.browser.newContext();
-      await stillWanted();
-      await held.context.addCookies([cookieFor(input.url, input.cookie)]);
-      const page = await held.context.newPage();
+      const { browser } = held.opened;
+      /** One context, signed in, with its page open. The browser refuses a language or zone it does not know in here. */
+      const openPage = async (options: PrintLocale): Promise<PageHandle> => {
+        const context = await browser.newContext(options);
+        held.context = context;
+        await stillWanted();
+        await context.addCookies([cookieFor(input.url, input.cookie)]);
+        return context.newPage();
+      };
+      const attempts = localeAttempts(input);
+      let page: PageHandle | undefined;
+      let refused: unknown;
+      for (const options of attempts) {
+        try {
+          page = await openPage(options);
+        } catch (err) {
+          await stillWanted();
+          if (isTimeout(err)) throw err;
+          refused ??= err;
+          const context = held.context;
+          held.context = undefined;
+          if (context) await settlesWithin(context.close(), grace);
+          await stillWanted();
+          continue;
+        }
+        if (refused !== undefined) {
+          const dropped = (['locale', 'timezoneId'] as const).filter((k) => input[k] !== undefined && options[k] === undefined);
+          this.logger?.warn(
+            `[print] the browser refused ${dropped.map((k) => `${k} ${JSON.stringify(input[k])}`).join(' and ')}, so the ` +
+              `page is printed in the browser's own: ${redact(String((refused as Error)?.message ?? refused), secrets)}`,
+          );
+        }
+        break;
+      }
+      if (!page) throw refused;
       await page.goto(input.url, { waitUntil: 'load', timeout: remaining() });
       await page.waitForFunction(printReady, STABLE_POLLS, { timeout: remaining(), polling: POLL_INTERVAL_MS });
       await page.evaluate(FONTS_READY);
@@ -370,16 +426,21 @@ class PlaywrightChromiumDriver implements ChromiumDriver {
   }
 }
 
+/** Where the driver says it dropped a language or time zone the browser refused. */
+interface DriverLogger {
+  warn(message: string): void;
+}
+
 /**
- * The driver for a resolved placement. `launcher` and `options` exist for
- * tests that stage a browser; a deployment passes neither.
+ * The driver for a resolved placement. `launcher` and `options.closeGraceMs`
+ * exist for tests that stage a browser; a deployment passes only the logger.
  */
 export function createChromiumDriver(
   resolved: ResolvedPrintPlacement,
   launcher: () => Promise<ChromiumLauncher> = loadLauncher,
-  options: { closeGraceMs?: number } = {},
+  options: { closeGraceMs?: number; logger?: DriverLogger } = {},
 ): ChromiumDriver {
-  return new PlaywrightChromiumDriver(resolved, launcher, options.closeGraceMs ?? CLOSE_GRACE_MS);
+  return new PlaywrightChromiumDriver(resolved, launcher, options.closeGraceMs ?? CLOSE_GRACE_MS, options.logger);
 }
 
 export type { ChromiumLauncher, BrowserHandle, ContextHandle, PageHandle, ServerHandle };

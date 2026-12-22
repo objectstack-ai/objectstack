@@ -258,13 +258,13 @@ A `lookupFilters` `value` can be `{ $record: 'field' }`, or one lookup hop away,
 `{ $record: 'lookup_field.field' }`: a value of the record being edited, which the picker
 of a record form sends in place of the reference.
 
-- **The reference** is the whole `value` and pairs only with `eq`, `ne`, `gt`, `lt`, `gte`
-  or `lte`. Outside a record form (inline edit, an action's parameter dialog, a bulk action)
-  the entry is left out.
+- **The reference** is the whole `value`. It pairs with `eq`, `ne`, `gt`, `lt`, `gte` or
+  `lte` when it names one value, and with `notIn` when it names a list. Outside a record form
+  (inline edit, an action's parameter dialog, a bulk action) the entry is left out.
 - **An empty value** drops the entry: while the referenced value is empty or cannot be read,
   the other entries alone filter.
-- **`orEmpty: true`** also matches a candidate whose column is null; it pairs with the same
-  six operators.
+- **`orEmpty: true`** also matches a candidate whose column is null; it pairs with those six
+  one-value operators, not with `notIn`.
 - **Not `dependsOn`.** The picker re-queries when a referenced field changes. Listing that
   field in `dependsOn` as well would add an equality filter on it to the candidate query.
 

@@ -50,7 +50,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
           restore: "استعادة",
           identity_linked: "ربط هوية",
           identity_unlinked: "إلغاء ربط هوية",
-          purge: "حذف نهائي"
+          purge: "حذف نهائي من سلة المحذوفات"
         }
       },
       user_id: {

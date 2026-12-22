@@ -12,7 +12,8 @@
  * Users: the claim of an unowned record (`{ owner_id: null }`, set by the
  * ownership gate) — whose loser reads "the record was taken" — the assignment
  * cursor's advance (`{ version }`), which re-reads and retries, and an
- * in-process caller's `expect` (`UpdatePreconditionOptions`), whose loser reads
+ * in-process caller's `expect` (`UpdatePreconditionOptions`, and
+ * `DeletePreconditionOptions` on a by-id delete), whose loser reads
  * "the record changed since it was read".
  *
  * ⛔ Not exported from the package entry: an in-process caller branches on
@@ -34,7 +35,7 @@ export class ConcurrentUpdateError extends Error {
     /**
      * Which precondition lost: `taken`, the engine's or a middleware's own (a
      * claim, the assignment cursor), or `changed`, a caller's `expect`
-     * (`UpdatePreconditionOptions`) — the record changed since it was read.
+     * (`UpdatePreconditionOptions`, `DeletePreconditionOptions`) — the record changed since it was read.
      * Only the sentence differs; the code and status are one.
      */
     public readonly precondition: 'taken' | 'changed' = 'taken',
