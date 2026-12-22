@@ -38,6 +38,7 @@ import type { SqlDriver } from './sql-driver.js';
 import { primeFixedReadLeafKeyTypes } from './fixed-read-leaf-key-type.js';
 import { orValueRefusal, writeValueRefusal } from './sql-driver-value-refusal.js';
 import { assignInsertKey, insertKeySource, insertLearningKeys, insertsRowByRow } from './sql-driver-federated-key.js';
+import { textKeyFromNumber } from './text-key-number.js';
 
 /**
  * The `SqlDriver` members the bodies of {@link BulkOperationsFacet} read — every one of
@@ -173,6 +174,8 @@ export class BulkOperationsFacet {
       }
       return toInsert;
     });
+    // [#43179] A numeric id on a text key is written as its text, on every dialect.
+    await textKeyFromNumber(this, object, rows, options);
     this.auditMissingTenant(object, 'bulkCreate', options, rows);
     for (const row of rows) {
       if (row && typeof row === 'object') this.injectTenantOnInsert(object, row, options);

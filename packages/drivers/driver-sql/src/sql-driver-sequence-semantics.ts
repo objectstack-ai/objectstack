@@ -49,6 +49,7 @@ import { orValueRefusal, writeValueRefusal } from './sql-driver-value-refusal.js
 import { applyExactTextCollation, resolveExactTextCollation } from './mysql-text-collation.js';
 import type { Knex } from 'knex';
 import { assignInsertKey, insertKeySource, insertLearningKeys } from './sql-driver-federated-key.js';
+import { textKeyFromNumber } from './text-key-number.js';
 import {
   AUDIT_TIMESTAMP_COLUMNS, AUTONUMBER_COLLISION_RETRIES, LIKE_ESCAPE_CHARACTER,
   MYSQL_DATETIME_PRECISION, SEQUENCES_TABLE, isUpsertFenceRefusal, refuseCrossRowIdentityMerge,
@@ -576,6 +577,8 @@ export class SequenceSemanticsFacet {
       // a key left to the database would go out below as a plain INSERT instead.
       assignInsertKey(toUpsert, this.isMssql ? 'nanoid' : await insertKeySource(this, object, options));
     }
+    // [#43179] A numeric id on a text key is written as its text, on every dialect.
+    await textKeyFromNumber(this, object, [toUpsert], options);
 
     this.auditMissingTenant(object, 'upsert', options);
     this.injectTenantOnInsert(object, toUpsert, options);

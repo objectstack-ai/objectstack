@@ -44,6 +44,7 @@ import { latestPerDirectiveOf, latestPerIdSubquery } from './sql-driver-latest-p
 import { primeFixedReadLeafKeyTypes } from './fixed-read-leaf-key-type.js';
 import { writeValueRefusal } from './sql-driver-value-refusal.js';
 import { assignInsertKey, insertKeySource, insertLearningKeys } from './sql-driver-federated-key.js';
+import { textKeyFromNumber } from './text-key-number.js';
 import { instantColumnsRetyped, orderAtPresentedInstant, presentedInstantColumns } from './sql-driver-instant-order.js';
 
 /**
@@ -361,6 +362,8 @@ export class CrudFacet {
       // [#42787] In the form the key column holds: see `sql-driver-federated-key.ts`.
       assignInsertKey(toInsert, await insertKeySource(this, object, options));
     }
+    // [#43179] A numeric id on a text key is written as its text, on every dialect.
+    await textKeyFromNumber(this, object, [toInsert], options);
 
     this.auditMissingTenant(object, 'create', options, [toInsert]);
     this.injectTenantOnInsert(object, toInsert, options);
