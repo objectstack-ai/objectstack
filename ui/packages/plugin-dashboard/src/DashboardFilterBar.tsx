@@ -36,7 +36,9 @@ import {
 import { CalendarIcon, Plus, RotateCcw } from 'lucide-react';
 import { useSafeTranslate, useObjectTranslation, useSafeFieldLabel, pickLocalized } from '@object-ui/i18n';
 import { useDataInvalidation } from '@object-ui/react';
-import { DatasetQueryCoalescerContext } from './datasetQueryBatch';
+import { DatasetQueryCoalescerContext, type DatasetQueryCoalescer } from './datasetQueryBatch';
+import { FilterOptionSearch, type FilterOption } from './FilterOptionSearch';
+import { filterOptionMatcher, type FilterOptionSource } from './filterOptionQuery';
 import {
   DATE_RANGE_PRESETS,
   toDisplayDate,
@@ -394,7 +396,7 @@ function pairOptionRows(
   rows: any[],
   rawRows: any[] | undefined,
   from: { valueField: string; labelField?: string },
-): Array<{ value: string; label: string }> {
+): FilterOption[] {
   const aligned =
     Array.isArray(rawRows) &&
     rawRows.length === rows.length &&
@@ -416,21 +418,109 @@ function pairOptionRows(
   return Array.from(seen, ([v, l]) => ({ value: v, label: l }));
 }
 
+/** The most options one read asks for: a GROUP BY's groups, or the fallback's records. */
+const DATASET_PAGE_SIZE = 1000;
+const FALLBACK_PAGE_SIZE = 200;
+
+/** One read of an option source. `cutAt` is the limit it filled, so it may have left values out. */
+interface OptionPage {
+  options: FilterOption[];
+  cutAt?: number;
+}
+
+/**
+ * Read one page of an option source: its first page, or, with a `narrowing`,
+ * the first page of the values that meet it. `undefined` when no read answered.
+ *
+ * Server-side first (#2578 item 5): when the data source supports dataset
+ * queries, distinct values come from a GROUP BY on the server (an inline
+ * dataset draft over the source object). Falls back to a best-effort
+ * client-side dedupe (top 200 records) when dataset queries are unavailable or
+ * the draft is rejected.
+ *
+ * The dataset query is asked in the caller's own task, so a read made in an
+ * effect joins the batch request the dashboard's widgets send in that render
+ * (objectstack#32165).
+ */
+async function readOptionPage(
+  dataSource: any,
+  coalescer: DatasetQueryCoalescer | null,
+  from: FilterOptionSource,
+  narrowing?: Record<string, unknown>,
+): Promise<OptionPage | undefined> {
+  const filter = !narrowing ? from.filter : from.filter ? { $and: [from.filter, narrowing] } : narrowing;
+  if (typeof dataSource.queryDataset === 'function') {
+    const dimensions = [{ name: from.valueField, field: from.valueField }];
+    if (from.labelField && from.labelField !== from.valueField) {
+      dimensions.push({ name: from.labelField, field: from.labelField });
+    }
+    const door = coalescer && coalescer.source === dataSource ? coalescer : dataSource;
+    try {
+      const res: any = await door.queryDataset(
+        {
+          name: 'dashboard_filter_options',
+          label: 'Dashboard filter options',
+          object: from.object,
+          dimensions,
+          measures: [{ name: 'option_count', aggregate: 'count' }],
+        },
+        {
+          dimensions: dimensions.map((d) => d.name),
+          measures: ['option_count'],
+          ...(filter ? { runtimeFilter: filter } : {}),
+          order: { [from.valueField]: 'asc' as const },
+          limit: DATASET_PAGE_SIZE,
+        },
+      );
+      const rows: any[] = Array.isArray(res?.rows) ? res.rows : [];
+      // `rows` carries the display labels; the committed value comes from
+      // the index-aligned `drillRawRows` — see `pairOptionRows`.
+      const rawRows: any[] | undefined = Array.isArray(res?.drillRawRows) ? res.drillRawRows : undefined;
+      return { options: pairOptionRows(rows, rawRows, from), cutAt: rows.length >= DATASET_PAGE_SIZE ? DATASET_PAGE_SIZE : undefined };
+    } catch {
+      // The draft was refused, or the door is down: the records are next.
+    }
+  }
+  if (typeof dataSource.find !== 'function') return undefined;
+  try {
+    const records: any = await dataSource.find(from.object, {
+      // `$select` / `$top`, not `fields` / `top` (objectui#5458).
+      // `convertQueryParams` copies exactly the `$`-prefixed keys
+      // `QueryParams` declares, so BOTH unprefixed spellings here reached no
+      // branch and were dropped: this "best-effort client-side dedupe (top
+      // 200 records)" was in fact fetching every row AND every column of the
+      // source object. Nothing rejected it — the index signature that then
+      // stood for adapter-specific params let both keys type-check
+      // (retired in objectui#7497; `tsc` refuses them now).
+      // Deduped: `valueField === labelField` is the common case (both
+      // default to the same column), and this projection only started
+      // reaching the wire when the key was corrected above — so a repeated
+      // entry would be a NEW thing to send, not a pre-existing one.
+      $select: [...new Set([from.valueField, ...(from.labelField ? [from.labelField] : [])])],
+      ...(filter ? { $filter: filter } : {}),
+      $top: FALLBACK_PAGE_SIZE,
+    });
+    // `QueryResult` carries `data` — never `items`, which is not a member
+    // of the contract. With a real adapter the old read resolved to `[]`,
+    // so this fallback path produced NO options at all (objectui#5458).
+    const rows: any[] = Array.isArray(records) ? records : records?.data ?? [];
+    // Real records, not an aggregate answer: `r[valueField]` IS the
+    // stored value here, so there is no raw sidecar to pair with.
+    return { options: pairOptionRows(rows, undefined, from), cutAt: rows.length >= FALLBACK_PAGE_SIZE ? FALLBACK_PAGE_SIZE : undefined };
+  } catch {
+    return undefined;
+  }
+}
+
 function SelectFilter({ def, value, onChange, dataSource }: { def: DashboardFilterDef; value: string | undefined; onChange: (v: string | undefined) => void; dataSource?: any }) {
   const tt = useSafeTranslate();
   const { language } = useObjectTranslation();
   const { translateOptions } = useSafeFieldLabel();
   const resolvedLabel = useFilterLabel(def);
-  const [dynamicOptions, setDynamicOptions] = useState<Array<{ value: string; label: string }> | null>(null);
+  const [dynamicPage, setDynamicPage] = useState<OptionPage | null>(null);
 
-  // Dynamic options, server-side first (#2578 item 5): when the data source
-  // supports dataset queries, distinct values come from a GROUP BY on the
-  // server (an inline dataset draft over the source object), so the option
-  // list is complete regardless of row count. Falls back to the original
-  // best-effort client-side dedupe (top 200 records) when dataset queries
-  // are unavailable or the draft is rejected; degrades to an empty list on
-  // total failure (same tolerance style as DatasetWidget's option-color
-  // fetch).
+  // Dynamic options, read by `readOptionPage`: the first page of the source's
+  // distinct values, and whether that page was full.
   const from = def.optionsFrom;
   // objectui#10664 — both reads below send `from.filter`, so the effect keys on
   // it, by CONTENT: an equal filter in a fresh object is not a change
@@ -443,7 +533,7 @@ function SelectFilter({ def, value, onChange, dataSource }: { def: DashboardFilt
   // options are re-read. Before, a page action over raw HTTP left them stale
   // unless `PageView` remounted the page, and objectui#10519 removes that
   // remount. The re-read is in place: the options on screen stay until the
-  // answer swaps them (nothing here resets `dynamicOptions`), and the selected
+  // answer swaps them (nothing here resets `dynamicPage`), and the selected
   // value is the dashboard variable's, which this effect never writes.
   // Subscribed exactly when the effect below can read (an `optionsFrom` and an
   // adapter that serves either read).
@@ -458,81 +548,52 @@ function SelectFilter({ def, value, onChange, dataSource }: { def: DashboardFilt
   useEffect(() => {
     if (!from || !dataSource) return;
     let cancelled = false;
-
-    const clientSideFallback = () => {
-      if (typeof dataSource.find !== 'function') {
-        if (!cancelled) setDynamicOptions([]);
-        return;
-      }
-      dataSource
-        .find(from.object, {
-          // `$select` / `$top`, not `fields` / `top` (objectui#5458).
-          // `convertQueryParams` copies exactly the `$`-prefixed keys
-          // `QueryParams` declares, so BOTH unprefixed spellings here reached no
-          // branch and were dropped: this "best-effort client-side dedupe (top
-          // 200 records)" was in fact fetching every row AND every column of the
-          // source object. Nothing rejected it — the index signature that then
-          // stood for adapter-specific params let both keys type-check
-          // (retired in objectui#7497; `tsc` refuses them now).
-          // Deduped: `valueField === labelField` is the common case (both
-          // default to the same column), and this projection only started
-          // reaching the wire when the key was corrected above — so a repeated
-          // entry would be a NEW thing to send, not a pre-existing one.
-          $select: [...new Set([from.valueField, ...(from.labelField ? [from.labelField] : [])])],
-          ...(from.filter ? { $filter: from.filter } : {}),
-          $top: 200,
-        })
-        .then((records: any) => {
-          if (cancelled) return;
-          // `QueryResult` carries `data` — never `items`, which is not a member
-          // of the contract. With a real adapter the old read resolved to `[]`,
-          // so this fallback path produced NO options at all (objectui#5458).
-          const rows: any[] = Array.isArray(records) ? records : records?.data ?? [];
-          // Real records, not an aggregate answer: `r[valueField]` IS the
-          // stored value here, so there is no raw sidecar to pair with.
-          setDynamicOptions(pairOptionRows(rows, undefined, from));
-        })
-        .catch(() => { if (!cancelled) setDynamicOptions([]); });
-    };
-
-    if (typeof dataSource.queryDataset === 'function') {
-      const dimensions = [{ name: from.valueField, field: from.valueField }];
-      if (from.labelField && from.labelField !== from.valueField) {
-        dimensions.push({ name: from.labelField, field: from.labelField });
-      }
-      const door = coalescer && coalescer.source === dataSource ? coalescer : dataSource;
-      door
-        .queryDataset(
-          {
-            name: 'dashboard_filter_options',
-            label: 'Dashboard filter options',
-            object: from.object,
-            dimensions,
-            measures: [{ name: 'option_count', aggregate: 'count' }],
-          },
-          {
-            dimensions: dimensions.map((d) => d.name),
-            measures: ['option_count'],
-            ...(from.filter ? { runtimeFilter: from.filter } : {}),
-            order: { [from.valueField]: 'asc' as const },
-            limit: 1000,
-          },
-        )
-        .then((res: any) => {
-          if (cancelled) return;
-          const rows: any[] = Array.isArray(res?.rows) ? res.rows : [];
-          // `rows` carries the display labels; the committed value comes from
-          // the index-aligned `drillRawRows` — see `pairOptionRows`.
-          const rawRows: any[] | undefined = Array.isArray(res?.drillRawRows) ? res.drillRawRows : undefined;
-          setDynamicOptions(pairOptionRows(rows, rawRows, from));
-        })
-        .catch(() => { if (!cancelled) clientSideFallback(); });
-    } else {
-      clientSideFallback();
-    }
+    void readOptionPage(dataSource, coalescer, from).then((page) => {
+      if (!cancelled) setDynamicPage(page ?? { options: [] });
+    });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [from?.object, from?.valueField, from?.labelField, optionsFilterKey, dataSource, invalidationNonce]);
+
+  const authoredOptions = def.options?.length ? def.options : undefined;
+  const pageOptions = authoredOptions ? undefined : dynamicPage?.options;
+  // objectstack#42822: a full page may have left values out, so the list gets a
+  // search that asks the server. `open` is shared by both controls, so a list
+  // opened before its options arrived stays open when the search replaces it.
+  const cutAt = pageOptions && dynamicPage?.cutAt;
+  const searchable = !!pageOptions && cutAt !== undefined;
+  const [open, setOpen] = useState(false);
+  const sourceKey = JSON.stringify([from?.object, from?.valueField, from?.labelField, optionsFilterKey, invalidationNonce]);
+
+  // The option behind a value the first page does not hold: the one picked from
+  // a search, or, for a value that came from a default or the address, the one
+  // this reads. Without it the trigger would show a reference's stored id.
+  const [offPage, setOffPage] = useState<FilterOption | null>(null);
+  const chosen = typeof value === 'string' || typeof value === 'number' ? String(value) : '';
+  const unlabelled = searchable && chosen !== '' && offPage?.value !== chosen && !pageOptions.some((o) => o.value === chosen);
+  useEffect(() => {
+    if (!unlabelled || !from) return;
+    let cancelled = false;
+    void readOptionPage(dataSource, null, from, { [from.valueField]: chosen }).then((page) => {
+      const found = page?.options.find((o) => o.value === chosen);
+      if (!cancelled && found) setOffPage(found);
+    });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unlabelled, chosen, sourceKey, dataSource]);
+
+  // A label the server cannot match (a formula, a time) leaves only the page to
+  // search, so the list says that it is cut. Asked when the list opens.
+  const [unmatchable, setUnmatchable] = useState(false);
+  useEffect(() => {
+    if (!searchable || !open || !from) return;
+    let cancelled = false;
+    void filterOptionMatcher(dataSource, from).then((matcher) => {
+      if (!cancelled) setUnmatchable(!matcher);
+    });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchable, open, sourceKey, dataSource]);
 
   const localizedOptions = useMemo(() => {
     // `def.options` is already normalized to `{ value, label }` PAIRS by
@@ -541,9 +602,9 @@ function SelectFilter({ def, value, onChange, dataSource }: { def: DashboardFilt
     // `normalizeFilterOptions`). Collapsing each label to the active language
     // is this layer's job, and it happens once here so both the dropdown and
     // the trigger's selected-value text read the same resolved string.
-    const authored = def.options?.length ? def.options : (dynamicOptions ?? []);
+    const authored = def.options?.length ? def.options : (dynamicPage?.options ?? []);
     return authored.map((o) => ({ value: o.value, label: pickLocalized(o.label, language) || o.value }));
-  }, [def.options, dynamicOptions, language]);
+  }, [def.options, dynamicPage, language]);
 
   // The second half of `GlobalFilterSchema.object` (`061f5e829`): the spec
   // gives that key BOTH the field label and the option labels, and
@@ -556,23 +617,58 @@ function SelectFilter({ def, value, onChange, dataSource }: { def: DashboardFilt
   // `useSafeFieldLabel()`'s memoised object, and keying a `useMemo` on that
   // identity is what AGENTS.md #10 rules out. The work is one pass over a
   // dropdown's worth of options.
-  const options = def.object
-    ? translateOptions(def.object, def.field, localizedOptions)
-    : localizedOptions;
+  const translate = (list: FilterOption[]): FilterOption[] =>
+    def.object ? translateOptions(def.object, def.field, list) : list;
+  const options = translate(localizedOptions);
 
   const label = resolvedLabel || def.name;
   const selectedLabel = value
-    ? options.find((o) => o.value === String(value))?.label ?? String(value)
+    ? options.find((o) => o.value === String(value))?.label
+      ?? (offPage && offPage.value === String(value) ? translate([offPage])[0].label : String(value))
     : undefined;
+  const text = selectedLabel ?? `${label}: ${tt('dashboard.filters.all', 'All')}`;
+  if (searchable && from) {
+    return (
+      <FilterOptionSearch
+        open={open}
+        onOpenChange={setOpen}
+        label={label}
+        text={text}
+        testId={`dashboard-filter-${def.name}`}
+        value={chosen || undefined}
+        options={pageOptions}
+        search={async (term) => {
+          const matcher = await filterOptionMatcher(dataSource, from);
+          if (!matcher) {
+            const shown = translate(pageOptions);
+            return pageOptions.filter((_, i) => shown[i].label.toLowerCase().includes(term.toLowerCase()));
+          }
+          const narrowing = matcher(term);
+          if (!narrowing) return [];
+          return (await readOptionPage(dataSource, null, from, narrowing))?.options ?? null;
+        }}
+        searchKey={sourceKey}
+        cutAt={unmatchable ? cutAt : undefined}
+        localize={translate}
+        onPick={(option) => {
+          if (option) setOffPage(option);
+          onChange(option?.value);
+        }}
+        targetClassName={PHONE_TARGET}
+      />
+    );
+  }
   return (
     <Select
+      open={open}
+      onOpenChange={setOpen}
       // The variables provider initializes string variables to '' — treat
       // any falsy value as "no selection".
       value={value ? String(value) : ALL_VALUE}
       onValueChange={(v) => onChange(v === ALL_VALUE ? undefined : v)}
     >
       <SelectTrigger className={cn('h-8 w-auto min-w-32', PHONE_TARGET)} aria-label={label} data-testid={`dashboard-filter-${def.name}`}>
-        <SelectValue>{selectedLabel ?? `${label}: ${tt('dashboard.filters.all', 'All')}`}</SelectValue>
+        <SelectValue>{text}</SelectValue>
       </SelectTrigger>
       <SelectContent>
         <SelectItem value={ALL_VALUE} className={PHONE_TARGET}>{tt('dashboard.filters.all', 'All')}</SelectItem>
