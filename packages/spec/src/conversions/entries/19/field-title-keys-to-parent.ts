@@ -201,8 +201,8 @@ function moveBundle(
             path: at,
             from: JSON.stringify(value),
             reason:
-              `The title it translates ('${child}.${field}.${key}') is left as stored on the relationship. `
-              + `Left as stored; delete it: ${auditTitleReason(field, outcome.auditParent)}, and it has no effect.`,
+              `The title it translates ('${child}.${field}.${key}') is left as stored on the relationship; `
+              + `delete it: ${auditTitleReason(field, outcome.auditParent)}, and it has no effect.`,
           });
           continue;
         }
