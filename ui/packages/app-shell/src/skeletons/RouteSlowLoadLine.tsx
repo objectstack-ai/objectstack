@@ -16,11 +16,13 @@
  * drawn that does not match one of these states.
  *
  * Before the adapter has connected the console provides none (the provider
- * publishes it once `connect()` resolves). The boot frame then reads the
- * adapter that is still connecting (`BootConnectionCtx`, objectstack#40028):
- * the same three states over the real discovery retries, and once `connect()`
- * rejects, the same error state, whose Retry starts that connection again
- * without a page reload.
+ * publishes it once `connect()` resolves). The boot frame then reads the first
+ * connection (`BootConnectionCtx`, objectstack#40028): the same lines over the
+ * boot's discovery retries, and once those are over an error state whose Retry
+ * starts that connection again without a page reload. That error is final and
+ * has done its own waiting, so it is drawn at once, threshold or not, in the
+ * words of `LoadingScreen`'s error block, with what the connection reported
+ * (objectstack#42717).
  */
 
 import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
@@ -38,8 +40,13 @@ export const ROUTE_SLOW_LOAD_MS = 10_000;
  * still making the first connection (objectstack#40028); `undefined` with
  * neither. `retry` is what the error state's Retry does: a page reload for a
  * connected adapter, a new first connection for one that never connected.
+ * `bootError` is what a failed first connection reports, else `null`.
  */
-function useAdapterConnectionState(): { state: ConnectionState | undefined; retry: () => void } {
+function useAdapterConnectionState(): {
+  state: ConnectionState | undefined;
+  retry: () => void;
+  bootError: string | null;
+} {
   const provided = useAdapter() as BootConnectionSource | null;
   const boot = useBootConnection();
   const adapter = provided ?? boot?.adapter ?? null;
@@ -49,8 +56,8 @@ function useAdapterConnectionState(): { state: ConnectionState | undefined; retr
   );
   const read = useCallback(() => adapter?.getConnectionState?.(), [adapter]);
   const state = useSyncExternalStore(subscribe, read, read);
-  const retry = !provided && boot ? boot.retry : reloadPage;
-  return { state, retry };
+  const first = provided ? null : boot;
+  return { state, retry: first?.retry ?? reloadPage, bootError: first?.error ?? null };
 }
 
 function reloadPage() {
@@ -88,20 +95,25 @@ export function RouteSlowLoadLine({ retrying }: { retrying: boolean }) {
 /**
  * A route skeleton with what it says past the threshold: `children` (the
  * skeleton) and, once slow, the line under it — or, once the adapter reports
- * `error`, the error state in its place.
+ * `error` or the first connection has failed, the error state in its place.
  */
 export function RouteSlowLoad({ children }: { children: ReactNode }) {
   const { t } = useObjectTranslation();
   const slow = useSlowLoad();
-  const { state, retry } = useAdapterConnectionState();
-  if (slow && state === 'error') {
+  const { state, retry, bootError } = useAdapterConnectionState();
+  if (bootError !== null || (slow && state === 'error')) {
     return (
       <DataErrorState
         data-testid="route-load-failed"
         className="h-full min-h-[200px] p-8"
-        title={t('console.routeLoad.failed', {
-          defaultValue: 'The server did not answer, so this page could not be loaded.',
-        })}
+        title={
+          bootError !== null
+            ? t('console.error.connectionFailed', { defaultValue: 'Cannot connect to server' })
+            : t('console.routeLoad.failed', {
+                defaultValue: 'The server did not answer, so this page could not be loaded.',
+              })
+        }
+        message={bootError ?? undefined}
       >
         <Button variant="outline" size="sm" data-testid="route-load-failed-retry" onClick={retry}>
           {t('common.retry', { defaultValue: 'Retry' })}
