@@ -4,6 +4,11 @@ import * as React from 'react';
 import { describe, it, expect, afterEach } from 'vitest';
 import { act, render, screen, cleanup } from '@testing-library/react';
 import { ComponentRegistry } from '@object-ui/core';
+// Module scope: the canvas reaches these by dynamic import, and a first load
+// belongs to collection, not to a clocked case.
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import { PageBlockCanvas, toCanvasSchema } from './PageBlockCanvas';
 
 afterEach(cleanup);
