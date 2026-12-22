@@ -230,7 +230,7 @@ for (const dialect of DIALECTS) {
     const recordOf = (body: any): Record<string, any> => body?.data?.record ?? body?.record ?? body?.data ?? body;
 
     for (const f of fixtures) {
-      it(`${f.object}: POST answers 201${f.key === 'identity' ? '' : ' and PATCH answers 200, and the remote row holds both'}`, async () => {
+      it(`${f.object}: POST answers 201 and PATCH answers 200, and the remote row holds both`, async () => {
         const created = await call('POST', `/data/${f.object}`, { title: 'first' });
         expect(created.status, JSON.stringify(created.body)).toBe(201);
         const record = recordOf(created.body);
@@ -238,9 +238,6 @@ for (const dialect of DIALECTS) {
         expect(id, JSON.stringify(created.body)).toBeTruthy();
         if (f.key === 'uuid' || f.key === 'uuidDefault') expect(String(id)).toMatch(UUID);
         if (f.key === 'identity') expect(Number(id)).toBeGreaterThan(0);
-
-        // The by-id update of a row keyed by a number is #42789's own subject.
-        if (f.key === 'identity') return;
 
         const patched = await call('PATCH', `/data/${f.object}/${id}`, { title: 'second' });
         expect(patched.status, JSON.stringify(patched.body)).toBe(200);
