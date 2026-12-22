@@ -139,6 +139,19 @@ describe('cutXlsxForPreview (objectstack#42573)', () => {
       expect(out.bytes).toBe(source);
     });
 
+    it('sheets each under the per-sheet cap that together pass the workbook kept-bytes cap', async () => {
+      // Five sheets of 1,100 rows, each with a 14 MiB tail: under 16 MiB apiece, 70 MiB together.
+      const tail = '<mergeCell ref="A1:B2"/>'.repeat(Math.ceil((14 * 1024 * 1024) / 24));
+      const one = () => {
+        const head = sheetXml(1100).toString('utf8').split('</sheetData>')[0];
+        return Buffer.from(`${head}</sheetData><mergeCells>${tail}</mergeCells></worksheet>`, 'utf8');
+      };
+      const source = workbook([one(), one(), one(), one(), one()]);
+      const out = await cutXlsxForPreview(source, { maxSheetRows: 1000, maxWorkbookRows: 10_000 });
+      expect(out).toMatchObject({ cut: false, fallback: 'the workbook kept-bytes cap' });
+      expect(out.bytes).toBe(source);
+    });
+
     it('an entry whose deflate stream is corrupt', async () => {
       const source = workbook([sheetXml(3000)]);
       const entries = unzip(source);

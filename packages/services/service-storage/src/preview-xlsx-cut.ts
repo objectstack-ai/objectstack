@@ -6,7 +6,7 @@
  * thousands of rows runs past the preview timeout however few pages are
  * asked for. The preview door therefore hands the converter a copy cut to
  * the first rows of each sheet: at most `maxSheetRows` per sheet and
- * `maxWorkbookRows` in all, in sheet order; a sheet met once the workbook's
+ * `maxWorkbookRows` in all, in the order of the sheet parts' numbers (not tab order); a sheet met once the workbook's
  * rows are spent keeps none. The stored file is never touched: the download
  * is always the original.
  *
@@ -26,7 +26,8 @@
  * It reads no XML: a byte scan for the `sheetData` and `row` tags is the
  * whole parse, so there is no entity handling to abuse. It inflates at most
  * `maxInflatedBytes` per workbook, in chunks, yielding to the event loop
- * between them, and keeps at most `maxKeptBytes` of any one sheet. Anything it does not understand (not a zip, a zip64 or
+ * between them, and keeps at most `maxKeptBytes` of any one sheet and
+ * `maxWorkbookKeptBytes` across the workbook. Anything it does not understand (not a zip, a zip64 or
  * encrypted entry, a compression method other than stored or deflated, a
  * sheet without an unprefixed `<sheetData>`, an entry that fails to inflate,
  * the inflate cap, the kept-bytes cap) answers the original bytes with the reason, and the
@@ -53,6 +54,8 @@ export interface XlsxCutLimits {
    * held in memory and deflated in one go. @default 16 MiB
    */
   maxKeptBytes?: number;
+  /** The most bytes all sheets together may keep; past it the original is sent. @default 64 MiB */
+  maxWorkbookKeptBytes?: number;
 }
 
 export interface XlsxCutResult {
@@ -69,6 +72,7 @@ export interface XlsxCutResult {
 export const DEFAULT_SMALL_SHEET_BYTES = 2 * 1024 * 1024;
 export const DEFAULT_MAX_INFLATED_BYTES = 512 * 1024 * 1024;
 export const DEFAULT_MAX_KEPT_BYTES = 16 * 1024 * 1024;
+export const DEFAULT_MAX_WORKBOOK_KEPT_BYTES = 64 * 1024 * 1024;
 
 const SIG_LOCAL = 0x04034b50;
 const SIG_CENTRAL = 0x02014b50;
@@ -436,12 +440,15 @@ export async function cutXlsxForPreview(source: Buffer, limits: XlsxCutLimits): 
 
     const budget = { left: limits.maxInflatedBytes ?? DEFAULT_MAX_INFLATED_BYTES };
     let workbookLeft = limits.maxWorkbookRows;
+    let keptLeft = limits.maxWorkbookKeptBytes ?? DEFAULT_MAX_WORKBOOK_KEPT_BYTES;
     const replaced = new Map<CentralEntry, Replacement>();
     for (const sheet of sheets) {
       const allowance = Math.max(0, Math.min(limits.maxSheetRows, workbookLeft));
       const scan = new SheetScan(allowance, limits.maxKeptBytes ?? DEFAULT_MAX_KEPT_BYTES);
       await scanEntry(source, sheet, scan, budget);
       const kept = scan.finish();
+      keptLeft -= kept.length;
+      if (keptLeft < 0) throw new NotUnderstood('the workbook kept-bytes cap');
       workbookLeft -= Math.min(scan.rows, allowance);
       if (!scan.cut) continue;
       // Off the event loop: zlib's thread pool deflates the (capped) kept part.

@@ -190,7 +190,8 @@ plugin option (`preview: { … }`, also accepted by `mountStorageRoutes` and
 | `maxWorkbookRows` | `OS_STORAGE_PREVIEW_MAX_WORKBOOK_ROWS` | 10000 (rows of a whole `.xlsx` workbook converted) |
 
 An `.xlsx` is converted from a copy cut to the first `maxSheetRows` rows of
-each sheet and `maxWorkbookRows` in all, in sheet order (a sheet met once
+each sheet and `maxWorkbookRows` in all, in the order of the sheet parts'
+numbers, `sheet1.xml`, `sheet2.xml`, … (not the tab order; a sheet met once
 the workbook's rows are spent keeps none): the converter lays out a whole
 workbook before its first page, so a long sheet would otherwise always time
 out. The cut drops only the row elements past the limit; every other part of
@@ -202,8 +203,9 @@ console says so above the preview. The download is always the original file.
 A formula in a kept row shows the value the file saved for it; a file saved
 without formula values (as some generators write) is recalculated by the
 converter over the kept rows only, so a total above the cut then covers the
-first rows alone. The cut holds at most 16 MiB of any one sheet and inflates
-at most 512 MiB of sheet XML per workbook; past either it sends the original.
+first rows alone. The cut keeps at most 16 MiB of any one sheet and 64 MiB
+across the workbook, and inflates at most 512 MiB of sheet XML per workbook;
+past any of them it sends the original.
 
 A failure that is the document's own is recorded in the read-only
 `sys_file.preview_state` column and answered from it until the converter's
