@@ -30,6 +30,9 @@ import { deriveInlineGridColumns, isGroupPlaceableRelationship } from '@objectst
 
 type AnyRec = Record<string, unknown>;
 
+/** The semantic entry that announces the change; a run lists the grids exactly when it carries this notice. */
+const ENTRY_ID = 'inline-grid-total-only-where-declared';
+
 /** One line grid that 19.0 totalled by guess and 19.1 does not total. */
 export interface LostGridTotalSite {
   /** Where `amountField` is to be written: `objects[0].fieldGroups[2]`, or a page's `…details[0]`; under `packages[1].manifest.` in an assembled stack. */
@@ -247,6 +250,11 @@ export function lostGridTotalSites(migrated: AnyRec): LostGridTotalSite[] {
     }
   }
   return sites;
+}
+
+/** The lost totals of one replay: empty when the range does not cross the change. */
+export function lostGridTotals(result: { stack: unknown; todos: ReadonlyArray<{ id: string }> }): LostGridTotalSite[] {
+  return isRec(result.stack) && result.todos.some((todo) => todo.id === ENTRY_ID) ? lostGridTotalSites(result.stack) : [];
 }
 
 /**
