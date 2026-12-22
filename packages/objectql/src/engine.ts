@@ -14,7 +14,7 @@ import {
   EngineCountOptions,
   type DroppedFieldsEvent,
 } from '@objectstack/spec/data';
-import type { UpdatePreconditionOptions, WriteObservabilityOptions } from '@objectstack/spec/contracts';
+import type { DeletePreconditionOptions, UpdatePreconditionOptions, WriteObservabilityOptions } from '@objectstack/spec/contracts';
 // The validate-only result IS the protocol's response shape (commit 18189983d): the
 // engine is what `metadata-protocol.validateData` returns, so letting the two
 // drift would put a translation layer between a verdict and its contract.
@@ -5298,7 +5298,7 @@ export class ObjectQL implements IObjectQLEngine {
     return CascadePlanningFacet.organizationOwnedRowCounts.call(cascadePlanningHost.of(this), organizationId, options);
   }
 
-  delete(object: string, options?: EngineDeleteOptions & RecycleBinDeleteObservability): Promise<boolean | number> {
+  delete(object: string, options?: EngineDeleteOptions & RecycleBinDeleteObservability & DeletePreconditionOptions): Promise<boolean | number> {
     // [#29986 codemod] The body moved to `engine-delete-and-aggregate.ts` (see `DeleteAndAggregateHost`).
     return DeleteAndAggregateFacet.delete.call(deleteAndAggregateHost.of(this), object, options);
   }

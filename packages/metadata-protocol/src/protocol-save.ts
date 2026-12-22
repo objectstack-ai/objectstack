@@ -92,6 +92,7 @@ import { withRefusalAudit } from './protocol-refusal-audit.js';
 import { captureStoredExpressionChange, fillStoredExpressionChange } from './protocol-stored-expression-fill.js';
 import { reportObjectRegistryRefusal } from './protocol-registry-hydration.js';
 import type { MutationProjectionOutcome } from './protocol-mutation-events.js';
+import { heldNameCreateRefusal, isHeldNameExemptWrite } from './protocol-held-name.js';
 import type { ProtocolHost } from './protocol-host.js';
 import { packagelessCreateRefusal } from './protocol-packageless-create.js';
 import type { ObjectStackProtocolImplementation } from './protocol.js';
@@ -1675,6 +1676,16 @@ export class ProtocolSaveFacet {
                     );
                     if (nameCollision) throw nameCollision;
                 }
+            }
+            // …and a position or a permission set created under a name stored
+            // assignments still carry (`RESOURCE_CONFLICT`, 409): a new
+            // definition starts with no holders. A draft grants nothing, so it
+            // is stored and its verdict says this (`draftPublishJudgement`).
+            // `request.packageId` is the binding a publish-mode save lands in,
+            // resolved above. See `protocol-held-name.ts`.
+            if (mode === 'publish' && !isHeldNameExemptWrite(request)) {
+                const heldName = await heldNameCreateRefusal(host, singularType, request.name, request.packageId, request.actor);
+                if (heldName) throw heldName;
             }
             // [#21639] …and a view container whose save name, or any name its
             // expansion produces, is a name already served from elsewhere —

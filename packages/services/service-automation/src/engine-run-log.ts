@@ -59,7 +59,7 @@ export const MAX_PERSISTED_HISTORY_STEPS = 200;
 export const MAX_STEP_CHILD_RUN_IDS = 200;
 
 /**
- * Cap on the in-memory `SuspensionModule#consumedSuspensions` journal —
+ * Cap on the in-memory `ConsumedSuspensionModule#consumedSuspensions` journal —
  * the hot half of the operator restore path (#13909).
  *
  * Bounded because each entry holds a whole suspension (variables, steps,

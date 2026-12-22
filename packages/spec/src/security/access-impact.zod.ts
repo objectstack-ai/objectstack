@@ -52,7 +52,18 @@ export const ACCESS_IMPACT_CHANGE_KINDS = Object.freeze(['position_extension', '
  *  - `app_still_shown` — the change hides an app, and another set the person
  *    holds still shows it (`app`, `permissionSets`, `people`);
  *  - `added_set_not_found` — a set the proposal adds resolves nothing
- *    (`permissionSet`, `package`).
+ *    (`permissionSet`, `package`);
+ *  - `record_rule_limits_records` — a row-level rule now applies to an object
+ *    these people read without one, so they may see fewer of its records
+ *    (`object`, or `*` for a rule written for every object; `permissionSets`,
+ *    the sets whose rules apply; `people`);
+ *  - `record_rule_lifted` — the reverse: the only row-level rules on an object
+ *    these people read no longer apply, so they may see more of its records
+ *    (the same parameters);
+ *  - `record_rules_changed` — row-level rules on an object these people read
+ *    give way to others or to fewer of them. Rules are alternatives, so they may
+ *    no longer see records only the old rules matched (`object`;
+ *    `permissionSets`, the sets whose rules come or go; `people`).
  */
 export const ACCESS_IMPACT_NOTICE_CODES = Object.freeze([
   'sharing_rule_without_read',
@@ -60,6 +71,9 @@ export const ACCESS_IMPACT_NOTICE_CODES = Object.freeze([
   'external_member_holders',
   'app_still_shown',
   'added_set_not_found',
+  'record_rule_limits_records',
+  'record_rule_lifted',
+  'record_rules_changed',
 ] as const);
 
 /** The page a request asks for: `limit` people after `offset`. */
@@ -103,7 +117,11 @@ export type AccessImpactRequestParsed = z.infer<typeof AccessImpactRequestSchema
 
 const RECORD_VISIBILITY = z.enum(['private', 'read', 'public']);
 
-/** What a person loses or gains: object cells, field cells, apps, feature permissions and record visibility. */
+/**
+ * What a person loses or gains: object cells, field cells, apps, feature
+ * permissions, record visibility, and the objects whose row-level rules change
+ * so that they may see fewer (lost) or more (gained) records.
+ */
 export const AccessImpactDeltaSchema = lazySchema(() => z.object({
   objects: z.array(z.object({
     object: z.string(),
@@ -127,6 +145,16 @@ export const AccessImpactDeltaSchema = lazySchema(() => z.object({
     from: RECORD_VISIBILITY,
     to: RECORD_VISIBILITY,
   }).strict()).describe('The record baseline the person meets on the object, for a default visibility change'),
+  recordRules: z.array(z.object({
+    object: z.string().describe('The object, or `*` where the rule is written for every object'),
+    permissionSets: z.array(z.string()).describe('The sets whose row-level rules start or stop applying'),
+  }).strict()).optional().describe(
+    'Objects the person reads before and after the change, and whose row-level rules it changes. Rules are alternatives: '
+    + 'a record matching any of them shows. Under `lost`: the first rule starts to apply, or one that applied is gone '
+    + 'while others stay, so they may see fewer records. Under `gained`: the last rule stops applying, or one more '
+    + 'arrives beside others, so they may see more. One rule in place of another stands under both. The rules are not '
+    + 'evaluated, so no record count is given. Absent: none',
+  ),
 }).strict().describe('What one person loses or gains'));
 
 export type AccessImpactDelta = z.input<typeof AccessImpactDeltaSchema>;
@@ -198,7 +226,7 @@ export const AccessImpactAnswerSchema = lazySchema(() => z.object({
     params: z.record(z.string(), z.unknown()),
   }).strict()),
   rowLevelRules: z.object({
-    permissionSets: z.array(z.string()).describe('The sets the change touches that carry row-level rules; this answer does not evaluate them'),
+    permissionSets: z.array(z.string()).describe('The sets the change touches that carry row-level rules; this answer does not evaluate which records they match'),
   }).strict(),
 }).strict().describe('Who a proposed access change takes something from or gives something to, per person'));
 

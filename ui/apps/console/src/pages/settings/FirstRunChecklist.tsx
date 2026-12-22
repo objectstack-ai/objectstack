@@ -77,6 +77,10 @@
  * to the field's error slot (in the console's words for a format miss,
  * `settingsFieldRefusals`), anything else carries the server's sentence.
  * Cancel writes nothing; neither does hiding the checklist.
+ *
+ * A default currency the server says is in use is read-only here as on the
+ * Settings page (objectstack#42859): same chip, never sent by Save, and the
+ * server's own sentence under it, since this form draws no banner to point at.
  */
 
 import { useEffect, useState, type ReactNode } from 'react';
@@ -89,6 +93,7 @@ import { useAuth } from '@object-ui/auth';
 import { useObjectTranslation } from '@object-ui/i18n';
 import { SettingsField } from './SettingsField';
 import { lockedKeyOf, saveSettingsNamespace } from './api';
+import { currencyLockStatement, isCurrencyLockedInUse } from './currencyInUseLock';
 import { fieldWording, settingsFieldRefusals } from './settingsFieldRefusals';
 import { resolveLabel, type ResolvedSettingValue, type Specifier } from './types';
 import { useSettingsLabel, type SettingsLabelHelpers } from './useSettingsLabel';
@@ -259,13 +264,16 @@ function OrganizationBasicsEditor({
   const [saving, setSaving] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
 
+  const currencyLocked = isCurrencyLockedInUse(LOCALIZATION_NAMESPACE, data.localization);
+  const lockedInUse = (key: string) => currencyLocked && key === CURRENCY_KEY;
+
   // The keys Save writes: a field holding a value that is not already the
   // key's own. A field the server already holds that is cleared here is left
   // as it is; one it holds no value for is required (`onSave`).
   const changes: Record<string, string> = {};
   for (const field of basics.fields) {
     const draft = drafts[field.key] ?? '';
-    if (draft === '') continue;
+    if (draft === '' || lockedInUse(field.key)) continue;
     if (field.set && draft === currentValue(field.resolved)) continue;
     changes[field.key] = draft;
   }
@@ -389,15 +397,17 @@ function OrganizationBasicsEditor({
           key={field.key}
           spec={field.spec}
           resolved={field.resolved}
-          value={drafts[field.key] ?? ''}
+          value={lockedInUse(field.key) ? currentValue(field.resolved) : drafts[field.key] ?? ''}
           onChange={(next) => {
             setDrafts((prev) => ({ ...prev, [field.key]: next == null ? '' : String(next) }));
             setFieldErrors((prev) => ({ ...prev, [field.key]: undefined }));
           }}
           saving={saving}
           locked={field.resolved.locked}
+          inUseLocked={lockedInUse(field.key)}
           labels={labels}
           error={fieldErrors[field.key]}
+          note={lockedInUse(field.key) ? currencyLockStatement(LOCALIZATION_NAMESPACE, data.localization) : undefined}
         />
       ))}
       <p className="text-xs text-muted-foreground">{t('console.firstRunChecklist.organizationBasics.prefilled')}</p>

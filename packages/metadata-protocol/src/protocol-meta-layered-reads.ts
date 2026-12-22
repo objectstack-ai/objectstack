@@ -892,7 +892,7 @@ async function getGenericMetaItemLayered(host: LayeredReadHost, request: {
                 // the strict draft read answers it ({@link withheldByDisable}),
                 // judged for the package the caller named, if any.
                 if (draft !== null && await withheldByDisable(host, {
-                    type: request.type, name: request.name,
+                    type: request.type, name: request.name, state: 'draft',
                     ...(callerPackageId ? { packageId: callerPackageId } : {}),
                 }, stamped, 'served') !== undefined) {
                     draft = null;

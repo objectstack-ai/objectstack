@@ -54,7 +54,7 @@ import {
   SIGNING_KEY_GRACE_PERIOD_SECONDS,
   SIGNING_KEY_ROTATION_INTERVAL_SECONDS,
 } from './signing-key-expiry-backfill.js';
-import { createSigningFailureKeyringRetirer, createSigningKeyReader } from './signing-key-read-cache.js';
+import { createSigningFailureKeyringRetirer, createSigningKeyReader, withJwksCacheControl } from './signing-key-read-cache.js';
 
 /**
  * The `AuthManager` members the functions below read — every one of them, and
@@ -138,11 +138,12 @@ export async function buildJwtPlugin(this: Pick<PluginAssemblyHost, 'config' | '
     // reads exactly what it read before: better-auth's stock read, or, on a
     // host without Ed25519, the host-usable keyring that hides keys this
     // host cannot import (#3585).
+    // [#42875] The `/jwks` answer's cache lifetime is set from the same rows.
     adapter: {
-      getJwks: createSigningKeyReader({
+      getJwks: withJwksCacheControl(createSigningKeyReader({
         engine: this.config.dataEngine,
         read: ed25519Supported ? undefined : createHostUsableJwksReader(),
-      }),
+      })),
     },
   });
 

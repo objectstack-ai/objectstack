@@ -49,7 +49,9 @@
  * so it neither reads a stale envelope nor fills one.
  *
  * Row-level rules are not evaluated: the answer names the changed sets that
- * carry some (`rowLevelRules`), nothing more.
+ * carry some (`rowLevelRules`), and says per person where the rules on an
+ * object they read change (`access-impact-record-rules.ts`), never which
+ * records they match.
  */
 
 import { AUDIENCE_ANCHOR_POSITIONS, BUILTIN_IDENTITY_NAMES } from '@objectstack/spec/identity';
@@ -87,6 +89,7 @@ import {
   holdsSuperuserBypass,
   type EffectiveObjectPermissionsSchemaSource,
 } from './effective-object-permissions.js';
+import { compareRecordRules, mergeRecordRuleChanges, recordRuleNoticeParams, type RecordRuleComparison } from './access-impact-record-rules.js';
 
 type Definition = Record<string, unknown>;
 type AnyRecord = Record<string, unknown>;
@@ -334,7 +337,7 @@ function objectGatesField(folded: Folded, key: string, cell: 'readable' | 'edita
 
 const emptyDelta = (): AccessImpactDeltaParsed => ({ objects: [], fields: [], apps: [], systemPermissions: [], records: [] });
 const deltaIsEmpty = (d: AccessImpactDeltaParsed): boolean =>
-  d.objects.length + d.fields.length + d.apps.length + d.systemPermissions.length + d.records.length === 0;
+  d.objects.length + d.fields.length + d.apps.length + d.systemPermissions.length + d.records.length + (d.recordRules?.length ?? 0) === 0;
 
 /**
  * A set of cells: object cells, fields, apps and feature permissions. Two are
@@ -518,6 +521,8 @@ interface PersonOutcome {
   external: boolean;
   /** Apps the changed source hides that another held set still shows. */
   stillShown: Array<{ app: string; sets: string[] }>;
+  /** What the change does to the row-level rules of the objects this person reads. */
+  recordRules?: RecordRuleComparison;
 }
 
 /** The record baseline a default visibility gives: private, read or public. */
@@ -650,6 +655,19 @@ async function judgeResolution(input: AccessImpactInput, shared: Shared, userId:
   const before = fold(held, shared.source);
   const folded = fold(after, shared.source);
   const { lost, gained } = compare(before, folded, shared.touched);
+  // The row-level rules on the objects the person reads before and after: which start, stop or change.
+  const reads = (from: Folded) => (object: string) =>
+    objectPermissionGrants((from.objects[object] ?? from.objects['*']) as EffectiveObjectPermission | undefined, 'allowRead');
+  const rules = compareRecordRules({
+    before: held, after, positions: grants.positions,
+    objects: Object.keys(folded.objects),
+    schemaOf: (object) => shared.source.schemaOf?.(object),
+    readsBefore: reads(before), readsAfter: reads(folded),
+  });
+  const fewer = mergeRecordRuleChanges(rules.limited, rules.reduced);
+  const more = mergeRecordRuleChanges(rules.lifted, rules.widened);
+  if (fewer.length) lost.recordRules = fewer;
+  if (more.length) gained.recordRules = more;
   // A gained field cell names the held sets whose own entry closes it, which the change outvotes.
   for (const f of gained.fields) {
     const closing = after.filter((s) => isRecord(s.fields) && isRecord((s.fields as AnyRecord)[f.field])
@@ -672,7 +690,7 @@ async function judgeResolution(input: AccessImpactInput, shared: Shared, userId:
     }
   }
   const changed = !deltaIsEmpty(lost) || !deltaIsEmpty(gained);
-  return { ...base, stillShown, holder: true, person: { userId, changed, lost, gained, remaining } };
+  return { ...base, stillShown, recordRules: rules, holder: true, person: { userId, changed, lost, gained, remaining } };
 }
 
 async function mapConcurrent<T, R>(items: readonly T[], width: number, fn: (item: T) => Promise<R>): Promise<R[]> {
@@ -845,6 +863,12 @@ async function linkageNotices(
       && o.person.lost.objects.some((e) => e.object === object && e.cells.includes('allowRead'))).length;
     if (people > 0) notices.push({ code: 'sharing_rule_without_read', params: { rule: String(rule.name ?? ''), object, position, people } });
   }
+  // A row-level rule newly limits, or stops limiting, an object people read, or one of several goes away.
+  const ruled = (pick: (r: RecordRuleComparison) => RecordRuleComparison['limited']) =>
+    recordRuleNoticeParams(outcomes.map((o) => (o.recordRules ? pick(o.recordRules) : [])));
+  for (const params of ruled((r) => r.limited)) notices.push({ code: 'record_rule_limits_records', params });
+  for (const params of ruled((r) => r.lifted)) notices.push({ code: 'record_rule_lifted', params });
+  for (const params of ruled((r) => r.reduced)) notices.push({ code: 'record_rules_changed', params });
   // [S28] An app the change hides, still shown by another set.
   const shown = new Map<string, { sets: Set<string>; people: number }>();
   for (const o of outcomes) {

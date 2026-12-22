@@ -372,6 +372,7 @@ const zh = {
       pdfOutside: '在此设备上，PDF 会在新标签页或系统查看器中打开。',
       truncatedRows: '仅显示前 {{limit}} 行。',
       truncatedLines: '仅显示前 {{limit}} 行文本。',
+      truncatedSheets: '仅显示每个工作表的前 {{limit}} 行，完整内容请下载文件查看。',
       empty: '此文件为空。',
       generating: '正在生成预览…',
       passwordProtected: '此文件受密码保护，无法预览，请下载。',

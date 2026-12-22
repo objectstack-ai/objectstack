@@ -82,6 +82,26 @@ admins pass; a delegated admin needs an `adminScope` covering the assignment
 (subtree + allowlisted sets, `granted_by` auto-stamped); anyone else —
 including holders of plain CRUD on the table — is denied.
 
+### A new position starts with no holders
+
+An assignment names its position by name. Creating a position under a name that
+assignments still carry is refused with `409 RESOURCE_CONFLICT`: at a live save,
+at a publish, and at a rollback that brings a deleted position back. A commit
+revert lists the position in its result's `failed` and reverts the commit's
+other items. Assignments in every organization hold the name, and so does a
+pending invitation that would assign the position. The refusal names up to five
+of the holders you may read, and gives the number when you can read every one of
+the rows. A draft is stored, and its publish verdict says that the name is still
+held.
+
+To go on, remove the assignments (the **Positions** tab on each person's page in
+Setup) and cancel the invitations, or choose another name. Permission sets follow
+the same rule for their direct grants; a position that names a set does not
+count, so you can declare a position before its sets. Editing an existing
+position or set is never refused for having holders. Installing an app, managed
+or as an editable copy, is not judged. Importing the organization customization
+package is: it stops at the item whose name is still held.
+
 ## Built-in identity positions (ADR-0068)
 
 `current_user.positions` is a string array — the only canonical field (there

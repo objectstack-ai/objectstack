@@ -316,7 +316,7 @@ export class ExtensionsModule {
      * **Since #5561 step two this warning precedes a refusal, not a silence.**
      * An omission used to resolve `'any'`, so the line was pure advice about a
      * run-time behaviour that was already happening; it now resolves
-     * `'service'` (`RESUME_AUTHORITY_WHEN_UNDECLARED` in ./engine-suspension.ts), so every pause the
+     * `'service'` (`RESUME_AUTHORITY_WHEN_UNDECLARED` in ./engine-resume-admission.ts), so every pause the
      * named type creates will be refused on the generic resume route. The line
      * says so, and says the one-line fix, because registration is the earliest
      * moment the author can hear it — the alternative is hearing it from a user
@@ -547,7 +547,7 @@ export class ExtensionsModule {
      * day one does.
      *
      * Extracted at #6667 so the two capability gates that need the hop —
-     * `SuspensionModule#resolveDeclaredResumeAuthority` (who may resume) and
+     * `ResumeAdmissionModule#resolveDeclaredResumeAuthority` (who may resume) and
      * `SuspensionModule#refuseUndeclaredSuspension` (may this type pause at all) — share
      * ONE walk. Two copies of a four-line loop is exactly how one of them
      * acquires a bound the other lacks.
@@ -697,7 +697,7 @@ export class ExtensionsModule {
      * answer is unchanged, and the run now moves to the state the answer
      * describes: the parked row is consumed and a `failed` history row records
      * `cause`, the same text the caller is answered. `failed` and not
-     * `cancelled`, for `SuspensionModule#failSuspendedRun`'s reason: nobody decided to end
+     * `cancelled`, for `SubflowBubbleModule#failSuspendedRun`'s reason: nobody decided to end
      * this run (ADR-0044's `cancelled`, which a restore refuses as a deliberate
      * act). It can never continue, and `error` is the column that says why.
      * Retention's `onlyWhen` scope already holds `failed`, so the row ages out

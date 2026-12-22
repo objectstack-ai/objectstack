@@ -13,6 +13,7 @@ import {
     dropIndexQuietly,
     logProblem,
     probeThenReplaceIndex,
+    readIndexStanding,
     reportRetiredShadowColumn,
     type IndexExec,
 } from './partial-index-probe.js';
@@ -577,9 +578,16 @@ describe('probe-first replacement, PostgreSQL arm (#26630)', () => {
             `DROP INDEX IF EXISTS ${REAL}`,
             buildSql(REAL),
         ];
+        // [#42938] A SQLite caller that names its table reads the catalog first,
+        // and with nothing standing there the order after it is the same.
+        for (const client of ['sqlite3', 'better-sqlite3']) {
+            const { exec, seen } = pgDouble({ defs: {} });
+            const outcome = await probeThenReplaceIndex(exec, { indexName: REAL, probeIndexName: PROBE, buildSql, table: 't', client });
+            expect(outcome, client).toEqual({ status: 'created' });
+            expect(seen[0], client).toContain('sqlite_master');
+            expect(seen.slice(1), client).toEqual(legacy);
+        }
         for (const opts of [
-            { table: 't', client: 'sqlite3' },
-            { table: 't', client: 'better-sqlite3' },
             { table: 't', client: undefined },
             { table: undefined, client: 'pg' },
             // [#41873] A MySQL caller that names no table cannot take the
@@ -591,6 +599,31 @@ describe('probe-first replacement, PostgreSQL arm (#26630)', () => {
             expect(outcome, JSON.stringify(opts)).toEqual({ status: 'created' });
             expect(seen, JSON.stringify(opts)).toEqual(legacy);
         }
+    });
+
+    it('[#42938] readIndexStanding: the NAME alone never answers, on any dialect', async () => {
+        const ask = (client: string | undefined, rows: unknown) =>
+            readIndexStanding(async () => rows, { table: 't', indexName: REAL, wantedSql: buildSql(REAL), client });
+        const pgDef = (key: string) => [{ standing_indexdef: `CREATE UNIQUE INDEX ${REAL} ON public.t USING btree (${key})` }];
+
+        expect(await ask('pg', pgDef("COALESCE(k, ''::text)"))).toEqual({ verdict: 'stands' });
+        expect(await ask('pg', pgDef('k'))).toEqual({ verdict: 'missing' });
+        // `sqlite_master` keeps the statement verbatim, without IF NOT EXISTS.
+        expect(await ask('sqlite3', [{ standing_indexdef: `CREATE UNIQUE INDEX ${REAL} ON t (COALESCE(k, ''))` }])).toEqual({ verdict: 'stands' });
+        expect(await ask('sqlite3', [{ standing_indexdef: `CREATE UNIQUE INDEX \`${REAL}\` on \`t\` (\`k\`)` }])).toEqual({ verdict: 'missing' });
+        // MySQL names no column for a functional key part; a plain or shadow column has one.
+        expect(await ask('mysql2', [{ column_name: null, non_unique: 0 }])).toEqual({ verdict: 'stands' });
+        expect(await ask('mysql2', [{ column_name: `${REAL}__hash`, non_unique: 0 }])).toEqual({ verdict: 'missing' });
+        expect(await ask('mysql2', [{ column_name: null, non_unique: 1 }])).toEqual({ verdict: 'missing' });
+        for (const client of ['pg', 'sqlite3', 'mysql2']) expect(await ask(client, []), client).toEqual({ verdict: 'missing' });
+
+        // Not looking is neither answer.
+        expect((await ask('sqlite3', null)).verdict).toBe('unreadable');
+        expect((await ask(undefined, [])).verdict).toBe('unreadable');
+        const refused = await readIndexStanding(async () => { throw new Error('connection reset'); }, {
+            table: 't', indexName: REAL, wantedSql: buildSql(REAL), client: 'pg',
+        });
+        expect(refused).toEqual({ verdict: 'unreadable', detail: 'connection reset' });
     });
 
     it('countDuplicateKeys counts through the caller\'s probe and never hands back a value', async () => {

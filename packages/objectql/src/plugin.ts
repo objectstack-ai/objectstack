@@ -42,7 +42,7 @@ import { StorageNameMapping } from '@objectstack/spec/system';
 import { applyProtection } from '@objectstack/spec/shared';
 import { describeAtRestFinding } from '@objectstack/spec/automation';
 // [#21777] The ONE "is this schema the remote's?" predicate, shared with `ObjectQL.syncSchemas`.
-import { isFederatedObject } from './federated-object.js';
+import { isFederatedObject, isStampableColumn } from './federated-object.js';
 import { RecordCurrencyFollowRefusedError } from './record-currency-aggregate-door.js';
 // [#22070] The builtin audit stamps are wrapped like a bound hook but registered in code.
 import { wrapDeclarativeHook } from './hook-wrappers.js';
@@ -2214,28 +2214,43 @@ export class ObjectQLPlugin implements Plugin {
 
     const stamp = () => new Date().toISOString();
 
-    /**
-     * Returns true when the resolved object schema declares a field with the
-     * given name. Audit fields (`created_by`, `updated_by`, `tenant_id`) are
-     * NOT auto-injected by the SQL driver, so we must only stamp values for
-     * fields the user has explicitly declared on the object — otherwise the
-     * driver will issue an INSERT against a column that does not exist in
-     * the physical table (e.g. `table lead has no column named created_by`).
-     *
-     * `created_at`/`updated_at` are unconditional because driver-sql creates
-     * them as built-in columns on every table.
-     */
-    const hasField = (objectName: string, field: string): boolean => {
+    const schemaOf = (objectName: string): any => {
       try {
-        const schema: any = this.ql?.getSchema?.(objectName);
-        if (!schema || typeof schema !== 'object') return false;
-        const fields = schema.fields;
-        if (!fields || typeof fields !== 'object') return false;
-        return Object.prototype.hasOwnProperty.call(fields, field);
+        return this.ql?.getSchema?.(objectName);
       } catch {
-        return false;
+        return undefined;
       }
     };
+
+    /**
+     * Returns true when the resolved object schema declares a field with the
+     * given name, and the field has a column behind it. Audit fields
+     * (`created_by`, `updated_by`, `tenant_id`) are NOT auto-injected by the
+     * SQL driver, so we must only stamp values for fields the object carries —
+     * otherwise the driver will issue an INSERT against a column that does not
+     * exist in the physical table (e.g. `table lead has no column named
+     * created_by`).
+     *
+     * [#42787] Carrying the field is not enough on a federated object: the
+     * registry injects the audit columns there too, and the remote table has
+     * one only where the author declared or mapped it ({@link isStampableColumn}).
+     */
+    const hasField = (objectName: string, field: string): boolean => {
+      const schema = schemaOf(objectName);
+      if (!schema || typeof schema !== 'object') return false;
+      const fields = schema.fields;
+      if (!fields || typeof fields !== 'object') return false;
+      return Object.prototype.hasOwnProperty.call(fields, field) && isStampableColumn(schema, field);
+    };
+
+    /**
+     * `created_at`/`updated_at` need no declaration on a table the platform
+     * makes: driver-sql creates them as built-in columns on every one. A
+     * federated table is not one of those, so there they are asked as every
+     * other audit field is ([#42787]).
+     */
+    const hasTimestamp = (objectName: string, field: 'created_at' | 'updated_at'): boolean =>
+      !isFederatedObject(schemaOf(objectName)) || hasField(objectName, field);
 
     const applyToRecord = (
       record: Record<string, any>,
@@ -2255,7 +2270,7 @@ export class ObjectQLPlugin implements Plugin {
       // write stamps the same null, and `preserveAudit` on the triggering
       // import does not make a recompute historical.
       if (systemActor && !isInsert) {
-        record.updated_at = now;
+        if (hasTimestamp(objectName, 'updated_at')) record.updated_at = now;
         if (hasField(objectName, 'updated_by')) record.updated_by = null;
         return;
       }
@@ -2289,10 +2304,12 @@ export class ObjectQLPlugin implements Plugin {
       // keeps that flag's readonly exemption UPDATE-only). Every other caller
       // — REST included — still stamps now.
       const preserveAudit = session?.preserveAudit === true;
-      if (isInsert) {
+      if (isInsert && hasTimestamp(objectName, 'created_at')) {
         record.created_at = preserveAudit || seedReplay ? (record.created_at ?? now) : now;
       }
-      record.updated_at = preserveAudit ? (record.updated_at ?? now) : now;
+      if (hasTimestamp(objectName, 'updated_at')) {
+        record.updated_at = preserveAudit ? (record.updated_at ?? now) : now;
+      }
       // [#16311] `created_by` takes the SAME SHAPE as `updated_by`, one field
       // over — the identical laundering, measured on the same rig and closed
       // the same way, because two fields fixed two ways inside one function is
@@ -2376,7 +2393,7 @@ export class ObjectQLPlugin implements Plugin {
         object: '*',
         events: ['beforeInsert'],
         priority: 10,
-        description: 'Auto-stamp created_by / updated_by / created_at / updated_at / tenant_id on insert (only when the field exists on the object schema)',
+        description: 'Auto-stamp created_by / updated_by / created_at / updated_at / tenant_id on insert (only the columns the object has)',
         handler: async (hookCtx: any) => {
           if (hookCtx.input?.data) {
             stampData(hookCtx.input.data, hookCtx.object, hookCtx.session, true, isSeedReplay(hookCtx));
@@ -2388,7 +2405,7 @@ export class ObjectQLPlugin implements Plugin {
         object: '*',
         events: ['beforeUpdate'],
         priority: 10,
-        description: 'Auto-stamp updated_by / updated_at on update (only when the field exists on the object schema)',
+        description: 'Auto-stamp updated_by / updated_at on update (only the columns the object has)',
         handler: async (hookCtx: any) => {
           if (hookCtx.input?.data) {
             // `seedReplay` is moot here: the update stamp never writes `created_at`.

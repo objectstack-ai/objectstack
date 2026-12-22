@@ -173,7 +173,7 @@ export function createPortScheduleDriver(transport: PortScheduleTransport): IDat
     },
     async update(object, id, data) {
       const { resource, writable } = resourceOf(object);
-      // The engine adds `id`, `updated_at` and `updated_by` to the patch; send
+      // The patch carries `id`, and what a hook or the engine stamped; send
       // only what the remote owns.
       const changes = Object.fromEntries(Object.entries(data).filter(([k]) => writable.has(k)));
       return transport.patch(resource, String(id), changes);
@@ -228,8 +228,8 @@ trust a plugin driver to have applied the query: it re-applies it
     may name the credential. The message says the remote could not answer and to retry;
     your error's own text goes to the server log at `warn` and never to the caller.
 - **Send the remote only the columns it owns.** `update` receives the patch plus any
-  field a hook stamped, plus `id`, `updated_at` and `updated_by`, which the engine adds on
-  its own and no remote column declares.
+  field a hook stamped, plus `id`. The engine adds `updated_at` and `updated_by` only where
+  the object declares the field, or an `external.columnMap` entry names it.
 - **Declare `supports.transactionsUnsupported: true`** for a transport with no
   transactions (any REST API): the engine reads the bit before it reaches for one.
 - **Throw from `connect()` to refuse the boot** when the remote is unusable — the
