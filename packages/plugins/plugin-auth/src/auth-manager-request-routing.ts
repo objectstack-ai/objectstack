@@ -73,6 +73,7 @@ import { labelVerificationCodeRequest } from './email-verification-code.js';
 import { ssoCallbackOf } from './sso-oidc-refusal-cause.js';
 import { isSsoDiscoveryEgressPath, mountsSsoEndpoints } from './sso-discovery-egress.js';
 import { samlSingleLogoutProviderId, SIGN_OUT_ENDPOINT_PATH } from './sso-sign-out-of-idp.js';
+import { releaseUndecidedSignInAttempt } from './sign-in-lockout-refusal.js';
 import type { ScimRequestScope } from './scim-connection-service.js';
 
 /**
@@ -237,12 +238,25 @@ export async function handleRequest(this: Pick<RequestRoutingHost, 'config' | 'b
   // revoke, password change — reads the table, also when this request is
   // served in process from inside another request's cacheable read.
   const cacheableRead = isCacheableGetSessionRequest(request, this.betterAuthEndpointPath(request));
+  // ADR-0069 D2 — a password sign-in counts as a failure before its credential
+  // is checked, and the after-hook settles it. A database fault inside the
+  // endpoint ends the request without that hook, so the count is handed back
+  // here, where the request state that carries the attempt is still open.
+  const answerVendor = async (): Promise<Response> => {
+    let answered: Response | undefined;
+    try {
+      answered = await auth.handler(request);
+      return answered;
+    } finally {
+      if (answered === undefined || answered.status >= 500) await releaseUndecidedSignInAttempt();
+    }
+  };
   const runVendorHandler = async (): Promise<Response> =>
     await (cacheableRead ? runCacheableSessionRead : runFreshSessionRead)(() =>
       runWithAuthActorScope(() =>
         runWithRequestState(
           new WeakMap<object, unknown>(clientAddressStateEntries(clientAddress)),
-          () => auth.handler(request),
+          answerVendor,
         ),
       ),
     );
