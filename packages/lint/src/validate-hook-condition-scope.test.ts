@@ -9,9 +9,11 @@
  */
 
 import { describe, expect, it } from 'vitest';
+import { ExpressionEngine } from '@objectstack/formula';
 import { HookEvent } from '@objectstack/spec/data';
 
 import { runAuthoringRules } from './authoring-rules.js';
+import { runRuntimeAuthoringRules } from './runtime-gate.js';
 import { validateStackExpressions } from './validate-expressions.js';
 import { HOOK_CONDITION_UNBOUND_ROOTS, INSERT_HOOK_EVENTS } from './validate-hook-condition-scope.js';
 
@@ -126,6 +128,93 @@ describe('[#33529] a hook condition reading a root its gate does not bind', () =
     const found = allFindings(hookWith(['beforeUpdate'], 'foo == 1'));
     expect(found).toHaveLength(1);
     expect(found[0].message.startsWith('bare reference `foo`')).toBe(true);
+  });
+});
+
+/**
+ * [#41999] The CEL forms that bind a name `bindingScope` does not know:
+ * `optMap` / `optFlatMap` and the two-variable comprehensions. The engine the
+ * hook condition gate compiles with has none of them, so each is refused at
+ * both doors whatever the binder is named, and there is no binding to respect.
+ *
+ * ⛔ A red `the engine refuses` pin means the engine now runs that form (a
+ * cel-js upgrade, or a registration of ours): teach `bindingScope` /
+ * `COMPREHENSION_MACROS` its binder and move the form to the CONTROLs, or a
+ * binder named `user` is refused as an unbound root though it is bound.
+ */
+describe('[#41999] a hook condition using a binding form the CEL engine does not have', () => {
+  const forms: Array<[string, (binder: string) => string]> = [
+    ['optMap', (b) => `record.?status.optMap(${b}, ${b} == 'x').orValue(false)`],
+    ['optFlatMap', (b) => `record.?status.optFlatMap(${b}, optional.of(${b} == 'x')).orValue(false)`],
+    ['all', (b) => `record.tags.all(i, ${b}, ${b} != 'z')`],
+    ['exists', (b) => `record.tags.exists(i, ${b}, ${b} == 'a')`],
+    ['exists', (b) => `{'a': 1}.exists(k, ${b}, ${b} == 1)`],
+    ['exists_one', (b) => `record.tags.exists_one(i, ${b}, ${b} == 'a')`],
+    ['existsOne', (b) => `record.tags.existsOne(i, ${b}, ${b} == 'a')`],
+    ['transformList', (b) => `record.tags.transformList(i, ${b}, ${b}).size() > 0`],
+    ['transformList', (b) => `record.tags.transformList(i, ${b}, i > 0, ${b}).size() > 0`],
+    ['transformMap', (b) => `{'a': 1}.transformMap(k, ${b}, ${b}).size() > 0`],
+    ['transformMapEntry', (b) => `{'a': 1}.transformMapEntry(k, ${b}, {k: ${b}}).size() > 0`],
+  ];
+  // `user` is a root the gate does not bind; `el` is no root at all.
+  const BINDERS = ['user', 'el'] as const;
+
+  const engineVerdict = (source: string) => ExpressionEngine.compile({ dialect: 'cel', source });
+  const buildDoor = (source: string) =>
+    runAuthoringRules('validate', { normalized: { objects: [task], hooks: [hookWith(['beforeUpdate'], source)] } })
+      .filter((f) => f.severity === 'error' && f.path === 'hooks[0].condition');
+  const publishDoor = (source: string) => {
+    const gate = runRuntimeAuthoringRules({ type: 'hook', item: hookWith(['beforeUpdate'], source), context: { objects: [task] } });
+    expect(gate.rulesRun.length).toBeGreaterThan(0);
+    return gate.errors;
+  };
+
+  for (const [macro, form] of forms) {
+    for (const binder of BINDERS) {
+      const source = form(binder);
+      it(`the engine refuses \`${source}\` at compile, and so do both doors`, () => {
+        const verdict = engineVerdict(source);
+        expect(verdict.ok).toBe(false);
+        if (verdict.ok) return;
+        expect(verdict.error.kind).toBe('type');
+        // The refusal is of this form, not of something else in the source.
+        expect(verdict.error.message).toContain(`.${macro}(`);
+
+        for (const found of [buildDoor(source), publishDoor(source)]) {
+          expect(found.length).toBeGreaterThan(0);
+          expect(found.every((f) => f.rule === 'expression-invalid')).toBe(true);
+          expect(found.some((f) => f.message.includes(`.${macro}(`))).toBe(true);
+        }
+      });
+    }
+  }
+
+  for (const [title, source] of [
+    ['a one-variable `exists`', "record.tags.exists(user, user == 'a')"],
+    ['a one-variable `all`', "record.tags.all(user, user != 'z')"],
+    ['a one-variable `exists_one`', "record.tags.exists_one(user, user == 'a')"],
+    ['`filter`', "record.tags.filter(user, user == 'a').size() > 0"],
+    ['`map` with a transform', 'record.tags.map(user, user).size() > 0'],
+    ['`map` with a filter and a transform', "record.tags.map(user, user == 'a', user).size() > 0"],
+    ['`cel.bind`', "cel.bind(user, record.status, user == 'x')"],
+  ] as const) {
+    it(`CONTROL: ${title} binding \`user\` compiles, runs and is accepted at both doors`, () => {
+      expect(engineVerdict(source).ok).toBe(true);
+      expect(ExpressionEngine.evaluate({ dialect: 'cel', source }, { record: { status: 'x', tags: ['a'] } }))
+        .toEqual({ ok: true, value: true });
+      expect(buildDoor(source)).toEqual([]);
+      expect(publishDoor(source)).toEqual([]);
+    });
+  }
+
+  it('CONTROL: the three-argument `map` binds its first name alone, so `user` as the second is the unbound root', () => {
+    const source = "record.tags.map(i, user, user == 'a').size() > 0";
+    expect(engineVerdict(source).ok).toBe(true);
+    expect(ExpressionEngine.evaluate({ dialect: 'cel', source }, { record: { status: 'x', tags: ['a'] } }).ok).toBe(false);
+    for (const found of [buildDoor(source), publishDoor(source)]) {
+      expect(found).toHaveLength(1);
+      expect(found[0]!.message).toContain('Unknown variable: user');
+    }
   });
 });
 
