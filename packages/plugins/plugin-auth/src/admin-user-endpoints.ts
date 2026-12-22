@@ -267,6 +267,7 @@ import type { AddMemberCapableApi } from './organization-add-member.js';
 import { readJsonRequestBody } from './request-json-body.js';
 import { cloudManagedRefusal } from './cloud-managed.js';
 import { identitySourceUnreadable, judgeSsoOnlyLocalPassword, readUserSource, ssoOnlyPasswordRefusal } from './sso-only-local-password.js';
+import { devSeedPasswordChoiceRefusal } from './dev-seed-credential.js';
 import { temporaryPasswordLength } from './temporary-password-length.js';
 import { isPendingSsoSource, pendingSsoPasswordRefusal } from './pending-sso-marker.js';
 import { isCloudManaged } from '@objectstack/core';
@@ -412,6 +413,15 @@ async function resolvePassword(
     if (!generate) return badRequest(`${explicitKey} is required (or set generatePassword: true)`);
     resolved = { password: generateTemporaryPassword(temporaryPasswordLength(lengthPolicy)), generated: true };
   } else {
+    // A password the person's first sign-in would refuse is refused here
+    // (`dev-seed-credential.ts`).
+    const seedPassword = devSeedPasswordChoiceRefusal(explicit);
+    if (seedPassword) {
+      return {
+        status: 400,
+        body: { success: false, error: { code: seedPassword.code, message: seedPassword.message } },
+      };
+    }
     try {
       await deps.assertPasswordComplexity(explicit);
     } catch (error) {

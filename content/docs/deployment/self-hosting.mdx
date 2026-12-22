@@ -813,6 +813,11 @@ serve a database `os dev` wrote, set each seeded account's password on the
 server with [`os user set-password`](/docs/deployment/cli#os-user-set-password)
 first; the refusal names that command.
 
+Nor can anyone choose that password there. Sign-up (the first administrator's
+included), a password change, a reset, an invitation accepted with a new
+password and the passwords an administrator sets all refuse it with
+`400 PASSWORD_POLICY_VIOLATION` and ask for a different one.
+
 Nothing the development seed issued keeps acting once the deployment leaves
 development mode. At every boot outside development mode, before the server
 serves a request, it retires what each seeded account still on its seed
