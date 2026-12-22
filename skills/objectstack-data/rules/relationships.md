@@ -291,13 +291,11 @@ On the parent's record page every child relationship is a **related list**,
 
 ```typescript
 // PARENT `project`
-relatedLists: [{ list: 'task', label: 'Tasks' }, '*'],
-// CHILD FKs (`false`: never listed)
-project: {
-  type: 'master_detail',
-  reference: 'project',
-  relatedListColumns: ['title', 'status', 'priority', 'due_date'],
-},
+relatedLists: [
+  { list: 'task', label: 'Tasks', columns: ['title', 'status', 'priority', 'due_date'] },
+  '*',
+],
+// CHILD FK (`false`: never listed)
 audit_ref: { type: 'master_detail', reference: 'invoice', relatedList: false },
 ```
 
@@ -327,8 +325,8 @@ audit_ref: { type: 'master_detail', reference: 'invoice', relatedList: false },
   pointer `child.field`. No field group places one (never a body table;
   `related-list-group-not-body`): remove the group's `relatedList`, name it in `relatedLists`.
 
-`relatedListColumns` overrides the derived columns (the child's
-`highlightFields`); an entry's `columns` wins. Audit FKs
+An entry's `columns` (child field names) override the derived columns (the
+child's `highlightFields`). Audit FKs
 (`created_by`/`updated_by`/`owner_id`) never become related lists. A child that
 references the parent through several FKs yields **one related list per FK**; a self-referential FK
 surfaces a "children" list.

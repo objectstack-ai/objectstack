@@ -133,6 +133,9 @@ describe("behind the organization wall, a delegated administrator's assignment w
 
     const ownerB = await userId(OWNER_B);
     positionB = await assignment(orgB, ownerB, 'showcase_contributor', unitB);
+    // The assignee sits inside the scope: a delegated assignment is judged on
+    // its user as well as its unit.
+    await ql.insert('sys_business_unit_member', { business_unit_id: scopeUnitA, user_id: ownerA, organization_id: orgA }, inOrg(orgA));
     // Inside the scope, written by the delegate itself through the door — so
     // the record-level write rules after the gate (the creator's own row)
     // admit its edit too, and the edit measures the gate's verdict.

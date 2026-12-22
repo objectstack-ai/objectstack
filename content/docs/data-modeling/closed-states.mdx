@@ -337,8 +337,10 @@ field so that some readers do not learn the outcome, such as a portal user who
 must not see an internal decision, does not declare `closedStates` on that
 field: closed or not is one bit of it that every reader learns.
 
-The approvals-family read (`GET /api/v1/approvals/records/:object/:id/lock`)
-answers for a pending approval only and says nothing of a closed state.
+The approvals-family read (`GET /api/v1/approvals/records/:object/:id/lock`,
+`client.approvals.getRecordLock`) answers for a pending approval only and says
+nothing of a closed state. It is deprecated, and the next protocol major (20)
+removes it: move a page that still asks it to the lock read above.
 
 ## Publishing a declaration closes existing records at once [#publishing]
 

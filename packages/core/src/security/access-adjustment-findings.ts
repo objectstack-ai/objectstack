@@ -60,6 +60,16 @@
  *    all; a name the app still ships but no longer puts on the position is the
  *    app's own removal, and the customer's removal is harmless.
  *
+ * ## What one upgrade changes
+ *
+ * The class says what a value is against one version, never whether this
+ * upgrade made it so. {@link classifyAccessUpgradeAdjustments} answers that for
+ * the upgrade plan and the install door: it judges the same rows against the
+ * installed version too, and marks each finding that version already gave
+ * ({@link AccessAdjustmentFinding.unchanged}). Every finding stays listed; only
+ * a fail-open one the upgrade changes needs acknowledging (ruling 7882563871,
+ * 「全部列出,只确认有变化的」).
+ *
  * ## What it does not do
  *
  * It writes nothing and rewrites no row: the upgrade never cleans, migrates or
@@ -142,6 +152,13 @@ export interface AccessAdjustmentFinding {
   readonly set?: string;
   /** A fail-open class (module doc). */
   readonly requiresAcknowledgement: boolean;
+  /**
+   * The upgrade that brought the version compared left this finding as the
+   * version before it gave it: same class, same values. Set by
+   * {@link classifyAccessUpgradeAdjustments}, and by the findings door from the
+   * install door's record. Absent: changed, new, or not known.
+   */
+  readonly unchanged?: true;
 }
 
 type Bag = Record<string, unknown>;
@@ -504,4 +521,57 @@ export function classifyAccessAdjustments(rows: readonly AccessAdjustmentRow[], 
     else classifyPermissionRow(row, side, previous, out);
   }
   return out.sort(compareAccessAdjustmentFindings);
+}
+
+// ── what one upgrade changes ───────────────────────────────────────────────
+
+/** What identifies a finding across two versions: the cell of the row. */
+const findingIdentity = (f: AccessAdjustmentFinding): string => JSON.stringify([f.package, f.type, f.name, f.cell ?? null, f.set ?? null]);
+/** What the finding says of it: its class and the values it was judged on. */
+const findingJudgement = (f: AccessAdjustmentFinding): string =>
+  JSON.stringify([f.class, f.value ?? null, f.appValue ?? null, f.missing ?? null, f.renamedTo ?? null, f.reason ?? null]);
+
+/**
+ * The findings of `incoming` (the rows judged against the incoming version)
+ * that `installed` (the same rows judged against the installed version) holds
+ * identically: same cell, same class, same values.
+ */
+function unchangedAccessAdjustments<T extends AccessAdjustmentFinding>(incoming: readonly T[], installed: readonly AccessAdjustmentFinding[]): Set<T> {
+  const before = new Set(installed.map((f) => `${findingIdentity(f)}\u0000${findingJudgement(f)}`));
+  return new Set(incoming.filter((f) => before.has(`${findingIdentity(f)}\u0000${findingJudgement(f)}`)));
+}
+
+/**
+ * [ruling 7882563871] The fail-open findings of `incoming` this upgrade
+ * changes: those `installed` holds no identical finding for — new at that
+ * cell, or with another class or value. Every fail-open finding when there is
+ * no installed version (`undefined`). Pure; in `incoming`'s order.
+ */
+export function accessAdjustmentsToAcknowledge<T extends AccessAdjustmentFinding>(
+  incoming: readonly T[],
+  installed: readonly AccessAdjustmentFinding[] | undefined,
+): T[] {
+  const unchanged = installed === undefined ? undefined : unchangedAccessAdjustments(incoming, installed);
+  return incoming.filter((f) => f.requiresAcknowledgement && unchanged?.has(f) !== true);
+}
+
+/** The two versions an upgrade is judged between, per app package. */
+export interface AccessUpgradeSides {
+  /** The incoming version. */
+  current(base: string): AppAccessSide | undefined;
+  /** The installed version; `undefined` when nothing holds its body. */
+  previous(base: string): AppAccessSide | undefined;
+}
+
+/**
+ * {@link classifyAccessAdjustments} for one upgrade: every finding against the
+ * incoming version, each the installed version already gave marked
+ * `unchanged`. A row whose app has no installed version to compare is never
+ * marked: nothing can be shown unchanged.
+ */
+export function classifyAccessUpgradeAdjustments(rows: readonly AccessAdjustmentRow[], sides: AccessUpgradeSides): AccessAdjustmentFinding[] {
+  const findings = classifyAccessAdjustments(rows, sides);
+  const compared = rows.filter((row) => sides.previous(row.base) !== undefined);
+  const unchanged = unchangedAccessAdjustments(findings, classifyAccessAdjustments(compared, { current: (base) => sides.previous(base) }));
+  return findings.map((f) => (unchanged.has(f) ? { ...f, unchanged: true } : f));
 }

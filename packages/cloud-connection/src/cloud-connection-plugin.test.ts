@@ -414,6 +414,42 @@ describe('multi-tenant mode (env-registry + per-env kernel auth)', () => {
         }
     });
 
+    // ── [#42663] the access upgrade confirmation, forwarded beside it ──
+
+    it('[#42663] install forwards `confirm_access_upgrade` to the control plane as named, alone or beside `confirm_schema_upgrade`', async () => {
+        const alone = await installWith({ package_id: 'pkg_1', confirm_access_upgrade: 'access-upgrade:abc123' });
+        expect(alone.res.payload.success).toBe(true);
+        expect(alone.sent).toEqual({
+            recordId: 'pkg_1',
+            params: { environment_id: ENV, seed_sample_data: false, confirm_access_upgrade: 'access-upgrade:abc123', installer_user_id: 'user-1' },
+        });
+        const both = await installWith({
+            package_id: 'pkg_1', confirm_access_upgrade: 'access-upgrade:abc123', confirm_schema_upgrade: 'schema-upgrade:def456',
+        });
+        expect(both.sent.params).toEqual({
+            environment_id: ENV, seed_sample_data: false,
+            confirm_access_upgrade: 'access-upgrade:abc123', confirm_schema_upgrade: 'schema-upgrade:def456', installer_user_id: 'user-1',
+        });
+    });
+
+    it('[#42663] CONTROL — install with no `confirm_access_upgrade` (absent or null) sends no `confirm_access_upgrade` key', async () => {
+        for (const body of [{ package_id: 'pkg_1' }, { package_id: 'pkg_1', confirm_access_upgrade: null }]) {
+            const { sent } = await installWith(body);
+            expect(sent.params, JSON.stringify(body)).toEqual({ environment_id: ENV, seed_sample_data: false, installer_user_id: 'user-1' });
+        }
+    });
+
+    it('[#42663] install refuses a `confirm_access_upgrade` that is no token: 400 INVALID_REQUEST naming the key and its refusal, no control-plane call', async () => {
+        for (const value of [true, '', '   ', 7, { token: 'x' }]) {
+            const { res, fetchSpy } = await installWith({ package_id: 'pkg_1', confirm_access_upgrade: value });
+            expect(res.status, JSON.stringify(value)).toBe(400);
+            expect(res.payload.error.code).toBe('INVALID_REQUEST');
+            expect(res.payload.error.message).toContain('`confirm_access_upgrade`');
+            expect(res.payload.error.message).toContain('`ACCESS_UPGRADE_CONFIRMATION_REQUIRED`');
+            expect(fetchSpy, JSON.stringify(value)).not.toHaveBeenCalled();
+        }
+    });
+
     it('[#39149] install relays the control plane\'s schema upgrade refusal as it was: 409, its findings and token in `error.details`', async () => {
         const refusal = {
             success: false,

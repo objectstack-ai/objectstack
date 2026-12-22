@@ -263,6 +263,8 @@ const pt = {
         intro: "Revise cada constatação abaixo. Confirmar instala a atualização com essas mudanças conforme listadas.",
         refused: "Este runtime pede que você confirme as constatações de acesso listadas abaixo antes desta atualização. Revise-as e confirme novamente.",
         refusedUnreadable: "Este runtime pede que você confirme mudanças no que as escolhas de acesso feitas aqui cobrem, mas a resposta dele não as lista, então esta atualização não pode ser confirmada pelo console.",
+        refusedControlPlane: "O plano de controle pede que você confirme as constatações de acesso listadas abaixo antes desta atualização. Revise-as e confirme novamente.",
+        refusedUnreadableControlPlane: "O plano de controle pede que você confirme mudanças no que as escolhas de acesso feitas aqui cobrem, mas a resposta dele não as lista, então esta atualização não pode ser confirmada pelo console.",
         confirm: "Confirmar constatações e atualizar",
       },
       targetNamespace: {

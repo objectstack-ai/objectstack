@@ -31,6 +31,12 @@
  * it is named in `planOnlyVendorAddedSets`, since only its upgrade plan lists
  * S32.
  *
+ * The same record names the adjusted cells the app's last upgrade left as they
+ * were, with nothing owed on them before it. A finding on such a cell, on a row
+ * not written since (same `basedOn`), carries `unchanged: true`. It is still
+ * listed: only the upgrade notices page leaves it out. Without a record nothing
+ * is marked.
+ *
  * ## The answer
  *
  * `{ findings, apps, planOnlyVendorAddedSets? }`: `findings` in listing order
@@ -116,6 +122,8 @@ export const ACCESS_UPGRADE_RECORD_SERVICE = 'marketplace.accessUpgradeRecord';
 export interface AccessUpgradeRecordReader {
     /** The sets the app's last install added to a position the customer adjusted; `undefined`: the door never installed it. */
     vendorAddedSets(packageId: string): ReadonlyArray<{ position: string; set: string }> | undefined;
+    /** The adjusted cells the app's last upgrade left as they were; absent from an older door. */
+    unchangedAdjustments?(packageId: string): ReadonlyArray<{ type: string; name: string; cell: string; basedOn: string }> | undefined;
 }
 
 /** Does this request belong to the door? Any method under the segment (the arm refuses all but GET). */
@@ -164,9 +172,17 @@ export function collectAccessAdjustmentFindings(
         const based = row.body?.basedOn;
         if (typeof based === 'string' && based !== '') basedOnOf.set(`${row.type}\u0000${row.base}\u0000${row.name}`, based);
     }
+    // The cells the app's last upgrade left as they were, each at the `basedOn` its row had then.
+    const cellKey = (base: string, f: { type: string; name: string; cell?: string }, basedOn: string): string =>
+        JSON.stringify([base, f.type, f.name, f.cell ?? null, basedOn]);
+    const unchanged = new Set<string>();
+    for (const base of new Set(rows.map((row) => row.base))) {
+        for (const cell of record?.unchangedAdjustments?.(base) ?? []) unchanged.add(cellKey(base, cell, cell.basedOn));
+    }
     const served: AccessAdjustmentFindingServed[] = findings.map((finding) => {
         const based = basedOnOf.get(`${finding.type}\u0000${finding.package}\u0000${finding.name}`);
-        return based === undefined ? finding : { ...finding, basedOn: based };
+        if (based === undefined) return finding;
+        return { ...finding, basedOn: based, ...(unchanged.has(cellKey(finding.package, finding, based)) ? { unchanged: true as const } : {}) };
     });
 
     const apps: AccessAdjustmentFindingsApp[] = [];

@@ -171,7 +171,7 @@ import {
   asksModifyAllRecordAccess,
   modifyAllRecordAccessIds,
   predicateWriteFloorDropIds,
-  resolveModifyAllRecordAccess,
+  resolveModifyAllRecordAccessBasis,
 } from './security-plugin-sharing-verdicts.js';
 import { computedFieldsReadingThroughReferences } from './field-masker.js';
 
@@ -1703,9 +1703,14 @@ export function registerAuthzMiddleware(
         // the floor for: does record access alone admit it, as it admits a
         // member without the bit? Asked only where the answer can move the
         // composition (`modify-all-holder-record-access.ts`).
-        const modifyAllRecordAccess =
+        //
+        // [#40217, ruling of record 7879726543] A row the holder OWNS is
+        // admitted below by the owner term, as before, and only its post-image
+        // reads this answer: no stand-in check, as for a plain owner, so the
+        // holder may hand it to someone else under the transfer the bit implies.
+        const recordAccessBasis =
           dropPlatformOwnershipFloor && !delegatorSets
-            ? await resolveModifyAllRecordAccess.call(
+            ? await resolveModifyAllRecordAccessBasis.call(
                 this,
                 rlsOperation,
                 opCtx.object,
@@ -1714,8 +1719,9 @@ export function registerAuthzMiddleware(
                 permissionSets,
                 secMeta.isPrivate,
               )
-            : false;
-        preImageFloorOpts = { dropPlatformOwnershipFloor, masterGateCoversThisWrite, modifyAllRecordAccess };
+            : null;
+        const modifyAllRecordAccess = recordAccessBasis === 'granted';
+        preImageFloorOpts = { dropPlatformOwnershipFloor, masterGateCoversThisWrite, modifyAllRecordAccess: recordAccessBasis !== null };
         const writeFilter = await this.computeRlsFilter(
           permissionSets,
           opCtx.object,
@@ -1723,8 +1729,8 @@ export function registerAuthzMiddleware(
           opCtx.context,
           { dropPlatformOwnershipFloor, masterGateCoversThisWrite, modifyAllRecordAccess },
         );
-        // [#40216] Admitted by record access alone? Asked only where the
-        // write moves an ownership anchor, which is where the answer is read.
+        // [#40216] Admitted by an `edit` share or the queue alone? Asked only
+        // where the write moves an ownership anchor, which is where the answer is read.
         if (modifyAllRecordAccess) {
           const writtenRows = (Array.isArray(opCtx.data) ? opCtx.data : [opCtx.data]) as Record<string, unknown>[];
           if (writtenRows.some((r) => !!r && typeof r === 'object' && (writesOwner(r) || writesQueue(r)))) {
@@ -3542,11 +3548,13 @@ async function predicateWriteFloorRelief(
   // only under an explicit `allowTransfer`: without one, record access admits
   // no row of it for the holder (the transfer the bit implies does not reach
   // such a row), and the holder's write keeps the composition as it stood.
+  // [#40217] A row the holder OWNS is not such a row: the implied transfer
+  // reaches it (ruling of record 7879726543), so it is asked either way.
   const writtenRows = (Array.isArray(opCtx.data) ? opCtx.data : [opCtx.data]) as Record<string, unknown>[];
   const movesAnchor = writtenRows.some((r) => !!r && typeof r === 'object' && (writesOwner(r) || writesQueue(r)));
-  const holderAsks =
-    asksModifyAllRecordAccess(this, rlsOperation, opCtx.object, opCtx.context, permissionSets, isPrivate) &&
-    (!movesAnchor || this.permissionEvaluator.hasExplicitTransferGrant(opCtx.object, permissionSets, { isPrivate }));
+  const holderAsks = asksModifyAllRecordAccess(this, rlsOperation, opCtx.object, opCtx.context, permissionSets, isPrivate);
+  const grantedRowsAnswer =
+    !movesAnchor || this.permissionEvaluator.hasExplicitTransferGrant(opCtx.object, permissionSets, { isPrivate });
   if (!layerMoves && !checkMoves && !holderAsks) return null;
   const admitted = await readUnlessRefused(() =>
     this.ql.find(opCtx.object, {
@@ -3572,7 +3580,7 @@ async function predicateWriteFloorRelief(
   // already admits is admitted whole all the same, and only its post-image
   // reads the answer. The rows it admits join the answer whole, as a member's
   // record access rows do, beside whatever the floor's replacement adds.
-  const recordAccess = holderAsks
+  const byBasis = holderAsks
     ? await modifyAllRecordAccessIds.call(
         this,
         rlsOperation,
@@ -3582,7 +3590,8 @@ async function predicateWriteFloorRelief(
         permissionSets,
         isPrivate,
       )
-    : [];
+    : { owned: [], granted: [] };
+  const recordAccess = grantedRowsAnswer ? [...byBasis.owned, ...byBasis.granted] : byBasis.owned;
   const recordAccessIds = recordAccess.length > 0 ? new Set<unknown>(recordAccess) : null;
   if (recordAccessIds) candidates = candidates.filter((id) => !recordAccessIds.has(id));
   // Step 4's bound where the floor's replacement leaves a Layer 1: the rows it

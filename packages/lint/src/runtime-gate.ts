@@ -74,6 +74,7 @@ import {
   type AuthoringRuleContext,
 } from './authoring-rules.js';
 import { isSystemObject } from './validate-security-posture.js';
+import { RELATED_LIST_REF_UNKNOWN, relatedListRefStableMessage } from './validate-related-list-refs.js';
 import { membershipKeyOwnersOf } from './validate-membership-key-declarations.js';
 import type { IObjectQLEngine } from '@objectstack/spec/contracts';
 import type { StoredObjectExtension } from './object-graph.js';
@@ -857,8 +858,20 @@ export function stackKeyForType(type: string): string | null {
   return TYPE_TO_STACK_KEY[type] ?? null;
 }
 
-/** Stable identity of a finding, so two rule passes can be set-differenced. */
-const fingerprint = (f: AuthoringFinding) => `${f.rule}\u0000${f.where}\u0000${f.path}\u0000${f.message}`;
+/**
+ * Stable identity of a finding, so two rule passes can be set-differenced.
+ *
+ * [#42467] A `related-list-ref-unknown` finding is keyed without the clause
+ * that spells its parent's inbound relationships
+ * ({@link relatedListRefStableMessage}): a write that adds a relationship to
+ * that parent (an object save adding a lookup to it) respells a stored
+ * dangling name's sentence without making it this write's. Every other rule
+ * keeps its whole sentence (`lintDuplicateFieldLabels` relies on that).
+ */
+const fingerprint = (f: AuthoringFinding) =>
+  `${f.rule}\u0000${f.where}\u0000${f.path}\u0000${
+    f.rule === RELATED_LIST_REF_UNKNOWN ? relatedListRefStableMessage(f.message) : f.message
+  }`;
 
 /**
  * The snapshots the gate judges one write against, or `null` when no snapshot

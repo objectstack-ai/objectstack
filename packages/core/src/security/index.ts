@@ -626,8 +626,10 @@ export {
   ACCESS_ADJUSTMENT_CLASSES,
   ACKNOWLEDGED_ACCESS_ADJUSTMENT_CLASSES,
   OBJECT_EXTENSION_TYPE,
+  accessAdjustmentsToAcknowledge,
   appAccessSideOf,
   classifyAccessAdjustments,
+  classifyAccessUpgradeAdjustments,
   compareAccessAdjustmentFindings,
   readAccessAdjustmentRows,
   type AccessAdjustmentClass,
@@ -636,6 +638,7 @@ export {
   type AccessAdjustmentRow,
   type AccessAdjustmentRowType,
   type AccessAdjustmentSides,
+  type AccessUpgradeSides,
   type AppAccessSide,
 } from './access-adjustment-findings.js';
 
@@ -660,6 +663,7 @@ export {
   readExplainAdjustmentProvenance,
   objectCellAdjustment,
   deniedByAdjustment,
+  fieldsClosedByUnreadableAdjustment,
   fieldAdjustment,
   objectDefaultVisibilityProvenance,
   ACCESS_IMPACT_HOLDER_CEILING,

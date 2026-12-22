@@ -65,8 +65,9 @@
  *    check (edit without read, a record scope beside a super-user bit) is
  *    UNREADABLE (D4.7): the set grants NOTHING — never the app's value, which
  *    could widen. The closed set keeps the app's name, labels and address,
- *    and the app's row policies, which no difference touches; nothing that
- *    grants ({@link closedPermissionSet}).
+ *    the app's row policies, which no difference touches, and what the set
+ *    denies: closing field rows and hidden tabs, what the row names included;
+ *    nothing that grants ({@link closedPermissionSet}).
  */
 
 import {
@@ -84,6 +85,7 @@ import {
 import { KERNEL_NAMESPACE, isPlatformRequestedBareName } from '@objectstack/metadata-core';
 import type { PermissionSetAdjustmentSummary, PermissionSetCellSummary } from '@objectstack/spec/contracts';
 import { AuthzStoreUnavailableError } from './authz-store-unavailable.js';
+import { fieldPermissionVote } from './effective-object-permissions.js';
 
 /** The metadata type of a permission extension (ADR-0168 D3.3). */
 export const PERMISSION_EXTENSION_TYPE = 'permission_extension' as const;
@@ -338,13 +340,57 @@ function definedOnly(cells: Readonly<Record<string, unknown>>): Definition {
 }
 
 /**
- * [D4.7] The set an unreadable difference leaves: the app's name, labels and
- * address (so it still lists, and grant rows and the ledger still match it),
- * the app's row policies (`rowLevelSecurity`, which no difference touches),
- * and nothing that grants — no object, field, feature, tab or
- * delegated-administration scope.
+ * The names an unreadable row carries under `key`, or `undefined` when they
+ * cannot be read: they count as read only when the row's `key` is present and
+ * is a record. A row registered under the unreadable mark carries its names
+ * beside the mark (`_unreadableFields`, `_unreadableTabs`, the metadata
+ * protocol's), never cells.
  */
-export function closedPermissionSet(app: Readonly<Definition>): Definition {
+function namesOf(row: Readonly<Definition> | undefined, key: 'fields' | 'tabPermissions'): readonly string[] | undefined {
+  if (row === undefined) return undefined;
+  if (row._unreadableBody === true) {
+    const names = key === 'fields' ? row._unreadableFields : row._unreadableTabs;
+    return Array.isArray(names) ? names.filter((name): name is string => typeof name === 'string') : undefined;
+  }
+  const named = row[key];
+  return isRecord(named) ? Object.keys(named) : undefined;
+}
+
+/**
+ * [D4.7] The fields a closed set keeps a closing row for: every field the
+ * app's set hides or locks (a row-conditioned entry is its lock, as every
+ * reader that holds no row votes it) and every field the row names; when the
+ * row's names cannot be read, every field the app's set names.
+ */
+function closedFieldNames(app: Readonly<Definition>, row: Readonly<Definition> | undefined): Set<string> {
+  const appFields = isRecord(app.fields) ? app.fields : {};
+  const named = namesOf(row, 'fields');
+  if (named === undefined) return new Set(Object.keys(appFields));
+  const closes = (entry: unknown): boolean => {
+    if (!isRecord(entry)) return true;
+    const vote = fieldPermissionVote(entry, 'unjudged');
+    return vote === null || !vote.readable || !vote.editable;
+  };
+  return new Set([...Object.keys(appFields).filter((key) => closes(appFields[key])), ...named]);
+}
+
+/**
+ * [D4.7] The set an unreadable difference (`row`) leaves: the app's name,
+ * labels and address (so it still lists, and grant rows and the ledger still
+ * match it), the app's row policies (`rowLevelSecurity`, which no difference
+ * touches), what the set denies, and nothing that grants — no object,
+ * feature, shown tab or delegated-administration scope.
+ *
+ * What it denies: a closing row, `{ readable: false, editable: false }`, for
+ * each field of {@link closedFieldNames}, and `hidden` for each tab the app's
+ * set hides and each tab the row names (when those names cannot be read, the
+ * app's hidden tabs alone): a denial is kept as the row the field and tab
+ * merges read. A closing row
+ * never votes a bit open, a locked field's read included: the set grants
+ * nothing. Another held set's own vote on the field still counts, as beside
+ * any set.
+ */
+export function closedPermissionSet(app: Readonly<Definition>, row?: Readonly<Definition>): Definition {
   const closed: Definition = { objects: {} };
   for (const [key, value] of Object.entries(app)) {
     if (key === 'name' || key === 'label' || key === 'description' || key === 'packageId' || key === 'rowLevelSecurity'
@@ -352,6 +398,13 @@ export function closedPermissionSet(app: Readonly<Definition>): Definition {
       closed[key] = value;
     }
   }
+  const fields = closedFieldNames(app, row);
+  if (fields.size > 0) {
+    closed.fields = Object.fromEntries([...fields].map((key) => [key, { readable: false, editable: false }]));
+  }
+  const appTabs = isRecord(app.tabPermissions) ? app.tabPermissions : {};
+  const tabs = new Set([...Object.keys(appTabs).filter((key) => appTabs[key] === 'hidden'), ...(namesOf(row, 'tabPermissions') ?? [])]);
+  if (tabs.size > 0) closed.tabPermissions = Object.fromEntries([...tabs].map((key) => [key, 'hidden']));
   return closed;
 }
 
@@ -419,7 +472,7 @@ export function createPermissionSetComposer(registry: PermissionSetAdjustmentReg
       };
     } else {
       composed = {
-        definition: closedPermissionSet(definition),
+        definition: closedPermissionSet(definition, own),
         adjustment: { status: 'unreadable', packageId: pair.value, reason: result.reason, original: definition },
       };
     }
