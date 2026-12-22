@@ -97,6 +97,14 @@ export {
   UnknownKeyError,
   UnknownNamespaceError,
 } from './settings-service.types.js';
+// The cloud-managed write refusal: on a hosted process (`OS_CLOUD_MANAGED=1`)
+// `setMany` refuses a write naming a platform-managed key, for the trusted
+// in-process caller too. Exported with the other refusals so that caller can
+// branch with `instanceof` and read `details.managedBy`, not match `err.name`.
+export {
+  SettingsCloudManagedError,
+  type SettingsCloudManagedDetails,
+} from './cloud-managed-settings.js';
 export {
   evaluateVisibility,
   referencedKeys,

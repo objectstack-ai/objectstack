@@ -25,6 +25,10 @@ import {
   CLOUD_MANAGED_HIDDEN_SETTINGS,
   SettingsCloudManagedError,
 } from './cloud-managed-settings.js';
+import {
+  SettingsCloudManagedError as EntrySettingsCloudManagedError,
+  type SettingsCloudManagedDetails as EntrySettingsCloudManagedDetails,
+} from './index.js';
 
 function hosted(on: boolean): void {
   if (on) process.env.OS_CLOUD_MANAGED = '1';
@@ -205,5 +209,22 @@ describe('the write entry is the only writer of a settings row or a settings-his
     for (const namespace of Object.keys(CLOUD_MANAGED_HIDDEN_SETTINGS)) {
       expect(namespace.startsWith(INTERNAL_RECORD_NAMESPACE_PREFIX), namespace).toBe(false);
     }
+  });
+});
+
+/**
+ * The refusal is importable from the package entry, so an in-process caller
+ * of `setMany` branches with `instanceof` instead of matching `err.name`.
+ */
+describe('the cloud-managed refusal, as the package entry exports it', () => {
+  afterEach(() => hosted(false));
+
+  it('a hosted in-process refusal is an instance of the entry-exported class, carrying the entry-exported details', async () => {
+    hosted(true);
+    const b = boot();
+    const err = await b.service.setMany('storage', { local_root: '/srv/files' }).then(() => undefined, (e: unknown) => e);
+    expect(err).toBeInstanceOf(EntrySettingsCloudManagedError);
+    const details: EntrySettingsCloudManagedDetails = (err as EntrySettingsCloudManagedError).details;
+    expect(details).toEqual({ namespace: 'storage', managedBy: 'platform' });
   });
 });
