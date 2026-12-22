@@ -122,6 +122,9 @@ describe('sys_webhook target gate: a webhook on an object whose events are never
                 id = ((await engine.insert('sys_webhook', row({ object_name: 'sys_http_delivery' }), SYSTEM as any)) as any).id;
             },
         });
+        // The full record sent back names the object again, so it is refused.
+        await expect(engine.update('sys_webhook', { ...row({ object_name: 'sys_http_delivery' }), active: false }, { where: { id }, ...SYSTEM } as any))
+            .rejects.toMatchObject(refusal('sys_http_delivery'));
         await engine.update('sys_webhook', { active: false }, { where: { id }, ...SYSTEM } as any);
         expect((await stored())[0]).toMatchObject({ object_name: 'sys_http_delivery' });
         await engine.update('sys_webhook', { object_name: 'contact' }, { where: { id }, ...SYSTEM } as any);

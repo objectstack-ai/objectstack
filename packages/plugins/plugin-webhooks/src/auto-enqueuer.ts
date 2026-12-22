@@ -27,6 +27,7 @@ import {
 import { UNDELIVERED_OBJECT_NAMES, undeliveredObjectReason } from './webhook-target-gate.js';
 import {
     declaredWebhookActivationPath,
+    declaredWebhookAddressOfRefId,
     declaredWebhookRefId,
     type DeclaredWebhook,
     type DeclaredWebhookReader,
@@ -640,8 +641,12 @@ export class AutoEnqueuer {
             add(sub);
         }
         for (const sub of declared.subscriptions) {
-            if (this.undeliveredReason(sub.objectName)) this.reportUndelivered(sub, sub.objectName!);
-            else add(sub);
+            if (this.undeliveredReason(sub.objectName)) {
+                this.reportUndelivered(sub, sub.objectName!);
+                continue;
+            }
+            this.forgetUndelivered(sub);
+            add(sub);
         }
 
         this.subscriptions.clear();
@@ -1233,9 +1238,10 @@ export class AutoEnqueuer {
     /**
      * Say, once per subscription ({@link undeliveredReported}), that events on
      * `objectName` are not delivered to it. A subscription NAMING the object
-     * reads active in Setup and can never send anything, so it is a `warn` with
-     * the fix; one on any object only misses these objects, as documented, so
-     * it is an `info`.
+     * is in force and is never sent a record change, so it is a `warn` with the
+     * fix: the object field for a stored row, the declaration in code or its
+     * activation switch for a declared webhook. One on any object only misses
+     * these objects, as documented, so it is an `info`.
      */
     private reportUndelivered(sub: CachedSubscription, objectName: string): void {
         if (this.undeliveredReported.has(sub.id)) return;
@@ -1243,9 +1249,16 @@ export class AutoEnqueuer {
         const meta = { id: sub.id, webhook: sub.name, object: objectName };
         const reason = this.undeliveredReason(objectName);
         if (sub.objectName === objectName) {
+            const address = declaredWebhookAddressOfRefId(sub.id);
             this.logger?.warn?.(
-                `[webhook-auto-enqueuer] webhook '${sub.name}' is on '${objectName}' and will never send anything: `
-                    + `${reason}. Put it on another object, or delete it. Said once per webhook.`,
+                address
+                    ? `[webhook-auto-enqueuer] declared webhook '${sub.name}' is on '${objectName}' and never sends a `
+                        + `record change: ${reason}. Change \`object\` in its declaration to another object, or remove `
+                        + 'the declaration; to switch it off without a code change, POST '
+                        + `${declaredWebhookActivationPath(address.name, address.packageId)} with { "enabled": false }. `
+                        + 'Said once per webhook.'
+                    : `[webhook-auto-enqueuer] webhook '${sub.name}' is on '${objectName}' and never sends a record `
+                        + `change: ${reason}. Put it on another object, or delete it. Said once per webhook.`,
                 meta,
             );
             return;

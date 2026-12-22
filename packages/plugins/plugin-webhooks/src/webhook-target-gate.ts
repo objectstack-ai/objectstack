@@ -9,7 +9,7 @@
  * there to pick another object. The delivery side is the enforcement (it also
  * covers a row stored before this gate, a declared webhook and a webhook with
  * no object); the gate keeps a new row from reading active in Setup while it
- * can never send anything.
+ * is never sent a record change.
  *
  * The two objects:
  *  - `sys_http_delivery`, where deliveries are written: a delivery never

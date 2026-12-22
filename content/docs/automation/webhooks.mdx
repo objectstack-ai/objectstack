@@ -251,9 +251,17 @@ Saving a webhook whose `object_name` is one of them is refused
 object, or leave `object_name` empty to receive the changes of every other
 object.
 
-A row already stored on one of them, or a declared webhook on one of them, sends
-nothing, and one `warn` line in the server log names it. You can still switch such a
-row off, delete it, or move it to another object. To alert on failed deliveries,
+A row already stored on one of them, or a declared webhook on one of them, never
+sends a record change, and one `warn` line in the server log names it with the
+fix. **Send Test** (§8) still works on such a row: a test delivery carries no
+record, so it says nothing about the object.
+
+You can still switch such a row off, delete it, or move it to another object. An
+update that leaves `object_name` out, such as `{ "active": false }`, is accepted.
+Saving the full record back with the refused `object_name` in it is refused, even
+when nothing else about the object changed: send only the fields you change, or
+change `object_name` too. For a declared webhook, change `object` in its
+declaration, or switch it off through the activation door. To alert on failed deliveries,
 filter the delivery list by `status` (§3.2) instead of subscribing to it.
 
 ### Stored GET webhooks are parked
