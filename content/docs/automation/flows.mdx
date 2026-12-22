@@ -3058,6 +3058,15 @@ curl -b cookies.txt -X POST \
 | `POST /api/v1/automation/:name/runs/:runId/cancel` | Cancel a suspended run (ADR-0044) — `PLATFORM_ADMIN` posture only (`isSystem` bypass); body `{ reason? }`. `501 NOT_IMPLEMENTED` when the service does not declare the verb |
 | `POST /api/v1/automation/:name/runs/:runId/restore-suspension` | Re-arm a run stranded by a failed resume — and, for a nested run, every ancestor whose pause that strand's cascade consumed, deepest first, from whichever member you name. Same gate as `cancel`; body `{ reason? }`. `501 NOT_IMPLEMENTED` when the service does not declare the verb |
 
+**Two packages may each hold a flow of one name.** Each flow runs on its own:
+both start on their triggers, and deleting or disabling one leaves the other
+running. This holds for flows a package ships and for flows saved in a writable
+package alike. A route above that names such a flow by its bare name answers
+`409 RESOURCE_CONFLICT` and names both packages. Put the package's namespace in
+front of the name to reach the one you mean:
+`POST /api/v1/automation/crm/order_approval/trigger`. A `subflow` step reaches
+its own package's flow first, then the one its package's `dependencies` reach.
+
 **Failures answer real HTTP status codes.** A flow that does not run is not a
 `200`. The route classifies eight outcomes. Five of them it reads off the engine's
 own verdict — never the message text; the two `403`s and the record `404` are the
