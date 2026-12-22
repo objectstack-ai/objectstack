@@ -178,7 +178,7 @@ describe('[objectstack#42686] expansion reads a target once, and every target at
     const rows: any[] = await booted.engine.find('xp_deal', {
       expand: { owner_id: { object: 'owner_id' }, reviewer_id: { object: 'reviewer_id' }, watchers: { object: 'watchers' } },
       context: CALLER,
-    } as any);
+    });
 
     const userReads = findsOf(booted.log, 'sys_user');
     expect(userReads).toHaveLength(1);
@@ -201,7 +201,7 @@ describe('[objectstack#42686] expansion reads a target once, and every target at
         reviewer_id: { object: 'reviewer_id', fields: ['name'] },
       },
       context: CALLER,
-    } as any);
+    });
 
     expect(findsOf(booted.log, 'sys_user')).toHaveLength(2);
     const d1 = rows.find((r) => r.id === 'd1');
@@ -215,7 +215,7 @@ describe('[objectstack#42686] expansion reads a target once, and every target at
     await slow.engine.find('xp_deal', {
       expand: { owner_id: { object: 'owner_id' }, account_id: { object: 'account_id' } },
       context: CALLER,
-    } as any);
+    });
 
     expect(findsOf(slow.log, 'sys_user')).toHaveLength(1);
     expect(findsOf(slow.log, 'xp_account')).toHaveLength(1);
@@ -227,7 +227,7 @@ describe('[objectstack#42686] expansion reads a target once, and every target at
     const rows: any[] = await failing.engine.find('xp_deal', {
       expand: { owner_id: { object: 'owner_id' }, reviewer_id: { object: 'reviewer_id' }, account_id: { object: 'account_id' } },
       context: CALLER,
-    } as any);
+    });
 
     const d1 = rows.find((r) => r.id === 'd1');
     expect(d1.owner_id).toBe('u1');
@@ -269,21 +269,21 @@ describe('[objectstack#42686] the merged read takes the referenced object\'s sec
   it('one sub-read through the middleware, tagged __expandRead, with the caller\'s context', async () => {
     const { engine } = await bootEngine();
     const judged = installSecurity(engine);
-    await engine.find('xp_deal', { expand: EXPAND, context: CALLER } as any);
+    await engine.find('xp_deal', { expand: EXPAND, context: CALLER });
     expect(judged).toEqual([{ object: 'sys_user', expandRead: true, userId: 'usr_caller' }]);
   });
 
   it('the answer equals expanding each field on its own: refused rows stay bare ids, masked fields stay masked', async () => {
     const together = await bootEngine();
     installSecurity(together.engine);
-    const merged: any[] = await together.engine.find('xp_deal', { expand: EXPAND, context: CALLER } as any);
+    const merged: any[] = await together.engine.find('xp_deal', { expand: EXPAND, context: CALLER });
 
     // The per-field reading: each field expanded by a read of its own.
     const alone = await bootEngine();
     installSecurity(alone.engine);
     const perField: Record<string, any[]> = {};
     for (const [field, ast] of Object.entries(EXPAND)) {
-      perField[field] = await alone.engine.find('xp_deal', { expand: { [field]: ast }, context: CALLER } as any);
+      perField[field] = await alone.engine.find('xp_deal', { expand: { [field]: ast }, context: CALLER });
     }
     expect(findsOf(alone.log, 'sys_user')).toHaveLength(3);
 
