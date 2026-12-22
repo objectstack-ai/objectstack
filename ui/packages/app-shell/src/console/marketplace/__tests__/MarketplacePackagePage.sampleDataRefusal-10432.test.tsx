@@ -30,6 +30,8 @@
  */
 
 import '@testing-library/jest-dom/vitest';
+// The page's source loads this module on demand; loading it here keeps the load out of a case's own time limit.
+import '@objectstack/formula/eval-permissions';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 
