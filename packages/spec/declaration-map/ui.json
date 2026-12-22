@@ -191,6 +191,8 @@
     "MetadataListColumnSchema": "ui/MetadataListColumn",
     "MetadataListView": "ui/MetadataListView",
     "MetadataListViewSchema": "ui/MetadataListView",
+    "NavItemApiDataSource": "ui/NavItemApiDataSource",
+    "NavItemApiDataSourceSchema": "ui/NavItemApiDataSource",
     "NavigationArea": "ui/NavigationArea",
     "NavigationAreaSchema": "ui/NavigationArea",
     "NavigationConfig": "ui/NavigationConfig",

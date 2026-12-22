@@ -307,6 +307,8 @@
     "MetadataListView": "src/ui/view.zod.ts#MetadataListView (type)",
     "MetadataListViewParsed": "src/ui/view.zod.ts#MetadataListViewParsed (type)",
     "MetadataListViewSchema": "src/ui/view.zod.ts#MetadataListViewSchema (const)",
+    "NavItemApiDataSource": "src/ui/page.zod.ts#NavItemApiDataSource (type)",
+    "NavItemApiDataSourceSchema": "src/ui/page.zod.ts#NavItemApiDataSourceSchema (const)",
     "NavigationArea": "src/ui/app.zod.ts#NavigationArea (type)",
     "NavigationAreaParsed": "src/ui/app.zod.ts#NavigationAreaParsed (type)",
     "NavigationAreaSchema": "src/ui/app.zod.ts#NavigationAreaSchema (const)",

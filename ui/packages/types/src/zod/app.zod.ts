@@ -20,9 +20,9 @@ import { z } from 'zod';
 import {
   AppSchema as SpecAppSchema,
   AppContextSelectorSchema as SpecAppContextSelectorSchema,
-  ElementApiDataSourceSchema as SpecElementApiDataSourceSchema,
   I18nLabelSchema as SpecI18nLabelSchema,
   NavigationAreaSchema as SpecNavigationAreaSchema,
+  NavItemApiDataSourceSchema as SpecNavItemApiDataSourceSchema,
   // ⚠️ NOT a crossing, so it stays RAW — see THE IMPORT BOUNDARY below. This is
   // the spec's own refinement FUNCTION, not a schema: `stripImportedDefaults`
   // walks a Zod graph and a refinement has none, and a check that only calls
@@ -329,14 +329,14 @@ const NavigationItemObject = z.looseObject({
   // Visibility & Permissions
   visible: NavigationVisibleSchema.optional().describe("Visibility predicate: a non-blank CEL string or the spec's `{ dialect, source }` envelope (`@objectstack/spec` `EvaluatedExpressionInputSchema`), or a boolean"),
   // objectui#12971: the spec's shared nav-item base declares one API data source
-  // (objectstack#24332, `ElementApiDataSourceSchema` by reference), whose bound
+  // (objectstack#24332, `NavItemApiDataSourceSchema` by reference), whose bound
   // value an entry's `visible` reads as `data`. Taken by reference for the
   // reason `runAction` is declared above: this schema strips unknown keys, so an
   // authored binding would have validated clean and been thrown away. The
   // console reads it (objectui#13029): the shell's navigation `visible`
   // evaluator (`useNavVisibility` in `@object-ui/app-shell`) reads the binding
   // and hides the entry until it answers.
-  dataSource: stripImportedDefaults(SpecElementApiDataSourceSchema).optional().describe("One API data source whose bound value the entry's `visible` reads as `data` (`@objectstack/spec` `ElementApiDataSourceSchema`). The console reads it with the signed-in fetch; the entry stays hidden while the read is pending or after it fails. Only `visible` reads `data`; the label, the target and `children` do not"),
+  dataSource: stripImportedDefaults(SpecNavItemApiDataSourceSchema).optional().describe("One API data source whose bound value the entry's `visible` reads as `data` (`@objectstack/spec` `NavItemApiDataSourceSchema`). The console reads it with the signed-in fetch; the entry stays hidden while the read is pending or after it fails. Only `visible` reads `data`; the label, the target and `children` do not"),
   requiredPermissions: z.array(z.string()).optional().describe('Required permissions'),
   // Runtime capability gates. `NavigationRenderer` has always honoured these
   // and `NavigationItem` has always declared them — only this schema lagged,

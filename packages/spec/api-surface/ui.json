@@ -313,6 +313,8 @@
     "MetadataListView (type)",
     "MetadataListViewParsed (type)",
     "MetadataListViewSchema (const)",
+    "NavItemApiDataSource (type)",
+    "NavItemApiDataSourceSchema (const)",
     "NavigationArea (type)",
     "NavigationAreaParsed (type)",
     "NavigationAreaSchema (const)",

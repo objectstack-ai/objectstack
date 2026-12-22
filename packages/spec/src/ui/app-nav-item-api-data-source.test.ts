@@ -2,7 +2,8 @@
 
 /**
  * [#24332] A navigation entry may declare ONE API data source — the page
- * element's `ElementApiDataSourceSchema`, BY REFERENCE — and its `visible`
+ * element's `ElementApiDataSourceSchema` without `face`
+ * (`NavItemApiDataSourceSchema`, derived from it) — and its `visible`
  * reads the bound value as `data` (shape 1 of the card, the spec half of the
  * objectstack-ai/cloud#3002 letter A sidebar row).
  *
@@ -17,7 +18,9 @@
  * 3. a separator refuses the key with its own prescription;
  * 4. the key is LIVE (#39904): the console's navigation gates read it, so its
  *    describe carries no planned marker and its liveness row is `live`, cites
- *    that reader and warns no author.
+ *    that reader and warns no author;
+ * 5. `face` is refused (#41811): it says what a page element draws before its
+ *    binding answers, and an entry is hidden until then, so nothing reads it.
  *
  * The refusal sentences are the binding's own and are deliberately not pinned
  * as text: each refusal is compared with the page element's answer for the
@@ -26,9 +29,10 @@
 import fs from 'node:fs';
 
 import { describe, it, expect } from 'vitest';
+import { z } from 'zod';
 
-import { AppSchema, NavigationItemSchema, ObjectNavItemSchema } from './app.zod';
-import { ElementApiDataSourceSchema } from './page.zod';
+import { AppSchema, NavigationContributionSchema, NavigationItemSchema, ObjectNavItemSchema } from './app.zod';
+import { ElementApiDataSourceSchema, NavItemApiDataSourceSchema } from './page.zod';
 
 const API_BINDING = { provider: 'api', read: { url: '/api/v1/cloud/home' }, path: 'data.environments' } as const;
 
@@ -131,6 +135,51 @@ describe('navigation item `dataSource` — the page element binding\'s refusals,
   });
 });
 
+describe('navigation item `dataSource` — `face` is a page element\'s key, refused here (#41811)', () => {
+  const FACES = ['quiet', 'panel'] as const;
+  const quiet = { ...API_BINDING, face: 'quiet' };
+  const refusedAt = (r: { success: boolean; error?: { issues: ReadonlyArray<{ code: string; path: PropertyKey[] }> } }) =>
+    r.success ? [] : r.error!.issues.map((i) => `${i.code} @ ${i.path.join('.')}`);
+
+  it.each(BRANCHES)('a `%s` entry refuses either face at `dataSource`', (_name, target) => {
+    for (const face of FACES) {
+      const item = { id: 'nav_environments', label: 'Environments', dataSource: { ...API_BINDING, face }, ...target };
+      expect(refusedAt(NavigationItemSchema.safeParse(item)), face).toEqual(['unrecognized_keys @ dataSource']);
+      // CONTROL: `face` is what is refused; the same entry without it parses.
+      expect(refusedAt(NavigationItemSchema.safeParse({ ...item, dataSource: API_BINDING }))).toEqual([]);
+      // CONTROL: the page element's binding takes the very same value.
+      expect(refusedAt(ElementApiDataSourceSchema.safeParse(item.dataSource)), face).toEqual([]);
+    }
+  });
+
+  it('refuses it at every door: the app\'s navigation, an area\'s, a group\'s child, a contribution', () => {
+    const entry = { id: 'nav_home', type: 'page', pageName: 'environment_home', dataSource: quiet };
+    const group = { id: 'grp_tenancy', type: 'group', label: 'Tenancy', children: [entry] };
+    expect(refusedAt(AppSchema.safeParse(withNav([entry])))).toEqual(['unrecognized_keys @ navigation.0.dataSource']);
+    expect(refusedAt(AppSchema.safeParse(withNav([group])))).toEqual(['unrecognized_keys @ navigation.0.children.0.dataSource']);
+    expect(refusedAt(AppSchema.safeParse({ ...withNav([]), areas: [{ id: 'area_ops', label: 'Ops', navigation: [entry] }] })))
+      .toEqual(['unrecognized_keys @ areas.0.navigation.0.dataSource']);
+    expect(refusedAt(NavigationContributionSchema.safeParse({ app: 'cloud_console', items: [entry] })))
+      .toEqual(['unrecognized_keys @ items.0.dataSource']);
+  });
+
+  it('says why, and never suggests `face` for a near miss', () => {
+    const message = (dataSource: unknown) => NavItemApiDataSourceSchema.safeParse(dataSource).error!.issues[0].message;
+    expect(message(quiet)).toContain('Delete `face`');
+    expect(message({ ...API_BINDING, faces: 'quiet' })).not.toContain('`face`');
+  });
+
+  it('is the page element\'s binding minus `face`, node for node, and publishes no `face`', () => {
+    const { face: _face, ...rest } = ElementApiDataSourceSchema.shape;
+    const nav = NavItemApiDataSourceSchema.shape as Record<string, unknown>;
+    expect(Object.keys(nav).sort()).toEqual(Object.keys(rest).sort());
+    for (const [key, node] of Object.entries(rest)) expect(nav[key], key).toBe(node);
+    const json = z.toJSONSchema(NavItemApiDataSourceSchema) as { properties: Record<string, unknown>; additionalProperties?: unknown };
+    expect(Object.keys(json.properties).sort()).toEqual(['path', 'provider', 'read']);
+    expect(json.additionalProperties).toBe(false);
+  });
+});
+
 describe('a separator refuses `dataSource` with its own prescription', () => {
   it('answers with the separator guidance, not a bare unknown key', () => {
     const r = NavigationItemSchema.safeParse({ type: 'separator', id: 'sep_1', dataSource: API_BINDING });
@@ -156,5 +205,7 @@ describe('navigation item `dataSource` is LIVE — the console reads it (#39904)
     expect(row.evidence).toContain('ui/packages/app-shell/src/hooks/useNavMemberGates.ts');
     expect(row.authorWarn).toBeUndefined();
     expect(row.authorHint).toBeUndefined();
+    // `face` is not a key of this door (#41811), so it carries no row.
+    expect(Object.keys(row.children).sort()).toEqual(['path', 'provider', 'read']);
   });
 });

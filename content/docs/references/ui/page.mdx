@@ -1,7 +1,7 @@
 ---
 title: Page schema — UI Protocol property reference
 navTitle: Page
-description: "Page schemas of the ObjectStack UI Protocol: ElementApiDataSource and 11 more — each property with its type, default and a TypeScript example."
+description: "Page schemas of the ObjectStack UI Protocol: ElementApiDataSource and 12 more — each property with its type, default and a TypeScript example."
 ---
 
 {/* ⚠️  AUTO-GENERATED — DO NOT EDIT. Run build-docs.ts to regenerate. Hand-written docs live in the module folders under content/docs/. */}
@@ -13,8 +13,8 @@ description: "Page schemas of the ObjectStack UI Protocol: ElementApiDataSource 
 ## TypeScript Usage
 
 ```typescript
-import { ElementApiDataSourceSchema, ElementDataSourceSchema, InterfacePageConfigSchema, PageSchema, PageComponentSchema, PageComponentType, PagePrintSchema, PageRecordBindingSchema, PageRegionSchema, PageTemplateSchema, PageTypeSchema, PageVariableSchema } from '@objectstack/spec/ui';
-import type { ElementApiDataSource, ElementDataSource, InterfacePageConfig, Page, PageComponent, PageComponentType, PagePrint, PageRecordBinding, PageRegion, PageTemplate, PageType, PageVariable } from '@objectstack/spec/ui';
+import { ElementApiDataSourceSchema, ElementDataSourceSchema, InterfacePageConfigSchema, NavItemApiDataSourceSchema, PageSchema, PageComponentSchema, PageComponentType, PagePrintSchema, PageRecordBindingSchema, PageRegionSchema, PageTemplateSchema, PageTypeSchema, PageVariableSchema } from '@objectstack/spec/ui';
+import type { ElementApiDataSource, ElementDataSource, InterfacePageConfig, NavItemApiDataSource, Page, PageComponent, PageComponentType, PagePrint, PageRecordBinding, PageRegion, PageTemplate, PageType, PageVariable } from '@objectstack/spec/ui';
 
 // Validate data
 const result = ElementApiDataSourceSchema.parse(data);
@@ -33,7 +33,7 @@ API binding of a page element: `{ provider: 'api', read: { url }, path?, face? }
 | **provider** | `'api'` | ✅ | Binds one same-origin API endpoint — the discriminator of an `api` data source |
 | **read** | `{ url: string; method?: 'GET' }` | ✅ | The read request — the same-origin endpoint the binding reads |
 | **path** | `string` | optional | Dotted path selecting the sub-tree of the response the binding takes, e.g. `data.environments` in a `{ success, data }` envelope; omitted, the binding takes the whole response |
-| **face** | `Enum<'panel' \| 'quiet'>` | optional | What a page element draws in its own place before the binding answers. `panel`, the face when omitted: a loading block while the read is in flight, and an error panel when the binding is refused or the read fails. `quiet`: an inline muted dash (—) in both cases, with no block and no alert, for a small figure inside a line of text (a `stat` keeps its label and hint and draws only its value as the dash); the failure is not dropped, it is the dash's hover title and its screen-reader text, in the page's language. Either way the element's `visibleWhen` is decided once the read answers. A navigation entry draws no face for its binding, so this key changes nothing there. |
+| **face** | `Enum<'panel' \| 'quiet'>` | optional | What a page element draws in its own place before the binding answers. `panel`, the face when omitted: a loading block while the read is in flight, and an error panel when the binding is refused or the read fails. `quiet`: an inline muted dash (—) in both cases, with no block and no alert, for a small figure inside a line of text (a `stat` keeps its label and hint and draws only its value as the dash); the failure is not dropped, it is the dash's hover title and its screen-reader text, in the page's language. Either way the element's `visibleWhen` is decided once the read answers. A navigation entry's `dataSource` does not declare this key and refuses it: the entry is hidden until its read answers. |
 
 ### Nested Shape: `ElementApiDataSource.read`
 
@@ -211,6 +211,28 @@ An any-of group: `{ or: [rule, ...] }` matches a record when ANY of its rules ma
 
 ---
 
+## NavItemApiDataSource
+
+API binding of a navigation entry: `{ provider: 'api', read: { url }, path? }` reads one same-origin endpoint with the console's signed-in fetch and binds the selected value, which the entry's `visible` reads as `data`. The page element's API binding without `face`: the entry is hidden while the read is pending, after it fails, or when `path` selects nothing, so it draws no face.
+
+### Properties
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **provider** | `'api'` | ✅ | Binds one same-origin API endpoint — the discriminator of an `api` data source |
+| **read** | `{ url: string; method?: 'GET' }` | ✅ | The read request — the same-origin endpoint the binding reads |
+| **path** | `string` | optional | Dotted path selecting the sub-tree of the response the binding takes, e.g. `data.environments` in a `{ success, data }` envelope; omitted, the binding takes the whole response |
+
+### Nested Shape: `NavItemApiDataSource.read`
+
+| Property | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| **url** | `string` | ✅ | Same-origin API path the binding reads — it opens with a single `/`, e.g. `/api/v1/cloud/home`. An absolute URL of any scheme, a protocol-relative `//host`, a backslash read as a slash, a space or control character, and a relative path are refused at parse. No credential is written here: the console reads the endpoint with its own signed-in fetch. |
+| **method** | `'GET'` | optional | HTTP method of the read — `GET`, the only method the read of an `api` data source is sent with |
+
+
+---
+
 ## Page
 
 ### Properties
@@ -383,7 +405,7 @@ API binding of a page element: `{ provider: 'api', read: { url }, path?, face? }
 | **provider** | `'api'` | ✅ | Binds one same-origin API endpoint — the discriminator of an `api` data source |
 | **read** | `{ url: string; method?: 'GET' }` | ✅ | The read request — the same-origin endpoint the binding reads |
 | **path** | `string` | optional | Dotted path selecting the sub-tree of the response the binding takes, e.g. `data.environments` in a `{ success, data }` envelope; omitted, the binding takes the whole response |
-| **face** | `Enum<'panel' \| 'quiet'>` | optional | What a page element draws in its own place before the binding answers. `panel`, the face when omitted: a loading block while the read is in flight, and an error panel when the binding is refused or the read fails. `quiet`: an inline muted dash (—) in both cases, with no block and no alert, for a small figure inside a line of text (a `stat` keeps its label and hint and draws only its value as the dash); the failure is not dropped, it is the dash's hover title and its screen-reader text, in the page's language. Either way the element's `visibleWhen` is decided once the read answers. A navigation entry draws no face for its binding, so this key changes nothing there. |
+| **face** | `Enum<'panel' \| 'quiet'>` | optional | What a page element draws in its own place before the binding answers. `panel`, the face when omitted: a loading block while the read is in flight, and an error panel when the binding is refused or the read fails. `quiet`: an inline muted dash (—) in both cases, with no block and no alert, for a small figure inside a line of text (a `stat` keeps its label and hint and draws only its value as the dash); the failure is not dropped, it is the dash's hover title and its screen-reader text, in the page's language. Either way the element's `visibleWhen` is decided once the read answers. A navigation entry's `dataSource` does not declare this key and refuses it: the entry is hidden until its read answers. |
 
 ### Nested Shape: `PageComponent.aria`
 

@@ -452,6 +452,17 @@ describe('objectui#13076 — a `visible` that reads `data` needs a `dataSource`,
     expect(keep(entry)).toEqual(entry);
   });
 
+  it('a `dataSource` that writes the page element\'s `face` is refused by both, with the same issue (objectstack#41811)', () => {
+    for (const entry of [
+      { ...NAV_ENVS, dataSource: { ...DATA_SOURCE, face: 'quiet' } },
+      { id: 'nav_help', type: 'doc', book: 'crm_manual', dataSource: { ...DATA_SOURCE, face: 'quiet' } },
+    ]) {
+      const spec = issues(SpecNavigationItemSchema.safeParse(entry));
+      expect(spec.map((i) => `${i.code} @ ${i.path}`)).toEqual(['unrecognized_keys @ dataSource']);
+      expect(issues(NavigationItemSchema.safeParse(entry))).toEqual(spec);
+    }
+  });
+
   it('CONTROL — an absent `visible` passes both; a boolean `visible` passes the mirror (the `visible: boolean` row)', () => {
     const { visible: _drop, ...absent } = NAV_ENVS;
     expect(SpecNavigationItemSchema.safeParse(absent).success).toBe(true);

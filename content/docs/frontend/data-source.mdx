@@ -317,6 +317,9 @@ provides for it:
   out. A block registration opts into that with `drawsQuietFace: true` and is
   handed `elementApiPending` (typed `ElementApiPending`, from `@object-ui/react`). Either face is
   drawn before `visibleWhen` is decided, because that predicate may read `data`.
+  `face` is a page element's key: a navigation entry's `dataSource` takes the
+  same binding without it and refuses it at parse, because an entry is hidden
+  until its read answers and draws nothing in the meantime.
 - The binding is judged by the spec's own schema before anything is read. An
   absolute or protocol-relative `url`, a credential key, or a `method` other
   than `GET` is refused with the spec's message, and no request is sent.

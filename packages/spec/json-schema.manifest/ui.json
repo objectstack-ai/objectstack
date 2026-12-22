@@ -104,6 +104,7 @@
     "ui/MetadataListCellType",
     "ui/MetadataListColumn",
     "ui/MetadataListView",
+    "ui/NavItemApiDataSource",
     "ui/NavigationArea",
     "ui/NavigationConfig",
     "ui/NavigationContribution",

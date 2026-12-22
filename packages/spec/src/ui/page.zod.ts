@@ -376,6 +376,32 @@ const ELEMENT_API_RESPONSE_PATH_RE = API_RESPONSE_PATH_RE;
 const ELEMENT_API_NO_CREDENTIALS = API_READ_NO_CREDENTIALS;
 
 /**
+ * What an `api` data source answers for a key it does not declare. One table for
+ * both doors, {@link ElementApiDataSourceSchema} and
+ * {@link NavItemApiDataSourceSchema}, so the same mistake reads the same at each.
+ */
+const API_DATA_SOURCE_AUTHORING = {
+  surface: 'this `api` data source',
+  history: 'A key an `api` data source does not declare would otherwise be dropped in silence, '
+    + 'and the endpoint would be read without the setting.',
+  aliases: { response: 'path', select: 'path', dataPath: 'path', responsePath: 'path', fetch: 'read', request: 'read' },
+  guidance: {
+    url: 'Set the URL inside the read block: `read: { url }`.',
+    method: 'Set the method inside the read block: `read: { url, method }`.',
+    write: 'An `api` data source only reads: it declares `read` and no `write`.',
+    object: 'An `api` data source reads an API endpoint, not an object: to read the endpoint, drop '
+      + '`object`. Where the `dataSource` also takes the object binding (a page element\'s does), bind '
+      + 'the object with that instead: drop `provider` and `read` and keep `object`.',
+    headers: ELEMENT_API_NO_CREDENTIALS,
+    credentials: ELEMENT_API_NO_CREDENTIALS,
+    auth: ELEMENT_API_NO_CREDENTIALS,
+    authorization: ELEMENT_API_NO_CREDENTIALS,
+    token: ELEMENT_API_NO_CREDENTIALS,
+    apiKey: ELEMENT_API_NO_CREDENTIALS,
+  },
+};
+
+/**
  * Element API Data Source Schema — the second shape of a page element's
  * `dataSource`, beside {@link ElementDataSourceSchema}'s object binding: the
  * element binds the answer of one same-origin API endpoint instead of the rows
@@ -451,10 +477,11 @@ const ELEMENT_API_NO_CREDENTIALS = API_READ_NO_CREDENTIALS;
  * pending, and on a refused binding or a failed read it stays withheld, because
  * the binding never answers.
  *
- * The one other door that takes this schema by reference, a navigation
- * entry's `dataSource` (`app.zod.ts`), draws nothing for its binding: it reads
- * `data` in its `visible` alone, so `face` changes nothing there, and the key
- * says so.
+ * A navigation entry's `dataSource` (`app.zod.ts`) is the one other door that
+ * takes this binding, and it does not take `face`: an entry is hidden until its
+ * read answers, so there is no place for a face to be drawn. That door declares
+ * {@link NavItemApiDataSourceSchema}, this shape without the key, and refuses it
+ * at parse (#41811).
  *
  * ## Why `ElementDataSourceSchema` is unchanged
  *
@@ -467,26 +494,7 @@ const ELEMENT_API_NO_CREDENTIALS = API_READ_NO_CREDENTIALS;
  * component door, which now arrives as one `invalid_union` whose closest branch
  * the shared union-branch policy renders.
  */
-export const ElementApiDataSourceSchema = lazySchema(() => strictObject({
-  surface: 'this `api` data source',
-  history: 'A key an `api` data source does not declare would otherwise be dropped in silence, '
-    + 'and the endpoint would be read without the setting.',
-  aliases: { response: 'path', select: 'path', dataPath: 'path', responsePath: 'path', fetch: 'read', request: 'read' },
-  guidance: {
-    url: 'Set the URL inside the read block: `read: { url }`.',
-    method: 'Set the method inside the read block: `read: { url, method }`.',
-    write: 'An `api` data source only reads: it declares `read` and no `write`.',
-    object: 'An `api` data source reads an API endpoint, not an object: to read the endpoint, drop '
-      + '`object`. Where the `dataSource` also takes the object binding (a page element\'s does), bind '
-      + 'the object with that instead: drop `provider` and `read` and keep `object`.',
-    headers: ELEMENT_API_NO_CREDENTIALS,
-    credentials: ELEMENT_API_NO_CREDENTIALS,
-    auth: ELEMENT_API_NO_CREDENTIALS,
-    authorization: ELEMENT_API_NO_CREDENTIALS,
-    token: ELEMENT_API_NO_CREDENTIALS,
-    apiKey: ELEMENT_API_NO_CREDENTIALS,
-  },
-}, {
+export const ElementApiDataSourceSchema = lazySchema(() => strictObject(API_DATA_SOURCE_AUTHORING, {
   provider: z.literal('api').describe('Binds one same-origin API endpoint — the discriminator of an `api` data source'),
   read: strictObject({
     surface: 'the `read` request of this `api` data source',
@@ -522,8 +530,35 @@ export const ElementApiDataSourceSchema = lazySchema(() => strictObject({
     .describe('Dotted path selecting the sub-tree of the response the binding takes, e.g. `data.environments` in a `{ success, data }` envelope; omitted, the binding takes the whole response'),
   face: z.enum(['panel', 'quiet'])
     .optional()
-    .describe('What a page element draws in its own place before the binding answers. `panel`, the face when omitted: a loading block while the read is in flight, and an error panel when the binding is refused or the read fails. `quiet`: an inline muted dash (—) in both cases, with no block and no alert, for a small figure inside a line of text (a `stat` keeps its label and hint and draws only its value as the dash); the failure is not dropped, it is the dash\'s hover title and its screen-reader text, in the page\'s language. Either way the element\'s `visibleWhen` is decided once the read answers. A navigation entry draws no face for its binding, so this key changes nothing there.'),
+    .describe('What a page element draws in its own place before the binding answers. `panel`, the face when omitted: a loading block while the read is in flight, and an error panel when the binding is refused or the read fails. `quiet`: an inline muted dash (—) in both cases, with no block and no alert, for a small figure inside a line of text (a `stat` keeps its label and hint and draws only its value as the dash); the failure is not dropped, it is the dash\'s hover title and its screen-reader text, in the page\'s language. Either way the element\'s `visibleWhen` is decided once the read answers. A navigation entry\'s `dataSource` does not declare this key and refuses it: the entry is hidden until its read answers.'),
 }).describe('API binding of a page element: `{ provider: \'api\', read: { url }, path?, face? }` reads one same-origin endpoint with the console\'s signed-in fetch and binds the selected value, which the element reads as `data` in its expression holes and its `visibleWhen`. The console renders it on every page element: the value is `data` on that element and on every element nested inside it, the element\'s `visibleWhen` is decided once the read answers, and while the read is in flight, or when the binding is refused or the read fails, the element draws a loading or error panel instead, or an inline dash with `face: \'quiet\'`. The console\'s generic `stat`, `usage-bar` and `checklist` blocks are built to take it.'));
+
+/**
+ * The API binding of a navigation entry (`dataSource` on the shared nav base,
+ * `app.zod.ts`): {@link ElementApiDataSourceSchema} without `face` (#41811).
+ *
+ * `face` says what a page element draws in its own place before the binding
+ * answers. A navigation entry draws nothing for its binding: it is hidden until
+ * the read answers, and its `visible` then reads the value. Accepting the key
+ * there would be a declaration nothing enforces (ADR-0049), so this door refuses
+ * it, with the reason.
+ *
+ * The rest is DERIVED, never restated: every other key is the page element's own
+ * schema node, so both doors take and refuse the same `provider`, `read` and
+ * `path`, and a key added to the element's binding flows in here. A key only a
+ * page element can honour is dropped here as `face` is. The error map is rebuilt
+ * over the narrowed shape, because the one `.omit()` inherits would still offer
+ * `face` as a suggestion (`ObjectUserFiltersSchema` in `view.zod.ts` does the same).
+ */
+export const NavItemApiDataSourceSchema = lazySchema(() => strictObject({
+  ...API_DATA_SOURCE_AUTHORING,
+  guidance: {
+    ...API_DATA_SOURCE_AUTHORING.guidance,
+    face: '`face` says what a page element draws while its binding loads or after it fails. A navigation '
+      + 'entry draws nothing for its binding: it stays hidden until the read answers. Delete `face`.',
+  },
+}, ElementApiDataSourceSchema.omit({ face: true }).shape)
+  .describe('API binding of a navigation entry: `{ provider: \'api\', read: { url }, path? }` reads one same-origin endpoint with the console\'s signed-in fetch and binds the selected value, which the entry\'s `visible` reads as `data`. The page element\'s API binding without `face`: the entry is hidden while the read is pending, after it fails, or when `path` selects nothing, so it draws no face.'));
 
 /**
  * Page Component Schema
@@ -2273,6 +2308,8 @@ export type PageRecordBindingParsed = z.infer<typeof PageRecordBindingSchema>;
  * ADR-0122).
  */
 export type ElementApiDataSource = z.input<typeof ElementApiDataSourceSchema>;
+/** The API binding of a navigation entry: {@link ElementApiDataSource} without `face`. One shape, as that one is. */
+export type NavItemApiDataSource = z.input<typeof NavItemApiDataSourceSchema>;
 export type InterfacePageConfig = z.input<typeof InterfacePageConfigSchema>;
 /** Post-parse shape of {@link InterfacePageConfig} — defaults applied, transforms run (ADR-0122). */
 export type InterfacePageConfigParsed = z.infer<typeof InterfacePageConfigSchema>;

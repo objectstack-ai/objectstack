@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { SnakeCaseIdentifierSchema } from '../shared/identifiers.zod';
 import { EvaluatedExpressionInputSchema } from '../shared/expression.zod';
 import { I18nLabelSchema } from './i18n.zod';
-import { ElementApiDataSourceSchema } from './page.zod';
+import { NavItemApiDataSourceSchema } from './page.zod';
 import { strictObject, type StrictObjectOptions } from '../shared/strict-object';
 import { lazySchema } from '../shared/lazy-schema';
 import { MetadataProtectionFields } from '../kernel/metadata-protection.zod';
@@ -479,23 +479,25 @@ const BaseNavItemSchema = z.object({
   visible: EvaluatedExpressionInputSchema.optional().describe('Visibility predicate (CEL). e.g. P`\'org_admin\' in current_user.positions`. An entry that declares `dataSource` reads that binding\'s selected value here as `data`, e.g. `data.total == 1`, and is hidden until that read answers; an entry with no `dataSource` has no `data` to read, and a `visible` that reads `data` there is refused at parse: declare `dataSource` on the entry, or drop the `data.*` read.').meta({ title: 'Visible' }),
 
   /**
-   * One API data source for this entry — the page element's API binding,
-   * {@link ElementApiDataSourceSchema}, BY REFERENCE (#24332 shape 1, the spec
-   * half of the objectstack-ai/cloud#3002 letter A sidebar row):
+   * One API data source for this entry — the page element's API binding without
+   * its `face`, {@link NavItemApiDataSourceSchema}, derived from it (#24332
+   * shape 1, the spec half of the objectstack-ai/cloud#3002 letter A sidebar row):
    * `{ provider: 'api', read: { url }, path? }` reads one same-origin endpoint
    * with the console's signed-in fetch and binds the value `path` selects, which
    * this entry's `visible` reads as `data`.
    *
    * ## One binding, not a second one
    *
-   * Referenced, never restated: the accept set and every refusal are the page
-   * element's — `read.url` a same-origin API path (an absolute URL of any
-   * scheme, `//host`, a backslash read as a slash and a relative path are
-   * refused at parse), `method` `GET` alone, no credential key (`headers`,
+   * Derived, never restated: `provider`, `read` and `path`, and every refusal
+   * of theirs, are the page element's — `read.url` a same-origin API path (an
+   * absolute URL of any scheme, `//host`, a backslash read as a slash and a
+   * relative path are refused at parse), `method` `GET` alone, no credential key (`headers`,
    * `token`, … are refused with the prescription to delete them), no `write`
    * block, and an unknown key refused rather than dropped. The refusal text is
    * therefore the binding's own, which names a page element; that wording is
-   * `page.zod.ts`'s to change, for both doors at once.
+   * `page.zod.ts`'s to change, for both doors at once. The one key this door
+   * does not take is `face`, which says what a page element draws before its
+   * binding answers: an entry is hidden until then, so it is refused at parse.
    *
    * The object binding (`ElementDataSourceSchema`, `page.zod.ts`) is NOT admitted: the
    * pull is one control-plane reading (how many environments the active
@@ -528,8 +530,8 @@ const BaseNavItemSchema = z.object({
    * hidden. The liveness row is `liveness/app.json` →
    * `navigation.children.dataSource` (`live`).
    */
-  dataSource: ElementApiDataSourceSchema.optional().describe(
-    'One API data source for this navigation entry, the page element\'s API binding by reference: `{ provider: \'api\', read: { url }, path? }` reads one same-origin endpoint with the console\'s signed-in fetch and binds the value `path` selects, which this entry\'s `visible` reads as `data` (e.g. `data.total == 1`). Only `visible` reads it: `label` and the target keys (`recordId`, `filters`, `params`) take no `data` read, and the binding is not published to `children`. The same refusals as the page element\'s binding apply: `read.url` must be a same-origin API path, `method` is `GET` alone, and no credential key is written. The console reads the binding and hides the entry while the read is pending, after it fails, or when `path` selects nothing.',
+  dataSource: NavItemApiDataSourceSchema.optional().describe(
+    'One API data source for this navigation entry, the page element\'s API binding without its `face`: `{ provider: \'api\', read: { url }, path? }` reads one same-origin endpoint with the console\'s signed-in fetch and binds the value `path` selects, which this entry\'s `visible` reads as `data` (e.g. `data.total == 1`). Only `visible` reads it: `label` and the target keys (`recordId`, `filters`, `params`) take no `data` read, and the binding is not published to `children`. The same refusals as the page element\'s binding apply: `read.url` must be a same-origin API path, `method` is `GET` alone, and no credential key is written. The console reads the binding and hides the entry while the read is pending, after it fails, or when `path` selects nothing, so there is no `face` to set: that key is refused here.',
   ).meta({ title: 'Data Source' }),
 
   /** Permissions required to see/access this navigation item */
