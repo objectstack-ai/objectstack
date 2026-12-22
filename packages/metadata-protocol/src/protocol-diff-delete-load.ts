@@ -56,6 +56,7 @@ import { isPairRowRemoval } from './protocol-packaged-base-refusal.js';
 import { canonicalMetaType, canonicalizeMetaRequestType } from './protocol-meta-type-schema.js';
 import { boundPackageOf, servesSealedOverrideRow } from './protocol-package-bindings.js';
 import { OBJECT_EXTENSION_TYPE, serveUnreadableStoredObjectExtension, storedKernelObjectExtensionLine, storedObjectExtensionInvalidLine, storedObjectExtensionNotRegisteredLine, storedObjectExtensionRefusals, unreadableStoredObjectExtensionReason, type ObjectExtensionRegistry, type StoredObjectExtensionRefusal } from './protocol-object-extension-item.js';
+import { accessKeyServingPhrase } from './protocol-stored-access-key.js';
 import { POSITION_EXTENSION_TYPE, serveUnreadableStoredPositionExtension, unreadableStoredPositionExtensionReason, type PositionExtensionRegistry } from './protocol-position-extension-item.js';
 import { PERMISSION_EXTENSION_TYPE, serveUnreadableStoredPermissionExtension, unreadableStoredPermissionExtensionReason, type PermissionExtensionRegistry } from './protocol-permission-extension-item.js';
 import { isPairAdjustmentType } from './unreadable-pair-row-body.js';
@@ -1825,7 +1826,7 @@ export class ProtocolDiffDeleteLoadFacet {
                         // not take, whichever door refused it: the object-shaped
                         // lines below would name the wrong consequence and route.
                         console.error(storedObjectExtensionNotRegisteredLine(
-                            String(record.name), boundPackageOf(record.package_id), e, extensionRefusals,
+                            String(record.name), boundPackageOf(record.package_id), e, extensionRefusals, accessKeyServingPhrase(e),
                         ));
                     } else if (isObjectFieldTypeRefused(e)) {
                         // [#16319] `error`, not `warn` — the AGENTS.md
