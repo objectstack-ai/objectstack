@@ -186,13 +186,13 @@ async function askSession(
   // UNAUTHENTICATED), as `getSession()` reads it: a signed-out answer.
   if (!token && res.status === 401) return { ok: true, body: null };
   if (!res.ok) return { ok: false, serverFault: isServerFault(res.status) };
-  // Read before it is parsed: a body cut off on the way rejects here, as a
-  // network error, and is not an answer that names no user.
-  const text = await res.text();
   try {
-    return { ok: true, body: JSON.parse(text) };
-  } catch {
-    return { ok: true, body: null };
+    return { ok: true, body: await res.json() };
+  } catch (err) {
+    // Not JSON: an answer that names no user. Anything else is a body cut off
+    // on the way, a network error, and says nothing about the token.
+    if ((err as Error).name === 'SyntaxError') return { ok: true, body: null };
+    throw err;
   }
 }
 

@@ -1002,13 +1002,12 @@ export function createAuthClient(config: AuthClientConfig): AuthClient {
             ...(signal ? { signal } : {}),
           });
           if (resp.ok) {
-            // Read before it is parsed: a body cut off on the way is a network
-            // error, and must not read as "no session".
-            const text = await resp.text();
-            let body = null as { user?: AuthUser; session?: AuthClientSession } | null;
-            try {
-              body = JSON.parse(text) as typeof body;
-            } catch { /* not JSON: it names no user */ }
+            const body = (await resp.json().catch((err: Error) => {
+              // Not JSON names no user; a body cut off on the way is a network
+              // error, and must not read as "no session".
+              if (err.name === 'SyntaxError') return null;
+              throw err;
+            })) as { user?: AuthUser; session?: AuthClientSession } | null;
             if (body?.user && body?.session) {
               if (body.session.token) TokenStorage.set(body.session.token);
               else TokenStorage.clear();
