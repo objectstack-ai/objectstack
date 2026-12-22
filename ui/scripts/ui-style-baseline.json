@@ -86,7 +86,7 @@
       "packages/app-shell/src/views/metadata-admin/inspectors/FlowEdgeInspector.tsx": 13,
       "packages/app-shell/src/views/metadata-admin/inspectors/FlowExprIssue.tsx": 2,
       "packages/app-shell/src/views/metadata-admin/inspectors/FlowFieldHelp.tsx": 2,
-      "packages/app-shell/src/views/metadata-admin/inspectors/FlowKeyValueField.tsx": 6,
+      "packages/app-shell/src/views/metadata-admin/inspectors/FlowKeyValueField.tsx": 5,
       "packages/app-shell/src/views/metadata-admin/inspectors/FlowNodeConfigField.tsx": 8,
       "packages/app-shell/src/views/metadata-admin/inspectors/FlowNodeInspector.tsx": 8,
       "packages/app-shell/src/views/metadata-admin/inspectors/FlowObjectListField.tsx": 12,

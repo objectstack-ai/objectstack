@@ -47,7 +47,7 @@ function messageOf(call: () => void): string {
  * name, a package name, or a tracker id. The rationale for each rule stays in
  * the module's docblock, out of the runtime string.
  */
-const NAMES_CODE = /MetadataClient|MetadataService|importObjectDraft|@objectstack|objectstack#|objectui#|#\d+/;
+const NAMES_CODE = /MetadataClient|MetadataService|@objectstack|objectstack#|objectui#|#\d+/;
 
 describe('assertObjectMetadataWritable — the four states of an unusable target', () => {
   // The four states the contract distinguishes, each measured against
@@ -92,7 +92,7 @@ describe('assertObjectMetadataWritable — the four states of an unusable target
   it('reads the same at every door and names no code (objectui#11785)', () => {
     const body = objectWith({ owner: { type: 'lookup', label: 'Owner' } });
     const at = (door: string) => messageOf(() => assertObjectMetadataWritable('object', body, door));
-    expect(at('MetadataClient.save')).toBe(at('importObjectDraft'));
+    expect(at('MetadataClient.save')).toBe(at('MetadataService'));
     expect(at('MetadataClient.save')).not.toMatch(NAMES_CODE);
   });
 });

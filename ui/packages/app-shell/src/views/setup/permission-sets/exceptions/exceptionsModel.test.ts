@@ -1,7 +1,7 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, expect, it } from 'vitest';
-import { exceptionHolderCount, exceptionRowsOf, isRowOfSet, missingForAdd, planException, planReAdd } from './exceptionsModel';
+import { exceptionHolderCount, exceptionRowsOf, isLegacyOpenEnded, isRowOfSet, missingForAdd, orderRows, planException, planReAdd } from './exceptionsModel';
 
 const NOW = Date.parse('2026-12-14T03:00:00.000Z');
 const DAY = 24 * 60 * 60 * 1000;
@@ -28,6 +28,24 @@ describe('personal exceptions model (objectstack#41281)', () => {
 
   it('counts people holding an exception now: not scheduled, ended or system rows, each person once', () => {
     expect(exceptionHolderCount(rows, NOW)).toBe(1);
+  });
+
+  it('only a legacy row is missing an end: not one the account was created with, by the server’s record alone', () => {
+    const open = { permission_set: 's', organization_id: 'o', granted_by: 'adm' };
+    const kinds = exceptionRowsOf({
+      data: [
+        { ...open, id: 'created', user_id: 'u1', granted_at_account_creation: true },
+        { ...open, id: 'dated', user_id: 'u2', valid_until: iso(NOW + DAY) },
+        { ...open, id: 'legacy', user_id: 'u3' },
+        { ...open, id: 'legacy-null', user_id: 'u4', granted_at_account_creation: null },
+        { ...open, id: 'system', user_id: 'u5', granted_by: null },
+      ],
+    });
+    expect(kinds.filter(isLegacyOpenEnded).map((r) => r.id)).toEqual(['legacy', 'legacy-null']);
+    // Missing an end first, then the soonest end, then no end by design, then the system's.
+    expect(orderRows(kinds).map((r) => r.id)).toEqual(['legacy', 'legacy-null', 'dated', 'created', 'system']);
+    // Still an exception, as the served count reads it.
+    expect(exceptionHolderCount(kinds, NOW)).toBe(4);
   });
 
   it('a row naming another package’s set of the same name is not this set’s', () => {

@@ -1305,6 +1305,20 @@ export interface UndoableOperation {
   undoData: Record<string, unknown>;
   /** Data needed to redo: for create=newData, for update=newData, for delete=recordId */
   redoData: Record<string, unknown>;
+  /**
+   * For `update`: the record's version (`updated_at`) with this operation
+   * applied, as its write answered it. Undo sends it as `If-Match`, so a later
+   * change to the record refuses the undo instead of being overwritten
+   * (objectstack#42809). Absent when the write answered none: the undo is then
+   * sent unguarded.
+   */
+  version?: string;
+  /**
+   * For `update`: the record's version without this operation, as the record
+   * carried it before the write. Once the operation is undone it is the version
+   * the undo answered, and redo sends it as `If-Match`.
+   */
+  priorVersion?: string;
 }
 
 /**

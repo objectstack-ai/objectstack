@@ -824,9 +824,11 @@ drive this MCP server. Same word, different layer.
 - **Action bodies run as trusted app code** once invoked (the `ai.exposed`
   gate and `requiredPermissions` are checked at *invoke* time). Treat writing
   an action as a code-review-worthy act — that's the real security boundary.
-- An action can also declare `ai.requiresConfirmation`; destructive-looking
-  actions (`confirmText`, danger variants) are listed with
-  `requiresConfirmation: true` by default, so a client asks its human first.
+- An action can also declare `ai.requiresConfirmation`. Without it, an action
+  with `mode: 'delete'` or `variant: 'danger'` is listed with
+  `requiresConfirmation: true`: a hint for the client to ask its human first,
+  not a refusal by the server. `confirmText` alone does not count, so declare
+  `ai.requiresConfirmation: true` on an action that must not run unasked.
 - **A person confirms a declared-gated action, in the client or in the app.**
   When the author declared `ai.requiresConfirmation: true`, the agent's call
   on `run_action` or `resume_run` runs only once the person the agent acts for
