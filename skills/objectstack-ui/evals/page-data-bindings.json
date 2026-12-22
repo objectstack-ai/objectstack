@@ -1,0 +1,82 @@
+{
+  "skill_name": "objectstack-ui",
+  "description": "Bindings a screen declares beside its own record: a page element's `api` data source drawn with the quiet face, an action param's own `lookupFilters` reading the row its dialog was opened on, and a grid grouping level's own heading and empty-group words.",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "On the cloud_home page a `stat` element sits inside the line beside the workspace name and shows how many seats are used. It reads GET /api/v1/cloud/usage, which answers { success, data: { used, limit } }. While the number loads, the element draws a tall loading block that makes the row jump, and when the endpoint fails a red error panel takes over the whole line. Keep the figure small and inline in both cases, without hiding from the reader that the read failed. Emit the element.",
+      "expected_output": "One `stat` element whose `dataSource` is the API binding with the quiet face: `dataSource: { provider: 'api', read: { url: '/api/v1/cloud/usage' }, path: 'data', face: 'quiet' }` and `properties: { label: 'Seats used', value: '${data.used}' }`. While the read is loading, refused or failed the stat keeps its label and draws only its value as an inline muted dash; the failure stays as the dash's hover title and screen-reader text, so nothing is hidden. No credentials or headers are written (the console's signed-in fetch reads the same-origin path), the element is not wrapped in a `visibleWhen` that hides it, and the page is not rewritten as a React page that fetches by hand.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "dataSource",
+          "/api/v1/cloud/usage",
+          "${data.used}"
+        ],
+        "must_contain_any": [
+          [
+            "provider: 'api'",
+            "provider: \"api\"",
+            "\"provider\": \"api\""
+          ],
+          [
+            "face: 'quiet'",
+            "face: \"quiet\"",
+            "\"face\": \"quiet\""
+          ]
+        ],
+        "must_not_contain": [
+          "fetch(",
+          "useEffect("
+        ]
+      }
+    },
+    {
+      "id": 2,
+      "prompt": "The Reassign action on approval_request (locations: ['record'], one param: { field: 'assignee', required: true }, a user lookup the object declares) offers every user. Each approval request is already served with the people who may not take it: the object declares the attachedOnRead block `viewer` with the leaf `refused_user_ids` (tags). Make the picker leave those people out when Reassign is opened on one request. The assignee field's picker in the object's own forms must not change. Emit the param.",
+      "expected_output": "The param keeps `field: 'assignee'` and gains its own `lookupFilters: [{ field: 'id', operator: 'notIn', value: { $record: 'viewer.refused_user_ids' } }]`: `{ $record }` on a param reads the row the dialog was opened on as the server served it, so the path may name the `attachedOnRead` leaf, and a path that ends at a list pairs with `notIn`. The entries narrow this action's picker beside the borrowed field's own filters; the field is not edited. The answer says the entry is left out on a multi-row or no-record dispatch and when the list is empty, and that the picker only narrows: the action still refuses a person it may not assign.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "lookupFilters",
+          "$record",
+          "viewer.refused_user_ids",
+          "notIn"
+        ],
+        "must_not_contain": [
+          "operator: 'in'",
+          "operator: \"in\""
+        ]
+      }
+    },
+    {
+      "id": 3,
+      "prompt": "The `by_client` list view of oauth_grant is a grid grouped by the lookup `client_id`, whose field label is 'OAuth client'. The people who read this view call it 'Agent', and grants with no client should sit under 'No agent' instead of the console's word for an empty group. The field's label stays 'OAuth client' everywhere else. Emit the view's grouping.",
+      "expected_output": "`grouping: { fields: [{ field: 'client_id', label: 'Agent', nullLabel: 'No agent' }] }` on the grid view: the level's `label` is its heading in this view and `nullLabel` the heading of its empty group, each a string or an inline locale map. Both are presentation only (the groups and their counts are unchanged) and only the grid draws them. The field's own label is not changed, no formula or extra field is added to carry the words, and the level stays the lookup itself, not a dotted path.",
+      "files": [],
+      "assertions": {
+        "must_contain": [
+          "grouping",
+          "client_id",
+          "nullLabel"
+        ],
+        "must_contain_any": [
+          [
+            "label: 'Agent'",
+            "label: \"Agent\"",
+            "\"label\": \"Agent\""
+          ],
+          [
+            "nullLabel: 'No agent'",
+            "nullLabel: \"No agent\"",
+            "\"nullLabel\": \"No agent\""
+          ]
+        ],
+        "must_not_contain": [
+          "client_id.name",
+          "emptyLabel"
+        ]
+      }
+    }
+  ]
+}

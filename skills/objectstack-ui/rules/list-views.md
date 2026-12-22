@@ -13,7 +13,7 @@
 
 Views ship **inside a `defineView` container** — one per object, aggregating
 the default `list` and named `listViews`. The loader
-expands it into `<object>.<key>` view items that power the view switcher.
+expands it into `<object>.<key>` view items for the view switcher.
 
 <!-- os:check -->
 ```typescript
@@ -25,7 +25,7 @@ export const CaseViews = defineView({
   list: { label: 'All Cases', type: 'grid', data, columns: ['subject', 'status'] },
   listViews: {
     open: { label: 'Open', type: 'grid', data, columns: ['subject', 'status'],
-            filter: [{ field: 'status', operator: 'equals', value: 'open' }] },
+      filter: [{ field: 'status', operator: 'equals', value: 'open' }] },
   },
 });
 ```
@@ -40,18 +40,16 @@ data: { provider: 'object', object: 'support_case' }
 data: { provider: 'value', items: [...] }
 ```
 
-> Use `provider: 'object'` for an ObjectStack-managed object. A view never calls an API: an API read is a
+> `provider: 'object'` is an ObjectStack-managed object. A view never calls an API: an API read is a
 > page element's `dataSource` binding.
 
 ### Columns
 
 ```typescript
 columns: ['subject', 'status', 'priority', 'owner_id', 'due_date']
-
 columns: [
   { field: 'subject', link: true, width: 300 },
-  { field: 'status',  width: 120, align: 'center' },
-  { field: 'priority' },
+  { field: 'status', width: 120, align: 'center' },
   { field: 'due_date', sortable: true, summary: 'min' },  // plain enum value
 ]
 ```
@@ -59,7 +57,7 @@ columns: [
 ### Column Features
 
 | Property | Purpose |
-|:---------|:--------|
+|:--|:--|
 | `field` | Field name (snake_case) — **required** |
 | `label` | Display label override |
 | `width` | Pixel width |
@@ -68,7 +66,7 @@ columns: [
 | `pinned` | Freeze column: `left` / `right` |
 | `sortable` | Allow sorting |
 | `resizable` | Allow resizing |
-| `link` | Make this the primary navigation link |
+| `link` | The primary navigation link |
 | `summary` | Footer aggregation: `count`, `sum`, `avg`, `min`, `max`, etc. |
 
 6–8 visible columns is plenty (`hidden` the rest); the name/subject column
@@ -76,11 +74,11 @@ carries `link: true`.
 
 A `select` badge is coloured only when its option declares `color` (`{ value: 'won', label: 'Won',
 color: 'green' }`): `gray`, `red`, `orange`, `yellow`, `green`, `blue`, `indigo`, `purple`, `pink`
-or a `#` hex. Any other option renders neutral.
+or a `#` hex.
 
 **Inline editing is on by default**, under the permission gate: a user who may
-`update` the object edits a cell in place. A list whose records are read-only
-by nature — a log, an audit trail, a history, a report roll-up — declares
+`update` the object edits a cell in place. A list read-only by nature (a log, an audit trail, a history, a report
+roll-up) declares
 `userActions: { editInline: false }`.
 
 ### Filtering
@@ -95,7 +93,7 @@ filter: [
     { field: 'status', operator: 'equals', value: 'open' },
     { field: 'priority', operator: 'equals', value: 'urgent' },
   ] },
-  { field: 'owner_id', operator: 'equals', value: '{current_user_id}' },   // … AND mine: the record owner (objectstack-data § Relationship Patterns)
+  { field: 'owner_id', operator: 'equals', value: '{current_user_id}' },  // … AND mine: the record owner (objectstack-data § Relationship Patterns)
 ]
 ```
 
@@ -117,9 +115,9 @@ user combines at runtime:
 
 ```typescript
 userFilters: {
-  element: 'dropdown',              // 'dropdown' | 'tabs' ('toggle' is deprecated)
+  element: 'dropdown',  // 'dropdown' | 'tabs' ('toggle' is deprecated)
   fields: [
-    { field: 'status' },            // options/labels inferred from field def
+    { field: 'status' },  // options/labels inferred from field def
     { field: 'priority', showCount: true },
   ],
 },
@@ -135,8 +133,8 @@ appearance: { allowedVisualizations: ['grid', 'kanban', 'gallery'] },  // one en
 - **On an object list view (`*.view.ts` `list` / `listViews`), only
   `element: 'dropdown'` (value chips) is allowed — `tabs` is page-only**, a
   parse error: the saved-view switcher owns the tab bar.
-- **Omit `userFilters` when unsure — omission means a clean toolbar.**
-- `userFilters: { element: 'dropdown' }` (no `fields`) is valid shorthand:
+- **Omit `userFilters` when unsure: a clean toolbar.**
+- `userFilters: { element: 'dropdown' }` (no `fields`) is shorthand:
   the renderer fills the field list from the object's select/boolean fields.
 
 ### Toolbar Search (`searchableFields`, ADR-0061)
@@ -159,7 +157,7 @@ const triage: ListView = {
 **What the object allows**, resolved server-side:
 
 | The object … | The allowed set is |
-|:-------------|:-------------------|
+|:--|:--|
 | declares `searchableFields` | **that list, verbatim** — any stored field type |
 | declares nothing | the auto-default: the name field + the text-like columns (`text` / `email` / `phone` / `url` / `autonumber` / `textarea` / `markdown` / `select`) + every field marked `searchable: true`, of any type except `secret` / `password` / `vector` or a virtual `formula` |
 
@@ -174,14 +172,12 @@ The client sends this list verbatim as the `$searchFields` override and the
 ingress gate refuses any entry outside the allowed set before the engine runs.
 
 | What you write on the view | `os validate` | Toolbar search at runtime |
-|:---------------------------|:--------------|:--------------------------|
+|:--|:--|:--|
 | a subset of the allowed set | clean | scans exactly those columns |
 | key omitted | clean | scans the object's full allowed set |
 | `searchableFields: []` | clean | **identical to omitting it**: it scans MORE than `["subject"]` would |
 | a renamed / mistyped column, or a dotted path (`account_id.name`) | `searchable-field-unknown` | `400 INVALID_FIELD` |
 | a real column outside the allowed set, or a virtual `formula` column | `searchable-field-unsearchable` | `400 INVALID_FIELD` |
-
-Both fail `os validate`.
 
 To remove the search box instead: `userActions: { search: false }` on the list.
 
@@ -191,11 +187,7 @@ and narrow to that.
 ### Sorting
 
 ```typescript
-// `order` is required.
-sort: [
-  { field: 'priority', order: 'desc' },
-  { field: 'created_at', order: 'asc' },
-]
+sort: [{ field: 'priority', order: 'desc' }, { field: 'created_at', order: 'asc' }]  // `order` is required
 ```
 
 ### Grouping
@@ -211,16 +203,19 @@ JSON-stored (`json`, `address`, …) or `formula` field is refused at validate a
 publish (`list-view-group-field-ungroupable`; show it as a column).
 A dotted path (`account.name`) is refused there, at a gallery's levels and at
 a kanban's first level, its swimlane (`list-view-field-dotted`): group by the
-lookup `account` itself, a group per related record under its title:
+lookup `account` itself, a group per related record under its title.
+A level's `label` is its heading in this view (default: the field's label),
+`nullLabel` the empty group's (default: the console's empty word): I18nLabels
+(string or inline locale map), display only (same groups and counts), drawn
+by the grid; a kanban or gallery view ignores both:
 
 ```typescript
 grouping: { fields: [
   { field: 'stage' },
   { field: 'period_label', orderBy: 'period_start', order: 'desc' },  // newest first
+  { field: 'account', label: 'Customer', nullLabel: 'No customer' },
 ] },
 ```
-
----
 
 ## Configuring Kanban Views
 
@@ -241,7 +236,7 @@ const board: ListView = {
     summary: { type: 'sum', field: 'estimate_hours' },  // each lane's foot statistic
     showFieldLabels: false,  // default true: cards name each field
     hideEmptyFields: false,  // default true: cards drop an empty field
-    columns: ['title', 'owner_id', 'priority'],   // fields shown on each card
+    columns: ['title', 'owner_id', 'priority'],  // fields shown on each card
     cardFooter: { comments: true, attachments: true },
   },
   sort: [{ field: 'priority', order: 'desc' }],
@@ -273,18 +268,16 @@ convert or replace THAT view.
 
 **A board over a field added in the same change opens empty.** Adding a field
 writes nothing into existing rows, so when `kanban.groupByField` is a `select`
-created in this change every pre-existing record lands in the trailing
+created in this change every existing record lands in the trailing
 `Uncategorized` lane: one empty lane per option, under a non-zero record
-count. That is the renderer's correct fallback, not lost data, and the
-hand-over says so instead of "the board is ready": (a) the existing records
+count. That is the renderer's fallback, not lost data, and the
+hand-over says so, not "the board is ready": (a) they
 are all in the last `Uncategorized` lane, scroll right; (b) dragging a card
 out of it onto a real lane writes the field, or edit them from the list; (c) a
 runtime-token (`current_user`) or CEL `defaultValue` is applied on INSERT, but
 on a SQL datasource a LITERAL `defaultValue` becomes the added column's
-DEFAULT, so there the existing rows read it and land in its lane. The same is
+DEFAULT, so there existing rows read it and land in its lane. The same is
 owed when an existing list is converted into a board over a just-added field.
-
----
 
 ## Configuring Gantt Views
 
@@ -298,7 +291,7 @@ import type { ListView } from '@objectstack/spec/ui';
 const timeline: ListView = {
   type: 'gantt',
   data: { provider: 'object', object: 'project_task' },
-  columns: ['name', 'owner_id', 'status'],   // left-pane tree columns
+  columns: ['name', 'owner_id', 'status'],  // left-pane tree columns
   gantt: {
     startDateField: 'start_date',
     endDateField: 'end_date',
@@ -312,8 +305,6 @@ const timeline: ListView = {
 
 Rows with children (or `type: 'summary'`) are **summary bars**: dragged as a
 group, **no resize handles**. Leaf tasks resize unless `locked: true`.
-
----
 
 ## Forms
 
