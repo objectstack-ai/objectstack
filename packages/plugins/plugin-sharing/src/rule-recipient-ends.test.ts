@@ -31,6 +31,7 @@ const POSITION = 'admin';
 const DECLARED = 'qa_ends_declared';
 const STORED = 'srule_ends_stored';
 const QUEUED = 'srule_ends_queue';
+const UNIT = 'srule_ends_unit';
 const ALL_RULES = [DECLARED, QUEUED, STORED].sort();
 const ORG = 'org_ends';
 const SYSTEM = { isSystem: true, tenantId: ORG } as const;
@@ -191,6 +192,35 @@ describe.each<Posture>(['single', 'group', 'isolated'])('a rule\'s grant ends wi
       await ruleRegrantQueue.whenIdle();
       expect(await t.heldBy('u_role')).toEqual(ALL_RULES);
       expect(await t.heldBy('u_assigned')).toEqual(ALL_RULES);
+    } finally {
+      await t.shutdown();
+    }
+  }, 60_000);
+
+  it('when a system write moves a business-unit member row to another organization, and returns when it is moved back', async () => {
+    const t = await seeded(posture);
+    try {
+      await t.ql.insert('sys_organization', { id: 'org_other', name: 'org_other', slug: 'org-other' }, { context: { isSystem: true } } as never);
+      await t.insert('sys_business_unit', { id: 'bu_ends', name: 'bu_ends', active: true, organization_id: ORG });
+      await t.insert('sys_business_unit_member', { id: 'bum_ends', business_unit_id: 'bu_ends', user_id: 'u_plain', organization_id: ORG });
+      await t.insert('sys_sharing_rule', {
+        id: UNIT, name: UNIT, label: UNIT, object_name: DEAL, criteria_json: JSON.stringify({ region: 'eu' }),
+        recipient_type: 'business_unit', recipient_id: 'bu_ends', access_level: 'read', active: true, organization_id: ORG,
+      });
+      await ruleRegrantQueue.whenIdle();
+      expect(await t.heldBy('u_plain')).toEqual([UNIT]);
+
+      // The patch carries the organization column and nothing else.
+      const move = (organization_id: string) =>
+        t.ql.update('sys_business_unit_member', { id: 'bum_ends', organization_id }, { context: { isSystem: true } } as never);
+      await move('org_other');
+      expect(await t.heldBy('u_plain')).toEqual([]);
+      expect(await t.heldBy('u_role')).toEqual(ALL_RULES);
+      expect(await t.manualHeldBy('u_role')).toBe(1);
+
+      await move(ORG);
+      await ruleRegrantQueue.whenIdle();
+      expect(await t.heldBy('u_plain')).toEqual([UNIT]);
     } finally {
       await t.shutdown();
     }

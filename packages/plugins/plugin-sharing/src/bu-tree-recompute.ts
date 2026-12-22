@@ -140,12 +140,14 @@ export const BU_GRAPH_OBJECTS = ['sys_business_unit', 'sys_business_unit_member'
 const BU_EXPANSION_FIELDS = ['parent_business_unit_id', 'active', 'organization_id'] as const;
 
 /**
- * Columns of `sys_business_unit_member` the same expansion reads. `is_primary`
+ * Columns of `sys_business_unit_member` the same expansion reads:
+ * `organization_id` because a rule stamped with an organization counts only
+ * that organization's member rows (`memberScope`). `is_primary`
  * is deliberately absent: it drives the `sys_user.primary_business_unit_id`
  * projection (`primary-bu-projection.ts`, ADR-0057 D12), which no sharing-rule
  * recipient expansion consults.
  */
-const MEMBER_EXPANSION_FIELDS = ['business_unit_id', 'user_id'] as const;
+const MEMBER_EXPANSION_FIELDS = ['business_unit_id', 'user_id', 'organization_id'] as const;
 
 interface MinimalEngine {
   registerHook(
