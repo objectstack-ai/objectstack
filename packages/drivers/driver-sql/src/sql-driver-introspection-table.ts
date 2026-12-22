@@ -73,7 +73,9 @@ export function tableIntrospectionError(tableName: string, cause: unknown): Erro
   );
   const err = new Error(
     `Cannot introspect this database: reading the table '${tableName}' failed, so no table is listed. ` +
-      `The database answered: ${diagnostic}`,
+      `The database answered: ${diagnostic}. Try again first. If it stops at the same table every time, correct ` +
+      'what the database reports about that table, or connect as a database user with no access to it, so that ' +
+      'it is not listed.',
   ) as Error & { code?: string; status?: number };
   err.code = StandardErrorCode.enum.DATABASE_ERROR;
   err.status = 500;

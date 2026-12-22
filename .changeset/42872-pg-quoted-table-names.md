@@ -11,4 +11,4 @@ One table such as `ERP_ORDERS` made `introspectSchema()` fail for the whole Post
 
 - Such a table is listed with its columns and primary key, and its indexes are read. Before, its index list came back empty.
 - With two tables that differ by case only (`Orders` beside `orders`), each now answers with its own key. Before, `Orders` answered with the key of `orders`.
-- When one table cannot be read, `introspectSchema()` still fails as a whole and now names that table. The error carries `DATABASE_ERROR` / 500 and the database's own diagnostic; the original driver error, with its database code, is its `cause`.
+- When one table cannot be read, `introspectSchema()` still fails as a whole, and the error now names that table and says how to go on without it. It carries `DATABASE_ERROR` / 500 and the database's own diagnostic; the original driver error, with its database code, is its `cause`.
