@@ -23,7 +23,7 @@ metadata:
 
 ## First checks
 
-1. **Version.** Where the installed `@objectstack/spec` version differs from this skill's
+1. **Version.** Where the installed `@objectstack/spec` differs from this skill's
    `compatibility` line, the installed contract is right.
 2. **Read what exists**: the stack's `apis` and `manifest.namespace`, the object's
    `apiMethods`. Prefer a generated route.
@@ -46,7 +46,7 @@ POST /api/v1/data/{object}/import, GET …/export
 GET /api/v1/meta/:type[/:name]             # metadata read (object, view, flow, …)
 ```
 
-There is no `/bulk` route and no `GET …/aggregate`.
+No `/bulk` route, no `GET …/aggregate`.
 
 - **`GET /api/v1/meta/:type` reads a closed query set** (`package`, `preview`, `object`,
   `include`, `id`, `names`, `locale`) and refuses any other key with `400 VALIDATION_ERROR`.
@@ -93,7 +93,7 @@ rejected: compute the value in a flow or a formula field.
 ## Traps
 
 1. **`authRequired: false` needs an ARMED budget.** Omitting the key is safe (default
-   `true`); an explicit `false` opens an anonymous execution entry point and pairs with
+   `true`); an explicit `false` opens an anonymous entry point and pairs with
    `rateLimit: { enabled: true, windowMs: 60_000, maxRequests: 100 }`. The gate reads
    `rateLimit.enabled === true`: `enabled` defaults to `false`, so
    `windowMs` / `maxRequests` alone meter nothing. Endpoint budgets are metered apart from
@@ -115,7 +115,7 @@ rejected: compute the value in a flow or a formula field.
    restores it (`allowRestoreOwnDeleted` for your own deletes, `manageRecycleBin` for
    others'); listing, purging and emptying the bin need `manageRecycleBin`. No soft-delete.
 4. **A `PATCH` with no version token skips the concurrency check.** Send `If-Match`, or
-   `expectedVersion` in the JSON body (the body wins; the token is typically the
+   `expectedVersion` in the body (the body wins; the token is typically the
    `updated_at` the client read). A mismatch answers `409 CONCURRENT_UPDATE`.
 5. **A public form answers `404 FORM_NOT_FOUND` unless its `sharing` declares all three**:
    `enabled: true` (default `false`), `allowAnonymous: true` and a `publicLink` slug. Then
@@ -138,9 +138,9 @@ rejected: compute the value in a flow or a formula field.
    `api/auth.zod.ts`: `AuthProvider`, `LoginRequestSchema`. `os serve` reads
    `GOOGLE_CLIENT_ID` + `GOOGLE_CLIENT_SECRET` and `GITHUB_CLIENT_ID` +
    `GITHUB_CLIENT_SECRET`; a stack's own `AuthPlugin` (`@objectstack/plugin-auth`) takes
-   `socialProviders`: `{ github: { clientId, clientSecret } }`, read from `process.env`,
-   never literal. Password login stays on. The callback address to register; new
-   accounts refused by default: https://objectstack.ai/docs/permissions/authentication
+   `socialProviders`: `{ google: { clientId, clientSecret }, github: { clientId, clientSecret } }`,
+   read from `process.env`, never literal. Password login stays on. The callback address to
+   register; new accounts refused by default: https://objectstack.ai/docs/permissions/authentication
 
 ## Where to go
 
