@@ -439,17 +439,15 @@ function AnswerSourceSection({ source }: { source: ObjectQuerySource }) {
   return (
     <dl className="space-y-1.5" data-testid="answer-source-section" data-object={source.object}>
       <AnswerSourceRow label={t('chatbot.answerSource.object', { defaultValue: 'Object' })}>
-        {source.label ?? source.object}
-        {/* ADR-0149 D3 rule 4: drawn from the marker alone, so a plain record read shows none. */}
-        {source.nonMetricReading ? (
-          <Badge
-            variant="secondary"
-            className="ml-2 px-1.5 py-0"
-            data-testid="answer-source-non-metric"
-          >
-            {t('chatbot.answerSource.nonMetricReading', { defaultValue: 'Non-metric reading' })}
-          </Badge>
-        ) : null}
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          {source.label ?? source.object}
+          {/* ADR-0149 D3 rule 4: drawn from the marker alone, so a plain record read shows none. */}
+          {source.nonMetricReading ? (
+            <Badge variant="secondary" className="px-1.5 py-0" data-testid="answer-source-non-metric">
+              {t('chatbot.answerSource.nonMetricReading', { defaultValue: 'Non-metric reading' })}
+            </Badge>
+          ) : null}
+        </span>
       </AnswerSourceRow>
       <AnswerSourceRow label={t('chatbot.answerSource.filter', { defaultValue: 'Filter' })}>
         {source.filter === undefined ? (
