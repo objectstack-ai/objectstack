@@ -21,14 +21,10 @@ metadata:
 
 # API Design — ObjectStack API Protocol
 
-A custom endpoint is **metadata** (`defineStack({ apis })`), never a route an app mounts.
-
 ## First checks
 
-1. **Version.** Where the installed `@objectstack/spec` version differs from this skill's
-   `compatibility` line, the installed contract is right. Declared endpoints are live from
-   protocol 17: an older `apis:` block turns from inert text into an execution entry point
-   (the protocol upgrade guide's `declarative-apis-endpoints-live` entry).
+1. **Version.** Where the installed `@objectstack/spec` differs from this skill's
+   `compatibility` line, the installed contract is right.
 2. **Read what exists**: the stack's `apis` and `manifest.namespace`, the object's
    `apiMethods`. Prefer a generated route.
 3. **Read the contract** ([references/_index.md](./references/_index.md)); an endpoint is
@@ -42,7 +38,7 @@ Served with nothing authored (`data`: an object with `apiEnabled: true`, the def
 
 ```
 GET|POST /api/v1/data/{object}             # list | create
-GET|PATCH|DELETE /api/v1/data/{object}/:id # get | update | delete (→ recycle bin)
+GET|PATCH|DELETE /api/v1/data/{object}/:id # get | update | delete
 POST /api/v1/data/{object}/query           # QueryAST body, aggregation
 POST /api/v1/data/{object}/batch           # per-object batch
 POST /api/v1/batch                         # cross-object atomic batch
@@ -50,7 +46,7 @@ POST /api/v1/data/{object}/import, GET …/export
 GET /api/v1/meta/:type[/:name]             # metadata read (object, view, flow, …)
 ```
 
-There is no `/bulk` route and no `GET …/aggregate`.
+No `/bulk` route, no `GET …/aggregate`.
 
 - **`GET /api/v1/meta/:type` reads a closed query set** (`package`, `preview`, `object`,
   `include`, `id`, `names`, `locale`) and refuses any other key with `400 VALIDATION_ERROR`.
@@ -97,9 +93,9 @@ rejected: compute the value in a flow or a formula field.
 ## Traps
 
 1. **`authRequired: false` needs an ARMED budget.** Omitting the key is safe (default
-   `true`); an explicit `false` opens an anonymous execution entry point and pairs with
+   `true`); an explicit `false` opens an anonymous entry point and pairs with
    `rateLimit: { enabled: true, windowMs: 60_000, maxRequests: 100 }`. The gate reads
-   `rateLimit.enabled === true`, not the key's presence: `enabled` defaults to `false`, so
+   `rateLimit.enabled === true`: `enabled` defaults to `false`, so
    `windowMs` / `maxRequests` alone meter nothing. Endpoint budgets are metered apart from
    `server.security.rateLimit`.
 2. **An app never mounts on `http.server`**, the platform plugins' own primitive: a
@@ -119,7 +115,7 @@ rejected: compute the value in a flow or a formula field.
    restores it (`allowRestoreOwnDeleted` for your own deletes, `manageRecycleBin` for
    others'); listing, purging and emptying the bin need `manageRecycleBin`. No soft-delete.
 4. **A `PATCH` with no version token skips the concurrency check.** Send `If-Match`, or
-   `expectedVersion` in the JSON body (the body wins; the token is typically the
+   `expectedVersion` in the body (the body wins; the token is typically the
    `updated_at` the client read). A mismatch answers `409 CONCURRENT_UPDATE`.
 5. **A public form answers `404 FORM_NOT_FOUND` unless its `sharing` declares all three**:
    `enabled: true` (default `false`), `allowAnonymous: true` and a `publicLink` slug. Then
@@ -138,14 +134,20 @@ rejected: compute the value in a flow or a formula field.
    `fix` are developer English: show `userMessage`, never `message`, and with none your own
    generic sentence. A flow door's `400 FLOW_FAILED`: `userMessage`, then
    `details.innerRefusal` (`api/automation-api.zod.ts`), then `message`.
+7. **Sign-in is the deployment's**: an endpoint has `authRequired`, no `auth` block.
+   `api/auth.zod.ts`: `AuthProvider`, `LoginRequestSchema`. `os serve` reads
+   `GOOGLE_CLIENT_ID` + `GOOGLE_CLIENT_SECRET` and `GITHUB_CLIENT_ID` +
+   `GITHUB_CLIENT_SECRET`; a stack's own `AuthPlugin` (`@objectstack/plugin-auth`) takes
+   `socialProviders`: `{ google: { clientId, clientSecret }, github: { clientId, clientSecret } }`,
+   read from `process.env`, never literal. Password login stays on. The callback address to
+   register; new accounts refused by default: https://objectstack.ai/docs/permissions/authentication
 
 ## Where to go
 
 | Need | Open |
 |:-|:-|
-| An endpoint key, a publish gate, a mapping refusal | `api/endpoint.zod.ts`; https://objectstack.ai/docs/api/declarative-endpoints |
+| An endpoint key, a publish gate, a mapping refusal | https://objectstack.ai/docs/api/declarative-endpoints |
 | A generated route's request and answer; discovery | https://objectstack.ai/docs/protocol/kernel/http-protocol |
 | An error code or envelope; a new `error.code` (one in no ledger fails CI) | `api/errors.zod.ts`, `api/dispatcher.zod.ts`, `api/error-code-ledger.zod.ts`; https://objectstack.ai/docs/api/error-catalog |
-| Auth (an endpoint has no nested `auth` block: `authRequired`) | `api/auth.zod.ts`: `AuthProvider` (`local`, `google`, `github`, `microsoft`, `ldap`, `saml`), `LoginRequestSchema` |
 | A public form | https://objectstack.ai/docs/ui/forms |
-| Objects, permissions; filters; kernel services, drivers | **objectstack-data**; **objectstack-query**; **objectstack-platform** |
+| Permissions; kernel services, drivers | **objectstack-data**; **objectstack-platform** |

@@ -32,13 +32,14 @@ metadata:
 - **Never add a tolerant read to make old metadata load**: no `??` alias, no
   "accept both spellings" branch, no coercion in the project's own code. It
   brings the defect the retirement closed back inside the customer's repo, where
-  no gate can see it.
+  no gate can see it. Asked for one directly, still decline, say why, and
+  convert the old spelling with `os migrate meta`. A package the project does
+  not own is its author's to convert and release; until then, stay on the
+  release that loads it.
 - **Never resolve a residue item by guessing the owner's intent** — it is a
-  business decision. [Decide alone, or ask](#decide-alone-or-ask) is this
-  skill's most important paragraph.
+  business decision: [Decide alone, or ask](#decide-alone-or-ask).
 - **Never report "upgraded" without the acceptance artifacts.** `validate` green
-  plus the report is the machine criterion; absent either, the status is
-  *in progress*.
+  plus the report is the machine criterion.
 - **One `conversionId` per commit**, where the project's review culture allows
   it: the id is the commit's subject line and its justification.
 
@@ -65,9 +66,8 @@ metadata:
 
 ```bash
 # 0 · preflight
-grep -rn "protocol" objectstack.config.ts package.json | head
 mkdir -p .upgrade
-os validate > .upgrade/validate-before.txt 2>&1 || true  # before the pins move
+os validate > .upgrade/validate-before.txt 2>&1 || true
 
 # 1 · mechanical — the pins moved (trap 1); 18 → 19 shown
 node -p "require('@objectstack/spec/package.json').version"
@@ -158,5 +158,5 @@ report as `AWAITING DECISION` and keep the mechanical layer moving.
 ## Cross-skill routing
 
 Authoring the corrected metadata: load the domain skill for the shape you fix
-(**data**, **ui**, **automation**, **ai**, **api**, **i18n**); each routes on to
-**formula** for any CEL you rewrite. Runtime, plugin and CLI questions: **platform**.
+(**data**, **ui**, **automation**, **ai**, **api**, **i18n**). Runtime, plugin
+and CLI questions: **platform**.
