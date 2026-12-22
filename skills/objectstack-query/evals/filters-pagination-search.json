@@ -44,7 +44,7 @@
       "files": [],
       "assertions": {
         "must_contain": ["searchFields", "expand", "fields", "stored", "owner_id"],
-        "must_not_contain": ["fuzzy:"]
+        "must_not_contain": [", 'project_id.name']", ", \"project_id.name\"]", "fuzzy:"]
       }
     },
     {

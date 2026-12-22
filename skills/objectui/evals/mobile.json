@@ -19,7 +19,8 @@
           ],
           [
             "grid-cols-1",
-            "xs"
+            "xs:",
+            "\"xs\""
           ]
         ],
         "must_not_contain": [
