@@ -92,7 +92,7 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
       },
       preview_state: {
         label: "プレビュー状態(JSON)",
-        help: "Office プレビューの結果：準備完了または失敗、失敗コード、コンバーターのバージョン、記録日時"
+        help: "Office プレビューの状態：生成中、準備完了または失敗、失敗コード、コンバーターのバージョン、記録日時"
       },
       metadata: {
         label: "メタデータ(JSON)"

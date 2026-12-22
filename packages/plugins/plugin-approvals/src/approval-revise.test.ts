@@ -1310,4 +1310,188 @@ describe('Send back for revision (ADR-0044)', () => {
       expect(page.runReads).toBeGreaterThan(0);
     });
   });
+
+  // A send-back moves the waiting run down a branch of the flow body that run
+  // goes on in, so that body is the one the door judges, serves
+  // `viewer.can_send_back` from, and identifies the revise window by, whichever
+  // version of the flow is registered now.
+  describe('send-back is judged on the flow body the waiting run goes on in', () => {
+    const FLOW = 'expense_approval';
+    /** The flow with or without its revise window, and with or without a second approval after `approve`. */
+    const register = (shape: { revise: boolean; second?: boolean; window?: string }) => {
+      const window = shape.window ?? 'wait_revision';
+      const approval = (id: string, user: string) =>
+        ({ id, type: 'approval', label: id, config: { approvers: [{ type: 'user', value: user }] } });
+      automation.registerFlow(FLOW, {
+        name: FLOW, label: 'Expense Approval', type: 'autolaunched',
+        nodes: [
+          { id: 'start', type: 'start', label: 'Start' },
+          approval('review', 'u1'),
+          { id: 'on_approved', type: 'mark', label: 'Approved' },
+          { id: 'on_rejected', type: 'mark', label: 'Rejected' },
+          ...(shape.second ? [approval('second_review', 'u2')] : []),
+          ...(shape.revise ? [{ id: window, type: APPROVAL_REVISE_NODE_TYPE, label: 'Awaiting Revision' }] : []),
+          { id: 'end', type: 'end', label: 'End' },
+        ],
+        edges: [
+          { id: 'e1', source: 'start', target: 'review' },
+          { id: 'e2', source: 'review', target: 'on_approved', label: 'approve' },
+          { id: 'e3', source: 'review', target: 'on_rejected', label: 'reject' },
+          ...(shape.second
+            ? [
+              { id: 'e4', source: 'on_approved', target: 'second_review' },
+              { id: 'e5', source: 'second_review', target: 'end', label: 'approve' },
+              { id: 'e6', source: 'second_review', target: 'end', label: 'reject' },
+            ]
+            : [{ id: 'e4', source: 'on_approved', target: 'end' }]),
+          { id: 'e7', source: 'on_rejected', target: 'end' },
+          ...(shape.revise
+            ? [
+              { id: 'e8', source: 'review', target: window, label: 'revise' },
+              { id: 'e9', source: window, target: 'review', label: 'resubmit', type: 'back' },
+            ]
+            : []),
+        ],
+      });
+    };
+    /** What the approver is served: by the single read, and by the list. */
+    const offered = async (id: string) => [
+      (await service.getRequest(id, asUser('u1')))?.viewer?.can_send_back,
+      (await service.listRequests({ object: 'fin_expense' }, asUser('u1'))).find((r) => r.id === id)?.viewer?.can_send_back,
+    ];
+    /** Nothing was recorded and nothing ran: the request, its trail and the run stand as they stood. */
+    const expectUntouched = async (id: string, runId: string) => {
+      expect((await fake.find('sys_approval_request', { where: {} })).map((r: any) => [r.id, r.status])).toEqual([[id, 'pending']]);
+      expect(await actionsOf(id)).toEqual(['submit']);
+      expect(marks).toEqual([]);
+      expect(await automation.hasSuspendedRun(runId)).toBe(true);
+    };
+    /** Send back, resubmit, and find round two waiting on the same step. */
+    const expectRoundTrip = async (id: string, runId: string) => {
+      const sent = await service.sendBack(id, { actorId: 'u1', comment: 'rework' }, asUser('u1'));
+      expect([sent.request.status, sent.resumed]).toEqual(['returned', true]);
+      expect(marks).toEqual([]);
+      expect((await automation.suspensionOf(runId))?.nodeId).toBe('wait_revision');
+      expect((await service.resubmit(id, { actorId: 'submitter' }, asUser('submitter'))).resumed).toBe(true);
+      expect(await pendingReq()).toMatchObject({ flow_node_id: 'review', flow_run_id: runId });
+      expect(marks).toEqual([]);
+    };
+
+    for (const second of [false, true]) {
+      const where = second ? 'a step that leads to a second approval' : 'a single approval';
+      it(`the run's body has no revise branch (${where}): not offered, refused, nothing recorded, and the approver still decides`, async () => {
+        register({ revise: false, second });
+        const { runId, req } = await startFlow();
+        register({ revise: true, second });
+
+        expect(await offered(req.id)).toEqual([false, false]);
+        await expect(service.sendBack(req.id, { actorId: 'u1', comment: 'rework' }, asUser('u1')))
+          .rejects.toThrow(/no 'revise' out-edge.* serves requests opened after it\./);
+        await expectUntouched(req.id, runId);
+
+        expect((await service.decide(req.id, { decision: 'approve', actorId: 'u1' }, asUser('u1'))).resumed).toBe(true);
+        expect(marks).toEqual(['on_approved']);
+      });
+    }
+
+    it('the run\'s body has a revise branch: offered, taken, and resubmitted into round two', async () => {
+      register({ revise: true });
+      const { runId, req } = await startFlow();
+      register({ revise: false });
+      expect(await offered(req.id)).toEqual([true, true]);
+      await expectRoundTrip(req.id, runId);
+    });
+
+    it('CONTROL: one version with a revise branch: offered, taken, and resubmitted into round two', async () => {
+      register({ revise: true });
+      const { runId, req } = await startFlow();
+      expect(await offered(req.id)).toEqual([true, true]);
+      await expectRoundTrip(req.id, runId);
+    });
+
+    it('CONTROL: one version without a revise branch: not offered, refused, nothing recorded', async () => {
+      register({ revise: false });
+      const { runId, req } = await startFlow();
+      expect(await offered(req.id)).toEqual([false, false]);
+      await expect(service.sendBack(req.id, { actorId: 'u1', comment: 'rework' }, asUser('u1')))
+        .rejects.toThrow(/no 'revise' out-edge/);
+      await expectUntouched(req.id, runId);
+    });
+
+    it('a run whose flow body cannot be read: not offered, refused INVALID_STATE, nothing recorded, and taken once it reads', async () => {
+      register({ revise: true });
+      const { runId, req } = await startFlow();
+      const unread = vi.spyOn(automation, 'suspendedRunFlow').mockRejectedValue(new Error('store down'));
+      try {
+        expect(await offered(req.id)).toEqual([false, false]);
+        const refusal = await service.sendBack(req.id, { actorId: 'u1', comment: 'rework' }, asUser('u1'))
+          .then(() => null, (e: Error) => e.message);
+        expect(refusal).toMatch(/^INVALID_STATE: .*could not be read\. Nothing was recorded\./);
+        expect(refusal, 'the store\'s own words stay in the log').not.toContain('store down');
+        await expectUntouched(req.id, runId);
+      } finally {
+        unread.mockRestore();
+      }
+      await expectRoundTrip(req.id, runId);
+    });
+
+    it('an engine without the read: judged on the registered flow, and said once per service', async () => {
+      const warned = vi.spyOn(noopLogger, 'warn');
+      Object.defineProperty(automation, 'suspendedRunFlow', { value: undefined, configurable: true });
+      try {
+        register({ revise: true });
+        const { req } = await startFlow();
+        expect(await offered(req.id)).toEqual([true, true]);
+        expect(await offered(req.id)).toEqual([true, true]);
+        expect((warned.mock.calls as unknown[][]).filter(([message]) => /has no `suspendedRunFlow`/.test(String(message)))).toHaveLength(1);
+      } finally {
+        delete (automation as { suspendedRunFlow?: unknown }).suspendedRunFlow;
+        warned.mockRestore();
+      }
+    });
+
+    describe('continuing a restored resubmit names the window of the same body', () => {
+      /** A returned request whose resubmit stranded, its pause put back at the revise window. */
+      const restoredResubmit = async (now: Parameters<typeof register>[0]) => {
+        register({ revise: true });
+        const { runId, req } = await startFlow();
+        await service.sendBack(req.id, { actorId: 'u1', comment: 'rework' }, asUser('u1'));
+        const insert = fake.insert.bind(fake);
+        const failing = vi.spyOn(fake, 'insert').mockImplementation(async (object: string, data: any) => {
+          if (object === 'sys_approval_request') throw new Error('injected insert failure');
+          return insert(object, data);
+        });
+        await expect(service.resubmit(req.id, { actorId: 'submitter' }, asUser('submitter'))).rejects.toThrow(/^RESUME_FAILED/);
+        failing.mockRestore();
+        register(now);
+        expect((await automation.restoreConsumedSuspension(runId, { requestedBy: 'ops' })).restored).toBe(true);
+        return { runId, id: req.id };
+      };
+
+      for (const [name, now] of [
+        ['CONTROL: the same version', { revise: true }],
+        ['a version without the window', { revise: false }],
+        ['a version that names the window otherwise', { revise: true, window: 'rework' }],
+      ] as const) {
+        it(`${name} is registered: continued, and round two opens`, async () => {
+          const { runId, id } = await restoredResubmit(now);
+          expect(await service.continueRestoredRun(id)).toMatchObject({ resumed: true, runId, decision: 'resubmit' });
+          expect(await pendingReq()).toMatchObject({ flow_node_id: 'review', flow_run_id: runId });
+          expect(marks).toEqual([]);
+        });
+      }
+
+      it('a run whose flow body cannot be read: refused INVALID_STATE, and the run stays parked at its window', async () => {
+        const { runId, id } = await restoredResubmit({ revise: true });
+        const unread = vi.spyOn(automation, 'suspendedRunFlow').mockRejectedValue(new Error('store down'));
+        try {
+          await expect(service.continueRestoredRun(id)).rejects.toThrow(/^INVALID_STATE: .*could not be read/);
+        } finally {
+          unread.mockRestore();
+        }
+        expect((await automation.suspensionOf(runId))?.nodeId).toBe('wait_revision');
+        expect(await pendingReq()).toBeUndefined();
+      });
+    });
+  });
 });

@@ -343,12 +343,20 @@ What the slot does and does not do:
 - **It is a host switch, `OS_DATASOURCE_ENV_CREDENTIALS`, which takes `on` or
   `off`.** `os serve`, `os start` and `os dev` turn it on unless you set it
   yourself. Every other composition (a host that builds its own kernel, a cloud
-  runtime) leaves it off, so the variable is never read there. Any other value
-  is refused at boot.
+  runtime) leaves it off, so the variable is never read there. The one-shot
+  commands that open the project's database, such as `os migrate plan`, leave it
+  off too: set `OS_DATASOURCE_ENV_CREDENTIALS=on` (the project's `.env` works)
+  to give them the same passwords. Any other value is refused at boot.
 - **It only serves datasources the host registers from code.** That means the
   ones in the booted artifact and in packages installed locally. A datasource
   created through Setup or the API under the same name never reads the
-  variable. Nor does the `default` datasource, which keeps `OS_DATABASE_URL`.
+  variable.
+- **The project's default datasource reads it too, when the project declares
+  it.** With `datasourceMapping: [{ default: true, datasource: 'crm_primary' }]`
+  the platform's primary database is the declared `crm_primary`, and it reads
+  `OS_DATASOURCE_CRM_PRIMARY_PASSWORD`. A database you name with
+  `OS_DATABASE_URL` or `--database` never reads such a variable: that URL
+  carries its own credentials.
 - **A declared credential wins.** With `external.credentialsRef` or
   `external.connector` declared, the variable is not consulted. If that
   reference fails to resolve, the datasource stays unconnected (fail-closed, as
