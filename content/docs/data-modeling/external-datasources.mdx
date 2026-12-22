@@ -93,16 +93,20 @@ export const Customer = ObjectSchema.create({
 That's it. `GET /api/v1/data/ext_customer` now returns live rows from the remote
 `customers` table; filters (`?region=EU`) push down to the remote query.
 
-**A numeric key past 2^53 is text.** When the remote table is keyed by a 64-bit integer,
+**Declare `id` by the type of the remote key.** For an integer key, declare it with
+`type: 'number'` or leave it out; for a text key, declare `type: 'text'`. An external
+object that declares no `id` is judged as keyed by a number, so a text key such as `7e22`
+is refused there.
+
+**A numeric key past 2^53 is text.** When `id` is declared a number over a 64-bit integer key,
 an `id` a JavaScript number holds exactly is answered as a number, and a larger one as a
 string of its digits (`"9007199254740993"`), because a number would name a neighbouring
 row. Send it back the way it was answered, in the URL, a filter, a bulk write or a lookup
 value. A filter that compares `id` or a lookup with a JSON number past 2^53 is refused
-with `400 INVALID_FILTER`: its last digits were lost before it arrived. So is such a key
-written with a fraction or an exponent (`"9007199254740993.0"`), which a database rounds.
-An external object that declares no `id` field is judged as keyed by a number, so if the
-remote key is text, declare `id` with `type: 'text'`: a text key such as `7e22` is
-otherwise refused.
+with `400 INVALID_FILTER`: its last digits were lost before it arrived. So is a key written
+with a fraction or an exponent that no JavaScript number holds (`"9007199254740993.0"`),
+unless `id` is declared as text. Declared as text over an integer key, such a spelling goes
+to the database as it is, and SQLite and MySQL can round it to a neighbouring row.
 
 `private` keys reads to the row's owner, and only an `owner_id` declared in `fields`,
 or named by an `external.columnMap` entry, counts as one. Without it a member reads

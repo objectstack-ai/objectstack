@@ -63,7 +63,9 @@ function roundsToAKey(text: string): boolean {
 /**
  * Whether the records of `schema` may be keyed by a number, so that a key's
  * text is compared as one. An external object that declares no `id` says
- * nothing about its remote key, so it may be.
+ * nothing about its remote key, so it may be. An `id` declared as text is taken
+ * at its word, because `"7e22"` may be a whole text key: over an integer key
+ * that leaves a fraction or an exponent for the database to round.
  */
 export function mayBeKeyedByNumber(schema: unknown): boolean {
   if (!schema) return false;
