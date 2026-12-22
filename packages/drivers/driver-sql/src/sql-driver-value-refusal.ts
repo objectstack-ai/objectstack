@@ -225,7 +225,8 @@ export function writeValueRefusal(
     return refuse([column], /^(?:boolean|toggle)$/.test(typeOf(column)) ? BOOLEAN_REASON : unreadableReason(type));
   }
 
-  if (!/^(?:22001|22003|22007|22008|22021|22P02)$/.test(code)) return undefined;
+  // 22023 is a date or time whose zone PostgreSQL does not know (`time zone "x" not recognized`).
+  if (!/^(?:22001|22003|22007|22008|22021|22023|22P02)$/.test(code)) return undefined;
   const nul = isNulCharacterRefusal(error);
   const parameter = typeof e.where === 'string' ? /portal parameter \$(\d+)/.exec(e.where)?.[1] : undefined;
   if (parameter !== undefined) {
@@ -237,6 +238,10 @@ export function writeValueRefusal(
     const type = /(?:invalid input syntax for type |^)([a-z][a-z ]*): "/.exec(message.slice(message.lastIndexOf(' - ') + 3))?.[1];
     return refuse([column], type !== undefined ? unreadableReason(type) : unreadableReason(typeOf(column)));
   }
+
+  // Any other context is a function's or a trigger's: the value refused there
+  // is not one of this statement's.
+  if (typeof e.where === 'string') return undefined;
 
   // The value was read and then did not fit its column. The error states the
   // limit and not the column, so the written values are held against it.
