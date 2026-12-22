@@ -1069,6 +1069,38 @@ describe('QuickJSScriptRunner — ctx.api.transaction', () => {
     ]);
   }, 30000);
 
+  // `HookApi.transaction` declares a callback of `(tx, { owned })`, and the
+  // error-handling guide teaches `async (tx) => { await tx.object(…) }`. The
+  // sugar used to call the callback with no argument, so that form passed
+  // `os validate` and died at run time on `undefined.object`.
+  it('hands the callback a tx whose ops ride the transaction, and { owned: true } when it opened one', async () => {
+    const { api, events } = makeTxApi();
+    const r = await runner.runScript(
+      {
+        language: 'js',
+        source: `
+          return await ctx.api.transaction(async (tx, info) => {
+            await tx.object('a').insert({ x: 1 });
+            await ctx.api.object('b').insert({ y: 2 });
+            return info;
+          });
+        `,
+        capabilities: ['api.write', 'api.transaction'],
+        timeoutMs: 30000,
+      },
+      ctx({ api }),
+      actionOpts,
+    );
+
+    expect(r.value).toEqual({ owned: true });
+    expect(events).toEqual([
+      { op: 'begin', tx: 1 },
+      { op: 'insert', name: 'a', tx: 1 },
+      { op: 'insert', name: 'b', tx: 1 },
+      { op: 'commit', tx: 1 },
+    ]);
+  }, 30000);
+
   it('reads inside the tx also reuse the handle', async () => {
     const { api, events } = makeTxApi();
     await runner.runScript(
@@ -1236,6 +1268,27 @@ describe('QuickJSScriptRunner — ctx.api.transaction', () => {
     expect(events).toEqual([{ op: 'insert', tx: null }]);
   }, 30000);
 
+  it('on that degrade the callback still gets a tx, and { owned: false }: there is no transaction to own', async () => {
+    const inserts: unknown[] = [];
+    const r = await runner.runScript(
+      {
+        language: 'js',
+        source: `
+          return await ctx.api.transaction(async (tx, info) => {
+            await tx.object('a').insert({ x: 1 });
+            return info;
+          });
+        `,
+        capabilities: ['api.write', 'api.transaction'],
+        timeoutMs: 30000,
+      },
+      ctx({ api: { object: () => ({ insert: async (rec: unknown) => { inserts.push(rec); return { id: 'r' }; } }) } }),
+      actionOpts,
+    );
+    expect(r.value).toEqual({ owned: false });
+    expect(inserts).toEqual([{ x: 1 }]);
+  }, 30000);
+
   // -------------------------------------------------------------------------
   // #6406 — `begin` may JOIN a transaction the host already had open
   // (ADR-0067 D2). `owned: false` in its result says the OUTER caller owns the
@@ -1288,6 +1341,31 @@ describe('QuickJSScriptRunner — ctx.api.transaction', () => {
     expect(r.value).toBe('ok');
     // The in-tx op still rides the OUTER handle — joining is what puts it on
     // the one connection — but nothing here closes that transaction.
+    expect(events).toEqual([
+      { op: 'begin(joined)', tx: outerHandle },
+      { op: 'insert', name: 'a', tx: outerHandle },
+    ]);
+  }, 30000);
+
+  it('tells the callback it does not own a JOINED transaction, and its tx rides the outer handle', async () => {
+    const { api, events, outerHandle } = makeJoinedTxApi();
+    const r = await runner.runScript(
+      {
+        language: 'js',
+        source: `
+          return await ctx.api.transaction(async (tx, info) => {
+            await tx.object('a').insert({ x: 1 });
+            return info;
+          });
+        `,
+        capabilities: ['api.write', 'api.transaction'],
+        timeoutMs: 30000,
+      },
+      ctx({ api }),
+      actionOpts,
+    );
+
+    expect(r.value).toEqual({ owned: false });
     expect(events).toEqual([
       { op: 'begin(joined)', tx: outerHandle },
       { op: 'insert', name: 'a', tx: outerHandle },
