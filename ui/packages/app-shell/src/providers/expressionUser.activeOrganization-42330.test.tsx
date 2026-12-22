@@ -65,7 +65,7 @@ import { MetadataProvider } from './MetadataProvider';
 
 type Evaluator = ReturnType<typeof createExpressionEvaluator>;
 
-/** `record.id == …` is #41502's own gate; the literal stands for the record. */
+/** The literal stands for a record's id: "is this the organization I am in?". */
 const PREDICATES = [
   "current_user.organizationId == 'org_a'",
   "'org_a' != current_user.organizationId",
@@ -98,18 +98,15 @@ const ORG_A: AuthOrganization = { id: 'org_a', name: 'Org A', slug: 'a' };
 const ORG_B: AuthOrganization = { id: 'org_b', name: 'Org B', slug: 'b' };
 
 /** A server whose session row carries the active organization, as better-auth's does. */
-function authClient(initial: { signedIn: boolean; active: string | null }): AuthClient {
-  let active = initial.active;
+function authClient(initial: string | null): AuthClient {
+  let active = initial;
   const named = () => [ORG_A, ORG_B].find((o) => o.id === active) ?? null;
   return {
-    getSession: async () =>
-      initial.signedIn
-        ? {
-            // The same person on every read, so the provider keeps the held object.
-            user: { id: 'u1', name: 'Ada', email: 'ada@example.com', positions: ['member'] },
-            session: { token: 'tok', activeOrganizationId: active },
-          }
-        : null,
+    getSession: async () => ({
+      // The same person on every read, so the provider keeps the held object.
+      user: { id: 'u1', name: 'Ada', email: 'ada@example.com', positions: ['member'] },
+      session: { token: 'tok', activeOrganizationId: active },
+    }),
     getConfig: async () => ({ features: {} }),
     listOrganizations: async () => [ORG_A, ORG_B],
     getActiveOrganization: async () => named(),
@@ -188,17 +185,17 @@ const MOUNTS: Record<string, Mount> = {
   },
 };
 
-let switchOrganization: (id: string) => Promise<void>;
-function SwitchHandle() {
-  switchOrganization = useAuth().switchOrganization;
+let auth: ReturnType<typeof useAuth>;
+function AuthHandle() {
+  auth = useAuth();
   return null;
 }
 
-async function mount({ url, path = '*', element, reveal }: Mount, session: { signedIn: boolean; active: string | null }) {
+async function mount({ url, path = '*', element, reveal }: Mount, active: string | null) {
   render(
     <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
-      <AuthProvider authUrl="/api/auth" client={authClient(session)}>
-        <SwitchHandle />
+      <AuthProvider authUrl="/api/auth" client={authClient(active)}>
+        <AuthHandle />
         <MetadataProvider adapter={metadataAdapter}>
           <NavigationProvider>
             <MemoryRouter initialEntries={[url]}>
@@ -239,15 +236,20 @@ describe('CONTROL — the probe can fail', () => {
 
 describe.each(Object.entries(MOUNTS))('%s (objectstack#42330)', (_name, site) => {
   it('answers as the server does for the active organization, and follows a switch', async () => {
-    await mount(site, { signedIn: true, active: 'org_a' });
+    await mount(site, 'org_a');
     await settlesOn(serverAnswers('org_a'));
+    const person = auth.user;
 
-    await act(() => switchOrganization('org_b'));
+    await act(() => auth.switchOrganization('org_b'));
     await settlesOn(serverAnswers('org_b'));
+    // The switch moved the session alone: a memo keyed on the user would not see it.
+    expect(auth.user).toBe(person);
   });
 
   it('answers as the server does when no organization is active', async () => {
-    await mount(site, { signedIn: true, active: null });
+    await mount(site, null);
+    // Before the session lands nobody is signed in, and that answers `null` too.
+    await waitFor(() => expect(auth.user?.id).toBe('u1'));
     await settlesOn(serverAnswers(null));
   });
 });
