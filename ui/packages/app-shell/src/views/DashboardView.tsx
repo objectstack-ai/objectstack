@@ -54,6 +54,7 @@ import {
 import { StudioReturnButton, useStudioReturnPath } from './StudioReturnButton.js';
 import { useInSetupApp } from '../console/setupApp.js';
 import { useCustomizeDoorWalled } from './studio-design/customizeOverride.js';
+import { PackagedItemCustomizationMark, servedCustomizationOf } from './PackagedItemCustomizationMark.js';
 import { readDashboardEditArrival, withoutDashboardEditArrival } from '../layout/designModeArrival.js';
 
 /**
@@ -419,6 +420,24 @@ export function DashboardView({ dataSource }: { dataSource?: any }) {
   // Served, like the label above: drawn as given (objectui#11295).
   const desc = resolveKeyedI18nLabel(rawDesc, t);
 
+  // objectstack#42831 — an installed app's dashboard this deployment
+  // customized says so to the people who may design it, in the design mode and
+  // out of it, and its mark restores the shipped one. A reader sees no mark,
+  // as Studio's marks are the author's.
+  const customization = edit.authoring ? servedCustomizationOf(dashboard) : null;
+  const customizationMark = customization && (
+    <PackagedItemCustomizationMark
+      type="dashboard"
+      name={dashboard.name}
+      label={display}
+      customization={customization}
+      client={metadataClient}
+      unsavedEdit={edit.dirty}
+      disabled={designMode?.saving ?? false}
+      onRestored={edit.reopen}
+    />
+  );
+
   return (
     <div className="flex flex-col h-full overflow-hidden bg-background">
       {/* ── Header ───────────────────────────────────────────────────
@@ -453,7 +472,14 @@ export function DashboardView({ dataSource }: { dataSource?: any }) {
         title={display}
         subtitle={editing ? tt('dashboard.inPageEdit.hint', 'Saved changes apply to everyone at once') : desc || undefined}
         icon={<LayoutDashboard className="h-4 w-4" />}
-        badge={editing ? <DashboardEditingBadge /> : undefined}
+        badge={
+          (editing || customizationMark) && (
+            <>
+              {editing && <DashboardEditingBadge />}
+              {customizationMark}
+            </>
+          )
+        }
         actions={editing ? (
           <div className="flex items-center gap-2">
           {/* No Save or Discard here: the mode's bar is the one Save/Cancel. */}

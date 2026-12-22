@@ -1370,6 +1370,9 @@ const STUDIO_EN: Record<string, string> = {
   // objectstack#39472 — a read-only package's app is customized in the console's design mode, which the item page links.
   'engine.edit.appDesignModeHint': 'This app’s menu and page layout are customized in the app’s design mode. Your changes there are saved as this environment’s customization.',
   'engine.edit.appDesignModeOpen': 'Open in design mode',
+  // objectstack#42831 — a package's item opened from the list across every package: nothing is saved there.
+  'engine.edit.packagedReadOnlyHint': '{package} ships this item, so it is read-only here. Open it in its package to customize it for this deployment.',
+  'engine.edit.packagedReadOnlyOpen': 'Open in its package',
   // objectui#5024 — the headline for a lock state this console has no
   // sentence for. Reachable without any change here: `layered()` casts the
   // wire value through unchecked, so a newer server can send a fifth state

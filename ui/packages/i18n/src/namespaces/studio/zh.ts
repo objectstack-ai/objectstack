@@ -1212,6 +1212,8 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.edit.lockNoDelete': '该元数据已锁定，不可删除。',
   'engine.edit.appDesignModeHint': '这个应用的菜单和页面布局在应用的设计模式中定制，在那里所做的修改会保存为本环境的定制。',
   'engine.edit.appDesignModeOpen': '在设计模式中打开',
+  'engine.edit.packagedReadOnlyHint': '此项由 {package} 提供，在这里只读。要在本部署中定制它，请在所属软件包中打开。',
+  'engine.edit.packagedReadOnlyOpen': '在所属软件包中打开',
   'engine.edit.lockUnknown':
     '该元数据已锁定，但当前控制台无法识别锁状态“{state}”——它可能来自更新版本的服务端。部分操作将被阻止。',
   'engine.edit.history': '历史',

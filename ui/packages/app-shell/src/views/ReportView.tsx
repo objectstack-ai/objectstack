@@ -24,6 +24,7 @@ import { preferLocal } from '../utils/preferLocal.js';
 import { useAdapter } from '../providers/AdapterProvider.js';
 import { useMetadataClient } from './metadata-admin/useMetadata.js';
 import { useCustomizeDoorWalled } from './studio-design/customizeOverride.js';
+import { PackagedItemCustomizationMark, servedCustomizationOf } from './PackagedItemCustomizationMark.js';
 import { servedPackageId } from '@object-ui/core';
 import type { DataSource } from '@object-ui/types';
 import type { DatasetDrillArgs } from '@object-ui/plugin-report';
@@ -431,6 +432,26 @@ export function ReportView({ dataSource }: { dataSource?: DataSource }) {
     />
   );
 
+  // objectstack#42831 — an installed app's report this deployment customized
+  // says so to the people who may design it, on the page and in the builder,
+  // and its mark restores the shipped one. A reader sees no mark.
+  const customization = edit.authoring ? servedCustomizationOf(reportData) : null;
+  const customizationMark = customization && (
+    <PackagedItemCustomizationMark
+      type="report"
+      name={reportData.name}
+      label={metadataText(reportData.label, language) ?? reportData.name}
+      customization={customization}
+      client={metadataClient}
+      unsavedEdit={edit.dirty}
+      disabled={designMode?.saving ?? false}
+      onRestored={() => {
+        edit.reopen();
+        void refresh();
+      }}
+    />
+  );
+
   // objectstack#36374 — the builder replaces the page while it is open: the
   // live picture on the left, the five settings on the right. Under the
   // design mode it edits the report as staged there, with no Save, Discard
@@ -442,7 +463,7 @@ export function ReportView({ dataSource }: { dataSource?: DataSource }) {
           initial={authoredAtOpen}
           servedText={edit.servedText}
           staged={{ draft: edit.draft, update: edit.update }}
-          headerActions={studioReturnButton}
+          headerActions={(customizationMark || studioReturnButton) && <>{customizationMark}{studioReturnButton}</>}
           dataSource={dataSource}
           onDrill={handleDatasetDrill}
         />
@@ -464,6 +485,7 @@ export function ReportView({ dataSource }: { dataSource?: DataSource }) {
         title={heading}
         subtitle={description || undefined}
         icon={<BarChart3 className="h-4 w-4" />}
+        badge={customizationMark}
         actions={edit.offered || studioReturnButton ? (
           <div className="flex items-center gap-2">
           {edit.offered && (

@@ -83,6 +83,13 @@ import { PageShell, WritabilityBadge, defaultReadOnlyHint } from './PageShell.js
 import { ResourceDetailHeader } from './ResourceDetailHeader.js';
 import { AppDesignModeBanner, useAppDesignModeTarget } from './AppDesignModeLink.js';
 import {
+  PackagedItemReadOnlyBanner,
+  packagedItemReadOnlyOwner,
+  packagedItemReadOnlyReason,
+  useListedPackageLabel,
+} from './packagedItemReadOnly.js';
+import { PackagedItemCustomizationMark, servedCustomizationOf } from '../PackagedItemCustomizationMark.js';
+import {
   ItemToolTabPanel,
   ItemToolTabStrip,
   offeredItemToolTabs,
@@ -2108,7 +2115,16 @@ function MetadataResourceEditPageImpl({
   // console's design mode: under the area the page says so and links there.
   const appDesignMode = useAppDesignModeTarget(name, type === 'app' && hostReadOnly && !createMode);
   // objectstack#29148 — and none while the pending draft's read is refused.
-  const canWrite = itemWritable && canAuthor && !walled && !hostReadOnly && !draftRefused;
+  // objectstack#42831 — nor on a package's item with no package bound: every
+  // write here would name none and be refused 403. Read off the binding the
+  // writes send (`readActivePackageBinding`), so the two cannot disagree.
+  const packagedOwner = packagedItemReadOnlyOwner({
+    packaged: itemWritable && isArtifactItem && !hostReadOnly,
+    binding: readActivePackageBinding(),
+    layered,
+  });
+  const packagedOwnerName = useListedPackageLabel(packagedOwner);
+  const canWrite = itemWritable && canAuthor && !walled && !hostReadOnly && packagedOwner === null && !draftRefused;
   // Auto-enable design mode for designer-capable types. We do this once
   // per (type,name) navigation so the user lands in the productive
   // state instead of having to click "Edit". An item this caller cannot
@@ -3213,6 +3229,20 @@ function MetadataResourceEditPageImpl({
   const packageLabel =
     (layered?.packageId as string | undefined) ?? (ownerPackageId && ownerPackageId !== 'all' ? ownerPackageId : undefined);
   const itemLabel = typeof draft.label === 'string' && draft.label.trim() !== '' ? draft.label : name;
+  // objectstack#42831 — a customized item says so here too, and its Restore
+  // names the customization package ("Reset overlay" named none: 403).
+  const customization = packagedOwner !== null ? servedCustomizationOf(layered?.effective, packagedOwner) : null;
+  const customizationMark = customization && canAuthor && !walled && lockDeletable && (
+    <PackagedItemCustomizationMark
+      type={type}
+      name={name}
+      member={bundleMember}
+      label={itemLabel}
+      customization={customization}
+      client={client}
+      onRestored={() => setReloadKey((k) => k + 1)}
+    />
+  );
   const renderFrame = (
     body: React.ReactNode,
     extras: { actions?: React.ReactNode; tabs?: React.ReactNode } = {},
@@ -3222,7 +3252,8 @@ function MetadataResourceEditPageImpl({
         entry={entry ?? { type, label: type }}
         itemName={createMode ? '(new)' : name}
         subtitle={createMode ? t('engine.edit.createNew', locale) : undefined}
-        actions={extras.actions}
+        readOnly={packagedOwner !== null}
+        actions={customizationMark ? <>{customizationMark}{extras.actions}</> : extras.actions}
       >
         {body}
       </PageShell>
@@ -3239,7 +3270,12 @@ function MetadataResourceEditPageImpl({
           apiName={createMode ? undefined : name}
           typeLabel={translateMetadataType(type, locale, entry?.label ?? type)}
           packageLabel={packageLabel}
-          meta={<WritabilityBadge entry={entry} readOnly={hostReadOnly} locale={locale} compact readOnlyHint={hostReadOnlyHint} />}
+          meta={
+            <>
+              <WritabilityBadge entry={entry} readOnly={hostReadOnly || packagedOwner !== null} locale={locale} compact readOnlyHint={hostReadOnlyHint} />
+              {customizationMark}
+            </>
+          }
           primaryAction={extras.actions ? <div className="flex items-center gap-1">{extras.actions}</div> : undefined}
           tabs={extras.tabs}
           // objectstack#36892 — the header's Esc is document-wide and yields
@@ -3292,7 +3328,7 @@ function MetadataResourceEditPageImpl({
     // objectui#7611 — and only for a caller who could author the new item
     // (objectui#12183: under a wall, the operator).
     // Never in a read-only package's area: that package takes no new item.
-    readOnly && isArtifactItem && !!entry?.allowRuntimeCreate && canAuthor && !walled && !declarationOnly && !hostReadOnly;
+    readOnly && isArtifactItem && !!entry?.allowRuntimeCreate && canAuthor && !walled && !declarationOnly && !hostReadOnly && packagedOwner === null;
 
   // Preview tab — opt-in via `registerMetadataPreview()`. Hidden in
   // create mode (nothing to preview yet) and inside the embedded
@@ -3372,6 +3408,7 @@ function MetadataResourceEditPageImpl({
     if (isLocked) return [lockBannerTitle(layered?.lock, locale), lockReason].filter(Boolean).join(' ');
     if (declarationOnly) return t(`engine.catalog.declaredOnly.hint.${type}`, locale);
     if (!canAuthor) return t('engine.edit.capabilityReadOnly', locale);
+    if (packagedOwner !== null) return packagedItemReadOnlyReason(packagedOwnerName.label, locale);
     if (showArtifactLockedBanner) return tFormat('engine.edit.artifactLockedBanner', locale, { type });
     return tFormat('engine.edit.readOnlyTypeBanner', locale, { flag: 'OS_METADATA_WRITABLE', type });
   })();
@@ -3811,7 +3848,17 @@ function MetadataResourceEditPageImpl({
                 <span>{t('engine.edit.capabilityReadOnly', locale)}</span>
               </div>
             )}
-            {readOnly && !hostReadOnly && !isLocked && canAuthor && !walledDeciding && !declarationOnly && (
+            {packagedOwner !== null && !isLocked && canAuthor && !walledDeciding && (
+              <PackagedItemReadOnlyBanner
+                type={type}
+                name={name}
+                packageId={packagedOwner}
+                packageLabel={packagedOwnerName.label}
+                listed={packagedOwnerName.listed}
+                locale={locale}
+              />
+            )}
+            {readOnly && !hostReadOnly && packagedOwner === null && !isLocked && canAuthor && !walledDeciding && !declarationOnly && (
               <div data-testid="readonly-banner" className="text-xs text-amber-800 border border-amber-300/70 bg-amber-50/70 rounded-md px-3 py-2.5 dark:text-amber-200 dark:border-amber-700/40 dark:bg-amber-950/20 flex items-start gap-3">
                 <div className="flex-1">
                   {showArtifactLockedBanner ? (

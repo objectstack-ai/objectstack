@@ -293,6 +293,8 @@ export async function commitStagedReport(
 
 /** One report page under the design mode. */
 export interface ReportInPageEdit {
+  /** The gate lets this principal design the report's package, the mode on or off (objectstack#42831: who the customization mark is for). */
+  authoring: boolean;
   /** Outside the mode, the header's Edit is offered: the gate lets this principal in, and the mode can be on here. */
   offered: boolean;
   /** Under the mode, the report is drawn in its editor: selected, checked, and not refused. */
@@ -309,6 +311,12 @@ export interface ReportInPageEdit {
   dirty: boolean;
   /** Enter the mode with this report selected; `false` when the mode refuses (it says why). */
   open: () => boolean;
+  /**
+   * objectstack#42831 — the stored report was replaced outside this edit (the
+   * shipped one restored): the staged change, made over the replaced
+   * document, is dropped, and the report is opened again.
+   */
+  reopen: () => void;
   /** The report as edited, from the one it is now: several in one event build on each other. */
   update: (fn: (draft: Record<string, unknown>) => Record<string, unknown>) => void;
   /** An inspector patch, merged into the report as edited. */
@@ -438,7 +446,14 @@ export function useReportInPageEdit({
     [enterOpening, name],
   );
 
+  const unstage = change.unstage;
+  const reopen = React.useCallback(() => {
+    unstage();
+    setGeneration((g) => g + 1);
+  }, [unstage]);
+
   return {
+    authoring: gated && !!client,
     offered: gated && !!client && !!mode && mode.available && !mode.active,
     editing,
     refusal: selected && item !== null ? refusal.reason : null,
@@ -447,6 +462,7 @@ export function useReportInPageEdit({
     servedText,
     dirty: change.value !== undefined,
     open,
+    reopen,
     update,
     patch: React.useCallback((p: Record<string, unknown>) => update((doc) => ({ ...doc, ...p })), [update]),
   };
