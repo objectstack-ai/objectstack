@@ -297,8 +297,8 @@ loading panel stands in place of the node; a refused binding, a failed read or
 an empty `path` draws an error panel there. That is the default face,
 `face: 'panel'`, which an omitted `face` draws; it is unchanged.
 
-`face: 'quiet'` draws `ElementApiDataSourceQuietFace` in the node's place
-instead: an inline muted dash (—), with no loading panel and no error panel. On
+`face: 'quiet'` draws an inline muted dash (—) in the node's place instead, with
+no loading panel and no error panel. On
 a refused binding or a failed read the dash carries the panel's title and the
 reason as its hover `title` and its `sr-only` text, in the page's language;
 while the read is in flight it is a polite busy status. A block whose

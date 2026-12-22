@@ -667,6 +667,25 @@ The API binding's rules:
 - **Reads only.** `read.method` is optional and accepts `GET` alone; there is no `write` block.
 - **Rendered by the console.** The console reads the binding on every page element and binds the selected value as `data`: in the element's expression holes (`${data.used}`), in its `visibleWhen`, and in every element nested inside it. The console's generic `hero`, `stat`, `usage-bar`, `checklist`, `tile-grid`, `row-table` and `avatar-stack` blocks are built to take it as their `dataSource`; `row-table` lists the rows of an array in the answer as a table, with declared columns (`path`, `label`, and a `format` of `text`, `datetime`, `enum` or `badge`; a `badge` column draws each value as a status chip, coloured by its `tones` map from value to one of `neutral`, `info`, `success`, `warning` or `danger` (a value the map does not name draws `neutral`) and labelled from the optional `enum` label map, else as written) a column may add a muted second line under its value with `secondary` (1 to 4 `{ path, label?, format? }` parts joined by " · ", drawn only when one has a value), and, when it declares `rowActions`, a trailing "⋮" menu per row of the `url` or `api` actions whose `visible` predicate admits that row (an action with `variant: 'danger'`, the object action's destructive mark, is drawn in the destructive colour and asks its `confirmText` with a destructive confirm button; an `api` action's `params` — `text`, `textarea` or `tags` inputs, each able to start from a row value through `defaultFrom` — are filled in one dialog headed by its `confirmText` and sent beside its `values`); below `md` each row is a stacked card with the menu beside its first column, `tile-grid` draws one tile per item of an array (in `columns` when declared, with an `empty` slot for none), and `avatar-stack` draws one avatar per item and a count of the rest. While the read is in flight the element shows a loading panel, and a refused binding or a failed read shows an error panel instead.
 
+#### What a bound element draws before its answer: `face`
+
+The API binding's optional `face` picks what stands in the element's place while the read is in flight, and when the binding is refused or the read fails. `'panel'`, the face when the key is omitted, draws the loading and error panels above. `'quiet'` draws an inline muted dash (—) in both cases, for a small figure inside a line of text:
+
+{/* os:check */}
+```typescript
+import type { PageComponent } from '@objectstack/spec/ui';
+
+const seats: PageComponent = {
+  type: 'stat',
+  dataSource: { provider: 'api', read: { url: '/api/v1/cloud/home' }, path: 'data.seats', face: 'quiet' },
+  properties: { label: 'Seats used', value: '${data.used}' },
+};
+```
+
+- **The failure is still told.** The dash carries the reason as its hover title and as screen-reader text, in the page's language.
+- **A `stat` replaces its value only.** Its label and hint stay on screen; a label or hint that holds a `${…}` hole is left out until the binding answers, so after a refused binding or a failed read it stays out. Every other element is replaced by the dash whole.
+- **`visibleWhen` is judged once the read answers,** whichever face is drawn, because it may read `data`. An element it would hide shows its face until then, and keeps showing it when the read fails.
+
 #### Saved views and the object binding
 
 `view` names a **saved view** of that object; its columns, filter, sort and page
