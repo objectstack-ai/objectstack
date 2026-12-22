@@ -562,6 +562,12 @@ export interface RecordRelatedListComponentProps {
    * widened together.
    */
   title?: I18nLabel;
+  /**
+   * The list's own surface (`RecordRelatedListProps.variant`): `card` (the
+   * default) or `bare`, which drops the list's outline, fill and side inset
+   * for a list already sitting inside a card.
+   */
+  variant?: 'card' | 'bare';
   /** Show "View All" link */
   showViewAll?: boolean;
   /** Available actions for the related list */

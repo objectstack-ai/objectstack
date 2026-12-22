@@ -1808,6 +1808,16 @@ export const RecordRelatedListProps = strictObject({
   limit: z.number().int().positive().default(5).describe('Number of records to display initially'),
   filter: z.array(ViewFilterElementSchema).optional().describe('Additional filter criteria for related records'),
   title: I18nLabelSchema.optional().describe('Custom title for the related list'),
+  /**
+   * The list's own surface, in the words `object-metric.variant` uses for the
+   * same choice. The renderer draws a card when the key is absent. `bare` is
+   * for a list inside a `page:card`: without it the reader sees a card drawn
+   * inside a card. It is the author's word and not derived from the parent
+   * node, because a list in a `bordered: false` card, or one of several lists
+   * sharing a card, may still want its own outline.
+   */
+  variant: z.enum(['card', 'bare']).optional()
+    .describe('The list\'s own surface: `card` (the renderer default) draws its outline, fill and side inset; `bare` drops them, for a list already sitting inside a card (`page:card`), so its title and table line up with that card\'s content. A panel in the record page\'s related column and the enlarged tab keep their own look.'),
   showViewAll: z.boolean().default(true).describe('Show "View All" link to see all related records'),
   actions: z.array(z.string()).optional().describe('Action IDs available for related records'),
   /**

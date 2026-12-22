@@ -116,6 +116,7 @@ import { relatedCardId } from './synth/relatedArrangement';
 import { relatedTabConditionsChanged, useRelatedTabConditions } from './relatedTabConditions';
 import { RelatedCardMenu, RelatedPanelHandle } from './RelatedCardMenu';
 import { RelatedImportButton } from './RelatedImportButton';
+import { relatedListFace, type RelatedListVariant } from './relatedListFace';
 import { normalizeSortSpec } from './relatedListSort';
 import { dependsOnFromParent } from './relatedParentScope';
 import { useRelatedCardTitleField } from './relatedCardTitle';
@@ -129,6 +130,8 @@ export interface RelatedListProps {
   schema?: any;
   columns?: any[];
   className?: string;
+  /** The list's own surface: a card, or none ({@link relatedListFace}). Default `card`. */
+  variant?: RelatedListVariant;
   dataSource?: DataSource;
   /** Object name for i18n field label resolution */
   objectName?: string;
@@ -1400,6 +1403,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   schema,
   columns,
   className,
+  variant,
   dataSource,
   objectName,
   onNew,
@@ -1429,6 +1433,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   icon,
   onEmptyChange,
 }) => {
+  const face = relatedListFace(variant);
   // Distinguish "caller did not provide data" (auto-fetch) from
   // "caller passed an empty array" (no related records — do not fetch).
   const dataProvided = data !== undefined;
@@ -4369,14 +4374,14 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   // hook above, so the early return cannot change the hook order.
   if (filterRefusal) {
     return (
-      <Card className={cn('shadow-none border-border/60 bg-transparent', className)}>
-        <CardHeader className="py-3 px-4 sm:py-3 min-h-12 sm:min-h-0">
+      <Card className={cn(face.root, className)} data-related-list-variant={variant}>
+        <CardHeader className={face.header}>
           <CardTitle className="flex items-center gap-2 text-sm font-medium">
             <ObjectIconTile glyph={SectionIcon} color={sectionColor} />
             <span className="truncate">{title}</span>
           </CardTitle>
         </CardHeader>
-        <CardContent className="pt-0 pb-4 px-4">
+        <CardContent className={face.content}>
           <div role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800" data-testid="related-list-malformed-filter">
             {/* The headline is separately addressable because it is the half that
                 has to NAME the operator. The technical line below repeats the
@@ -4856,9 +4861,9 @@ export const RelatedList: React.FC<RelatedListProps> = ({
   }
 
   return (
-    <Card className={cn('shadow-none border-border/60 bg-transparent', isEmpty && 'bg-muted/10', className)}>
+    <Card className={cn(face.root, isEmpty && face.emptyRoot, className)} data-related-list-variant={variant}>
       <CardHeader
-        className={cn('py-3 px-4 sm:py-3 min-h-12 sm:min-h-0', headerClassName)}
+        className={cn(face.header, headerClassName)}
         onClick={handleHeaderClick}
         data-related-list-head=""
       >
@@ -5013,7 +5018,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
         </CardTitle>
       </CardHeader>
       {!collapsed && loadFailure && (
-        <CardContent className="pt-0 pb-4 px-4">
+        <CardContent className={face.content}>
           <RelatedListLoadFailed error={loadFailure.error} onRetry={handleRetryRead} />
         </CardContent>
       )}
@@ -5021,7 +5026,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
           still drawn: its column headers, then ONE row saying it is empty,
           with the entry to add the first one where the rows would be. */}
       {!collapsed && isEmpty && bodyTable && !loadFailure && (
-        <CardContent className="pt-0 pb-4 px-4">
+        <CardContent className={face.content}>
           <div className="overflow-x-auto rounded-md border border-border/60" data-body-table-empty="">
             <table className="w-full text-xs">
               {emptyTableHeaders.length > 0 && (
@@ -5064,7 +5069,7 @@ export const RelatedList: React.FC<RelatedListProps> = ({
           </div>
         </CardContent>
       )}
-      {!collapsed && !isEmpty && !loadFailure && <CardContent className={cn('pt-0 pb-4 px-4')}>
+      {!collapsed && !isEmpty && !loadFailure && <CardContent className={face.content}>
         {/* Filter bar — only when records justify it */}
         {showFilterInput && (
           <div className="mb-3">
