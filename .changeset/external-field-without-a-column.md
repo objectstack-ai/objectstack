@@ -11,6 +11,6 @@ Metadata-protocol: none
 
 GHSA-vp75-486p-363f. A field that `external.columnMap` names no column for stands for the remote column of its own name. When the map gives that column to another field, the field has no remote column. A filter, a group or a distinct over it is then refused (400), as for any column the remote table does not have. A write that names it, or that finds its rows by it, is refused (400, `INVALID_FIELD` where the field is written) and stores nothing. A read presents the column under the field the map gives it to, and under no other.
 
-SQLite, MySQL and SQL Server resolve a column name without regard to case, so the names of the map are compared with the remote's that way there, for reads and writes alike. PostgreSQL and Oracle compare them exactly.
+SQLite, MySQL and SQL Server resolve a column name without regard to case, so there the map is matched that way when a row is read and when a filter or a write names a field. PostgreSQL and Oracle match it exactly. Spell a column in the map as the remote table does: `distinct` on SQLite and the answer of a create on MySQL still look the column up by the map's own spelling.
 
 To use such a field, name its own remote column in `external.columnMap`, or take the entry of the other field out. A field the object declares can also be removed. This includes the built-in `id`: an object whose map gives the remote `id` column to another field can no longer create a record, nor update, delete or upsert one by its id, until the entry is taken out or `id` is mapped to a key column of its own.

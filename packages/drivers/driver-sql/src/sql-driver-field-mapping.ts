@@ -140,7 +140,7 @@ export class FieldMappingFacet {
       return;
     }
     const keyColumn = keyColumns.length === 1 ? keyColumns[0]! : null;
-    const field = keyColumn === null ? null : (fieldOfColumn(this.columnFieldByObject[object], keyColumn, false) ?? keyColumn);
+    const field = keyColumn === null ? null : (this.columnFieldByObject[object]?.[mappedColumn(this.columnFieldByObject[object], keyColumn, false) ?? keyColumn] ?? keyColumn);
     this.mssqlPagingKeyByObject.set(object, field);
   }
 
@@ -253,29 +253,32 @@ function columnOfAnotherField(
   column: string,
 ): boolean {
   const exact = host.isOracle || (host.knex?.client as { dialect?: string } | undefined)?.dialect === 'postgresql';
-  const owner = fieldOfColumn(host.columnFieldByObject[object], column, exact);
+  const fields = host.columnFieldByObject[object];
+  const remote = mappedColumn(fields, column, exact);
+  const owner = remote === undefined ? undefined : fields?.[remote];
   return owner !== undefined && owner !== field && owner !== column;
 }
 
 /**
- * The field a column map (remote column to field) gives `column` to. With
- * `exact` false the map may spell the column in another case, as the dialects
- * that resolve a name without regard to case let it; the exact spelling wins.
+ * The entry of a column map (remote column to field) that names `column`, as
+ * the map spells it. With `exact` false the map may spell it in another case,
+ * as the dialects that resolve a name without regard to case let it; an entry
+ * spelled exactly wins.
  */
-export function fieldOfColumn(columnFields: Record<string, string> | undefined, column: string, exact: boolean): string | undefined {
+export function mappedColumn(columnFields: Record<string, string> | undefined, column: string, exact: boolean): string | undefined {
   if (!columnFields) return undefined;
-  if (Object.prototype.hasOwnProperty.call(columnFields, column)) return columnFields[column];
+  if (Object.prototype.hasOwnProperty.call(columnFields, column)) return column;
   if (exact) return undefined;
-  let folded = foldedColumnFields.get(columnFields);
+  let folded = foldedColumns.get(columnFields);
   if (!folded) {
-    folded = new Map(Object.entries(columnFields).map(([remote, field]) => [remote.toLowerCase(), field]));
-    foldedColumnFields.set(columnFields, folded);
+    folded = new Map(Object.keys(columnFields).map((remote) => [remote.toLowerCase(), remote]));
+    foldedColumns.set(columnFields, folded);
   }
   return folded.get(column.toLowerCase());
 }
 
 /** The case-folded reading of each column map, made once: `formatOutput` asks it for every key of every row. */
-const foldedColumnFields = new WeakMap<Record<string, string>, Map<string, string>>();
+const foldedColumns = new WeakMap<Record<string, string>, Map<string, string>>();
 
 /** What `remoteColumn` answers for a field without a remote column ends in this, and is no column of the remote table. */
 const NO_REMOTE_COLUMN = '__no_remote_column';

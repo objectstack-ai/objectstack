@@ -159,6 +159,15 @@ for (const cell of [...DIALECT_CELLS, MSSQL_CELL, ORACLE_CELL]) {
         expect((await stored())[0]).toMatchObject({ id: 'r1', alpha: 'set' });
       });
 
+      it.skipIf(exactNames)('a row with both spellings of a name takes the mapped value from the spelling of the map', () => {
+        // A SQL Server database with a case-sensitive collation holds both columns in one table.
+        register({ ALPHA: 'gamma' }, ['alpha', 'gamma']);
+        const present = (row: Record<string, unknown>) =>
+          (driver as unknown as { formatOutput(object: string, row: Record<string, unknown>): unknown }).formatOutput('ext_field', row);
+        expect(present({ ALPHA: 'mapped', alpha: 'own' })).toEqual({ gamma: 'mapped', alpha: 'own' });
+        expect(present({ alpha: 'own', ALPHA: 'mapped' })).toEqual({ gamma: 'mapped', alpha: 'own' });
+      });
+
       it.skipIf(exactNames)('a map that spells the key column in another case still reads pages in order', async () => {
         register({ ID: 'code' }, ['code', 'alpha', 'beta']);
         const pages = [];
