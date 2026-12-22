@@ -465,7 +465,9 @@ describe('[#32183] RestServer: a name an enabled and a disabled package both shi
         // [contract review M4] The snapshot's copy is the disabled holder's: never served; the
         // enabled holder's code layer is.
         ['page', 'stamped_page', 'healthy code', 'healthy code', undefined, 'healthy code'],
-        ['dashboard', 'row_one_dash', 'healthy code', 'healthy code', undefined, undefined],
+        // [#43337] The metadata service has no copy (no install writes to it): the enabled holder's
+        // code layer is served, as the plain read serves it.
+        ['dashboard', 'row_one_dash', 'healthy code', 'healthy code', undefined, 'healthy code'],
         ['dashboard', 'row_both_dash', 'healthy row', 'healthy code', 'healthy row', 'healthy row'],
     ] as const;
 
@@ -497,8 +499,7 @@ describe('[#32183] RestServer: a name an enabled and a disabled package both shi
             expect([layers.status, layers.body?.code?.label, layers.body?.overlay?.label, layers.body?.effective?.label, name], JSON.stringify(layers.body))
                 .toEqual([200, code, overlay, overlay ?? code, name]);
             const served = await host.published(type, name);
-            if (published === undefined) expect([served.status, name]).toEqual([404, name]);
-            else expect([served.status, served.body?.label, name], JSON.stringify(served.body)).toEqual([200, published, name]);
+            expect([served.status, served.body?.label, name], JSON.stringify(served.body)).toEqual([200, published, name]);
             for (const answer of [read, layers, served]) expect(JSON.stringify(answer.body ?? null)).not.toMatch(/disabled (code|row)/);
         }
         // [contract review M4] The snapshot is read at the enabled holder's package, so a type the

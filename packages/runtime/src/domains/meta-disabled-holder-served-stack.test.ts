@@ -108,10 +108,12 @@ async function activeRowsOf(engine: ObjectQL, name: string): Promise<string[]> {
     return rows.map((row) => `${row.package_id ?? null}:${JSON.parse(String(row.metadata)).label}`).sort();
 }
 
-// [type, name, plain read's label, code layer, overlay layer, /published label (undefined: 404)]
+// [type, name, plain read's label, code layer, overlay layer, /published label]
+// [#43337] The metadata service holds neither package's items here (a manifest registration writes
+// none to it), so `/published` serves the enabled holder's code layer, as the plain read does.
 const SPECIMENS = [
-    ['agent', 'helper', 'enabled code', 'enabled code', undefined, undefined],
-    ['dashboard', 'row_one_dash', 'enabled code', 'enabled code', undefined, undefined],
+    ['agent', 'helper', 'enabled code', 'enabled code', undefined, 'enabled code'],
+    ['dashboard', 'row_one_dash', 'enabled code', 'enabled code', undefined, 'enabled code'],
     ['dashboard', 'row_both_dash', 'enabled row', 'enabled code', 'enabled row', 'enabled row'],
 ] as const;
 
@@ -149,8 +151,7 @@ describe.each([
                 expect([layers.status, layered?.code?.label, layered?.overlay?.label, layered?.effective?.label, name], JSON.stringify(layers.body))
                     .toEqual([200, code, overlay, overlay ?? code, name]);
                 const served = await get(booted!.kernel, `/meta/${type}/${name}/published`);
-                if (published === undefined) expect([served.status, codeOf(served.body), name]).toEqual([404, 'RESOURCE_NOT_FOUND', name]);
-                else expect([served.status, (served.body?.data ?? served.body)?.label, name], JSON.stringify(served.body)).toEqual([200, published, name]);
+                expect([served.status, (served.body?.data ?? served.body)?.label, name], JSON.stringify(served.body)).toEqual([200, published, name]);
                 for (const answer of [read, layers, served]) expect(JSON.stringify(answer.body ?? null)).not.toMatch(/disabled (code|row|instructions)/);
             }
         } finally {
