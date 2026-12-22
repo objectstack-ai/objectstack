@@ -927,6 +927,22 @@ const query: QueryAST = {
 // SQL: ORDER BY priority DESC, created_at ASC
 ```
 
+### Empty Values
+
+A record with no value in the sorted field is still returned. Where it lands is the
+database's own rule, and the databases differ:
+
+| Database | `asc` | `desc` |
+|:---|:---|:---|
+| PostgreSQL | last | first |
+| SQLite, Turso, MySQL, MongoDB | first | last |
+| In-memory driver | last | last |
+
+So the first page of a `desc` sort on PostgreSQL can be all empty values, where the
+same query on SQLite starts with the largest ones. `SortNode` has no option for this.
+When the page must start with real values, leave the empty ones out with a filter on
+the sorted field: `where: { amount: { $null: false } }`.
+
 ### Sorting on Related Fields
 
 <Callout type="warn">
