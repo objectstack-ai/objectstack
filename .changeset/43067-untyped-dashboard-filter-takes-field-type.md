@@ -7,7 +7,7 @@
 
 fix(console): a dashboard filter written without a type takes its type from the field it is bound to
 
-Clause-②: no
+Clause-②: yes (widening)
 Metadata-protocol: none
 
 A dashboard `globalFilters` entry may omit `type`. The dashboard then drew a text box whatever the bound field was and searched the field for the text typed, so on a date field every widget failed to load (`INVALID_FILTER` 400), and on a number or yes/no field every widget read zero or failed to load.
