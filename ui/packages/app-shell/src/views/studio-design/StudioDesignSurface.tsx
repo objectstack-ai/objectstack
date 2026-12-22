@@ -123,17 +123,23 @@ export interface StudioDesignSurfaceProps {
  * no package and has no page: every address of it lands on the Loose list of
  * flows (`studioOrgScopeRetired.ts`) before anything of the surface mounts, so
  * no read is ever asked of the segment as though it were a package id.
+ *
+ * objectstack#43258 — the surface lives for one package: its sections and its
+ * area are pages of one mount, so what it read is read once, and another
+ * package starts clean (its refusals, its open Changes sheet, its menu's
+ * filter). A base and its `.custom` pair are one package here: the base's
+ * lists link into the pair's area and back.
  */
 export function StudioDesignSurface(props: StudioDesignSurfaceProps): React.ReactElement {
   const params = useParams<{ packageId?: string; tab?: string }>();
   const location = useLocation();
   if (isRetiredOrgScope(params.packageId)) return <Navigate to={retiredOrgScopeTarget(location.search)} replace />;
-  const pairBase = props.area ? null : customizationPairBaseOf(params.packageId ?? null);
-  if (pairBase !== null) {
+  const pairBase = customizationPairBaseOf(params.packageId ?? null);
+  if (pairBase !== null && !props.area) {
     const tab = params.tab ?? STUDIO_OVERVIEW_SECTION;
     return <Navigate to={studioPillarPath(pairBase, tab, { search: location.search })} state={location.state} replace />;
   }
-  return <StudioDesignSurfaceBody {...props} />;
+  return <StudioDesignSurfaceBody key={pairBase ?? params.packageId} {...props} />;
 }
 
 function StudioDesignSurfaceBody({ aiSlot, area }: StudioDesignSurfaceProps): React.ReactElement {
@@ -175,7 +181,7 @@ function StudioDesignSurfaceBody({ aiSlot, area }: StudioDesignSurfaceProps): Re
     setPublishNonce,
     draftNonce,
     setDraftNonce,
-  } = useStudioChangesSheet();
+  } = useStudioChangesSheet(tab);
   const customization = useStudioBaseCustomization({
     baseRead,
     packageId,

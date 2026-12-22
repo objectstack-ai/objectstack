@@ -281,18 +281,9 @@ function StudioPackageBuilder({ area }: { area?: typeof STUDIO_METADATA_AREA }) 
     // `useTrackRouteAsRecent`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [packageId]);
-  return (
-    <Suspense fallback={<LoadingFallback />}>
-      <StudioDesignSurface area={area} />
-    </Suspense>
-  );
+  return <StudioDesignSurface area={area} />;
 }
 
-/**
- * objectstack#36909 — a retired pillar address (the bare package address
- * included) redirects to the page that replaced it in one hop; any other
- * segment renders `children`. The redirect rides in the builder's chunk.
- */
 /**
  * A `~all` URL outside the area (objectstack#37565): Setup's environment
  * directory for a principal who may open Setup, else the cross-package leg's
@@ -315,10 +306,25 @@ function StudioOrgScopeRetired() {
   return <Navigate to={retiredOrgScopeTarget(search)} replace />;
 }
 
-function StudioPillarAddress({ children }: { children?: ReactNode }) {
+/**
+ * Every address of one package: the bare address, a section page and the "All
+ * metadata" area (`area`). The redirect decides first, in the builder's chunk:
+ * a retired pillar address (the bare package address included) goes to the
+ * page that replaced it in one hop (objectstack#36909), and any other address
+ * draws the builder.
+ *
+ * objectstack#43258 — ONE element for all three routes, so React keeps the
+ * builder when the left menu moves between a section page and the area. While
+ * each route had an element tree of its own, every such move mounted a new
+ * builder, and every read the surface holds was sent again. The page the
+ * address names is a prop and the route's params, never a different tree.
+ */
+function StudioPackageAddress({ area }: { area?: typeof STUDIO_METADATA_AREA }) {
   return (
     <Suspense fallback={<LoadingFallback />}>
-      <StudioPillarRedirect>{children}</StudioPillarRedirect>
+      <StudioPillarRedirect area={area}>
+        <StudioPackageBuilder area={area} />
+      </StudioPillarRedirect>
     </Suspense>
   );
 }
@@ -374,6 +380,12 @@ function StudioPillarAddress({ children }: { children?: ReactNode }) {
  * ONE redirect (`StudioPillarRedirect`; its table is `studioPillarRedirectModel.ts`
  * in app-shell), where it used to pass through the builder and the area's own
  * `?package=` redirect first.
+ *
+ * objectstack#43258 — the three `:packageId` routes carry the same element
+ * type, so a move between them updates the builder in place
+ * (`StudioPackageAddress`). Give one of them a wrapper of its own and the
+ * builder remounts on every such move again
+ * (`StudioRoute.builderMount-43258.test.tsx`).
  */
 export const studioRoutes = (
   <Route path="/studio" element={<StudioRoute />}>
@@ -384,18 +396,11 @@ export const studioRoutes = (
       path={`${STUDIO_ALL_PACKAGES_SEGMENT}/*`}
       element={<StudioAllLegAddress />}
     />
-    <Route path=":packageId" element={<StudioPillarAddress />} />
+    <Route path=":packageId" element={<StudioPackageAddress />} />
     <Route
       path={`:packageId/${STUDIO_METADATA_AREA}/*`}
-      element={<StudioPackageBuilder area={STUDIO_METADATA_AREA} />}
+      element={<StudioPackageAddress area={STUDIO_METADATA_AREA} />}
     />
-    <Route
-      path=":packageId/:tab"
-      element={
-        <StudioPillarAddress>
-          <StudioPackageBuilder />
-        </StudioPillarAddress>
-      }
-    />
+    <Route path=":packageId/:tab" element={<StudioPackageAddress />} />
   </Route>
 );

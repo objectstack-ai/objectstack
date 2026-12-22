@@ -363,7 +363,9 @@ function AreaOwnCreate({ customization }: { customization: StudioBaseCustomizati
     }
     return <Navigate to={`${host.basePath}/${encodeURIComponent(type)}${search}`} replace />;
   }
-  return <MetadataResourceEditPage createMode />;
+  // Keyed by type: the create page holds its draft for its own life, and one
+  // type's half-filled create must never open as another's (objectstack#43258).
+  return <MetadataResourceEditPage key={type} createMode />;
 }
 
 /** The create of a read-only base's pair: the ensure door names the pair (creating it on first use), then its create opens. */

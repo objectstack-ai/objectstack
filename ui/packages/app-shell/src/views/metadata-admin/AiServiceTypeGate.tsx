@@ -14,6 +14,10 @@
  * renders nothing: neither the notice nor the page flashes before the answer,
  * and the page's own AI requests are not sent on a deployment that has none.
  * The answer is cached for the page load, so this wait is paid once.
+ *
+ * objectstack#43258 — one component for every type, deciding inside: a list
+ * page that moves from an ordinary type to an AI one, or back, stays the same
+ * page, as it does between two ordinary types.
  */
 
 import * as React from 'react';
@@ -41,14 +45,10 @@ export function AiServiceAbsentNotice() {
 }
 
 export function AiServiceTypeGate({ type, children }: AiServiceTypeGateProps) {
-  if (!isAiServiceType(type)) return <>{children}</>;
-  return <AiServiceTypeGateFor>{children}</AiServiceTypeGateFor>;
-}
-
-/** Split out so a non-AI type never mounts the deployment read. */
-function AiServiceTypeGateFor({ children }: { children: React.ReactNode }) {
-  const { absent, settled } = useAiServiceState();
-  if (!settled) return null;
-  if (absent) return <AiServiceAbsentNotice />;
+  // A non-AI type asks the deployment nothing (`enabled: false`).
+  const gated = isAiServiceType(type);
+  const { absent, settled } = useAiServiceState({ enabled: gated });
+  if (gated && !settled) return null;
+  if (gated && absent) return <AiServiceAbsentNotice />;
   return <>{children}</>;
 }
