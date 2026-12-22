@@ -607,4 +607,47 @@ describe('the translation bundle over a menu member (objectstack#41390)', () => 
     await openMenu(await screen.findByRole('button', { name: MORE }));
     expect(screen.getByRole('menuitem')).toHaveTextContent('Approve this order');
   });
+
+  it.each(['action:menu', 'action:group'])('an unlabelled `%s` member draws and runs under its bundle label', async (type) => {
+    mountWithBundle({ type, id: 'unlabelled', actions: [{ name: 'approve', icon: 'check', type: 'run' }] });
+    if (type === 'action:menu') {
+      await openMenu(await screen.findByRole('button', { name: MORE }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Approve everything' }));
+    } else {
+      fireEvent.click(await screen.findByRole('button', { name: 'Approve everything' }));
+    }
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+    expect(ran().label).toBe('Approve everything');
+  });
+});
+
+// The localizer stands an action's `name` in for a missing label. A container
+// member keeps none instead: an inline button with only an icon stays an icon,
+// and the confirm dialog and the success toast, which the runner titles from
+// the label it is handed, never show an internal name.
+describe('a member that declares no label keeps none (objectstack#41390)', () => {
+  const UNLABELLED = { name: 'approve_order', icon: 'check', type: 'run' };
+
+  it('inline `action:group`: the button draws its icon alone, and the runner receives no label', async () => {
+    mountIn('en', { type: 'action:group', id: 'icon_group', actions: [UNLABELLED] });
+    const button = screen.getByRole('button');
+    expect(button.querySelector('svg')).not.toBeNull();
+    expect(button.textContent).toBe('');
+    fireEvent.click(button);
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+    expect(ran().label).toBeUndefined();
+  });
+
+  it.each([
+    ['action:menu', {}],
+    ['action:group', { display: 'dropdown' }],
+  ])('%s: the item falls back to the `name`, and the runner still receives no label', async (type, extra) => {
+    mountIn('en', { type, id: 'unlabelled_items', ...extra, actions: [UNLABELLED] });
+    await openMenu(screen.getByRole('button'));
+    const item = screen.getByRole('menuitem');
+    expect(item).toHaveTextContent('approve_order');
+    fireEvent.click(item);
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+    expect(ran().label).toBeUndefined();
+  });
 });

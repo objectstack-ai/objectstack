@@ -17,7 +17,7 @@ import React, { forwardRef, useCallback, useMemo, useRef, useState } from 'react
 import { ComponentRegistry } from '@object-ui/core';
 import type { ActionDef } from '@object-ui/core';
 import type { UIActionSchema } from '@object-ui/types';
-import { useAction, useActionTextLocalizer } from '@object-ui/react';
+import { useAction } from '@object-ui/react';
 import { useCondition, toPredicateInput, usePredicateRecordContext } from '@object-ui/react';
 import { useObjectTranslation } from '@object-ui/i18n';
 import type { I18nLabel } from '@objectstack/spec/ui';
@@ -34,7 +34,7 @@ import { Loader2, MoreHorizontal } from 'lucide-react';
 import { resolveIcon } from './resolve-icon';
 import { hasDeclaredVisibilityGate } from './visibility-gate';
 import { addressOpens, useAutoTriggerOnce } from './auto-trigger';
-import { withLocalizedTriggerLabel, withRenderableLabel } from './renderable-label';
+import { useMemberTextLocalizer, withLocalizedTriggerLabel, withRenderableLabel } from './renderable-label';
 import { readActionEntryParamValues } from './static-params';
 import { useRecordInScope, withRecordStash } from './record-stash';
 import { toButtonVariant, toRunnerVariant } from './runner-variant';
@@ -265,13 +265,13 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
 
     // Every text in this menu is resolved to the reader's language first
     // (objectstack#41390): the trigger's own `label` here, collapsed from its
-    // inline locale map, and each member below through `useActionTextLocalizer`
+    // inline locale map, and each member below through `useMemberTextLocalizer`
     // — the localizer `element:button` runs its inline action through — so the
     // items, the confirm prompt, the param dialog and the runner's `label` read
     // one language. The shared guard (`renderableLabel`) still stands behind
     // both for any other off-contract value.
     const { language } = useObjectTranslation();
-    const localizeActionTexts = useActionTextLocalizer();
+    const localizeMember = useMemberTextLocalizer();
     const menuKey = dataObjId ?? 'action:menu';
     const schema = useMemo(
       () => withRenderableLabel(withLocalizedTriggerLabel(declaredSchema, language), menuKey, 'action:menu'),
@@ -443,17 +443,15 @@ const ActionMenuRenderer = forwardRef<HTMLButtonElement, { schema: ActionMenuSch
     // `ActionMenuSchema.actions` key used to say the legacy `ActionSchema`
     // while every item below was written against the modern one. The local
     // restates the declared type; both `.map()` callbacks still infer from it.
-    // A page carries no host object, so only a member's own `name` (and its
-    // declared `objectName`) keys the bundle, as on `element:button`.
     // Memoized: the localizer copies a member, and the leaves key effects on it.
     const actions: UIActionSchema[] = useMemo(
       () => (schema.actions || []).map((action, index) =>
         withRenderableLabel(
-          membersLocalized ? action : localizeActionTexts(undefined, action),
+          membersLocalized ? action : localizeMember(action),
           action.name ?? `${menuKey}#${index}`,
           'action:menu',
         )),
-      [schema.actions, membersLocalized, localizeActionTexts, menuKey],
+      [schema.actions, membersLocalized, localizeMember, menuKey],
     );
 
     if (schema.visible && !isVisible) return null;

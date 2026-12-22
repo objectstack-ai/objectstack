@@ -4481,7 +4481,7 @@ function actionContainerMemberShape() {
     name: z.string().optional()
       .describe('Action name, forwarded to the action runner, and the item\'s text when there is no `label`. Optional: a member is not a registered object action, and the runner dispatches a nameless one on its `type`. With no `type`, or an empty one, the runner dispatches on the name instead, so a `name` of `url` or `navigation` runs the url navigator and its `target` is judged as a url target, and `onSuccess` is judged beside the executor the name names. Beside `operation: \'update\'` it is required: it names the declared action the platform action route runs, whose `patch` is the write'),
     label: I18nLabelSchema.optional()
-      .describe('The item\'s text — a string, or an inline locale map ({ en, "zh-CN" }) resolved to the reader\'s language at render, as an `element:button` action\'s `label` is. A named member\'s text is also looked up in the translation bundle at `_actions.NAME.label`, the string or map being the fallback'),
+      .describe('The item\'s text — a string, or an inline locale map ({ en, "zh-CN" }) resolved to the reader\'s language at render, as an `element:button` action\'s `label` is. A named member is looked up in the translation bundle first, at `objects.OBJECT._actions.NAME.label`, or `globalActions.NAME.label` for a member with no `objectName`; the string or map is the fallback'),
     icon: z.string().optional()
       .describe('Lucide icon name drawn before the label, resolved through the shared action-icon resolver (an unknown name draws no icon)'),
     type: z.string().optional()
@@ -4493,7 +4493,7 @@ function actionContainerMemberShape() {
     disabled: actionCondition().optional()
       .describe('Disabled predicate — a boolean, a CEL string, or a `{ dialect, source }` envelope; the item is drawn but cannot be pressed while it is TRUE, and a predicate that fails to evaluate disables it. Omit for never-disabled'),
     disabledReason: actionDisabledReason().optional()
-      .describe('Display-only reason the greyed item shows (a menu item\'s second line, an inline button\'s hover title and accessible description) while `disabled` evaluates TRUE — a string, or an inline locale map resolved to the reader\'s language; a named member\'s reason is also looked up at `_actions.NAME.disabledReason`. Not a gate: nothing reads it as a condition. Omit = the default reason, "Not available for this record". A blank reason is refused'),
+      .describe('Display-only reason the greyed item shows (a menu item\'s second line, an inline button\'s hover title and accessible description) while `disabled` evaluates TRUE — a string, or an inline locale map resolved to the reader\'s language; a named member\'s reason is looked up in the translation bundle first, at `objects.OBJECT._actions.NAME.disabledReason`, or `globalActions.NAME.disabledReason` for a member with no `objectName`. Not a gate: nothing reads it as a condition. Omit = the default reason, "Not available for this record". A blank reason is refused'),
     tags: z.array(z.enum(['separator-before'])).optional()
       .describe('Item tags — `separator-before` draws a divider above the item in a dropdown or menu (not above the first item); no other tag is drawn'),
     params: z.unknown().optional()

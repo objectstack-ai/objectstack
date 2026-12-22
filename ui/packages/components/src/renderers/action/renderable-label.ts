@@ -13,7 +13,9 @@
  * into four answers to the same off-contract value.
  */
 
-import { pickLocalized } from '@object-ui/i18n';
+import { useCallback } from 'react';
+import { pickLocalized, useObjectLabel, useObjectTranslation } from '@object-ui/i18n';
+import { useActionTextLocalizer } from '@object-ui/react';
 
 /** Components already warned about a non-string label, so each warns once. */
 const warnedNonStringLabel = new Set<string>();
@@ -23,7 +25,7 @@ const warnedNonStringLabel = new Set<string>();
  * `label` as `z.string()`, and a string is returned as it came. `action:menu`
  * and `action:group` take an `I18nLabel` and collapse it to the reader's
  * language BEFORE this guard (`withLocalizedTriggerLabel`,
- * `useActionTextLocalizer`), so an authored locale map does not reach it from
+ * `useMemberTextLocalizer`), so an authored locale map does not reach it from
  * them. Anything else is returned as `undefined`: an inline locale map on a
  * button, say, from metadata that never passed `validateComponentProps`. The
  * renderer then renders no text instead of throwing "Objects are not valid as a
@@ -86,4 +88,33 @@ export function withLocalizedTriggerLabel<T extends { label?: unknown }>(
     return subject as T & { label?: string };
   }
   return { ...subject, label: pickLocalized(label, language) || undefined };
+}
+
+/**
+ * The localizer an `action:menu` / `action:group` runs each of its members
+ * through (objectstack#41390): `useActionTextLocalizer`, as `element:button`
+ * runs its inline action, except that a member with no `label` keeps none
+ * unless the translation bundle has one for it. That hook stands the action's
+ * `name` in for a missing label, which here would print the internal name on an
+ * icon-only inline button and, through the runner, on the confirm dialog and
+ * the success toast. A menu item draws its own `label || name` fallback.
+ *
+ * A page carries no host object, so a member is keyed on its declared
+ * `objectName`, else read at `globalActions.NAME`.
+ */
+export function useMemberTextLocalizer(): <
+  T extends { label?: unknown; name?: string; objectName?: string },
+>(member: T) => T {
+  const localize = useActionTextLocalizer();
+  const { actionLabel } = useObjectLabel();
+  const { language } = useObjectTranslation();
+  return useCallback(
+    (member) => {
+      const localized = localize(undefined, member);
+      if (pickLocalized(member.label, language)) return localized;
+      const bundled = member.name ? actionLabel(member.objectName || undefined, member.name, '') : '';
+      return { ...localized, label: bundled || undefined };
+    },
+    [localize, actionLabel, language],
+  );
 }
