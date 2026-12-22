@@ -8427,10 +8427,13 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
      * A runtime whose `manifest` service answers no `planUpgrade` answers 503:
      * a preview that could not run is never answered as an empty one. A
      * ledger entry that will not parse is said so, and the plan is then
-     * against no installed version. So is an `upgrade` with no installed body
-     * anywhere (packages an earlier install registered in this process, its
-     * record gone): the answer says the install asks the
-     * `installed_record_missing` confirmation (step 2c′). [#34846] A side the artifact resolver
+     * against no installed version. So is an `upgrade` with no ledger entry
+     * (an earlier install of this process whose record is gone), in one of
+     * two sentences: with a body of this id in the registry (a package that is
+     * its own artifact), the install compares with that body and asks only
+     * what the comparison finds; with none (the registry holds the members
+     * alone), it asks the `installed_record_missing` confirmation (step 2c′).
+     * [#34846] A side the artifact resolver
      * refuses — the incoming body, or the installed copy stored by an earlier
      * install — is answered with that refusal, as the real install answers it
      * at step 2c″ ({@link upgradeSideRefusal}), never thrown.
@@ -8464,9 +8467,11 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
         // was thrown out of the door, which the transport answers 500.
         const refused = upgradeSideRefusal(manifestId, incoming, installed);
         if (refused) return c.json(refused.body, refused.status);
-        // The state step 2c′ answers with `installed_record_missing`.
-        const recordMissing = upgrade && !installedEntry && !ledgerRead.failure
-            && this.installedPackageSide(ctx, manifestId, ledgerRead) === undefined;
+        // An upgrade whose install record is gone: step 2c′ compares with the
+        // body the registry still serves, or, with none, answers
+        // `installed_record_missing`.
+        const recordGone = upgrade && !installedEntry && !ledgerRead.failure;
+        const bodyInForce = recordGone && this.installedPackageSide(ctx, manifestId, ledgerRead) !== undefined;
         const reading = await service.planUpgrade(installed, incoming) as {
             plan: unknown;
             environment: unknown;
@@ -8486,7 +8491,12 @@ export class MarketplaceInstallLocalPlugin implements Plugin {
                     : ledgerRead.failure
                         ? `Dry run: the record of the installed '${manifestId}' could not be read, so the plan lists everything `
                             + `${version} adds, against no installed version. Nothing was installed or written.`
-                        : recordMissing
+                        : bodyInForce
+                            ? `Dry run: this runtime still runs '${manifestId}', but no longer holds its install record, so the plan `
+                                + `lists everything ${version} adds, against no installed version. The install will compare `
+                                + `'${manifestId}' with the version still in force, and will ask you to confirm if it finds something `
+                                + 'to confirm. Nothing was installed or written.'
+                        : recordGone
                             ? `Dry run: this runtime still runs a package an earlier install of '${manifestId}' registered, but no `
                                 + `longer holds its install record, so the plan lists everything ${version} adds, against no installed `
                                 + 'version. The install will ask you to confirm that the upgrade could not be checked against the '

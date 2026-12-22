@@ -20,7 +20,9 @@
  *     a readable own entry);
  *   - an unreadable `packages`, which the resolver refuses, not this step;
  *   - T15, a known limit: a member only an unreadable record carried;
- *   - the dry run of an own leftover, which says what the install asks.
+ *   - the dry run of a package whose install record is gone while it still
+ *     runs, which says what the install does, for an artifact of several
+ *     packages and for a package that is its own artifact.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -396,5 +398,37 @@ describe('[#42492] a package this artifact left registered', () => {
         const real = await door.install(body);
         expect(real.status, said(real)).toBe(409);
         expect(real.payload.error.details.findings.map((f: Bag) => f.kind)).toEqual(['installed_record_missing']);
+    });
+
+    it('a package that is its own artifact: the dry run says the install compares with the version in force, and the install does', async () => {
+        const door = await boot();
+        await installed(door, part());
+        unlinkSync(fileOf(PART));
+        // The registry holds the row under the artifact's own id, so there is a body to compare with.
+        expect(door.registered(PART)).toBe(true);
+        const retyped = part('2.0.0');
+        retyped.objects[0].fields.title.type = 'number';
+        const dry = await door.install(retyped, { dryRun: true });
+        expect(dry.status, said(dry)).toBe(200);
+        expect(dry.payload.data.message).toBe(`Dry run: this runtime still runs '${PART}', but no longer holds its install record, so the plan `
+            + `lists everything 2.0.0 adds, against no installed version. The install will compare '${PART}' with the version still in force, `
+            + `and will ask you to confirm if it finds something to confirm. ${TAIL}`);
+        expect(dry.payload.data.installedVersion).toBeNull();
+        expect(door.register).not.toHaveBeenCalled();
+        expect(ledgerIds()).toEqual([]);
+
+        // Something to confirm: the retyped field, found against the version in force, which no record names any more.
+        const asked = await door.install(retyped);
+        expect(asked.status, said(asked)).toBe(409);
+        expect(asked.payload.error.code).toBe('SCHEMA_UPGRADE_CONFIRMATION_REQUIRED');
+        expect(asked.payload.error.details.findings).toEqual([
+            expect.objectContaining({ kind: 'type_change', object: PART_OBJECT, field: 'title', from: 'text', to: 'number' }),
+        ]);
+        expect(door.register).not.toHaveBeenCalled();
+        // Nothing to confirm: the same fields again go through as an upgrade, with no question.
+        const quiet = await door.install(part('1.0.1'));
+        expect(quiet.status, said(quiet)).toBe(200);
+        expect(quiet.payload.data.upgradedFrom).toBe('previous-marketplace-version');
+        expect(ledger().read(PART).entry?.version).toBe('1.0.1');
     });
 });
