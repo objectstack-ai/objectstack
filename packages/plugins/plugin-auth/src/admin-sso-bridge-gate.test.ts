@@ -46,6 +46,8 @@ import { Hono } from 'hono';
 import { betterAuth } from 'better-auth';
 import { memoryAdapter } from 'better-auth/adapters/memory';
 import { sso } from '@better-auth/sso';
+// The egress guard the SSO discovery reaches is loaded at module top, never inside a clocked case.
+import '@objectstack/core/egress';
 import { AuthPlugin } from './auth-plugin';
 import type { PluginContext } from '@objectstack/core';
 
