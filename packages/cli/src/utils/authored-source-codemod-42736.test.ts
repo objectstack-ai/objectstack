@@ -21,6 +21,11 @@
  *     removal at the place it came FROM, read from the entry's `from`.
  *  4. Elements a conversion adds after the ones an array had are written after
  *     them, with nothing else of the array rewritten.
+ *  5. A key is not removed from a literal, plain or a `Field.*` config, that
+ *     spreads an object carrying the key, or one whose keys cannot be read: the
+ *     spread's value would come back. That one site is refused, the spread
+ *     named; a spread without the key holds nothing back.
+ *  6. Keys are added to a literal whose last member has no trailing comma.
  *
  * In-process over the planner, against temp projects with no dependencies: no
  * process is spawned and no kernel is booted.
@@ -295,6 +300,142 @@ describe('a field built by a `Field.*` helper is written in the config it spread
     const written = [...FIELD_CONFIG_ARGUMENT].map(([name, index]) =>
       [name, Object.keys(helpers[name]!(...(index === 0 ? [{}] : ['probe', {}])))]);
     expect(Object.fromEntries(FIELD_HELPER_KEYS)).toEqual(Object.fromEntries(written));
+  });
+});
+
+describe('a key is not removed from a literal whose spread would bring it back', () => {
+  const TITLED = { type: 'lookup', reference: 'company', label: 'Parent', title: 'Units' };
+  /** What the spread adds to the loaded field, beside the keys of {@link TITLED}. */
+  const plan = (field: string, extra: Record<string, unknown>, removed = 'title', renamedTo?: string) => {
+    const source = `import { ObjectSchema, Field } from '@objectstack/spec/data';
+import * as shared from '../shared';
+import { titled, titledAbove, plain, make, LOCKED } from '../shared';
+
+export const Company = ObjectSchema.create({
+  name: 'company',
+  label: 'Company',
+  fields: {
+    parent: ${field},
+    other: { type: 'text', title: 'Units' },
+  },
+});
+`;
+    const parent: Record<string, unknown> = { ...TITLED, ...extra };
+    const after = { ...parent };
+    delete after[removed];
+    if (renamedTo !== undefined) after[renamedTo] = parent[removed];
+    const stackOf = (one: unknown, two: unknown) => ({ objects: [{ name: 'company', label: 'Company', fields: { parent: one, other: two } }] });
+    const loaded = stackOf(parent, { type: 'text', title: 'Units' });
+    return {
+      source,
+      planned: planAuthoredSourceWrite({
+        configPath: writeProject({
+          'objectstack.config.ts': "import { Company } from './src/objects/company.object';\n\nexport default { objects: [Company] };\n",
+          'src/objects/company.object.ts': source,
+          'src/shared.ts': `import { Field, ObjectSchema } from '@objectstack/spec/data';
+
+export const titled = { title: 'Shared' };
+export const titledAbove = { ...titled, sortable: true };
+export const plain = { sortable: true };
+export const made = ObjectSchema.create({ sortable: true } as any);
+export const make = () => ({ sortable: true });
+export const LOCKED = false as boolean;
+export const field = Field.text({ title: 'Shared' });
+export const untitledField = Field.text({ sortable: true });
+`,
+        }),
+        config: loaded,
+        namedExports: [],
+        normalized: loaded,
+        migrated: stackOf(after, { type: 'text' }),
+        applied: [entry(`objects[0].fields.parent.${removed}`), entry('objects[0].fields.other.title')],
+      }),
+    };
+  };
+
+  /** A field spreading `spread` before its own keys, as a plain literal and as a `Field.*` config. */
+  const FORMS = [
+    ['a plain literal', (spread: string) => `{ ${spread}, type: 'lookup', reference: 'company', label: 'Parent', title: 'Units' }`],
+    ['a `Field.*` config', (spread: string) => `Field.lookup('company', { ${spread}, label: 'Parent', title: 'Units' })`],
+  ] as const;
+  const inBothForms = <T extends readonly unknown[]>(cases: ReadonlyArray<readonly [string, string, ...T]>) =>
+    FORMS.flatMap(([form, of]) => cases.map(([name, spread, ...rest]) => [form, name, of, spread, ...rest] as const));
+
+  it.each(inBothForms([
+    ['a binding that repeats it', '...titled', {}],
+    ['a binding whose own spread repeats it', '...titledAbove', { sortable: true }],
+    ['a member of a module', '...shared.titled', {}],
+    ['a literal behind a condition', '...(LOCKED ? { title: \'Locked\' } : {})', {}],
+    ['a literal behind `&&`', '...(LOCKED && { title: \'Locked\' })', {}],
+    ['the field a `Field.*` helper builds', '...shared.field', {}],
+  ]))('in %s, refuses it beside %s', async (_form, _name, of, spread, extra) => {
+    const { source, planned } = plan(of(spread), extra);
+    const p = await planned;
+    expect(p.manual.map((m) => [m.application.path, m.refusal.kind])).toEqual([['objects[0].fields.parent.title', 'spread']]);
+    expect(p.manual[0]!.refusal.reason).toContain(`\`${spread}\` at src/objects/company.object.ts:9 carries \`title\``);
+    // The conversion's other site is written, and nothing else.
+    expect(p.written.map((w) => w.application.path)).toEqual(['objects[0].fields.other.title']);
+    expect(p.rewrites.map((w) => w.after)).toEqual([edit(source, "{ type: 'text', title: 'Units' }", "{ type: 'text' }")]);
+  });
+
+  it.each(inBothForms([
+    ['a call', '...make()', { sortable: true }],
+    ['a value parsed by a helper of the package', '...shared.made', { sortable: true }],
+    ['a computed key', "...{ [`${'sort'}able`]: true }", { sortable: true }],
+  ]))('in %s, refuses it beside a spread whose keys cannot be read: %s', async (_form, _name, of, spread, extra) => {
+    const { source, planned } = plan(of(spread), extra);
+    const p = await planned;
+    expect(p.manual.map((m) => [m.application.path, m.refusal.kind])).toEqual([['objects[0].fields.parent.title', 'spread']]);
+    expect(p.manual[0]!.refusal.reason).toContain(`\`${spread}\` at src/objects/company.object.ts:9 cannot be read (`);
+    expect(p.rewrites.map((w) => w.after)).toEqual([edit(source, "{ type: 'text', title: 'Units' }", "{ type: 'text' }")]);
+  });
+
+  it.each(inBothForms([
+    ['a binding', '...plain', { sortable: true }],
+    ['a literal behind a condition', '...(LOCKED ? { sortable: false } : undefined)', {}],
+  ]))('in %s, removes it beside a spread that does not carry it: %s', async (_form, _name, of, spread, extra) => {
+    const { source, planned } = plan(of(spread), extra);
+    const p = await planned;
+    expect(p.manual).toEqual([]);
+    expect(p.rewrites[0]!.after).toBe(
+      edit(edit(source, ", label: 'Parent', title: 'Units'", ", label: 'Parent'"), "{ type: 'text', title: 'Units' }", "{ type: 'text' }"));
+  });
+
+  it('refuses the old key of a rename the same way, and a key the spread helper writes itself', async () => {
+    const renamed = await plan(FORMS[0][1]('...titled'), {}, 'title', 'heading').planned;
+    expect(renamed.manual.map((m) => m.refusal.kind)).toEqual(['spread']);
+    const typed = await plan(FORMS[0][1]('...shared.untitledField'), { sortable: true }, 'type').planned;
+    expect(typed.manual.map((m) => m.refusal.kind)).toEqual(['spread']);
+    expect(typed.manual[0]!.refusal.reason).toContain('carries `type`');
+  });
+});
+
+describe('keys added to a literal whose last member has no trailing comma', () => {
+  const source = (body: string) => `export default {
+  objects: [
+    {
+      name: 'a',
+      ${body}
+    },
+  ],
+};
+`;
+  const loaded = { objects: [{ name: 'a', label: 'A' }] };
+  it.each([
+    ['no comma', "label: 'A'", "label: 'A',\n      lists: ['b'],\n      groups: ['c']"],
+    ['no comma, and a comment', "label: 'A' // kept", "label: 'A', // kept\n      lists: ['b'],\n      groups: ['c']"],
+    ['a comma', "label: 'A',", "label: 'A',\n      lists: ['b'],\n      groups: ['c'],"],
+  ])('two conversions each add one: %s', async (_name, before, after) => {
+    const p = await planAuthoredSourceWrite({
+      configPath: writeProject({ 'objectstack.config.ts': source(before) }),
+      config: loaded,
+      namedExports: [],
+      normalized: loaded,
+      migrated: { objects: [{ ...loaded.objects[0], lists: ['b'], groups: ['c'] }] },
+      applied: [entry('objects[0].lists'), entry('objects[0].groups', 'a', 'b', 'other')],
+    });
+    expect(p.manual).toEqual([]);
+    expect(p.rewrites[0]!.after).toBe(source(after));
   });
 });
 
