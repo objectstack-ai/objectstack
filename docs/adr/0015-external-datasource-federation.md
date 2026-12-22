@@ -4,7 +4,7 @@
 **Deciders**: ObjectStack Protocol Architects
 **Builds on**: [ADR-0005](./0005-metadata-customization-overlay.md) (one Zod source of truth per metadata type)
 **Consumers**: `@objectstack/spec`, `@objectstack/runtime`, `@objectstack/objectql`, `@objectstack/plugins/driver-sql`, `@objectstack/services/service-ai`, `@objectstack/cli`, `../objectui`
-**Amended by**: [ADR-0143](./0143-outbound-connector-auth-is-open-tier.md) (2026-10-27), attribution only — see the note below. D7 (2026-10-29, ruling 6486136301 on #27298) — an API-backed datasource may borrow a declared connector instance's credential through `external.connector`; see the D7 note below. #27688 (2026-10-30), example only — §8's `credentialsRef` is a `sys_secret:` handle, the only form the shipped secret binder resolves; see the note under §8. #27917 (2026-10-30), dialect list only — §4.6 names the `odata` vocabulary the matrix gained with #27745. #28208 (2026-10-31, ruling 6525963988 on #27687) — a datasource defined in code reads its credential at connect from `OS_DATASOURCE_<NAME>_PASSWORD`, behind the host switch `OS_DATASOURCE_ENV_CREDENTIALS`; see the note under §10 and the correction in the D7 note. 2026-11-03 (maintainer ruling in the security channel, D1 = B, D2 = (c2)+(a)) — under a walled tenancy posture every external object states its organization scope, or the boot is refused by name; see the note under §10 and the sentence added to the D7 note. #31328 (2026-11-08) — §4.6 names the `oracle` vocabulary, with how `NUMBER(p,s)` and `RAW(16)` are read, and its federation-only scope; §5.1 gains the federation-only arm of the DDL gate. #31327 (2026-11-08) — a second federation-only driver, SQL Server (`mssql`): §4.6 names the `mssql` vocabulary and its one dialect-only lossy rule, and the two dialects' lossy moves share one table; §5.1's federation-only arm names both drivers. #31592 (2026-11-09) — §4.6: with the `HEXTORAW` bind of #31390 on `main`, an Oracle `RAW(16)` column backs a `lookup`, `master_detail` or `user` field exactly again; only its `text` pairing stays `'lossy'`. 2026-11-10 ([ADR-0153](./0153-one-way-sync-in-beside-federation.md), Proposed; #31780), pointer only — §2.2's two `DataSync` non-goals point mirrors at one-way sync-in; see the amendment note under §2.2. #41907 (2026-12-22, PR #42854; ruling 6525963988 on #27687) — a `default` the host resolved from a datasource the project declares in code reads that datasource's `OS_DATASOURCE_<NAME>_PASSWORD`, and a `default` an operator named still reads none; see the 2026-12-22 note under §10.
+**Amended by**: [ADR-0143](./0143-outbound-connector-auth-is-open-tier.md) (2026-10-27), attribution only — see the note below. D7 (2026-10-29, ruling 6486136301 on #27298) — an API-backed datasource may borrow a declared connector instance's credential through `external.connector`; see the D7 note below. #27688 (2026-10-30), example only — §8's `credentialsRef` is a `sys_secret:` handle, the only form the shipped secret binder resolves; see the note under §8. #27917 (2026-10-30), dialect list only — §4.6 names the `odata` vocabulary the matrix gained with #27745. #28208 (2026-10-31, ruling 6525963988 on #27687) — a datasource defined in code reads its credential at connect from `OS_DATASOURCE_<NAME>_PASSWORD`, behind the host switch `OS_DATASOURCE_ENV_CREDENTIALS`; see the note under §10 and the correction in the D7 note. 2026-11-03 (maintainer ruling in the security channel, D1 = B, D2 = (c2)+(a)) — under a walled tenancy posture every external object states its organization scope, or the boot is refused by name; see the note under §10 and the sentence added to the D7 note. #31328 (2026-11-08) — §4.6 names the `oracle` vocabulary, with how `NUMBER(p,s)` and `RAW(16)` are read, and its federation-only scope; §5.1 gains the federation-only arm of the DDL gate. #31327 (2026-11-08) — a second federation-only driver, SQL Server (`mssql`): §4.6 names the `mssql` vocabulary and its one dialect-only lossy rule, and the two dialects' lossy moves share one table; §5.1's federation-only arm names both drivers. #31592 (2026-11-09) — §4.6: with the `HEXTORAW` bind of #31390 on `main`, an Oracle `RAW(16)` column backs a `lookup`, `master_detail` or `user` field exactly again; only its `text` pairing stays `'lossy'`. 2026-11-10 ([ADR-0153](./0153-one-way-sync-in-beside-federation.md), Proposed; #31780), pointer only — §2.2's two `DataSync` non-goals point mirrors at one-way sync-in; see the amendment note under §2.2. #41907 (2026-12-22, PR #42854; ruling 6525963988 on #27687) — a `default` the host resolved from a datasource the project declares in code reads that datasource's `OS_DATASOURCE_<NAME>_PASSWORD`, and every other `default` still reads none; see the 2026-12-22 note under §10.
 
 > **Amendment note D7 (2026-10-29, ruling 6486136301, letter A) — a second credential channel.**
 > §10 says credentials reach a datasource only through `credentialsRef`. That stays true for a
@@ -953,12 +953,14 @@ managed Postgres for low-latency joins.
 > its `asDefault` connect reads the variable derived from the declared name (`crm_primary` →
 > `OS_DATASOURCE_CRM_PRIMARY_PASSWORD`). The name `default` itself still derives no variable. A
 > `default` whose URL an operator named (`OS_DATABASE_URL`, `--database`) never reads the slot,
-> even when it is the same URL: that URL brings its own credentials. The ruling's sentence is about
-> "a code-defined datasource"; its record names `default` once, as the pattern the derived variable
-> follows, and no guard in it excludes a code-defined datasource that is also the primary.
-> Excluding every `asDefault` connect was the first build's condition (PR #28208). This note
-> narrows it to the operator-named default. The narrowing is this note's own, with no new ruling
-> behind it, and is confirmed by the merge of the governed change that adds it.
+> even when it is the same URL: that URL brings its own credentials. Under `os serve` a `default`
+> named by the project's own `standalone.databaseUrl` reads none either: only a `default` resolved
+> from a declared datasource reads the slot. The ruling's sentence is about "a code-defined
+> datasource"; its record names `default` once, as the pattern the derived variable follows, and
+> no guard in it excludes a code-defined datasource that is also the primary. Excluding every
+> `asDefault` connect was the first build's condition (PR #28208). This note narrows it to a
+> `default` that was not resolved from a declared datasource. The narrowing is this note's own,
+> with no new ruling behind it, and is confirmed by the merge of the governed change that adds it.
 >
 > - **The guards stand, each still a condition.** The derived name, never a variable named in
 >   metadata; code origin by provenance on a `declared-auto` connect, never a record's `origin`;
@@ -966,8 +968,11 @@ managed Postgres for low-latency joins.
 >   message naming the variable only. A declared credential still wins: a declared default that
 >   carries `external.credentialsRef`, `external.connector` or a password in its URL hands on no
 >   name, so its connect never reads the variable, and an explicit libSQL token keeps precedence.
->   A variable has one owner, by declared name: the declared default and the same datasource under
->   its own name are one owner, and two different names deriving one variable are still refused.
+>   Within one connection service a variable has one owner, by declared name: the declared default
+>   and the same datasource under its own name are one owner, and two different names deriving one
+>   variable are still refused. The service the `default` plugin builds for its boot connect and
+>   the shared service keep separate records of owners, so the refusal does not reach across them;
+>   valid names cannot derive one variable in either.
 > - **Provenance for this connect.** Where the `default` plugin connects through a connection
 >   service of its own (`packages/runtime/src/default-datasource-plugin.ts`), the provenance answer
 >   is the one name the plugin was handed: the name the shared database resolution read from the
