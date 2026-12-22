@@ -55,14 +55,21 @@
  *
  * ## The dialect axis of THIS file
  *
- * The SQLite cell always runs. The PostgreSQL cell runs where
- * `OS_TEST_POSTGRES_URL` is set and is a named skip otherwise. CI provisions
- * that variable for this package in the Temporal Conformance job's step
- * "Run the non-SQL temporal backends under the skewed process zone"
- * (`.github/workflows/ci.yml`), so the live cell is red-capable and runs in
- * CI; the PR that landed this file carries its local PostgreSQL
- * 16 run. `@objectstack/core`'s `aggregate-answer.test.ts` pins the presenter
- * itself in CI. The live cell owns its table, dropped before and after.
+ * The SQLite cell always runs. The PostgreSQL and MySQL cells run where
+ * `OS_TEST_POSTGRES_URL` / `OS_TEST_MYSQL_URL` is set and are named skips
+ * otherwise. CI provisions both variables for this package in the Temporal
+ * Conformance job's step "Run the non-SQL temporal backends under the skewed
+ * process zone" (`.github/workflows/ci.yml`), so the live cells are red-capable
+ * and run in CI. `@objectstack/core`'s `aggregate-answer.test.ts` pins the
+ * presenter itself in CI. A live cell owns its tables, dropped before and after.
+ *
+ * ## Dimensions
+ *
+ * The second half of this file holds the same rule for a GROUP KEY: a dimension
+ * over a declared numeric column answers a number on every dialect, as
+ * `driver-sql`'s `aggregate()` presents its own group keys. mysql2 and
+ * node-postgres hand the exact-decimal column back as
+ * `"90000.000000000000000000000000000000"`, which a chart printed as its label.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
@@ -71,6 +78,8 @@ import { SqlDriver } from '@objectstack/driver-sql';
 import type { Cube } from '@objectstack/spec/data';
 import type { AnalyticsService } from '../analytics-service.js';
 import { AnalyticsServicePlugin } from '../plugin.js';
+import { NativeSQLStrategy } from '../strategies/native-sql-strategy.js';
+import type { DatasetScopedStrategyContext } from '../strategies/types.js';
 import { DEFAULT_ORGANIZATION_ID, installDefaultOrganization } from './default-organization.testkit.js';
 
 const OBJECT = 'os20889_measure_ledger';
@@ -187,7 +196,7 @@ const DATASET = {
 const DATASET_MEASURES = DATASET.measures.map((m) => m.name);
 
 interface Cell {
-  id: 'sqlite' | 'pg';
+  id: 'sqlite' | 'pg' | 'mysql';
   label: string;
   env: string | null;
   config: () => Record<string, unknown> | null;
@@ -200,6 +209,12 @@ const CELLS: readonly Cell[] = [
     label: 'live postgres',
     env: 'OS_TEST_POSTGRES_URL',
     config: () => (process.env.OS_TEST_POSTGRES_URL ? { client: 'pg', connection: process.env.OS_TEST_POSTGRES_URL } : null),
+  },
+  {
+    id: 'mysql',
+    label: 'live mysql',
+    env: 'OS_TEST_MYSQL_URL',
+    config: () => (process.env.OS_TEST_MYSQL_URL ? { client: 'mysql2', connection: process.env.OS_TEST_MYSQL_URL } : null),
   },
 ];
 
@@ -221,7 +236,7 @@ for (const cell of CELLS) {
       const services: Partial<Record<'native' | 'objectql', AnalyticsService>> = {};
 
       const dropTable = async () => {
-        if (cell.id === 'pg') await driver?.execute(`drop table if exists ${OBJECT}`).catch(() => {});
+        if (cell.id !== 'sqlite') await driver?.execute(`drop table if exists ${OBJECT}`).catch(() => {});
       };
 
       /** The cube read on one face, with the strategy that answered it counted. */
@@ -381,3 +396,239 @@ for (const cell of CELLS) {
     },
   );
 }
+
+// ── Dimensions ───────────────────────────────────────────────────────────────
+
+const DEAL = 'os42840_deal';
+const PLAN = 'os42840_plan';
+
+const PLAN_OBJECT = {
+  name: PLAN,
+  label: 'Number dimension plan',
+  tenancy: { enabled: false },
+  fields: {
+    name: { name: 'name', type: 'text' as const },
+    fee: { name: 'fee', type: 'currency' as const },
+  },
+};
+
+const DEAL_OBJECT = {
+  name: DEAL,
+  label: 'Number dimension deal',
+  tenancy: { enabled: false },
+  fields: {
+    price: { name: 'price', type: 'currency' as const },
+    amount: { name: 'amount', type: 'number' as const },
+    share: { name: 'share', type: 'percent' as const },
+    stars: { name: 'stars', type: 'rating' as const },
+    code: { name: 'code', type: 'text' as const },
+    day: { name: 'day', type: 'date' as const },
+    seen_at: { name: 'seen_at', type: 'datetime' as const },
+    plan: { name: 'plan', type: 'lookup' as const, reference: PLAN },
+  },
+};
+
+/** Two rows share a price of 90000; `d5` holds nothing but a plan with no fee. */
+const DEALS = [
+  { id: 'd1', price: 90000, amount: 9, share: 12.5, stars: 3, code: '007', day: '2026-01-02', seen_at: '2026-01-02T03:04:05.000Z', plan: 'p1' },
+  { id: 'd2', price: 90000, amount: 10, share: 0.5, stars: 4, code: '7', day: '2026-01-03', seen_at: '2026-01-02T03:04:06.000Z', plan: 'p1' },
+  { id: 'd3', price: 100.25, amount: -2.5, share: 100, stars: 5, code: '7.0', day: '2026-01-04', seen_at: '2026-01-02T03:04:07.000Z', plan: 'p2' },
+  { id: 'd4', price: 0, amount: 0, share: 0, stars: 1, code: 'x', day: '2026-01-05', seen_at: '2026-01-02T03:04:08.000Z', plan: 'p2' },
+  { id: 'd5', plan: 'p3' },
+] as const;
+
+/** Every dimension over a numeric column, and the group keys the rows give it. */
+const NUMBER_DIMENSIONS: Record<string, { field: string; type?: 'number'; keys: Array<number | null> }> = {
+  price: { field: 'price', type: 'number', keys: [0, 100.25, 90000, null] },
+  // The author left `type` out: the column is numeric all the same.
+  price_untyped: { field: 'price', keys: [0, 100.25, 90000, null] },
+  amount: { field: 'amount', type: 'number', keys: [-2.5, 0, 9, 10, null] },
+  share: { field: 'share', type: 'number', keys: [0, 0.5, 12.5, 100, null] },
+  stars: { field: 'stars', type: 'number', keys: [1, 3, 4, 5, null] },
+  // A column of a joined object.
+  plan_fee: { field: 'plan.fee', type: 'number', keys: [19.5, 250, null] },
+};
+
+/** Every dimension that is not one, and the keys that must come back untouched. */
+const OTHER_DIMENSIONS: Record<string, { field: string; type?: string; keys: Array<string | null> }> = {
+  code: { field: 'code', type: 'string', keys: ['007', '7', '7.0', 'x', null] },
+  // Declared `number` over a TEXT column: the column is text, and stays text.
+  code_number: { field: 'code', type: 'number', keys: ['007', '7', '7.0', 'x', null] },
+  day_text: { field: 'day', type: 'string', keys: ['2026-01-02', '2026-01-03', '2026-01-04', '2026-01-05', null] },
+  seen_text: {
+    field: 'seen_at',
+    type: 'string',
+    keys: ['2026-01-02T03:04:05.000Z', '2026-01-02T03:04:06.000Z', '2026-01-02T03:04:07.000Z', '2026-01-02T03:04:08.000Z', null],
+  },
+};
+
+const DEAL_DATASET = {
+  name: 'os42840_deals',
+  label: 'Number dimension dataset',
+  object: DEAL,
+  include: ['plan'],
+  dimensions: Object.entries({ ...NUMBER_DIMENSIONS, ...OTHER_DIMENSIONS }).map(([name, d]) => ({
+    name,
+    field: d.field,
+    ...(d.type ? { type: d.type } : {}),
+  })),
+  measures: [
+    { name: 'row_count', aggregate: 'count' },
+    { name: 'starred', aggregate: 'count', filter: { stars: { $gte: 4 } } },
+  ],
+};
+
+/** The keys as a set, in one order for every dialect: numbers, then text, then null. */
+const sortedKeys = (keys: readonly unknown[]) =>
+  [...keys].sort((a, b) => {
+    if (a === null || b === null) return a === b ? 0 : a === null ? 1 : -1;
+    if (typeof a === 'number' && typeof b === 'number') return a - b;
+    return String(a) < String(b) ? -1 : 1;
+  });
+
+for (const cell of CELLS) {
+  const config = cell.config();
+  describe.skipIf(!config)(
+    `[#42840] analytics native SQL — dimensions over a numeric column answer numbers (${cell.label})${config ? '' : ` (skipped: set ${cell.env} to run this cell)`}`,
+    () => {
+      let driver: any;
+      let engine: ObjectQL;
+      let rawSql = 0;
+      const services: Partial<Record<'native' | 'objectql', AnalyticsService>> = {};
+
+      const dropTables = async () => {
+        if (cell.id === 'sqlite') return;
+        for (const table of [DEAL, PLAN]) await driver?.execute(`drop table if exists ${table}`).catch(() => {});
+      };
+
+      /** The dataset door on one face, as JSON carries it; the native face must have answered it in raw SQL. */
+      const read = async (face: 'native' | 'objectql', selection: Record<string, unknown>) => {
+        const before = rawSql;
+        const res = await services[face]!.queryDataset(DEAL_DATASET as any, selection as any);
+        if (face === 'native') expect(rawSql - before, 'NativeSQLStrategy answered').toBeGreaterThanOrEqual(1);
+        else expect(rawSql - before, 'the ObjectQL face ran no raw statement').toBe(0);
+        return JSON.parse(JSON.stringify(res)) as { rows: Answer[]; fields: Array<{ name: string; type: string }>; drillRawRows?: Answer[] };
+      };
+
+      beforeAll(async () => {
+        driver = new SqlDriver(config as any);
+        await dropTables();
+        engine = new ObjectQL({ logger: quiet } as any);
+        engine.registerDriver(driver, true);
+        await engine.init();
+        engine.registry.registerObject(PLAN_OBJECT as any);
+        engine.registry.registerObject(DEAL_OBJECT as any);
+        await engine.syncSchemas();
+        await engine.insert(PLAN, { id: 'p1', name: 'Large', fee: 250 } as any);
+        await engine.insert(PLAN, { id: 'p2', name: 'Small', fee: 19.5 } as any);
+        await engine.insert(PLAN, { id: 'p3', name: 'Free' } as any);
+        for (const row of DEALS) await engine.insert(DEAL, { ...row } as any);
+
+        const realExecute = (engine as any).execute.bind(engine);
+        (engine as any).execute = (sql: unknown, opts?: { object?: string }) => {
+          if (opts?.object === DEAL) rawSql += 1;
+          return realExecute(sql, opts);
+        };
+        for (const [face, caps] of [
+          ['native', undefined],
+          ['objectql', () => ({ nativeSql: false, objectqlAggregate: true, inMemory: false })],
+        ] as const) {
+          const registered: Record<string, unknown> = {};
+          await new AnalyticsServicePlugin((caps ? { queryCapabilities: caps } : {}) as any).init({
+            getService: (name: string) => (name === 'data' ? engine : registered[name]),
+            registerService: (name: string, svc: unknown) => { registered[name] = svc; },
+            replaceService: (name: string, svc: unknown) => { registered[name] = svc; },
+            hook: () => {},
+            logger: quiet,
+          } as never);
+          services[face] = registered.analytics as AnalyticsService;
+        }
+      });
+
+      afterAll(async () => {
+        await dropTables();
+        try { await engine?.destroy(); } catch { /* noop */ }
+      });
+
+      it.each(Object.keys(NUMBER_DIMENSIONS))('%s: every group key is a number (or null), equal to the ObjectQL face', async (name) => {
+        const selection = { dimensions: [name], measures: ['row_count'] };
+        const native = await read('native', selection);
+        expect(sortedKeys(native.rows.map((r) => r[name]))).toEqual(NUMBER_DIMENSIONS[name].keys);
+        const objectql = await read('objectql', selection);
+        expect(sortedKeys(objectql.rows.map((r) => r[name]))).toEqual(NUMBER_DIMENSIONS[name].keys);
+      });
+
+      it.each(Object.keys(OTHER_DIMENSIONS))('%s: a text, date or datetime column comes back as it did', async (name) => {
+        const selection = { dimensions: [name], measures: ['row_count'] };
+        const native = await read('native', selection);
+        expect(sortedKeys(native.rows.map((r) => r[name]))).toEqual(OTHER_DIMENSIONS[name].keys);
+      });
+
+      it('sorts and pages by value: 9 before 10, the largest price first', async () => {
+        const asc = await read('native', { dimensions: ['amount'], measures: ['row_count'], order: { amount: 'asc' } });
+        expect(asc.rows.map((r) => r.amount)).toEqual([-2.5, 0, 9, 10, null]);
+        const top = await read('native', { dimensions: ['price'], measures: ['row_count'], order: { price: 'desc' }, limit: 2 });
+        expect(top.rows.map((r) => [r.price, r.row_count])).toEqual([[90000, 2], [100.25, 1]]);
+      });
+
+      it('a measure read by its own statement lands on the same group', async () => {
+        const res = await read('native', { dimensions: ['price'], measures: ['row_count', 'starred'] });
+        const byPrice = new Map(res.rows.map((r) => [r.price, [r.row_count, r.starred]]));
+        expect(byPrice).toEqual(new Map<unknown, unknown>([[90000, [2, 1]], [100.25, [1, 1]], [0, [1, 0]], [null, [1, 0]]]));
+      });
+
+      it('the answered key and its drill value select that group when they are filtered on', async () => {
+        const res = await read('native', { dimensions: ['price'], measures: ['row_count'], order: { price: 'desc' } });
+        expect(res.drillRawRows?.map((r) => r.price)).toEqual([90000, 100.25, 0, null]);
+        for (const [i, row] of res.rows.slice(0, 3).entries()) {
+          for (const value of [row.price, res.drillRawRows![i].price]) {
+            const one = await read('native', { dimensions: ['price'], measures: ['row_count'], runtimeFilter: { price: value } });
+            expect(one.rows).toEqual([{ price: row.price, row_count: row.row_count }]);
+            expect(await engine.count(DEAL, { where: { price: value as number } })).toBe(row.row_count);
+          }
+        }
+      });
+
+      it('precision policy: a key a double cannot hold answers the nearest double, as a measure and the ObjectQL face do', async () => {
+        // Written by SQL: a JS number could not carry the value in the first place.
+        await driver.execute(`insert into ${DEAL} (id, amount) values ('big', 9007199254740993)`);
+        try {
+          const selection = { dimensions: ['amount'], measures: ['row_count'], order: { amount: 'desc' }, limit: 1 };
+          const want = [{ amount: Number('9007199254740993'), row_count: 1 }];
+          expect((await read('native', selection)).rows).toEqual(want);
+          expect((await read('objectql', selection)).rows).toEqual(want);
+        } finally {
+          await driver.execute(`delete from ${DEAL} where id = 'big'`);
+        }
+      });
+    },
+  );
+}
+
+describe('[#42840] a host that cannot name the column: the declared dimension type decides', () => {
+  const cube = {
+    name: 'os42840_expression',
+    title: 'Expression dimension',
+    sql: DEAL,
+    public: true,
+    measures: { row_count: { type: 'count', sql: '*', label: 'Rows' } },
+    dimensions: {
+      net: { type: 'number', sql: 'price - amount', label: 'Net' },
+      code: { type: 'string', sql: 'code', label: 'Code' },
+    },
+  } as unknown as Cube;
+
+  it('presents a dimension declared number and leaves a string one', async () => {
+    const ctx = {
+      getCube: () => cube,
+      queryCapabilities: () => ({ nativeSql: true, objectqlAggregate: false, inMemory: false }),
+      sqlDialect: () => 'mysql',
+      executeRawSql: async () => [{ net: '12.500000', code: '12.500000', row_count: 1 }],
+    } as unknown as DatasetScopedStrategyContext;
+    const res = await new NativeSQLStrategy().execute(
+      { cube: cube.name, dimensions: ['net', 'code'], measures: ['row_count'] } as any,
+      ctx,
+    );
+    expect(res.rows).toEqual([{ net: 12.5, code: '12.500000', row_count: 1 }]);
+  });
+});
