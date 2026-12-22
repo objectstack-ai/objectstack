@@ -18,8 +18,10 @@
  * The holders are the packages the name's draft rows are bound to, counted as
  * the read naming no package counts them ({@link countedRowHolders}): a
  * disabled package, and the customization pair of a disabled holder, hold no
- * name. A type the registry does not read by package counts every binding, a
- * disabled package's included.
+ * name (ruling 6893582352). [#42922] So they are for every type, whether or
+ * not the registry reads it by package, as the preview list and `listDrafts`
+ * leave a disabled package's draft out for every type. A `package` is never
+ * hidden, so it alone counts every binding.
  *
  *  - two or more → `refused`: `409 RESOURCE_CONFLICT`,
  *    `ambiguous-in-environment`, naming them (ruling 6893582352 on #33264);
@@ -42,7 +44,7 @@
  * [#42708] A name whose draft address is not ambiguous never asks this: its
  * one draft is judged by `withheldByDisable` (`protocol-meta-item-face.ts`),
  * so a disabled package's lone draft is no pending draft on the three doors.
- * That judgment never withholds an `object` or a `package`.
+ * That judgment withholds a draft of any type but `package`.
  *
  * Before (#23715), each door served the first draft row the store returned,
  * of any package, the strict read with `version: null`.
@@ -68,10 +70,7 @@ export async function judgeAmbiguousDraftHolders(
 ): Promise<DraftHolderJudgment> {
     const singularType = pluralToSingular(type);
     const bound = (await host.packagelessAddress(singularType, name, member, 'draft')).candidates;
-    const registry = host.engine?.registry as { readsByPackage?(type: string): boolean } | undefined;
-    const holders = registry?.readsByPackage?.(singularType) === true
-        ? countedRowHolders(host, singularType, name, bound)
-        : [...bound];
+    const holders = singularType === 'package' ? [...bound] : countedRowHolders(host, singularType, name, bound);
     if (holders.length > 1) return { kind: 'refused', error: draftHoldersRefusal(singularType, name, holders) };
     if (holders.length === 1) return { kind: 'served', packageId: holders[0] };
     return { kind: 'none' };
