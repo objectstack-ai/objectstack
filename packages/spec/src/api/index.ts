@@ -80,6 +80,9 @@ export * from './ai-agent-run.zod';
 // The background routes of a customer-built agent (ADR-0165 D3, D4, D6): the
 // bound AI service account, the background switch, and why it is not running (#40917).
 export * from './ai-agent-background.zod';
+// The batch routes of a customer-built agent (#42990): an administrator runs it
+// over records that already exist, with a preview, the progress and a stop.
+export * from './ai-agent-batch.zod';
 // A host's refusal to save or publish a customer-built agent for its plan:
 // a named reason the console words in the user's language.
 export * from './ai-agent-save-refusal.zod';
