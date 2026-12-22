@@ -205,6 +205,20 @@ describe('ListView reads how a grouped grid\'s own load stands (objectstack#4268
     expect(screen.getByTestId('grid-stub')).toBeInTheDocument();
   });
 
+  it('draws its refresh bar over the grid while the grid asks again, and only then', async () => {
+    renderList(makeDataSource(true), listSchema());
+    await mounted();
+    const bar = () => screen.queryByTestId('refresh-indicator');
+    expect(bar(), 'a first load is the grid\'s own spinner, not a refresh').toBeNull();
+    tell({ status: 'ready', error: null });
+    expect(bar()).toBeNull();
+    tell({ status: 'refreshing', error: null });
+    expect(bar()).toBeInTheDocument();
+    expect(screen.getByTestId('grid-stub')).toBeInTheDocument();
+    tell({ status: 'ready', error: null });
+    expect(bar()).toBeNull();
+  });
+
   it('draws its empty state when the grid\'s query matched nothing, and the grid again when asked again', async () => {
     const ds = makeDataSource(true);
     const { rerender } = renderList(ds, listSchema());

@@ -14,6 +14,8 @@ type GroupedGridLoad = Parameters<GroupedGridHostedFetch['onLoadChange']>[0];
 export interface GroupedGridLoadState {
   /** The grid is asking, for the first time or again. */
   busy: boolean;
+  /** The grid is asking again and its last answer stays drawn: the list draws its refresh bar over it. */
+  refreshing: boolean;
   /** The grid answered that the query matches nothing: the list draws its empty state. */
   empty: boolean;
   /** What the grid told. */
@@ -43,6 +45,7 @@ export function useGroupedGridLoad(owned: boolean, onHandedBack: () => void): Gr
   );
   return {
     busy: owned && (status === 'loading' || status === 'refreshing'),
+    refreshing: owned && status === 'refreshing',
     empty: owned && status === 'empty',
     report,
     askAgain,

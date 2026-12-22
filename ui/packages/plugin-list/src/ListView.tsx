@@ -8838,8 +8838,10 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
       <div key={currentView} className="flex-1 min-h-0 bg-background relative overflow-hidden animate-in fade-in-0 duration-200">
         {/* Re-fetch indicator: thin top progress bar shown when refreshing
             existing data (filter/sort/search change). Skipped during the
-            initial load — the full skeleton below handles that case. */}
-        <RefreshIndicator active={loading && data.length > 0} ariaLabel={t('list.refreshing')} />
+            initial load — the full skeleton below handles that case. A grid
+            that fetches for this list holds the rows itself, so it is the grid
+            that says it is asking again (objectstack#42687). */}
+        <RefreshIndicator active={(loading && data.length > 0) || groupedGridLoad.refreshing} ariaLabel={t('list.refreshing')} />
         {/* Empty state is rendered here ONLY for tabular/list-like views.
             Structural views (kanban/calendar/gallery/gantt/timeline/map) own
             their own empty rendering so their column/lane/grid structure
