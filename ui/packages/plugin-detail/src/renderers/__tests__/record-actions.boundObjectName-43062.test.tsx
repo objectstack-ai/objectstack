@@ -113,10 +113,10 @@ describe('record:quick_actions — the dispatch names the bound object (objectst
     fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
 
     await waitFor(() => expect(handler).toHaveBeenCalledOnce());
-    expect(dispatched[0].objectName).toBe('sys_organization');
     const [param] = resolved[0];
     expect(param.unresolvedField).toBeUndefined();
     expect(param).toMatchObject({ name: 'display_name', type: 'text', label: 'Organization name', defaultValue: 'Acme Holdings' });
+    expect(dispatched[0].objectName).toBe('sys_organization');
   });
 
   it("an action's own objectName wins over the bound object", async () => {
@@ -141,10 +141,10 @@ describe('record:alert CTA — the dispatch names the bound object (objectstack#
     fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
 
     await waitFor(() => expect(handler).toHaveBeenCalledOnce());
-    expect(dispatched[0].objectName).toBe('sys_organization');
     const [param] = resolved[0];
     expect(param.unresolvedField).toBeUndefined();
     expect(param).toMatchObject({ name: 'display_name', type: 'text', label: 'Organization name', defaultValue: 'Acme Holdings' });
+    expect(dispatched[0].objectName).toBe('sys_organization');
   });
 
   it("an action's own objectName wins over the bound object", async () => {
