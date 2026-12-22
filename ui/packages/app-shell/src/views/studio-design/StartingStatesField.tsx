@@ -41,7 +41,6 @@ export function StartingStatesField({
   children?: React.ReactNode;
 }) {
   const captionId = React.useId();
-  const hintId = React.useId();
   const [text, setText] = React.useState<string | null>(null);
   const chosen = Array.isArray(states) ? states.filter((s): s is string => typeof s === 'string') : [];
   const write = (next: string[]) => onCommit(next.length > 0 ? next : undefined);
@@ -58,7 +57,7 @@ export function StartingStatesField({
     </label>
   );
   return (
-    <div role="group" aria-labelledby={captionId} aria-describedby={hintId} data-testid="rule-starting-states">
+    <div role="group" aria-labelledby={captionId} data-testid="rule-starting-states">
       <span id={captionId} className="mb-1 block text-2xs text-muted-foreground">
         {t('engine.studio.rules.startingStates', locale)}
       </span>
@@ -81,7 +80,7 @@ export function StartingStatesField({
           className="w-full rounded border bg-background px-2 py-1 text-xs disabled:cursor-not-allowed disabled:opacity-50"
         />
       )}
-      <span id={hintId} className="mt-1 block text-2xs text-muted-foreground">
+      <span className="mt-1 block text-2xs text-muted-foreground">
         {t('engine.studio.rules.startingStatesHint', locale)}
       </span>
       {children}

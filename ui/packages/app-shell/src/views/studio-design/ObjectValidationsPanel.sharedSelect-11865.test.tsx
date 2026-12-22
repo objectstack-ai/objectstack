@@ -151,12 +151,13 @@ describe('the rule editor pickers are the shared Select (objectui#11865)', () =>
 /**
  * [picker, option label, the JSON text `onPatch` received, the keys of the
  * written rule that hold `undefined`]. `null`: the option is the current one,
- * and re-picking it writes nothing.
+ * and re-picking it writes nothing, or its rule is held until it is complete.
  */
 const WRITES: ReadonlyArray<readonly [string, string, string | null, readonly string[]]> = [
   ['rule-type', 'Condition — reject the save when it is true', '{"validations":[{"name":"code_format","message":"Bad code","severity":"warning","active":true,"type":"script","condition":"false"}]}', []],
   ['rule-type', 'Compare fields — a condition over several fields', '{"validations":[{"name":"code_format","message":"Bad code","severity":"warning","active":true,"type":"cross_field","condition":"false","fields":["status"]}]}', []],
-  ['rule-type', 'State machine — allowed transitions', '{"validations":[{"name":"code_format","message":"Bad code","severity":"warning","active":true,"type":"state_machine","field":"status","transitions":{}}]}', []],
+  // A State machine that runs on Create names no starting state yet: held, not written.
+  ['rule-type', 'State machine — allowed transitions', null, []],
   ['rule-type', 'Format — regex / built-in format', null, []],
   ['rule-type', 'JSON schema — validate a JSON field', '{"validations":[{"name":"code_format","message":"Bad code","severity":"warning","active":true,"type":"json_schema","field":"status","schema":{}}]}', []],
   ['rule-type', 'Conditional — apply a rule when a guard holds', '{"validations":[{"name":"code_format","message":"Bad code","severity":"warning","active":true,"type":"conditional","when":"false","then":{"type":"script","name":"code_format_then","message":"","condition":"false","severity":"error"}}]}', []],

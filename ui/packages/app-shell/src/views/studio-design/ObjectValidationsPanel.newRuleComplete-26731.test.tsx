@@ -117,6 +117,12 @@ describe('a new field rule waits for its field and message (objectstack#26731)',
     expect(screen.getAllByTestId('rule-held-hint')).toHaveLength(1);
 
     fireEvent.change(screen.getByPlaceholderText(MESSAGE_BOX), { target: { value: 'Bad value' } });
+    if (type === 'state_machine') {
+      // It runs on Create, so it waits for the states a record may start in too.
+      expect(onPatch).not.toHaveBeenCalled();
+      expect(screen.getByTestId('rule-unsaved')).toHaveTextContent('Not saved — needs a starting state');
+      fireEvent.change(screen.getByPlaceholderText('Starting states (comma-separated)'), { target: { value: 'open' } });
+    }
     expect(onPatch).toHaveBeenCalledTimes(1);
     const written = lastValidations(onPatch);
     expect(written).toHaveLength(2);

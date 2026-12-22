@@ -133,6 +133,11 @@ async function addFromMenu(label: string): Promise<Record<string, unknown>> {
     fireEvent.change(screen.getByPlaceholderText('e.g. Completion date is required when status is Done'), {
       target: { value: 'Bad value' },
     });
+    // A State machine that runs on Create also waits for a starting state.
+    if (type === 'state_machine') {
+      expect(onPatch).not.toHaveBeenCalled();
+      fireEvent.change(screen.getByPlaceholderText('Starting states (comma-separated)'), { target: { value: 'open' } });
+    }
   }
   expect(onPatch).toHaveBeenCalledTimes(1);
   const patch = onPatch.mock.calls[0][0];

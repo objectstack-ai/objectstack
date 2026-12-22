@@ -10,12 +10,13 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import React from 'react';
 import { ObjectValidationsPanel } from './ObjectValidationsPanel';
+import { owesStartingStates } from './stateMachineEntry';
 import { tFormat } from '../metadata-admin/i18n';
 import { I18nProvider } from '@object-ui/i18n';
 import { loadStudioCatalogue } from '@object-ui/i18n/namespaces/studio';
 // The rule editor's CEL authoring loads these lazily; paid here at collection,
 // never inside a clocked case.
-import '@objectstack/lint';
+import { validateInertObjectDeclarations } from '@objectstack/lint';
 import '@object-ui/core';
 
 const draft = {
@@ -79,11 +80,15 @@ describe('ObjectValidationsPanel', () => {
     fireEvent.change(screen.getByPlaceholderText('e.g. Completion date is required when status is Done'), {
       target: { value: 'Bad move' },
     });
+    // It runs on Create, so it also waits for the states a record may start in.
+    expect(onPatch).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByPlaceholderText('Starting states (comma-separated)'), { target: { value: 'open' } });
     expect(onPatch).toHaveBeenCalledTimes(1);
     const patch = onPatch.mock.calls[0][0];
     const added = patch.validations[patch.validations.length - 1];
-    // Seeded valid: the picked `field` + an (empty) transitions map.
+    // Seeded valid: the picked `field`, its starting state + an (empty) transitions map.
     expect(added).toMatchObject({ type: 'state_machine', name: 'bad_move', field: 'name', message: 'Bad move' });
+    expect(added.initialStates).toEqual(['open']);
     expect(added.transitions).toEqual({});
     // objectui#11820 — and it starts on Create + Update.
     expect(added.events).toEqual(['insert', 'update']);
@@ -435,5 +440,198 @@ describe('the rule card names its type in the reader’s language (objectstack#3
   it('CONTROL: a type the picker does not offer keeps its stored value', () => {
     render(<ObjectValidationsPanel draft={zhDraft} onPatch={() => {}} />);
     expect(screen.getAllByTestId('rule-type-badge')[2].textContent).toBe('not_a_rule_type');
+  });
+});
+
+describe('a State machine rule names the states a record may start in', () => {
+  type Rule = Record<string, unknown>;
+  const NO_NEGATIVE: Rule = { type: 'script', name: 'no_negative', message: 'No negatives', condition: 'record.amount < 0' };
+  const FLOW: Rule = {
+    type: 'state_machine',
+    name: 'status_flow',
+    message: 'Bad move',
+    field: 'status',
+    transitions: { open: ['closed'] },
+    initialStates: ['open'],
+    events: ['insert', 'update'],
+  };
+  const fields = {
+    amount: { type: 'number', label: 'Amount' },
+    code: { type: 'text', label: 'Code' },
+    status: {
+      type: 'select',
+      label: 'Status',
+      options: [
+        { value: 'open', label: 'Open' },
+        { value: 'closed', label: 'Closed' },
+      ],
+    },
+  };
+
+  /** The panel over a draft that takes every write, as the Data pillar's does; `draft()` is what it holds. */
+  function renderRules(rules: Rule[], disabled = false) {
+    let current: Rule[] = rules;
+    const onPatch = vi.fn();
+    function Harness() {
+      const [validations, setValidations] = React.useState(rules);
+      return (
+        <ObjectValidationsPanel
+          draft={{ name: 'ticket', fields, validations }}
+          disabled={disabled}
+          onPatch={(p) => {
+            onPatch(p);
+            current = p.validations as Rule[];
+            setValidations(current);
+          }}
+        />
+      );
+    }
+    render(<Harness />);
+    return { onPatch, draft: () => current, flow: () => current.find((r) => r.type === 'state_machine') };
+  }
+
+  /** What the publish door's rule says about `rules`. */
+  const refusals = (rules: Rule[]) =>
+    validateInertObjectDeclarations({ objects: [{ name: 'ticket', fields, validations: rules }] });
+
+  const box = (name: string | RegExp) => screen.getByRole('checkbox', { name });
+  const startingStates = () => screen.getByTestId('rule-starting-states');
+  const heldLine = () => screen.queryByTestId('rule-held')?.textContent ?? null;
+  const NEEDS_START = /needs a starting state/;
+
+  async function addStateMachine(field: RegExp) {
+    fireEvent.click(screen.getByText('New'));
+    fireEvent.click(screen.getByRole('button', { name: 'Advanced' }));
+    fireEvent.click(screen.getByRole('button', { name: 'State machine — allowed transitions' }));
+    fireEvent.keyDown(screen.getByTestId('rule-field'), { key: 'ArrowDown' });
+    fireEvent.click(within(await screen.findByRole('listbox')).getByRole('option', { name: field }));
+    fireEvent.change(screen.getByPlaceholderText('e.g. Completion date is required when status is Done'), {
+      target: { value: 'Bad move' },
+    });
+  }
+
+  it('owesStartingStates is the publish rule: they agree on every combination of the keys it reads', () => {
+    let owed = 0;
+    for (const initialStates of [undefined, [], ['open']])
+      for (const events of [undefined, [], ['insert'], ['update'], ['insert', 'update']])
+        for (const active of [undefined, true, false])
+          for (const transitions of [undefined, {}, { open: ['closed'] }, { open: ['closed', ''] }])
+            for (const type of ['state_machine', 'format']) {
+              const rule = { type, name: 'r', message: 'm', field: 'status', initialStates, events, active, transitions };
+              expect(owesStartingStates(rule), JSON.stringify(rule)).toBe(refusals([rule]).length > 0);
+              if (owesStartingStates(rule)) owed++;
+            }
+    expect(owed).toBeGreaterThan(0);
+  });
+
+  it('a new rule on its defaults offers the field’s options, waits for one, and is then written publishable', async () => {
+    const { onPatch, draft, flow } = renderRules([NO_NEGATIVE]);
+    await addStateMachine(/\(status\)$/);
+    expect(onPatch).not.toHaveBeenCalled();
+    expect(heldLine()).toMatch(NEEDS_START);
+    expect(within(startingStates()).getByTestId('rule-held-hint')).toBeInTheDocument();
+    // No state is picked for the author.
+    expect(within(startingStates()).getAllByRole('checkbox').map((c) => (c as HTMLInputElement).checked)).toEqual([false, false]);
+
+    fireEvent.click(box('Open (open)'));
+    expect(onPatch).toHaveBeenCalledTimes(1);
+    expect(flow()).toMatchObject({ field: 'status', initialStates: ['open'], events: ['insert', 'update'] });
+    expect(refusals(draft())).toEqual([]);
+    expect(heldLine()).toBeNull();
+  });
+
+  it('a field with no options takes the states as text, and a typed comma survives', async () => {
+    const { draft, flow } = renderRules([NO_NEGATIVE]);
+    await addStateMachine(/\(code\)$/);
+    const input = () => screen.getByPlaceholderText('Starting states (comma-separated)');
+    fireEvent.change(input(), { target: { value: 'new,' } });
+    expect(input()).toHaveValue('new,');
+    fireEvent.change(input(), { target: { value: 'new, triage' } });
+    expect(flow()).toMatchObject({ initialStates: ['new', 'triage'] });
+    expect(refusals(draft())).toEqual([]);
+  });
+
+  it('a new rule that runs on Update only is written without one', async () => {
+    const { draft, flow } = renderRules([NO_NEGATIVE]);
+    await addStateMachine(/\(status\)$/);
+    fireEvent.click(box('Create'));
+    expect(flow()).toMatchObject({ events: ['update'] });
+    expect(refusals(draft())).toEqual([]);
+  });
+
+  const { initialStates: _open, ...unguarded } = FLOW;
+  const UPDATE_ONLY: Rule = { ...unguarded, events: ['update'] };
+  it.each<[string, Rule, () => void]>([
+    ['ticking Create', UPDATE_ONLY, () => fireEvent.click(box('Create'))],
+    ['ticking May be cleared', UPDATE_ONLY, () => fireEvent.click(box('May be cleared'))],
+    ['enabling it', { ...unguarded, active: false }, () => fireEvent.click(box('Enabled'))],
+    ['unticking its last starting state', FLOW, () => fireEvent.click(box('Open (open)'))],
+  ])('an edit that would have the publish refused is held, and the draft keeps the rule: %s', (_what, stored, edit) => {
+    const { onPatch, draft, flow } = renderRules([stored, NO_NEGATIVE]);
+    edit();
+    expect(onPatch).not.toHaveBeenCalled();
+    expect(heldLine()).toMatch(NEEDS_START);
+    expect(screen.getByTestId('rule-unsaved')).toHaveTextContent('Not saved — needs a starting state');
+
+    // Another rule's change is written, and nothing of the held edit with it.
+    fireEvent.click(screen.getByText('no_negative'));
+    fireEvent.change(screen.getByDisplayValue('No negatives'), { target: { value: 'Not below zero' } });
+    expect(draft()).toEqual([stored, { ...NO_NEGATIVE, message: 'Not below zero' }]);
+
+    // A starting state completes it, and the whole edit is written.
+    fireEvent.click(screen.getByText('status_flow'));
+    expect(heldLine()).toMatch(NEEDS_START);
+    fireEvent.click(box('Closed (closed)'));
+    expect(flow()).toMatchObject({ initialStates: ['closed'] });
+    expect(flow()).not.toEqual(stored);
+    expect(refusals(draft())).toEqual([]);
+    expect(heldLine()).toBeNull();
+  });
+
+  it('taking the held edit back writes the rule without it', () => {
+    const { flow } = renderRules([UPDATE_ONLY]);
+    fireEvent.click(box('Create'));
+    expect(heldLine()).toMatch(NEEDS_START);
+    fireEvent.click(box('Create'));
+    expect(heldLine()).toBeNull();
+    expect(flow()).toEqual(UPDATE_ONLY);
+  });
+
+  it('switching a rule to State machine is held the same way; a rename during it is written, and Delete removes the rule', async () => {
+    const { draft } = renderRules([NO_NEGATIVE]);
+    fireEvent.keyDown(screen.getByTestId('rule-type'), { key: 'ArrowDown' });
+    fireEvent.click(within(await screen.findByRole('listbox')).getByRole('option', { name: /^State machine/ }));
+    expect(heldLine()).toMatch(NEEDS_START);
+    fireEvent.change(screen.getByDisplayValue('no_negative'), { target: { value: 'renamed' } });
+    expect(draft()).toEqual([{ ...NO_NEGATIVE, name: 'renamed' }]);
+    expect(heldLine()).toMatch(/“renamed” needs a starting state/);
+    fireEvent.click(screen.getByTestId('rule-delete'));
+    expect(draft()).toEqual([]);
+    expect(screen.getByTestId('rules-empty')).toBeInTheDocument();
+  });
+
+  it('a stored state the field does not offer is shown, marked, and kept by an edit', () => {
+    const { flow } = renderRules([{ ...FLOW, initialStates: ['archived', 'open'] }]);
+    expect(box('archived (not an option of this field)')).toBeChecked();
+    fireEvent.click(box('Closed (closed)'));
+    expect(flow()).toMatchObject({ initialStates: ['archived', 'open', 'closed'] });
+    fireEvent.click(box('Open (open)'));
+    expect(flow()).toMatchObject({ initialStates: ['archived', 'closed'] });
+  });
+
+  it('a rule the draft already holds without one says so, and its edits are still written', () => {
+    const { flow } = renderRules([unguarded]);
+    expect(heldLine()).toBeNull();
+    expect(screen.getByTestId('rule-starting-states-owed')).toBeInTheDocument();
+    fireEvent.change(screen.getByDisplayValue('Bad move'), { target: { value: 'Follow the steps' } });
+    expect(flow()).toEqual({ ...unguarded, message: 'Follow the steps' });
+    fireEvent.click(box('Open (open)'));
+    expect(screen.queryByTestId('rule-starting-states-owed')).toBeNull();
+  });
+
+  it('read-only: the states are shown and cannot be changed', () => {
+    renderRules([FLOW], true);
+    expect(box('Open (open)')).toBeChecked();
+    for (const c of within(startingStates()).getAllByRole('checkbox')) expect(c).toBeDisabled();
   });
 });

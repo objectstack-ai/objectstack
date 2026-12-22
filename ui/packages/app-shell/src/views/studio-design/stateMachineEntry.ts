@@ -16,7 +16,7 @@
  * `@objectstack/lint`), and that refusal takes every other change on the
  * object with it. {@link owesStartingStates} is that rule's condition, read on
  * every render, where the lint package is loaded on demand only;
- * `ObjectValidationsPanel.startingStates.test.tsx` holds the two equal.
+ * `ObjectValidationsPanel.test.tsx` holds the two equal.
  */
 
 import * as React from 'react';
