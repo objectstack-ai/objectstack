@@ -1,6 +1,6 @@
 # Actions
 
-Register them under `defineStack({ actions: [...] })`.
+Register under `defineStack({ actions: [...] })`.
 
 `objectName`
 folds the action into that object's surfaces: `locations` without it
@@ -47,8 +47,8 @@ name draws nothing.
 
 - `visible` — a bare CEL predicate over the current record (prefer the `P\`...\`` template; `record.<field>` resolves identically on every surface, never `${…}`- or `{…}`-wrapped — see `objectstack-formula`); when false it is **hidden**.
 - `disabled` — `boolean` or a CEL predicate; when true it **shows but greys out**. A bare field ref in either (`done` for `record.done`) fails `os validate`.
-- `disabledReason` — an I18nLabel (a sentence or an inline locale map) a greyed action shows as its hover title and accessible description. Display-only: never a predicate or a gate (the hook or permission still refuses). Omit it to keep the console's default "Not available for this record"; a blank one is refused, and `disabledMessage` / `disabledTooltip` / `disabledHint` / `disabledText` are refused naming this key. The reason goes here, not in `description`.
-- `pressed` — a CEL predicate over the same scope as `visible` that marks the action as already done by this reader: while TRUE the record header draws it pressed (`aria-pressed`). Display-only, never a gate; a boolean literal is refused, and `active` / `activeWhen` / `pressedWhen` are refused naming this key. A per-reader fact (the reader's vote) is a block the object declares under `attachedOnRead`, filled per caller by a service or `afterFind` hook, read as `has(record.viewer) && record.viewer.vote == 'helpful'`.
+- `disabledReason` — an I18nLabel (a sentence or an inline locale map) a greyed action shows as its hover title and accessible description. Display-only: never a predicate or a gate (the hook or permission still refuses). Omitted: the console's default "Not available for this record"; a blank one is refused, and `disabledMessage` / `disabledTooltip` / `disabledHint` / `disabledText` are refused naming this key. The reason goes here, not in `description`.
+- `pressed` — a CEL predicate in `visible`'s scope that marks the action already done by this reader: while TRUE the record header draws it pressed (`aria-pressed`). Display-only, never a gate; a boolean literal is refused, and `active` / `activeWhen` / `pressedWhen` are refused naming this key. A per-reader fact (the reader's vote) is a block the object declares under `attachedOnRead`, filled per caller by a service or `afterFind` hook, read as `has(record.viewer) && record.viewer.vote == 'helpful'`.
 - `confirmText` — set for any destructive or irreversible operation; the confirm dialog of a param-less action. It gates no AI call: an `ai.exposed` one also sets `ai.requiresConfirmation: true`. A registered action is refused it beside a non-empty `params` (put the question on `description`); a view's `bulkActionDefs` entry pairs the two by its own contract.
 - `submitText` — the verb on the param dialog's submit button ("Send", "Log Call") in place of "Confirm": an I18nLabel, refused blank and refused without a non-empty `params` (no dialog opens); `submitLabel` / `confirmLabel` are refused naming this key.
 - `notices` — conditional warnings the confirm or param dialog draws above its `description`: `{ mail_off: { severity: 'warning', body: 'No email will be sent.', visible: P`features.emailDelivery != true` } }`. The snake_case name is the notice's translation key. `severity`: `info` (default), `warning`, `error`, `success`; `title` / `body`: I18nLabels, at least one, plain text (no hole, markup or link); `visible`: the action's own `visible` shape and scope, never the dialog's values. Display only, never a gate; refused with neither `confirmText` nor a non-empty `params` (no dialog opens).
@@ -68,17 +68,12 @@ import { defineAction } from '@objectstack/spec/ui';
 import { P } from '@objectstack/spec';
 
 export const ReassignLeadAction = defineAction({
-  name: 'crm_reassign_lead',
-  label: 'Reassign Lead',
-  objectName: 'lead',
-  locations: ['record'],
-  type: 'api',
-  target: 'lead',
+  name: 'crm_reassign_lead', label: 'Reassign Lead', objectName: 'lead', locations: ['record'],
+  type: 'api', target: 'lead',
   disabled: P`record.status == "converted"`,
   disabledReason: 'A converted lead is reassigned from its opportunity.',
   params: [{ field: 'owner_id', required: true }],
-  submitText: 'Reassign',
-  undoable: true,
+  submitText: 'Reassign', undoable: true,
   successMessage: 'Lead {{ record.name }} reassigned.',
 });
 ```
@@ -93,41 +88,27 @@ import { defineAction } from '@objectstack/spec/ui';
 import { P } from '@objectstack/spec';
 
 export const ConvertLeadAction = defineAction({
-  name: 'crm_convert_lead',
-  label: 'Convert Lead',
-  objectName: 'lead',
-  locations: ['record'],
-  type: 'flow',
-  target: 'crm_lead_conversion',
+  name: 'crm_convert_lead', label: 'Convert Lead', objectName: 'lead', locations: ['record'],
+  type: 'flow', target: 'crm_lead_conversion',
   visible: P`record.status == "qualified" && record.is_converted == false`,
-  confirmText: 'Convert this lead?',
-  successMessage: 'Lead converted.',
+  confirmText: 'Convert this lead?', successMessage: 'Lead converted.',
   onSuccess: { navigate: '/apps/crm_enterprise/opportunity/record/${result.output.opportunity_id}' },
   refreshAfter: true,
 });
-```
-
-<!-- os:check -->
-```typescript
-import { defineAction } from '@objectstack/spec/ui';
 
 export const AddToCampaignAction = defineAction({
-  name: 'crm_create_campaign',
-  label: 'Add to Campaign',
-  objectName: 'lead',
-  locations: ['selection'],
-  type: 'script',
-  execution: 'perRecord',
+  name: 'crm_create_campaign', label: 'Add to Campaign', objectName: 'lead',
+  locations: ['selection'], type: 'script', execution: 'perRecord',
   params: [{ field: 'campaign_id', objectOverride: 'campaign', required: true }],
   refusals: { NOT_OWNER: { message: 'Not your campaign.', status: 403 } },
   body: {
     language: 'js',
     source: `
-      const c = await ctx.api.object('campaign').findOne({ where: { id: input.campaign_id } });
-      if (c?.owner_id !== ctx.user.id) throw { code: 'NOT_OWNER' };
-      await ctx.api.object('campaign_member').insert({
-        campaign_id: input.campaign_id, lead_id: ctx.recordId,
-      });
+    const c = await ctx.api.object('campaign').findOne({ where: { id: input.campaign_id } });
+    if (c?.owner_id !== ctx.user.id) throw { code: 'NOT_OWNER' };
+    await ctx.api.object('campaign_member').insert({
+      campaign_id: input.campaign_id, lead_id: ctx.recordId,
+    });
     `,
     capabilities: ['api.read', 'api.write'],
   },
@@ -171,63 +152,42 @@ rejects. An undeclared key is refused at save when named literally, else at run.
 
 ## Opening in a New Tab
 
-A static `target` URL on a `type: 'url'` action: `openIn: 'self'` forces
-in-place navigation; omitted, absolute URLs open in a new tab and relative ones
-in place.
-
-<!-- os:check -->
-```typescript
-import { defineAction } from '@objectstack/spec/ui';
-
-export const PrintA3Action = defineAction({
-  name: 'crm_print_a3',
-  label: 'Print A3',
-  objectName: 'lead',
-  locations: ['record_page'],
-  type: 'url',
-  target: '/print/a3?id=${ctx.recordId}',
-  openIn: 'new-tab',
-});
-```
+A static `target` on a `type: 'url'` action: `openIn: 'self'` navigates
+in place, `'new-tab'` a new tab (`{ target: '/print/a3?id=${ctx.recordId}', openIn: 'new-tab' }`);
+omitted, absolute URLs open a new tab, relative ones in place.
 
 ### `opensInNewTab` + `newTabUrl` (SSO)
 
 A redirect URL computed after a fetch: `opensInNewTab:
-true` pre-opens the tab synchronously on click (no popup blocker), then navigates
+true` pre-opens the tab synchronously on click (no popup blocker), then sends
 it to the handler's `redirectUrl`. `newTabUrl` skips the round-trip — a backend
 path starting with `/` (an external URL is refused, use
 `openIn`), only with `opensInNewTab: true`; the endpoint enforces its own
-auth (the tab carries no in-app session).
-
-<!-- os:check -->
-```typescript
-import { defineAction } from '@objectstack/spec/ui';
-
-export const OpenInvoicePdfAction = defineAction({
-  name: 'crm_open_invoice_pdf',
-  label: 'Open PDF',
-  objectName: 'invoice',
-  locations: ['record'],
-  type: 'script',
-  target: 'crm_open_invoice_pdf',
-  opensInNewTab: true,
-  newTabUrl: '/api/v1/invoice/{recordId}/pdf',
-});
-```
+auth (the tab carries no in-app session):
+`{ type: 'script', target: 'crm_open_invoice_pdf', opensInNewTab: true, newTabUrl: '/api/v1/invoice/{recordId}/pdf' }`.
 
 > A printable document is a page declaring `print`: [Print pages](./pages.md#print-pages).
 
-> `params` are user input, never new-tab behavior:
+> `params` are user input, never tab behavior:
 > `params: [{ name: 'newTab', type: 'checkbox' }]` draws a checkbox.
 
 ## Action Parameter Patterns
 
 Prefer field-backed params: label (i18n), type, validation, options,
 placeholder and widget come from the object metadata
-(`widget` only while the param keeps or restates the field's `type`; a param
-that overrides `type` names its own `widget`);
+(`widget` only while the param keeps or restates the field's `type`; one
+that overrides it names its own);
 `objectOverride` borrows a field of another object, and `defaultFromRow: true`
 pre-fills from the list row it runs on (`record` / `record_row`).
+
+A reference param (`lookup`, `master_detail`, `user`, `tree`, or one borrowing
+such a field; others are refused it) takes `lookupFilters`, a field's
+entries (objectstack-data → Field Types → Lookup), beside the borrowed field's
+own: they narrow this action's picker, never widen it. `{ $record: 'path' }`
+there reads the row the dialog opened on (record header or list row): a
+field of the action's object or an `attachedOnRead` `block.leaf` (a list under
+`notIn`). A multi-row or no-record dispatch, or an empty value, leaves the
+entry out. The picker only narrows: the action still checks.
 
 **An action that adds a child line sets its price.** `lookupAutofill` fills only
 the form and the grid, and a stored `expression` reads only its own row, so a
@@ -240,25 +200,23 @@ where the persona sets prices:
 import { defineAction } from '@objectstack/spec/ui';
 
 export const AddInvoiceLineAction = defineAction({
-  name: 'crm_add_invoice_line',
-  label: 'Add Line',
-  objectName: 'invoice',
-  locations: ['record'],
+  name: 'crm_add_invoice_line', label: 'Add Line', objectName: 'invoice', locations: ['record'],
   type: 'script',
   params: [
-    { field: 'product', objectOverride: 'invoice_line', required: true },
+    { field: 'product', objectOverride: 'invoice_line', required: true,
+      lookupFilters: [{ field: 'currency', operator: 'eq', value: { $record: 'currency' } }] },
     { field: 'quantity', objectOverride: 'invoice_line', required: true },
   ],
   refusals: { PRODUCT_NOT_FOUND: { message: 'Product not found.', status: 404 } },
   body: {
     language: 'js',
     source: `
-      const product = await ctx.api.object('product').findOne({ where: { id: input.product } });
-      if (!product?.is_active) throw { code: 'PRODUCT_NOT_FOUND' };
-      await ctx.api.object('invoice_line').insert({
-        invoice: ctx.recordId, product: input.product, quantity: input.quantity,
-        unit_price: product.list_price,
-      });
+    const product = await ctx.api.object('product').findOne({ where: { id: input.product } });
+    if (!product?.is_active) throw { code: 'PRODUCT_NOT_FOUND' };
+    await ctx.api.object('invoice_line').insert({
+      invoice: ctx.recordId, product: input.product, quantity: input.quantity,
+      unit_price: product.list_price,
+    });
     `,
     capabilities: ['api.read', 'api.write'],
   },
