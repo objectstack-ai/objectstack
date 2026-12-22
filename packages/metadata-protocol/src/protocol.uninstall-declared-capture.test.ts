@@ -16,6 +16,8 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import { ObjectStackProtocolImplementation, captureUninstallDeclared } from './index.js';
+// Pays this dist-resolved dep's first load at collection, never inside a clocked case.
+import '@objectstack/lint';
 
 const PACKAGE_ID = 'com.example.tasksapp';
 
@@ -43,6 +45,31 @@ describe('captureUninstallDeclared — the one capture both uninstall doors call
         expect(captureUninstallDeclared({ securityCatalogNamesHeldBy: () => ['tasks_app_task_user'] }, PACKAGE_ID, stored))
             .toEqual({ permission: ['tasks_app_task_user', 'base_set'] });
         expect(captureUninstallDeclared(undefined, PACKAGE_ID, stored)).toEqual({ permission: ['base_set', 'tasks_app_task_user'] });
+    });
+
+    it('reads the agent names the registry lists under the package, a disabled package included', () => {
+        const listItems = vi.fn(() => [{ name: 'tasks_triage' }, { name: 'tasks_digest' }]);
+        expect(captureUninstallDeclared({ listItems }, PACKAGE_ID))
+            .toEqual({ agent: ['tasks_triage', 'tasks_digest'] });
+        expect(listItems.mock.calls).toEqual([['agent', PACKAGE_ID, { includeDisabledPackages: true }]]);
+    });
+
+    it('carries both types side by side, and unions the package\'s stored `agent` rows', () => {
+        const registry = {
+            securityCatalogNamesHeldBy: () => ['tasks_app_task_user'],
+            listItems: () => [{ name: 'tasks_triage' }],
+        };
+        const stored = [{ type: 'agent', name: 'base_agent' }, { type: 'skill', name: 'base_skill' }];
+        expect(captureUninstallDeclared(registry, PACKAGE_ID, stored))
+            .toEqual({ permission: ['tasks_app_task_user'], agent: ['tasks_triage', 'base_agent'] });
+        expect(captureUninstallDeclared(undefined, PACKAGE_ID, stored)).toEqual({ agent: ['base_agent'] });
+    });
+
+    it('answers no agent member when the agent read is empty or throws, and keeps the permission member', () => {
+        expect(captureUninstallDeclared({ listItems: () => [] }, PACKAGE_ID)).toBeUndefined();
+        expect(captureUninstallDeclared({ listItems: () => { throw new Error('boom'); } }, PACKAGE_ID)).toBeUndefined();
+        expect(captureUninstallDeclared({ securityCatalogNamesHeldBy: () => ['a'], listItems: () => [{ name: '' }, null, { name: 7 }] }, PACKAGE_ID))
+            .toStrictEqual({ permission: ['a'] });
     });
 
     it('keeps only non-empty string names', () => {
@@ -87,5 +114,26 @@ describe('runUninstallCleanups hands `declared` to every cleanup, and only when 
 
         expect(order).toEqual([`capture ${PACKAGE_ID}`, `withdraw ${PACKAGE_ID}`, 'cleanup']);
         expect(cleanup.mock.calls).toEqual([[{ packageId: PACKAGE_ID, actor: 'usr_1', declared: { permission: ['tasks_app_task_user'] } }]]);
+    });
+
+    it('a package declaring an agent reaches a registered cleanup with `declared.agent` set, on deletePackage', async () => {
+        const order: string[] = [];
+        const registry = {
+            assertPackageUninstallable: () => undefined,
+            listItems: vi.fn((type: string, id: string) => {
+                order.push(`capture ${type} ${id}`);
+                // The withdrawal releases the package's items: after it, the registry lists none.
+                return order.includes(`withdraw ${id}`) ? [] : [{ name: 'tasks_triage', _packageId: id }];
+            }),
+            uninstallPackage: vi.fn((id: string) => { order.push(`withdraw ${id}`); return true; }),
+        };
+        const protocol = makeProtocol(registry);
+        const cleanup = vi.fn(async () => { order.push('cleanup'); return { success: true, removed: 1 }; });
+        protocol.registerUninstallCleanup('ai.agent-bindings', cleanup);
+
+        await protocol.deletePackage({ packageId: PACKAGE_ID, actor: 'usr_1' });
+
+        expect(order).toEqual([`capture agent ${PACKAGE_ID}`, `withdraw ${PACKAGE_ID}`, 'cleanup']);
+        expect(cleanup.mock.calls).toEqual([[{ packageId: PACKAGE_ID, actor: 'usr_1', declared: { agent: ['tasks_triage'] } }]]);
     });
 });

@@ -119,3 +119,48 @@ describe('[#41804] the clearing request removes the row of a position the app no
         expect((await rig.put({})).response?.status).toBe(404);
     }, 120_000);
 });
+
+/** A package the organization made in this environment (`POST /packages`): writable, so nothing in it is adjusted. */
+const OWN = 'com.acme.access';
+
+describe('[#42598] a position authored in the organization\'s own package takes no adjustment', () => {
+    async function bootWithOwnPosition() {
+        const rig = await boot();
+        await rig.protocol.installPackage({ manifest: { id: OWN, name: 'acme-access', version: '1.0.0', type: 'app', namespace: 'acme' } });
+        rig.engine.registry.registerItem(
+            'position', { name: 'acme_auditor', label: 'Auditor', permissionSets: [SALES_USER], _packageId: OWN }, 'name', OWN,
+        );
+        const putOwn = (body: unknown) =>
+            rig.dispatcher.handleSecurity('/positions/acme_auditor/adjustment', 'PUT', body, {}, ADMIN());
+        return { ...rig, putOwn };
+    }
+
+    it('a change is refused 400 not_adjustable; no row is stored and no pair is installed', async () => {
+        const rig = await bootWithOwnPosition();
+        const refused = await rig.putOwn({ addSets: [MEMBER_SET] });
+        expect(refused.response?.status, JSON.stringify(refused.response?.body)).toBe(400);
+        expect(refused.response?.body?.error?.code).toBe('VALIDATION_ERROR');
+        expect(JSON.stringify(refused.response?.body)).toContain('"reason":"not_adjustable"');
+        expect(await rig.rows()).toEqual([]);
+        expect(rig.engine.registry.getPackage(`${OWN}.custom`)).toBeUndefined();
+    }, 60_000);
+
+    it('the clearing request, which has nothing to clear, still answers unchanged', async () => {
+        const rig = await bootWithOwnPosition();
+        const cleared = await rig.putOwn({ addSets: [], removeSets: [] });
+        expect(cleared.response?.status, JSON.stringify(cleared.response?.body)).toBe(200);
+        expect(cleared.response?.body?.data).toMatchObject({ outcome: 'unchanged', extension: null });
+        expect(await rig.rows()).toEqual([]);
+    }, 60_000);
+});
+
+describe('[#42598] an app\'s position is still adjusted when its pair is not installed yet', () => {
+    it('the first adjustment installs the pair and stores the row', async () => {
+        const rig = await bootAdjustmentRig({ pairs: false });
+        expect(rig.engine.registry.getPackage(CRM_PAIR)).toBeUndefined();
+        const saved = await rig.dispatcher.handleSecurity(`/positions/${POSITION}/adjustment`, 'PUT', { addSets: [MEMBER_SET] }, {}, ADMIN());
+        expect(saved.response?.status, JSON.stringify(saved.response?.body)).toBe(200);
+        expect(saved.response?.body?.data).toMatchObject({ outcome: 'saved', customizationPackage: CRM_PAIR });
+        expect(rig.engine.registry.getPackage(CRM_PAIR)).toBeDefined();
+    }, 60_000);
+});

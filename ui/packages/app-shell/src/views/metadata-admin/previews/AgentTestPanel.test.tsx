@@ -146,6 +146,30 @@ describe('#40905 AgentTestPanel — the request it sends', () => {
   });
 });
 
+describe("#42611 AgentTestPanel — the run names the agent's package", () => {
+  const SUCCEEDED = ok({ run: baseRun(), reply: 'Done.' });
+
+  it('sends `?package=` when the page names the package holding the agent', async () => {
+    const calls = fakeRunEndpoint(200, SUCCEEDED);
+    renderPanel({ packageId: 'com.acme.alpha' });
+    typeRecord('T-1');
+    fireEvent.click(runButton());
+    await waitFor(() => expect(calls).toHaveLength(1));
+    const url = new URL(calls[0].url, 'http://x');
+    expect(url.pathname).toMatch(/\/ai\/agents\/ticket_summarizer\/run$/);
+    expect(Object.fromEntries(url.searchParams)).toEqual({ package: 'com.acme.alpha' });
+  });
+
+  it('sends no query for an agent no package holds (CONTROL)', async () => {
+    const calls = fakeRunEndpoint(200, SUCCEEDED);
+    renderPanel();
+    typeRecord('T-1');
+    fireEvent.click(runButton());
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(new URL(calls[0].url, 'http://x').search).toBe('');
+  });
+});
+
 describe('#40905 AgentTestPanel — success (frame 1)', () => {
   it('runs the published version with the write on, and shows where the reply went and the reply', async () => {
     const reply = 'The printer cannot join the new Wi-Fi.\nCategory: hardware / network.';

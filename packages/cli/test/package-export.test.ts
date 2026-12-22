@@ -13,6 +13,9 @@
  * Pinned:
  *  - one directory per package, numbered in the read's order, each holding the
  *    entry exactly as served, and the install commands printed in that order;
+ *  - a package carrying access adjustments an install does not take as they
+ *    are is still written as served, gets no install line, and is named in a
+ *    warning with each key, what it adjusts, and the Setup pages that redo it;
  *  - each written file is what `os package install FILE` sends as its inline
  *    `manifest` (the real install command, its POST captured), so the export
  *    round-trips through the command that consumes it;
@@ -29,6 +32,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { ObjectStackClient } from '@objectstack/client';
+// The command loads it inside `run()`; paid here, at collection, not inside a case's clocked window.
+import '@objectstack/cloud-connection';
 import PackageExport, { EXPORTED_PACKAGE_FILE, exportedPackageDirectory, exportedPackagePath } from '../src/commands/package/export.js';
 import PackageInstall from '../src/commands/package/install.js';
 
@@ -118,6 +123,43 @@ describe('os package export', () => {
     const installs = r.out.split('\n').filter((l) => l.trim().startsWith('os package install '));
     expect(installs.map((l) => l.trim())).toEqual([BASE, PAIR, EXT].map((e, i) =>
       `os package install ${join(out, exportedPackageDirectory(i, 3, e.id), EXPORTED_PACKAGE_FILE)}`));
+  }, 60_000);
+
+  // [ADR-0168 D3] A package carrying access adjustments an install does not
+  // take as they are is written as it came, but never shown as installable:
+  // the closing lines name it, each key and what it adjusts, and Setup.
+  it('writes a package carrying access adjustments unchanged, gives it no install line, and warns what to remove and redo', async () => {
+    const ADJUSTED = {
+      id: 'com.example.crm.custom', name: 'crm-custom', version: '0.1.0', namespace: 'crm_custom',
+      dependencies: { 'com.acme.crm': '^1' },
+      permissionExtensions: [{ extend: 'crm_sales_user', package: 'com.acme.crm', objects: { crm_account: { allowExport: false } } }],
+      objectExtensions: [
+        { extend: 'crm_account', sharingModel: 'private' },
+        { extend: 'crm_case', fields: { crm_tier: { type: 'text' } } },
+      ],
+    };
+    stub.client = clientAnswering(200, { success: true, data: { packages: [BASE, ADJUSTED] } });
+    const out = join(root, 'ontology');
+
+    const r = await run(PackageExport, ['--out', out]);
+
+    expect(r.exit, r.out).toBeUndefined();
+    const baseFile = join(out, '01-com.acme.crm', EXPORTED_PACKAGE_FILE);
+    const adjustedFile = join(out, '02-com.example.crm.custom', EXPORTED_PACKAGE_FILE);
+    expect(JSON.parse(readFileSync(baseFile, 'utf-8'))).toEqual(BASE);
+    expect(JSON.parse(readFileSync(adjustedFile, 'utf-8'))).toEqual(ADJUSTED);
+    const installs = r.out.split('\n').filter((l) => l.trim().startsWith('os package install '));
+    expect(installs.map((l) => l.trim())).toEqual([`os package install ${baseFile}`]);
+    const warning = r.out.slice(r.out.indexOf(`${adjustedFile} carries access adjustments`));
+    expect(warning).toContain(`${adjustedFile} carries access adjustments`);
+    expect(warning).toContain("`permissionExtensions`: adjustments of the app's permission sets 'crm_sales_user' (refused by every install)");
+    expect(warning).toContain("`objectExtensions`: the default visibility (`sharingModel`) of objects 'crm_account' "
+      + '(refused unless the target environment already holds the same value)');
+    expect(warning).not.toContain("'crm_case'");
+    expect(warning).toContain('Installing this file as it is is refused.');
+    expect(warning).toContain('Remove `permissionExtensions` and `sharingModel` from each `objectExtensions` row named');
+    expect(warning).toContain('Setup → Permission sets');
+    expect(warning).toContain('Setup → Access overview');
   }, 60_000);
 
   it('each written file is the manifest `os package install FILE` sends, unchanged', async () => {

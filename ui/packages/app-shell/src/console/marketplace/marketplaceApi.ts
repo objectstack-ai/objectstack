@@ -501,10 +501,19 @@ export async function installPackage(input: {
    * the one every install sent before it.
    */
   confirmSchemaUpgrade?: string;
+  /**
+   * The access findings' token (`installConfirmations.ts`), sent as
+   * `confirm_access_upgrade` on both doors as `confirmSchemaUpgrade` is
+   * (objectstack#42663), and only when set.
+   */
+  confirmAccessUpgrade?: string;
 }): Promise<InstallResponse> {
   const cloudBase = getCloudBase();
   const withMode = input.installMode ? { install_mode: input.installMode } : {};
-  const withConfirm = input.confirmSchemaUpgrade ? { confirm_schema_upgrade: input.confirmSchemaUpgrade } : {};
+  const withConfirm = {
+    ...(input.confirmSchemaUpgrade ? { confirm_schema_upgrade: input.confirmSchemaUpgrade } : {}),
+    ...(input.confirmAccessUpgrade ? { confirm_access_upgrade: input.confirmAccessUpgrade } : {}),
+  };
   const namespace = input.installMode === 'unmanaged' ? input.targetNamespace?.trim() : undefined;
   const withNamespace = namespace ? { target_namespace: namespace } : {};
 

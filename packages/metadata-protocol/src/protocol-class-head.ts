@@ -46,6 +46,7 @@ import { overrideWriteRefusalError } from './protocol-packaged-base-refusal.js';
 import { isOwnPackageItem } from './protocol-own-package-item.js';
 import { OBJECT_EXTENSION_TYPE, registrableObjectExtension, registrableStoredObjectExtension, serveUnreadableStoredObjectExtension, unreadableStoredObjectExtensionReason, type StoredExtensionReading } from './protocol-object-extension-item.js';
 import type { ObjectExtensionRegistry } from './protocol-object-extension-item.js';
+import { accessKeyServingSuffix, serveStoredAccessKey } from './protocol-stored-access-key.js';
 import { canonicalMetaType } from './protocol-meta-type-schema.js';
 import { boundPackageOf } from './protocol-package-bindings.js';
 import { HEAL_BINDING_UNKNOWN } from './protocol-heal-binding.js';
@@ -280,16 +281,23 @@ export class ProtocolClassHeadFacet {
      * what the parse or the registry refuses, so each caller's own per-row
      * handling names the row.
      *
+     * [ADR-0168 D4.7] A row the registry refuses still has its default
+     * visibility served, on its own ({@link serveStoredAccessKey}), before
+     * the refusal is thrown.
+     *
      * @returns whether the row was registered.
      */
     static registerStoredObjectExtension(host: Pick<ProtocolHost, 'engine'>, body: unknown, packageId: string | null | undefined, reading: StoredExtensionReading = 'stored'): boolean {
         if (typeof packageId !== 'string' || packageId === '') return false;
         const registry = host.engine?.registry as ObjectExtensionRegistry | undefined;
         if (typeof registry?.registerObjectExtension !== 'function') return false;
-        registry.registerObjectExtension(
-            reading === 'write' ? registrableObjectExtension(body) : registrableStoredObjectExtension(body),
-            packageId,
-        );
+        const extension = reading === 'write' ? registrableObjectExtension(body) : registrableStoredObjectExtension(body);
+        try {
+            registry.registerObjectExtension(extension, packageId);
+        } catch (refusal) {
+            serveStoredAccessKey(registry, extension, packageId, refusal);
+            throw refusal;
+        }
         return true;
     }
 
@@ -348,7 +356,8 @@ export class ProtocolClassHeadFacet {
                 host.registerStoredObjectExtension(body, pkg);
             } catch (err: any) {
                 console.warn(
-                    `[Protocol] object extension '${name}' of package '${pkg}' could not be re-registered: ${err?.message ?? err}`,
+                    `[Protocol] object extension '${name}' of package '${pkg}' could not be re-registered: ${err?.message ?? err}`
+                    + `${accessKeyServingSuffix(err)}`,
                 );
             }
         }
