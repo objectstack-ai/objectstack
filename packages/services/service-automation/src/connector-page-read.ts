@@ -181,13 +181,12 @@ function judgeInput(init: ConnectorPageReadInit, input: Rec, added: Array<{ what
  * content, so pages of keyless records are not read as one page repeated.
  */
 function digestOf(page: { records: Rec[]; rows: Rec[] }, matchFields: readonly string[]): string {
-    const hash = createHash('sha256');
-    page.rows.forEach((row, i) => {
+    const lines = page.rows.map((row, i) => {
         const key = matchFields.map((f) => row[f]);
         const named = key.length > 0 && !key.some(isBlankValue);
-        hash.update(JSON.stringify(named ? key : page.records[i])).update('\n');
+        return JSON.stringify(named ? key : page.records[i]);
     });
-    return hash.digest('hex');
+    return createHash('sha256').update(lines.join('\n')).digest('hex');
 }
 
 /** Read every page of the pull. Yields only pages that carry records; returns after the last one. */
