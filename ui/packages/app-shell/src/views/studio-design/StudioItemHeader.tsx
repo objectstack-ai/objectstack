@@ -604,7 +604,7 @@ function useTitleRowFold(
       const fold = (next: 1 | 2 | 3) => {
         if (next === 3 && !rowEl.querySelector(ACTIONS_BOX)) return;
         // A stage passed over had nothing to free.
-        for (let step = stage; step < next - 1; step++) m.freed[step] = 0;
+        m.freed.fill(0, stage, next - 1);
         m.pending = { step: (next - 1) as 0 | 1 | 2, before: room };
         setStage(next);
       };
