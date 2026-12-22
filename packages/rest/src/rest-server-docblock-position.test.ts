@@ -272,6 +272,9 @@ const MOVED_FILE_FLOORS: Readonly<Record<Exclude<RestServerRegistrarFile, typeof
     // the protocol reader's, the host interface's, the body reader's, the
     // answer shaper's and the function's.
     'record-lock-routes.ts': 9,
+    // [#42690] The module header, the closed parameter set's, the host
+    // interface's, the writable-type reader's and the function's.
+    'meta-loose-counts-route.ts': 5,
 };
 const MOVED_FILES: ReadonlyArray<{ file: string; minBlocks: number }> = REST_SERVER_REGISTRAR_FILES
     .filter((file): file is Exclude<RestServerRegistrarFile, typeof FILE> => file !== FILE)
@@ -338,6 +341,7 @@ describe('[#23050 slice 3] the registrar list this pin reads', () => {
         // [ADR-0158 U7 R1] 119 + 6 = 125: `meta-unit-code-backfill-route.ts`, a new registrar.
         // [#35402] 125 + 14 = 139: `change-owner-routes.ts`, a new registrar.
         // [#37770] 139 + 9 = 148: `record-lock-routes.ts`, a new registrar.
-        expect(MOVED_FILES.reduce((n, { minBlocks }) => n + minBlocks, 0)).toBe(148);
+        // [#42690] 148 + 5 = 153: `meta-loose-counts-route.ts`, a new registrar.
+        expect(MOVED_FILES.reduce((n, { minBlocks }) => n + minBlocks, 0)).toBe(153);
     });
 });
