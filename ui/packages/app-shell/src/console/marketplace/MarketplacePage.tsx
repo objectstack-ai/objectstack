@@ -78,10 +78,12 @@ import { UpdateAvailableBadge } from './UpdateAvailableBadge.js';
 import { InstallConfirmFindings } from './InstallConfirmFindings.js';
 import {
   confirmationsWith,
+  hostedDoorConfirms,
   installConfirmActionKey,
   installConfirmRefusalOf,
   installConfirmUnreadableKey,
   type InstallConfirmations,
+  type InstallConfirmDoor,
   type InstallConfirmRefusal,
 } from './installConfirmations.js';
 import {
@@ -467,7 +469,7 @@ function MarketplacePageBody() {
     pkg: OrgPackageSummary;
     pending: InstallConfirmRefusal;
     sent: InstallConfirmations;
-    door: 'runtime' | 'controlPlane';
+    door: InstallConfirmDoor;
   } | null>(null);
   // What this environment holds, from BOTH install listings: the one state the
   // catalog card and the org card draw (`installState.ts`). A package the
@@ -643,8 +645,8 @@ function MarketplacePageBody() {
   //
   // objectstack#39183 — `confirmations` answers the door's earlier refusals
   // (`installConfirmations.ts`): every family on install-local; on the hosted
-  // route only the schema upgrade token, the one key the tenant-runtime door
-  // forwards (objectstack#39149).
+  // route the schema and access upgrade tokens, the keys the tenant-runtime
+  // door forwards (objectstack#39149, objectstack#42663).
   const doOrgInstall = async (pkg: OrgPackageSummary, confirmations: InstallConfirmations = {}) => {
     setOrgInstalling(pkg.id);
     setOrgMsg(null);
@@ -678,7 +680,8 @@ function MarketplacePageBody() {
           packageId: pkg.id,
           environmentId: '',
           seedSampleData: true,
-          ...(confirmations.confirmSchemaUpgrade ? { confirmSchemaUpgrade: confirmations.confirmSchemaUpgrade } : {}),
+          confirmSchemaUpgrade: confirmations.confirmSchemaUpgrade,
+          confirmAccessUpgrade: confirmations.confirmAccessUpgrade,
         });
         // objectui#12097 — this answer lands while the runtime still serves the
         // PRE-install kernel, so nothing is refreshed here: the wait refreshes
@@ -693,17 +696,15 @@ function MarketplacePageBody() {
       // objectstack#39183 — the door stopped the install for a confirmation
       // this card can send: its findings are drawn in the confirm, whose
       // button installs again with them confirmed. A refusal listing none is
-      // said in the console's words. The hosted route forwards the schema
-      // upgrade token alone, so the other families keep the door's message.
+      // said in the console's words. A family the hosted route forwards no
+      // token for keeps the door's message.
       const stopped = installConfirmRefusalOf(e);
-      if (stopped && (local || stopped.family === 'schemaUpgrade')) {
+      if (stopped && (local || hostedDoorConfirms(stopped.family))) {
+        const door = local ? 'runtime' : 'controlPlane';
         if (stopped.refusal) {
-          setOrgConfirm({ pkg, pending: stopped.refusal, sent: confirmations, door: local ? 'runtime' : 'controlPlane' });
+          setOrgConfirm({ pkg, pending: stopped.refusal, sent: confirmations, door });
         } else {
-          setOrgMsg({
-            ok: false,
-            text: t(local ? installConfirmUnreadableKey(stopped.family) : 'marketplace.install.schemaUpgrade.refusedUnreadable'),
-          });
+          setOrgMsg({ ok: false, text: t(installConfirmUnreadableKey(stopped.family, door)) });
         }
         return;
       }

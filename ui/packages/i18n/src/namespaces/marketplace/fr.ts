@@ -263,6 +263,8 @@ const fr = {
         intro: "Vérifiez chaque constat ci-dessous. Confirmer installe la mise à jour avec ces changements tels qu'ils sont listés.",
         refused: "Ce runtime demande de confirmer les constats d'accès listés ci-dessous avant cette mise à jour. Vérifiez-les, puis confirmez à nouveau.",
         refusedUnreadable: "Ce runtime demande de confirmer des changements de ce que couvrent les choix d'accès faits ici, mais sa réponse ne les liste pas : cette mise à jour ne peut donc pas être confirmée depuis la console.",
+        refusedControlPlane: "Le plan de contrôle demande de confirmer les constats d'accès listés ci-dessous avant cette mise à jour. Vérifiez-les, puis confirmez à nouveau.",
+        refusedUnreadableControlPlane: "Le plan de contrôle demande de confirmer des changements de ce que couvrent les choix d'accès faits ici, mais sa réponse ne les liste pas : cette mise à jour ne peut donc pas être confirmée depuis la console.",
         confirm: "Confirmer les constats et mettre à jour",
       },
       targetNamespace: {
