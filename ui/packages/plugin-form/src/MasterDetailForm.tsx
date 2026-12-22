@@ -72,7 +72,7 @@ import { schemaDefaultValues } from './schemaDefaults';
 import { initialRowsFor } from './initialRows';
 import { currencyFieldDefsOf, parentCurrencyFieldsOf, followedColumnCurrencies } from './parentCurrencyColumns';
 // objectui#11428 — the per-row form's offer test is the spec's rule.
-import { isInlineRowFormOffered } from '@objectstack/spec/data';
+import { isInlineRowFormOffered } from '@objectstack/spec/browser-safe';
 // objectui#11396 — one `details` entry, by reference: the spec's own type for
 // `ComponentPropsMap['object-master-detail-form'].details[]`. Type-only.
 import type { ObjectMasterDetailFormProps } from '@objectstack/spec/ui';

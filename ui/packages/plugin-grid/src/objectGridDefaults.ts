@@ -5,7 +5,7 @@
  * slice 1).
  */
 
-import { PaginationConfigSchema } from '@objectstack/spec/ui';
+import { LIST_VIEW_DEFAULT_PAGE_SIZE } from '@objectstack/spec/browser-safe';
 import { ROW_HEIGHT_TO_DENSITY_MODE } from '@object-ui/core';
 
 /** The row heights this grid styles — the five `RowHeight` values the spec admits. */
@@ -52,32 +52,13 @@ export function resolveRowHeightMode(rowHeight: unknown): RowHeightMode {
  * server-grouped leaf's page of rows. Wherever there is a pager, this is its
  * page.
  *
- * READ from `@objectstack/spec`, not restated. The protocol's pagination config
- * declares `pageSize` with a default, and that declaration is the one answer an
- * author can look up; a literal here would be a second answer free to drift
- * from it. Parsing an empty object is the spec's own way of saying what an
- * undeclared member means, so this is the value the schema would fill in.
- *
- * ⚠️ There is deliberately no local fallback number behind this read. If a
- * future `@objectstack/spec` stops declaring the default (the same principle
- * `packages/types` applies at its own import boundary is that a validator does
- * not write values), this throws at module load instead of quietly
- * substituting a number nobody declared. The spec version is locked, so that
- * can only surface on a spec upgrade, where the pin
- * `ObjectGrid.displayPageSizeDefault-9853.test.tsx` reddens first.
+ * READ from `@objectstack/spec`, not restated: `LIST_VIEW_DEFAULT_PAGE_SIZE` is
+ * the value the protocol's pagination config fills in for an undeclared
+ * `pageSize`, and a literal here would be a second answer free to drift from
+ * it. The pin `ObjectGrid.displayPageSizeDefault-9853.test.tsx` holds the grid
+ * to what the schema answers.
  */
-function readSpecDisplayPageSize(): number {
-  const declared: unknown = PaginationConfigSchema.parse({}).pageSize;
-  if (typeof declared !== 'number' || !Number.isInteger(declared) || declared <= 0) {
-    throw new Error(
-      '[ObjectUI] ObjectGrid: @objectstack/spec no longer declares a positive default '
-      + `for pagination.pageSize (read ${String(declared)}); the grid has no display `
-      + 'page size to fall back to.',
-    );
-  }
-  return declared;
-}
-export const DEFAULT_DISPLAY_PAGE_SIZE = readSpecDisplayPageSize();
+export const DEFAULT_DISPLAY_PAGE_SIZE = LIST_VIEW_DEFAULT_PAGE_SIZE;
 
 /**
  * How many rows this grid FETCHES when it buckets a window into groups in the

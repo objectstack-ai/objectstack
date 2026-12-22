@@ -62,7 +62,7 @@
  * four times.
  */
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FormViewSchema } from '@objectstack/spec/ui';
 import { resolveSubmitRedirect, submitRedirectScope } from './submitRedirect';
 
@@ -135,18 +135,18 @@ function specRefusal(url: string): string | undefined {
 }
 
 describe('the shape verdict is the contract’s, for every family', () => {
-  it.each(IN_CONTRACT)('accepts %j, and so does the schema', (url) => {
+  it.each(IN_CONTRACT)('accepts %j, and so does the schema', async (url) => {
     expect(specAccepts(url)).toBe(true);
-    expect(resolveSubmitRedirect(url, {}).ok).toBe(true);
+    expect((await resolveSubmitRedirect(url, {})).ok).toBe(true);
   });
 
-  it.each(OUT_OF_CONTRACT)('refuses %s', (_label, url) => {
+  it.each(OUT_OF_CONTRACT)('refuses %s', async (_label, url) => {
     // Direction first: the contract itself rejects this value. A fixture the
     // schema accepted would make the refusal below this module's private
     // opinion, which is the thing these tests exist to rule out.
     expect(specAccepts(url)).toBe(false);
 
-    const verdict = resolveSubmitRedirect(url, { id: 'r1' });
+    const verdict = await resolveSubmitRedirect(url, { id: 'r1' });
     expect(verdict.ok).toBe(false);
     if (verdict.ok) return;
     // Refusals are quotable: the author gets the spec's own prescription, which
@@ -163,8 +163,8 @@ describe('the shape verdict is the contract’s, for every family', () => {
     expect(verdict.refusal.length).toBeGreaterThan(40);
   });
 
-  it('points an absolute destination at the surface that IS declared for one', () => {
-    const verdict = resolveSubmitRedirect('https://example.com/thanks', {});
+  it('points an absolute destination at the surface that IS declared for one', async () => {
+    const verdict = await resolveSubmitRedirect('https://example.com/thanks', {});
     expect(verdict.ok).toBe(false);
     if (verdict.ok) return;
     expect(verdict.refusal).toContain('RELATIVE');
@@ -174,22 +174,22 @@ describe('the shape verdict is the contract’s, for every family', () => {
 });
 
 describe('interpolation — the consumer’s half of the ruling', () => {
-  it('substitutes a declared field from the record just written', () => {
-    expect(resolveSubmitRedirect('/thanks?ref={{record.id}}', { id: 'r1' })).toEqual({
+  it('substitutes a declared field from the record just written', async () => {
+    expect(await resolveSubmitRedirect('/thanks?ref={{record.id}}', { id: 'r1' })).toEqual({
       ok: true,
       url: '/thanks?ref=r1',
     });
   });
 
-  it('substitutes every occurrence, not just the first', () => {
-    expect(resolveSubmitRedirect('/r/{{record.id}}/x/{{record.id}}', { id: '7' })).toEqual({
+  it('substitutes every occurrence, not just the first', async () => {
+    expect(await resolveSubmitRedirect('/r/{{record.id}}/x/{{record.id}}', { id: '7' })).toEqual({
       ok: true,
       url: '/r/7/x/7',
     });
   });
 
-  it('renders numbers and booleans, which JSON records legitimately carry', () => {
-    expect(resolveSubmitRedirect('/t?n={{record.n}}&b={{record.b}}', { n: 42, b: true })).toEqual({
+  it('renders numbers and booleans, which JSON records legitimately carry', async () => {
+    expect(await resolveSubmitRedirect('/t?n={{record.n}}&b={{record.b}}', { n: 42, b: true })).toEqual({
       ok: true,
       url: '/t?n=42&b=true',
     });
@@ -202,30 +202,30 @@ describe('interpolation — the consumer’s half of the ruling', () => {
    * reference-integrity family holds. Emptying is the honest answer here;
    * refusing would be this renderer overreaching on the schema's behalf.
    */
-  it('leaves an absent or null value empty rather than refusing', () => {
-    expect(resolveSubmitRedirect('/t?ref={{record.note}}', { note: null })).toEqual({
+  it('leaves an absent or null value empty rather than refusing', async () => {
+    expect(await resolveSubmitRedirect('/t?ref={{record.note}}', { note: null })).toEqual({
       ok: true,
       url: '/t?ref=',
     });
-    expect(resolveSubmitRedirect('/t?ref={{record.missing}}', {})).toEqual({
-      ok: true,
-      url: '/t?ref=',
-    });
-  });
-
-  it('leaves a non-scalar empty — a flat token has no object form to write', () => {
-    expect(resolveSubmitRedirect('/t?ref={{record.owner}}', { owner: { id: 'u1' } })).toEqual({
+    expect(await resolveSubmitRedirect('/t?ref={{record.missing}}', {})).toEqual({
       ok: true,
       url: '/t?ref=',
     });
   });
 
-  it('escapes the value: a token is a value, never new path structure', () => {
-    expect(resolveSubmitRedirect('/t/{{record.slug}}/done', { slug: 'a/b' })).toEqual({
+  it('leaves a non-scalar empty — a flat token has no object form to write', async () => {
+    expect(await resolveSubmitRedirect('/t?ref={{record.owner}}', { owner: { id: 'u1' } })).toEqual({
+      ok: true,
+      url: '/t?ref=',
+    });
+  });
+
+  it('escapes the value: a token is a value, never new path structure', async () => {
+    expect(await resolveSubmitRedirect('/t/{{record.slug}}/done', { slug: 'a/b' })).toEqual({
       ok: true,
       url: '/t/a%2Fb/done',
     });
-    expect(resolveSubmitRedirect('/t?q={{record.q}}', { q: 'a b&c=d' })).toEqual({
+    expect(await resolveSubmitRedirect('/t?q={{record.q}}', { q: 'a b&c=d' })).toEqual({
       ok: true,
       url: '/t?q=a%20b%26c%3Dd',
     });
@@ -246,8 +246,8 @@ describe('interpolation — the consumer’s half of the ruling', () => {
     ['whitespace', ' leading space'],
     ['a control character', '\u0001'],
     ['a brace pair that looks like a token', '{{record.id}}'],
-  ])('emits a url the contract still accepts, with %s in the record', (_label, hostile) => {
-    const verdict = resolveSubmitRedirect('/t/{{record.slug}}?ref={{record.slug}}', {
+  ])('emits a url the contract still accepts, with %s in the record', async (_label, hostile) => {
+    const verdict = await resolveSubmitRedirect('/t/{{record.slug}}?ref={{record.slug}}', {
       slug: hostile,
     });
     expect(verdict.ok).toBe(true);
@@ -258,9 +258,9 @@ describe('interpolation — the consumer’s half of the ruling', () => {
     expect(verdict.url).toContain(encodeURIComponent(hostile));
   });
 
-  it('never emits an unresolved interpolation', () => {
+  it('never emits an unresolved interpolation', async () => {
     for (const url of IN_CONTRACT) {
-      const verdict = resolveSubmitRedirect(url, { id: 'x', slug: 's', status: 'open' });
+      const verdict = await resolveSubmitRedirect(url, { id: 'x', slug: 's', status: 'open' });
       expect(verdict.ok).toBe(true);
       if (!verdict.ok) continue;
       expect(verdict.url).not.toContain('{');
@@ -284,11 +284,31 @@ describe('the token scope is "the record this submit wrote"', () => {
     expect(submitRedirectScope(undefined, { id: 'r1' })).toEqual({ id: 'r1' });
   });
 
-  it('feeds the resolver: the id the write answered reaches the url', () => {
+  it('feeds the resolver: the id the write answered reaches the url', async () => {
     const scope = submitRedirectScope({ title: 'typed' }, { id: 'r1' });
-    expect(resolveSubmitRedirect('/thanks?ref={{record.id}}', scope)).toEqual({
+    expect(await resolveSubmitRedirect('/thanks?ref={{record.id}}', scope)).toEqual({
       ok: true,
       url: '/thanks?ref=r1',
     });
+  });
+});
+
+describe('the schema is loaded for the verdict (objectstack#42813)', () => {
+  afterEach(() => {
+    vi.doUnmock('./specUiSchemas');
+    vi.resetModules();
+  });
+
+  it('a schema that cannot load refuses the redirect and names it; it never throws, because the write has already succeeded', async () => {
+    vi.resetModules();
+    vi.doMock('./specUiSchemas', () => {
+      throw new Error('chunk failed');
+    });
+    const { resolveSubmitRedirect: resolve } = await import('./submitRedirect');
+    const verdict = await resolve('/thanks?ref={{record.id}}', { id: 'r1' });
+    expect(verdict.ok).toBe(false);
+    if (verdict.ok) return;
+    expect(verdict.refusal).toContain('"/thanks?ref={{record.id}}"');
+    expect(verdict.refusal).toContain('could not load');
   });
 });

@@ -21,8 +21,15 @@ export * from './responsive.zod';
 export * from './app.zod';
 export * from './ai-chat-nav-params.zod';
 export * from './app-nav-group-renamed-from';
+// [#42813] The places a `record:quick_actions` bar can name, as plain values; the enum over
+// them is `RecordQuickActionsLocationSchema` (`./action.zod.ts`).
+export { RECORD_QUICK_ACTIONS_LOCATIONS } from './action-locations';
 export * from './bulk-action.zod';
 export * from './view.zod';
+// [#42813] Two plain values of the list view contract a list page reads before it
+// draws, declared apart from the schema so a browser needs no schema for them.
+export * from './list-view-default-page-size';
+export * from './list-view-declared-keys';
 // [#22934] Which object an aggregated `views` container binds to (moved from
 // `@objectstack/metadata`, which re-exports it under the same name).
 export * from './view-container-object';

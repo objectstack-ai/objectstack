@@ -31,7 +31,7 @@ import { RecordHistoryRenderer } from './renderers/record-history';
 import { RecordReferenceRailRenderer } from './renderers/record-reference-rail';
 import { RecordAlertRenderer } from './renderers/record-alert';
 import type { DataSource, DetailViewSchema } from '@object-ui/types';
-import { RecordQuickActionsLocationSchema } from '@objectstack/spec/ui';
+import { RECORD_QUICK_ACTIONS_LOCATIONS } from '@objectstack/spec/browser-safe';
 
 export { DetailView, DetailSection, DetailTabs, RelatedList };
 export {
@@ -1129,7 +1129,7 @@ ComponentRegistry.register('quick_actions', RecordQuickActionsRenderer, {
     // `record` on this bar (objectstack#38045, maintainer ruling A) and
     // `selection` (objectstack#36496, the grid's own selection bar), so the
     // published manifest must not offer either to JSX authors.
-    { name: 'location', type: 'enum', enum: [...RecordQuickActionsLocationSchema.options], description: 'Which single place this bar draws actions for — any action location but `record` and `selection`' },
+    { name: 'location', type: 'enum', enum: [...RECORD_QUICK_ACTIONS_LOCATIONS], description: 'Which single place this bar draws actions for — any action location but `record` and `selection`' },
     { name: 'align', type: 'enum', enum: ['start', 'center', 'end'] },
     { name: 'inline', type: 'boolean', description: 'Render in the flow instead of folding into the record header' },
     { name: 'variant', type: 'string', description: 'Passed to the Button primitive; a per-action variant overrides it' },

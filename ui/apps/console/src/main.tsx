@@ -17,13 +17,13 @@ import {
   registerServiceWorker,
 } from '@object-ui/mobile';
 import { registerPlaceholders } from '@object-ui/components';
-import { loadSpecUiRenderSchemas } from '@object-ui/react';
 import { initSentry, initRuntimeConfig, loadEvalPermissionsAdapter, getProductName, getProductShortName, getFaviconUrl, getPwaDescription, getPwaThemeColor } from '@object-ui/app-shell';
 import { loadLanguage } from './loadLanguage';
 import { loadLocales } from './loadLocales';
 import { seedTenantLanguage } from './languageSeed';
 import { preflightAuth } from './lib/auth-preflight';
 import { readConsoleDiscovery } from './lib/early-discovery';
+import { startSpecUiRenderSchemas } from './lib/start-spec-ui-render-schemas';
 import { withConsoleBaseRootRelative } from './utils/consoleBase';
 import { resolveManifestIcons } from './pwaManifestIcons';
 
@@ -99,11 +99,11 @@ void readConsoleDiscovery(SERVER_BASE).catch(() => undefined);
 
 // The `@objectstack/spec/ui` schemas a first render parses with (a page
 // element's or a navigation entry's API binding, the AI inquiry page's copy, a
-// list's URL state), started on every boot and not awaited (#40029, ruling
-// 7768968688). They are off the first load; a render that needs one before
-// this load lands suspends on it (`useSpecUiRenderSchemas`). A failed load is
-// absorbed here: the render that needs the schemas asks again.
-void loadSpecUiRenderSchemas().catch(() => undefined);
+// list's URL state; #40029, ruling 7768968688). They are off the first load; a
+// render that needs one before this load lands suspends on it
+// (`useSpecUiRenderSchemas`). When the load starts is
+// `./lib/start-spec-ui-render-schemas.ts`.
+startSpecUiRenderSchemas();
 
 // The permissions adapter `current_user.can(...)` / `hasCapability(...)` bind
 // through (`@objectstack/formula/eval-permissions`, #40029 batch 11, ruling

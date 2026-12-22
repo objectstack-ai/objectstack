@@ -9,7 +9,8 @@
 import { useState, useMemo, useCallback } from 'react';
 import type { GroupingConfig } from '@object-ui/types';
 import { compareSortValues, getSortValue, referencedRecordTitle, type SortValue } from '@object-ui/core';
-import { deriveColumnSummary, listViewGroupOrderColumn, type ListViewGroupHeaderRow } from '@objectstack/spec/ui';
+import { deriveColumnSummary, listViewGroupOrderColumn } from '@objectstack/spec/browser-safe';
+import type { ListViewGroupHeaderRow } from '@objectstack/spec/ui';
 import { temporalCellText, temporalExtreme, temporalInstant, type TemporalCellFace } from './temporalCellFace';
 import { useGridTranslation } from './objectGridTranslations';
 import { useDisplayLocale } from '@object-ui/i18n';

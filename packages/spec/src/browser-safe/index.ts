@@ -64,6 +64,9 @@ export { WELL_KNOWN_CAPABILITY_KEYS } from '../api/well-known-capability-keys';
 // (`check:entry-nameability`).
 export type { WellKnownCapabilities } from '../api/discovery.zod';
 
+// ── ai ──────────────────────────────────────────────────────────────────────
+export { headingsOf, stripBodyTags, type BodyHeading } from '../ai/record-body-anchor';
+
 // ── automation ──────────────────────────────────────────────────────────────
 export { APPROVER_VALUE_SOURCES } from '../automation/approver-value-sources';
 export { flowDecisionEdgeBranch, isFlowTechnicalNodeType, type FlowDecisionEdgeBranch } from '../automation/flow-altitude';
@@ -72,7 +75,9 @@ export { recordChangeTriggerHookEvents } from '../automation/record-change-trigg
 export { SCREEN_FIELD_RECORD_LINK_TYPE } from '../automation/screen-field-record-link-type';
 
 // ── data ────────────────────────────────────────────────────────────────────
+export { isAggregateCompatibleWithFieldType } from '../data/aggregate-field-type-compatibility';
 export { emptyGroupValueFor } from '../data/aggregation-policy';
+export { canServeApiOperation } from '../data/api-derivation';
 export { FIELD_KEY_GUIDANCE, isPlainRecord } from '../data/authoring-key-lint';
 export { nextUtcCalendarDay, utcInstantMs, type UnboundedAbove } from '../data/calendar-day';
 export {
@@ -121,7 +126,7 @@ export {
 } from '../data/field-plain-text';
 export { resolveFieldScale } from '../data/field-scale';
 export { FIELD_TYPES } from '../data/field-types';
-export { FILE_REFERENCE_ID_PATTERN, isFileRefusedValueShape } from '../data/field-value-shapes';
+export { CLOCK_TIME_VALUE_PATTERN, FILE_REFERENCE_ID_PATTERN, isFileRefusedValueShape } from '../data/field-value-shapes';
 export {
   BOOLEAN_VALUE_TYPES,
   CALENDAR_DATE_TYPES,
@@ -161,8 +166,15 @@ export {
   deriveInlineGridColumns,
   deriveInlineGridSortField,
   deriveInlineRowFormFields,
+  isInlineRowFormOffered,
   type DerivedInlineGridColumn,
 } from '../data/inline-grid-columns';
+export { platformProvisionsStorage } from '../data/injected-system-column-provenance';
+export {
+  resolveInjectedSystemColumns,
+  type InjectedSystemColumnName,
+  type InjectedSystemColumnPlan,
+} from '../data/injected-system-columns';
 export { OBJECT_ACTION_LAYOUT_BUILTINS, OBJECT_ACTION_LAYOUT_PINNED_LIMIT } from '../data/object-action-layout-vocabulary';
 export { OBJECT_COLORS } from '../data/object-colors';
 export { percentScaleOf, type PercentScale } from '../data/percent-scale';
@@ -189,6 +201,7 @@ export {
 } from '../data/related-list-entry';
 export { SEARCH_VIRTUAL_TYPES, isVirtualSearchField, resolveSearchFieldResolution, type SearchFieldMeta } from '../data/search-fields';
 export { STANDARD_UNITS, standardUnitName, standardUnitOf, type StandardUnit } from '../data/standard-units';
+export { resolveUserActionTransfer, type UserActionTransferResolution } from '../data/user-action-transfer';
 export { URL_FIELD_ACCEPTED_VALUE_RE, normalizeUrlFieldValue } from '../data/url-value';
 export { wallClockToUtcMs, zonedWallClockToUtcMs } from '../data/wall-clock';
 export {
@@ -253,6 +266,7 @@ export { METADATA_PROTECTION_FIELD_KEYS, OVERRIDE_DECLARATION_FIELD_KEYS } from 
 export { canonicalMetaUrlType } from '../meta-spelling/metadata-url-spelling';
 
 // ── security ────────────────────────────────────────────────────────────────
+export { EXPLAIN_BATCH_MAX_RECORD_IDS } from '../security/explain-batch-limit';
 export { objectPermissionGrants } from '../security/object-permission-grants';
 export {
   OBJECT_PERMISSION_VERB_NAMES,
@@ -264,6 +278,7 @@ export { isPublicFormServedField } from '../security/public-form';
 // ── shared ──────────────────────────────────────────────────────────────────
 export { EXTERNAL_ERROR_CODES } from '../shared/external-errors';
 export { currencyForLocale } from '../shared/region-currency';
+export { isSnakeCaseIdentifier } from '../shared/snake-case-identifier';
 export { isValueDomainMember } from '../shared/value-domain-membership';
 
 // ── system ──────────────────────────────────────────────────────────────────
@@ -289,15 +304,18 @@ export {
 } from '../system/i18n-resolver';
 
 // ── ui ──────────────────────────────────────────────────────────────────────
-export { ACTION_LOCATIONS, PAGE_COMPONENT_ACTION_LOCATIONS } from '../ui/action-locations';
+export { ACTION_LOCATIONS, PAGE_COMPONENT_ACTION_LOCATIONS, RECORD_QUICK_ACTIONS_LOCATIONS } from '../ui/action-locations';
 export { AI_CHAT_COMPONENT_REF } from '../ui/ai-chat-component-ref';
 export { anonymousFormIntakeSlug, formExplicitlyWithdraws, publicFormSlug } from '../ui/anonymous-form-intake';
+export { BULK_CONFIRM_COUNT_ROOT, bulkConfirmTemplateRoots } from '../ui/bulk-confirm-roots';
 export { chartAggregateCategoryKey, chartAggregateValueKey } from '../ui/chart-aggregate';
 export { DASHBOARD_DATE_RANGE_DEFAULT_RANGE } from '../ui/dashboard-date-range-default';
 export { defaultRecordPageObject } from '../ui/default-record-page';
 export { EXPRESSION_BINDABLE_TEXT_KEYS, expressionBindableTextKeysFor } from '../ui/expression-bindable-text-key-vocabulary';
 export { resolveI18nLabel } from '../ui/i18n-label-resolver';
 export { matchesInlineLocaleMap } from '../ui/inline-locale-map';
+export { LIST_VIEW_DECLARED_KEYS } from '../ui/list-view-declared-keys';
+export { LIST_VIEW_DEFAULT_PAGE_SIZE } from '../ui/list-view-default-page-size';
 export { navigationTargetRefusal } from '../ui/navigation-target';
 export { checkPageRecordPlacesComponent } from '../ui/page-record-places-component';
 export { PAGE_TEMPLATE_OPEN_GRID, PAGE_TEMPLATE_SLOTS } from '../ui/page-template-slots';
@@ -311,10 +329,12 @@ export {
   type ViewFilterOperator,
 } from '../ui/view-filter-operators';
 export { isViewFilterOrGroup } from '../ui/view-filter-or-group';
+export { SECTION_HEADING_COUNT_HOLE } from '../ui/section-heading-count-hole';
 export { thankYouRecordFieldNames } from '../ui/view-submit-record-tokens';
 export { VIEW_CONSOLE_ROUND_TRIP_KEYS } from '../ui/view-console-round-trip-keys';
 export {
   expandServedViewContainer,
+  expandViewContainer,
   isAggregatedViewContainer,
   type ExpandedViewItem,
   type ServedViewItem,
@@ -326,4 +346,7 @@ export {
   columnSummaryNodeFunctions,
   compileListViewGroupQuery,
   compileListViewGroupRowsQuery,
+  deriveColumnSummary,
+  isColumnSummaryCompatibleWithFieldType,
+  listViewGroupOrderColumn,
 } from '../ui/view-grouping-query';

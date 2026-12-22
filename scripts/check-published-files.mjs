@@ -336,6 +336,13 @@ const EXTRA_ENTRIES = {
     'src/ui/inline-locale-map.ts': SPEC_ZOD_FREE_HELPER_REASON,
     'src/data/crud-affordances.ts': SPEC_ZOD_FREE_HELPER_REASON,
     'src/data/field-value-shapes.ts': SPEC_ZOD_FREE_HELPER_REASON,
+    'src/data/api-operation-vocabulary.ts': SPEC_ZOD_FREE_HELPER_REASON,
+    'src/data/tenancy-disabled.ts': SPEC_ZOD_FREE_HELPER_REASON,
+    'src/security/explain-batch-limit.ts': SPEC_ZOD_FREE_HELPER_REASON,
+    'src/shared/snake-case-identifier.ts': SPEC_ZOD_FREE_HELPER_REASON,
+    'src/ui/bulk-confirm-roots.ts': SPEC_ZOD_FREE_HELPER_REASON,
+    'src/ui/list-view-default-page-size.ts': SPEC_ZOD_FREE_HELPER_REASON,
+    'src/ui/section-heading-count-hole.ts': SPEC_ZOD_FREE_HELPER_REASON,
     'api-surface':
       'Export snapshot used by downstream compatibility checks — one file per published entry point since #5837.',
     'spec-changes.json': 'Machine-readable spec change log driving the upgrade guide.',

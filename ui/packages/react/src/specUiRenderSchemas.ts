@@ -8,9 +8,10 @@
  * renders (a page element's API binding, a navigation entry's API binding, the
  * AI inquiry page's copy, the list state a URL carries), so they cannot await
  * the schema. They read it through `useSpecUiRenderSchemas` instead, which
- * suspends until this module has loaded; the console starts loading it at boot
- * (`loadSpecUiRenderSchemas`), so it is usually there before the first render
- * that needs it. Each value is judged exactly as before, by the spec's own
+ * suspends until this module has loaded; the console starts loading it
+ * (`loadSpecUiRenderSchemas`) at boot for an address that carries list state,
+ * and at the first press or key otherwise, so it is usually there before the
+ * first render that needs it. Each value is judged exactly as before, by the spec's own
  * schema, before anything is shown.
  *
  * ⛔ Never import this module statically: that puts the graph back on the

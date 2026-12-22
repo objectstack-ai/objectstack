@@ -69,6 +69,7 @@ import { AggregationFunction } from '../data/query.zod';
 // outside the `ui` barrel so the two carriers share it without publishing it.
 import { ListViewExportOptionsSchema } from './list-view-export-options';
 import { ActionSchema, ActionType, InlineActionSchema, PageComponentActionLocationSchema, RecordQuickActionsLocationSchema } from './action.zod';
+import { SECTION_HEADING_COUNT_HOLE } from './section-heading-count-hole';
 import { AlertSeveritySchema } from './alert-severity';
 import { ASK_AI_RETIRED } from './action-ask-ai-retired';
 import { CONFIRM_BESIDE_PARAMS_REFUSAL, declaresConfirmBesideParams } from './action-confirm-beside-params';
@@ -1182,21 +1183,9 @@ const BOUND_RECORD_BLOCK_EMPTY_STATE_DESCRIPTION =
   + 'Drawn then and only then — never on a block with no `dataSource` (it reads the record page\'s record instead), never while the bound read is loading, and never in place of the error a failed read shows. '
   + 'Omitted, a binding with no row keeps the block\'s own placeholder.';
 
-/**
- * [#23013] The ONE hole a `record:details` section heading binds: `{{ count }}`
- * — the number of values the field named by the section's `count.field` holds
- * on the current record. Inner whitespace is free (`{{count}}` is the same
- * hole), exactly as i18next and the formula template engine both trim a hole's
- * content.
- *
- * Non-global on purpose: a `g` RegExp carries `lastIndex` between calls, so a
- * shared one is a footgun. A renderer filling the hole builds its own global
- * copy from `.source`. Exported so the renderer that fills the hole and the
- * judge below that refuses a heading without one read ONE grammar — two
- * readings of a hole is how a heading parses clean and still renders the hole
- * as literal text.
- */
-export const SECTION_HEADING_COUNT_HOLE = /\{\{\s*count\s*\}\}/;
+// [#42813] Declared in the zod-free `./section-heading-count-hole`, so the renderer that
+// fills the hole reads it without this schema.
+export { SECTION_HEADING_COUNT_HOLE } from './section-heading-count-hole';
 
 /** Every double-brace hole, whatever it names — a heading binds only `count`. */
 const SECTION_HEADING_ANY_HOLE = /\{\{([^{}]*)\}\}/g;

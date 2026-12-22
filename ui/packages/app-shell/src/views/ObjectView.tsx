@@ -79,7 +79,7 @@ import { useObjectActions } from '../hooks/useObjectActions.js';
 import { useObjectTranslation, useObjectLabel } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
 import { useAuth, useWorkspaceAdminStatus } from '@object-ui/auth';
-import { ActionProvider, useActionTextLocalizer, RelatedRecordActionsProvider, notifyDataChanged, usePredicateScope, useSpecUiRenderSchemas } from '@object-ui/react';
+import { ActionProvider, useActionTextLocalizer, RelatedRecordActionsProvider, notifyDataChanged, usePredicateScope, useSpecUiRenderSchemasWhen } from '@object-ui/react';
 import { toast } from 'sonner';
 import { useConsoleActionRuntime } from '../hooks/useConsoleActionRuntime.js';
 import {
@@ -132,7 +132,7 @@ import {
 import { PersonalViewNameDialog } from './PersonalViewNameDialog.js';
 import { ChangeOwnerDialog } from './ChangeOwnerDialog.js';
 import { changeOwnerEligibleRows, changeOwnerObjectOffer, useListChangeOwnerOffered } from './changeOwner.js';
-import { parseListStateParams } from './userFilterUrlState.js';
+import { listUrlNeedsSchemas, parseListStateParams } from './userFilterUrlState.js';
 import { FILTER_FOLD_REFUSAL_KEYS } from './viewFilterFold.js';
 import { kanbanDraftToSave } from './objectViewOptions.js';
 import { loadCapabilityAudience } from './capabilityAudience.js';
@@ -855,8 +855,12 @@ function ObjectViewInner({ dataSource, objects, onEdit, externalRefreshKey }: Co
     // objectstack#25992 slice 8: the list's toolbar state in the URL (seed, write-back,
     // "Reset view") moved to `./objectViewListUrlState.ts`.
     // The spec schemas the list state a URL carries is judged by, loaded on
-    // demand (#40029): a cold first visit suspends until they have loaded.
-    const listUrlSchemas = useSpecUiRenderSchemas();
+    // demand (#40029). Only a list that has a piece to judge waits for them: an
+    // address with a filter, sort or grouping, or a draft that holds a grouping
+    // (objectstack#42813).
+    const listUrlSchemas = useSpecUiRenderSchemasWhen(
+        listUrlNeedsSchemas(searchParams) || listDraft.draft.grouping !== undefined,
+    );
     const {
         listIdentityKey,
         listSeedRef,

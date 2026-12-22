@@ -6,7 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { expandViewContainer } from '@objectstack/spec/ui';
+import { expandViewContainer } from '@objectstack/spec/browser-safe';
 
 /**
  * A view body as the switcher receives it: a stored metadata document, read

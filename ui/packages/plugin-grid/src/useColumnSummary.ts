@@ -9,10 +9,13 @@
 import { useMemo } from 'react';
 import type { ListColumn } from '@object-ui/types';
 import type { ColumnSummary, ListViewGroupHeaderRow } from '@objectstack/spec/ui';
-import { deriveColumnSummary, isColumnSummaryCompatibleWithFieldType } from '@objectstack/spec/ui';
 import type { CurrencyConfig, UnitConfig } from '@objectstack/spec/data';
-import { isAggregateCompatibleWithFieldType } from '@objectstack/spec/data';
-import { resolveFieldScale } from '@objectstack/spec/browser-safe';
+import {
+  deriveColumnSummary,
+  isAggregateCompatibleWithFieldType,
+  isColumnSummaryCompatibleWithFieldType,
+  resolveFieldScale,
+} from '@objectstack/spec/browser-safe';
 import { useLocalization, useDisplayLocale, resolveFieldCurrency, recordCurrencyField, createSafeTranslation } from '@object-ui/i18n';
 import { formatCurrency, formatPercent, percentCellScale, summaryDeclaresCurrency } from '@object-ui/fields';
 import { temporalCellFaceOf, temporalCellText, temporalExtreme, temporalInstant } from './temporalCellFace';

@@ -57,16 +57,11 @@ const { STUB_DISPLAY_DEFAULT, probe } = vi.hoisted(() => ({
   probe: { factoryRan: false, realDefault: undefined as unknown },
 }));
 
-vi.mock('@objectstack/spec/ui', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@objectstack/spec/ui')>();
+vi.mock('@objectstack/spec/browser-safe', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@objectstack/spec/browser-safe')>();
   probe.factoryRan = true;
-  probe.realDefault = actual.PaginationConfigSchema.parse({}).pageSize;
-  return {
-    ...actual,
-    PaginationConfigSchema: actual.PaginationConfigSchema.extend({
-      pageSize: actual.PaginationConfigSchema.shape.pageSize.unwrap().default(STUB_DISPLAY_DEFAULT),
-    }),
-  };
+  probe.realDefault = actual.LIST_VIEW_DEFAULT_PAGE_SIZE;
+  return { ...actual, LIST_VIEW_DEFAULT_PAGE_SIZE: STUB_DISPLAY_DEFAULT };
 });
 
 /**
@@ -102,7 +97,7 @@ vi.mock('@object-ui/permissions', async (importOriginal) => {
   return { ...actual, usePermissions: () => permsStub as any };
 });
 
-import { PaginationConfigSchema } from '@objectstack/spec/ui';
+import { LIST_VIEW_DEFAULT_PAGE_SIZE } from '@objectstack/spec/browser-safe';
 import { ObjectGrid } from '../ObjectGrid';
 import { registerAllFields } from '@object-ui/fields';
 import { ActionProvider } from '@object-ui/react';
@@ -110,7 +105,7 @@ import { ActionProvider } from '@object-ui/react';
 registerAllFields();
 
 /** The protocol's answer, read the way the renderer reads it. */
-const SPEC_DISPLAY_DEFAULT: number = PaginationConfigSchema.parse({}).pageSize;
+const SPEC_DISPLAY_DEFAULT: number = LIST_VIEW_DEFAULT_PAGE_SIZE;
 
 /**
  * The grid's fetch batch for a window it groups in the browser. Pinned by

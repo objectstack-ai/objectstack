@@ -116,6 +116,7 @@
     "formatSuggestion (function)",
     "formatZodError (function)",
     "formatZodIssue (function)",
+    "isSnakeCaseIdentifier (function)",
     "isValueDomainMember (function)",
     "keySetMatches (function)",
     "lazySchema (function)",

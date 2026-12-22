@@ -745,6 +745,22 @@ describe('useBulkExecutor — an aggregate run reads its BulkActionResult per ro
     expect(r.aggregateRejection).toBeUndefined();
   });
 
+  it('reports a per-row answer as unreadable, never as full success or a failed action, when its schema cannot load (objectstack#42813)', async () => {
+    vi.resetModules();
+    vi.doMock('../specUiSchemas', () => {
+      throw new Error('chunk failed');
+    });
+    try {
+      const { readAggregateResult } = await import('../hooks/useBulkExecutor');
+      expect(await readAggregateResult({ succeeded: ['a', 'b', 'c'], failed: [] }, ['a', 'b', 'c'])).toEqual({ kind: 'unreadable' });
+      // A value with neither member needs no schema.
+      expect(await readAggregateResult({ moved: 3 }, ['a'])).toEqual({ kind: 'none' });
+    } finally {
+      vi.doUnmock('../specUiSchemas');
+      vi.resetModules();
+    }
+  });
+
   it.each([
     ['nothing', undefined],
     ['null', null],

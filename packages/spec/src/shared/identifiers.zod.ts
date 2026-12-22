@@ -99,6 +99,7 @@ import { z } from 'zod';
  * - 'user profile' (spaces)
  */
 import { lazySchema } from './lazy-schema';
+import { SNAKE_CASE_IDENTIFIER_MIN_LENGTH, SNAKE_CASE_IDENTIFIER_PATTERN } from './snake-case-identifier';
 export const SystemIdentifierSchema = lazySchema(() => z
   .string()
   .min(2, { message: 'System identifier must be at least 2 characters' })
@@ -129,8 +130,8 @@ export const SystemIdentifierSchema = lazySchema(() => z
  */
 export const SnakeCaseIdentifierSchema = lazySchema(() => z
   .string()
-  .min(2, { message: 'Identifier must be at least 2 characters' })
-  .regex(/^[a-z][a-z0-9_]*$/, {
+  .min(SNAKE_CASE_IDENTIFIER_MIN_LENGTH, { message: 'Identifier must be at least 2 characters' })
+  .regex(SNAKE_CASE_IDENTIFIER_PATTERN, {
     message:
       'Identifier must be lowercase snake_case, starting with a letter, and may contain only letters, numbers, and underscores (e.g., "user_profile")',
   })

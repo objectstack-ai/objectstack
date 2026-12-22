@@ -3,7 +3,7 @@
 import { z } from 'zod';
 import { SnakeCaseIdentifierSchema } from '../shared/identifiers.zod';
 import { RowLevelSecurityPolicySchema } from './rls.zod';
-import { ApiOperationSchema } from '../data/object.zod';
+import { ApiOperationSchema } from '../data/api-operation.zod';
 import { ProtectionSchema } from '../shared/protection.zod';
 import { MetadataProtectionFields } from '../kernel/metadata-protection.zod';
 import { lazySchema } from '../shared/lazy-schema';

@@ -2,6 +2,7 @@
 
 import { z } from 'zod';
 import { lazySchema } from '../shared/lazy-schema';
+import { EXPLAIN_BATCH_MAX_RECORD_IDS } from './explain-batch-limit';
 import { ObjectAccessScopeSchema } from './permission.zod';
 
 /**
@@ -435,14 +436,9 @@ export type ExplainLayer = z.input<typeof ExplainLayerSchema>;
 /** Post-parse shape of {@link ExplainLayer} — defaults applied, transforms run (ADR-0122). */
 export type ExplainLayerParsed = z.infer<typeof ExplainLayerSchema>;
 
-/**
- * [#8326] Hard cap on `recordIds` per batch explain request. The batch form is
- * a transport amortization of the singular evaluation (a 50-row list page was
- * measured at 2 probes per row = 100 POSTs without it), not a bulk-scan API —
- * the cap keeps one request's evaluation cost bounded, and a consumer with
- * more records paginates under it.
- */
-export const EXPLAIN_BATCH_MAX_RECORD_IDS = 200;
+// [#40029] Declared in the zod-free `./explain-batch-limit`, so a browser splits its
+// requests by the number without this schema.
+export { EXPLAIN_BATCH_MAX_RECORD_IDS } from './explain-batch-limit';
 
 /** Request shape for the explain API. */
 export const ExplainRequestSchema = lazySchema(() => z.object({

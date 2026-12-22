@@ -161,10 +161,11 @@ export function useObjectViewListUrlState({
     searchParams: URLSearchParams;
     setSearchParams: SetURLSearchParams;
     /**
-     * The spec schemas the URL's list state is judged by, read by the caller
-     * through `useSpecUiRenderSchemas` (#40029).
+     * The spec schemas the URL's list state and the draft's grouping are judged
+     * by, read by the caller through `useSpecUiRenderSchemasWhen` (#40029):
+     * `undefined` when neither carries a piece they judge.
      */
-    listUrlSchemas: ListUrlStateSchemas;
+    listUrlSchemas: ListUrlStateSchemas | undefined;
 }) {
     /**
      * objectui#11860 — the list's toolbar state in the URL: the Filter panel's

@@ -23,8 +23,7 @@
  */
 
 import * as React from 'react';
-import { resolveUserActionTransfer, type UserActionTransferResolution } from '@objectstack/spec/data';
-import { SystemFieldName } from '@objectstack/spec/browser-safe';
+import { resolveUserActionTransfer, SystemFieldName, type UserActionTransferResolution } from '@objectstack/spec/browser-safe';
 import { partitionRowsByPredicate } from '@object-ui/core';
 import { SchemaRendererContext, useRowPredicate } from '@object-ui/react';
 import { usePermissions } from '@object-ui/permissions';

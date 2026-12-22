@@ -5,7 +5,8 @@
  *
  * The module is loaded once, with `import()`, and kept: the first call to
  * {@link loadSpecUiRenderSchemas} starts the load (the console calls it at
- * boot, without awaiting it), and every later call answers the same promise. A
+ * boot or at the first press or key, without awaiting it), and every later call
+ * answers the same promise. A
  * load that fails is forgotten, so the next read asks again.
  *
  * A render that needs a schema reads it through {@link useSpecUiRenderSchemas}:

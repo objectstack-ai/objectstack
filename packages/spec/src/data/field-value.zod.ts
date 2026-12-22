@@ -32,7 +32,7 @@
 
 import { z } from 'zod';
 import { lazySchema } from '../shared/lazy-schema';
-import { FILE_REFERENCE_ID_PATTERN } from './field-value-shapes';
+import { CLOCK_TIME_VALUE_PATTERN, FILE_REFERENCE_ID_PATTERN } from './field-value-shapes';
 // A VALUE import into the `field.zod` ↔ `suggestions.zod` ↔ `strict-object`
 // evaluation cycle (this module → `strict-object` → `suggestions.zod` →
 // `field.zod` → this module). Safe in either entry order, including under
@@ -103,7 +103,7 @@ export type InstantValue = z.input<typeof InstantValueSchema>;
 
 /** `HH:MM[:SS[.fff]]` with no zone — the `time` stored form (#2004, ADR-0053 D-C1). */
 export const ClockTimeValueSchema = lazySchema(() =>
-  z.string().regex(/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d+)?)?$/,
+  z.string().regex(CLOCK_TIME_VALUE_PATTERN,
     'expected HH:MM or HH:MM:SS (wall-clock time of day, no time zone)'));
 export type ClockTimeValue = z.input<typeof ClockTimeValueSchema>;
 

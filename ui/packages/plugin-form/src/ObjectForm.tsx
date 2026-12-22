@@ -1406,7 +1406,7 @@ const SimpleObjectForm: React.FC<{ schema: LocalizedObjectFormSchema; dataSource
             // succeeded, so the submitter was left facing a still-filled form
             // with no feedback, and the obvious next move — submit again — wrote
             // a second record (objectui#4989 defects 2, 3 and 5).
-            const verdict = resolveSubmitRedirect(
+            const verdict = await resolveSubmitRedirect(
               behavior.url,
               submitRedirectScope(payload, result),
             );

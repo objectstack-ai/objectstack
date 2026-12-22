@@ -61,7 +61,7 @@ import {
 } from '@object-ui/components';
 import { useInlineEdit, useRecordContext, type RelatedRecordActionsValue } from '@object-ui/react';
 import { RecordBodyTableEditorSlotContext, type RecordBodyTableEditorSlot } from '@object-ui/plugin-detail';
-import { canServeApiOperation } from '@objectstack/spec/data';
+import { canServeApiOperation } from '@objectstack/spec/browser-safe';
 import { useRegisterUnsavedEdits } from '../chrome/unsavedEdits.js';
 
 /**

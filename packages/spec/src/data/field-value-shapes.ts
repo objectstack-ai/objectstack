@@ -18,6 +18,12 @@ import type { FileRefusedValue } from './field-value.zod';
  */
 export const FILE_REFERENCE_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
+/**
+ * A wall-clock time of day, `HH:MM[:SS[.fff]]` with no zone: what
+ * `ClockTimeValueSchema` accepts (it is built from this pattern).
+ */
+export const CLOCK_TIME_VALUE_PATTERN = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d+)?)?$/;
+
 const FILE_REFUSED_KEYS: ReadonlySet<string> = new Set(['id', 'metadataRefused']);
 
 /**

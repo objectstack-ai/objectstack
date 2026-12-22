@@ -1144,7 +1144,7 @@ export const WizardForm: React.FC<WizardFormProps> = ({
               // ABSOLUTE url the contract refuses at the authoring door, and
               // dropped everything else in SILENCE after a successful write
               // (objectui#4989 defects 2, 3 and 5).
-              const verdict = resolveSubmitRedirect(
+              const verdict = await resolveSubmitRedirect(
                 behavior.url,
                 submitRedirectScope(mergedData, result),
               );

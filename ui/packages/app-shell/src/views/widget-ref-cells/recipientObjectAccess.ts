@@ -57,7 +57,8 @@
  */
 
 import * as React from 'react';
-import { EXPLAIN_BATCH_MAX_RECORD_IDS, type ExplainRequest } from '@objectstack/spec/security';
+import { EXPLAIN_BATCH_MAX_RECORD_IDS } from '@objectstack/spec/browser-safe';
+import type { ExplainRequest } from '@objectstack/spec/security';
 import { SchemaRendererContext, type ApiFetch } from '@object-ui/react';
 
 /** What one recipient cell asks the explain door. */

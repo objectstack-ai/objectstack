@@ -63,12 +63,12 @@
  */
 
 import {
-  ApiMethod,
   API_OPERATION_ORDER,
   LEGACY_API_METHODS,
   type ApiOperation,
   type LegacyApiMethod,
-} from './object.zod';
+} from './api-operation-vocabulary';
+import type { ApiMethod } from './object.zod';
 
 /**
  * The six irreducible API primitives. Every effective operation is derived

@@ -16,7 +16,7 @@
 import * as React from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { isAggregateCompatibleWithFieldType } from '@objectstack/spec/data';
+import { isAggregateCompatibleWithFieldType } from '@objectstack/spec/browser-safe';
 
 vi.mock('../useMetadata', () => ({
   useMetadataClient: () => ({

@@ -9,8 +9,7 @@ import { leadWithNameField } from '@object-ui/core';
 import { isFilterValueComplete } from '@object-ui/components';
 import { isSystemManagedField } from '@object-ui/types';
 import { narrowPersonalizationOverlay } from '@object-ui/data-objectstack';
-import { ListViewSchema as SpecListViewSchema } from '@objectstack/spec/ui';
-import { isViewFilterOrGroup, normalizeFilterOperator, VIEW_CONSOLE_ROUND_TRIP_KEYS } from '@objectstack/spec/browser-safe';
+import { LIST_VIEW_DECLARED_KEYS, isViewFilterOrGroup, normalizeFilterOperator, VIEW_CONSOLE_ROUND_TRIP_KEYS } from '@objectstack/spec/browser-safe';
 import { VALUELESS_FILTER_OPERATORS } from './viewFilterFold.js';
 import { viewEnvelope, type ViewEnvelope } from './runtime-metadata-persistence.js';
 import { buildNewViewSpec } from './newViewSpec.js';
@@ -509,16 +508,12 @@ const VIEW_ROW_STATE_KEYS: readonly string[] = (
 ).filter((key) => (VIEW_CONSOLE_ROUND_TRIP_KEYS[key] as readonly string[]).includes('viewItem'));
 
 /**
- * The keys a list view's `config` may carry — read off the spec's own closed
- * `ListViewSchema`, never hand-listed, so the set moves with the spec.
- * Computed on first use: the schema is a lazy proxy and nothing else on this
- * module's load path needs it materialised.
+ * The keys a list view's `config` may carry: the spec's own list of the keys
+ * its closed `ListViewSchema` declares, never hand-listed here, so the set
+ * moves with the spec. The list, not the schema, because every list page loads
+ * this module before it draws (objectstack#42813).
  */
-let listViewConfigKeys: ReadonlySet<string> | undefined;
-function getListViewConfigKeys(): ReadonlySet<string> {
-    listViewConfigKeys ??= new Set(Object.keys(SpecListViewSchema.shape));
-    return listViewConfigKeys;
-}
+const LIST_VIEW_CONFIG_KEYS: ReadonlySet<string> = new Set(LIST_VIEW_DECLARED_KEYS);
 
 /**
  * The body "Edit view config → Save" persists: a canonical ViewItem envelope
@@ -559,10 +554,9 @@ export function buildViewConfigSaveBody(
     draft: Record<string, unknown>,
 ): ViewEnvelope & Record<string, unknown> {
     const vid = String(draft?.id ?? '');
-    const configKeys = getListViewConfigKeys();
     const body: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(draft ?? {})) {
-        if (value !== undefined && configKeys.has(key)) body[key] = value;
+        if (value !== undefined && LIST_VIEW_CONFIG_KEYS.has(key)) body[key] = value;
     }
     const rowState: Record<string, unknown> = {};
     for (const key of VIEW_ROW_STATE_KEYS) {

@@ -49,7 +49,7 @@
  *
  * Nothing here re-verifies a citation: the anchor is only a place to open at.
  */
-import { headingsOf, stripBodyTags, type BodyHeading } from '@objectstack/spec/ai';
+import { headingsOf, stripBodyTags, type BodyHeading } from '@objectstack/spec/browser-safe';
 import { loadDrawnMarkdownHeadings, type DrawnMarkdownHeading } from '@object-ui/fields';
 
 /** The attribute a marked heading carries. */

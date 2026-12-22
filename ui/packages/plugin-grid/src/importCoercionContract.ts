@@ -18,8 +18,7 @@
  * objectui#11913.
  */
 
-import { ClockTimeValueSchema } from '@objectstack/spec/data';
-import { REFERENCE_VALUE_TYPES } from '@objectstack/spec/browser-safe';
+import { CLOCK_TIME_VALUE_PATTERN, REFERENCE_VALUE_TYPES } from '@objectstack/spec/browser-safe';
 
 /**
  * Truthy tokens the server's boolean coercion accepts (`BOOL_TRUE`), compared
@@ -212,8 +211,8 @@ export function isImportableDateCell(cell: string, kind: 'date' | 'datetime'): b
 // (`isUninterpretableTemporalComparand`), the rule the engine's write door
 // judges a `time` value by too, so a time of day it stores is never refused
 // after coercion. That rule takes a wall clock the spec's `ClockTimeValueSchema`
-// takes, which is imported rather than restated, because the spec publishes it
-// and the server reads that very schema. It also takes an instant in an ISO
+// takes: the pattern that schema is built from (`CLOCK_TIME_VALUE_PATTERN`) is
+// imported rather than restated, and the server reads that very schema. It also takes an instant in an ISO
 // 8601 spelling. It refuses a `{placeholder}` filter token, and none of the
 // three readings below can match one.
 
@@ -252,7 +251,7 @@ function isoCellKeepsTimeOfDay(s: string): boolean {
  */
 export function isImportableTimeCell(cell: string): boolean {
   const s = cell.trim();
-  return ClockTimeValueSchema.safeParse(s).success
+  return CLOCK_TIME_VALUE_PATTERN.test(s)
     || isoCellKeepsTimeOfDay(s)
     || yearFirstCellYear(s) !== undefined;
 }

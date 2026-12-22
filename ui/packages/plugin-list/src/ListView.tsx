@@ -77,22 +77,20 @@ import { useObjectLabel, useSafeFieldLabel, createSafeTranslation, useDisplayLoc
 // objectui's keyed `{ key, defaultValue, params }` ref — that vocabulary lives
 // on the FLAT `schema.ariaLabel` and is resolved by `SchemaRenderer` instead
 // (objectui#5134).
-import { PaginationConfigSchema } from '@objectstack/spec/ui';
 import type { ColumnSummary, GroupingConfig } from '@objectstack/spec/ui';
-import {
-  isAggregateCompatibleWithFieldType,
-  platformProvisionsStorage,
-  resolveInjectedSystemColumns,
-  type SearchFieldMeta,
-} from '@objectstack/spec/data';
 import {
   BOOLEAN_VALUE_TYPES,
   canonicalAstOperator,
+  isAggregateCompatibleWithFieldType,
   isVirtualSearchField,
+  LIST_VIEW_DEFAULT_PAGE_SIZE,
   normalizeFilterOperator,
+  platformProvisionsStorage,
   resolveI18nLabel as resolveInlineI18nLabel,
+  resolveInjectedSystemColumns,
   resolveSearchFieldResolution,
   SystemFieldName,
+  type SearchFieldMeta,
 } from '@objectstack/spec/browser-safe';
 import { usePermissions } from '@object-ui/permissions';
 import { RecordDetailPanel } from '@object-ui/plugin-detail';
@@ -1730,24 +1728,10 @@ function useListFieldLabel() {
  * means one page only where there is a pager).
  *
  * READ from `@objectstack/spec`, not restated, the same read `ObjectGrid`
- * makes: the protocol's pagination config declares `pageSize` with a default,
- * and parsing an empty config is the spec's own way of saying what an
- * undeclared member means. ⚠️ There is no local number behind the read: if a
- * future spec stops declaring a positive default, this throws at module load
- * rather than substituting a number nobody declared.
+ * makes: `LIST_VIEW_DEFAULT_PAGE_SIZE` is the value the protocol's pagination
+ * config fills in for an undeclared `pageSize`.
  */
-function readSpecDisplayPageSize(): number {
-  const declared: unknown = PaginationConfigSchema.parse({}).pageSize;
-  if (typeof declared !== 'number' || !Number.isInteger(declared) || declared <= 0) {
-    throw new Error(
-      '[ObjectUI] ListView: @objectstack/spec no longer declares a positive default '
-      + `for pagination.pageSize (read ${String(declared)}); a paged list has no display `
-      + 'page size to fall back to.',
-    );
-  }
-  return declared;
-}
-const DEFAULT_LIST_DISPLAY_PAGE_SIZE = readSpecDisplayPageSize();
+const DEFAULT_LIST_DISPLAY_PAGE_SIZE = LIST_VIEW_DEFAULT_PAGE_SIZE;
 
 /**
  * Who locked the view configuration, when the `sharing` block names someone —

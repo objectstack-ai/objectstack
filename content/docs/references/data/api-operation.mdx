@@ -1,0 +1,46 @@
+---
+title: Api Operation schema — Data Protocol reference
+navTitle: Api Operation
+description: "Api Operation schemas of the ObjectStack Data Protocol: ApiOperation — each property with its type, default and a TypeScript example."
+---
+
+{/* ⚠️  AUTO-GENERATED — DO NOT EDIT. Run build-docs.ts to regenerate. Hand-written docs live in the module folders under content/docs/. */}
+
+<Callout type="info">
+**Source:** `packages/spec/src/data/api-operation.zod.ts`
+</Callout>
+
+## TypeScript Usage
+
+```typescript
+import { ApiOperationSchema } from '@objectstack/spec/data';
+import type { ApiOperation } from '@objectstack/spec/data';
+
+// Validate data
+const result = ApiOperationSchema.parse(data);
+```
+
+---
+
+## ApiOperation
+
+### Allowed Values
+
+* `get`
+* `list`
+* `create`
+* `update`
+* `delete`
+* `upsert`
+* `bulk`
+* `aggregate`
+* `history`
+* `search`
+* `restore`
+* `purge`
+* `import`
+* `export`
+
+
+---
+

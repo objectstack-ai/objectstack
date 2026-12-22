@@ -1,8 +1,8 @@
 // Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, expect, it } from 'vitest';
-import { FILE_REFERENCE_ID_PATTERN, isFileRefusedValueShape } from './field-value-shapes';
-import { FileReferenceIdValueSchema, FileRefusedValueSchema } from './field-value.zod';
+import { CLOCK_TIME_VALUE_PATTERN, FILE_REFERENCE_ID_PATTERN, isFileRefusedValueShape } from './field-value-shapes';
+import { ClockTimeValueSchema, FileReferenceIdValueSchema, FileRefusedValueSchema } from './field-value.zod';
 
 // The zod-free predicates must answer what their schemas answer (#40029). The
 // corpus walks every arm the schema judges: the container, the closed key set,
@@ -58,4 +58,16 @@ describe('FILE_REFERENCE_ID_PATTERN', () => {
       expect(FILE_REFERENCE_ID_PATTERN.test(id)).toBe(FileReferenceIdValueSchema.safeParse(id).success);
     },
   );
+});
+
+describe('CLOCK_TIME_VALUE_PATTERN', () => {
+  it('answers what ClockTimeValueSchema answers for a string', () => {
+    const accepted = ['00:00', '09:30', '23:59', '09:30:15', '09:30:15.250'];
+    const refused = ['', '9:30', '24:00', '09:60', '09:30:60', '09:30Z', '09:30:15+08:00', ' 09:30', '2026-01-01T09:30'];
+    for (const value of [...accepted, ...refused]) {
+      expect(CLOCK_TIME_VALUE_PATTERN.test(value), value).toBe(ClockTimeValueSchema.safeParse(value).success);
+    }
+    expect(accepted.filter((value) => !CLOCK_TIME_VALUE_PATTERN.test(value))).toEqual([]);
+    expect(refused.filter((value) => CLOCK_TIME_VALUE_PATTERN.test(value))).toEqual([]);
+  });
 });
