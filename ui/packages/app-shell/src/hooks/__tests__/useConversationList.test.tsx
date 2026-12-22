@@ -156,4 +156,22 @@ describe('useConversationList — the app a conversation was started in (objects
     expect(second.searchParams.has('packageId')).toBe(false);
     expect(second.searchParams.get('limit')).toBe('50');
   });
+
+  // The whole request, byte for byte: the query is typed from the published list request
+  // (`ListAiConversationsRequest`), and typing it moves nothing on the wire.
+  it.each([
+    [{}, 'limit=50'],
+    [{ packageId: '' }, 'limit=50'],
+    [{ packageId: 'app.crm' }, 'limit=50&packageId=app.crm'],
+    [{ limit: 20, packageId: 'com.acme.policy' }, 'limit=20&packageId=com.acme.policy'],
+  ])('with %j asks for exactly `?%s`', async (options, query) => {
+    renderHook(() => useConversationList({ userId: 'u1', apiBase: API_BASE, ...options }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(`${API_BASE}/conversations?${query}`);
+    expect(init.method).toBeUndefined();
+    expect(init.credentials).toBe('include');
+    expect(init.body).toBeUndefined();
+    expect(new Headers(init.headers).has('Content-Type')).toBe(false);
+  });
 });

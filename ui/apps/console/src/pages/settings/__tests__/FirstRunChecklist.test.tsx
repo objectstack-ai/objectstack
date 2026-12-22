@@ -621,6 +621,126 @@ describe("the invite row follows the platform's invitation, read from the served
   });
 });
 
+describe("the invite row leads to the action the Users page offers, judged by the action's own rules (objectstack#43334)", () => {
+  // The two actions as the server serves them, their `visible` lowered at parse
+  // (platform-objects' `sys-user.object.ts`).
+  const cel = (source: string) => ({ dialect: 'cel', source });
+  const INVITE = {
+    name: 'invite_user',
+    label: 'Invite User',
+    type: 'api',
+    locations: ['list'],
+    visible: cel(
+      "((features.cloudManaged != true) && features.organization == true) && ('org_owner' in current_user.positions || 'org_admin' in current_user.positions || 'delegated_admin' in current_user.positions)",
+    ),
+  };
+  const ADD_USER = {
+    name: 'add_sso_user',
+    label: 'Add User',
+    type: 'api',
+    locations: ['list'],
+    requiredPermissions: ['manage_platform_settings'],
+    visible: cel('current_user.isPlatformAdmin == true && has(features.cloudManaged) && features.cloudManaged == true'),
+  };
+  const serve = (...actions: unknown[]) => getObjectSchema.mockResolvedValue({ name: 'sys_user', label: 'User', actions });
+  const features = (cloudManaged: boolean) =>
+    AUTH.getAuthConfig.mockResolvedValue({ features: { cloudManaged, organization: true, admin: true } });
+  const link = () => screen.getByTestId('first-run-checklist-link-invite');
+  const plainUser = AUTH.user;
+
+  beforeEach(() => {
+    AUTH.user = { id: 'u_admin', isPlatformAdmin: true, positions: ['org_owner'] } as typeof AUTH.user;
+    serve(INVITE, ADD_USER);
+  });
+  afterEach(() => {
+    AUTH.user = plainUser;
+  });
+
+  it('managed: the row stays, and its button is Add User, the one the Users page draws there', async () => {
+    features(true);
+    renderChecklist(ADMIN);
+    await screen.findByTestId('first-run-checklist-row-invite');
+    expect(within(row('invite')).getByText('Invite colleagues')).toBeTruthy();
+    expect(link().textContent).toBe('Add User');
+    expect(link().getAttribute('href')).toBe('/apps/setup/sys_user/view/all_users');
+  });
+
+  it('CONTROL: not managed: the row and its Invite button, as before', async () => {
+    features(false);
+    renderChecklist(ADMIN);
+    await screen.findByTestId('first-run-checklist-row-invite');
+    expect(drawnRowIds()).toEqual(['organization_basics', 'mail', 'invite']);
+    expect(link().textContent).toBe('Invite');
+    expect(link().getAttribute('href')).toBe('/apps/setup/sys_user/view/all_users');
+  });
+
+  it('managed, a person already added: the row is done, and its button is View', async () => {
+    features(true);
+    AUTH.getMembers.mockResolvedValue([{ id: 'm_1' }, { id: 'm_2' }]);
+    renderChecklist(ADMIN);
+    await screen.findByTestId('first-run-checklist');
+    await showDone();
+    expect(row('invite').getAttribute('data-done')).toBe('true');
+    expect(link().textContent).toBe('View');
+  });
+
+  it.each([
+    ['is no platform administrator', () => (AUTH.user = { ...AUTH.user, isPlatformAdmin: false } as typeof AUTH.user), ADMIN],
+    ['lacks the capability Add User asks for', () => {}, ['setup.access', 'setup.write']],
+    ['is served no Add User', () => serve(INVITE), ADMIN],
+  ])('managed, and the reader %s: that page has neither button, so no row', async (_who, arrange, held) => {
+    features(true);
+    arrange();
+    renderChecklist(held);
+    await screen.findByTestId('first-run-checklist');
+    await settle();
+    expect(screen.queryByTestId('first-run-checklist-row-invite')).toBeNull();
+    // CONTROL: the rest of the managed checklist is drawn.
+    expect(row('first_app')).toBeTruthy();
+  });
+
+  it('not managed, a host that withholds the invitation: Add User is hidden there too, so no row', async () => {
+    features(false);
+    serve(ADD_USER);
+    renderChecklist(ADMIN);
+    await screen.findByTestId('first-run-checklist');
+    await settle();
+    expect(screen.queryByTestId('first-run-checklist-row-invite')).toBeNull();
+    expect(progressText()).toBe('0 of 2 done');
+  });
+});
+
+describe('objectstack#43333 — the popover keeps its title and close button on screen, and scrolls its rows', () => {
+  // happy-dom lays nothing out, so this pins what decides the geometry: the
+  // popover's limit is the space beside its pill, and of its parts only the
+  // list scrolls. The 390x664 capture on the PR is the measurement.
+  it('the list is the one part that scrolls; the title, the X and the line under the list are outside it', async () => {
+    renderPill(ADMIN);
+    fireEvent.click(await screen.findByTestId('first-run-checklist-pill'));
+    const popover = await screen.findByTestId('first-run-checklist-popover');
+    expect(popover.className).toContain('var(--radix-popover-content-available-height)');
+    const scrollers = [popover, ...popover.querySelectorAll('*')].filter((el) =>
+      /\boverflow-(y-)?(auto|scroll)\b/.test(el.getAttribute('class') ?? ''),
+    );
+    expect(scrollers.map((el) => el.id)).toEqual(['first-run-checklist-rows']);
+    const list = scrollers[0];
+    expect(list.contains(row('invite'))).toBe(true);
+    for (const part of [
+      within(popover).getByRole('heading', { name: 'Get your system ready' }),
+      within(popover).getByTestId('first-run-checklist-close'),
+      within(popover).getByTestId('first-run-checklist-dismiss'),
+    ]) {
+      expect(list.contains(part)).toBe(false);
+    }
+  });
+
+  it('CONTROL: outside the popover the list has no scroll of its own', async () => {
+    renderChecklist(ADMIN);
+    await screen.findByTestId('first-run-checklist-row-invite');
+    expect(document.getElementById('first-run-checklist-rows')!.className).not.toContain('overflow');
+  });
+});
+
 describe('the basics: one form, pre-filled from the browser, written by one Save (objectui#11693 B2, objectstack#36739)', () => {
   it('Set opens one form: the name, and the four keys pre-filled from the browser; nothing is written until Save', async () => {
     renderChecklist(ADMIN);
