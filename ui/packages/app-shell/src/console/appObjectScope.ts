@@ -114,7 +114,7 @@ import { APP_ROUTE_METADATA_READS } from './appRouteMetadataReads.js';
 import { matchAppBySegment } from '../utils/appRoute.js';
 import { COMMAND_PALETTE_PARAM, RECORD_FORM_OBJECT_PARAM, RECORD_FORM_PARAM } from '../urlParams.js';
 import type { ReadNamesWithoutViews } from '../hooks/useObjectPresence.js';
-import { BUNDLE_MISS, declaredPointerChildren, useBundledReads, type BundledRead } from '../providers/bundledReads.js';
+import { BUNDLE_MISS, BUNDLE_PENDING, declaredPointerChildren, useBundledReads, type BundledRead } from '../providers/bundledReads.js';
 import { authoredRecordPageApplies } from '../views/recordPageSurface.js';
 import { usePhoneViewport } from '../hooks/usePhoneViewport.js';
 
@@ -1222,11 +1222,29 @@ export function useAppObjectScopePrefetch(): void {
   );
 }
 
-/** The app the URL names, off the app list; `undefined` outside an app. */
-function useAddressedApp(): Record<string, any> | undefined {
-  const { apps } = useMetadata();
-  const { appName } = useParams<{ appName?: string }>();
-  return matchAppBySegment(apps as Array<Record<string, any>> | undefined, appName) as Record<string, any> | undefined;
+/**
+ * The name of the app the URL names, and what points at an object as read from
+ * inside that app (`BundledReads.objectsReferencing`). Until the app list has
+ * landed the app is not known, so neither is whether its bundle answers:
+ * pending, and nothing is asked.
+ */
+function useReferencingInApp(): {
+  appName: string | undefined;
+  objectsReferencing: (objectName: string) => BundledRead<readonly string[]>;
+} {
+  const { apps, loading } = useMetadata();
+  const bundledReads = useBundledReads();
+  const { appName: segment } = useParams<{ appName?: string }>();
+  const app = matchAppBySegment(apps as Array<{ name?: unknown }> | undefined, segment);
+  const appName = typeof app?.name === 'string' ? app.name : undefined;
+  return {
+    appName,
+    objectsReferencing: (objectName) => {
+      if (!bundledReads) return BUNDLE_MISS;
+      if (segment && !app && loading) return BUNDLE_PENDING;
+      return bundledReads.objectsReferencing(appName, objectName);
+    },
+  };
 }
 
 /** What {@link useEmbeddedRecordObjects} answers. */
@@ -1258,8 +1276,7 @@ const NO_PAGES: PagesRead = { pages: [], settled: true };
 export function useEmbeddedRecordObjects(objectName: string): EmbeddedRecordObjects {
   const metadata = useMetadata();
   const { readObjectScope, readRecordPages, getTypeStatus, loading } = metadata;
-  const bundledReads = useBundledReads();
-  const appName = useAddressedApp()?.name as string | undefined;
+  const { appName, objectsReferencing } = useReferencingInApp();
   const keepsAuthoredPage = authoredRecordPageApplies({ embedded: true, phone: false, objectName, requestedPageName: null });
   const typeSettled = (type: string) => {
     const status = getTypeStatus?.(type);
@@ -1281,7 +1298,7 @@ export function useEmbeddedRecordObjects(objectName: string): EmbeddedRecordObje
       return { pages: Array.isArray(pages) ? pages : [], settled: typeSettled('page') };
     },
     undefined,
-    (name) => (bundledReads ? bundledReads.objectsReferencing(appName, name) : BUNDLE_MISS),
+    objectsReferencing,
   );
   if (scope) return { objects: scope.objects as any[], ready, failedNames, failedAnswer };
   const objects = metadata.objects;
@@ -1304,11 +1321,10 @@ const NO_REFERENCING: any[] = [];
  */
 export function useObjectsReferencing(objectName: string | null): any[] {
   const metadata = useMetadata();
-  const bundledReads = useBundledReads();
-  const appName = useAddressedApp()?.name as string | undefined;
+  const { objectsReferencing } = useReferencingInApp();
   if (!objectName) return NO_REFERENCING;
   const { readObjectScope } = metadata;
-  const referencing = readObjectScope && bundledReads ? bundledReads.objectsReferencing(appName, objectName) : BUNDLE_MISS;
+  const referencing = readObjectScope ? objectsReferencing(objectName) : BUNDLE_MISS;
   if (referencing.state === 'pending') return NO_REFERENCING;
   if (referencing.state === 'miss' || !readObjectScope) return metadata.objects ?? NO_REFERENCING;
   // The object itself may point at its own records (a parent account).

@@ -1,0 +1,350 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * objectstack#42692 — what a record embedded in the inbox draws with is read
+ * by object, never from the whole `/meta/object`, `/meta/page` or `/meta/view`
+ * list, and nothing that showed is lost.
+ *
+ * The double serves an app's bundle (the "Desk" app, whose navigation opens
+ * `desk_case`) and every door, recording each request. The registry is in an
+ * order that is not alphabetical, because a record page draws its related lists
+ * in the registry's order and the reference door answers by name.
+ *
+ *   - a record of the current app is answered from its bundle;
+ *   - a record of another app, and one of an object no app lists, are answered
+ *     by the reference door and one `?names=` read: every object pointing at
+ *     the record, in the registry's order, with its views; one the caller may
+ *     not read is never asked by name;
+ *   - a server or an adapter that cannot answer, a failed read and a draft
+ *     preview read the whole list, and the same objects are there;
+ *   - a refresh never empties what is drawn; an organization switch forgets it.
+ */
+
+import React from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { I18nProvider } from '@object-ui/i18n';
+
+const authState: { activeOrganization: { id: string } | null; user: { id: string } | null } = {
+  activeOrganization: { id: 'org_a' },
+  user: { id: 'u1' },
+};
+vi.mock('@object-ui/auth', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return { ...actual, useAuth: () => authState };
+});
+
+const previewList = vi.hoisted(() => ({ calls: [] as string[], serve: (_type: string): unknown[] => [] }));
+vi.mock('../../views/metadata-admin/metadataClientFactory', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  createConsoleMetadataClient: () => ({
+    list: async (type: string) => {
+      previewList.calls.push(type);
+      return previewList.serve(type);
+    },
+    get: async () => null,
+  }),
+}));
+
+const drawn = vi.hoisted(() => ({ objects: [] as Array<{ name: string }> }));
+vi.mock('../../views/RecordDetailView', () => ({
+  RecordDetailView: (props: { objects: Array<{ name: string }>; objectNameOverride: string }) => {
+    drawn.objects = props.objects;
+    return <div data-testid="record-stub">{props.objectNameOverride}</div>;
+  },
+}));
+
+// Pay the source's dynamic imports at collection, never inside a case's
+// clocked window (`check:test-source-alias`).
+import '@objectstack/formula/eval-permissions';
+import { MetadataProvider, useMetadata } from '../MetadataProvider';
+import { PreviewModeProvider } from '../../preview/PreviewModeContext';
+import { useObjectsReferencing } from '../../console/appObjectScope';
+import { InboxEmbeddedRecord } from '../../views/inbox/InboxPageDetail';
+
+type Doc = { name: string; [key: string]: any };
+
+const pointsAt = (reference: string, type = 'lookup') => ({ parent: { type, reference } });
+/** The registry, in its own order: `zeta` before `alpha`. */
+const OBJECTS: Doc[] = [
+  { name: 'desk_reply', fields: pointsAt('desk_case', 'master_detail') },
+  { name: 'desk_case', fields: { title: { type: 'text' } } },
+  { name: 'sales_zeta', fields: pointsAt('sales_deal') },
+  { name: 'sales_deal', fields: { title: { type: 'text' }, parent: { type: 'lookup', reference: 'sales_deal' } }, relatedLists: ['*', 'sys_task'] },
+  { name: 'sales_secret', fields: pointsAt('sales_deal') },
+  { name: 'sales_alpha', fields: pointsAt('sales_deal', 'master_detail') },
+  { name: 'lone_line', fields: pointsAt('lone_order', 'master_detail') },
+  { name: 'lone_order', fields: { title: { type: 'text' } } },
+  { name: 'unrelated', fields: { title: { type: 'text' } } },
+  { name: 'sys_task', fields: { object_name: { type: 'text' }, record_id: { type: 'text', referenceVia: 'object_name' } } },
+];
+/** Registered, and served to this caller by no door. */
+const UNREADABLE = new Set(['sales_secret']);
+const SERVED = OBJECTS.filter((o) => !UNREADABLE.has(o.name));
+const VIEWS: Doc[] = OBJECTS.map((o) => ({
+  name: `${o.name}.all`, object: o.name, viewKind: 'list', isDefault: true, label: `All ${o.name}`, config: { type: 'grid', columns: ['title'] },
+}));
+const PAGES: Doc[] = [
+  { name: 'request_page', type: 'record', object: 'sys_approval_request', regions: [] },
+  { name: 'case_page', type: 'record', object: 'desk_case', regions: [] },
+];
+const DESK = { name: 'desk', _packageId: 'app.desk', navigation: [{ id: 'n1', type: 'object', objectName: 'desk_case' }] };
+const SALES = { name: 'sales', _packageId: 'app.sales', navigation: [{ id: 'n1', type: 'object', objectName: 'sales_deal' }] };
+
+function deskBundle() {
+  const items = new Map<string, Map<string, { item: unknown; envelope: Record<string, unknown> }>>();
+  const put = (type: string, docs: Doc[]) =>
+    items.set(type, new Map(docs.map((doc) => [doc.name, { item: structuredClone(doc), envelope: { type, name: doc.name, item: doc } }])));
+  put('app', [DESK]);
+  put('object', OBJECTS.slice(0, 2));
+  put('view', VIEWS.slice(0, 2));
+  put('page', PAGES.slice(1));
+  return items;
+}
+
+interface Server {
+  calls: string[];
+  /** The reference read: absent from the SDK, or the failure it answers. */
+  references?: 'none' | (() => unknown);
+  /** The failure the `?names=` read of what it named answers. */
+  named?: () => unknown;
+  byObject?: 'none' | 'refused';
+}
+
+const refusal = (httpStatus: number) => Object.assign(new Error(`request failed: ${httpStatus}`), { httpStatus });
+
+function makeAdapter(server: Server) {
+  const { calls } = server;
+  const items = deskBundle();
+  return {
+    clearCache: () => {},
+    invalidateCache: () => {},
+    peekAppBundle: () => ({ status: 'ready', items }),
+    getObjectSchema: async (name: string) => {
+      calls.push(`object/${name}`);
+      const item = SERVED.find((o) => o.name === name);
+      if (!item) throw refusal(404);
+      return structuredClone(item);
+    },
+    ...(server.byObject === 'none' ? {} : {
+      readItemsOfObject: async (type: 'page' | 'view', objectName: string) => {
+        calls.push(`${type}?object=${objectName}`);
+        if (server.byObject === 'refused') throw refusal(503);
+        return structuredClone((type === 'page' ? PAGES : VIEWS).filter((it) => it.object === objectName));
+      },
+    }),
+    getClient: () => ({
+      meta: {
+        getItems: async (type: string, options?: { names?: readonly string[] }) => {
+          calls.push(options?.names ? `${type}?names=${options.names.join(',')}` : type);
+          if (server.named && options?.names?.includes('sales_secret')) throw server.named();
+          const all = type === 'app' ? [DESK, SALES] : type === 'object' ? SERVED : type === 'view' ? VIEWS : type === 'page' ? PAGES : [];
+          return { type, items: structuredClone(options?.names ? all.filter((it) => options.names!.includes(it.name)) : all) };
+        },
+        getItem: async (type: string, name: string) => {
+          calls.push(`${type}/${name}`);
+          throw refusal(404);
+        },
+        ...(server.references === 'none' ? {} : {
+          getReferences: async (_type: string, name: string) => {
+            calls.push(`references/${name}`);
+            if (typeof server.references === 'function') throw server.references();
+            const objects = OBJECTS.filter((o) => Object.values(o.fields as Record<string, { reference?: string }>).some((f) => f.reference === name))
+              .map((o) => ({ type: 'object', name: o.name, path: 'fields.parent.reference', kind: 'object reference' }))
+              .sort((a, b) => a.name.localeCompare(b.name));
+            // What names the object outside a field draws no related list.
+            return { references: [{ type: 'object', name: 'unrelated', path: 'actions[].objectName', kind: 'object objectName' }, { type: 'flow', name: 'desk_reply', path: 'nodes[]', kind: 'flow' }, ...objects] };
+          },
+        }),
+      },
+    }),
+  } as unknown as Parameters<typeof MetadataProvider>[0]['adapter'];
+}
+
+let ctx: ReturnType<typeof useMetadata>;
+let childObjects: Array<{ name: string }> = [];
+/** Whether the embedded record was ever taken down once drawn. */
+let undrawn = 0;
+
+function Probe({ objectName }: { objectName: string }) {
+  ctx = useMetadata();
+  childObjects = useObjectsReferencing(objectName);
+  return null;
+}
+
+function tree(objectName: string, adapter: ReturnType<typeof makeAdapter>, preview = false) {
+  return (
+    <MemoryRouter initialEntries={['/apps/app.desk/inbox']}>
+      <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
+        <PreviewModeProvider force={preview}>
+          <MetadataProvider adapter={adapter}>
+            <Routes>
+              <Route path="/apps/:appName/inbox" element={<><Probe objectName={objectName} /><InboxEmbeddedRecord objectName={objectName} recordId="r1" dataSource={null} /></>} />
+            </Routes>
+          </MetadataProvider>
+        </PreviewModeProvider>
+      </I18nProvider>
+    </MemoryRouter>
+  );
+}
+
+async function open(objectName: string, over: Omit<Server, 'calls'> = {}, preview = false) {
+  const server: Server = { calls: [], ...over };
+  const adapter = makeAdapter(server);
+  const view = render(tree(objectName, adapter, preview));
+  await screen.findByTestId('record-stub');
+  await waitFor(() => expect(childObjects.length).toBeGreaterThan(0));
+  await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+  return { server, view, adapter, calls: server.calls };
+}
+
+const names = (objects: Array<{ name: string }>) => objects.map((o) => o.name);
+/** The drawn objects that point at `target`, in the order the page draws their lists. */
+const pointing = (objects: any[], target: string) =>
+  names(objects.filter((o) => o.name !== target && Object.values(o.fields ?? {}).some((f: any) => f?.reference === target)));
+const wholeLists = (calls: string[]) => calls.filter((c) => c === 'object' || c === 'page' || c === 'view');
+const defaultViewLabel = (objects: any[], name: string) => {
+  const views = objects.find((o) => o.name === name)?.listViews ?? {};
+  return Object.values(views).map((v: any) => v?.label);
+};
+
+beforeEach(() => {
+  authState.activeOrganization = { id: 'org_a' };
+  previewList.calls = [];
+  previewList.serve = (type) => structuredClone(type === 'app' ? [DESK, SALES] : type === 'object' ? SERVED : type === 'view' ? VIEWS : type === 'page' ? PAGES : []);
+  drawn.objects = [];
+  childObjects = [];
+  undrawn = 0;
+  sessionStorage.clear();
+});
+afterEach(cleanup);
+
+describe('a record embedded in the inbox reads by object (objectstack#42692)', () => {
+  it('of the current app: its bundle answers, and nothing is asked about what points at it', async () => {
+    const { calls } = await open('desk_case');
+    expect(pointing(drawn.objects, 'desk_case')).toEqual(['desk_reply']);
+    expect(pointing(childObjects, 'desk_case')).toEqual(['desk_reply']);
+    expect(calls.filter((c) => c.startsWith('references/') || c.includes('?object='))).toEqual([]);
+    expect(wholeLists(calls)).toEqual([]);
+  });
+
+  it('of another app: every object pointing at it, in the registry order, with its views', async () => {
+    const { calls } = await open('sales_deal');
+    expect(pointing(drawn.objects, 'sales_deal')).toEqual(['sales_zeta', 'sales_alpha']);
+    expect(pointing(childObjects, 'sales_deal')).toEqual(['sales_zeta', 'sales_alpha']);
+    expect(defaultViewLabel(drawn.objects, 'sales_alpha')).toEqual(['All sales_alpha']);
+    // Itself (a deal may point at a deal), and the pointer its `relatedLists` names.
+    expect(names(drawn.objects)).toEqual(expect.arrayContaining(['sales_deal', 'sys_task']));
+    expect(wholeLists(calls)).toEqual([]);
+    expect(calls.filter((c) => c === 'references/sales_deal')).toHaveLength(1);
+    // One read carries their definitions; no name is asked twice, and the
+    // unreadable one is never asked by name.
+    expect(calls).toContain('object?names=sales_alpha,sales_secret,sales_zeta');
+    expect(calls.filter((c) => /^object\/sales_(alpha|zeta|secret)$/.test(c))).toEqual([]);
+    expect(names(drawn.objects)).not.toContain('unrelated');
+    // What the caller may not read is nowhere: no list, no name, no failure.
+    expect(names(drawn.objects)).not.toContain('sales_secret');
+    expect(names(childObjects)).not.toContain('sales_secret');
+    expect(screen.queryByTestId('route-object-read-failed')).toBeNull();
+  });
+
+  it('of an object no app lists in its menu: the same', async () => {
+    const { calls } = await open('lone_order');
+    expect(pointing(drawn.objects, 'lone_order')).toEqual(['lone_line']);
+    expect(pointing(childObjects, 'lone_order')).toEqual(['lone_line']);
+    expect(wholeLists(calls)).toEqual([]);
+  });
+
+  it.each([
+    ['an SDK without the reference read', { references: 'none' as const }],
+    ['a server that cannot answer it (501)', { references: () => refusal(501) }],
+    ['a caller it refuses (403)', { references: () => refusal(403) }],
+    ['a request that got no answer', { references: () => new TypeError('Failed to fetch') }],
+    ['a failed read of the objects it named', { named: () => refusal(503) }],
+  ])('%s: the whole registry, and the same objects', async (_label, over) => {
+    const { calls } = await open('sales_deal', over);
+    await waitFor(() => expect(pointing(drawn.objects, 'sales_deal')).toEqual(['sales_zeta', 'sales_alpha']));
+    expect(pointing(childObjects, 'sales_deal')).toEqual(['sales_zeta', 'sales_alpha']);
+    expect(calls.filter((c) => c === 'object')).toHaveLength(1);
+  });
+
+  it.each([
+    ['an adapter without the by-object read', { byObject: 'none' as const }],
+    ['a by-object read that failed', { byObject: 'refused' as const }],
+  ])('%s: the views come from the view list', async (_label, over) => {
+    const { calls } = await open('sales_deal', over);
+    await waitFor(() => expect(defaultViewLabel(drawn.objects, 'sales_alpha')).toEqual(['All sales_alpha']));
+    expect(wholeLists(calls)).toEqual(['view']);
+  });
+
+  it('a draft preview reads the draft lists, and asks nothing by object', async () => {
+    const { calls } = await open('sales_deal', {}, true);
+    expect(pointing(drawn.objects, 'sales_deal')).toEqual(['sales_zeta', 'sales_alpha']);
+    expect(previewList.calls).toContain('object');
+    expect(calls.filter((c) => c.startsWith('references/') || c.includes('?object='))).toEqual([]);
+  });
+});
+
+describe('the answers held by object', () => {
+  it('the pages of an object outside the bundle are asked by that object, once', async () => {
+    const { calls } = await open('desk_case');
+    let read = ctx.readRecordPages!('sys_approval_request');
+    expect(read).toEqual({ pages: [], settled: false });
+    await waitFor(() => expect((read = ctx.readRecordPages!('sys_approval_request')).settled).toBe(true));
+    expect(read.pages.map((p: any) => p.name)).toEqual(['request_page']);
+    expect(ctx.readRecordPages!('sys_approval_request').pages).toBe(read.pages);
+    expect(calls.filter((c) => c.startsWith('page'))).toEqual(['page?object=sys_approval_request']);
+
+    // A page names its object in its document: any page invalidation drops them.
+    act(() => ctx.invalidate('page', 'request_page'));
+    expect(ctx.readRecordPages!('sys_approval_request').settled).toBe(false);
+  });
+
+  it('an object whose pages could not be read by object takes them from the page list', async () => {
+    const { calls } = await open('desk_case', { byObject: 'refused' });
+    ctx.readRecordPages!('sys_approval_request');
+    await waitFor(() => expect(ctx.readRecordPages!('sys_approval_request').settled).toBe(true));
+    expect(ctx.readRecordPages!('sys_approval_request').pages.map((p: any) => p.name)).toEqual(['request_page']);
+    expect(wholeLists(calls)).toEqual(['page']);
+  });
+
+  it('a refresh asks again and never takes the drawn record down', async () => {
+    const { calls } = await open('sales_deal');
+    const stub = screen.getByTestId('record-stub');
+    const observer = new MutationObserver(() => { if (!document.contains(stub)) undrawn += 1; });
+    observer.observe(document.body, { childList: true, subtree: true });
+    await act(async () => { await ctx.refresh(); });
+    observer.disconnect();
+    expect(calls.filter((c) => c === 'references/sales_deal')).toHaveLength(2);
+    expect(undrawn).toBe(0);
+    expect(screen.getByTestId('record-stub')).toBe(stub);
+  });
+
+  it('an organization switch forgets them: the next answer is the new organization’s', async () => {
+    const { calls, view, adapter } = await open('sales_deal');
+    authState.activeOrganization = { id: 'org_b' };
+    view.rerender(tree('sales_deal', adapter));
+    await waitFor(() => expect(calls.filter((c) => c === 'references/sales_deal')).toHaveLength(2));
+    await waitFor(() => expect(pointing(drawn.objects, 'sales_deal')).toEqual(['sales_zeta', 'sales_alpha']));
+  });
+});
+
+describe('the embedded record while its object cannot be read', () => {
+  it('says so, and Retry asks again', async () => {
+    const server: Server = { calls: [] };
+    const adapter = makeAdapter(server) as any;
+    const serve = adapter.getObjectSchema;
+    let down = true;
+    adapter.getObjectSchema = async (name: string) => {
+      if (down && name === 'lone_order') throw refusal(503);
+      return serve(name);
+    };
+    render(tree('lone_order', adapter));
+    const retry = await screen.findByTestId('route-object-read-failed-retry');
+    expect(screen.queryByTestId('record-stub')).toBeNull();
+    down = false;
+    fireEvent.click(retry);
+    expect(await screen.findByTestId('record-stub')).toBeTruthy();
+  });
+});

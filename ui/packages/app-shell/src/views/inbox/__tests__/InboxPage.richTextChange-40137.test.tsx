@@ -70,7 +70,7 @@ function renderPage(lang: Lang, value: ActivityItem[]) {
   feed.value = value;
   const i18n = createI18n({ defaultLanguage: lang, detectBrowserLanguage: false });
   expect(i18n.language).toBe(lang);
-  const el = <InboxPage dataSource={null} objects={[]} />;
+  const el = <InboxPage dataSource={null} />;
   return render(
     <MemoryRouter initialEntries={['/apps/crm/inbox/activity']}>
       <I18nProvider instance={i18n} persistLanguage={false}>

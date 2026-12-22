@@ -101,7 +101,7 @@ function LocationProbe() {
 }
 
 function page(path: string) {
-  const el = <InboxPage dataSource={null} objects={[]} />;
+  const el = <InboxPage dataSource={null} />;
   return (
     <MemoryRouter initialEntries={[path]}>
       <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
