@@ -34,11 +34,12 @@ is no guard) or run it update-only (`events: ['update']`). CEL
 operator and null-handling rules: see **objectstack-formula**.
 An ordering or arithmetic operator on a field with no `required: true` /
 `defaultValue` is refused at publish unless a `!= null` test guards it.
-So is a read through a reference that is not `required`
+So is a read through a reference with no `required: true` / `defaultValue`
 (`record.invoice.amount`, `record.owner_id.name`), and a `!= null` test in
 the same predicate does not guard it: make the rule the `then` of a
 [`conditional`](#conditional-validation) whose `when` is
-`record.invoice != null`, or make the reference `required: true`.
+`record.invoice != null`, or make a reference you declare `required: true`
+(an injected one such as `owner_id`: `conditional` only).
 
 **⚠️ CRITICAL:** For `script` **and** `cross_field`, the predicate expresses
 the **failure** condition — validation **fails** when it evaluates to `true`.
@@ -199,14 +200,9 @@ conditionals.
   then: {
     name: 'payment_within_invoice',
     type: 'script',
+    // `invoice.amount` is `required`: a null passes publish and refuses the write
     condition: P`record.amount != null && record.amount > record.invoice.amount`,
     message: 'A payment cannot exceed its invoice',
-  },
-  otherwise: {
-    name: 'payment_method_required',
-    type: 'script',
-    condition: P`isBlank(record.payment_method)`,
-    message: 'Payment method is required',
   },
 }
 ```
