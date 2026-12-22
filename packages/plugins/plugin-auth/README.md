@@ -135,6 +135,29 @@ new AuthPlugin({
 - With the option set and no default page of the host's own, the organization record view
   opens the synthesized default layout, without the Members / Invitations / Teams tabs.
 
+### Offering your own invitation
+
+The platform's invitation action, `invite_user`, is declared on four identity objects:
+`sys_organization`, `sys_member`, `sys_invitation` and `sys_user`. A host that offers its own
+invitation instead, with fewer roles for example, withholds it from all four:
+
+```typescript
+new AuthPlugin({
+  secret: process.env.AUTH_SECRET,
+  baseUrl: 'http://localhost:3000',
+  // The host offers its own invitation.
+  offerInviteUserAction: false,
+})
+```
+
+- `offerInviteUserAction` (default `true`): only an explicit `false` registers the four objects
+  without `invite_user`. Unset or `true`, they are registered as authored.
+- With `false`, no list toolbar or record header offers the platform's invitation dialog, the AI
+  action tools no longer list it, and the Console's first-run checklist leaves out its
+  "Invite colleagues" row.
+- It withdraws the offer, not the endpoint: `POST /api/v1/auth/organization/invite-member`
+  answers as before, under the invitation role cap, and the host's own invitation posts there.
+
 ## API Routes
 
 The plugin forwards all requests under `/api/v1/auth/*` directly to better-auth's universal handler, so **better-auth's own route table is the route table** — the plugin does not hand-register a `login` / `register` / `logout` / `session` route set.

@@ -388,6 +388,103 @@ describe('identity write guard — caller submission channel (#16344)', () => {
   });
 });
 
+describe('identity write guard — fields a code package adds (ADR-0092 D2 Amendment)', () => {
+  let warns: string[];
+  let dropped: any[];
+  let engine: any;
+
+  /** The two reads the guard's field reader makes, over a fixed contribution. */
+  const registryOf = (own: Record<string, any>, added: Record<string, any>) => ({
+    getPackagedObjectOwner: () => ({ definition: { fields: own } }),
+    getPackagedObjectBase: () => ({ fields: { ...own, ...added } }),
+  });
+  const update = (data: any, submitted: any = { ...data }, options: any = {}) =>
+    guardOn(engine, 'beforeUpdate')({
+      object: 'sys_user',
+      session: USER_SESSION,
+      input: { id: 'u1', data, options: { onFieldsDropped: (e: any) => dropped.push(e), ...options } },
+      submitted: Object.freeze(submitted),
+    });
+
+  beforeEach(() => {
+    warns = [];
+    dropped = [];
+    engine = makeEngine(SCHEMAS);
+    engine.registry = registryOf(
+      { name: {}, email: { readonly: true } },
+      { acme_badge: { type: 'text' }, acme_ro: { type: 'text', readonly: true } },
+    );
+    registerManagedUpdateWhitelist('sys_user', SYS_USER_PROFILE_EDIT_FIELDS);
+    registerIdentityWriteGuard(engine, {
+      packageId: 'test.identity-write-guard',
+      logger: { info() {}, warn: (m: string) => warns.push(String(m)) },
+    });
+  });
+
+  it('lets the field through, alone and beside a profile field, and reports nothing', async () => {
+    const alone: any = { id: 'u1', acme_badge: 'B-1' };
+    await update(alone);
+    expect(alone).toEqual({ id: 'u1', acme_badge: 'B-1' });
+    const both: any = { id: 'u1', name: 'N', acme_badge: 'B-1' };
+    await update(both);
+    expect(both).toEqual({ id: 'u1', name: 'N', acme_badge: 'B-1' });
+    expect(dropped).toEqual([]);
+    expect(warns).toEqual([]);
+  });
+
+  it('still strips the platform\'s column beside it, and names it to the caller', async () => {
+    const data: any = { id: 'u1', acme_badge: 'B-1', email: 'evil@x' };
+    await update(data);
+    expect(data).toEqual({ id: 'u1', acme_badge: 'B-1' });
+    expect(dropped).toEqual([{ object: 'sys_user', fields: ['email'], reason: 'readonly' }]);
+  });
+
+  it('refuses a read-only added field sent alone, and names it', async () => {
+    // The engine hides a `readonly: true` key from this hook; only `submitted` has it.
+    await expect(update({ id: 'u1' }, { id: 'u1', acme_ro: 'x' })).rejects.toMatchObject({
+      code: 'PERMISSION_DENIED',
+      status: 403,
+      message: expect.stringContaining('(acme_ro)'),
+    });
+  });
+
+  it('does not list the added fields a caller did not send', async () => {
+    const refusal = await update({ id: 'u1', email: 'evil@x' }).then(() => undefined, (e: Error) => e.message);
+    expect(refusal).toContain('Editable fields: name, image, locale, and the writable fields an installed package adds.');
+    expect(refusal).not.toContain('acme_');
+  });
+
+  it('refuses the field again once the registry no longer has it', async () => {
+    await update({ id: 'u1', acme_badge: 'B-1' });
+    engine.registry = registryOf({ name: {} }, {});
+    await expect(update({ id: 'u1', acme_badge: 'B-2' })).rejects.toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
+  });
+
+  it('opens no table that has no registered whitelist', async () => {
+    await expect(
+      guardOn(engine, 'beforeUpdate')({
+        object: 'sys_member',
+        session: USER_SESSION,
+        input: { id: 'm1', data: { acme_badge: 'B-1' } },
+      }),
+    ).rejects.toMatchObject({ code: 'PERMISSION_DENIED', status: 403 });
+  });
+
+  it('reports only what it stripped itself, and only what the caller sent', async () => {
+    // `role` was refused by the engine, which reports it; `stamped` came from an earlier hook.
+    await update({ id: 'u1', name: 'N', email: 'e@x', stamped: 1 }, { id: 'u1', name: 'N', email: 'e@x', role: 'admin' });
+    expect(dropped).toEqual([{ object: 'sys_user', fields: ['email'], reason: 'readonly' }]);
+  });
+
+  it('a listener that throws never breaks the write, and a strict write is not reported', async () => {
+    const data: any = { id: 'u1', name: 'N', email: 'e@x' };
+    await update(data, { ...data }, { onFieldsDropped: () => { throw new Error('listener'); } });
+    expect(data).toEqual({ id: 'u1', name: 'N' });
+    await update({ id: 'u1', name: 'N', email: 'e@x' }, undefined, { strictReadonlyWrites: true });
+    expect(dropped).toEqual([]);
+  });
+});
+
 describe('identity write guard — session snapshot refresh (ADR-0092 D6)', () => {
   const NOW = Date.now();
   const EXPIRES = new Date(NOW + 3600_000).toISOString();

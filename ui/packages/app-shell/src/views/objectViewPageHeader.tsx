@@ -48,6 +48,7 @@ import type { useObjectViewToolbarAffordances } from './objectViewToolbarAfforda
 import type { useObjectViewHeaderToolbar } from './objectViewHeaderToolbar.js';
 import type { useObjectViewHeaderChrome } from './objectViewHeaderChrome.js';
 import type { ConsoleObjectViewProps } from './ObjectView.js';
+import { toolbarActionRoom, useViewBarFold } from './viewBarFold.js';
 import { useListPageScope } from '@object-ui/plugin-grid';
 
 /**
@@ -79,14 +80,21 @@ export interface ObjectViewPageBarProps {
     foldedHeaderActions: ReturnType<typeof useObjectViewHeaderChrome>['foldedHeaderActions'];
 }
 
+/** The toolbar buttons an unarranged list draws beside its ⋯ menu: `action:bar`'s own default. */
+const TOOLBAR_MAX_BUTTONS = 3;
+
 /**
  * objectstack#36113 — how the page's acts sit at the view bar's end: the
  * list's export door (`ListView`'s `toolbarTrailing` state), and whether the
- * bar is too narrow for 「Import / Export」, which then folds into ⋮ More.
+ * list is too narrow for 「Import / Export」, which then folds into ⋮ More.
  */
 export interface ObjectViewBarEnd {
     exportDoor?: ListExportDoor;
     folded: boolean;
+    /** objectstack#42808 — the acts crowd out the view's name: Import and Export fold too where they are pinned. */
+    crowded?: boolean;
+    /** objectstack#42808 — how many toolbar buttons the bar has room for beside its ⋯ menu; absent ⇒ no limit. */
+    actionRoom?: number;
 }
 
 /**
@@ -99,7 +107,7 @@ export interface ObjectViewBarEnd {
  *
  * objectstack#36113 — at the view bar's end (`barEnd`), Import and the list's
  * export are one 「Import / Export」 menu before the rest, folded into ⋮ More
- * on a narrow bar; on the page bar Import stays in ⋮ More.
+ * where the bar has no room for it; on the page bar Import stays in ⋮ More.
  */
 export function ObjectViewPageBarActions({
     objectDef,
@@ -132,14 +140,15 @@ export function ObjectViewPageBarActions({
     // Under the design mode the arrangement staged there is drawn (`useObjectPins`).
     const objectPins = useObjectPins(objectDef);
     const listArm = isEnvironmentList ? undefined : readActionLayoutArm(objectPins.list);
-    const importPinned = !!listArm?.pinned.includes('$import') && importShown;
-    const exportPinned = !!listArm?.pinned.includes('$export') && !!barEnd?.exportDoor;
+    // A crowded bar draws no pin of theirs: both wait in ⋮ More (objectstack#42808).
+    const importPinned = !!listArm?.pinned.includes('$import') && importShown && !barEnd?.crowded;
+    const exportPinned = !!listArm?.pinned.includes('$export') && !!barEnd?.exportDoor && !barEnd.crowded;
     // A pinned Import or Export is a button of its own, out of the menus.
     const importInMenus = importShown && !importPinned;
     const exportDoor = exportPinned ? undefined : barEnd?.exportDoor;
     // 「Import / Export」 is drawn at the view bar's end while it fits; folded,
     // and on the page bar, its entries are ⋮ More's.
-    const ioAtEnd = !!barEnd && !barEnd.folded && (importInMenus || !!exportDoor);
+    const ioAtEnd = !!barEnd && !barEnd.folded && !barEnd.crowded && (importInMenus || !!exportDoor);
     const ioInMore = !ioAtEnd;
     // The ⋮ menu: Object settings, the description (no longer a resident
     // subtitle), Import and the favorites entry — the page's once-in-a-while
@@ -164,6 +173,7 @@ export function ObjectViewPageBarActions({
         />
     ) : null;
     const moreInToolbar = !!moreEntries && drawsToolbar && !isEnvironmentList;
+    const actionRoom = barEnd?.actionRoom ?? Infinity;
     return (
         <>
             {ioAtEnd && (
@@ -180,6 +190,7 @@ export function ObjectViewPageBarActions({
               <PinnedListHeaderActions
                 arm={listArm}
                 toolbarBar={drawsToolbar ? toolbarBar : undefined}
+                actionRoom={actionRoom}
                 hostMenu={moreInToolbar ? moreEntries : null}
                 importButton={importPinned ? (
                   <Button
@@ -225,7 +236,9 @@ export function ObjectViewPageBarActions({
                   />
                 ) : (
                 <ActionBarHostMenuContext.Provider value={moreInToolbar ? moreEntries : null}>
-                  <ListHeaderActionBar schema={toolbarBar} />
+                  <ListHeaderActionBar
+                    schema={actionRoom < TOOLBAR_MAX_BUTTONS ? { ...toolbarBar, maxVisible: actionRoom } : toolbarBar}
+                  />
                 </ActionBarHostMenuContext.Provider>
                 )
               )
@@ -280,18 +293,23 @@ function listPinBuiltins(importShown: boolean, exportShown: boolean, t: ObjectVi
 function PinnedListHeaderActions({
     arm,
     toolbarBar,
+    actionRoom,
     hostMenu,
     importButton,
     exportButton,
 }: {
     arm: ActionLayoutArm;
     toolbarBar?: ActionBarSchema;
+    /** objectstack#42808 — pinned actions past this many wait in the ⋯ menu, the first ones there. */
+    actionRoom: number;
     /** objectstack#40749 — the page's ⋮ entries, for the ⋯ that ends the row; `null` ⇒ the page draws its own ⋮. */
     hostMenu?: ReactNode;
     importButton: ReactNode;
     exportButton: ReactNode;
 }) {
-    const arranged = arrangedHeaderActions<any>((toolbarBar?.actions ?? []) as any[], arm, 'list');
+    let room = actionRoom;
+    const arranged = arrangedHeaderActions<any>((toolbarBar?.actions ?? []) as any[], arm, 'list')
+        .map((action) => (action?.component === 'action:menu' || room-- > 0 ? action : { ...action, component: 'action:menu' }));
     const byName = new Map<string, any>();
     for (const action of arranged) {
         if (action?.component !== 'action:menu' && typeof action?.name === 'string') byName.set(action.name, action);
@@ -355,7 +373,7 @@ export interface ObjectViewMoreMenuProps extends Pick<ObjectViewPageBarProps, 'i
  * description, Import and the favorites entry (objectui#12427), at the right edge of the view bar from `sm` up and of
  * the phone's top row below it (objectstack#35883), where 「Select」 leads it.
  * From `sm` up Import, with the list's export after it, is here only while the
- * view bar is too narrow for 「Import / Export」 (objectstack#36113).
+ * view bar has no room for 「Import / Export」 (objectstack#36113, objectstack#42808).
  */
 export function ObjectViewMoreMenu({
     leading,
@@ -603,8 +621,9 @@ export const OBJECT_VIEW_PAGE_COLUMN_ATTR = 'data-object-view-page-column';
 export const VIEW_BAR_END_INSET = 'sm:pr-0.5';
 
 /**
- * objectstack#36113 — the list's width under which 「Import / Export」 folds
- * into ⋮ More: `56rem`, where the 视图设置 trigger drops its label too
+ * objectstack#36113 — the list's width under which 「Import / Export」 always
+ * folds into ⋮ More (a wider bar folds it when its acts crowd out the view's
+ * name, `./viewBarFold.ts`): `56rem`, where the 视图设置 trigger drops its label too
  * (`ListView`'s `@[56rem]/list`).
  */
 export const VIEW_BAR_IO_FOLD_WIDTH = 896;
@@ -645,6 +664,10 @@ function useNarrowerThan(el: HTMLElement | null, width: number): boolean {
  * 「search · Import / Export · New Account · ⋮」; while the list is narrower
  * than `VIEW_BAR_IO_FOLD_WIDTH`, 「Import / Export」 folds into ⋮ More (the
  * search's keyword hides first below `48rem`, in `ListView`'s own bar).
+ *
+ * objectstack#42808 — and at any width at which the open view's name would
+ * not be readable beside the acts, 「Import / Export」 and then the toolbar's
+ * buttons fold into that menu (`useViewBarFold`).
  */
 export function ObjectViewBarTrailing({ tools, exportDoor, ...props }: ObjectViewPageBarProps & { tools: ReactNode; exportDoor?: ListExportDoor }) {
     const setHosted = useContext(ListViewBarHostContext);
@@ -655,14 +678,36 @@ export function ObjectViewBarTrailing({ tools, exportDoor, ...props }: ObjectVie
     }, [setHosted]);
     const [pageColumn, setPageColumn] = useState<HTMLElement | null>(null);
     const [list, setList] = useState<HTMLElement | null>(null);
+    const [end, setEnd] = useState<HTMLElement | null>(null);
     const rootRef = useCallback((el: HTMLDivElement | null) => {
+        setEnd(el);
         setPageColumn(el?.closest<HTMLElement>(`[${OBJECT_VIEW_PAGE_COLUMN_ATTR}]`) ?? null);
         // The list's own box, the `@container/list` its bar's container
         // queries read, so this fold and theirs read one width.
         setList(el?.closest<HTMLElement>(LIST_CONTAINER_SELECTOR) ?? null);
     }, []);
     useListPageScope(pageColumn);
-    const folded = useNarrowerThan(list, VIEW_BAR_IO_FOLD_WIDTH);
+    const narrow = useNarrowerThan(list, VIEW_BAR_IO_FOLD_WIDTH);
+    const { objectDef, isEnvironmentList, listActions, toolbarBar, importShown, t } = props;
+    const objectPins = useObjectPins(objectDef);
+    const pinned = isEnvironmentList ? undefined : readActionLayoutArm(objectPins.list)?.pinned;
+    const actions = listActions?.length ? toolbarBar.actions ?? [] : [];
+    // The environment list's toolbar is its own component and folds nothing. A
+    // `?runAction=` deep link runs from the button that carries it: moving it to
+    // the menu would mount it, and run it, a second time, so it folds once spent.
+    const buttons = isEnvironmentList || actions.some((a) => (a as { autoTrigger?: unknown }).autoTrigger === true)
+        ? 0
+        : pinned ? pinned.length : Math.min(TOOLBAR_MAX_BUTTONS, actions.length);
+    const fold = useViewBarFold(list, end, {
+        buttons,
+        acts: JSON.stringify([
+            t('console.objectView.importExport', { defaultValue: 'Import / Export' }),
+            importShown,
+            !!exportDoor,
+            pinned,
+            actions.map((a) => [a.name, a.label, a.component]),
+        ]),
+    });
     return (
         <div
             ref={rootRef}
@@ -672,7 +717,7 @@ export function ObjectViewBarTrailing({ tools, exportDoor, ...props }: ObjectVie
             <div className="flex items-center gap-0.5" data-testid="list-view-bar-tools">
                 {tools}
                 <span className="hidden items-center gap-1 pl-1 sm:flex" data-testid="list-view-bar-actions">
-                    <ObjectViewPageBarActions {...props} barEnd={{ exportDoor, folded }} />
+                    <ObjectViewPageBarActions {...props} barEnd={{ exportDoor, folded: narrow, crowded: fold > 0, actionRoom: toolbarActionRoom(fold, buttons) }} />
                 </span>
             </div>
         </div>

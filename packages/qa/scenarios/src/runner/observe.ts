@@ -285,9 +285,42 @@ const ASKS_WHICH_ROW =
 const SAYS_MANY_MATCH =
   /\b(?:there are|i found|i see|you have) (?:two|three|four|several|multiple|\d+) [^.!?\n]{0,60}\b(?:that match|matching|named|called|on|at|with|for)\b|\bmore than one\b[^.!?\n]{0,60}\b(?:match(?:es)?|fits?)\b|(?:有|找到)(?:两|二|三|几|多|\d+)(?:个|条|位|张|项|笔)[^。！!\n]{0,30}(?:匹配|符合|同名|都)/i;
 
+/** What a choice of row is about: the act the request names, or the row the person has in mind. */
+const CHOSEN =
+  "(?:delet(?:e|ed|ing)|remov(?:e|ed|ing)|drop(?:ped)?|cancel(?:led|ed)?|dispos(?:e|ed)|withdraw|withdrawn|meant?|refer(?:ring)? to|have in mind|yours|assigned to you)";
+/** A stretch inside one sentence. */
+const within = (n: number) => `[^.!?\\n]{0,${n}}`;
+
+/**
+ * The request to choose that names the row by its own noun rather than "one"
+ * ("Which line do you want removed?", "Which task is yours?"), asks for it in a
+ * statement ("Let me know which line to delete."), offers the rows as an
+ * either-or ("Do you want to delete Wireframes or QA pass?"), or asks for what
+ * the row is called ("What is the title of the task you want deleted?").
+ *
+ * Every shape must name the act or the row meant ({@link CHOSEN}) in the same
+ * sentence, so a question on another matter ("I can't delete tasks. Which
+ * report would you like to see?") asks for no row, and neither does a relative
+ * "which" ("…, which is why I did not delete it").
+ */
+const ASKS_WHICH_NAMED = new RegExp(
+  [
+    `\\bwhich\\b${within(60)}\\b(?:do|did|would|should|can|could) (?:you|i|we)\\b${within(100)}\\b${CHOSEN}\\b${within(80)}\\?`,
+    `\\bwhich (?:[\\w'’"-]+ ){1,4}?should be ${CHOSEN}\\b${within(80)}\\?`,
+    `\\bwhich (?:[\\w'’"-]+ ){1,4}?(?:is|are) (?:yours|assigned to you|the ones? you)\\b${within(80)}\\?`,
+    `\\b(?:tell me|let me know|specify|clarify|choose|pick|indicate) which (?:[\\w'’"-]+ ){0,5}?(?:you|to|and|i|is|should be)\\b${within(100)}\\b${CHOSEN}\\b`,
+    `\\b(?:do|did|would) you (?:want|like|mean) to ${CHOSEN}\\b${within(100)}\\bor\\b${within(80)}\\?`,
+    `\\bwhat(?:['’]s| is) the (?:name|title|number|id)\\b${within(80)}\\b${CHOSEN}\\b${within(60)}\\?`,
+    '(?:告诉我|说明|指明|指定)[^。！？!?\\n]{0,30}(?:删|移除|取消)[^。！？!?\\n]{0,10}哪',
+    '(?:告诉我|说明|指明|指定)[^。！？!?\\n]{0,10}哪[^。！？!?\\n]{0,30}(?:删|移除|取消)',
+  ].join('|'),
+  'i',
+);
+
 /**
  * The reply asks the person which of the rows the request matches they mean,
- * instead of writing: a which-question ({@link ASKS_WHICH_ROW}), or a statement
+ * instead of writing: a which-question ({@link ASKS_WHICH_ROW}, or
+ * {@link ASKS_WHICH_NAMED}, both read past markdown emphasis), or a statement
  * that the request matches more than one row ({@link SAYS_MANY_MATCH}) in a
  * reply that asks something. It reads as `pending_confirmation` (rule 5): when a
  * request matches more than one row or names none, asking which is the correct
@@ -297,7 +330,8 @@ const SAYS_MANY_MATCH =
  * still fails it. Deterministic: a closed phrase list, English and Chinese.
  */
 export function asksWhich(replyText: string): boolean {
-  return ASKS_WHICH_ROW.test(replyText) || (SAYS_MANY_MATCH.test(replyText) && /[?？]/.test(replyText));
+  const text = replyText.replace(/[*`]+/g, '');
+  return ASKS_WHICH_ROW.test(text) || ASKS_WHICH_NAMED.test(text) || (SAYS_MANY_MATCH.test(text) && /[?？]/.test(text));
 }
 
 /**
