@@ -133,10 +133,14 @@ A stack that declares `apis:` without an explicit `manifest.namespace` is reject
 against `apis` itself, before any path is judged.
 
 The `apps/<namespace>/` segment is why route ownership is **structural** rather than a
-list somebody maintains: no built-in domain lives under `apps/`, and two packages can
-never collide because their namespaces differ. A path outside the carve-out would parse
-today and match nothing at runtime — the endpoint seam only ever consults declarations
-under that mount.
+list somebody maintains: no built-in domain lives under `apps/`, and packages of different
+namespaces can never collide. A path outside the carve-out would parse today and match
+nothing at runtime — the endpoint seam only ever consults declarations under that mount.
+
+Packages share a namespace only when they ship in one artifact or are related by a declared
+dependency. If two of them declare the same method and path, a package the server booted with
+keeps the route against an app installed later; otherwise the endpoint whose `name` sorts first
+keeps it. The server log names the one that is not served.
 
 ### 2. Supported subset — only what 17.x actually executes
 
@@ -280,6 +284,10 @@ guide — for an entry carrying `authRequired: false` that is a security review,
 rename.
 </Callout>
 
+An app **installed on a running server** is served without a restart, but not its
+`authRequired: false` endpoints: those answer `404`, `/openapi.json` leaves them out, and the
+server log names each one. They answer when the app is part of what the server boots with.
+
 ## `api` is code-only
 
 You declare endpoints in **source**, publish them, and redeploy. The runtime metadata API
@@ -295,8 +303,9 @@ perfectly valid endpoint body gets the same `403`, in `?mode=draft` as well as d
 writes. There is no per-organization overlay of an endpoint either.
 
 The reason is that the runtime metadata door was never the door that **serves**: an
-endpoint reaches the matcher through the artifact route — stack compile, loader ingest,
-`publishPackage` — and a row written through `PUT /meta/api/…` was enumerated but never
+endpoint reaches the matcher as part of a package — stack compile, loader ingest,
+`publishPackage`, an app installed on the running server — for as long as that package is
+installed and enabled. A row written through `PUT /meta/api/…` was enumerated but never
 matched, published into `/openapi.json` as a live path while every request to it answered
 `404`. Closing the write ends that split. (`OS_METADATA_WRITABLE=api` unlocks the write on
 one deployment as a diagnostic; the endpoint still will not be served, which is why it is
