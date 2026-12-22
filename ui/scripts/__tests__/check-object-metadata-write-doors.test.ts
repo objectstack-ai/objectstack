@@ -268,7 +268,7 @@ describe('this repository', () => {
     expect(findings).toEqual([]);
   });
 
-  it('finds this repository's object doors, by transport rather than by list', () => {
+  it('finds the object doors, by transport rather than by list', () => {
     const { doors, capable } = REPOSITORY_SCAN;
     // Named here as an ASSERTION ABOUT COVERAGE, not as the gate's input: the
     // gate derives these. If a door moves or is renamed, this row is what says
