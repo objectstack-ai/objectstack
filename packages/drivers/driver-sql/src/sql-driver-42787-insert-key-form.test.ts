@@ -116,6 +116,15 @@ describe('[#42787] the catalog type of the key column decides who makes the key'
     expect(reads).toHaveLength(2);
   });
 
+  it.each([
+    ['mssql', { type: 'uniqueidentifier', unfilled: 1 }, 'uuid'],
+    ['mssql', { type: 'nvarchar', unfilled: 1 }, 'nanoid'],
+    ['oracle', { DATA_TYPE: 'RAW', DATA_LENGTH: 16, UNFILLED: 1 }, 'uuid'],
+    ['oracle', { DATA_TYPE: 'VARCHAR2', DATA_LENGTH: 36, UNFILLED: 1 }, 'nanoid'],
+  ] as const)('[#43139] %s: a key the driver makes itself may be nullable: %o', async (dialect, answer, source) => {
+    expect(await insertKeySource(host(dialect, () => [answer]).host, 'acct')).toBe(source);
+  });
+
   it('writes the form, and leaves no id key at all where the database makes it', () => {
     const uuid: Record<string, unknown> = {}, minted: Record<string, unknown> = {}, none: Record<string, unknown> = { id: undefined };
     assignInsertKey(uuid, 'uuid');
