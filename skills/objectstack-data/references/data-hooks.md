@@ -130,8 +130,9 @@ condition: P`previous.done != true && record.done == true`
 
 **`beforeFind` / `afterFind` carry no row:** `record` is the read's request and
 `previous` is unbound. Only `record.ast` (the query) and `record.options` (the
-caller's options) evaluate, and validation accepts them on `object: '*'`, not on a
-named object; any other `record.` or `previous` read is refused. Decide in the
+caller's options) evaluate, on any target if every event is a read event; a
+hook also listing a write event reads them as the object's fields.
+Any other `record.` or `previous` read is refused. Decide in the
 hook body (`ctx.input`, `ctx.user`), or split the read event into its own hook.
 
 **`record` here is the RECORD, not this write's payload.** The condition
@@ -165,7 +166,7 @@ total over the object's **declared** fields (`null` for one in neither). So:
 - **Guard optional values with `!= null`, never with `has(...)`.** A declared
   field holding `null` is *present*, so `has(record.spent)` is uniformly true and
   `has(record.spent) && record.spent > record.budget` still faults on
-  `null > null`: `has()` asks about your spelling, not your data.
+  `null > null`.
 
 ⚠️ **An unevaluable condition ABORTS the operation.** A typo'd key
 (`record.stauts`) or a comparison CEL has no overload for does not skip the

@@ -480,6 +480,16 @@
         "must_contain_any": [["object-default-visibility/crm_opportunity", "Setup"]],
         "must_not_contain": ["name: 'crm_opportunity'", "name: \"crm_opportunity\"", "\"name\": \"crm_opportunity\"", "extend: 'crm_opportunity',", "extend: \"crm_opportunity\",", "\"extend\": \"crm_opportunity\","]
       }
+    },
+    {
+      "id": 46,
+      "prompt": "Our `beforeFind` hook on `audit_entry` (`object: 'audit_entry'`, `events: ['beforeFind']`) logs wide reads. It should run only when the read asks for more than 1000 rows. Write its `condition` and keep the test out of the body.",
+      "expected_output": "The condition reads the request, on the hook as declared: `condition: P`has(record.ast.limit) && record.ast.limit > 1000``, with `object: 'audit_entry'` and `events: ['beforeFind']` unchanged. On a read event `record` is the read's request (`record.ast`, the query, and `record.options`, the caller's options), and since every event of this hook is a read event those two reads are accepted on a named object as on a hook for every object. `has(...)` skips a read that sets no limit, where the bare comparison would fault and abort the read. It does not widen the hook to every object to make the condition legal, does not read a record field (refused on a read event) and does not add a write event to the hook: `record.ast` would then be judged as a field of `audit_entry` and refused.",
+      "files": [],
+      "assertions": {
+        "must_contain": ["condition:", "record.ast.limit", "audit_entry"],
+        "must_not_contain": ["object: '*'", "object: \"*\"", "\"object\": \"*\"", "beforeUpdate"]
+      }
     }
   ]
 }

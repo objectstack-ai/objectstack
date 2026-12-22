@@ -176,7 +176,10 @@ read event carries no row: `record` is the read's request, of which `record.ast`
 query) and `record.options` (the caller's options) evaluate, and `previous` is
 unbound. `os validate`, `os build` and the publish gate refuse a hook listing either
 event whose condition reads `record.<field>` or `previous`. They accept the two
-request reads on `object: '*'`; on a named object they read them as unknown fields.
+request reads on any target, a named object included, when every event the hook lists
+is a read event. A hook that also lists a write event keeps the field verdict: there
+`record.ast` and `record.options` are judged as fields of the object, so on a named
+object that declares neither they are refused as unknown fields.
 Decide in the hook body instead, which reads the request (`ctx.input`) and the reader
 (`ctx.user`), or move the read event into a hook of its own and keep the condition on
 the write events.
