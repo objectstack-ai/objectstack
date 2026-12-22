@@ -75,15 +75,16 @@ price_book: Field.lookup('price_book', {
   every `{ $record }` entry out: inline edit on a record page, a record page's header or
   related list, an action's parameter dialog, and a bulk action over selected rows.
 - **An empty value.** While the referenced value is empty (null, unset, an empty string, an
-  empty list under `notIn`, or a hop whose lookup is unset) or cannot be read, the entry is left out of the candidate query:
-  a quote whose account has no market is offered every book the other entries admit.
+  empty list under `notIn`, or a hop whose lookup is unset) or cannot be read, the entry is left
+  out of the candidate query: a quote whose account has no market is offered every book the other
+  entries admit.
 - **`orEmpty: true`** makes the entry also match a candidate whose column is null ("valid from
-  the quote date, or with no start date"). Like `{ $record }`, it pairs only with `eq`, `ne`,
-  `gt`, `lt`, `gte` or `lte`.
+  the quote date, or with no start date"). It pairs only with the operators that take one value:
+  `eq`, `ne`, `gt`, `lt`, `gte` and `lte`, not `notIn`.
 - **`dependsOn` or `$record`?** `dependsOn: ['account']` scopes the candidates by equality on
   the parent field and gates the picker until that field is set. A `$record` entry compares
-  any candidate column, with any of the six operators, and is left out while its value is
-  empty. The picker re-queries whenever a referenced field changes, so do not also list that
+  any candidate column, with any of those six operators or `notIn`, and is left out while its
+  value is empty. The picker re-queries whenever a referenced field changes, so do not also list that
   field in `dependsOn`: `dependsOn: ['quote_date']` would add `quote_date = …` to the query
   over the referenced object.
 

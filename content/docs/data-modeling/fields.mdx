@@ -259,8 +259,8 @@ A `lookupFilters` `value` can be `{ $record: 'field' }`, or one lookup hop away,
 of a record form sends in place of the reference.
 
 - **The reference** is the whole `value`. It pairs with `eq`, `ne`, `gt`, `lt`, `gte` or
-  `lte` when it names one value, and with `notIn` when it names a list. Outside a record form (inline edit, an action's parameter dialog, a bulk action)
-  the entry is left out.
+  `lte` when it names one value, and with `notIn` when it names a list. Outside a record form
+  (inline edit, an action's parameter dialog, a bulk action) the entry is left out.
 - **An empty value** drops the entry: while the referenced value is empty or cannot be read,
   the other entries alone filter.
 - **`orEmpty: true`** also matches a candidate whose column is null; it pairs with those six
