@@ -7341,6 +7341,11 @@ export class ObjectStackClient {
      * or not they take part in the approval (`IApprovalService.getRecordLock`).
      * A record the caller cannot read answers 404, exactly as a record id that
      * does not exist; a deployment without the read answers 501.
+     *
+     * @deprecated Use `client.data.getRecordLock(object, id)`: it answers for
+     * closed states and approvals alike and says which in `lockReason`, where
+     * this answers for a pending approval request only. This method answers as
+     * published until the next protocol major (20) removes it.
      */
     getRecordLock: async (
       object: string,
@@ -7360,6 +7365,11 @@ export class ObjectStackClient {
      * id, a record the caller cannot read (or that does not exist) as
      * `locked: null`. At most `APPROVAL_RECORD_LOCKS_MAX_RECORD_IDS` ids per
      * call, else 400; a deployment without the read answers 501.
+     *
+     * @deprecated Use `client.data.getRecordLocks(object, recordIds)`: each
+     * entry answers for closed states and approvals alike and says which in
+     * `lockReason`, where this answers for pending approval requests only. This
+     * method answers as published until the next protocol major (20) removes it.
      */
     getRecordLocks: async (
       object: string,
