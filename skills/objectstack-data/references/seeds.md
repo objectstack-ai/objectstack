@@ -1,5 +1,7 @@
 ## Seed Data & Fixtures (`defineSeed()`)
 
+`check:skill-examples` skips every block here: each seeds an object imported from the app's object files.
+
 > The factory is `defineSeed` — **not** `defineDataset`, the unrelated
 > analytics semantic layer (`@objectstack/spec/ui`).
 
@@ -9,7 +11,7 @@
 
 ### Quick start
 
-```typescript
+```ts
 import { defineSeed } from '@objectstack/spec/data';
 import { Status } from '../objects/status.object';
 import { Category } from '../objects/category.object';
@@ -37,7 +39,7 @@ export const SeedData = [statusSeed, categorySeed];
 ### `Seed` fields
 
 | Field | Default | Purpose |
-|:------|:--------|:--------|
+|:-|:-|:-|
 | `object` | derived | Auto-set from `objectDef.name` |
 | `externalId` | `'name'` | Stable business key (or field list) every mode matches on (below) |
 | `mode` | `'ignore'` | Import strategy (below) |
@@ -59,7 +61,7 @@ it published.
 ### Import modes
 
 | Mode | Behavior | Use for |
-|:-----|:---------|:--------|
+|:-|:-|:-|
 | `ignore` (default) | Create-only: insert a missing row, leave a matched row as is. | Data the customer owns |
 | `upsert` | Insert if missing; every replay writes declared columns back. | Reference data kept current |
 | `update` | Update only existing rows; never create. | Patching existing config |
@@ -81,7 +83,7 @@ Each key must be a field of the object or an injected system column —
 `defineSeed` refuses one that is not. Same values and meaning as an import
 mapping entry's `applyOn` (objectstack-api).
 
-```typescript
+```ts
 defineSeed(Invoice, {
   externalId: 'number',
   mode: 'upsert',
@@ -102,7 +104,7 @@ at load in every mode: the result names
 the object, record index, field and fix, and the other records still load.
 
 | Scenario | Key |
-|:---------|:----|
+|:-|:-|
 | Named entities (country, currency) | `'code'` / `'slug'` |
 | Users / contacts | `'email'` |
 | Externally sourced | `'external_id'` |
@@ -118,7 +120,7 @@ only breaks ties).
 > resolving it as the target's `id`. Rely on it only for records you didn't
 > seed.
 
-```typescript
+```ts
 const contacts = defineSeed(Contact, {
   externalId: 'email',
   records: [{
@@ -153,15 +155,15 @@ a single per-load pinned `now`. The **only** correct way to author time-based
 or identity-derived values: `new Date()` ships the author's clock to every
 customer.
 
-```typescript
+```ts
 import { cel } from '@objectstack/spec';
 
 defineSeed(Opportunity, {
   records: [{
-    name:            'Acme Q3 Renewal',
-    close_date:      cel`daysFromNow(45)`,
-    created_at:      cel`now()`,
-    owner_id:        cel`os.user.id`,   // installer
+    name: 'Acme Q3 Renewal',
+    close_date: cel`daysFromNow(45)`,
+    created_at: cel`now()`,
+    owner_id: cel`os.user.id`,   // installer
     organization_id: cel`os.org.id`,
   }],
 });

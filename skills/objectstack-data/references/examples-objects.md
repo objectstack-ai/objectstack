@@ -7,7 +7,7 @@ Beyond `SKILL.md` § Object Definition. Every key, `enable` flag
 ([_index.md](./_index.md)). The ones to get right:
 
 | Property | Default | Description |
-|:--|:--|:--|
+|:-|:-|:-|
 | `color` | `gray` | Tile colour behind the white `icon`: `gray` `blue` `teal` `green` `amber` `orange` `red` `pink` `purple` (no hex). Group the app's objects into a few business families, one name each, as the platform's own objects do: people `blue`, security `purple`, approvals and work `orange`, messaging `pink`, integrations `teal`, reference data and finance `green`, audit and settings `amber`. `red` only for an alert object; one nobody opens gets none |
 | `highlightFields` | derived | Ordered field keys used as a record's compact face: the columns a **related list** renders on the parent's detail page, and what a lookup picker shows. Declare it on the CHILD object (see [Relationships](../rules/relationships.md)) |
 | `nameField` | derived (e.g. `'name'`/`'title'`) | The stored field used as the record's display name. Use a single text/email field; a composite title to import, sort or search by is a stored computed field (a non-`formula` field with an `expression`); a text formula is display-only |
@@ -16,7 +16,7 @@ Beyond `SKILL.md` § Object Definition. Every key, `enable` flag
 ### Object Capabilities (`enable`)
 
 | Flag | Default | Purpose |
-|:--|:--|:--|
+|:-|:-|:-|
 | `fieldHistory` | on | A changed field's old → new values on the activity timeline, served per the reader's field read rule. `false`: off for the object. A field opts out with its own `fieldHistory: false`; a media or structured field (`json`, `address`, `code`…) shows values only with `true`, a credential never. `sys_audit_log` keeps its own grant |
 | `trackHistory` | `false` | Ledger view on the record page and the `history` API verb; not the values switch |
 | `apiMethods` | all | Whitelist over the six primitives (`get`, `list`, `create`, `update`, `delete`, `bulk`); derived verbs (search/export/upsert/…) follow automatically. Without `bulk`: no atomic parent-and-lines save, no related-tab Add ([Relationships](../rules/relationships.md)) |
@@ -48,7 +48,7 @@ Beyond `SKILL.md` § Object Definition. Every key, `enable` flag
   `{ key: 'group_structure', label: 'Group Structure', requiresFeature: 'multiOrgEnabled' }`.
 
 <!-- os:check -->
-```typescript
+```ts
 import { ObjectSchema } from '@objectstack/spec/data';
 
 export const Account = ObjectSchema.create({
@@ -77,7 +77,7 @@ export const Account = ObjectSchema.create({
 ## Quick-Start Template
 
 <!-- os:check -->
-```typescript
+```ts
 import { ObjectSchema } from '@objectstack/spec/data';
 
 export const SupportCase = ObjectSchema.create({
@@ -136,7 +136,7 @@ Declared `indexes`: [Index Strategy](../rules/indexing.md).
 ### Lifecycle Hooks
 
 <!-- os:check -->
-```typescript
+```ts
 import { defineHook } from '@objectstack/spec/data';
 
 export default defineHook({
@@ -166,18 +166,12 @@ and the lock banner reads.
 
 ### Schema
 
-```ts
-protection?: {
-  lock: 'none' | 'no-overlay' | 'no-delete' | 'full';
-  /** REQUIRED: shown in the Studio lock banner (1–500 chars). */
-  reason: string;
-  /** Renders as a "View docs" link in the banner. */
-  docsUrl?: string;
-}
-```
+`protection: { lock, reason, docsUrl? }`. `reason` is REQUIRED and shown in the
+Studio lock banner (1–500 chars). `docsUrl` renders as a "View docs" link in
+the banner. `lock` is one of:
 
 | `lock` | Edit | Delete | Use |
-|:---|:---:|:---:|:---|
+|:-|:-:|:-:|:-|
 | `none` (default) | ✅ | ✅ | Authored metadata |
 | `no-overlay` | ❌ | ✅ | Platform-defined schema a deployment may drop (`sys_role`) |
 | `no-delete` | ✅ | ❌ | Extendable, but must exist |
@@ -186,7 +180,7 @@ protection?: {
 ### Example
 
 <!-- os:check -->
-```typescript
+```ts
 import { ObjectSchema } from '@objectstack/spec/data';
 
 export const SysUserObject = ObjectSchema.create({
@@ -226,17 +220,20 @@ it resolves no dotted path, and `project_id.name` in `searchableFields` (or in a
 
 **The one prescription** (`SKILL.md` trap 2), for a task list searched by project name:
 
-```typescript
-{
+<!-- os:check -->
+```ts
+import { ObjectSchema } from '@objectstack/spec/data';
+
+export const Task = ObjectSchema.create({
   name: 'task',
   enable: { searchable: true },
   fields: {
-    name:         { type: 'text', required: true },
-    project_id:   { type: 'lookup', reference: 'project' },
+    name: { type: 'text', required: true },
+    project_id: { type: 'lookup', reference: 'project' },
     project_name: { type: 'text', label: 'Project Name' },
   },
   searchableFields: ['name', 'project_name'],
-}
+});
 ```
 
 `?search=apollo` expands to `name $contains 'apollo' OR project_name $contains
