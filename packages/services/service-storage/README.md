@@ -200,10 +200,12 @@ unchanged, and anything the cut does not understand is sent as it is
 (`preview-xlsx-cut.ts`). When rows were left out, `GET …/preview/url`
 answers `{ url, truncation: { maxSheetRows, maxWorkbookRows } }` and the
 console says so above the preview. The download is always the original file.
-A formula in a kept row shows the value the file saved for it; a file saved
-without formula values (as some generators write) is recalculated by the
-converter over the kept rows only, so a total above the cut then covers the
-first rows alone. The cut keeps at most 16 MiB of any one sheet and 64 MiB
+A formula in a kept row shows the value the file saved for it. A workbook
+with a formula that has no saved value (as some generators write) would be
+recalculated by the converter over the kept rows only, so when any sheet
+would be cut such a workbook is sent whole, as before. The bounds below count
+every sheet, cut or not, so one short sheet of more than 16 MiB of XML sends
+the whole workbook as it is. The cut keeps at most 16 MiB of any one sheet and 64 MiB
 across the workbook, and inflates at most 512 MiB of sheet XML per workbook;
 past any of them it sends the original.
 

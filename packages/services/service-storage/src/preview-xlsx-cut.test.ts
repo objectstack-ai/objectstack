@@ -36,6 +36,13 @@ describe('cutXlsxForPreview (objectstack#42573)', () => {
     }
   });
 
+  it('cuts a workbook whose formulas carry their saved values', async () => {
+    const [head, rest] = sheetXml(5000).toString('utf8').split('<row r="1">');
+    const total = '<row r="1"><c r="A1"><f>SUM(A2:A5000)</f><v>5000</v></c><c r="B1"><f t="shared" si="0"/><v>1</v></c></row><row r="1">';
+    const out = await cutXlsxForPreview(workbook([Buffer.from(`${head}${total}${rest}`, 'utf8')]), LIMITS);
+    expect(out).toMatchObject({ cut: true, sheetsCut: 1 });
+  });
+
   it('counts row elements, not their optional r attribute', async () => {
     const out = await cutXlsxForPreview(workbook([sheetXml(3000, { withR: false })]), LIMITS);
     expect(out.cut).toBe(true);
@@ -150,6 +157,24 @@ describe('cutXlsxForPreview (objectstack#42573)', () => {
       const out = await cutXlsxForPreview(source, { maxSheetRows: 1000, maxWorkbookRows: 10_000 });
       expect(out).toMatchObject({ cut: false, fallback: 'the workbook kept-bytes cap' });
       expect(out.bytes).toBe(source);
+    });
+
+    it('a cut workbook whose kept rows hold a formula with no saved value (it would be recalculated over the kept rows)', async () => {
+      const [head, rest] = sheetXml(1100).toString('utf8').split('<row r="1">');
+      const total = '<row r="1"><c r="A1"><f>SUM(A2:A1100)</f></c></row><row r="1">';
+      const source = workbook([Buffer.from(`${head}${total}${rest}`, 'utf8')]);
+      const out = await cutXlsxForPreview(source, LIMITS);
+      expect(out).toMatchObject({ cut: false, fallback: 'formulas without saved values' });
+      expect(out.bytes).toBe(source);
+    });
+
+    it('a formula on a sheet that is not cut, summing one that is, sends the original too', async () => {
+      const summary = Buffer.from(
+        sheetXml(5).toString('utf8').replace('<row r="1">', '<row r="0"><c r="A0"><f>SUM(Sheet2!A1:A5000)</f></c></row><row r="1">'),
+        'utf8',
+      );
+      const out = await cutXlsxForPreview(workbook([summary, sheetXml(5000)]), LIMITS);
+      expect(out).toMatchObject({ cut: false, fallback: 'formulas without saved values' });
     });
 
     it('an entry whose deflate stream is corrupt', async () => {

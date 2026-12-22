@@ -316,7 +316,7 @@ download only.** Nothing ships the converter for you, and the scaffold's
 | `OS_STORAGE_PREVIEW_MAX_SOURCE_MB` | `30` | Largest file sent for conversion, in MiB. A larger file stays download only. |
 | `OS_STORAGE_PREVIEW_MAX_PAGES` | `50` | Pages converted per file. Conversion time follows the page count, not the file size. |
 | `OS_STORAGE_PREVIEW_MAX_SHEET_ROWS` | `1000` | Rows of each sheet an `.xlsx` preview converts. A longer sheet is converted from a copy cut to these rows, and the preview says so. |
-| `OS_STORAGE_PREVIEW_MAX_WORKBOOK_ROWS` | `10000` | Rows of a whole `.xlsx` workbook a preview converts, across its sheets in order. |
+| `OS_STORAGE_PREVIEW_MAX_WORKBOOK_ROWS` | `10000` | Rows of a whole `.xlsx` workbook a preview converts, across its sheets in the order of their part numbers (`sheet1.xml`, `sheet2.xml`, …), not tab order. |
 | `OS_STORAGE_PREVIEW_TIMEOUT_SECONDS` | `25` | How long the app waits for one conversion. Keep it **below** the converter's `--api-timeout`: the converter answers its own timeout and a full queue with the same `503`, so the app's deadline must fire first for a slow file to be recorded as too slow rather than retried as busy. This is the real backstop: even with the page cap, LibreOffice may lay out the whole document before it exports the first pages, so a very long document ends here and stays download only. An `.xlsx` is cut to its first rows first (the two row settings), so a long sheet previews. |
 
 Set all three of URL, username and password, or none. A URL with credentials in

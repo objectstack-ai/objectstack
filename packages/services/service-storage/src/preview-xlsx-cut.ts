@@ -30,7 +30,8 @@
  * `maxWorkbookKeptBytes` across the workbook. Anything it does not understand (not a zip, a zip64 or
  * encrypted entry, a compression method other than stored or deflated, a
  * sheet without an unprefixed `<sheetData>`, an entry that fails to inflate,
- * the inflate cap, the kept-bytes cap) answers the original bytes with the reason, and the
+ * the inflate cap, the kept-bytes cap, a kept formula with no saved value
+ * when rows were cut) answers the original bytes with the reason, and the
  * conversion goes ahead on them as it did before this cut existed. It never
  * throws.
  */
@@ -42,7 +43,7 @@ const deflateRawAsync = promisify(deflateRaw);
 export interface XlsxCutLimits {
   /** Rows a sheet keeps, from its first. */
   maxSheetRows: number;
-  /** Rows the whole workbook keeps, across its sheets in order. */
+  /** Rows the whole workbook keeps, across its sheets in part-number order (not tab order). */
   maxWorkbookRows: number;
   /** Sheets that together inflate to at most this are not looked into. @default 2 MiB */
   smallSheetBytes?: number;
@@ -427,6 +428,22 @@ function rewrite(src: Buffer, entries: CentralEntry[], replaced: Map<CentralEntr
   return Buffer.concat([...parts, cdBytes, end]);
 }
 
+/**
+ * Whether a kept part has a cell with a formula (`<f`) and no saved value
+ * (`<v`). Excel, LibreOffice and WPS save one; some generators do not, and
+ * the converter then calculates over whatever rows the copy holds.
+ */
+export function hasFormulaWithoutValue(kept: Buffer): boolean {
+  const text = kept.toString('latin1');
+  if (!/<f[\s>/]/.test(text)) return false;
+  const cell = /<c\b[^>]*?(?:\/>|>([\s\S]*?)<\/c>)/g;
+  for (let m = cell.exec(text); m; m = cell.exec(text)) {
+    const inner = m[1];
+    if (inner && /<f[\s>/]/.test(inner) && !/<v[\s>]/.test(inner)) return true;
+  }
+  return false;
+}
+
 // ── The cut ─────────────────────────────────────────────────────────────────
 
 /** The copy of `source` a preview converts: see the module comment. Never throws. */
@@ -441,6 +458,7 @@ export async function cutXlsxForPreview(source: Buffer, limits: XlsxCutLimits): 
     const budget = { left: limits.maxInflatedBytes ?? DEFAULT_MAX_INFLATED_BYTES };
     let workbookLeft = limits.maxWorkbookRows;
     let keptLeft = limits.maxWorkbookKeptBytes ?? DEFAULT_MAX_WORKBOOK_KEPT_BYTES;
+    let unsavedFormula = false;
     const replaced = new Map<CentralEntry, Replacement>();
     for (const sheet of sheets) {
       const allowance = Math.max(0, Math.min(limits.maxSheetRows, workbookLeft));
@@ -449,12 +467,16 @@ export async function cutXlsxForPreview(source: Buffer, limits: XlsxCutLimits): 
       const kept = scan.finish();
       keptLeft -= kept.length;
       if (keptLeft < 0) throw new NotUnderstood('the workbook kept-bytes cap');
+      if (!unsavedFormula) unsavedFormula = hasFormulaWithoutValue(kept);
       workbookLeft -= Math.min(scan.rows, allowance);
       if (!scan.cut) continue;
       // Off the event loop: zlib's thread pool deflates the (capped) kept part.
       replaced.set(sheet, { data: await deflateRawAsync(kept), crc: crc32(kept), size: kept.length });
     }
     if (replaced.size === 0) return original();
+    // A formula with no saved value is recalculated by the converter over the
+    // kept rows only, which can show a wrong total: such a workbook is sent whole.
+    if (unsavedFormula) return original('formulas without saved values');
     return { bytes: rewrite(source, entries, replaced), cut: true, sheetsCut: replaced.size };
   } catch (err) {
     return original(err instanceof NotUnderstood ? err.message : `an unexpected error (${(err as Error)?.message ?? err})`);
