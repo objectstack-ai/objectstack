@@ -17,7 +17,7 @@
  * store is NEVER attached when it did not.
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { defineActionDescriptor } from '@objectstack/spec/automation';
 import { AutomationEngine } from './engine.js';
 import { AutomationServicePlugin } from './plugin.js';
@@ -330,5 +330,38 @@ describe('[ADR-0153 D7] the pull run record, wired by the plugin', () => {
         expect(opened[0]).toMatchObject({ status: 'failed', failure_reason: 'mapping_not_found' });
         // The boot close, then the run's own close.
         expect(updates.map((u) => u.data.status)).toEqual(['failed', 'failed']);
+    });
+
+    it("[ADR-0153 D6] a datasource pull asks the data engine's introspection about a column its rows leave empty", async () => {
+        const data = fakeDataEngine();
+        recordingSyncRuns(data);
+        const introspectDatasource = vi.fn(async () => ({
+            dialect: 'wh', introspectedAt: '', tables: { orders: { name: 'orders', columns: [{ name: 'ORDER_NO' }, { name: 'changed_at' }] } },
+        }));
+        Object.assign(data, { introspectDatasource });
+        const h = await runLifecycle({ manifestPhase: 'init', data });
+        const items: Record<string, Record<string, unknown>> = {
+            'mapping/orders_pull': {
+                name: 'orders_pull', targetObject: 'order_copy', mode: 'upsert', upsertKey: ['no'],
+                fieldMapping: [['id', 'no'], ['changed_at', 'changed_at'], ['amount', 'amount']].map(([source, target]) => ({ source, target })),
+                datasourceSource: { object: 'wh_order', watermark: { field: 'changed_at', start: '2026-01-01' }, deletePolicy: 'ignore' },
+            },
+            'object/order_copy': {
+                name: 'order_copy', managedBy: 'synced',
+                fields: { no: { type: 'text' }, changed_at: { type: 'datetime' }, amount: { type: 'number' } },
+            },
+            'object/wh_order': {
+                name: 'wh_order', datasource: 'wh', external: { remoteName: 'orders', columnMap: { ORDER_NO: 'id', AMT: 'amount' } },
+                fields: { changed_at: { type: 'datetime' }, amount: { type: 'number' } },
+            },
+            'datasource/wh': { name: 'wh', driver: 'com_vendor_wh', schemaMode: 'external' },
+        };
+        h.services.set('protocol', {
+            getMetaItem: async ({ type, name }: { type: string; name: string }) => ({ item: items[`${type}/${name}`] }),
+            findData: async () => ({ records: [{ id: 'W-1', changed_at: '2026-01-02T00:00:00.000Z', amount: null }] }),
+        });
+        await expect(h.plugin.pullConnectorSource({ mapping: 'orders_pull', context: { isSystem: true } }))
+            .rejects.toMatchObject({ reason: 'source_column_missing', message: expect.stringContaining("'AMT'") });
+        expect(introspectDatasource).toHaveBeenCalledWith('wh');
     });
 });

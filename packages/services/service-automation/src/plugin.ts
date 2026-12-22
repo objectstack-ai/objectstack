@@ -3,7 +3,7 @@
 import type { Plugin, PluginContext } from '@objectstack/core';
 import { installEgressGuard, type EgressPolicy } from '@objectstack/core/egress';
 import { RUNTIME_COMPATIBILITY_PACKAGE_ID, effectiveTenancyPosture, isServiceNotRegisteredError, resolveLocalizationContext, readOrganizationTextLocale, resolveUserAuthzGrants } from '@objectstack/core';
-import type { IClusterService, IJobService, IPubSub } from '@objectstack/spec/contracts';
+import type { IClusterService, IDataEngine, IJobService, IPubSub } from '@objectstack/spec/contracts';
 import { installedManifestsOf, type InstalledPackageSource } from '@objectstack/metadata-core';
 import type {
     Connector,
@@ -148,6 +148,7 @@ import {
 } from './flow-dispatch-key-package-backfill.js';
 import {
     pullConnectorSource,
+    type ConnectorPullDeps,
     type ConnectorPullOptions,
     type ConnectorPullProtocol,
     type ConnectorPullResult,
@@ -2012,6 +2013,7 @@ export class AutomationServicePlugin implements Plugin {
                 + 'and no run history is kept. Compose ObjectQLPlugin before AutomationServicePlugin.',
             );
         }
+        const introspect = this.datasourceIntrospectionOf(ctx);
         return pullConnectorSource(
             {
                 protocol,
@@ -2024,9 +2026,16 @@ export class AutomationServicePlugin implements Plugin {
                 // its job reads the mapping from that package.
                 mappingByPackage: mappingNameResolver(ctx),
                 ...(runs ? { runs } : {}),
+                ...(introspect ? { introspect } : {}),
             },
             opts,
         );
+    }
+
+    /** [ADR-0153 D6] The data engine's live introspection (`IDataEngine.introspectDatasource`), when it serves one. */
+    private datasourceIntrospectionOf(ctx: PluginContext): ConnectorPullDeps['introspect'] {
+        const engine = this.resolveDataEngine(ctx) as Pick<IDataEngine, 'introspectDatasource'> | undefined;
+        return typeof engine?.introspectDatasource === 'function' ? (datasource) => engine.introspectDatasource!(datasource) : undefined;
     }
 
     /**

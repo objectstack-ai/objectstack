@@ -16,7 +16,8 @@
  * what the caller may conclude from it (D3's absence mark).
  *
  * The reader writes nothing and commits nothing. The caller
- * (`./connector-pull.ts`) writes each page as it is handed over and commits
+ * (`./connector-pull.ts`) writes each page as it is handed over, or holds it
+ * until the drift judgment (D6) lets it, and commits
  * once, after the last one, so a page refused here leaves the read position
  * where it was, and the keyed upsert makes the next pull's re-read harmless.
  *
@@ -75,6 +76,8 @@ export interface ConnectorPageReadInit {
     /** The mapping's `upsertKey`: what tells one record from another across pages. */
     matchFields: readonly string[];
     refuse: Refuse;
+    /** Whether the pages handed over so far are still unwritten; absent, each was written before the next is read. */
+    unwritten?(): boolean;
 }
 
 export const isPlainObject = (v: unknown): v is Rec => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -102,9 +105,11 @@ function atPath(value: unknown, path: string): unknown {
 /**
  * What a refusal at `page` leaves behind, as the sentence that ends it: the
  * first page is refused before anything is written, a later one after the pages
- * before it were.
+ * before it were, unless they are `unwritten`: held back by the drift judgment
+ * (`./source-drift.ts`).
  */
-export function leftBehind(page: number): string {
+export function leftBehind(page: number, unwritten = false): string {
+    if (page > 1 && unwritten) return `The pull stopped at page ${page}, and nothing was written.`;
     return page === 1
         ? 'Nothing was written.'
         : `The pull stopped at page ${page}: the rows of the pages before it stay written, no read position was stored, `
@@ -157,7 +162,7 @@ function judgeInput(init: ConnectorPageReadInit, input: Rec, added: Array<{ what
     init.refuse(
         'VALIDATION_ERROR', 400, 'input_schema_mismatch',
         `Mapping "${init.mapping}": input for '${init.at}' does not match the action's inputSchema — `
-        + `${verdict.violations}. ${page === 1 ? 'Nothing was pulled.' : leftBehind(page)} Fix connectorSource.input so it satisfies the inputSchema `
+        + `${verdict.violations}. ${page === 1 ? 'Nothing was pulled.' : leftBehind(page, init.unwritten?.())} Fix connectorSource.input so it satisfies the inputSchema `
         + 'GET /api/v1/automation/connectors lists for this action.'
         + (verdict.textForScalar
             ? ' A text value for an integer, number or boolean parameter is not converted: write it in '
@@ -227,7 +232,7 @@ export async function* readConnectorPages(init: ConnectorPageReadInit): AsyncGen
             const status = isPlainObject(result) ? result.status : undefined;
             return refuse(
                 'EXTERNAL_SERVICE_ERROR', 502, 'upstream_not_ok',
-                `Mapping "${mapping}": ${at} answered ok:false${status === undefined ? '' : ` (status ${String(status)})`}. ${leftBehind(page)}`
+                `Mapping "${mapping}": ${at} answered ok:false${status === undefined ? '' : ` (status ${String(status)})`}. ${leftBehind(page, init.unwritten?.())}`
                 + (page > 1 && paging && paging.style !== 'none' && paging.nextPath === undefined
                     ? ' If the source answers an error for a page past its last one, name its "more pages" marker as paging.nextPath, '
                         + 'so the pull stops at the last page.'
@@ -239,14 +244,14 @@ export async function* readConnectorPages(init: ConnectorPageReadInit): AsyncGen
             return refuse(
                 'INTEGRATION_ERROR', 502, 'records_not_array',
                 `Mapping "${mapping}": ${at}'s result holds ${shapeOf(records)} at "${init.recordsPath}", `
-                + `not an array of records; point connectorSource.recordsPath at the array. ${leftBehind(page)}`,
+                + `not an array of records; point connectorSource.recordsPath at the array. ${leftBehind(page, init.unwritten?.())}`,
             );
         }
         const badAt = records.findIndex((r) => !isPlainObject(r));
         if (badAt >= 0) {
             return refuse(
                 'INTEGRATION_ERROR', 502, 'record_not_object',
-                `Mapping "${mapping}": record ${badAt} at "${init.recordsPath}" is ${shapeOf(records[badAt])}, not an object. ${leftBehind(page)}`,
+                `Mapping "${mapping}": record ${badAt} at "${init.recordsPath}" is ${shapeOf(records[badAt])}, not an object. ${leftBehind(page, init.unwritten?.())}`,
             );
         }
         const next = !paging || paging.style === 'none' || paging.nextPath === undefined ? undefined : atPath(result, paging.nextPath);
@@ -265,7 +270,7 @@ export async function* readConnectorPages(init: ConnectorPageReadInit): AsyncGen
                     return refuse(
                         'INTEGRATION_ERROR', 502, 'paging_not_advancing',
                         `Mapping "${mapping}": ${at} answered ${asked} with the same ${records.length} record(s) as an `
-                        + `earlier page, so the read would never end. ${leftBehind(page)} Check that the source pages by the query `
+                        + `earlier page, so the read would never end. ${leftBehind(page, init.unwritten?.())} Check that the source pages by the query `
                         + `parameter '${param}'`
                         + (paging.style === 'cursor' ? '.' : '; if it answers its last page again for a page past the end, name its "more pages" '
                             + 'marker as paging.nextPath.'),
@@ -284,7 +289,7 @@ export async function* readConnectorPages(init: ConnectorPageReadInit): AsyncGen
                 return refuse(
                     'INTEGRATION_ERROR', 502, 'paging_cursor_invalid',
                     `Mapping "${mapping}": ${at}'s result holds ${shapeOf(next)} at paging.nextPath "${paging.nextPath}", `
-                    + `not a cursor (a text or a number); point nextPath at the next cursor's value. ${leftBehind(page + 1)}`,
+                    + `not a cursor (a text or a number); point nextPath at the next cursor's value. ${leftBehind(page + 1, init.unwritten?.())}`,
                 );
             }
             const key = cursorKey(next);
@@ -292,7 +297,7 @@ export async function* readConnectorPages(init: ConnectorPageReadInit): AsyncGen
                 return refuse(
                     'INTEGRATION_ERROR', 502, 'paging_cursor_repeated',
                     `Mapping "${mapping}": ${at} answered a next cursor it had already answered at paging.nextPath "${paging.nextPath}", `
-                    + `so the read would never end. ${leftBehind(page + 1)} Check that the source reads its cursor from the query `
+                    + `so the read would never end. ${leftBehind(page + 1, init.unwritten?.())} Check that the source reads its cursor from the query `
                     + `parameter '${paging.param}'.`,
                 );
             }
@@ -306,7 +311,7 @@ export async function* readConnectorPages(init: ConnectorPageReadInit): AsyncGen
             return refuse(
                 'INTEGRATION_ERROR', 502, 'paging_not_advancing',
                 `Mapping "${mapping}": ${at} answered ${param}=${String(position)} with no records while paging.nextPath "${paging.nextPath}" `
-                + `says there are more, so the read would never end. ${leftBehind(page)} Point nextPath at the value the source leaves `
+                + `says there are more, so the read would never end. ${leftBehind(page, init.unwritten?.())} Point nextPath at the value the source leaves `
                 + 'empty or false on its last page.',
             );
         }

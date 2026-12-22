@@ -269,12 +269,26 @@ Complete, production-grade integration with external systems. Includes authentic
 >   its pages are read. A record that moves onto a page already read is not read, the
 >   position is committed past it, and no later incremental pull asks for it. A full pull
 >   can mark that record deleted (`_sync_deleted_at`) although it is live, until the next
->   full pull reads it. Sorting newest first by the watermark field avoids this for a
->   record changed during the read. It does not for one **removed** at the source: every
->   later record moves up one, in any order.
+>   full pull reads it. For a record **changed** during the read, an incremental pull
+>   avoids this when the source sorts newest first by the watermark field, and a full
+>   pull when it sorts by a field that never changes, such as the id. No order avoids it
+>   for one **removed** at the source: every later record moves up one.
 > - ⚠️ **Without `paging`, one response per pull.** A paged endpoint then yields its first
 >   page only, and an incremental pull over a newest-first one commits a position past
 >   the pages it never read. Declare `paging` for every endpoint that pages.
+> - **Drift — a field the source dropped refuses the pull.** Every source field
+>   `fieldMapping` reads (each name a `join` lists; none for `constant`) is judged before
+>   the first write, and one that is gone refuses the whole pull (`source_column_missing`)
+>   with nothing written, marked or committed. An `openapi` operation is judged on every
+>   pull, before the call, by the response its document declares at `recordsPath`. A
+>   document that leaves the record's shape open there (an unresolved `$ref`, `allOf`,
+>   `anyOf`, `oneOf`, `additionalProperties`) is judged by its records instead, as a
+>   `rest` action is: on **full** pulls only, where a field no record carries is gone.
+>   `connector-openapi`'s `scripts/normalize-openapi.mts` writes a dereferenced document.
+>   Pages are held unwritten until every mapped field has been seen on a record. An
+>   incremental pull is not judged by its records, and its `sys_sync_run` row says
+>   `drift: unjudged, incremental pull`. The source field that fills `upsertKey` stays a
+>   row error on each record that lacks it.
 > - **A `job` drives the pull.** The binding alone moves no rows: a `job` whose
 >   `pull: { mapping }` names the mapping pulls it on the job's `schedule` — no code, a
 >   run form of its own, refused beside `body` or `handler`. `defineStack` (and so

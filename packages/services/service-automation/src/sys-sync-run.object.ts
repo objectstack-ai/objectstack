@@ -274,6 +274,16 @@ export const SysSyncRun = ObjectSchema.create({
       description: "Source rows in the job's organization whose watermark field is NULL, which no read window holds: counted by a datasource pull, empty for a connector source. Through a plugin driver's row cap, a count above the cap is recorded as the cap plus one: more than the cap.",
     }),
 
+    // [ADR-0153 D6] Whether the mapped source fields were judged.
+    drift: Field.text({
+      label: 'Source Columns Check',
+      required: false,
+      readonly: true,
+      maxLength: 64,
+      group: 'Outcome',
+      description: "Whether the pull judged that the source still has every field its mapping reads: 'judged' (they are all there), or 'unjudged, …' with the reason: 'incremental pull' (a connector pull that read only what changed, from a source that declares no response shape), 'no rows read', or 'columns not readable' (neither a read nor the driver's introspection could say). Empty when the pull failed; one that found a field gone fails with the reason source_column_missing.",
+    }),
+
     watermark_field: Field.text({
       label: 'Watermark Field',
       required: false,

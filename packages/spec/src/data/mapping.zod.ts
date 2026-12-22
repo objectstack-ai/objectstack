@@ -590,7 +590,8 @@ export const MappingSchema = lazySchema(() => strictObject({
         'Dot path, within the action\'s result, to the next cursor (`cursor`, where it is required) or to '
         + 'the "more pages" marker (`page` / `offset`, optional: without it a pull stops at the first page '
         + 'that carries no records). Absent, null, false or empty text there ends the read, so a misspelt path '
-        + 'reads as a source with one page. Refused beside `none`',
+        + 'reads as a source with one page, and a full pull that marks deletes then marks every row past that page, '
+        + 'until a later pull reads the row again. Refused beside `none`',
       ),
     }).superRefine((paging, ctx) => {
       if (paging.style === 'none') {
@@ -629,15 +630,19 @@ export const MappingSchema = lazySchema(() => strictObject({
       + 'a page again is refused, never read for ever. `cursor` is the safe style where the source has one: '
       + 'the list of a `page` or `offset` source can shift while it is read, and a record that moves onto a page '
       + 'already read is not read. The position is committed past it, so no later incremental pull asks for it, '
-      + 'and a full pull can mark it deleted, although it is live, until the next full pull reads it. Sorting '
-      + 'newest first by the watermark field avoids that for a record changed during the read, not for one '
-      + 'removed at the source: a removal shifts the later pages in any order. Omitted ⇒ a pull reads one response and does not treat it as complete',
+      + 'and a full pull can mark it deleted, although it is live, until the next full pull reads it. For a '
+      + 'record changed during the read, an incremental pull avoids that when the source sorts newest first by the '
+      + 'watermark field, and a full pull when it sorts by a field that never changes, such as the id. No order '
+      + 'avoids it for a record removed at the source: a removal shifts the later pages. Omitted ⇒ a pull reads one response and does not treat it as complete',
     ),
     ...sourceDeleteFields(),
   }).optional().describe(
     'Pull binding: the rest/openapi connector this mapping pulls rows from (one-way, full or '
     + 'timestamp-incremental; a `job` sets the cadence). Pulled when a job drives it — a `job` whose '
-    + '`pull: { mapping }` names this mapping, on the job\'s schedule; the binding alone moves no rows',
+    + '`pull: { mapping }` names this mapping, on the job\'s schedule; the binding alone moves no rows. A '
+    + 'source field `fieldMapping` reads that is gone refuses the whole pull before it writes '
+    + '(`source_column_missing`): judged by the response an `openapi` document declares, otherwise by the '
+    + 'records of a full pull, never of an incremental one',
   ),
 
   /**
@@ -706,7 +711,9 @@ export const MappingSchema = lazySchema(() => strictObject({
   }).optional().describe(
     'Pull binding: the federated object this mapping pulls rows from (one-way; a `job` sets the cadence), '
     + 'read in windows cut on `watermark.field`. Exclusive with `connectorSource`. Pulled when a job drives '
-    + 'it — a `job` whose `pull: { mapping }` names this mapping; the binding alone moves no rows',
+    + 'it — a `job` whose `pull: { mapping }` names this mapping; the binding alone moves no rows. A '
+    + 'mapped column the remote table no longer has refuses the whole pull before it writes '
+    + '(`source_column_missing`)',
   ),
 
   // `extractQuery`, `errorPolicy` and `batchSize` were removed in 17.0.0

@@ -37,9 +37,13 @@ export function startingPosition(
     return Number.isFinite(number) ? number : undefined;
 }
 
-/** Where a position's ceiling is: the instant the read began, as a target field of `type` stores it, or none. */
+/**
+ * Where a position's ceiling is, as a target field of `type` stores it, or
+ * none: the start of the whole second the read began in, because a source that
+ * stamps whole seconds stamps a change made later in that second with its start.
+ */
 function ceilingOf(type: unknown, readBegan: string): string | undefined {
-    if (type === 'datetime') return readBegan;
+    if (type === 'datetime') return `${readBegan.slice(0, 19)}.000Z`;
     return type === 'date' ? readBegan.slice(0, 10) : undefined;
 }
 
@@ -52,7 +56,7 @@ function ceilingOf(type: unknown, readBegan: string): string | undefined {
  * read can be changed while later pages are read, and one of those pages can
  * carry a record changed later still. Committed past the first change, the
  * position would never ask for it again. Every change made after `readBegan`
- * is at or above the ceiling, so the next pull reads it, whatever the paging
+ * is stamped at or above the ceiling, so the next pull reads it, whatever the paging
  * style or the order the source sends. The unpaged read has the same gap,
  * between the call and the answer, and takes the same ceiling.
  *

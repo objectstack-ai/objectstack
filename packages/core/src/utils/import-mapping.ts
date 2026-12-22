@@ -151,6 +151,18 @@ function partsHint(objectSchema: unknown): string {
 
 const first = (v: string | string[]): string => (Array.isArray(v) ? v[0] : v);
 
+/**
+ * Every source name ONE `fieldMapping[]` entry reads, as
+ * {@link applyMappingToRows} reads it: `join` reads each name it lists,
+ * `constant` reads none, and every other transform reads the first. A name is
+ * one literal key of the row, never a path into it.
+ */
+export function importMappingEntrySources(entry: MappingArtifactLike['fieldMapping'][number]): string[] {
+    if (entry.transform === 'constant') return [];
+    if (entry.transform !== 'join') return [first(entry.source)];
+    return Array.isArray(entry.source) ? entry.source : [entry.source];
+}
+
 /** What {@link applyMappingToRows} needs beyond the rows and the artifact. */
 export interface ApplyMappingOptions {
     /**
@@ -262,8 +274,7 @@ export function applyMappingToRows(
                     break;
                 }
                 case 'join': {
-                    const sources = Array.isArray(entry.source) ? entry.source : [entry.source];
-                    write(first(entry.target), sources
+                    write(first(entry.target), importMappingEntrySources(entry)
                         .map((s) => row[s])
                         .filter((v) => v !== undefined && v !== null && v !== '')
                         .join(sep));

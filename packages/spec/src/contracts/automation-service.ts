@@ -1432,7 +1432,8 @@ export interface ConnectorSourcePullConnectorResult extends ConnectorSourcePullR
      * The incremental half, when the mapping's `connectorSource.watermark` is
      * declared: `from` is the starting point sent as `query[param]` (the
      * position the latest committed pull of the mapping stored: the highest
-     * value it wrote to `target`), `undefined` when none is stored.
+     * value it wrote to `target`, or on a date or datetime target the start of
+     * its read when that is earlier), `undefined` when none is stored.
      */
     watermark?: { field: string; target: string; param: string; from: unknown };
 }

@@ -1,10 +1,29 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect } from 'vitest';
-import { applyMappingToRows, refuseUnknownMappingTargets, type MappingArtifactLike } from './import-mapping';
+import { applyMappingToRows, importMappingEntrySources, refuseUnknownMappingTargets, type MappingArtifactLike } from './import-mapping';
 
 const artifact = (fieldMapping: MappingArtifactLike['fieldMapping']): MappingArtifactLike => ({
     name: 'm', targetObject: 'o', fieldMapping,
+});
+
+describe('importMappingEntrySources — the row keys one entry reads', () => {
+    it.each<[string, MappingArtifactLike['fieldMapping'][number], string[]]>([
+        ['no transform', { source: 'A', target: 'a' }, ['A']],
+        ['a dotted name is one key', { source: 'A.B', target: 'a' }, ['A.B']],
+        ['a list read as its first name', { source: ['A', 'B'], target: 'a', transform: 'map' }, ['A']],
+        ['split', { source: 'A', target: ['a', 'b'], transform: 'split' }, ['A']],
+        ['join', { source: ['A', 'B'], target: 'a', transform: 'join' }, ['A', 'B']],
+        ['join of one', { source: 'A', target: 'a', transform: 'join' }, ['A']],
+        ['constant', { source: 'A', target: 'a', transform: 'constant', params: { value: 1 } }, []],
+    ])('%s', (_name, entry, read) => {
+        expect(importMappingEntrySources(entry)).toEqual(read);
+        // The pipeline reads those keys and no other.
+        const asked = new Set<string>();
+        const row = new Proxy({}, { get: (_t, key) => { asked.add(String(key)); return 'x'; } });
+        applyMappingToRows([row], artifact([entry]));
+        expect([...asked]).toEqual(read);
+    });
 });
 
 describe('applyMappingToRows — transform semantics', () => {

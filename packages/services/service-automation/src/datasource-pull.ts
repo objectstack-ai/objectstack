@@ -76,7 +76,8 @@
  * An incremental source under `'mark'` with no `deletedField` is refused
  * before anything is read (`delete_policy_unhonourable`), as its parse is.
  *
- * Drift (D6) is a later change.
+ * Drift (D6): the mapped columns are judged against the remote table on the
+ * first rows read, before they are written (`./source-drift.ts`).
  *
  * ## Every read names its own `limit`
  *
@@ -124,6 +125,7 @@ import {
 import { refuseBlankMatchKeys } from './connector-pull.js';
 import { ConnectorPullError, type ConnectorPullRefusalReason } from './pull-refusal.js';
 import { carriesSyncProvenanceColumns, mappedSyncProvenanceTarget, stampSyncProvenance } from './sync-provenance-stamp.js';
+import { DatasourceDriftJudge, mappedSourceFields, type SyncDriftNote } from './source-drift.js';
 import { SyncDeleteMarker, syncDeletePolicyOf, syncDeletePolicyRefusal, type SyncDeletesNote } from './sync-delete-mark.js';
 
 /** [ADR-0153 D3] What one pull did about deletes: the run record's `deletes` and counts. */
@@ -153,6 +155,8 @@ export interface DatasourcePullResult {
     pulled: number;
     /** [ADR-0153 D3] What the run did about deletes. */
     deletes: SyncPullDeletes;
+    /** [ADR-0153 D6] Whether the mapped source columns were judged. */
+    drift: SyncDriftNote;
     /**
      * The import runner's counters for every batch, summed. `results` holds at
      * most {@link REFUSED_ROW_SAMPLE} refused rows, never one result per row read.
@@ -428,7 +432,19 @@ export async function pullDatasourceSource(
         .map((entry) => single(entry.target));
     const numberKeyFields = [...new Set([...matchFields, ...keyCopies])].filter((name): name is string =>
         name !== undefined && NUMERIC_VALUE_TYPES.has(String(fieldOf(target, name)?.type)));
+    // [D6] The mapped columns, judged on the first rows before they are written.
+    const drift = new DatasourceDriftJudge({
+        mapping, object: sourceObject, source, external, datasource, readPath,
+        fields: mappedSourceFields(artifact),
+        readOne: (where) => {
+            const parts = [scope, where].filter((p): p is SyncWindowQuery['where'] => p !== undefined);
+            return find({ where: (parts.length === 1 ? parts[0] : { $and: parts }) as SyncWindowQuery['where'], limit: 1 });
+        },
+        introspect: deps.introspect,
+        logger, refuse,
+    });
     const write = async (rows: Rec[]): Promise<boolean[]> => {
+        await drift.judge(rows);
         const applied = applyMappingToRows(rows, artifact, { objectSchema: target, trimWhitespace });
         if (!applied.ok) {
             return refuse(applied.code, applied.status, 'mapping_apply_refused', `Mapping "${mapping}": ${applied.error}`);
@@ -482,9 +498,14 @@ export async function pullDatasourceSource(
         + `windows on ${wmName} from ${JSON.stringify(spellCanon(kind, from))}, `
         + `${resumed ? `the position run ${resumed} committed` : ds.full === true ? 'watermark.start: full: true' : 'watermark.start'})`,
     );
-    const report = await readSourceInWindows(windowSource, { find, write, commit }, {
-        path: readPath, from, pageSize,
-    });
+    let report: Awaited<ReturnType<typeof readSourceInWindows>>;
+    try {
+        report = await readSourceInWindows(windowSource, { find, write, commit }, { path: readPath, from, pageSize });
+    } catch (error) {
+        // [D6] The first read already names the watermark column, so a gone one fails there.
+        await drift.judgeFailedRead(error, wmName);
+        throw error;
+    }
 
     // [D2 invariant 11, D3] The read reached its end: count the rows no window
     // holds, then judge deletes by absence on a full run.
@@ -516,6 +537,7 @@ export async function pullDatasourceSource(
         pulled: report.read,
         summary,
         deletes: { note, marked: marker.marked, cleared: marker.cleared, skippedNullWatermark },
+        drift: drift.note,
     };
 }
 

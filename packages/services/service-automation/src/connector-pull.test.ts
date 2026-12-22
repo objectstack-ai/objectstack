@@ -543,7 +543,7 @@ describe('a failed pull logs one warn line naming the mapping and the reason', (
     });
 
     it('CONTROL: a pull that succeeds logs no warn line', async () => {
-        const h = harness({ result: { status: 200, ok: true, body: [{ id: 'c1', name: 'Ada' }] } });
+        const h = harness({ result: { status: 200, ok: true, body: [{ id: 'c1', name: 'Ada', updated_at: '2026-01-02' }] } });
         const { warns } = recording(h);
         const res = await pullConnectorSource(h.deps, { mapping: 'crm_contacts' });
         expect(res.pulled).toBe(1);

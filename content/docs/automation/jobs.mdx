@@ -395,6 +395,35 @@ export const OrdersPullJob = defineJob({
   registered or the metadata read failed). A `synced`
   target that declares `systemFields: false` has none of these columns, and its
   rows are written without them.
+- **A field the source dropped refuses the whole run.** Every source field
+  `fieldMapping` reads is checked before the first write. One that is gone fails
+  the run with `source_column_missing`, naming the field: no row is written or
+  marked and the read position stays. Without the check the run would succeed and
+  every copied row would keep its old value. Restore the field or change the
+  mapping, and the next run carries on. What is checked depends on the source:
+  - **`datasourceSource`**: the remote table, a view included. A column that
+    is empty on every row of the first batch costs one more one-row read, to tell
+    an empty column from a missing one. Through a plugin driver that read proves
+    nothing, so the run asks the driver to list the tables' columns instead, once
+    per run; on a large warehouse that can take seconds, which counts on a job
+    that runs every few minutes.
+  - **`openapi` connector**: the response its document declares for the
+    operation, on every run and before the call. The document has to be
+    dereferenced: with a `$ref`, `allOf`, `anyOf` or `oneOf` on the way to a
+    record, or `additionalProperties`, the run is checked by its records instead,
+    as below. The connector's `scripts/normalize-openapi.mts` writes a
+    dereferenced document.
+  - **`rest` connector**: the records, on full runs only (no `watermark`, or no
+    read position stored yet). A field no record carries is gone; a field left out
+    of some records is ordinary data, and so is one sent as `null`. This is known
+    only after the last page, so pages are held in memory until every mapped field
+    has been seen, usually on the first one. A source that leaves out empty fields
+    can hold a whole run: about 35 to 200 MB for 100,000 records of 10 to 60
+    fields. Past 100,000 records the run logs one warning naming the field. Have
+    such a source send `null`. The field that fills `upsertKey` is not checked
+    here: records without it are refused one by one.
+
+  A run that could not check says so in its record (`drift`, below).
 - **How a run is recorded.** A pull the platform refuses — the mapping is gone,
   the job's package reaches no one mapping of that name, the connector is degraded, the input breaks the read action's declared
   `inputSchema`, the upstream answered `ok: false` — rejects, so the
@@ -408,7 +437,8 @@ export const OrdersPullJob = defineJob({
   job started), where it read from and from which position,
   the rows read, created, updated, refused and marked deleted, what it did about
   deletes (`deletes`: `judged`, `by deletedField`, `ignored`, or `unjudged, …`
-  with the reason), the source rows with a NULL watermark
+  with the reason), whether it checked the source's fields (`drift`: `judged`, or
+  `unjudged, …` with the reason), the source rows with a NULL watermark
   (`skipped_null_watermark`, a datasource source only), the position it
   committed, and how it ended (`completed`, `degraded` or `failed` with the refusal's reason).
   A pull still `running` when the server stopped is closed `failed`
