@@ -76,7 +76,7 @@ import { withRefusalAudit } from './protocol-refusal-audit.js';
 import { captureStoredExpressionChange, fillStoredExpressionChange } from './protocol-stored-expression-fill.js';
 import type { RuntimeAuthoringIssue } from './runtime-authoring-gate.js';
 import type { ProtocolHost } from './protocol-host.js';
-import { disabledRowHoldersRefusal, packagelessHolderRefusal, packagelessRowHeldBaseAddress } from './protocol-save.js';
+import { disabledDraftAddressRefusal, disabledRowHoldersRefusal, packagelessHolderRefusal, packagelessRowHeldBaseAddress } from './protocol-save.js';
 import { countedRowHolders, shippedByCountedPackage, soleEnabledRowHolder } from './protocol-enabled-holders.js';
 import { ownItemHoldersRefusal } from './protocol-meta-item-face.js';
 import { PACKAGE_SLOTTED_STORE_TYPES, isPlatformRecordRow } from '@objectstack/metadata';
@@ -867,6 +867,15 @@ export class ProtocolDiffDeleteLoadFacet {
                     );
                     if (holderRefusal) {
                         addressRefusal = holderRefusal;
+                        throw addressRefusal;
+                    }
+                    // [#42826] …and, of a type the registry does not read by
+                    // package, the discard of a disabled package's draft.
+                    const disabledRefusal = draftAddress?.kind === 'draft'
+                        ? disabledDraftAddressRefusal(host, 'delete', request.type, request.name, draftAddress.key)
+                        : undefined;
+                    if (disabledRefusal) {
+                        addressRefusal = disabledRefusal;
                         throw addressRefusal;
                     }
                     // [#41357, #34402 ruling A 7666203447, ADR-0150 D3] …and the

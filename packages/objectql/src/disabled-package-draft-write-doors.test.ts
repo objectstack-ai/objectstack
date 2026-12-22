@@ -1,0 +1,233 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#42826, ADR-0150 D3] The write doors naming no package, over a name whose
+ * only draft is a DISABLED package's, on a real engine and registry over an
+ * in-memory store. The reads withhold that draft (`?state=draft` answers
+ * `NO_DRAFT`, `?preview=draft` the published item), so no door may write it:
+ *
+ *  - beside the environment's own published row, the draft save writes the
+ *    environment's own draft, the discard finds none and the per-item publish
+ *    answers `NO_DRAFT`, as without the disabled package;
+ *  - with no published row, or the disabled package's own, the draft save and
+ *    the discard are refused `409` with the `?package=` remedy.
+ *
+ * FROM (`main` a9696c4d): each wrote, promoted or removed the hidden draft.
+ *
+ * Open, and not pinned here: the per-item publish of the second state, for a
+ * type the registry does not read by package.
+ */
+
+import { randomUUID } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
+import { SysMetadataAuditObject, SysMetadataCommitObject, SysMetadataHistoryObject, SysMetadataObject } from '@objectstack/metadata-core';
+import { ObjectQL } from './engine.js';
+
+const OFF = 'com.acme.off';
+const ON = 'com.acme.on';
+const NAME = 'acmeoff_thing';
+
+/** In-memory driver, copied from `environment-overlay-five-types.test.ts`; equality-only WHERE. */
+function makeMemoryDriver(stores: Map<string, Map<string, Record<string, unknown>>>) {
+    const storeFor = (obj: string) => {
+        let s = stores.get(obj);
+        if (!s) { s = new Map(); stores.set(obj, s); }
+        return s;
+    };
+    // `$and` / `$or` are conjoined WITH their sibling keys, the way a real
+    // driver ANDs them.
+    const matchesWhere = (row: Record<string, unknown>, where: any): boolean => {
+        if (!where || typeof where !== 'object') return true;
+        for (const [k, v] of Object.entries(where)) {
+            if (k === '$and' && Array.isArray(v)) {
+                if (!v.every((w: any) => matchesWhere(row, w))) return false;
+                continue;
+            }
+            if (k === '$or' && Array.isArray(v)) {
+                if (!v.some((w: any) => matchesWhere(row, w))) return false;
+                continue;
+            }
+            if (k.startsWith('$')) continue;
+            const rowVal = row[k];
+            // [#24371] The by-name read's both-spellings `type: { $in: [...] }`.
+            if (v && typeof v === 'object' && Array.isArray((v as any).$in)) {
+                if (!(v as any).$in.includes(rowVal === undefined ? null : rowVal)) return false;
+                continue;
+            }
+            const expected = (v && typeof v === 'object' && '$eq' in (v as any)) ? (v as any).$eq : v;
+            const a = rowVal === undefined ? null : rowVal;
+            const b = expected === undefined ? null : expected;
+            if (a !== b) return false;
+        }
+        return true;
+    };
+    const driver: any = {
+        name: 'memory', version: '0.0.0', supports: {} as any,
+        async connect() {}, async disconnect() {}, async checkHealth() { return true; },
+        async execute() { return null; },
+        async find(object: string, ast: any) {
+            const rows = Array.from(storeFor(object).values()).filter((r) => matchesWhere(r, ast?.where));
+            // The caller's bound, after the filter, by presence (`check:objectql-double-limit`).
+            return typeof ast?.limit === 'number' ? rows.slice(0, ast.limit) : rows;
+        },
+        async findOne(object: string, ast: any) {
+            for (const r of storeFor(object).values()) if (matchesWhere(r, ast?.where)) return r;
+            return null;
+        },
+        async create(object: string, data: Record<string, unknown>) {
+            // Unique across boots: a restart is a new driver over the same stores.
+            const id = (data.id as string) ?? `r_${randomUUID()}`;
+            const row = { ...data, id };
+            storeFor(object).set(id, row);
+            return row;
+        },
+        async update(object: string, id: string, data: Record<string, unknown>) {
+            const s = storeFor(object);
+            const cur = s.get(id);
+            if (!cur) throw new Error(`not found: ${object}/${id}`);
+            const updated = { ...cur, ...data, id };
+            s.set(id, updated);
+            return updated;
+        },
+        async upsert(object: string, data: Record<string, unknown>) {
+            const id = data.id as string | undefined;
+            if (id && storeFor(object).has(id)) return this.update(object, id, data);
+            return this.create(object, data);
+        },
+        async delete(object: string, id: string) { return storeFor(object).delete(id); },
+        async count(object: string, ast: any) { return (await this.find(object, ast)).length; },
+        async bulkCreate(object: string, rows: Record<string, unknown>[]) {
+            return Promise.all(rows.map((r) => this.create(object, r)));
+        },
+        async bulkUpdate() { return []; }, async bulkDelete() {},
+        async beginTransaction() { return { commit: async () => {}, rollback: async () => {} }; },
+        async commit() {}, async rollback() {},
+    };
+    return driver;
+}
+
+type Row = Record<string, unknown>;
+type Stores = Map<string, Map<string, Row>>;
+
+const BODIES: Record<string, (label: string) => Row> = {
+    app: (label) => ({ name: NAME, label }),
+    view: (label) => ({ name: NAME, label, object: 'acmeoff_task', viewKind: 'list', columns: [{ field: 'name', label: 'Name' }] }),
+    action: (label) => ({ name: NAME, label, objectName: 'acmeoff_task', type: 'url', target: 'https://example.com' }),
+    position: (label) => ({ name: NAME, label }),
+    doc: (label) => ({ name: NAME, label, content: label }),
+};
+/** Types the registry does not read by package. */
+const NOT_BY_PACKAGE = ['view', 'action', 'position', 'doc'];
+
+type Seed = readonly [label: string, state: 'active' | 'draft', packageId: string | null];
+
+/** Rows stored first, then a boot that hydrates them, then the disable. */
+async function arrange(type: string, seeds: readonly Seed[]) {
+    const rows = new Map<string, Row>();
+    for (const [label, state, packageId] of seeds) {
+        rows.set(label, {
+            id: label, type, name: NAME, state, package_id: packageId, bundle_member: null, version: 1,
+            metadata: JSON.stringify(BODIES[type](label)), checksum: `sha-${label}`, organization_id: null, environment_id: null,
+        });
+    }
+    const stores: Stores = new Map([['sys_metadata', rows]]);
+    const engine = new ObjectQL();
+    engine.registerDriver(makeMemoryDriver(stores), true);
+    await engine.init();
+    for (const o of [SysMetadataObject, SysMetadataHistoryObject, SysMetadataAuditObject, SysMetadataCommitObject]) {
+        engine.registry.registerObject(o as any, 'test-package');
+    }
+    engine.registry.registerObject({ name: 'acmeoff_task', label: 'Task', fields: { name: { type: 'text', label: 'Name' } } } as any, 'test-package');
+    for (const [id, namespace] of [[OFF, 'acmeoff'], [ON, 'acmeon']]) {
+        engine.registry.installPackage({ id, name: namespace, version: '1.0.0', namespace, type: 'app' } as any, 'authored');
+    }
+    const protocol = new ObjectStackProtocolImplementation(engine, () => new Map(), 'env_prod') as any;
+    await protocol.loadMetaFromDb();
+    engine.registry.disablePackage(OFF);
+    const stored = () => [...rows.values()].filter((r) => r.name === NAME)
+        .map((r) => `${r.state}:${JSON.parse(String(r.metadata)).label}@${r.package_id ?? 'null'}`).sort();
+    const at = { type, name: NAME };
+    return {
+        engine, stored,
+        save: (packageId?: string) => protocol.saveMetaItem({ ...at, item: BODIES[type]('new'), mode: 'draft', ...(packageId ? { packageId } : {}) }),
+        publish: () => protocol.publishMetaItem(at),
+        discard: (packageId?: string) => protocol.deleteMetaItem({ ...at, state: 'draft', ...(packageId ? { packageId } : {}) }),
+        readDraft: () => protocol.getMetaItem({ ...at, state: 'draft' }),
+        preview: () => protocol.getMetaItem({ ...at, previewDrafts: true }),
+    };
+}
+
+const HIDDEN: Seed = ['hidden', 'draft', OFF];
+
+async function refused(run: () => Promise<unknown>): Promise<{ status?: number; code?: string; message: string }> {
+    return run().then(() => { throw new Error('expected a refusal, but the call resolved'); }, (error) => error);
+}
+
+describe('[#42826] beside the environment\'s own published row, a disabled package\'s only draft is no draft address', () => {
+    it.each(['app', ...NOT_BY_PACKAGE])('%s: the reads show no draft; the save writes the environment\'s own draft, the discard and the publish find none', async (type) => {
+        const live: Seed = ['live', 'active', null];
+        const before = [`active:live@null`, `draft:hidden@${OFF}`];
+
+        const d = await arrange(type, [live, HIDDEN]);
+        expect(await refused(d.readDraft)).toMatchObject({ status: 404, code: 'NO_DRAFT' });
+        expect((await d.preview()).item).toMatchObject({ label: 'live' });
+        expect(await d.discard()).toMatchObject({ success: true, message: `No pending draft for ${type}/${NAME}.` });
+        expect(d.stored()).toEqual(before);
+        expect(await refused(d.publish)).toMatchObject({ status: 404, code: 'NO_DRAFT' });
+        expect(d.stored()).toEqual(before);
+
+        // The save's own draft is the one the reads serve and the discard removes next.
+        await d.save();
+        expect(d.stored()).toEqual([...before, 'draft:new@null'].sort());
+        expect((await d.readDraft()).item).toMatchObject({ label: 'new' });
+        await d.discard();
+        expect(d.stored()).toEqual(before);
+    });
+
+    it('CONTROL: enabled again, the package\'s draft is the address as before', async () => {
+        const d = await arrange('view', [['live', 'active', null], HIDDEN]);
+        d.engine.registry.enablePackage(OFF);
+        expect((await d.readDraft()).item).toMatchObject({ label: 'hidden' });
+        await d.save();
+        expect(d.stored()).toEqual(['active:live@null', `draft:new@${OFF}`]);
+        await d.discard();
+        expect(d.stored()).toEqual(['active:live@null']);
+    });
+});
+
+describe('[#42826] with no other holder, the draft save and the discard of a disabled package\'s draft are refused', () => {
+    const cells: ReadonlyArray<readonly [string, readonly Seed[]]> = [
+        ['no published row', []],
+        ['the package\'s own published row', [['liveOff', 'active', OFF]]],
+    ];
+    for (const [cell, beside] of cells) {
+        it.each(['app', ...NOT_BY_PACKAGE])(`%s, ${cell}: 409 with the ?package= remedy, nothing written; naming the package reaches the draft`, async (type) => {
+            const d = await arrange(type, [...beside, HIDDEN]);
+            const before = d.stored();
+            expect(await refused(d.readDraft)).toMatchObject({ status: 404, code: 'NO_DRAFT' });
+            for (const write of [d.save, d.discard]) {
+                const error = await refused(() => write());
+                expect(error).toMatchObject({ status: 409, code: 'RESOURCE_CONFLICT' });
+                expect(error.message).toContain('?package=');
+                expect(error.message).not.toContain(OFF);
+                expect(d.stored()).toEqual(before);
+            }
+            await d.discard(OFF);
+            expect(d.stored()).toEqual(before.filter((row) => !row.startsWith('draft:')));
+        });
+    }
+
+    it.each(NOT_BY_PACKAGE)('%s, the package\'s own published row and no draft: the save is refused, never stored as a draft no read shows', async (type) => {
+        const d = await arrange(type, [['liveOff', 'active', OFF]]);
+        expect(await refused(() => d.save())).toMatchObject({ status: 409, code: 'RESOURCE_CONFLICT' });
+        expect(d.stored()).toEqual([`active:liveOff@${OFF}`]);
+    });
+
+    it.each(['app', ...NOT_BY_PACKAGE])('CONTROL: %s, an enabled package\'s published row: the save writes its draft, the hidden one stays', async (type) => {
+        const d = await arrange(type, [['liveOn', 'active', ON], HIDDEN]);
+        await d.discard();
+        await d.save();
+        expect(d.stored()).toEqual([`active:liveOn@${ON}`, `draft:hidden@${OFF}`, `draft:new@${ON}`]);
+    });
+});

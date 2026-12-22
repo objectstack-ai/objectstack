@@ -1068,6 +1068,10 @@ export class ProtocolSaveFacet {
                 unbound: active.unbound || draftAddress.drafts.unbound,
             });
             if (holderRefusal) throw holderRefusal;
+            // [#42826] …and, of a type the registry does not read by package,
+            // a draft that would land in a disabled package.
+            const disabledRefusal = disabledDraftAddressRefusal(host, 'save', request.type, request.name, draftAddress.into);
+            if (disabledRefusal) throw disabledRefusal;
         }
 
         // [#26921] THE NAMED-BASE RULE for the binding a save naming no
@@ -4094,6 +4098,41 @@ export function packagelessHolderRefusal(
     return address.unbound || address.customized === true
         ? disabledHoldersCustomizationRefusal(verb, shownType, name)
         : disabledHoldersOnlyRefusal(verb, shownType, name);
+}
+
+/**
+ * [#42826, ADR-0150 D3] The refusal of a draft save or draft discard naming
+ * no package whose draft address is a DISABLED package's
+ * ({@link packagelessDraftAddress}): the reads withhold that package's draft,
+ * so the write would land on a draft nobody naming no package can see.
+ * `packageId` is the package the save writes under, or the binding of the
+ * draft the discard removes; `undefined` for any other address.
+ *
+ * Asked after {@link packagelessHolderRefusal}, which answers the types the
+ * registry reads by package and judges no other type. The same family (`409
+ * RESOURCE_CONFLICT`, the `?package=` remedy), and like it names no disabled
+ * package. FROM (`main` a9696c4d): the save wrote the disabled package's
+ * draft and the discard removed it, for a `view`, `action`, `position`,
+ * `translation`, `doc` and every other type not read by package.
+ */
+export function disabledDraftAddressRefusal(
+    host: Pick<ProtocolHost, 'engine'>,
+    verb: 'save' | 'delete',
+    shownType: string,
+    name: string,
+    packageId: string | null,
+): (Error & { code: 'RESOURCE_CONFLICT'; status: 409 }) | undefined {
+    const registry = host.engine?.registry as HolderRegistry | undefined;
+    if (packageId === null || registry?.isPackageDisabled?.(packageId) !== true) return undefined;
+    const nothing = verb === 'save' ? 'Nothing was written.' : 'Nothing was deleted.';
+    const err = new Error(
+        `Name the package this ${verb} is for, then send it again: on the REST door add ?package= with the package id, `
+        + `in process pass packageId. ${nothing} The draft of ${shownType} '${name}' that a ${verb} naming no package `
+        + `reaches belongs to a disabled package, and no read shows it until that package is enabled.`,
+    ) as Error & { code: 'RESOURCE_CONFLICT'; status: 409 };
+    err.code = 'RESOURCE_CONFLICT';
+    err.status = 409;
+    return err;
 }
 
 /**

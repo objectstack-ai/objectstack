@@ -108,6 +108,7 @@ import type { MetadataAuthoringClient, MetadataAuthoringSurface } from '@objects
 import { draftChangedPaths, mergeDraftChanges, storedDraftChanges, type DraftChangeStamp } from './draft-changes.js';
 import { retireOverlayCacheOnRollback } from './meta-overlay-cache.js';
 import { legacyOrganizationRowsRead } from './protocol-legacy-organization-rows.js';
+import { packagelessRowWithheldHolder } from './protocol-withheld-row-holder.js';
 import { lockMetadataName, lockMetadataNames } from './sys-metadata-name-lock.js';
 import { lockEventLogAndReadNewestSeq, releaseEventLogBootstrapLock } from './sys-metadata-event-seq-lock.js';
 
@@ -415,6 +416,12 @@ export interface SysMetadataEngine {
    * by hand, so this stub surface cannot drift from `ObjectQL.transaction`.
    */
   transaction?: IObjectQLEngine['transaction'];
+  /**
+   * [#42826, ADR-0150 D3] Optional. The registry reads the draft write
+   * address asks ({@link draftsWithheldBesideEnvironmentItem}). An engine
+   * without them withholds no package's draft.
+   */
+  readonly registry?: DraftWithholdingRegistry;
 }
 
 export interface SysMetadataRepositoryOptions {
@@ -739,6 +746,16 @@ export function packagelessAddressAmbiguityRefusal(
  * minted a second draft beside `Q`'s, while the publish and the discard acted
  * on `Q`'s.
  *
+ * [#42826, ADR-0150 D3] `withheld` is stated where the item published is the
+ * environment's own ({@link draftsWithheldBesideEnvironmentItem}), and says
+ * which packages are disabled. There, one package's draft that a
+ * disable withholds is no draft address: the reads serve the environment's
+ * item with no pending draft, so the address is `none`, and the draft save
+ * writes the environment's own draft. FROM (`main` a9696c4d): the save
+ * overwrote the disabled package's draft, the publish promoted it and the
+ * discard removed it. With no such item the address stays that draft, and the
+ * doors refuse it (`packagelessHolderRefusal`, `disabledDraftAddressRefusal`).
+ *
  * `drafts` is every draft row of the address read in full, never sampled
  * (#8907): `candidates` the distinct package bindings, sorted, `unbound`
  * whether a package-unbound draft is among them.
@@ -748,11 +765,48 @@ export function packagelessAddressAmbiguityRefusal(
  */
 export function unboundItemDraftAddress(
   drafts: { candidates: readonly string[]; unbound: boolean },
+  withheld?: (packageId: string) => boolean,
 ): { kind: 'ambiguous'; candidates: readonly string[] } | { kind: 'draft' | 'none'; key: string | null } {
   if (drafts.unbound) return { kind: 'draft', key: null };
   if (drafts.candidates.length > 1) return { kind: 'ambiguous', candidates: drafts.candidates };
   const only = drafts.candidates[0];
-  return only !== undefined ? { kind: 'draft', key: only } : { kind: 'none', key: null };
+  return only !== undefined && withheld?.(only) !== true ? { kind: 'draft', key: only } : { kind: 'none', key: null };
+}
+
+/**
+ * [#42826, ADR-0150 D3/D4] The `withheld` predicate of
+ * {@link unboundItemDraftAddress}: which packages' drafts the reads withhold
+ * beside the ENVIRONMENT'S OWN published item. `activeRows` are the item's
+ * active rows, none bound to a package. `undefined`, so the address stays the
+ * one package's draft, when no such row is stored, or when each is a disabled
+ * holder's customization, hidden with it ({@link packagelessRowWithheldHolder},
+ * the judgment the reads ask): there the doors keep their refusal, as they do
+ * over a stored body that does not parse.
+ */
+export function draftsWithheldBesideEnvironmentItem(
+  registry: DraftWithholdingRegistry | undefined,
+  type: string,
+  name: string,
+  activeRows: ReadonlyArray<{ metadata?: unknown }>,
+): ((packageId: string) => boolean) | undefined {
+  if (typeof registry?.isPackageDisabled !== 'function') return undefined;
+  const singular = pluralToSingular(type);
+  const bodyOf = (metadata: unknown): unknown => {
+    if (typeof metadata !== 'string') return metadata;
+    try { return JSON.parse(metadata); } catch { return undefined; }
+  };
+  const environmentOwn = activeRows.some(({ metadata }) => {
+    const item = bodyOf(metadata);
+    if (item === null || typeof item !== 'object') return false;
+    // The row's own binding is none, whatever its stored body is stamped with.
+    return packagelessRowWithheldHolder(registry, singular, name, { ...item, _packageId: undefined }) === undefined;
+  });
+  return environmentOwn ? (packageId) => registry.isPackageDisabled!(packageId) === true : undefined;
+}
+
+/** The registry read the draft write address asks; the holder judgment reads the rest, each optional-called. */
+export interface DraftWithholdingRegistry {
+  isPackageDisabled?(id: string): boolean;
 }
 
 /**
@@ -1194,7 +1248,10 @@ export class SysMetadataRepository implements MetadataRepository {
           if (typeof draftRow?.package_id === 'string' && draftRow.package_id !== '') draftBindings.add(draftRow.package_id);
           else unbound = true;
         }
-        const address = unboundItemDraftAddress({ candidates: [...draftBindings].sort(), unbound });
+        const address = unboundItemDraftAddress(
+          { candidates: [...draftBindings].sort(), unbound },
+          draftsWithheldBesideEnvironmentItem(this.engine.registry, ref.type, ref.name, activeRows ?? []),
+        );
         if (address.kind === 'ambiguous') ambiguousPackages = address.candidates;
         else targetPackageId = address.key;
       }

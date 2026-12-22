@@ -49,7 +49,8 @@
 
 import type { ObjectStackProtocolImplementation, MetadataAuditEntry } from './protocol.js';
 import { canonicalMetaType } from './protocol.js';
-import { SysMetadataRepository, actionHeldOnlyOnOtherObjects, holdsEnvironmentOwnAction, unboundItemDraftAddress } from './sys-metadata-repository.js';
+import { overlayMemberValue } from './migrations/overlay-index.js';
+import { SysMetadataRepository, actionHeldOnlyOnOtherObjects, draftsWithheldBesideEnvironmentItem, type DraftWithholdingRegistry, holdsEnvironmentOwnAction, unboundItemDraftAddress } from './sys-metadata-repository.js';
 import { packagelessContentPackage } from './protocol-environment-rows.js';
 import { resolveItemLockLazily } from './item-lock.js';
 import { ConflictError } from '@objectstack/metadata-core';
@@ -473,7 +474,7 @@ export async function strictDraftReadAddress(
 
 /** The body of `ObjectStackProtocolImplementation#packagelessDraftAddress`; the method's docblock there is its contract. */
 export async function packagelessDraftAddress(
-    this: Pick<LockVersionGateHost, 'packagelessAddress' | 'getOverlayRepo' | 'readItemActiveRows'>,
+    this: Pick<LockVersionGateHost, 'engine' | 'packagelessAddress' | 'getOverlayRepo' | 'readItemActiveRows'>,
     type: string,
     name: string,
     /** [#22877] The bundle member the door addresses; omitted, the canonical one. */
@@ -541,7 +542,16 @@ export async function packagelessDraftAddress(
     }
     // [#23657] Bound to none: the rule the draft save's address takes too
     // ({@link unboundItemDraftAddress}, in `resolveWriteHead`).
-    const address = unboundItemDraftAddress(draftRows);
+    // [#42826] …which passes over a disabled package's lone draft beside the
+    // environment's own published row, as the reads do.
+    const published = active.unbound && draftRows.candidates.length === 1 && !draftRows.unbound
+        ? (await this.readItemActiveRows(type, name))
+            .filter((row) => ((row as { bundle_member?: string | null }).bundle_member ?? null) === (overlayMemberValue(type, member) ?? null))
+        : [];
+    const address = unboundItemDraftAddress(
+        draftRows,
+        draftsWithheldBesideEnvironmentItem(this.engine?.registry as DraftWithholdingRegistry | undefined, type, name, published),
+    );
     if (address.kind === 'ambiguous') return address;
     return { kind: address.kind, key: address.key, into: address.key, drafts: draftRows };
 }
