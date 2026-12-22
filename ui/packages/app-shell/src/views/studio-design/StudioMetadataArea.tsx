@@ -71,6 +71,7 @@ import { ITEM_TOOL_TAB_PARAM } from '../item-tools/ItemToolTabs.js';
 import { StudioDatasetAuthoringContext, type StudioDatasetAuthoring } from './datasetCreate.js';
 import type { StudioBaseCustomization } from './StudioDesignSurface.js';
 import type { StudioRefusal } from './metadataError.js';
+import { emitMetadataRefresh } from '../../assistant/assistantBus.js';
 
 /*
  * The pages load with the area, through the specifier `AppContent` loads them
@@ -213,6 +214,17 @@ function AreaItemOpen({
     if (areaItemOpensFormEditor({ ...at, readOnly: host?.readOnly === true })) return { designer: false, formEditor: true };
     return { designer: false, formEditor: false };
   });
+  // objectstack#43258 — the flow designer reports each flow it wrote. One other
+  // than the open one is a new flow (New similar): the menu counts it, so it is
+  // announced as every other create is.
+  const reportDraftSaved = editor.onDraftSaved;
+  const onFlowSaved = React.useCallback(
+    (saved?: { type: string; name: string }) => {
+      reportDraftSaved?.(saved);
+      if (saved && saved.name !== name) emitMetadataRefresh();
+    },
+    [reportDraftSaved, name],
+  );
   if (opens.designer && host?.packageId && type === 'object') {
     // objectstack#36904 — the object designer, full-screen on the object's address.
     return (
@@ -240,7 +252,7 @@ function AreaItemOpen({
           readOnly={host.readOnly}
           customization={editor.customization}
           publishNonce={editor.publishNonce}
-          onDraftSaved={editor.onDraftSaved}
+          onDraftSaved={onFlowSaved}
           onHeldEditChange={editor.onHeldEditChange}
         />
       </div>
@@ -363,7 +375,9 @@ function AreaOwnCreate({ customization }: { customization: StudioBaseCustomizati
     }
     return <Navigate to={`${host.basePath}/${encodeURIComponent(type)}${search}`} replace />;
   }
-  return <MetadataResourceEditPage createMode />;
+  // Keyed by type: the create page holds its draft for its own life, and one
+  // type's half-filled create must never open as another's (objectstack#43258).
+  return <MetadataResourceEditPage key={type} createMode />;
 }
 
 /** The create of a read-only base's pair: the ensure door names the pair (creating it on first use), then its create opens. */

@@ -104,68 +104,90 @@ export function useStudioPackageFacts(packageId: string | null) {
     setPkgWritable(undefined);
     setPkgMissing(false);
     setBaseFacts(null);
-    // Asked beside the entries read, so both share its one request. A failure
-    // is reported once, by the entries read below.
-    const listedIds = fetchListedPackageIds();
-    listedIds.catch(() => {});
-    const listedManifests = fetchListedPackageManifests();
-    listedManifests.catch(() => {});
-    const settle = (entry: PkgEntry | null) => {
-      setPkgWritable(entry?.writable ?? null);
-      setPkgEntry(entry);
-      if (!entry || entry.writable) return;
-      listedManifests.then(
-        (manifests) => {
-          if (cancelled) return;
-          setBaseFacts({
-            for: packageId,
-            basedOn: listedPackageVersion(manifests, packageId),
-            listedPair: listedCustomizationPairOf(manifests, packageId),
-          });
-        },
-        () => {},
-      );
-    };
-    fetchPackages()
-      .then((list) => {
-        if (cancelled) return;
-        const entry = list.find((p) => p.id === packageId) ?? null;
-        if (entry) {
-          settle(entry);
-          return;
-        }
-        // objectstack#29567 — the switcher's entries leave the kernel packages
-        // out, but an open one is still judged: the listed row carries the
-        // server's verdict (read-only by scope), so the surface reads it
-        // read-only and offers Customize, as for a code-booted base.
-        // `pkgWritable` stays "still asking" until that answer lands.
+    // objectstack#43258 — the list is read again when it is announced changed:
+    // the surface outlives the page that made a package (a picklist page's Add
+    // option makes the base's pair on first use). What the page works on stays
+    // while that read is on the wire, and after one that fails or no longer
+    // lists the package: a page's write state never goes back to "asking".
+    let answered = false;
+    let latest = 0;
+    const read = () => {
+      latest += 1;
+      const turn = latest;
+      const stale = () => cancelled || turn !== latest;
+      // Asked beside the entries read, so both share its one request. A failure
+      // is reported once, by the entries read below.
+      const listedIds = fetchListedPackageIds();
+      listedIds.catch(() => {});
+      const listedManifests = fetchListedPackageManifests();
+      listedManifests.catch(() => {});
+      const settle = (entry: PkgEntry | null) => {
+        if (answered && !entry) return;
+        answered = true;
+        setPkgWritable(entry?.writable ?? null);
+        setPkgEntry(entry);
+        if (entry) setPkgMissing(false);
+        if (!entry || entry.writable) return;
         listedManifests.then(
           (manifests) => {
-            if (!cancelled) settle(listedPackageEntry(manifests, packageId));
-          },
-          () => {
-            if (!cancelled) settle(null);
-          },
-        );
-        listedIds.then(
-          (ids) => {
-            if (!cancelled) setPkgMissing(!ids.has(packageId));
+            if (stale()) return;
+            setBaseFacts({
+              for: packageId,
+              basedOn: listedPackageVersion(manifests, packageId),
+              listedPair: listedCustomizationPairOf(manifests, packageId),
+            });
           },
           () => {},
         );
-      })
-      .catch((e: unknown) => {
-        // Staying ungated is still right — the server gate is the authority
-        // and a failed probe must not lock the author out of their own
-        // package. But "I could not find out" is not the same event as "still
-        // asking", and until objectui#7368 neither one said anything at all.
-        // Same toast id as the switcher: one outage, one toast.
-        if (cancelled) return;
-        setPkgWritable(null);
-        toast.error(formatMetadataError(e), { id: PACKAGE_LIST_TOAST_ID });
-      });
+      };
+      fetchPackages()
+        .then((list) => {
+          if (stale()) return;
+          const entry = list.find((p) => p.id === packageId) ?? null;
+          if (entry) {
+            settle(entry);
+            return;
+          }
+          // objectstack#29567 — the switcher's entries leave the kernel packages
+          // out, but an open one is still judged: the listed row carries the
+          // server's verdict (read-only by scope), so the surface reads it
+          // read-only and offers Customize, as for a code-booted base.
+          // `pkgWritable` stays "still asking" until that answer lands.
+          const first = !answered;
+          listedManifests.then(
+            (manifests) => {
+              if (!stale()) settle(listedPackageEntry(manifests, packageId));
+            },
+            () => {
+              if (!stale()) settle(null);
+            },
+          );
+          listedIds.then(
+            (ids) => {
+              if (first && !stale()) setPkgMissing(!ids.has(packageId));
+            },
+            () => {},
+          );
+        })
+        .catch((e: unknown) => {
+          // Staying ungated is still right — the server gate is the authority
+          // and a failed probe must not lock the author out of their own
+          // package. But "I could not find out" is not the same event as "still
+          // asking", and until objectui#7368 neither one said anything at all.
+          // Same toast id as the switcher: one outage, one toast.
+          if (stale()) return;
+          if (!answered) setPkgWritable(null);
+          toast.error(formatMetadataError(e), { id: PACKAGE_LIST_TOAST_ID });
+        });
+    };
+    read();
+    // After the first read, so the list request still on the wire is dropped
+    // before this one asks (`readPackagesPayload`); the switcher asks on the
+    // same announcement, and the two share one request.
+    window.addEventListener('objectui:packages-changed', read);
     return () => {
       cancelled = true;
+      window.removeEventListener('objectui:packages-changed', read);
     };
   }, [packageId]);
   // With no package open nothing is read-only by a package's verdict,
@@ -245,13 +267,17 @@ export function useStudioBaseCustomization({
     baseRead && packageId !== null ? packageId : null,
     customizationsRefresh,
   );
+  // By value: the package list read again with the same answer hands the open
+  // page the same customization.
+  const readsBase = baseRead !== null;
+  const basedOn = baseRead?.basedOn ?? null;
   const customization = React.useMemo<StudioBaseCustomization | null>(
     () =>
-      baseRead && packageId !== null
+      readsBase && packageId !== null
         ? {
             base: packageId,
             baseLabel,
-            basedOn: baseRead.basedOn,
+            basedOn,
             walled: customizeWalled,
             pairId,
             ensure: ensurePair,
@@ -259,7 +285,7 @@ export function useStudioBaseCustomization({
             marks: baseCustomizations,
           }
         : null,
-    [baseRead, packageId, baseLabel, customizeWalled, pairId, ensurePair, ensurePairPackage, baseCustomizations],
+    [readsBase, basedOn, packageId, baseLabel, customizeWalled, pairId, ensurePair, ensurePairPackage, baseCustomizations],
   );
   return customization;
 }

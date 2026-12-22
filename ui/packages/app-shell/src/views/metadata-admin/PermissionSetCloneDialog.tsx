@@ -54,6 +54,7 @@ import {
 import { PermissionSetHolderPick } from './PermissionSetHolderPick.js';
 import { useWritablePackageIds } from './studioListSource.js';
 import { fetchListedPackageManifests } from '../studio-design/packages-io.js';
+import { emitMetadataRefresh } from '../../assistant/assistantBus.js';
 
 /**
  * objectstack#40333 — the served `admittedTypes` of every listed package that
@@ -158,6 +159,8 @@ export function PermissionSetCloneDialog({ source, sourcePackage, locale, onClos
         fromPackage,
         intoPackage,
       );
+      // objectstack#43258 — the copy is live: Studio's menu counts it.
+      emitMetadataRefresh();
       onCloned(cloned);
     } catch (err: unknown) {
       if (err instanceof PermissionSetHolderConflict) setConflict(err);

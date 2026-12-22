@@ -50,6 +50,7 @@ vi.mock('../studio-design/packages-io', async (importOriginal) => {
 });
 
 import { PermissionSetCloneDialog } from './PermissionSetCloneDialog';
+import { subscribeMetadataRefresh } from '../../assistant/assistantBus';
 
 interface Call {
   url: string;
@@ -135,6 +136,23 @@ describe('PermissionSetCloneDialog — a copy with no package to land in (object
       { url: `${DOOR}?package=com.acme.base`, body: BODY },
       { url: `${DOOR}?package=com.acme.base`, body: '{"name":"my_rep","label":"My rep","description":"","package":"com.acme.sales"}' },
     ]);
+  });
+
+  it('objectstack#43258 — announces the copy once it is saved, and nothing for a refusal', async () => {
+    const pulse = vi.fn();
+    const stop = subscribeMetadataRefresh(pulse);
+    try {
+      stubFetch({ status: 422, body: LANDING_REFUSED }, { status: 200, body: CLONED });
+      const { onCloned, submit } = renderDialog();
+      submit();
+      await screen.findByTestId('perm-clone-landing-pick');
+      expect(pulse).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByTestId('perm-clone-landing-com.acme.sales'));
+      await waitFor(() => expect(onCloned).toHaveBeenCalledTimes(1));
+      expect(pulse).toHaveBeenCalledTimes(1);
+    } finally {
+      stop();
+    }
   });
 
   it("with no writable package the server's sentence stands alone", async () => {
