@@ -301,6 +301,14 @@ const windowOf = (ms: number): number => Math.floor(ms / AUDIT_SEAL_WINDOW_MS) *
 const zero = (): AuditVerdictCounts => ({ unmodified: 0, modified: 0, missing: 0, late: 0, redacted: 0, expired: 0, unsealed: 0 });
 /** The refusal of a row its store orders in another hour than the one it names (`window-walk.ts`). */
 const orderedElsewhere = (id: string) => new CanonicalFormError(`${id}.created_at: its store orders it in another hour than the one it names`);
+/** Whether `row`, which its store places in window `start`, names another; a `created_at` that does not parse names none. */
+const namesAnotherHour = (row: Row, start: number): boolean => {
+  try {
+    return windowOf(Date.parse(canonicalDatetime(row.created_at, 'created_at'))) !== start;
+  } catch {
+    return false;
+  }
+};
 const messageOf = (err: unknown): string => String((err as Error)?.message ?? err);
 
 /** @internal A checkpoint as the link pass keeps it: its signed coordinates, not its row lists. */
@@ -638,6 +646,27 @@ export abstract class ChainCheck<C extends VerdictLedger = VerdictLedger> {
     return `${chain}\u0000${sequence}`;
   }
 
+  /**
+   * The rows that trusted checkpoints among `rows` list for a window outside
+   * the run's range. Such a row is left to its checkpoint, wherever a store
+   * places it now. A checkpoint of a chain out of scope takes no row from a
+   * chain in scope: that row reads `late` and unsealed (ADR-0154 D10 note).
+   */
+  protected listedOutsideRange(rows: Iterable<Row>): Set<string> {
+    const listed = new Set<string>();
+    for (const row of rows) {
+      const head = this.heads.get(String(row.id));
+      if (!head || !this.isOutsideRange(head)) continue;
+      for (const id of checkpointBodyFromRow(row).row_ids) listed.add(id);
+    }
+    return listed;
+  }
+
+  /** Whether `head` is a trusted checkpoint in scope that this run does not judge, because of its range. */
+  protected isOutsideRange(head: CheckpointHead): boolean {
+    return head.holds && this.check.inScope(head.chain) && !this.check.inRange(head.windowStart);
+  }
+
   /** The rows `body` lists, now that it holds nothing: the subclass reads the present ones as `late` and unsealed. */
   protected abstract holdsNothing(head: CheckpointHead, body: CheckpointSignedBody): void;
 
@@ -949,6 +978,8 @@ class ObjectCheck extends ChainCheck<LedgerCheck> {
   /** Rows only a checkpoint holding nothing lists, and rows of a sealed window nothing holds. */
   private readonly listedByFaulted = new Set<string>();
   private readonly unheld = new Map<string, string>();
+  /** {@link listedElsewhere}, once a row asked for it. */
+  private elsewhere: Promise<ReadonlySet<string>> | null = null;
   /** The bundle entry of each checkpoint copied, by id: its `leaves` are added when its rows are read. */
   private readonly bundled = new Map<string, Row>();
 
@@ -1007,6 +1038,13 @@ class ObjectCheck extends ChainCheck<LedgerCheck> {
         if (admitted) this.bundled.set(admitted.head.id, entry);
       }
     }
+  }
+
+  /** The rows checkpoints outside the range list ({@link listedOutsideRange}): read again, and only when a row no checkpoint of the run holds asks. */
+  private listedElsewhere(): Promise<ReadonlySet<string>> {
+    return this.elsewhere ??= [...this.heads.values()].some((h) => this.isOutsideRange(h))
+      ? readAll(this.checkpointDriver()!, AUDIT_CHECKPOINT_OBJECT, { sealed_object: this.name }).then((rows) => this.listedOutsideRange(rows))
+      : Promise.resolve(new Set<string>());
   }
 
   private async readAmendments(): Promise<void> {
@@ -1069,8 +1107,9 @@ class ObjectCheck extends ChainCheck<LedgerCheck> {
    * The earliest `created_at` in `[from, to)` across the stores, as epoch ms:
    * where a walk over the windows goes next, never before `from`. At a row the
    * store orders in another hour than the one it names (`window-walk.ts`), a
-   * walk that `steps` goes on at `from` itself, so it reaches every window. One
-   * that does not is refused with the row named.
+   * walk that `steps` goes on at `from` itself, so it reaches every window, and
+   * so it does at a row whose `created_at` does not parse. One that does not
+   * step is refused with the row named.
    */
   private async firstRowAt(from: number, to: number, steps: boolean): Promise<number | null> {
     let first: number | null = null;
@@ -1081,7 +1120,13 @@ class ObjectCheck extends ChainCheck<LedgerCheck> {
     for (const store of this.stores()) {
       const row = await firstOf(store, start, to);
       if (!row) continue;
-      let at = Date.parse(canonicalDatetime(row.created_at, `${rowIdOf(row)}.created_at`));
+      let at: number;
+      try {
+        at = Date.parse(canonicalDatetime(row.created_at, `${rowIdOf(row)}.created_at`));
+      } catch (err) {
+        if (!steps) throw err;
+        at = from;
+      }
       if (await isOrderedElsewhere(start, at, windowOf(at), async (lo, hi) => (await firstOf(store, lo, hi)) !== undefined)) {
         if (!steps) throw orderedElsewhere(rowIdOf(row));
         at = from;
@@ -1112,20 +1157,12 @@ class ObjectCheck extends ChainCheck<LedgerCheck> {
     }
   }
 
-  /** The rows of window `start` in the stores, each once, keyed by id; a row whose window is another is left out, and named to `leftOut`. */
-  private async windowRows(start: number, leftOut: (id: string) => void = () => {}): Promise<Map<string, Row>> {
+  /** The rows the stores place in window `start`, each once, keyed by id, whatever hour its `created_at` names. */
+  private async windowRows(start: number): Promise<Map<string, Row>> {
     const rows = new Map<string, Row>();
     for await (const row of this.rowsPlacedIn(start, start + AUDIT_SEAL_WINDOW_MS)) {
       const id = rowIdOf(row);
-      if (rows.has(id)) continue;
-      let window = start;
-      try {
-        window = windowOf(Date.parse(canonicalDatetime(row.created_at, `${id}.created_at`)));
-      } catch {
-        /* an unreadable created_at is judged in the window the store placed it in */
-      }
-      if (window === start) rows.set(id, row);
-      else leftOut(id);
+      if (!rows.has(id)) rows.set(id, row);
     }
     return rows;
   }
@@ -1162,7 +1199,8 @@ class ObjectCheck extends ChainCheck<LedgerCheck> {
       cursor = start + AUDIT_SEAL_WINDOW_MS;
     }
     for (const [id, chain] of this.unheld) {
-      if (this.held.has(id)) continue; // listed by a checkpoint of another window (its created_at moved)
+      // Listed by a checkpoint of another window (its created_at moved), in the run's range or outside it.
+      if (this.held.has(id) || (await this.listedElsewhere()).has(id)) continue;
       this.check.judge({ object: this.name, chain, row: id, verdict: 'late', sealed: false, sequence: null });
       this.bundle?.unsealed.push({ chain, row: id });
     }
@@ -1187,9 +1225,12 @@ class ObjectCheck extends ChainCheck<LedgerCheck> {
         const next = await this.firstRowAt(cursor, to, false);
         if (next === null) return;
         const start = windowOf(next);
-        for (const [id, row] of await this.windowRows(start, (id) => { throw orderedElsewhere(id); })) {
+        const rows = await this.windowRows(start);
+        for (const [id, row] of rows) if (namesAnotherHour(row, start)) throw orderedElsewhere(id);
+        for (const [id, row] of rows) {
           const chain = chainKeyOf(chainValueOf(row, this.chainField));
-          if (this.check.inScope(chain) && !this.held.has(id) && !this.unheld.has(id)) this.check.leaveUncovered(this.name, chain, start);
+          if (!this.check.inScope(chain) || this.held.has(id) || this.unheld.has(id) || (await this.listedElsewhere()).has(id)) continue;
+          this.check.leaveUncovered(this.name, chain, start);
         }
         cursor = start + AUDIT_SEAL_WINDOW_MS;
       }

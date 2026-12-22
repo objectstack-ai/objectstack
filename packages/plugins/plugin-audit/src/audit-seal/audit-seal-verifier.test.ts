@@ -302,18 +302,52 @@ describe('rows sealing is behind on: counted per chain, with no verdict', () => 
 });
 
 describe('every window up to the last sealed one is judged, once and in order', () => {
-  it.each([
+  describe.each([
     ['an earlier hour', '2026-11-10T06:10:00.000Z'],
     ['a later hour', '2026-11-10T11:30:00.000Z'],
-  ])('passes over no window at a row the store orders in another hour than the one it names: %s', async (_hour, text) => {
+    ['an hour not sealed yet', '2026-11-10T17:10:00.000Z'],
+    ['no hour', '2026-11-10T09:1x'],
+  ])('a row of a sealed window that names %s', (_hour, text) => {
+    // No checkpoint names 09:00; one names 10:00.
+    it.each([['a window no checkpoint names', 9], ['a window a checkpoint names', 10]])('reads late and unsealed where its store places it, alone and beside another: %s', async (_window, h) => {
+      const s = await sealedLedger();
+      s.ledger.push(row('x1', at(h, 2)));
+      readAs(s.hot, 'x1', text);
+      const alone = await s.verifyNow();
+      expect(verdicts(alone)).toEqual({ x1: 'late!' });
+      expect(alone).toMatchObject({ ok: false, faults: [], uncovered: [], uncovered_incomplete: [], totals: { unmodified: 5, late: 1, unsealed: 1 } });
+
+      s.ledger.push(row('x2', at(h, 20)));
+      const beside = await s.verifyNow();
+      expect(verdicts(beside)).toEqual({ x1: 'late!', x2: 'late!' });
+      expect(beside.totals.unmodified).toBe(5);
+    });
+  });
+
+  it('leaves a row a trusted checkpoint outside the run\'s range lists to that checkpoint', async () => {
     const s = await sealedLedger();
-    // Nothing is sealed at 09:00 but for the two rows, which no checkpoint lists.
-    s.ledger.push(row('x1', at(9, 10)), row('x2', at(9, 20)));
-    readAs(s.hot, 'x1', text);
-    const report = await s.verifyNow();
-    expect(verdicts(report)).toMatchObject({ x2: 'late!' });
-    expect(report.ok).toBe(false);
-    expect(report.totals.unmodified).toBe(5);
+    // Another spelling of the same instant, which its store orders before 08:00.
+    s.ledger.find((r) => r.id === 'r4')!.created_at = at(5, 5);
+    readAs(s.hot, 'r4', '2026-11-10 10:05:00');
+    expect(verdicts(await s.verifyNow())).toEqual({});
+    expect(await s.verifyNow({ to: new Date(at(9, 0)) })).toMatchObject({ ok: true, rows: [], totals: { unmodified: 3 } });
+
+    // Listed before the run's range, and stored now in a sealed window of it and past the last one.
+    s.ledger.find((r) => r.id === 'r1')!.created_at = at(9, 15);
+    s.ledger.find((r) => r.id === 'r2')!.created_at = at(13, 10);
+    s.clock.now = DAY0 + 20 * H;
+    expect(verdicts(await s.verifyNow())).toEqual({ r1: 'modified', r2: 'modified' });
+    expect(await s.verifyNow({ from: new Date(at(9, 0)) })).toMatchObject({ ok: true, rows: [], uncovered: [] });
+  });
+
+  it('leaves no row to a checkpoint outside the run\'s range that nothing vouches for', async () => {
+    const s = await sealedLedger();
+    s.ledger.find((r) => r.id === 'r4')!.created_at = at(5, 5);
+    readAs(s.hot, 'r4', '2026-11-10 10:05:00');
+    s.checkpoint('org:org_a', 1).signature = 'AAAA';
+    const report = await s.verifyNow({ to: new Date(at(9, 0)) });
+    expect(verdicts(report)).toEqual({ r4: 'late!' });
+    expect(faultKinds(report)).toEqual(['org:org_a#1:signature']);
   });
 
   it.each([

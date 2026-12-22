@@ -799,7 +799,8 @@ os audit verify --bundle ledger-proof.json --trusted-key <fingerprint>   # check
 - `--org <id>` — check only this organization's chains (repeatable). Without it, every
   chain is checked, the deployment chain included.
 - `--from <iso>`, `--to <iso>` — judge only the rows of the windows this range overlaps
-  (ISO-8601). Links and signatures are still checked over each whole chain.
+  (ISO-8601). Links and signatures are still checked over each whole chain. A row that a
+  trusted checkpoint outside the range lists is left to a run that includes it.
 - `--out <file>` — also write the run's proof bundle (see below), an export of the ledger
   that carries personal data. It is written whatever the verdict.
 - `--bundle <file>` — check a proof bundle offline instead of the live ledger (see below).
@@ -818,9 +819,9 @@ Each row a checkpoint lists reads as one of:
 | `missing` | The row is in neither the hot store nor the archive |
 
 A row in a sealed window that no checkpoint lists is reported `late` and **unsealed**: on
-the host alone it cannot be told from a forged insert. Every window before the first one a
-checkpoint names counts as sealed too, so the same holds for each row stored there,
-whatever form its `created_at` has.
+the host alone it cannot be told from a forged insert. A row belongs to the window it is
+stored in, whatever form its `created_at` has, and every window before the first one a
+checkpoint names counts as sealed too.
 
 Rows later than the last sealed window have no verdict yet. Those whose hour ended more
 than 70 minutes before the check should have been sealed by then, so the report counts
