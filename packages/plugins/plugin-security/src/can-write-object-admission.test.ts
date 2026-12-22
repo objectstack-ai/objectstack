@@ -283,7 +283,13 @@ const delegateTables = (): Tables => ({
   sys_position: [{ id: 'pos_sales', name: 'sales_rep' }],
   sys_position_permission_set: [{ id: 'b1', position_id: 'pos_sales', permission_set_id: 'ps_sales' }],
   sys_permission_set: [{ id: 'ps_sales', name: 'sales_user' }],
-  sys_user_position: [{ id: 'a_prev', user: 'u_east_1', position: 'sales_rep', business_unit_id: 'bu_es' }],
+  sys_user_position: [{ id: 'a_prev', user_id: 'u_east_1', position: 'sales_rep', business_unit_id: 'bu_es' }],
+  // Both assignees sit inside the subtree, and the caller reads both.
+  sys_business_unit_member: [
+    { id: 'm_1', business_unit_id: 'bu_es', user_id: 'u_east_1' },
+    { id: 'm_2', business_unit_id: 'bu_east', user_id: 'u_east_2' },
+  ],
+  sys_user: [{ id: 'u_east_1' }, { id: 'u_east_2' }],
 });
 
 /** Equality and `$in`, nothing else — an operator this double does not know fails loudly, never matches silently. */
@@ -715,7 +721,7 @@ describe('the arms the CRUD grant alone does not cover', () => {
  */
 describe("the D12 arm judges copies — a preview never stamps the caller's rows", () => {
   const assignment = (user: string, businessUnit: string) => ({
-    user, position: 'sales_rep', business_unit_id: businessUnit,
+    user_id: user, position: 'sales_rep', business_unit_id: businessUnit,
   });
 
   it('leaves a single caller row unstamped, while the gate stamps the copy it was handed', async () => {

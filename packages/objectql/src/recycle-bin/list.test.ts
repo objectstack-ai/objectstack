@@ -519,6 +519,49 @@ describe('listRecycleBinOverview() (#39474)', () => {
     expect(admitted).toEqual(['account']);
   });
 
+  it('answers an empty bin from the one count: `admit` is asked about nothing and no entries are read', async () => {
+    const { engine, driver } = await makeEngine();
+    // Another organization's entry: the caller's own bin is still empty.
+    driver.seed('sys_recycle_bin', entry('e5', 'account', 'a5', '2026-11-05T00:00:00.000Z', 'org_2'));
+    engine.registerEffectiveObjectPermissionsResolver(async () => ({
+      account: { allowRead: true, manageRecycleBin: true },
+      contact: { allowRead: true, manageRecycleBin: true },
+    }));
+    const admit = vi.fn(async () => true);
+
+    for (const filter of [{}, { object: 'account' }]) {
+      driver.aggregates.length = 0;
+      await expect(engine.listRecycleBinOverview({ ...ORG1, ...filter, admit })).resolves.toEqual({ counts: [], entries: [], hasMore: false });
+      expect(driver.aggregates).toHaveLength(1);
+    }
+    expect(admit).not.toHaveBeenCalled();
+    expect(driver.finds).toEqual([]);
+  });
+
+  it('asks `admit` only about objects with entries, and never reads the entries of one it refuses', async () => {
+    const { engine, driver } = await makeEngine();
+    seed(driver);
+    engine.registerEffectiveObjectPermissionsResolver(async () => ({
+      account: { allowRead: true, manageRecycleBin: true },
+      contact: { allowRead: true, manageRecycleBin: true },
+      invoice: { allowRead: true, manageRecycleBin: true },
+    }));
+    const admit = vi.fn(async (o: string) => o !== 'contact');
+
+    const page = await engine.listRecycleBinOverview({ ...ORG1, admit });
+
+    expect(admit.mock.calls).toEqual([['account'], ['contact']]);
+    expect(page.counts).toEqual([{ object: 'account', count: 3 }]);
+    expect(page.entries.map((e) => e.id)).toEqual(['e2', 'e3', 'e1']);
+    expect(page.hasMore).toBe(false);
+    expect(driver.finds.map((f: any) => f.ast.where)).toEqual([{ object_name: { $in: ['account'] } }]);
+
+    // Naming the refused object answers its absence, not its entries.
+    const named = await engine.listRecycleBinOverview({ ...ORG1, object: 'contact', admit });
+    expect(named).toEqual({ counts: [{ object: 'account', count: 3 }], entries: [], hasMore: false });
+    expect(driver.finds).toHaveLength(1);
+  });
+
   it('narrows the entries, never the counts, by `object`; an object outside the set answers no entry', async () => {
     const { engine, driver } = await makeEngine();
     seed(driver);
