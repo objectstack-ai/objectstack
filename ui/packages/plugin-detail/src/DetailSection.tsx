@@ -24,6 +24,7 @@ import {
   TooltipTrigger,
   useIsMobile,
   LazyIcon,
+  Skeleton,
 } from '@object-ui/components';
 import { ChevronDown, ChevronRight, ChevronUp, Copy, Check, Eye, EyeOff, Pencil, SquarePen } from 'lucide-react';
 import {
@@ -68,6 +69,7 @@ import { FieldHistoryButton, fieldHistoryOffered } from './FieldHistory';
 import { headerColorClass } from './headerColor';
 import { DetailsColumnCapContext, framelessSectionColumns, useDefaultRecordPage } from './defaultRecordPage';
 import { hasCellValue } from './emptiness';
+import { ProvisionalRecordContext, provisionalPending } from './provisionalRecord';
 import { RecordPageProvenanceContext } from './recordPageProvenance';
 import { useReportBodyFields } from './recordBodyFields';
 import { useRecordFieldList, useReportEmptyFields } from './recordFieldList';
@@ -457,9 +459,13 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
   // through `hasCellValue` in `./emptiness`, the ONE definition this file
   // shares with the em-dash affordance, the copy affordance (objectui#8376)
   // and, since objectui#8394, every other band of the record page.
+  // objectstack#42428 — a field a provisional row does not carry is loading,
+  // never empty (`./provisionalRecord`): no empty-row rule hides it.
+  const provisionalRow = React.useContext(ProvisionalRecordContext);
   const isEmptyValue = React.useCallback((field: DetailViewField) => {
+    if (provisionalPending(provisionalRow, field.name)) return false;
     return !hasCellValue(data?.[field.name] ?? field.value);
-  }, [data]);
+  }, [data, provisionalRow]);
 
   const emptyCount = React.useMemo(
     () => section.fields.filter(isEmptyValue).length,
@@ -722,6 +728,12 @@ export const DetailSection: React.FC<DetailSectionProps> = ({
     const fieldLabelText = fieldLabel(objectName || '', field.name, field.label || field.name);
 
     const displayValue = (() => {
+      // objectstack#42428 — still loading: the row the page was opened from
+      // does not carry this field, so its value is drawn when the record
+      // answers. Never "Set <label>" or the empty dash, which say it is empty.
+      if (provisionalPending(provisionalRow, field.name)) {
+        return <Skeleton className="h-4 w-24 max-w-full" data-detail-field-pending="" aria-hidden="true" />;
+      }
       const isEmpty = !hasCellValue(value);
       // On the record page's field face an empty value the reader can fill in
       // reads "Set <label>", light, and the row's one click opens its editor.
