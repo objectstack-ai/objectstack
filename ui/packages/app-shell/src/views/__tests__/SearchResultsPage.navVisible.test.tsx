@@ -24,6 +24,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, cleanup } from '@testing-library/react';
 import React from 'react';
+// The page reads the sidebar's gates, whose expression provider loads this
+// module on demand: pay that load during collection, not inside a case.
+import '@objectstack/formula/eval-permissions';
 
 const recordSearch = vi.hoisted(() => ({ objectNames: [] as string[] }));
 
