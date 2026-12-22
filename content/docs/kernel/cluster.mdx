@@ -764,11 +764,16 @@ Rules:
   `holdLease` refuses it. So never end a key in a raw data value (a record id
   such as `INV#42` ends that way): end it in a fixed segment, as the table
   does.
-- On the Redis driver every distinct lock key also leaves a fencing-token
-  counter (`…fence:<key>`) that does not expire. Prefer a bounded set of keys
-  (per environment, per agent) where the bound allows; a key per record, as
-  the pending row above needs, leaves one counter per record that ever held a
-  lease.
+- A lease also carries a fencing token (`lease.fencingToken`), a number that
+  grows with each holder of the slot. On the Redis driver it comes from one
+  counter per lock key (`…fence:<key>`), which expires one day after the TTL
+  of the key's last acquire: a key per record, as the pending row above needs,
+  costs Redis one small key for about a day after its last use. The next
+  acquire starts the counter again from the Redis server's clock, above every
+  token issued before, so a resource that remembers the highest token it has
+  seen still accepts the new holder. That needs the server's clock not to be
+  set back to before the last token was issued. Compare tokens by order only,
+  within one lock key; they are not consecutive.
 - The memory driver keeps its locks in the kernel's own instance. On it a
   lease bounds one kernel, which is the whole deployment only while one
   process runs one kernel.
