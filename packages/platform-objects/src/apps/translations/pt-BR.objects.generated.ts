@@ -2723,9 +2723,13 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
         label: "Editar declaração de grupos",
         params: {
           groupsClaim: {
-            label: "Declaração de grupos",
-            helpText: "A declaração OIDC ou o atributo SAML que contém os grupos do usuário. Cada login concede os conjuntos de permissões mapeados para esses grupos. Deixe em branco para removê-la: o provedor deixa de mapear grupos.",
+            label: "Nova declaração de grupos",
+            helpText: "A declaração OIDC ou o atributo SAML que contém os grupos do usuário. Cada login concede os conjuntos de permissões mapeados para esses grupos. Deixe em branco para manter o valor armazenado.",
             placeholder: "groups"
+          },
+          removeGroupsClaim: {
+            label: "Remover a declaração de grupos",
+            helpText: "O provedor deixa de mapear grupos e, no próximo login de cada usuário, são removidos os conjuntos de permissões que o provedor concedeu a ele com base nos grupos. Deixe \"Nova declaração de grupos\" em branco ao ativar esta opção."
           }
         },
         resultDialog: {
@@ -2734,6 +2738,11 @@ export const ptBRObjects: NonNullable<TranslationData['objects']> = {
           acknowledge: "Concluído",
           fields: {
             groupsClaim: "Declaração de grupos"
+          }
+        },
+        preflight: {
+          fields: {
+            groupsClaim: "Declaração de grupos armazenada"
           }
         }
       },
