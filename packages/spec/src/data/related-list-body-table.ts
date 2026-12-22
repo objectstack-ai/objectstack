@@ -31,7 +31,12 @@
  * Every other relationship a group names is refused, with
  * {@link fieldGroupBodyTableRefusal}'s sentence, where the child's fields are
  * known: `defineStack` (`os validate`, `os build`) and the runtime object
- * publish door (`@objectstack/lint` `validate-related-list-refs`).
+ * publish door (`@objectstack/lint` `validate-related-list-refs`). A placing
+ * group an object EXTENSION adds (its `fieldGroups[]`, its `place[].group`) is
+ * judged the same way with the extended object as the parent, by the lint rule
+ * on the CLI and at the `object_extension` save door, with
+ * {@link extensionGroupNotBodyRefusal}'s sentence: the object's, opened by the
+ * extension's own position.
  *
  * Readers, one judgement (no second copy anywhere):
  *  - the record page: objectui `deriveRelatedLists` (`isPrimary`, which hands
@@ -46,6 +51,8 @@
  * Read on either the PARSED field or a stored body: `relatedList` carries no
  * default, so an omitted key is `undefined` on both and the verdict agrees.
  */
+
+import { fieldGroupPointerListRefusal } from './related-list-entry';
 
 /**
  * The FK keys body-ness is decided by — a child's `lookup` / `master_detail`
@@ -140,6 +147,20 @@ export function fieldGroupBodyTableRefusal(
   entry: string,
   named: readonly NamedInboundRelationship[],
 ): string | undefined {
+  return bodyTableRefusalAt(`Object '${objectName}' fieldGroups[${index}]`, entry, named);
+}
+
+/**
+ * The body-table refusal's sentence, opened by `subject`: the group's owner and
+ * its position (`Object 'lead' fieldGroups[2]`). One sentence for an object's
+ * own group ({@link fieldGroupBodyTableRefusal}) and an extension's
+ * ({@link extensionGroupNotBodyRefusal}).
+ */
+function bodyTableRefusalAt(
+  subject: string,
+  entry: string,
+  named: readonly NamedInboundRelationship[],
+): string | undefined {
   const notBody = named.filter((r) => !isGroupPlaceableRelationship(r.def));
   if (named.length === 0 || notBody.length === 0) return undefined;
   const what = notBody.map((r) => `'${r.child}.${r.field}'`).join(', ');
@@ -149,9 +170,57 @@ export function fieldGroupBodyTableRefusal(
     ? `, name only a placeable list as object.field (${bodies.map((r) => `'${r.child}.${r.field}'`).join(', ')})`
     : '';
   return (
-    `Object '${objectName}' fieldGroups[${index}].relatedList '${entry}' names a related list that does not exist: ` +
+    `${subject}.relatedList '${entry}' names a related list that does not exist: ` +
     `${what} ${notBody.length === 1 ? 'declares' : 'declare'} relatedList: false, which derives no related list, ` +
     `so the record page draws nothing at the group. Remove relatedList: false from ${fk}${pick}, ` +
     `or remove the group's relatedList.`
   );
+}
+
+/** {@link extensionGroupNotBodyRefusal}'s answer: the sentence, and which of the two refusals wrote it. */
+export interface ExtensionGroupNotBodyRefusal {
+  readonly message: string;
+  /**
+   * `true` when the group names record pointer lists only
+   * ({@link fieldGroupPointerListRefusal}'s case: a pointer list is never a
+   * body table); `false` when it names an FK whose list is suppressed
+   * ({@link fieldGroupBodyTableRefusal}'s case).
+   */
+  readonly pointer: boolean;
+}
+
+/**
+ * [#42462] The refusal of a placing group an object EXTENSION adds
+ * (`objectExtensions[].fieldGroups[i]`, `objectExtensions[].place[k].group`)
+ * whose `relatedList` (`entry`) names a relationship it cannot place, judged
+ * with the extended object (`target`) as the parent: the group naming record
+ * pointer lists only, then the group naming an FK whose list is suppressed,
+ * in the order the object's own group is judged. `position` is the group's
+ * position on the extension, without `.relatedList` (`fieldGroups[0]`,
+ * `place[1].group`). `undefined` when the group may place everything it names,
+ * or names nothing (the unknown-name refusal's case).
+ *
+ * Each sentence is the object's own, word for word, opened by the extension's
+ * position (`Object extension of 'x' place[1].group.relatedList '…'` where the
+ * object's reads `Object 'x' fieldGroups[1].relatedList '…'`), so the object's
+ * sentence and this one cannot word the verdict apart.
+ */
+export function extensionGroupNotBodyRefusal(
+  target: string,
+  position: string,
+  entry: string,
+  named: readonly NamedInboundRelationship[],
+): ExtensionGroupNotBodyRefusal | undefined {
+  const subject = `Object extension of '${target}' ${position}`;
+  // The pointer sentence is written for an object's group and opens with that
+  // group's subject, which is swapped for the extension's (its test pins the
+  // whole relocated sentence, so a reworded opening cannot pass unnoticed).
+  const pointer = fieldGroupPointerListRefusal(target, 0, entry, named);
+  if (pointer !== undefined) {
+    const objectSubject = `Object '${target}' fieldGroups[0]`;
+    const rest = pointer.startsWith(objectSubject) ? pointer.slice(objectSubject.length) : pointer;
+    return { message: subject + rest, pointer: true };
+  }
+  const message = bodyTableRefusalAt(subject, entry, named);
+  return message === undefined ? undefined : { message, pointer: false };
 }

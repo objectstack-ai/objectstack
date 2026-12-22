@@ -8,10 +8,10 @@
 - 声明肢 = 认领评论声明 `Clause-②: yes`,与路径无关;错误的 `no` 是可审计的假申报。
 - 子代理起不来 ⇒ L2 缺席,PR 带 `needs:contract-review` 留 draft 队列外;旁路仅维护者逐次亲审
 - L2 FAIL ⇒ 退回,补丁轮。
-- DELIBERATE CORRECTION 红(`check-empty-changeset`)⛔ 不等维护者;确认件皆须点名每个被改 note:
+- DELIBERATE CORRECTION:逐 note `Changeset-correction: .changeset/FILE.md — REASON`,仅所列绿;⛔ 不等维护者,确认件点名每个被改 note:
 - diff 只改 release 文字或注释者:派发席 ACCEPT 确认,逐句引改前与改后,免第二次同 head L2。
 - 其余(含改代码)照全套:同 head 达档 L2 PASS 记录即确认,记录逐句判改写句。
-- 两类缺一不算;算即按 SKILL.md 三条件带红入队,门禁不改。
+- 无确认不入队;门禁不改
 - 真正设计分叉照旧进决策箱,席内 L2 ⛔ 不替代维护者裁定;外部评审链只作事后审计。
 - 默认分支 push 即触发对外部署的仓,只在验证层存在时才合并;无验证层 ⛔ 不合并。
 - 验证层 = 部署以 CI 为闸、发布后探测线上面、失败自动回滚并立卡。

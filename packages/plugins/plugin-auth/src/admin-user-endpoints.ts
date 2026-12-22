@@ -256,6 +256,7 @@ export interface EndpointResult {
   };
 }
 
+import { devSeedPasswordChoiceRefusal } from './dev-seed-credential.js';
 import { generatePlaceholderEmail } from './placeholder-email.js';
 import { authSystemWriteContext, runAttributedToUser } from './auth-actor-attribution.js';
 import { signInPhoneNumberHeld, storeSignInPhoneNumber } from './sign-in-phone-number.js';
@@ -269,7 +270,7 @@ import { cloudManagedRefusal } from './cloud-managed.js';
 import { identitySourceUnreadable, judgeSsoOnlyLocalPassword, readUserSource, ssoOnlyPasswordRefusal } from './sso-only-local-password.js';
 import { temporaryPasswordLength } from './temporary-password-length.js';
 import { isPendingSsoSource, pendingSsoPasswordRefusal } from './pending-sso-marker.js';
-import { isCloudManaged } from '@objectstack/core';
+import { isCloudManaged, markAccountCreationGrant } from '@objectstack/core';
 import { INTERNAL_ERROR_MESSAGE, resolveThrownHttpError, validationFailureDetails } from '@objectstack/types';
 import type { FieldErrorCode } from '@objectstack/spec/api';
 
@@ -412,6 +413,15 @@ async function resolvePassword(
     if (!generate) return badRequest(`${explicitKey} is required (or set generatePassword: true)`);
     resolved = { password: generateTemporaryPassword(temporaryPasswordLength(lengthPolicy)), generated: true };
   } else {
+    // A password the person's first sign-in would refuse is refused here
+    // (`dev-seed-credential.ts`).
+    const seedPassword = devSeedPasswordChoiceRefusal(explicit);
+    if (seedPassword) {
+      return {
+        status: 400,
+        body: { success: false, error: { code: seedPassword.code, message: seedPassword.message } },
+      };
+    }
     try {
       await deps.assertPasswordComplexity(explicit);
     } catch (error) {
@@ -981,7 +991,8 @@ export async function runAdminCreateUser(
         await grant.engine.insert(
           'sys_user_permission_set',
           { user_id: userId, permission_set: permissionSet },
-          { context: grant.context },
+          // The set this account starts with, not an exception: no end date or reason is asked for.
+          { context: markAccountCreationGrant(grant.context, userId) },
         );
       } catch (error) {
         throw new CreationRefused(grantRefusal(error));

@@ -440,6 +440,9 @@ export class ProtocolPackageMoveInFacet {
                     item: body,
                     mode: state === 'active' ? 'publish' : 'draft',
                     packageId: target,
+                    // The delete above took the item out: this save puts the
+                    // same definition back, its holders with it.
+                    carriesDefinitionOver: true,
                     ...(item.member ? { member: item.member } : {}),
                     ...(request.actor ? { actor: request.actor } : {}),
                 } as Parameters<MoveHost['saveMetaItem']>[0]);

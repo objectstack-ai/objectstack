@@ -143,6 +143,10 @@ describe('the object write door dispatches at the adjudicated scope (#4716)', ()
       'validateStackExpressions',
       'validateFunctionalCompleteness',
       'validateManagedApiMethods',
+      // [#37397] Joins as its card asks: a Change Owner cascade that can never
+      // run is refused at this door as `os validate` refuses it. The door
+      // cases are in `runtime-gate.transfer-cascade-writes.test.ts`.
+      'validateTransferCascades',
       // [#36083] A ruled join (L2 N4, filing gate 7627703965): an object write
       // that makes a field a stored dataset totals ungrouped `record`-mode
       // newly breaks that dataset's compile, so it is refused naming it. A
@@ -593,6 +597,7 @@ describe('the object write door dispatches at the adjudicated scope (#4716)', ()
       'validateStackExpressions', // [#22019] — see the roster pin above
       'validateFunctionalCompleteness',
       'validateManagedApiMethods',
+      'validateTransferCascades', // [#37397] — see the roster pin above
       'validateDatasetRecordModeMeasures', // [#36083] — see the roster pin above
       'validatePresetComparands',
       'validateReferenceIntegrity', // [#15254]
@@ -1310,6 +1315,122 @@ describe('the object_extension door judges an extension placing group as the obj
       expect(gateExtension({ extend: 'leave_task', label: 'Task' }, objects).errors).toEqual([]);
       const result = gateExtension({ extend: 'leave_task', fields: { request_id: { type: 'text' } } }, objects);
       expect(refusals(result)).toEqual([['related-list-ref-unknown', 'objects.leave_request.relatedLists[0]']]);
+    });
+  });
+});
+
+/**
+ * [#42462] The `object_extension` door refuses an extension placing group
+ * (`fieldGroups[]`, `place[].group`) that names what it cannot place, with
+ * the extended object as parent, as the object door refuses the object's own
+ * group: an FK whose list is suppressed (`relatedList: false`), or record
+ * pointers only. Before, the door judged the group's name and columns and
+ * stored such a group, which drew nothing.
+ *
+ * A stored group is charged only to a write that creates it. The door has no
+ * stored self for an extension write (the host folds the target without the
+ * written package's extension, and other packages' extensions carry their
+ * fields only), so an extension's own group is judged on its own save alone;
+ * an object's stored group is cancelled on an extension save that respells
+ * it (`extensionWrite`).
+ */
+describe('the object_extension door refuses an extension placing group naming what it cannot place', () => {
+  const child = (fields: Record<string, unknown>) => ({
+    name: 'leave_task',
+    sharingModel: 'private',
+    fields: { title: { type: 'text' }, ...fields },
+  });
+  const hiddenFk = child({ request_id: { type: 'lookup', reference: 'leave_request', relatedList: false } });
+  const placeableFk = child({ request_id: { type: 'lookup', reference: 'leave_request' } });
+  const memo = {
+    name: 'leave_memo',
+    sharingModel: 'private',
+    fields: { object_name: { type: 'text' }, record_id: { type: 'text', referenceVia: 'object_name' } },
+  };
+  const group = (relatedList: string) => ({ key: 'tasks', label: 'Tasks', relatedList });
+  const gateExtension = (item: unknown, objects: unknown[]) =>
+    runRuntimeAuthoringRules({ type: 'object_extension', item, context: { objects } });
+  const notBody = (result: ReturnType<typeof gateExtension>) =>
+    result.errors.filter((e) => e.rule === 'related-list-group-not-body').map((e) => e.path);
+
+  it('⭐ LIT — REFUSES fieldGroups[i] and place[k].group naming an FK that declares relatedList: false', () => {
+    const result = gateExtension(
+      { extend: 'leave_request', fieldGroups: [group('leave_task')], place: [{ group: group('leave_task.request_id') }] },
+      [...STORED, hiddenFk],
+    );
+    expect(result.errors.map((e) => [e.rule, e.path])).toEqual([
+      ['related-list-group-not-body', 'objectExtensions[0].fieldGroups[0].relatedList'],
+      ['related-list-group-not-body', 'objectExtensions[0].place[0].group.relatedList'],
+    ]);
+    const f = result.errors[0]!;
+    expect(f.severity).toBe('error');
+    expect(f.where).toBe('object extension of "leave_request" › fieldGroups');
+    expect(f.message).toBe(
+      "Object extension of 'leave_request' fieldGroups[0].relatedList 'leave_task' names a related list that does not exist: " +
+        "'leave_task.request_id' declares relatedList: false, which derives no related list, so the record page draws " +
+        "nothing at the group. Remove relatedList: false from that FK, or remove the group's relatedList.",
+    );
+  });
+
+  it('⭐ LIT — REFUSES a group naming record pointers only', () => {
+    const result = gateExtension({ extend: 'leave_request', place: [{ group: group('leave_memo') }] }, [...STORED, memo]);
+    expect(notBody(result)).toEqual(['objectExtensions[0].place[0].group.relatedList']);
+    expect(result.errors[0]!.message).toContain("names a record pointer list ('leave_memo.record_id'), which is never a body table");
+  });
+
+  it('publishes the same groups once the FK derives its list (control)', () => {
+    const result = gateExtension(
+      { extend: 'leave_request', fieldGroups: [group('leave_task')], place: [{ group: group('leave_task.request_id') }] },
+      [...STORED, placeableFk],
+    );
+    expect(result.errors, JSON.stringify(result.errors)).toEqual([]);
+    expect(result.rulesRun).toContain('validateReferenceIntegrity');
+  });
+
+  it("the object door's verdict on the object's own group is unchanged, sentence and all (control)", () => {
+    const result = runRuntimeAuthoringRules({
+      type: 'object',
+      item: cleanObject({ fieldGroups: [group('leave_task')] }),
+      context: { objects: [...STORED, hiddenFk] },
+    });
+    expect(result.errors.map((e) => [e.rule, e.path, e.message])).toEqual([[
+      'related-list-group-not-body',
+      'objects.leave_request.fieldGroups[0].relatedList',
+      "Object 'leave_request' fieldGroups[0].relatedList 'leave_task' names a related list that does not exist: " +
+        "'leave_task.request_id' declares relatedList: false, which derives no related list, so the record page draws " +
+        "nothing at the group. Remove relatedList: false from that FK, or remove the group's relatedList.",
+    ]]);
+  });
+
+  describe('a stored non-body group is not charged to an unrelated save', () => {
+    // The parent already stores a group placing `leave_task`, whose FK suppresses its list.
+    const parent = { ...STORED[0]!, fieldGroups: [group('leave_task')] };
+
+    it("⭐ an extension of the child adding a placeable FK respells the parent's stored finding, and saves clean", () => {
+      const ext = { extend: 'leave_task', fields: { approver_req: { type: 'lookup', reference: 'leave_request' } } };
+      const result = gateExtension(ext, [parent, hiddenFk]);
+      expect(result.errors, JSON.stringify(result.errors)).toEqual([]);
+      expect(result.rulesRun).toContain('validateReferenceIntegrity');
+    });
+
+    it('a label-only extension of the parent saves clean', () => {
+      const result = gateExtension({ extend: 'leave_request', label: 'Leave' }, [parent, hiddenFk]);
+      expect(result.errors, JSON.stringify(result.errors)).toEqual([]);
+    });
+
+    it('a label-only save of the child the stored group names saves clean', () => {
+      const result = runRuntimeAuthoringRules({
+        type: 'object',
+        item: { ...hiddenFk, label: 'Task' },
+        context: { objects: [parent, hiddenFk] },
+      });
+      expect(result.errors.filter((e) => e.rule.startsWith('related-list-'))).toEqual([]);
+    });
+
+    it("still REFUSES an extension that hides the FK the parent's group places (control)", () => {
+      const ext = { extend: 'leave_task', fields: { request_id: { type: 'lookup', reference: 'leave_request', relatedList: false } } };
+      const result = gateExtension(ext, [parent, placeableFk]);
+      expect(notBody(result)).toEqual(['objects.leave_request.fieldGroups[0].relatedList']);
     });
   });
 });
