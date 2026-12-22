@@ -114,7 +114,8 @@ export async function recordClaimedAction(
           pending_approvers: patch.pending_approvers === undefined
             ? request.pending_approvers ?? null : patch.pending_approvers,
         },
-        context: host.systemContext,
+        // The row reads as it did before the claim, its `updated_at` included.
+        context: { ...(host.systemContext as object), preserveAudit: true },
       });
     } catch (undo: any) {
       host.logger?.error?.(

@@ -438,10 +438,12 @@ describe('[#42744] an action that cannot be recorded', () => {
   for (const door of ['ann approves', 'the submitter recalls', 'ben sends back', 'ben hands over to cat'] as const) {
     it(`${door}: the request reads as it did, and the same call then succeeds`, async () => {
       const at = await opened('first_response');
-      const before = await told(at);
+      const stored = async () => (await ql.find('sys_approval_request', { where: { id: at.request }, context: SYS }))[0];
+      const before = { told: await told(at), row: await stored() };
       gate.refuse(actionRow);
       expect(await answered(DOORS[door](at.request))).toEqual({ ok: false, message: 'the store refused insert sys_approval_action' });
-      expect(await told(at)).toEqual(before);
+      // Every column, the stamp of its last change included.
+      expect({ told: await told(at), row: await stored() }).toEqual(before);
       expect(errors).toEqual([]);
       gate.reset();
       expect(await answered(DOORS[door](at.request))).toMatchObject({ ok: true });
