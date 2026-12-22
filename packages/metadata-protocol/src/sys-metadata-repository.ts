@@ -1285,9 +1285,9 @@ export class SysMetadataRepository implements MetadataRepository {
         });
       }
     }
-    const before = replaced
-      ? (typeof replaced.metadata === 'string' ? JSON.parse(replaced.metadata) : replaced.metadata ?? {})
-      : undefined;
+    // [ADR-0168 D4.7] An unreadable pair adjustment row holds no content, so a
+    // draft written over it changes every path it states.
+    const before = replaced ? servedRowBody(ref.type, replaced) : undefined;
     const paths = draftChangedPaths(before, body, ref.type);
     if (paths.length === 0) return undefined;
     const kept = existing ? storedDraftChanges(existing.draft_changes) ?? [] : [];

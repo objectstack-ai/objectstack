@@ -485,6 +485,11 @@ describe('[ADR-0168 D4.7] each door repairs an unreadable pair row, whatever mak
       const drafted = await as('PUT', `/meta/object_extension/${OBJECT}?package=${PAIR}&mode=draft`, { extend: OBJECT, sharingModel: 'private', fields: { note__c: { type: 'text', label: 'Note' } } });
       expect(drafted.status, JSON.stringify(drafted.body)).toBe(200);
       await handEdit('object_extension', OBJECT, row, 'draft');
+      const read = await as('GET', `/meta/object_extension/${OBJECT}?package=${PAIR}&state=draft`);
+      expect(read.status, JSON.stringify(read.body)).toBe(200);
+      const item = read.body?.item ?? read.body?.data?.item;
+      expect(Object.keys(item).filter((k) => !k.startsWith('_'))).toEqual(['extend']);
+      expect(item._diagnostics?.errors?.map((e: any) => e.code)).toContain('unreadable_body');
       const saved = await as('PUT', VISIBILITY, { sharingModel: 'private' });
       expect(saved.status, JSON.stringify(saved.body)).toBe(200);
       const ql: any = await kernel.getServiceAsync('objectql');
@@ -506,6 +511,14 @@ describe('[ADR-0168 D4.7] each door repairs an unreadable pair row, whatever mak
         if (repair === difference) expect(stored).toEqual({ extend: POSITION, ...difference, basedOn: '1.0.0' });
         else expect(stored).toBeUndefined();
       }
+    });
+
+    it(`object_extension, ${row.label}: a draft is saved over it, and the object stays private`, async () => {
+      await unreadableObjectRow(row);
+      const drafted = await as('PUT', `/meta/object_extension/${OBJECT}?package=${PAIR}&mode=draft`, { extend: OBJECT, fields: { note__c: { type: 'text', label: 'Note' } } });
+      expect(drafted.status, JSON.stringify(drafted.body)).toBe(200);
+      expect((await storedRow('object_extension', OBJECT)).metadata).toBe(row.bytes);
+      expect(await visibility()).toMatchObject({ effective: 'private', unreadable: true });
     });
 
     it(`permission_extension, ${row.label}: the Setup door replaces the row, and restores the app's default`, async () => {
