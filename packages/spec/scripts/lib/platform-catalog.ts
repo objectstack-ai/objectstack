@@ -126,6 +126,7 @@ export const APP_FACING_OBJECT_GROUPS: readonly { readonly title: string; readon
     rows: [
       { name: 'sys_exchange_rate', builds: 'an exchange-rate table', reach: '`currencyConfig.homeAmount` converts at write; Setup edits rates; data API' },
       { name: 'sys_unit', builds: 'a unit table or picklist', reach: '`unitConfig` on a `number` field (`unitMode: \'fixed\'` with `unit`, `\'record\'` with `unitField`) or a `text` field (`\'code\'`); a stored code is standard (UN/ECE Rec 20: `KGM`, `H87`) or a row added here in Setup; data API, no delete' },
+      { name: 'sys_standard_unit_setting', builds: 'a decimal-places setting per unit', reach: 'Setup sets a standard code\'s display `decimal_places`, one row per code an organization sets; delete the row to clear it; data API' },
       { name: 'sys_work_calendar', builds: 'a business-hours calendar', reach: 'kept per organization in Setup; an approval\'s `escalation.clock: \'working_time\'` and `addWorkingDays()`, `workingDaysBetween()`, `addWorkingHours()` read it; data API' },
       { name: 'sys_work_calendar_exception', builds: 'a holiday table', reach: 'a calendar\'s holidays and make-up workdays; data API' },
       { name: 'sys_import_job', builds: 'a bulk-import job table', reach: '`POST /api/v1/data/OBJECT/import/jobs`; data API read' },
@@ -193,6 +194,7 @@ export const CAPABILITY_ROWS: Readonly<Record<string, string>> = Object.freeze({
   webhooks: 'outbound webhooks',
   'record-context': 'get_record_context over MCP',
   knowledge: 'knowledge search and its vector store',
+  print: 'record print to PDF',
   'hierarchy-security': 'hierarchy-relative permission scopes',
   'ai-seat': 'the AI-seat tier',
   governance: 'the governance tier',
@@ -209,8 +211,8 @@ export const NOT_PLATFORM_ROWS: readonly { readonly concept: string; readonly ru
 /** Carded, not shipped. Each row is **not available**; the shipping PR moves it into the main table. Capped at a few rows. */
 export const PLANNED_ROWS: readonly { readonly concept: string; readonly state: string; readonly link: string }[] = [
   {
-    concept: 'Unit display, totals and conversion',
-    state: 'contract accepted; a quantity shows and sums as a bare number',
+    concept: 'Unit totals and conversion',
+    state: 'contract accepted; a quantity sums as a bare number',
     link: 'https://github.com/objectstack-ai/objectstack/blob/main/docs/adr/0158-units-of-measure-standard-unit-table-org-units-quantity-unit-declaration-base-quantity.md',
   },
 ];

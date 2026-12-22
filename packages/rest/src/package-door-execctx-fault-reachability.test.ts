@@ -219,7 +219,7 @@ function mount(rest: RestServer, publish: () => Promise<unknown> = async () => (
     server,
     () => ({ publish }) as any,
     '/api/v1',
-    { resolveExecutionContext: (req: any) => rest.resolvePackageRouteExecutionContext(req) } as any,
+    { resolveTenancyPosture: async () => undefined, resolveExecutionContext: (req: any) => rest.resolvePackageRouteExecutionContext(req) } as any,
   );
   return routes;
 }

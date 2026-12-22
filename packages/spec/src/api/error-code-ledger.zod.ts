@@ -652,10 +652,11 @@ export const ERROR_CODE_LEDGER = {
     // The Office preview door (`GET /files/:fileId/preview` and `…/preview/url`,
     // `preview-door.ts`), answered only to a caller the download gate admitted,
     // each with a `userMessage` (`preview-copy.ts`).
-    'PREVIEW_CONVERSION_FAILED',     // 422: the converter answered 400 (not a password) or 500 about the document, or bytes that are not a PDF; recorded, not retried until the converter version changes
-    'PREVIEW_CONVERTER_BUSY',        // 503: the converter answered 503 or 429 (a full queue, or its own timeout, which it also answers 503); not recorded
+    'PREVIEW_CONVERSION_FAILED',     // 422: the converter answered 400 (not a password) or 500 about the document, or bytes that are not a PDF; recorded, not retried until the converter version or a limit in force changes
+    'PREVIEW_CONVERTER_BUSY',        // 503: the converter answered 503 or 429 (a full queue, or its own timeout, which it also answers 503), or too many conversions are already waiting in this process; not recorded
     'PREVIEW_CONVERTER_TIMEOUT',     // 504: no answer within OS_STORAGE_PREVIEW_TIMEOUT_SECONDS (default 25 s, below the converter's own 30 s so this deadline fires first), counted from sending, queue wait included; recorded only on the file's second timeout in a row (same converter version, counted in process memory) where no other conversion from this process overlapped it; beside another conversion, or the first time, answered and not recorded. Limit: other processes sharing the converter are invisible, so two alone timeouts that both waited behind their work are still recorded
     'PREVIEW_CONVERTER_UNREACHABLE', // 502: no answer about the document: the request never arrived, or the converter or a proxy answered a status that is not the document's (401, 403, 404, 502, 504, …); not recorded
+    'PREVIEW_GENERATING',            // 409: the redirecting route only (objectstack#42570): the copy is being made, so there is no link yet; carries Retry-After. `…/preview/url` answers the same state as a 202 success
     'PREVIEW_NOT_CONFIGURED',        // 404: no converter configured (or one that cannot be read) — Office files are download-only; no byte is read
     'PREVIEW_PASSWORD_PROTECTED',    // 422: the converter needs a password to open the document; recorded
     'PREVIEW_SOURCE_TOO_LARGE',      // 413: sys_file.size over OS_STORAGE_PREVIEW_MAX_SOURCE_MB, or unrecorded, judged before a byte is read; judged again on the bytes read

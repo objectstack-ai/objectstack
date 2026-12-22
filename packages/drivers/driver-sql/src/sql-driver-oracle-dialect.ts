@@ -53,6 +53,7 @@
 import knex, { type Knex } from 'knex';
 
 import type { SqlDialectName } from './schema-drift.js';
+import { integerTextAsRead } from './exact-integer-read.js';
 import { StandardErrorCode } from '@objectstack/spec/api';
 
 import { withheldFilterError } from './sql-driver-top-level.js';
@@ -100,6 +101,8 @@ interface OracleTypeConstants {
   DB_TYPE_DATE?: unknown;
   DB_TYPE_TIMESTAMP?: unknown;
   DB_TYPE_RAW?: unknown;
+  DB_TYPE_NUMBER?: unknown;
+  STRING?: unknown;
   DB_TYPE_TIMESTAMP_TZ?: unknown;
 }
 
@@ -339,20 +342,33 @@ export async function oracleRawUuidColumns(
   return Array.isArray(result) ? (result as Array<{ COLUMN_NAME: string }>).map((row) => row.COLUMN_NAME) : [];
 }
 
+/** The text of a `NUMBER` as a row reads it. A client in Thick mode may write a decimal comma. */
+function oracleNumberAsRead(value: unknown): unknown {
+  return typeof value === 'string' ? integerTextAsRead(value.replace(',', '.')) : value;
+}
+
 /**
  * The `fetchTypeHandler` every statement this client runs is executed with
  * (unless a caller passed its own): zone-less `DATE` / `TIMESTAMP` columns
  * through {@link oracleWallClockAsUtc}, `RAW(16)` through
- * {@link oracleRaw16AsUuid}. Every other column is fetched as node-oracledb
- * fetches it.
+ * {@link oracleRaw16AsUuid}. A `NUMBER` that may hold an integer past 2^53 is
+ * fetched as text, because the client's own number has already lost its last
+ * digits; it answers a number whenever one is exact ({@link oracleNumberAsRead}).
+ * Every other column is fetched as node-oracledb fetches it.
  */
 function oracleFetchTypeHandler(driver: OracleTypeConstants) {
-  return (metaData: { dbType?: unknown; byteSize?: number }) => {
+  return (metaData: { dbType?: unknown; byteSize?: number; precision?: number; scale?: number }) => {
     if (metaData.dbType === driver.DB_TYPE_DATE || metaData.dbType === driver.DB_TYPE_TIMESTAMP) {
       return { converter: oracleWallClockAsUtc };
     }
     if (metaData.dbType === driver.DB_TYPE_RAW && metaData.byteSize === 16) {
       return { converter: oracleRaw16AsUuid };
+    }
+    // Scale > 0 holds a fraction, and up to 15 digits every integer is exact.
+    // An unconstrained NUMBER reports precision 0 and a negative scale.
+    const { precision = 0, scale = 0 } = metaData;
+    if (metaData.dbType === driver.DB_TYPE_NUMBER && scale <= 0 && (precision === 0 || precision > 15)) {
+      return { type: driver.STRING, converter: oracleNumberAsRead };
     }
     return undefined;
   };

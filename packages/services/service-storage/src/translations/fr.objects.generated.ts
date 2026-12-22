@@ -92,7 +92,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
       },
       preview_state: {
         label: "État de l'aperçu (JSON)",
-        help: "Résultat de l'aperçu Office : prêt ou en échec, le code d'échec, la version du convertisseur et la date d'enregistrement"
+        help: "État de l'aperçu Office : en cours de génération, prêt ou en échec, le code d'échec, la version du convertisseur et la date d'enregistrement"
       },
       metadata: {
         label: "Métadonnées (JSON)"

@@ -270,7 +270,7 @@ import { cloudManagedRefusal } from './cloud-managed.js';
 import { identitySourceUnreadable, judgeSsoOnlyLocalPassword, readUserSource, ssoOnlyPasswordRefusal } from './sso-only-local-password.js';
 import { temporaryPasswordLength } from './temporary-password-length.js';
 import { isPendingSsoSource, pendingSsoPasswordRefusal } from './pending-sso-marker.js';
-import { isCloudManaged } from '@objectstack/core';
+import { isCloudManaged, markAccountCreationGrant } from '@objectstack/core';
 import { INTERNAL_ERROR_MESSAGE, resolveThrownHttpError, validationFailureDetails } from '@objectstack/types';
 import type { FieldErrorCode } from '@objectstack/spec/api';
 
@@ -991,7 +991,8 @@ export async function runAdminCreateUser(
         await grant.engine.insert(
           'sys_user_permission_set',
           { user_id: userId, permission_set: permissionSet },
-          { context: grant.context },
+          // The set this account starts with, not an exception: no end date or reason is asked for.
+          { context: markAccountCreationGrant(grant.context, userId) },
         );
       } catch (error) {
         throw new CreationRefused(grantRefusal(error));

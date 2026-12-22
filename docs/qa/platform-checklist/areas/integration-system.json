@@ -3354,7 +3354,7 @@
       "title": "A sync loses nothing: a job's pull of a mapping's connectorSource writes every record the source answered through the import runner, a re-run sends the watermark and duplicates nothing, a refused row is counted and named rather than dropped, and every pull leaves one sys_sync_run row with its counts",
       "since": "v18",
       "status": "active",
-      "revision": 1,
+      "revision": 2,
       "priority": "P1",
       "surface": "api",
       "personas": [
@@ -3368,7 +3368,7 @@
           "a job whose pull names the mapping, and a way to run it on demand (the job's run door, or a short schedule)"
         ],
         "knownGaps": [
-          "the showcase declares no mapping with a connectorSource, so a run provisions the scratch app; the connector's own paging is not followed by design (one response per pull, caught up by the watermark on the next run), so a stub that pages is a fixture error, not a verdict"
+          "the showcase declares no mapping with a connectorSource, so a run provisions the scratch app; a pull follows the source's paging only as connectorSource.paging declares it, so a stub that pages needs a mapping that declares its paging style, and a paging stub beside a mapping that declares none (one response per pull) is a fixture error, not a verdict"
         ]
       },
       "steps": [
@@ -3423,6 +3423,12 @@
           "date": "2026-11-25",
           "change": "initial — maps the sync half of North Star core feature workflow 4 to an item; read from source at 49c8e0f0, no live run made",
           "ref": "#35212"
+        },
+        {
+          "revision": 2,
+          "date": "2026-12-22",
+          "change": "knownGaps: a pull now reads every page the mapping's connectorSource.paging declares, so a stub that pages is a fixture error only beside a mapping that declares no paging; no clause, oracle or step changed",
+          "ref": "#32062"
         }
       ]
     }

@@ -1,6 +1,7 @@
 // Copyright (c) 2025 ObjectStack. Licensed under the Apache-2.0 license.
 
 import { describe, it, expect, vi } from 'vitest';
+import { isAccountCreationGrantFor, markAccountCreationGrant } from '@objectstack/core';
 import { assertEngineUpdateDispatch } from '@objectstack/objectql';
 import { SysUser } from '@objectstack/platform-objects/identity';
 import { validationFailure, INTERNAL_ERROR_MESSAGE } from '@objectstack/types';
@@ -1416,7 +1417,9 @@ describe('create-user: an optional permission set, granted under the caller\'s o
     const [, row, opts] = grants[0] as unknown as [string, Record<string, unknown>, { context: unknown }];
     expect(row).toEqual({ user_id: 'user-9', permission_set: 'crm_user' });
     // The caller's own context, so the gate judges the caller: never `isSystem`.
-    expect(opts.context).toBe(ACTOR_CTX);
+    expect(opts.context).toEqual(markAccountCreationGrant(ACTOR_CTX, 'user-9'));
+    // …marked as the set this account starts with, so no end date or reason is asked for.
+    expect(isAccountCreationGrantFor(opts.context, 'user-9')).toBe(true);
     expect((res.body.data as any).permissionSet).toBe('crm_user');
   });
 

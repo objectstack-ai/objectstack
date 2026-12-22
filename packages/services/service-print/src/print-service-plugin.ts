@@ -4,6 +4,7 @@ import type { Plugin, PluginContext, TenancyPostureSource } from '@objectstack/c
 import { classifyAdmissionTenancyPosture } from '@objectstack/core';
 import type { IAuthService, IHttpServer } from '@objectstack/spec/contracts';
 import type { TenancyPosture } from '@objectstack/spec/security';
+import { resolvePrintLocale } from './caller-locale.js';
 import { createChromiumDriver } from './chromium-driver.js';
 import {
   describeConsoleUrl,
@@ -26,8 +27,13 @@ export type PrintServicePluginOptions = PrintPlacementOptions;
 /**
  * PrintServicePlugin — registers the `print` service and its one HTTP door.
  *
- * Composed explicitly: a deployment that prints lists this plugin, and one that
- * does not never loads a browser driver. Two doors reach the service: the
+ * Composed on every served boot: `print` is on the platform's always-on
+ * capability slate (`PLATFORM_ALWAYS_ON_CAPABILITIES`, `@objectstack/spec`), so
+ * `os serve`, `os start` and `os dev` mount this plugin without the app asking,
+ * and `--preset minimal` leaves it out. An app that lists it in its own
+ * `plugins[]` keeps that one instance, with its options. Composing it loads no
+ * browser driver: `playwright-core` is imported on the first browser open, and
+ * a deployment with no engine never opens one. Two doors reach the service: the
  * in-process `print` service, and `POST /api/v1/print/records` on the
  * kernel's HTTP server (`print-routes.ts`), which answers the record's PDF as
  * a download. The plugin registers no action. An app's declared `type: 'api'`
@@ -40,12 +46,14 @@ export type PrintServicePluginOptions = PrintPlacementOptions;
  *     driver for it, and register the service.
  *   - `start`: probe the engine — launch the local executable or connect to the
  *     remote endpoint, read its version, close — and say what it found, once.
- *     A ready engine logs its placement and Chromium version. An absent,
- *     misconfigured or unreachable engine logs a `warn` naming the
- *     consequence and the remedy, so a deployment learns it at boot and never
- *     at its first print. Printing is a capability, not a store: a missing
- *     engine makes the deployment visibly smaller and loses nothing, which is
- *     a `warn`.
+ *     A ready engine logs its placement and Chromium version. A misconfigured
+ *     or unreachable engine logs a `warn` naming the consequence and the
+ *     remedy, so a deployment learns it at boot and never at its first print.
+ *     An engine nobody configured logs the same remedy at `info`: the plugin
+ *     is composed on every boot, so a deployment that does not print would
+ *     otherwise warn on every start about a choice it made. Printing is a
+ *     capability, not a store: a missing engine makes the deployment visibly
+ *     smaller and loses nothing, and the console prints from the browser.
  *   - `kernel:ready`: the services a print needs (the auth service's
  *     principal-session mint and the data engine)
  *     are registered by other plugins, so their absence is reported only once
@@ -75,7 +83,7 @@ export class PrintServicePlugin implements Plugin {
   async init(ctx: PluginContext): Promise<void> {
     const placement = resolvePrintPlacement(this.options, process.env);
     this.placement = placement;
-    const driver = placement.state === 'configured' ? createChromiumDriver(placement.resolved) : null;
+    const driver = placement.state === 'configured' ? createChromiumDriver(placement.resolved, undefined, { logger: ctx.logger }) : null;
     const optional = <T>(name: string): T | undefined => {
       try {
         return ctx.getService<T>(name) ?? undefined;
@@ -88,6 +96,7 @@ export class PrintServicePlugin implements Plugin {
       driver,
       getEngine: () => optional<PrintEngine>('objectql'),
       getMinter: () => principalSessionMinterOf(optional<IAuthService>('auth')),
+      resolveLocale: (context) => resolvePrintLocale(ctx, context),
       logger: ctx.logger,
       // [#36840] The print door for a kernel with no `http.server` (a hosted
       // tenant kernel): the runtime dispatcher's `/print` domain forwards the
@@ -106,7 +115,7 @@ export class PrintServicePlugin implements Plugin {
     if (!service || !placement) return;
     ctx.hook('kernel:ready', async () => this.mountDoor(ctx, service));
     if (placement.state === 'unconfigured') {
-      ctx.logger.warn(`PrintServicePlugin: ${placement.reason}`);
+      ctx.logger.info(`PrintServicePlugin: ${placement.reason}`);
       return;
     }
     if (placement.state === 'misconfigured') {

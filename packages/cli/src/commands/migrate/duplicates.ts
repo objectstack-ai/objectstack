@@ -85,7 +85,7 @@ import type { RuntimeIndexPreflight, SeedTenancyExec } from '@objectstack/metada
  * that could not be probed is listed in `skipped` with the reason — a target
  * this command could not read is never reported as a target with no findings.
  *
- * ## The second population: the `kernel:ready` index pre-flight (#8725)
+ * ## The second population: the runtime index pre-flight (#8725)
  *
  * `runtimeIndexPreflight` is a SEPARATE section, and the separation is the
  * point. `duplicates` above answers the #8928 ruling's narrow question — one
@@ -94,7 +94,7 @@ import type { RuntimeIndexPreflight, SeedTenancyExec } from '@objectstack/metada
  * widen a list the ruling deliberately narrowed.
  *
  * The second question is: do rows already in this database block one of the
- * three `kernel:ready` NULL-safe index tightenings? Those migrations refuse
+ * platform's own runtime-built unique indexes? Those migrations refuse
  * when they do (ADR-0120 D4 — the previous index stays, no row is touched) and
  * report on the boot channel only, because the drift differ cannot see the
  * class at all: after the tightening `isRuntimeManagedIndex` excludes the
@@ -104,9 +104,11 @@ import type { RuntimeIndexPreflight, SeedTenancyExec } from '@objectstack/metada
  * command that already boots read-only and owns the "inventory, never repair"
  * contract, and `os migrate plan`'s drift contract stays untouched.
  *
- * Fitting: this command's boot disarms the platform migrations, so the
- * pre-flight describes what the next SERVING boot will find — before the
- * operator restarts, which is the moment the information is worth anything.
+ * Fitting: this command's boot builds none of them, so the pre-flight describes
+ * what the next SERVING boot will find — before the operator restarts, which is
+ * the moment the information is worth anything. `os migrate apply` meets the same
+ * rows for the indexes it builds (#42938), and `os migrate plan` counts them;
+ * this command is where they are listed.
  */
 
 /** One `(object, field)` this run probed. */
@@ -865,7 +867,7 @@ export async function collectDuplicateIdentifierReport(
 export default class MigrateDuplicates extends Command {
   static override description =
     'Report business identifiers already minted twice across the organization partitions, ' +
-    'and the rows blocking the kernel:ready NULL-safe index tightenings, which os migrate plan does not report. ' +
+    'and the rows blocking the unique indexes the platform builds at run time, which os migrate plan does not name. ' +
     'Read-only inventory as JSON on stdout — never renumbers, deduplicates or rewrites anything. ' +
     "Run it BEFORE the boot-time backfill that stamps untenanted seed rows with the install's organization: " +
     'the repair overwrites the evidence.';
