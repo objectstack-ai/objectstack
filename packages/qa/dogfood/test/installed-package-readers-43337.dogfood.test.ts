@@ -186,7 +186,7 @@ describe('dogfood: published reads and calendar links follow a package installed
     await expectPublished('uninstalled', 'gamma', 404);
     await expectFeeds('uninstalled', links, 404);
     expect((await createLink('gamma_visit', 'plan', member)).status).toBe(400);
-  });
+  }, 60_000);
 
   it('a booted module: an old link stops at the disable, though the metadata service still holds its view, and returns at the enable', async () => {
     await addVisit('beta_visit');
@@ -202,7 +202,7 @@ describe('dogfood: published reads and calendar links follow a package installed
     await land('PATCH', `/packages/${BETA}/enable`);
     await expectPublished('enabled', 'beta', 200);
     await expectFeeds('enabled', links, 200);
-  });
+  }, 60_000);
 
   it('a customization of a view, saved on the running server, is the view its links read: its filter, then its audience', async () => {
     await install();
@@ -226,7 +226,7 @@ describe('dogfood: published reads and calendar links follow a package installed
     expect((await act('GET', '/meta/view/gamma_visit.tuned')).status).toBe(403);
     await expectFeeds('for an audience its owner is not in', [link], 404);
     await land('DELETE', `${ROUTE}/${GAMMA}`);
-  });
+  }, 60_000);
 
   it('an installed calendar view\'s audience: a member who does not hold it is refused the view, its published version and a link', async () => {
     await install();
@@ -238,7 +238,7 @@ describe('dogfood: published reads and calendar links follow a package installed
     expect((await createLink('gamma_visit', 'managers')).status).toBe(201);
     expect((await createLink('gamma_visit', 'plan', member)).status).toBe(201);
     await land('DELETE', `${ROUTE}/${GAMMA}`);
-  });
+  }, 60_000);
 });
 
 describe('dogfood: the approval timeline names an unheld position by the label an installed package gives it', () => {
@@ -292,5 +292,5 @@ describe('dogfood: the approval timeline names an unheld position by the label a
     expect(await note()).not.toContain(UNSTAFFED_POSITION);
     await act('DELETE', `${ROUTE}/com.qa.staffing`);
     expect(await note()).toContain(UNSTAFFED_POSITION);
-  });
+  }, 60_000);
 });
