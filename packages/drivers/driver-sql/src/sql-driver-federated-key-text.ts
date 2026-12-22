@@ -1,0 +1,303 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+
+/**
+ * [#43013] A key written as text that the database would round to another key.
+ *
+ * SQLite and MySQL compare text with a number column by turning the text into a
+ * double, so an id with a fraction or an exponent reaches the row beside the one
+ * it names. Measured, over a `bigint` key: `'9007199254740993.0'` reads, changes
+ * and deletes row ...992 on SQLite, `'9007199254740993.5'` row ...994 on SQLite
+ * and MySQL, and on SQLite the 1024 integers below the smallest 64-bit one all
+ * reach the row keyed -9223372036854775808. PostgreSQL refuses each of them with
+ * a fault of its own (`22P02`), which left as a 500.
+ *
+ * The engine refuses such a text where `id` is declared a number, or not
+ * declared (`exact-key-comparand.ts` in `@objectstack/objectql`). An `id`
+ * declared as text it takes at its word, because `"7e22"` and `"1.0"` may be
+ * whole text keys. Nothing an author writes tells the two tables apart, so the
+ * column's own type, read from the database's catalog, does:
+ *
+ * | The key's column | Refused |
+ * |:---|:---|
+ * | an integer, or a decimal declared with no fraction digits | a fraction, an exponent, an integer outside 64 bits |
+ * | another number type the database compares as a double | a fraction or an exponent no JavaScript number holds |
+ * | anything else (text, a uuid, PostgreSQL's exact `numeric`) | nothing |
+ *
+ * A column whose type was not read refuses nothing, as before.
+ *
+ * ## Where it is asked
+ *
+ * Only for a KEY: `id`, or a field holding a related record's id. Another
+ * field's text is a quantity, and rounding is how a database compares one.
+ *
+ *  - A filter is judged as it compiles ({@link assertExactKeyText}), so its
+ *    refusal passes the withheld-diagnostic seam with every other one. The
+ *    compiler cannot wait for a catalog, so each door first calls
+ *    {@link primeKeyColumnTypes}.
+ *  - The doors that take ids, and those that store one, call
+ *    {@link assertExactKeys}.
+ *
+ * ## What it costs
+ *
+ * A walk of the filter. The catalog is read only for a table that is sent a text
+ * of the suspect form, once per table and knex client. A read that fails, or
+ * finds no table, records nothing, so the next statement asks again.
+ *
+ * SQL Server and Oracle are not read: neither was measured to round.
+ */
+
+import type { Knex } from 'knex';
+import { exactNumberOf } from '@objectstack/core';
+import { REFERENCE_VALUE_TYPES, isComposedReadableIds } from '@objectstack/spec/data';
+import type { DriverOptions } from '@objectstack/spec/data';
+import type { FieldErrorCode } from '@objectstack/spec/api';
+import { validationFailure, VALIDATION_FAILED_STATUS } from '@objectstack/types';
+import { readableIdsLeafObject } from './readable-ids-leaf-object.js';
+import { withheldFilterError } from './sql-driver-top-level.js';
+import type { SqlDriver } from './sql-driver.js';
+
+/** How a number column compares a text: see the table in the module docblock. */
+type KeyColumnKind = 'integer' | 'rounding';
+
+/** A number with a fraction or an exponent, as a database's own text conversion takes one. */
+const FRACTION_OR_EXPONENT = /^\s*[+-]?(?:\d+\.\d*(?:e[+-]?\d+)?|\.\d+(?:e[+-]?\d+)?|\d+e[+-]?\d+)\s*$/i;
+const INTEGER = /^\s*[+-]?\d+\s*$/;
+/** The smallest signed and the largest unsigned 64-bit integer. */
+const SMALLEST = -(2n ** 63n);
+const LARGEST = 2n ** 64n - 1n;
+
+/** Whether `text` spells a number a 64-bit integer column cannot be sure to compare exactly. */
+function isSuspect(text: unknown): text is string {
+  if (typeof text !== 'string') return false;
+  if (FRACTION_OR_EXPONENT.test(text)) return true;
+  // 19 digits always fit; shorter text needs no BigInt.
+  if (text.length < 19 || !INTEGER.test(text)) return false;
+  const value = BigInt(text.trim().replace(/^\+/, ''));
+  return value < SMALLEST || value > LARGEST;
+}
+
+function reachesAnother(text: unknown, kind: KeyColumnKind): boolean {
+  if (!isSuspect(text)) return false;
+  return kind === 'integer' || (FRACTION_OR_EXPONENT.test(text) && exactNumberOf(text.trim().replace(/^\+/, '')) === undefined);
+}
+
+/** A table's number columns. SQLite and MySQL match a column name in any case, so theirs are kept in lower case. */
+type KeyColumns = ReadonlyMap<string, KeyColumnKind>;
+
+/** What was read through one knex client. */
+interface Readings {
+  /** By the table as `getBuilder` addresses it. */
+  readonly byTable: Map<string, KeyColumns>;
+  /** By object, as its last prime found it: a nested group compiles on a builder that names no table. */
+  readonly byObject: Map<string, KeyColumns>;
+}
+
+const readingsByClient = new WeakMap<object, Readings>();
+
+/** What a catalog read needs from the driver. */
+export interface KeyColumnHost {
+  getBuilder: SqlDriver['getBuilder'];
+}
+
+type AddressedBuilder = Knex.QueryBuilder & { _single?: { table?: unknown; schema?: unknown } };
+
+type ColumnReader = (runner: Pick<Knex, 'raw'>, path: string[]) => Promise<Array<[string, KeyColumnKind | undefined]>>;
+
+/** By the dialect knex compiles for; one that is not listed is not read. */
+const COLUMN_READERS: Readonly<Record<string, ColumnReader>> = {
+  postgresql: postgresColumns,
+  cockroachdb: postgresColumns,
+  mysql: mysqlColumns,
+  sqlite3: sqliteColumns,
+};
+
+/** `to_regclass` resolves the name as the statement does; a domain answers as the type under it. */
+async function postgresColumns(runner: Pick<Knex, 'raw'>, path: string[]): Promise<Array<[string, KeyColumnKind | undefined]>> {
+  const { rows } = (await runner.raw(
+    `WITH RECURSIVE col AS (
+       SELECT a.attname::text AS name, a.atttypid AS oid FROM pg_catalog.pg_attribute a
+        WHERE a.attrelid = to_regclass(?) AND a.attnum > 0 AND NOT a.attisdropped
+       UNION ALL
+       SELECT col.name, t.typbasetype FROM col JOIN pg_catalog.pg_type t ON t.oid = col.oid WHERE t.typtype = 'd'
+     )
+     SELECT col.name, t.typname::text AS type FROM col JOIN pg_catalog.pg_type t ON t.oid = col.oid WHERE t.typtype <> 'd'`,
+    [path.map((part) => `"${part.replace(/"/g, '""')}"`).join('.')],
+  )) as unknown as { rows: Array<{ name: string; type: string }> };
+  return rows.map(({ name, type }) => [name, /^int[248]$/.test(type) ? 'integer' : /^float[48]$/.test(type) ? 'rounding' : undefined]);
+}
+
+async function mysqlColumns(runner: Pick<Knex, 'raw'>, path: string[]): Promise<Array<[string, KeyColumnKind | undefined]>> {
+  const [rows] = (await runner.raw(
+    'SELECT COLUMN_NAME AS name, DATA_TYPE AS type, NUMERIC_SCALE AS scale FROM information_schema.COLUMNS ' +
+      'WHERE TABLE_SCHEMA = COALESCE(?, DATABASE()) AND TABLE_NAME = ?',
+    [path.length > 1 ? path[path.length - 2]! : null, path[path.length - 1]!],
+  )) as unknown as [Array<{ name: string; type: string; scale: number | null }>];
+  return rows.map(({ name, type, scale }) => {
+    if (/int$/i.test(type) || (/^decimal$/i.test(type) && Number(scale) === 0)) return [name, 'integer'];
+    return [name, /^(?:decimal|float|double)$/i.test(type) ? 'rounding' : undefined];
+  });
+}
+
+/** SQLite compares by the affinity its rules read from the declared type (https://sqlite.org/datatype3.html, 3.1). */
+async function sqliteColumns(runner: Pick<Knex, 'raw'>, path: string[]): Promise<Array<[string, KeyColumnKind | undefined]>> {
+  const rows = (await runner.raw('SELECT name, type FROM pragma_table_info(?, ?)', [
+    path[path.length - 1]!, path.length > 1 ? path[path.length - 2]! : 'main',
+  ])) as unknown as Array<{ name: string; type: string | null }>;
+  return rows.map(({ name, type }) => [name, sqliteKind(type ?? '')]);
+}
+
+function sqliteKind(type: string): KeyColumnKind | undefined {
+  if (/int/i.test(type)) return 'integer';
+  if (type === '' || /char|clob|text|blob/i.test(type)) return undefined;
+  return /^\s*(?:decimal|numeric)\s*\(\s*\d+\s*(?:,\s*0\s*)?\)\s*$/i.test(type) ? 'integer' : 'rounding';
+}
+
+/** `object`'s number columns, read once per table and knex client; `undefined` when the catalog did not answer. */
+async function keyColumnsOf(host: KeyColumnHost, object: string, options?: DriverOptions): Promise<KeyColumns | undefined> {
+  // No options: the root client is the cache's key, as the compile site reads it.
+  const builder = host.getBuilder(object) as Knex.QueryBuilder;
+  const { client } = builder;
+  let readings = readingsByClient.get(client);
+  if (readings === undefined) readingsByClient.set(client, (readings = { byTable: new Map(), byObject: new Map() }));
+  const columns = await tableColumns(builder, readings.byTable, options);
+  if (columns === undefined) readings.byObject.delete(object);
+  else readings.byObject.set(object, columns);
+  return columns;
+}
+
+async function tableColumns(builder: Knex.QueryBuilder, byTable: Map<string, KeyColumns>, options?: DriverOptions): Promise<KeyColumns | undefined> {
+  const { client } = builder;
+  const { table, schema } = (builder as AddressedBuilder)._single ?? {};
+  const dialect = String((client as { dialect?: unknown }).dialect);
+  const read = COLUMN_READERS[dialect];
+  if (typeof table !== 'string' || read === undefined) return undefined;
+  // `remoteName` may spell its schema (`sales.orders`), which knex splits in the statement.
+  const path = [...(typeof schema === 'string' ? [schema] : []), ...table.split('.')];
+  const key = JSON.stringify(path);
+  const held = byTable.get(key);
+  if (held !== undefined) return held;
+  try {
+    // On the caller's own connection inside its transaction: a second one could
+    // wait on a pool the transaction holds.
+    const rows = await read((options?.transaction ?? client) as Pick<Knex, 'raw'>, path);
+    if (rows.length === 0) return undefined;
+    const columns = new Map<string, KeyColumnKind>();
+    for (const [name, kind] of rows) {
+      if (kind !== undefined) columns.set(dialect === 'sqlite3' || dialect === 'mysql' ? name.toLowerCase() : name, kind);
+    }
+    byTable.set(key, columns);
+    return columns;
+  } catch {
+    return undefined;
+  }
+}
+
+function kindOf(columns: KeyColumns | undefined, column: string): KeyColumnKind | undefined {
+  return columns?.get(column) ?? columns?.get(column.toLowerCase());
+}
+
+/** Add to `out` the object each suspect text in `node` is compared under; `object` until a `ReadableIds` scope names its own. */
+function collectSuspectObjects(node: unknown, object: string, out: Set<string>): void {
+  if (isSuspect(node)) {
+    out.add(object);
+    return;
+  }
+  if (isComposedReadableIds(node)) {
+    collectSuspectObjects(node.scope, readableIdsLeafObject(node), out);
+    return;
+  }
+  if (Array.isArray(node)) {
+    for (const member of node) collectSuspectObjects(member, object, out);
+    return;
+  }
+  if (node === null || typeof node !== 'object') return;
+  const proto = Object.getPrototypeOf(node);
+  if (proto !== Object.prototype && proto !== null) return;
+  for (const value of Object.values(node)) collectSuspectObjects(value, object, out);
+}
+
+/**
+ * Read the column types {@link assertExactKeyText} will ask for as `where`
+ * compiles. Called by every door that compiles one, beside its other catalog
+ * primes; a `where` with no suspect text reads nothing.
+ */
+export async function primeKeyColumnTypes(
+  host: KeyColumnHost,
+  object: string,
+  where: unknown,
+  options?: DriverOptions,
+): Promise<void> {
+  const objects = new Set<string>();
+  collectSuspectObjects(where, object, objects);
+  for (const target of objects) await keyColumnsOf(host, target, options);
+}
+
+/** The operators that compare the column with the value; a pattern operator matches text. */
+const COMPARISONS = new Set(['=', '$eq', '$ne', '$in', '$nin', '$gt', '$gte', '$lt', '$lte', '$between']);
+
+const WHY =
+  'is a number with a fraction, an exponent or more digits than the 64-bit key can hold. ' +
+  'The database would round it, so it could reach another record.';
+const REMEDY = 'Send the key as a string of its digits, the way the record answers it.';
+
+/** What {@link assertExactKeyText} reads from the driver. */
+export interface KeyTextFilterHost {
+  readonly knex: SqlDriver['knex'];
+  readonly managedObjectFields: SqlDriver['managedObjectFields'];
+  readonly valueShapeFields: SqlDriver['valueShapeFields'];
+}
+
+/**
+ * Refuse (`INVALID_FILTER` / 400) a comparison of a key of `object`, an external
+ * object, with a text its column would round. `column` is the field's column, as
+ * the statement names it.
+ */
+export function assertExactKeyText(
+  host: KeyTextFilterHost,
+  object: string | null,
+  field: string,
+  column: string,
+  operator: string,
+  value: unknown,
+  subtree: unknown,
+): void {
+  if (object === null || !COMPARISONS.has(operator)) return;
+  const members = Array.isArray(value) ? value : [value];
+  if (!members.some(isSuspect)) return;
+  if (host.managedObjectFields.has(object)) return;
+  if (field !== 'id' && !REFERENCE_VALUE_TYPES.has(String(host.valueShapeFields[object]?.[field]?.type ?? ''))) return;
+  const columns = readingsByClient.get(host.knex.client)?.byObject.get(object);
+  // A joined statement qualifies the column by its table.
+  const kind = kindOf(columns, column) ?? kindOf(columns, column.slice(column.lastIndexOf('.') + 1));
+  if (kind === undefined || !members.some((member) => reachesAnother(member, kind))) return;
+  throw withheldFilterError(
+    `This filter compares a record's key with a value that ${WHY} ${REMEDY} The filter was NOT applied. ` +
+      'The field is withheld from the message; the full diagnostic is in the server log.',
+    `"${field}" names a record, and it is compared with a value that ${WHY} ${REMEDY} The filter was NOT applied.`,
+    subtree,
+  );
+}
+
+/**
+ * Refuse (`VALIDATION_FAILED` / 400, naming `id`) a door that was handed the
+ * keys `ids` of `object`, or rows that carry them, when the key column would
+ * round one. Asked before the statement, so nothing was written.
+ */
+export async function assertExactKeys(
+  host: KeyColumnHost & { remoteColumn: SqlDriver['remoteColumn']; readonly physicalTableByObject: SqlDriver['physicalTableByObject'] },
+  object: string,
+  ids: readonly unknown[],
+  options?: DriverOptions,
+): Promise<void> {
+  // Filled by `registerExternalObject` alone, so a name in it is an external object.
+  if (host.physicalTableByObject[object] === undefined || !ids.some(isSuspect)) return;
+  const kind = kindOf(await keyColumnsOf(host, object, options), host.remoteColumn(object, 'id', 'id'));
+  if (kind === undefined || !ids.some((id) => reachesAnother(id, kind))) return;
+  const message = `id ${WHY} ${REMEDY} Nothing was written.`;
+  const err = validationFailure(message, [
+    { field: 'id', code: 'invalid_number' satisfies FieldErrorCode, message },
+  ]) as Error & { status?: number; object?: string };
+  err.status = VALIDATION_FAILED_STATUS;
+  err.object = object;
+  throw err;
+}

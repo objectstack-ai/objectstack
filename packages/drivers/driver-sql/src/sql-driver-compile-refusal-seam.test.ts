@@ -84,8 +84,12 @@ type Door = {
    * [#20444] Put the driver in the state the refusal needs before each case —
    * for a refusal no filter alone can reach on this fixture's SQLite client.
    */
-  readonly setup?: (driver: SqlDriver) => void;
+  readonly setup?: (driver: SqlDriver) => void | Promise<void>;
 };
+
+/** [#43013] A lookup an external table stores as a bigint, and a text that column rounds. */
+const KEY_COL = 'secret_key_col';
+const KEY_TEXT = '9007199254740993.5';
 
 /** [#20444] A column no field of the fixture declares. */
 const UNDECLARED_COL = 'secret_undeclared_col';
@@ -305,6 +309,23 @@ const DOORS: readonly Door[] = [
       Object.defineProperty(driver, 'isOracle', { get: () => true, configurable: true });
       (driver as unknown as { oracleRawUuidFieldsByObject: Map<string, ReadonlySet<string>> })
         .oracleRawUuidFieldsByObject.set('deal', new Set([POLICY_COL]));
+    },
+  },
+  // ── #43013: a key text an external table's number column would round ───────
+  {
+    builder: 'assertExactKeyText',
+    where: () => ({ [KEY_COL]: KEY_TEXT }),
+    secrets: [KEY_COL, KEY_TEXT],
+    klass: 'a number with a fraction, an exponent or more digits than the 64-bit key can hold',
+    // `deal` again, read from an external table whose lookup column is a bigint.
+    setup: async (driver) => {
+      await driver.getKnex().raw(`create table deal_ext (id text primary key, stage text, ${KEY_COL} bigint)`);
+      (driver as unknown as { managedObjectFields: Map<string, unknown> }).managedObjectFields.delete('deal');
+      driver.registerExternalObject({
+        name: 'deal',
+        external: { remoteName: 'deal_ext' },
+        fields: { id: { type: 'text' }, stage: { type: 'text' }, [KEY_COL]: { type: 'lookup', reference: 'deal' } },
+      } as never);
     },
   },
   // ── #31327: JSON-array membership on SQL Server, refused rather than guessed ──
@@ -534,8 +555,8 @@ describe('[#20039] every filter-compile refusal × filter-subtree provenance', (
 
   for (const door of DOORS) {
     describe(door.builder, () => {
-      beforeEach(() => {
-        door.setup?.(driver);
+      beforeEach(async () => {
+        await door.setup?.(driver);
       });
 
       it('policy-marked ⇒ same code and status, operands WITHHELD, and in the server log', async () => {

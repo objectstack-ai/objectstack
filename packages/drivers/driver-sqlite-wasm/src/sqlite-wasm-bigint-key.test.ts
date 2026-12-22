@@ -42,4 +42,18 @@ describe('driver-sqlite-wasm: a bigint key past 2^53', () => {
     const rows = await driver.find(T, { orderBy: [{ field: 'id', order: 'asc' }] } as never, BYPASS);
     expect(rows.map((row) => row.title)).toEqual(['one', 'even']);
   });
+
+  it('a key text SQLite would round is refused, whatever `id` is declared', async () => {
+    const texts = 'bigint_keys_as_text';
+    await driver.execute(`create table ${texts} (id bigint primary key, title text)`);
+    await driver.execute(`insert into ${texts} values (9007199254740992, 'even'), (9007199254740994, 'next')`);
+    driver.registerExternalObject({
+      name: texts, external: { remoteName: texts }, fields: { id: { type: 'text' }, title: { type: 'text' } },
+    } as never);
+    for (const id of ['9007199254740993.0', '9007199254740993.5', '-9223372036854775809']) {
+      await expect(driver.delete(texts, id, BYPASS), id).rejects.toMatchObject({ code: 'VALIDATION_FAILED', status: 400 });
+      await expect(driver.find(texts, { where: { id } } as never, BYPASS), id).rejects.toMatchObject({ code: 'INVALID_FILTER', status: 400 });
+    }
+    expect(await driver.count(texts, {} as never, BYPASS as never)).toBe(2);
+  });
 });
