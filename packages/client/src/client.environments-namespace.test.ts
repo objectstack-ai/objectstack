@@ -454,3 +454,144 @@ describe('client.environments.packages.upgrade: confirming a schema-changing upg
         ]);
     });
 });
+
+/**
+ * A control plane holding a version that adds a permission, changes an access
+ * choice made in the environment AND changes a stored field. Like the hosted
+ * doors (`POST /cloud/environments/:id/packages` and `.../:pkgId/upgrade`), it
+ * asks for the permissions first (`reconsent: true`), then for the access
+ * changes (`confirm_access_upgrade`), then for the field changes
+ * (`confirm_schema_upgrade`), and installs nothing until one body answers all
+ * three. Each token is read as a string only: `true` confirms nothing.
+ */
+function clientAskingForAll({ access, schema }: { access: string; schema: string }) {
+    const refusal = (code: string, details: Record<string, unknown>) =>
+        new Response(JSON.stringify({ success: false, error: { code, message: 'Nothing was installed.', httpStatus: 409, details } }), { status: 409 });
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
+        const body = JSON.parse(String(init.body));
+        if (body.reconsent !== true) {
+            return refusal('PERMISSION_RECONSENT_REQUIRED', {
+                version: '2.0.0', granted: {}, requested: { network: ['api.acme.test'] }, widened: { network: ['api.acme.test'] },
+            });
+        }
+        if (body.confirm_access_upgrade !== access) {
+            return refusal('ACCESS_UPGRADE_CONFIRMATION_REQUIRED', {
+                version: '2.0.0',
+                findings: [{ kind: 'orphan', name: 'crm_sales', describe: 'crm_sales is no longer in the app.' }],
+                findingSet: access,
+                confirmWith: { body: { confirm_access_upgrade: access } },
+            });
+        }
+        if (body.confirm_schema_upgrade !== schema) {
+            return refusal('SCHEMA_UPGRADE_CONFIRMATION_REQUIRED', { version: '2.0.0', findings: [], findingSet: schema });
+        }
+        return new Response(JSON.stringify({ success: true, data: { package: { package_version: '2.0.0' } } }), { status: 200 });
+    });
+    const client = new ObjectStackClient({
+        baseUrl: 'http://localhost:3000',
+        fetch: fetchMock as unknown as typeof globalThis.fetch,
+    });
+    const sent = () => fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init.body)));
+    return { client, sent };
+}
+
+type Packages = EnvironmentsNamespace['packages'];
+type RefusalAnswers = { reconsent?: boolean; confirmSchemaUpgrade?: string; confirmAccessUpgrade?: string };
+
+/** Compile-time only: each method declares the three answers (an undeclared key in a literal does not compile), with their types. */
+export function bothMethodsDeclareEveryAnswer(p: Packages): void {
+    void p.install('env_1', { packageId: 'com.acme.crm' }, { reconsent: true, confirmSchemaUpgrade: 'fs_1', confirmAccessUpgrade: 'as_1' });
+    void p.upgrade('env_1', 'com.acme.crm', '2.0.0', { reconsent: true, confirmSchemaUpgrade: 'fs_1', confirmAccessUpgrade: 'as_1' });
+    // @ts-expect-error `reconsent` is a boolean: the door reads nothing but `true`
+    void p.install('env_1', { packageId: 'com.acme.crm' }, { reconsent: 'yes' });
+    // @ts-expect-error `reconsent` is a boolean: the door reads nothing but `true`
+    void p.upgrade('env_1', 'com.acme.crm', '2.0.0', { reconsent: 'yes' });
+    // @ts-expect-error `confirmAccessUpgrade` is the refusal's token: the door reads `true` as no confirmation
+    void p.install('env_1', { packageId: 'com.acme.crm' }, { confirmAccessUpgrade: true });
+    // @ts-expect-error `confirmAccessUpgrade` is the refusal's token: the door reads `true` as no confirmation
+    void p.upgrade('env_1', 'com.acme.crm', '2.0.0', { confirmAccessUpgrade: true });
+}
+
+describe.each([
+    {
+        method: 'install' as const,
+        call: (p: Packages, answers?: RefusalAnswers) => p.install('env_1', { packageId: 'com.acme.crm', version: '2.0.0' }, answers),
+        plain: { packageId: 'com.acme.crm', version: '2.0.0' },
+    },
+    {
+        method: 'upgrade' as const,
+        call: (p: Packages, answers?: RefusalAnswers) => p.upgrade('env_1', 'com.acme.crm', '2.0.0', answers),
+        plain: { targetVersion: '2.0.0' },
+    },
+])('client.environments.packages.$method: answering the refusals of a version that asks for more', ({ call, plain }) => {
+    it('unanswered, rejects with the permissions the version adds', async () => {
+        const { client, sent } = clientAskingForAll({ access: 'as_1', schema: 'fs_1' });
+
+        await expect(call(client.environments.packages)).rejects.toMatchObject({
+            code: 'PERMISSION_RECONSENT_REQUIRED',
+            httpStatus: 409,
+            details: { version: '2.0.0', widened: { network: ['api.acme.test'] } },
+        });
+        expect(sent()).toEqual([plain]);
+    });
+
+    it('goes through once all three refusals are answered in one call, each token from its own refusal', async () => {
+        const { client, sent } = clientAskingForAll({ access: 'as_1', schema: 'fs_1' });
+        const { packages } = client.environments;
+
+        const second = await call(packages, { reconsent: true }).catch((err) => err);
+        expect(second).toMatchObject({
+            code: 'ACCESS_UPGRADE_CONFIRMATION_REQUIRED',
+            httpStatus: 409,
+            details: { version: '2.0.0', findings: [{ describe: 'crm_sales is no longer in the app.' }], findingSet: 'as_1' },
+        });
+        const agreed = { reconsent: true, confirmAccessUpgrade: second.details.findingSet };
+        const third = await call(packages, agreed).catch((err) => err);
+        expect(third).toMatchObject({ code: 'SCHEMA_UPGRADE_CONFIRMATION_REQUIRED', httpStatus: 409 });
+        const res = await call(packages, { ...agreed, confirmSchemaUpgrade: third.details.findingSet });
+
+        expect(res.package.package_version).toBe('2.0.0');
+        expect(sent()).toEqual([
+            { ...plain, reconsent: true },
+            { ...plain, reconsent: true, confirm_access_upgrade: 'as_1' },
+            { ...plain, reconsent: true, confirm_access_upgrade: 'as_1', confirm_schema_upgrade: 'fs_1' },
+        ]);
+    });
+
+    it('sends the schema confirmation alone when only that is given', async () => {
+        const { client, fetchMock } = clientAnswering({ package: {} });
+
+        await call(client.environments.packages, { confirmSchemaUpgrade: 'fs_1' });
+
+        expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({ ...plain, confirm_schema_upgrade: 'fs_1' });
+    });
+
+    it('sends the access confirmation alone when only that is given', async () => {
+        const { client, fetchMock } = clientAnswering({ package: {} });
+
+        await call(client.environments.packages, { confirmAccessUpgrade: 'as_1' });
+
+        expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({ ...plain, confirm_access_upgrade: 'as_1' });
+    });
+
+    it('sends the same bytes as before when no answer is given', async () => {
+        const { client, fetchMock } = clientAnswering({ package: {} });
+
+        await call(client.environments.packages);
+        await call(client.environments.packages, {});
+        await call(client.environments.packages, { reconsent: undefined, confirmSchemaUpgrade: undefined, confirmAccessUpgrade: undefined });
+
+        expect(fetchMock.mock.calls.map(([, init]) => init?.body)).toEqual(Array(3).fill(JSON.stringify(plain)));
+    });
+});
+
+describe('client.environments.packages.install: a wire key an untyped caller puts in the body', () => {
+    it('still reaches the door', async () => {
+        const { client, fetchMock } = clientAnswering({ package: {} });
+        const body = { packageId: 'com.acme.crm', confirm_schema_upgrade: 'fs_1', confirm_access_upgrade: 'as_1', reconsent: true };
+
+        await client.environments.packages.install('env_1', body);
+
+        expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual(body);
+    });
+});
