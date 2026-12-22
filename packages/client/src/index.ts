@@ -49,6 +49,7 @@ import type {
   GetPresignedUrlRequest,
   PresignedUrlResponse,
   CompleteUploadRequest,
+  FilePreviewUrlResponse,
   FileUploadResponse,
   InitiateChunkedUploadRequest,
   InitiateChunkedUploadResponse,
@@ -6252,17 +6253,24 @@ export class ObjectStackClient {
     },
 
     /**
-     * Get a short-lived URL of the PDF preview of an Office file (docx, xlsx,
-     * pptx, doc, xls, ppt). Gated exactly as {@link getDownloadUrl}; the server
-     * converts the file on the first request. A deployment with no preview
-     * converter answers `PREVIEW_NOT_CONFIGURED` (404) — the file is then
-     * download-only — and other `PREVIEW_*` codes say why a file has no preview.
+     * Get the PDF preview of an Office file (docx, xlsx, pptx, doc, xls, ppt).
+     * Gated exactly as {@link getDownloadUrl}. The server converts the file in
+     * the background and never holds the request, so the answer is one of two:
+     *
+     *  - `{ status: 'ready', url }` — the PDF copy's short-lived URL, with
+     *    `truncation` when it holds only a workbook's first rows;
+     *  - `{ status: 'generating', retryAfterSeconds, giveUpAfterSeconds }` —
+     *    call again after `retryAfterSeconds`, and stop `giveUpAfterSeconds`
+     *    after the first call.
+     *
+     * A deployment with no preview converter answers `PREVIEW_NOT_CONFIGURED`
+     * (404) — the file is then download-only — and other `PREVIEW_*` codes say
+     * why a file has no preview.
      */
-    getPreviewUrl: async (fileId: string): Promise<string> => {
+    getPreviewUrl: async (fileId: string): Promise<FilePreviewUrlResponse['data']> => {
         const route = this.getRoute('storage');
         const res = await this.fetch(`${this.baseUrl}${route}/files/${encodeURIComponent(fileId)}/preview/url`);
-        const { url } = await this.unwrapResponse<{ url: string }>(res);
-        return url;
+        return this.unwrapResponse<FilePreviewUrlResponse['data']>(res);
     },
 
     /**

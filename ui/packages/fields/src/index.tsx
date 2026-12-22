@@ -5427,7 +5427,7 @@ export type { ImageCropperDialogProps } from './widgets/ImageCropperDialog.js';
 // (objectstack#36442), and the delimited-text reader its CSV view shares with
 // the grid's import wizard.
 export { FilePreviewDialog } from './widgets/FilePreviewDialog.js';
-export type { FilePreviewCopy, FilePreviewDialogProps, FilePreviewItem } from './widgets/FilePreviewDialog.js';
+export type { FilePreviewCopy, FilePreviewDialogProps, FilePreviewGenerating, FilePreviewItem } from './widgets/FilePreviewDialog.js';
 export { decodeSpreadsheetText, parseDelimited } from './widgets/delimitedText.js';
 export * from './widgets/LocationField.js';
 export * from './widgets/FormulaField.js';
