@@ -328,6 +328,21 @@ export const SysRecordShare = ObjectSchema.create({
       group: 'Provenance',
     }),
 
+    // One grant is one row: a hash of what identifies the grant, unique below
+    // (`share-grant-row.ts`). The sharing service alone writes it. `internal`:
+    // no read answers it. A row stored before the column existed has none, and
+    // the index leaves such rows apart on every driver.
+    grant_key: Field.text({
+      label: 'Grant Key',
+      required: false,
+      readonly: true,
+      hidden: true,
+      internal: true,
+      maxLength: 64,
+      description: 'Identifies the grant, so that it is stored once. Written by the sharing service.',
+      group: 'System',
+    }),
+
     // ── Lifecycle ────────────────────────────────────────────────
     created_at: Field.datetime({
       label: 'Created At',
@@ -354,6 +369,8 @@ export const SysRecordShare = ObjectSchema.create({
     { fields: ['object_name', 'record_id'] },
     // Reconciliation key for rule-driven shares.
     { fields: ['source', 'source_id'] },
+    // One row per grant, installation-wide: a record belongs to one organization.
+    { fields: ['grant_key'], unique: 'global' },
   ],
 
   enable: {

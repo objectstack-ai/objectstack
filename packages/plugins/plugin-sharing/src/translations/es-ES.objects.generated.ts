@@ -75,6 +75,10 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Motivo",
         help: "Explicación opcional en texto libre que se muestra al destinatario."
       },
+      grant_key: {
+        label: "Clave de la concesión",
+        help: "Identifica la concesión para que se guarde una sola vez. La escribe el servicio de uso compartido."
+      },
       created_at: {
         label: "Creado el"
       },

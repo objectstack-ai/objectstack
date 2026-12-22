@@ -94,7 +94,7 @@ const DEAL_FIELDS: Record<string, Record<string, unknown>> = {
 };
 
 const SHARE_FIELDS: Record<string, Record<string, unknown>> = Object.fromEntries(
-  ['organization_id', 'object_name', 'record_id', 'recipient_type', 'recipient_id', 'access_level', 'source', 'source_id',
+  ['organization_id', 'object_name', 'record_id', 'recipient_type', 'recipient_id', 'access_level', 'source', 'source_id', 'grant_key',
     'reason', 'granted_by']
     .map((name) => [name, { type: 'text', name, label: name }]),
 );

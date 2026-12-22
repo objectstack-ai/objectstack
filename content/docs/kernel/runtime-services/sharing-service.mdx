@@ -85,6 +85,11 @@ a `source` other than `'manual'`, and any `sourceId`, with `VALIDATION_FAILED`
 (400), because only the platform's own sharing-rule, team and system paths write
 a share of another source.
 
+One grant is one row. `grant` called again for the same record and recipient,
+also from two requests at once, updates that row to the level asked for, and
+`revoke` ends the access the grant gave. A share a sharing rule made for the same
+recipient is a separate row and keeps its access.
+
 ## The verb boundary (ADR-0111 D3)
 
 A share widens *which rows* a principal reaches, never *which verbs* they may

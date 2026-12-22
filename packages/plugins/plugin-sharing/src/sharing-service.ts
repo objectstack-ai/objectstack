@@ -42,7 +42,9 @@ import {
 // plugin-security makes and this service reads, named once in core.
 import { owdForAudience } from '@objectstack/core';
 import { MEMBERSHIP_ROLE_EXTERNAL } from '@objectstack/spec/identity';
+import { isUniqueViolationError } from '@objectstack/types';
 import { WRITE_ACCESS_LEVELS, normalizeAccessLevel } from './access-level.js';
+import { inSavepoint, keptRowFirst, shareGrantKey, type ShareGrantParts } from './share-grant-row.js';
 import { primaryRecordReadArms, type PrimaryRecordArmEngine } from './primary-record-read-arm.js';
 import { hasPhantomOwnerAnchor, isFederatedObject } from './federated-phantom-anchors.js';
 import { DEFAULT_BYPASS_OBJECTS, ownedObjectBypassDisregardedNotice } from './bypass-objects.js';
@@ -79,6 +81,12 @@ export interface SharingEngine extends PrimaryRecordArmEngine {
   insert(object: string, data: any, options?: any): Promise<any>;
   update(object: string, idOrData: any, dataOrOptions?: any, options?: any): Promise<any>;
   delete(object: string, options?: any): Promise<any>;
+  /**
+   * Run `callback` in a transaction, or in the one already open (ObjectQL
+   * `transaction`), handing it the open handle. Optional: without it a grant is
+   * a plain insert (`inSavepoint`).
+   */
+  transaction?<T>(callback: (trxCtx: any) => Promise<T>, baseContext?: any): Promise<T>;
   getSchema?(object: string): any | undefined;
   /**
    * [#21197] The engine's privileged batch accessor for a field declared
@@ -115,6 +123,9 @@ function makeShareId(): string {
   if (g.crypto?.randomUUID) return `shr_${g.crypto.randomUUID()}`;
   return `shr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
 }
+
+/** How often a grant is tried when another caller lands, or withdraws, the same one meanwhile. */
+const GRANT_ATTEMPTS = 3;
 
 /** System-elevated context for the plugin's own queries / mutations. */
 const SYSTEM_CTX = { isSystem: true, positions: [], permissions: [] } as const;
@@ -2701,79 +2712,94 @@ export class SharingService implements ISharingService {
     // the four-part key, so a repeated grant of that kind still upserts its one
     // row.
     const sourceId = context?.isSystem && source !== 'manual' && input.sourceId ? input.sourceId : undefined;
-    const existing = await this.engine.find('sys_record_share', {
-      where: {
-        object_name: input.object,
-        record_id: input.recordId,
-        recipient_type: recipientType,
-        recipient_id: input.recipientId,
-        source,
-        ...(sourceId !== undefined ? { source_id: sourceId } : {}),
-      },
-      limit: 1,
-      context: SYSTEM_CTX,
-    });
-    const now = new Date().toISOString();
-    if (Array.isArray(existing) && existing[0]) {
-      const row: any = existing[0];
-      const patch: any = {
-        id: row.id,
-        // [commit 3f64fe6c6] The update half stamps too: a row written before the writer
-        // was repaired carries NULL, and the next grant that touches it is the
-        // cheapest repair there is. A resolution of `null` leaves the stored
-        // value alone rather than clearing one the backfill already wrote.
-        ...(organizationId ? { organization_id: organizationId } : {}),
-        access_level: accessLevel,
-        source,
-        source_id: input.sourceId ?? row.source_id ?? null,
-        reason: input.reason ?? row.reason ?? null,
-        updated_at: now,
-      };
-      // [commit 3f64fe6c6] The organization rides the write context as well as the row —
-      // `{ isSystem, tenantId }` is the shape #8844's refusal prescribes for a
-      // system write, the same chokepoint a session write goes through
-      // (`ObjectQLEngine.buildDriverOptions` → `DriverOptions.tenantId`), and
-      // what satisfies the driver's tenant audit. On this verb the driver's
-      // scope keeps a NULL row in reach (`organization_id = ? OR IS NULL`) and,
-      // exactly as on `sys_upload_session`, a row stamped with a DIFFERENT
-      // organization stays out of it — the wall, not a defect. Out of reach
-      // is LOUD, not silent (measured 2026-09-02): the engine reports the
-      // unreachable row as `RECORD_NOT_FOUND` (404) and this call throws it,
-      // so a reconcile pass that meets one aborts there instead of counting
-      // an update it never landed (pinned in record-share-organization-stamp).
-      await this.engine.update('sys_record_share', patch, {
-        context: { ...SYSTEM_CTX, tenantId: organizationId ?? undefined },
-      });
-      return { ...row, ...patch } as RecordShare;
-    }
-
-    const id = makeShareId();
-    const row: any = {
-      id,
-      // [commit 3f64fe6c6] Carried on the row literal itself, explicitly `null` when
-      // nothing resolved: `sys_record_share` is tenant-scoped in the #13491
-      // ledger, so an organization-less system insert is the engine's to
-      // decide — derived on a `single` install, REFUSED loudly on a walled one
-      // (`ERR_SYSTEM_WRITE_ORGANIZATION_REQUIRED`, #8844) — never a silent
-      // NULL row on a table a tenant read will one day scope.
-      organization_id: organizationId,
+    const parts: ShareGrantParts = {
       object_name: input.object,
       record_id: input.recordId,
       recipient_type: recipientType,
       recipient_id: input.recipientId,
-      access_level: accessLevel,
       source,
-      source_id: input.sourceId ?? null,
-      granted_by: context.userId ?? null,
-      reason: input.reason ?? null,
-      created_at: now,
-      updated_at: now,
+      ...(sourceId !== undefined ? { source_id: sourceId } : {}),
     };
-    // [commit 3f64fe6c6] Same write context as the update half — see the note there.
-    await this.engine.insert('sys_record_share', row, {
-      context: { ...SYSTEM_CTX, tenantId: organizationId ?? undefined },
-    });
-    return row as RecordShare;
+    // One grant is one row (`share-grant-row.ts`). A grant found stored as
+    // several rows is reduced to one here, the repeats first, so no row is left
+    // at another level than the one asked for. Two callers that both find none
+    // both insert, and the unique `grant_key` refuses the second: it reads the
+    // row that landed and writes its own level onto it.
+    for (let attempt = 1; ; attempt += 1) {
+      const standing = await this.engine.find('sys_record_share', { where: { ...parts }, context: SYSTEM_CTX });
+      const now = new Date().toISOString();
+      const [row, ...others]: any[] = keptRowFirst(Array.isArray(standing) ? standing : []);
+      if (row) {
+        // Outside the rule evaluator a grant names no rule, so what was found may be several rules' grants.
+        const repeats = others.filter((r) => source === 'manual' || (r.source_id ?? null) === (row.source_id ?? null));
+        if (repeats.length > 0) {
+          await this.engine.delete('sys_record_share', {
+            where: { id: { $in: repeats.map((r) => r.id) } },
+            multi: true,
+            context: SYSTEM_CTX,
+          });
+        }
+        const patch: any = {
+          id: row.id,
+          // [commit 3f64fe6c6] The update half stamps too: a row written before the writer
+          // was repaired carries NULL, and the next grant that touches it is the
+          // cheapest repair there is. A resolution of `null` leaves the stored
+          // value alone rather than clearing one the backfill already wrote.
+          ...(organizationId ? { organization_id: organizationId } : {}),
+          access_level: accessLevel,
+          source,
+          source_id: input.sourceId ?? row.source_id ?? null,
+          reason: input.reason ?? row.reason ?? null,
+          updated_at: now,
+        };
+        // [commit 3f64fe6c6] The organization rides the write context as well as the row —
+        // `{ isSystem, tenantId }` is the shape #8844's refusal prescribes for a
+        // system write, the same chokepoint a session write goes through
+        // (`ObjectQLEngine.buildDriverOptions` → `DriverOptions.tenantId`), and
+        // what satisfies the driver's tenant audit. On this verb the driver's
+        // scope keeps a NULL row in reach (`organization_id = ? OR IS NULL`) and,
+        // exactly as on `sys_upload_session`, a row stamped with a DIFFERENT
+        // organization stays out of it — the wall, not a defect. Out of reach
+        // is LOUD, not silent (measured 2026-09-02): the engine reports the
+        // unreachable row as `RECORD_NOT_FOUND` (404) and this call throws it,
+        // so a reconcile pass that meets one aborts there instead of counting
+        // an update it never landed (pinned in record-share-organization-stamp).
+        await this.engine.update('sys_record_share', patch, {
+          context: { ...SYSTEM_CTX, tenantId: organizationId ?? undefined },
+        });
+        return { ...row, ...patch } as RecordShare;
+      }
+
+      const created: any = {
+        id: makeShareId(),
+        // [commit 3f64fe6c6] Carried on the row literal itself, explicitly `null` when
+        // nothing resolved: `sys_record_share` is tenant-scoped in the #13491
+        // ledger, so an organization-less system insert is the engine's to
+        // decide — derived on a `single` install, REFUSED loudly on a walled one
+        // (`ERR_SYSTEM_WRITE_ORGANIZATION_REQUIRED`, #8844) — never a silent
+        // NULL row on a table a tenant read will one day scope.
+        organization_id: organizationId,
+        object_name: input.object,
+        record_id: input.recordId,
+        recipient_type: recipientType,
+        recipient_id: input.recipientId,
+        access_level: accessLevel,
+        source,
+        source_id: input.sourceId ?? null,
+        granted_by: context.userId ?? null,
+        reason: input.reason ?? null,
+        created_at: now,
+        updated_at: now,
+      };
+      // [commit 3f64fe6c6] Same write context as the update half — see the note there.
+      try {
+        await inSavepoint(this.engine, { ...SYSTEM_CTX, tenantId: organizationId ?? undefined }, (writeContext) =>
+          this.engine.insert('sys_record_share', { ...created, grant_key: shareGrantKey(parts) }, { context: writeContext }));
+        return created as RecordShare;
+      } catch (err) {
+        if (attempt >= GRANT_ATTEMPTS || !isUniqueViolationError(err)) throw err;
+      }
+    }
   }
 
   /**
@@ -2917,6 +2943,8 @@ export class SharingService implements ISharingService {
    * id cannot be revoked through an unrelated path); and target a `manual`
    * row — rule-materialised grants would be silently re-granted on the next
    * reconcile, so "revoked" would be a lie (deactivate the rule instead).
+   * It ends the grant: every row stored for the same record and recipient by a
+   * person goes, not the named row alone.
    * System callers keep the historical delete-by-id no-op-when-missing
    * behaviour (the rule evaluator's reconciliation path).
    */
@@ -2957,8 +2985,17 @@ export class SharingService implements ISharingService {
         + `on the next reconciliation — deactivate or edit its sharing rule instead (ADR-0111 D4)`,
       );
     }
+    // Every row of the grant, not the one named: a grant stored as more than one
+    // row is still one grant, and any row left would keep the access open.
     await this.engine.delete('sys_record_share', {
-      where: { id: shareId },
+      where: {
+        object_name: row.object_name,
+        record_id: row.record_id,
+        recipient_type: row.recipient_type,
+        recipient_id: row.recipient_id,
+        $or: [{ source: 'manual' }, { source: null }],
+      },
+      multi: true,
       context: SYSTEM_CTX,
     });
   }

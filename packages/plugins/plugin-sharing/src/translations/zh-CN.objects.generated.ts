@@ -75,6 +75,10 @@ export const zhCNObjects: NonNullable<TranslationData['objects']> = {
         label: "原因",
         help: "可选的自由文本说明，会展示给接收方"
       },
+      grant_key: {
+        label: "授权标识",
+        help: "标识这一项授权，使其只存储一行。由共享服务写入。"
+      },
       created_at: {
         label: "创建时间"
       },

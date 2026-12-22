@@ -36,12 +36,15 @@ import { METADATA_ACTIVATION_TABLE } from '@objectstack/core';
 // package only ever RECOGNISES.
 import {
   isSystemWriteOrganizationRequiredError,
+  openTransactionKind,
   SYSTEM_WRITE_ORGANIZATION_REQUIRED_CODE,
 } from '@objectstack/objectql';
 import type { SharingEngine } from './sharing-service.js';
 import type { SharingService } from './sharing-service.js';
 import { isInternalRecipientRefusal } from './sharing-service.js';
+import { isUniqueViolationError } from '@objectstack/types';
 import { normalizeAccessLevel, normalizeStoredAccessLevel } from './access-level.js';
+import { isOneRowAt, rowsByGrant } from './share-grant-row.js';
 import {
   parseCriteria,
   isMatchAllCriteria,
@@ -2130,12 +2133,11 @@ export class SharingRuleService implements ISharingRuleService {
 
     const scope = { ...ruleGrantScope(rule), recipient_id: userId };
     const existing = await this.readRuleGrants(scope, ['id', 'record_id', 'access_level']);
-    const held = new Map<string, any>();
-    for (const row of existing) held.set(String(row.record_id), row);
+    const held: Map<string, any[]> = rowsByGrant(existing, (row) => String(row.record_id));
 
     if (!(await this.ruleReachesUser(rule, userId, {}))) {
-      for (const [, row] of held.entries()) {
-        await this.sharing.revoke(String(row.id), SYSTEM_CTX);
+      for (const rows of held.values()) {
+        for (const row of rows) await this.sharing.revoke(String(row.id), SYSTEM_CTX);
         pass.grantsRevoked += 1;
       }
       return pass;
@@ -2151,7 +2153,7 @@ export class SharingRuleService implements ISharingRuleService {
         // Out of the stale set BEFORE the attempt — the twin of the note in
         // {@link reconcile}: a refused level update leaves the desired row.
         held.delete(recordId);
-        if (cur.access_level === rule.access_level) continue;
+        if (isOneRowAt(cur, rule.access_level)) continue;
         const outcome = await this.grantOrAbsorbOrganizationRefusal(rule, recordId, userId);
         if (outcome === 'granted') pass.grantsUpdated += 1;
         else if (outcome === 'refused') pass.grantsRefused += 1;
@@ -2165,8 +2167,8 @@ export class SharingRuleService implements ISharingRuleService {
     }
     // The user's grants on records the rule no longer matches — what the
     // whole-rule pass would revoke for this user too.
-    for (const [, stale] of held.entries()) {
-      await this.sharing.revoke(String(stale.id), SYSTEM_CTX);
+    for (const stale of held.values()) {
+      for (const row of stale) await this.sharing.revoke(String(row.id), SYSTEM_CTX);
       pass.grantsRevoked += 1;
     }
     return this.withInternalHalfNote(rule, pass, skipped);
@@ -2999,6 +3001,11 @@ export class SharingRuleService implements ISharingRuleService {
       return 'granted';
     } catch (err: any) {
       if (isInternalRecipientRefusal(err)) return 'internal';
+      // The grant's unique key: another pass of this rule landed the same grant,
+      // and the open transaction reads from a snapshot taken before it (MySQL).
+      // The grant stands, so the pass goes on to its withdrawals. With no
+      // transaction open the row would have been read, so there it is an error.
+      if (isUniqueViolationError(err) && openTransactionKind(this.engine) !== 'none') return 'granted';
       if (!isSystemWriteOrganizationRequiredError(err)) throw err;
       this.logger?.warn?.(
         '[sharing-rule] grant refused by the engine organization rule — counted, pass continues',
@@ -3049,8 +3056,7 @@ export class SharingRuleService implements ISharingRuleService {
   private async reconcile(rule: SharingRuleRow, desiredSet: DesiredGrantSet): Promise<SharingRuleReconcilePassResult> {
     const existing = await this.readRuleGrants(ruleGrantScope(rule), ['id', 'record_id', 'recipient_id', 'access_level']);
     const desired = desiredSet.desired;
-    const existingMap = new Map<string, any>();
-    for (const row of existing) existingMap.set(`${row.record_id}::${row.recipient_id}`, row);
+    const existingMap: Map<string, any[]> = rowsByGrant(existing, (row) => `${row.record_id}::${row.recipient_id}`);
 
     let created = 0;
     let updated = 0;
@@ -3069,7 +3075,7 @@ export class SharingRuleService implements ISharingRuleService {
         // and retract a grant the rule still wants — this card's defect
         // inverted, and strictly worse than the abort it replaces.
         existingMap.delete(k);
-        if (cur.access_level !== rule.access_level) {
+        if (!isOneRowAt(cur, rule.access_level)) {
           const outcome = await this.grantOrAbsorbOrganizationRefusal(rule, want.record_id, want.recipient_id);
           if (outcome === 'granted') updated += 1;
           else if (outcome === 'refused') refused += 1;
@@ -3083,8 +3089,8 @@ export class SharingRuleService implements ISharingRuleService {
       }
     }
     // Revoke stale.
-    for (const [, stale] of existingMap.entries()) {
-      await this.sharing.revoke(stale.id, SYSTEM_CTX);
+    for (const stale of existingMap.values()) {
+      for (const row of stale) await this.sharing.revoke(row.id, SYSTEM_CTX);
       revoked += 1;
     }
 
@@ -3110,8 +3116,7 @@ export class SharingRuleService implements ISharingRuleService {
       { ...ruleGrantScope(rule), record_id: recordId },
       ['id', 'record_id', 'recipient_id', 'access_level'],
     );
-    const existingMap = new Map<string, any>();
-    for (const row of existing) existingMap.set(String(row.recipient_id), row);
+    const existingMap: Map<string, any[]> = rowsByGrant(existing, (row) => String(row.recipient_id));
 
     let created = 0;
     let updated = 0;
@@ -3130,7 +3135,7 @@ export class SharingRuleService implements ISharingRuleService {
           // comment in {@link reconcile}: a refused level update must leave the
           // desired row standing, never fall through to the revoke loop.
           existingMap.delete(userId);
-          if (cur.access_level !== rule.access_level) {
+          if (!isOneRowAt(cur, rule.access_level)) {
             const outcome = await this.grantOrAbsorbOrganizationRefusal(rule, recordId, userId);
             if (outcome === 'granted') updated += 1;
             else if (outcome === 'refused') refused += 1;
@@ -3146,8 +3151,8 @@ export class SharingRuleService implements ISharingRuleService {
     }
     // Anything still in existingMap is stale (either match=false or
     // user no longer in expanded set).
-    for (const [, stale] of existingMap.entries()) {
-      await this.sharing.revoke(stale.id, SYSTEM_CTX);
+    for (const stale of existingMap.values()) {
+      for (const row of stale) await this.sharing.revoke(row.id, SYSTEM_CTX);
       revoked += 1;
     }
 

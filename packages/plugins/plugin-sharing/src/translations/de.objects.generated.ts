@@ -75,6 +75,10 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
         label: "Grund",
         help: "Optionale Freitext-Erklärung, die dem Empfänger angezeigt wird"
       },
+      grant_key: {
+        label: "Freigabeschlüssel",
+        help: "Kennzeichnet die Freigabe, damit sie nur einmal gespeichert wird. Wird vom Freigabedienst geschrieben."
+      },
       created_at: {
         label: "Erstellt am"
       },

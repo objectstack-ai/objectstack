@@ -75,6 +75,10 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "사유",
         help: "수신자에게 표시되는 선택 입력 자유 텍스트 설명"
       },
+      grant_key: {
+        label: "부여 키",
+        help: "부여를 식별하여 한 번만 저장되도록 합니다. 공유 서비스가 기록합니다."
+      },
       created_at: {
         label: "생성 일시"
       },

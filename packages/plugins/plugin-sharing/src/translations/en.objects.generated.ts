@@ -75,6 +75,10 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Reason",
         help: "Optional free-text explanation surfaced to the recipient"
       },
+      grant_key: {
+        label: "Grant Key",
+        help: "Identifies the grant, so that it is stored once. Written by the sharing service."
+      },
       created_at: {
         label: "Created At"
       },

@@ -762,6 +762,7 @@ describe('[ADR-0142 D7] queue-recipient rules recompute on a queue-membership wr
     ruleRegrantQueue.enqueue(() => new Promise<void>((resolve) => { release = resolve; }), () => {});
     await recomputeRuleRecipients(svc, [rule], undefined, source, { onFailedLedgerRead: 'refuse' });
     await recomputeRuleRecipients(svc, [rule], undefined, source);
+    await recomputeRuleRecipients(svc, [rule], undefined, source, { onFailedLedgerRead: 'on' });
     release();
     await ruleRegrantQueue.whenIdle();
     expect(svc.evaluateRule).toHaveBeenCalledTimes(1);

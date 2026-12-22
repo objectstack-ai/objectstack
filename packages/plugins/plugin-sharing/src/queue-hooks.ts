@@ -272,7 +272,8 @@ export async function recomputeRuleRecipients(
     }
     const ruleId = String(rule.id);
     const queued = pendingQueueRegrants.has(ruleId);
-    pendingQueueRegrants.set(ruleId, options.onFailedLedgerRead ?? pendingQueueRegrants.get(ruleId));
+    const waiting = pendingQueueRegrants.get(ruleId);
+    pendingQueueRegrants.set(ruleId, waiting === 'refuse' ? waiting : options.onFailedLedgerRead ?? waiting);
     if (queued) continue;
     ruleRegrantQueue.enqueue(
       async () => {

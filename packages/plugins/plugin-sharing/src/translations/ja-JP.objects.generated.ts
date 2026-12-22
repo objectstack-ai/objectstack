@@ -75,6 +75,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "理由",
         help: "受信者に表示されるオプションの自由記述説明"
       },
+      grant_key: {
+        label: "付与キー",
+        help: "付与を識別し、1 行だけ保存されるようにします。共有サービスが書き込みます。"
+      },
       created_at: {
         label: "作成日時"
       },

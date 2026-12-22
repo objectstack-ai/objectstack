@@ -75,6 +75,10 @@ export const zhHantObjects: NonNullable<TranslationData['objects']> = {
         label: "原因",
         help: "選填的自由文字說明，會顯示給接收方"
       },
+      grant_key: {
+        label: "授權識別碼",
+        help: "識別此項授權，使其只儲存一列。由共用服務寫入。"
+      },
       created_at: {
         label: "建立時間"
       },

@@ -63,6 +63,7 @@ const SHARE_FIELDS: Record<string, Record<string, unknown>> = {
   access_level: { type: 'text', name: 'access_level', label: 'Access' },
   source: { type: 'text', name: 'source', label: 'Source' },
   source_id: { type: 'text', name: 'source_id', label: 'Source id' },
+  grant_key: { type: 'text', name: 'grant_key', label: 'Grant key', internal: true },
   reason: { type: 'text', name: 'reason', label: 'Reason' },
   granted_by: { type: 'text', name: 'granted_by', label: 'Grantor' },
   created_at: { type: 'text', name: 'created_at', label: 'Created' },

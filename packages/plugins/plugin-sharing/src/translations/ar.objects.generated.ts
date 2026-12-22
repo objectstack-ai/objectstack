@@ -75,6 +75,10 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         label: "السبب",
         help: "شرح نصي حر اختياري يُعرض للمستلِم"
       },
+      grant_key: {
+        label: "مفتاح المنح",
+        help: "يحدد عملية المنح بحيث تُخزَّن مرة واحدة. تكتبه خدمة المشاركة."
+      },
       created_at: {
         label: "تاريخ الإنشاء"
       },
