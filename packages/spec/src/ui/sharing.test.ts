@@ -51,7 +51,7 @@ describe('SharingConfigSchema — the retired password and domain keys', () => {
   it('refuses `password` with its prescription, whatever the value', () => {
     for (const value of ['secret123', '', null, 42]) {
       expect(messageOf({ enabled: true, password: value })).toMatch(
-        /`sharing\.password` was removed.*Delete the key.*share link.*os migrate meta --from 18/s,
+        /`sharing\.password` was removed.*Delete the key.*share link.*os migrate meta --from 19\.0`/s,
       );
     }
   });
@@ -59,7 +59,7 @@ describe('SharingConfigSchema — the retired password and domain keys', () => {
   it('refuses `allowedDomains` with its prescription, an empty list included', () => {
     for (const value of [['acme.com'], []]) {
       expect(messageOf({ enabled: true, allowedDomains: value })).toMatch(
-        /`sharing\.allowedDomains` was removed.*Delete the key.*os migrate meta --from 18/s,
+        /`sharing\.allowedDomains` was removed.*Delete the key.*os migrate meta --from 19\.0`/s,
       );
     }
   });
