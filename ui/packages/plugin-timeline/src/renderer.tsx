@@ -110,9 +110,9 @@ function onAxisClock(date: Date): Date {
  * where the engine rolled it into March.
  *
  * A number (epoch milliseconds) or a `Date` is an instant and is read by
- * `new Date(value)`, then drawn on the same clock. For a `Date` that is a fresh copy built
- * from its own time slot, so no method the authored object carries is called
- * afterwards; `toDisplayDate` would hand the object itself back, and the
+ * `new Date(value)`, then drawn on the same clock. For a `Date` that is a
+ * fresh copy built from its own time slot, so no method the authored object
+ * carries is called afterwards; `toDisplayDate` would hand the object itself back, and the
  * gate's `getTime()` would then be the object's own (objectui#7027, `isDate`
  * below).
  *
@@ -487,8 +487,8 @@ export function generateTimeScaleHeaders(
  * rows.
  *
  * "Today" is the display zone's calendar day (`toDisplayDay`,
- * objectstack#43017), printed from local getters, because the axis reads this `YYYY-MM-DD` as local midnight of that day
- * (`readGanttDate`). It used to be the UTC day, `toISOString()`'s date part,
+ * objectstack#43017), printed from local getters, because the axis reads this
+ * `YYYY-MM-DD` as local midnight of that day (`readGanttDate`). It used to be the UTC day, `toISOString()`'s date part,
  * which is tomorrow for a viewer west of UTC in the evening and yesterday for
  * one east of UTC after midnight (objectui#10866, slice 3). The object
  * timeline's "Today" bucket is the same day.
@@ -1490,7 +1490,11 @@ function calculateBarDimensions(
  * where `toISOString()` would throw.
  */
 function formatDate(dateString: string, format: string | undefined, locale: string): string {
-  const date = toDisplayDay(toDisplayDate(dateString));
+  const read = toDisplayDate(dateString);
+  // An authored `Date` comes back from the shared step as the object itself, so
+  // it is copied from its own time slot, as `readGanttDate` does
+  // (objectui#7027): none of its methods is called.
+  const date = toDisplayDay(isCalendarDay(read) ? read : new Date(read));
   if (format === 'short') {
     return date.toLocaleDateString(locale);
   }
