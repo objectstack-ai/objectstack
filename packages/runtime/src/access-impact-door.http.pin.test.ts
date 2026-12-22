@@ -49,6 +49,14 @@ const SALES = { allowRead: true, allowCreate: true, allowEdit: true, allowDelete
  */
 const OWN_ROWS = { name: 'pin_own_rows', object: 'pin_task', operation: 'select', using: "assignee == 'ada'" };
 const SCOPED = { object: 'pin_scoped_task' };
+/** The kinds of object whose row-level rules a View All holder reads past. */
+const BYPASSED: Record<string, any> = {
+  private: { access: { default: 'private' } },
+  deployment: { tenancy: { enabled: false } },
+  untenanted: { systemFields: { tenant: false } },
+  auth_managed: { managedBy: 'better-auth' },
+};
+const BYPASSED_KINDS = Object.keys(BYPASSED);
 const RULE_SETS: Record<string, any> = {
   pin_rule_reader: { objects: { pin_task: { allowRead: true } } },
   pin_rule_view_all: { objects: { pin_task: { allowRead: true, viewAllRecords: true } } },
@@ -59,15 +67,26 @@ const RULE_SETS: Record<string, any> = {
   pin_rule_writes: { rowLevelSecurity: [{ ...OWN_ROWS, operation: 'update' }] },
   pin_rule_checks: { rowLevelSecurity: [{ name: 'pin_own_check', object: 'pin_task', operation: 'all', check: 'assignee == current_user.email' }] },
   pin_rule_elsewhere: { rowLevelSecurity: [{ ...OWN_ROWS, positions: ['pin_manager'] }] },
+  pin_rule_every: { rowLevelSecurity: [{ ...OWN_ROWS, object: '*' }] },
+  ...Object.fromEntries(BYPASSED_KINDS.flatMap((kind) => [
+    [`pin_${kind}_reader`, { objects: { [`pin_${kind}_task`]: { allowRead: true } } }],
+    [`pin_${kind}_view_all`, { objects: { [`pin_${kind}_task`]: { allowRead: true, viewAllRecords: true } } }],
+    [`pin_${kind}_own`, { rowLevelSecurity: [{ ...OWN_ROWS, object: `pin_${kind}_task` }] }],
+  ])),
   pin_scoped_reader: { objects: { pin_scoped_task: { allowRead: true } } },
   pin_scoped_own: { rowLevelSecurity: [{ ...OWN_ROWS, ...SCOPED }] },
   pin_scoped_checks: { rowLevelSecurity: [{ ...SCOPED, name: 'pin_scoped_check', operation: 'all', check: "assignee == 'ada'" }] },
 };
 const FIRST = ['record_rule_limits_records', 'record_rule_lifted'];
-const RULE_CASES: ReadonlyArray<{ id: string; what: string; object?: string; base: string; add: string; notices: ReadonlyArray<string | null> }> = [
+const RULE_CASES: ReadonlyArray<{ id: string; what: string; object?: string; named?: string; base: string; add: string; notices: ReadonlyArray<string | null> }> = [
   { id: 'first', what: 'the first read rule to reach a reader', base: 'pin_rule_reader', add: 'pin_rule_own', notices: FIRST },
   { id: 'all_ops', what: 'a rule for every operation', base: 'pin_rule_reader', add: 'pin_rule_all_ops', notices: FIRST },
   { id: 'view_all', what: 'a View All holder on an object that is not private', base: 'pin_rule_view_all', add: 'pin_rule_own', notices: FIRST },
+  ...BYPASSED_KINDS.flatMap((kind) => [
+    { id: kind, what: `a reader of a ${kind} object`, object: `pin_${kind}_task`, base: `pin_${kind}_reader`, add: `pin_${kind}_own`, notices: FIRST },
+    { id: `${kind}_view_all`, what: `a View All holder on a ${kind} object`, object: `pin_${kind}_task`, base: `pin_${kind}_view_all`, add: `pin_${kind}_own`, notices: [null, null] },
+  ]),
+  { id: 'every', what: 'a rule written for every object', named: '*', base: 'pin_rule_reader', add: 'pin_rule_every', notices: FIRST },
   { id: 'second', what: 'a second rule beside one already held', base: 'pin_rule_held', add: 'pin_rule_own', notices: [null, 'record_rules_changed'] },
   { id: 'same', what: 'the same predicate from another set', base: 'pin_rule_own', add: 'pin_rule_all_ops', notices: [null, null] },
   { id: 'off', what: 'a rule switched off', base: 'pin_rule_reader', add: 'pin_rule_off', notices: [null, null] },
@@ -96,6 +115,10 @@ const PIN_APP: any = {
       name: 'pin_task', label: 'Task', sharingModel: 'public_read',
       fields: { assignee: { type: 'text', label: 'Assignee' }, team: { type: 'text', label: 'Team' } },
     },
+    ...BYPASSED_KINDS.map((kind) => ({
+      name: `pin_${kind}_task`, label: `Task (${kind})`, sharingModel: 'public_read', ...BYPASSED[kind],
+      fields: { assignee: { type: 'text', label: 'Assignee' }, team: { type: 'text', label: 'Team' } },
+    })),
     {
       name: 'pin_scoped_task', label: 'Scoped task', sharingModel: 'public_read',
       fields: { assignee: { type: 'text', label: 'Assignee' }, team: { type: 'text', label: 'Team' } },
@@ -245,8 +268,9 @@ beforeAll(async () => {
     await seedPerson(`usr_rule_${id}_now`, `Rule ${id} now`, 'member', [`pin_rule_${id}_now`]);
     await seedPerson(`usr_rule_${id}_after`, `Rule ${id} after`, 'member', [`pin_rule_${id}_after`]);
   }
-  for (const object of ['pin_task', SCOPED.object]) {
-    for (const [i, row] of RULE_ROWS.entries()) await engine.insert(object, { id: `${object}_${i}`, organization_id: org, ...row }, sys);
+  for (const object of ['pin_task', ...BYPASSED_KINDS.map((kind) => `pin_${kind}_task`), SCOPED.object]) {
+    const stamp = engine.registry.getObject(object).fields.organization_id ? { organization_id: org } : {};
+    for (const [i, row] of RULE_ROWS.entries()) await engine.insert(object, { id: `${object}_${i}`, ...stamp, ...row }, sys);
   }
 }, BOOT_TIMEOUT);
 
@@ -465,7 +489,7 @@ describe('[ADR-0168] the access-impact door says where row-level rules change wh
     return rows.map((r: any) => r.id);
   }
 
-  it.each(RULE_CASES)('$what: the answer agrees with the records seen, both ways', async ({ id, object = 'pin_task', add, notices }) => {
+  it.each(RULE_CASES)('$what: the answer agrees with the records seen, both ways', async ({ id, object = 'pin_task', named = object, add, notices }) => {
     const now = await seen(object, `usr_rule_${id}_now`);
     const after = await seen(object, `usr_rule_${id}_after`);
     expect(now.length).toBeGreaterThan(0);
@@ -482,12 +506,22 @@ describe('[ADR-0168] the access-impact door says where row-level rules change wh
       expect(res.status, JSON.stringify(res.body)).toBe(200);
       expect(AccessImpactAnswerSchema.safeParse(res.body.data).success).toBe(true);
       const person = personOf(res.body.data, holder);
-      const entry = [{ object, permissionSets: [add] }];
-      expect(person.lost.recordRules).toEqual(fewer ? entry : undefined);
-      expect(person.gained.recordRules).toEqual(more ? entry : undefined);
-      expect(person.changed).toBe(fewer || more);
+      const entry = { object: named, permissionSets: [add] };
       const said = res.body.data.notices.filter((n: any) => n.code.startsWith('record_rule')).map((n: any) => [n.code, n.params]);
-      expect(said).toEqual(notices[i] ? [[notices[i], { object, permissionSets: [add], people: 1 }]] : []);
+      const notice = notices[i] ? [notices[i], { ...entry, people: 1 }] : undefined;
+      expect(person.changed).toBe(fewer || more);
+      if (named === '*') {
+        // Such a rule also takes the place of the platform objects' own default
+        // scopes, which the answer says beside it: only what it does to an
+        // object no rule reached is read here.
+        expect(fewer).not.toBe(more);
+        expect((fewer ? person.lost : person.gained).recordRules).toContainEqual(entry);
+        expect(said).toContainEqual(notice);
+        continue;
+      }
+      expect(person.lost.recordRules).toEqual(fewer ? [entry] : undefined);
+      expect(person.gained.recordRules).toEqual(more ? [entry] : undefined);
+      expect(said).toEqual(notice ? [notice] : []);
     }
   });
 });

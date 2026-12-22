@@ -30,7 +30,8 @@
  * (`RLSCompiler.getApplicablePolicies` and the Layer 1 gate of
  * `computeLayeredRlsFilter`, `@objectstack/plugin-security`), and
  * `access-impact-door.http.pin.test.ts` (`@objectstack/runtime`) holds the two
- * equal: each case compares this answer with the explain door's `rls` layer.
+ * equal on the cases it lists: each compares this answer with the rows the
+ * enforcement's composed read filter leaves.
  */
 
 import { isTenancyDisabled } from '@objectstack/spec/data';
