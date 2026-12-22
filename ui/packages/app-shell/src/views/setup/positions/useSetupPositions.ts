@@ -7,8 +7,9 @@
  *
  *  - positions: `GET /meta/position?include=grants` — the served holder count
  *    and granted sets (see `positionsModel.ts`);
- *  - permission sets: `GET /meta/permission`, for their labels, packages and
- *    the one-line summary of each;
+ *  - permission sets: `GET /meta/permission?include=usage`, for their labels,
+ *    packages and the one-line summary of each, and what an adjusted set grants
+ *    in force, which the notice before a grant is judged by;
  *  - packages: `GET /api/v1/packages`, for an app's name and whether this
  *    caller may write a package. A refused read leaves it `null`: every item in
  *    a package is then read as an app's, never as writable;
@@ -63,7 +64,7 @@ export function useSetupPositions(opts: { canWrite: boolean }): SetupPositionsDa
     const mine = ++generation.current;
     const [positions, sets, packages, suggestions] = await Promise.allSettled([
       client.list<ServedPosition>('position', { include: 'grants' }),
-      client.list<ServedPermissionSet>('permission'),
+      client.list<ServedPermissionSet>('permission', { include: 'usage' }),
       fetchPackages(),
       canWrite ? listSuggestedBindings() : Promise.resolve(null),
     ]);

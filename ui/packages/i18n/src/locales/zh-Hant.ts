@@ -24,6 +24,7 @@ const zhHant = {
   // objectui#2600 B5 — 能力選擇器的作用域分組標題(能力標籤本身來自
   // capability 登錄檔,這裡只本地化分組標題這類 UI 字串)。
   capability: {
+    administratorNotice: '包含「{{capability}}」：持有人可以更改任何權限集和職位授予的權限。請只授予您願意設為管理員的人。',
     group: {
       platform: '平台',
       org: '組織',
@@ -47,7 +48,7 @@ const zhHant = {
     description: {
       manage_users: '在整個平台建立、編輯和停用使用者。',
       manage_org_users: '管理呼叫者所在組織內的成員。',
-      manage_metadata: '編寫並發布物件、檢視、流程及其他中繼資料。',
+      manage_metadata: '編寫並發布物件、檢視、流程及其他中繼資料。持有人可以更改任何權限集和職位授予的權限，請只授予您願意設為管理員的人。',
       manage_platform_settings: '配置平台全域設定(郵件、儲存、AI、許可等)以及僅平台可用的 Setup 頁面。',
       setup_access: '進入 Setup 應用。',
       setup_write: '儲存租戶及 Setup 設定頁面的更改。',

@@ -541,3 +541,16 @@ describe('the Chinese copy is the mockup’s', () => {
     expect(end).toHaveTextContent('Wu Hao 将立即失去「Sales manager」，除非从岗位也拿到它。');
   });
 });
+
+describe('giving a person a set whose holder counts as an administrator', () => {
+  it('the add dialog says so and the add stays offered; CONTROL: any other set says nothing', async () => {
+    for (const administrator of [true, false]) {
+      await mount({ administrator });
+      fireEvent.click(screen.getByTestId('permission-set-exceptions-add'));
+      const dialog = await screen.findByTestId('permission-set-exceptions-add-dialog');
+      expect(within(dialog).queryAllByTestId('administrator-capability-notice')).toHaveLength(administrator ? 1 : 0);
+      expect(within(dialog).getByTestId('permission-set-exceptions-add-submit')).toBeEnabled();
+      cleanup();
+    }
+  });
+});

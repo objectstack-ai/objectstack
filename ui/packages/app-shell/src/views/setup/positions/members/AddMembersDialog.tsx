@@ -23,6 +23,7 @@ import {
   RadioGroup,
   RadioGroupItem,
 } from '@object-ui/components';
+import { AdministratorCapabilityNotice } from '@object-ui/fields';
 import { Loader2 } from 'lucide-react';
 import { useMembersCopy } from './membersCopy.js';
 import { dayOf, isPickableEndDay, matchesSearch } from './membersModel.js';
@@ -55,6 +56,8 @@ export interface AddMembersDialogProps {
   unitRequired?: boolean;
   /** The people offered are the active organization's members. */
   organizationMembersOnly: boolean;
+  /** The position grants a set whose holder counts as an administrator: said before the add. */
+  administrator?: boolean;
   /** Writes the add; answers the refusal text to show, or `null` when every person landed. */
   onAdd: (choice: AddMembersChoice) => Promise<string | null>;
   onClose: () => void;
@@ -72,6 +75,7 @@ export function AddMembersDialog({
   loadUnits,
   unitRequired = false,
   organizationMembersOnly,
+  administrator = false,
   onAdd,
   onClose,
   said,
@@ -307,6 +311,7 @@ export function AddMembersDialog({
             />
           </div>
 
+          {administrator && <AdministratorCapabilityNotice />}
           <p className="rounded-md bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
             {c(unitRequired ? 'add.whereDelegate' : 'add.where')}
             {organizationMembersOnly ? c('add.whereOrganization') : ''}

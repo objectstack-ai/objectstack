@@ -344,6 +344,8 @@ const FIELD_DEFAULTS: Record<string, string> = {
   'capability.group.platform': 'Platform',
   'capability.group.org': 'Organization',
   'capability.group.other': 'Other',
+  // Shown before a grant that carries the metadata-authoring capability is saved.
+  'capability.administratorNotice': 'Includes “{{capability}}”: a holder can change what every permission set and position grants. Give it only to people you would make administrators.',
   // objectui#2600 B5 — curated platform capability labels (registry serves
   // English; dots in the api-name become underscores in the key).
   'capability.label.manage_users': 'Manage Users',

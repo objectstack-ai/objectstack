@@ -16,6 +16,7 @@ const es = {
   },
   // objectui#2600 B5 — capability picker scope group headers (labels come from the capability registry).
   capability: {
+    administratorNotice: "Incluye «{{capability}}»: quien lo tiene puede cambiar lo que concede cada conjunto de permisos y cada puesto. Asígnelo solo a personas a las que nombraría administradores.",
     label: {
       manage_users: "Gestionar usuarios",
       manage_org_users: "Gestionar usuarios de la organización",
@@ -33,7 +34,7 @@ const es = {
     description: {
       manage_users: "Crear, editar y desactivar usuarios en toda la plataforma.",
       manage_org_users: "Gestionar los miembros de la organización de quien realiza la llamada.",
-      manage_metadata: "Crear y publicar objetos, vistas, flujos y otros metadatos.",
+      manage_metadata: "Crear y publicar objetos, vistas, flujos y otros metadatos. Quien lo tiene puede cambiar lo que concede cada conjunto de permisos y cada puesto, así que asígnelo solo a personas a las que nombraría administradores.",
       manage_platform_settings: "Configurar los ajustes globales de la plataforma (correo, almacenamiento, IA, licencias, …) y las páginas de configuración exclusivas de la plataforma.",
       setup_access: "Entrar en la aplicación de configuración.",
       setup_write: "Guardar cambios en las páginas de configuración del inquilino.",

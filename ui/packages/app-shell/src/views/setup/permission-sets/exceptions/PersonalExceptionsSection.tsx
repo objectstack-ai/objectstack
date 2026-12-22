@@ -58,6 +58,7 @@ import {
   cn,
 } from '@object-ui/components';
 import { useAuth } from '@object-ui/auth';
+import { AdministratorCapabilityNotice } from '@object-ui/fields';
 import { resolveAffordance, type SchemaLike } from '@object-ui/core';
 import { useLocalization } from '@object-ui/i18n';
 import { usePermissions } from '@object-ui/permissions';
@@ -114,6 +115,8 @@ export interface PersonalExceptionsSectionProps {
   packageId: string | null;
   /** The words for what makes the set high privilege, or `null` when it is not. */
   highPrivilege: string | null;
+  /** The set carries the capability whose holder counts as an administrator: the add dialog says so. */
+  administrator?: boolean;
   /** Re-read the page's served sets after a write, so the served counts follow. */
   onChanged?: () => void | Promise<void>;
 }
@@ -131,6 +134,7 @@ export function PersonalExceptionsSection({
   setLabel,
   packageId,
   highPrivilege,
+  administrator = false,
   onChanged,
 }: PersonalExceptionsSectionProps): React.ReactElement {
   const adapter = useAdapter() as unknown as DataSource | null;
@@ -436,6 +440,7 @@ export function PersonalExceptionsSection({
         <AddExceptionDialog
           setLabel={setLabel}
           highPrivilege={highPrivilege}
+          administrator={administrator}
           zone={zone}
           nowMs={nowMs}
           loadCandidates={() => readCandidates(adapter, { organizationId: memberOrganization, holding, unitsRegistered })}
@@ -581,6 +586,7 @@ function EndDayInput({
 function AddExceptionDialog({
   setLabel,
   highPrivilege,
+  administrator,
   zone,
   nowMs,
   loadCandidates,
@@ -589,6 +595,7 @@ function AddExceptionDialog({
 }: {
   setLabel: string;
   highPrivilege: string | null;
+  administrator: boolean;
   zone: string;
   nowMs: number;
   loadCandidates: () => Promise<MemberCandidates>;
@@ -725,6 +732,7 @@ function AddExceptionDialog({
               {c('ex.addHigh', { what: highPrivilege })}
             </p>
           )}
+          {administrator && <AdministratorCapabilityNotice />}
           <p className="text-xs text-muted-foreground">{c('ex.addWhere')}</p>
 
           {tried && missingText && (

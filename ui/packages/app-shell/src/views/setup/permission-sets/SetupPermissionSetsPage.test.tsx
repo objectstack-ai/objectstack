@@ -765,3 +765,39 @@ describe('[#42617] the set page says its cells in the served catalog\'s words', 
     expect(options('permission-set-read-scope')).toEqual(expect.arrayContaining(['Own', 'Whole organization']));
   });
 });
+
+describe('turning on the capability whose holder counts as an administrator', () => {
+  const CAPS = [
+    { name: 'manage_metadata', label: 'Manage Metadata' },
+    { name: 'manage_users', label: 'Manage Users' },
+  ] as SetupPermissionSetsData['capabilities'];
+  const flip = (name: string) =>
+    fireEvent.click(
+      within(document.querySelector<HTMLElement>(`[data-capability="${name}"]`)!).getByTestId('permission-set-capability-switch'),
+    );
+
+  it('says so in the save bar, and the save stays offered', () => {
+    data = served({ capabilities: CAPS });
+    mount('/south_export/system');
+    expect(screen.queryByTestId('administrator-capability-notice')).toBeNull();
+    flip('manage_metadata');
+    expect(within(screen.getByTestId('permission-set-save-bar')).getByTestId('administrator-capability-notice')).toBeInTheDocument();
+    expect(screen.getByTestId('permission-set-save')).toBeEnabled();
+    flip('manage_metadata');
+    expect(screen.queryByTestId('administrator-capability-notice')).toBeNull();
+  });
+
+  it('CONTROL: another system function says nothing, and neither does an edit of a set that already carries it', () => {
+    data = served({ capabilities: CAPS });
+    mount('/south_export/system');
+    flip('manage_users');
+    expect(screen.getByTestId('permission-set-save-bar')).toBeInTheDocument();
+    expect(screen.queryByTestId('administrator-capability-notice')).toBeNull();
+    cleanup();
+    data = served({ capabilities: CAPS, sets: [{ ...SETS[0], systemPermissions: ['manage_metadata'] }, ...SETS.slice(1)] });
+    mount('/south_export/system');
+    flip('manage_users');
+    expect(screen.getByTestId('permission-set-save-bar')).toBeInTheDocument();
+    expect(screen.queryByTestId('administrator-capability-notice')).toBeNull();
+  });
+});

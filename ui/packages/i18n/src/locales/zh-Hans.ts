@@ -24,6 +24,7 @@ const zh = {
   // objectui#2600 B5 — 能力选择器的作用域分组标题(能力标签本身来自
   // capability 注册表,这里只本地化分组标题这类 UI 字符串)。
   capability: {
+    administratorNotice: '包含「{{capability}}」：持有人可以更改任何权限集和岗位授予的权限。请只授予您愿意设为管理员的人。',
     group: {
       platform: '平台',
       org: '组织',
@@ -47,7 +48,7 @@ const zh = {
     description: {
       manage_users: '在整个平台创建、编辑和停用用户。',
       manage_org_users: '管理调用者所在组织内的成员。',
-      manage_metadata: '编写并发布对象、视图、流程及其他元数据。',
+      manage_metadata: '编写并发布对象、视图、流程及其他元数据。持有人可以更改任何权限集和岗位授予的权限，请只授予您愿意设为管理员的人。',
       manage_platform_settings: '配置平台全局设置(邮件、存储、AI、许可等)以及仅平台可用的 Setup 页面。',
       setup_access: '进入 Setup 应用。',
       setup_write: '保存租户及 Setup 设置页面的更改。',

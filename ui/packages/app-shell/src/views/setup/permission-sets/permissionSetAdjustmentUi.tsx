@@ -11,7 +11,7 @@
 
 import * as React from 'react';
 import { Button, Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DIALOG_VIEWPORT_GUTTER, Label, cn } from '@object-ui/components';
-import { useCapabilityLabel } from '@object-ui/fields';
+import { ADMINISTRATOR_CAPABILITY, AdministratorCapabilityNotice, useCapabilityLabel } from '@object-ui/fields';
 import { RotateCcw } from 'lucide-react';
 import { useMetadataType } from '../../../providers/MetadataProvider.js';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
@@ -319,6 +319,7 @@ export function RestoreAllDialog({
   adjustment,
   people,
   impactChange,
+  administrator = false,
   onConfirm,
   onClose,
 }: {
@@ -327,6 +328,8 @@ export function RestoreAllDialog({
   people: number | null;
   /** [objectstack#41802] The app's own set as the save would send it: the dialog lists who it really reaches. */
   impactChange?: AccessImpactChange;
+  /** The app's own set carries the capability whose holder counts as an administrator, and the set in force does not. */
+  administrator?: boolean;
   onConfirm: () => Promise<string | null>;
   onClose: () => void;
 }): React.ReactElement {
@@ -348,7 +351,9 @@ export function RestoreAllDialog({
       impactLabels={impactLabels}
       onConfirm={onConfirm}
       onClose={onClose}
-    />
+    >
+      {administrator && <AdministratorCapabilityNotice />}
+    </ConfirmWriteDialog>
   );
 }
 
@@ -411,6 +416,10 @@ export function SaveAdjustmentDialog({
         : c('adj.save.used', { positions: usedBy.length, names, people });
   const external = check.holders?.externalMembers?.held ? check.holders.externalMembers.positions : null;
   const delegated = check.holders?.delegatedAdmins.assignable === true;
+  // This save turns on the capability whose holder counts as an administrator.
+  const administrator = changes.some(
+    (change) => change.kind === 'systemPermission' && change.target === ADMINISTRATOR_CAPABILITY && change.to === true,
+  );
   const impactLabels = useImpactLabels();
   // A linkage this dialog already says from the dry run is not said twice; one it does not say, the panel says (R11).
   const omitNotices: AccessImpactNoticeCode[] = [
@@ -456,6 +465,7 @@ export function SaveAdjustmentDialog({
           </ul>
         </section>
       )}
+      {administrator && <AdministratorCapabilityNotice />}
       {external && (
         <p
           className="rounded-md border border-warning/30 bg-warning-subtle px-3 py-2 text-sm font-medium text-warning-subtle-foreground"
