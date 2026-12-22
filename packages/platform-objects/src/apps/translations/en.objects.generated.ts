@@ -2712,9 +2712,13 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
         label: "Edit Groups Claim",
         params: {
           groupsClaim: {
-            label: "Groups claim",
-            helpText: "The OIDC claim or SAML attribute that carries the user’s groups. Each sign-in grants the permission sets mapped to those groups. Leave blank to remove it: the provider then maps no groups.",
+            label: "New groups claim",
+            helpText: "The OIDC claim or SAML attribute that carries the user’s groups. Each sign-in grants the permission sets mapped to those groups. Leave blank to keep the stored one.",
             placeholder: "groups"
+          },
+          removeGroupsClaim: {
+            label: "Remove the groups claim",
+            helpText: "The provider then maps no groups, and each user’s next sign-in removes the permission sets it granted them from groups. Leave “New groups claim” blank with this on."
           }
         },
         resultDialog: {
@@ -2723,6 +2727,11 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
           acknowledge: "Done",
           fields: {
             groupsClaim: "Groups claim"
+          }
+        },
+        preflight: {
+          fields: {
+            groupsClaim: "Stored groups claim"
           }
         }
       },
