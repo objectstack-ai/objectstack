@@ -280,7 +280,10 @@ export function FirstRunChecklistProvider({ children }: { children: ReactNode })
     Promise.resolve(getAuthConfig?.())
       .then((config) => {
         if (cancelled) return;
-        setFeatures({ ...config?.features });
+        // The same flags keep the object they came in: a fresh one on every answer
+        // would render again, and ask again wherever `getAuthConfig` is new per render.
+        const next: Record<string, unknown> = { ...config?.features };
+        setFeatures((held) => (JSON.stringify(held) === JSON.stringify(next) ? held : next));
         setProfile(checklistProfileFor(config?.features));
       })
       .catch(() => {
