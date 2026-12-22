@@ -291,16 +291,44 @@ function FieldRows({
 
 /**
  * objectstack#41283 — what Studio's Access group narrows on the shared editor:
- * the objects 「添加对象」 offers (the package's closure), the apps 应用可见
- * lists (the package's own), and the line under 「添加对象」. Setup passes none.
+ * the objects 「添加对象」 offers (the package's closure) and the groups it
+ * lists them in, the apps 应用可见 lists (the package's own), and the line
+ * under 「添加对象」. Setup passes none.
  */
 export interface EditorTabNarrowing {
   /** Whether 「添加对象」 offers this object; absent: every object. */
   offerObject?: (name: string) => boolean;
   /** Said beside 「添加对象」. */
   addObjectHint?: string;
+  /**
+   * Which group 「添加对象」 lists this object under: groups by ascending
+   * `rank`, each an optgroup titled `label`, objects in served order inside
+   * one. Absent: one flat list, as before.
+   */
+  groupObject?: (name: string) => ObjectPickGroup;
   /** Whether 应用可见 lists this app (one the set already names is always listed); absent: every app. */
   offerApp?: (name: string) => boolean;
+}
+
+/** One optgroup of 「添加对象」: where it sorts, and its title. */
+export interface ObjectPickGroup {
+  rank: number;
+  label: string;
+}
+
+/** `candidates` as optgroups: ascending rank, served order kept inside a group, empty groups absent. */
+function groupedCandidates<T extends { name: string }>(
+  candidates: readonly T[],
+  groupObject: (name: string) => ObjectPickGroup,
+): Array<{ group: ObjectPickGroup; members: T[] }> {
+  const groups = new Map<number, { group: ObjectPickGroup; members: T[] }>();
+  for (const o of candidates) {
+    const group = groupObject(o.name);
+    const entry = groups.get(group.rank) ?? { group, members: [] };
+    entry.members.push(o);
+    groups.set(group.rank, entry);
+  }
+  return [...groups.values()].sort((a, b) => a.group.rank - b.group.rank);
 }
 
 export function ObjectPermissionsTab({
@@ -308,10 +336,11 @@ export function ObjectPermissionsTab({
   onChange,
   offerObject,
   addObjectHint,
+  groupObject,
   adjust,
   enforcedScopesOnly = false,
 }: EditorTabProps &
-  Pick<EditorTabNarrowing, 'offerObject' | 'addObjectHint'> & {
+  Pick<EditorTabNarrowing, 'offerObject' | 'addObjectHint' | 'groupObject'> & {
     /**
      * objectstack#42658 — offer only the record depths this deployment
      * enforces, plus the one a cell already holds. Setup passes it: its save
@@ -524,11 +553,21 @@ export function ObjectPermissionsTab({
             data-testid="permission-set-object-pick"
           >
             <option value="">{c('obj.addPick')}</option>
-            {candidates.map((o) => (
-              <option key={o.name} value={o.name}>
-                {o.label}
-              </option>
-            ))}
+            {groupObject
+              ? groupedCandidates(candidates, groupObject).map(({ group, members }) => (
+                  <optgroup key={group.rank} label={group.label} data-testid="permission-set-object-pick-group">
+                    {members.map((o) => (
+                      <option key={o.name} value={o.name}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))
+              : candidates.map((o) => (
+                  <option key={o.name} value={o.name}>
+                    {o.label}
+                  </option>
+                ))}
           </select>
         ) : (
           <div className="flex flex-wrap items-center gap-2">

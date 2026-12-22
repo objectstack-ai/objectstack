@@ -58,12 +58,15 @@ import { useMetadataType } from '../../../providers/MetadataProvider.js';
 import { useMetadataClient } from '../../metadata-admin/useMetadata.js';
 import type { DraftPin } from '../../metadata-admin/draftVersionGuard.js';
 import { usePackageObjectClosure } from '../../metadata-admin/inspectors/objectPickerClosure.js';
+import { hasPlatformObjectPrefix } from '@objectstack/spec/browser-safe';
+import type { PackageObjectClosure } from '../../metadata-admin/inspectors/objectPickerClosure.js';
 import {
   AppVisibilityTab,
   ObjectPermissionsTab,
   RecordRulesTab,
   SystemFunctionsTab,
   type CapabilityRow,
+  type ObjectPickGroup,
 } from '../../setup/permission-sets/PermissionSetEditorTabs.js';
 import { usePermissionSetsCopy } from '../../setup/permission-sets/permissionSetsCopy.js';
 import { definitionsDiffer, isHighPrivilege, type SetDefinition } from '../../setup/permission-sets/permissionSetsModel.js';
@@ -79,7 +82,7 @@ import {
   studioAccessSetsPath,
   type StudioAccessSetTab,
 } from './studioAccessAddress.js';
-import { useStudioAccessCopy } from './studioAccessCopy.js';
+import { useStudioAccessCopy, type StudioAccessC } from './studioAccessCopy.js';
 import {
   accessDescriptionOf,
   accessLabelOf,
@@ -107,6 +110,49 @@ type Loaded =
   | { kind: 'missing' }
   | { kind: 'unreadable' }
   | { kind: 'failed'; reason: string };
+
+/**
+ * The groups 「添加对象」 lists the closure in (objectstack#42691), in this
+ * order: the package's own objects, its dependencies' (transitively), then the
+ * platform's and every other object the closure admits (system objects and
+ * objects no package owns), which stay pickable. Whether an owner is a
+ * dependency is asked of the closure itself, as a plain object of that owner,
+ * so the dependency walk is not restated here. An owner spelled with a
+ * platform prefix is no package (the registry's overlay rows carry one).
+ */
+function objectGroupsOf(
+  packageId: string,
+  objects: ReadonlyArray<{ name: string }>,
+  closure: PackageObjectClosure,
+  c: StudioAccessC,
+): (name: string) => ObjectPickGroup {
+  const own: ObjectPickGroup = { rank: 0, label: c('obj.groupPackage') };
+  const dependency: ObjectPickGroup = { rank: 1, label: c('obj.groupDependencies') };
+  const platform: ObjectPickGroup = { rank: 2, label: c('obj.groupPlatform') };
+  const owners = new Map<string, string>();
+  const system = new Set<string>();
+  for (const o of objects) {
+    const served = o as { name: string; isSystem?: unknown; _packageId?: unknown };
+    if (served.isSystem === true || hasPlatformObjectPrefix(o.name)) system.add(o.name);
+    if (typeof served._packageId === 'string' && served._packageId) owners.set(o.name, served._packageId);
+  }
+  const dependsOn = new Map<string, boolean>();
+  const isDependency = (owner: string): boolean => {
+    if (owner === packageId || hasPlatformObjectPrefix(owner)) return false;
+    let known = dependsOn.get(owner);
+    if (known === undefined) {
+      known = closure.admittedNames([{ name: owner, isSystem: false, packageId: owner }]).has(owner);
+      dependsOn.set(owner, known);
+    }
+    return known;
+  };
+  return (name) => {
+    const owner = owners.get(name);
+    if (owner === packageId) return own;
+    if (system.has(name) || !owner) return platform;
+    return isDependency(owner) ? dependency : platform;
+  };
+}
 
 export interface StudioAccessSetPageProps {
   packageId: string;
@@ -260,6 +306,7 @@ export function StudioAccessSetPage({
         }),
       )
     : null;
+  const groupObject = closure ? objectGroupsOf(packageId, objects, closure, c) : undefined;
 
   const capabilities: CapabilityRow[] = data.capabilities.map((cap) => {
     const owner = typeof cap._packageId === 'string' && cap._packageId ? cap._packageId : null;
@@ -390,7 +437,8 @@ export function StudioAccessSetPage({
               definition={current}
               onChange={onChange}
               offerObject={admitted ? (o) => admitted.has(o) : undefined}
-              addObjectHint={c('obj.addHint')}
+              groupObject={groupObject}
+              addObjectHint={closure ? c('obj.addHint') : undefined}
             />
           </>
         )}

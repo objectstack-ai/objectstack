@@ -23,15 +23,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { StudioAccessSetsData } from './useStudioAccessSets.js';
+import { studioAccessCopy } from './studioAccessCopy.js';
 
 vi.mock('../../metadata-admin/i18n.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useMetadataLocale: () => 'zh-CN',
 }));
 const served = vi.hoisted(() => ({
+  // Served order is deliberately not the grouped order (objectstack#42691).
   object: [
-    { name: 'crm_account', label: '客户', _packageId: 'com.acme.crm' },
+    { name: 'sys_user', label: '用户', _packageId: 'com.objectstack.identity', isSystem: true },
     { name: 'hr_leave', label: '请假', _packageId: 'com.acme.hr' },
+    { name: 'loose_note', label: '便签' },
+    { name: 'crm_contact', label: '联系人', _packageId: 'com.acme.crm' },
+    { name: 'fin_invoice', label: '发票', _packageId: 'com.acme.fin' },
+    { name: 'overlay_memo', label: '备忘', _packageId: 'sys_metadata' },
+    { name: 'crm_account', label: '客户', _packageId: 'com.acme.crm' },
   ],
   app: [
     { name: 'crm', label: '客户管理', _packageId: 'com.acme.crm' },
@@ -49,8 +56,26 @@ vi.mock('../../../providers/MetadataProvider.js', () => ({
 }));
 const client = vi.hoisted(() => ({}));
 vi.mock('../../metadata-admin/useMetadata.js', () => ({ useMetadataClient: () => client }));
+// The closure of com.acme.crm, which depends on com.acme.hr, answered the way the publish gate's rule
+// answers it: own and dependency objects, objects with no package (or the overlay marker), system objects.
+const closureOf = vi.hoisted(() => ({
+  on: true,
+  admittedNames: (objects: ReadonlyArray<{ name: string; isSystem: boolean; packageId?: string }>) =>
+    new Set(
+      objects
+        .filter(
+          (o) =>
+            !o.packageId ||
+            o.packageId === 'sys_metadata' ||
+            ['com.acme.crm', 'com.acme.hr'].includes(o.packageId) ||
+            o.isSystem ||
+            o.name.startsWith('sys_'),
+        )
+        .map((o) => o.name),
+    ),
+}));
 vi.mock('../../metadata-admin/inspectors/objectPickerClosure.js', () => ({
-  usePackageObjectClosure: () => ({ admittedNames: () => new Set(['crm_account']) }),
+  usePackageObjectClosure: () => (closureOf.on ? { admittedNames: closureOf.admittedNames } : null),
 }));
 vi.mock('../../../chrome/unsavedEdits.js', () => ({ registerUnsavedEdits: () => () => {} }));
 const toasts = vi.hoisted(() => ({ success: vi.fn(), message: vi.fn(), error: vi.fn() }));
@@ -113,6 +138,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  closureOf.on = true;
 });
 
 describe('the set page', () => {
@@ -226,5 +252,44 @@ describe('the set page', () => {
     writes.readSetForDraft.mockResolvedValue({ kind: 'missing' });
     renderPage({ data: data({ sets: [] }) });
     expect(await screen.findByTestId('studio-access-set-not-found')).toBeInTheDocument();
+  });
+});
+
+describe('[objectstack#42691] 「添加对象」 groups the closure, and its hint says what it lists', () => {
+  const ZH = studioAccessCopy('zh-CN');
+  const openPicker = async () => {
+    renderPage({}, `/studio/${PKG}/access-sets?set=crm_rep&tab=objects`);
+    fireEvent.click(await screen.findByTestId('permission-set-object-add'));
+    return screen.getByTestId('permission-set-object-pick') as HTMLSelectElement;
+  };
+  const groupsOf = (pick: HTMLSelectElement) =>
+    [...pick.querySelectorAll('optgroup')].map((g) => [g.label, [...g.querySelectorAll('option')].map((o) => o.value)]);
+
+  it('lists this package first, then its dependencies, then the platform and other objects; system objects stay pickable', async () => {
+    const pick = await openPicker();
+    expect(groupsOf(pick)).toEqual([
+      [ZH['obj.groupPackage'], ['crm_contact']],
+      [ZH['obj.groupDependencies'], ['hr_leave']],
+      [ZH['obj.groupPlatform'], ['sys_user', 'loose_note', 'overlay_memo']],
+    ]);
+    // Outside the closure: not offered. Already on the set: not offered again.
+    const offered = [...pick.options].map((o) => o.value);
+    expect(offered).not.toContain('fin_invoice');
+    expect(offered).not.toContain('crm_account');
+    fireEvent.change(pick, { target: { value: 'sys_user' } });
+    expect(await screen.findAllByTestId('permission-set-object-row')).toHaveLength(2);
+  });
+
+  it('says the hint while the closure narrows the list', async () => {
+    renderPage({}, `/studio/${PKG}/access-sets?set=crm_rep&tab=objects`);
+    expect(await screen.findByText(ZH['obj.addHint'])).toBeInTheDocument();
+  });
+
+  it('CONTROL — no closure (the package list unread): every object, one flat list, no hint about it', async () => {
+    closureOf.on = false;
+    const pick = await openPicker();
+    expect(pick.querySelectorAll('optgroup')).toHaveLength(0);
+    expect([...pick.options].map((o) => o.value)).toContain('fin_invoice');
+    expect(screen.queryByText(ZH['obj.addHint'])).toBeNull();
   });
 });
