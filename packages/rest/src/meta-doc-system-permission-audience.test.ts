@@ -212,8 +212,6 @@ describe('fail closed, and no wider than it needs', () => {
     });
 
     it('an audience shape this gate does not know is judged, not skipped: its page is refused, on every docs door', async () => {
-        // Stored rows are served as stored, so a book may carry a shape no
-        // current save accepts.
         for (const audience of [{ role: 'setup_admin' }, { permissionSet: 7 }, {}, [], 'admins', '']) {
             const { rest } = setup({ systemPermissions: ['setup.access'], books: [{ ...SETUP_MANUAL, audience }, HELP_CENTER] });
             const shape = JSON.stringify(audience);
