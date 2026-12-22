@@ -171,6 +171,19 @@ describe('row-table row actions through the console runtime (objectstack#40180)'
   });
 });
 
+describe('row-table row action bodyExtra through the console runtime (objectstack#41479)', () => {
+  it('sends the constants in the request body beside the row\'s values', async () => {
+    renderPage(
+      { ok: true, status: 200, body: { success: true } },
+      [{ ...COPY, values: { memberId: 'id' }, bodyExtra: { role: 'admin', notify: false } }],
+    );
+    await runCopyOnFirstRow();
+    const [url, init] = authFetchSpy.mock.calls[0];
+    expect(String(url)).not.toContain('role');
+    expect(JSON.parse(init.body)).toEqual({ memberId: 'c1', role: 'admin', notify: false });
+  });
+});
+
 describe('row-table row action successMessage through the console runtime (objectstack#41403)', () => {
   const SENT = { ...COPY, successMessage: { en: 'Copied {{ record.name }} as {{ result.code }}', 'zh-CN': '已复制 {{ record.name }}' } };
 
