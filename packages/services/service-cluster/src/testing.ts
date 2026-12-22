@@ -26,6 +26,28 @@ export interface ContractFactories {
     makeCounter: () => Promise<ICounter>;
 }
 
+/*
+ * How the timed cases stay clear of a stalled test process.
+ *
+ * They run on real time: this suite also certifies drivers whose keys expire on
+ * a server's clock, which a stepped (fake) clock in the test process does not
+ * move. A stall only makes more time pass, so "expired by now" after a pause
+ * holds through any stall. "Not expired yet" does not: the lease must outlast
+ * the stall. So each case that needs a lease alive takes one that a stall
+ * shorter than STALL_MS cannot outlive.
+ */
+
+/**
+ * The stall the timed cases sit out, in ms. In two CI runs that a stall turned
+ * red, the slowest lock or lease case without a timed wait took 111 ms.
+ */
+const STALL_MS = 400;
+
+/** How long after a TTL its key must be free, in ms. */
+const GRACE_MS = 100;
+
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 export function runPubSubContract(name: string, make: () => Promise<IPubSub>) {
     describe(`IPubSub contract — ${name}`, () => {
         it('delivers published messages to subscribers', async () => {
@@ -134,9 +156,9 @@ export function runLockContract(name: string, make: () => Promise<ILock>) {
 
         it('TTL auto-releases a stuck holder', async () => {
             const l = await make();
-            const h1 = await l.acquire('k', { ttlMs: 50 });
+            const h1 = await l.acquire('k', { ttlMs: STALL_MS });
             expect(h1).not.toBeNull();
-            await new Promise((r) => setTimeout(r, 150));
+            await pause(STALL_MS + GRACE_MS);
             expect(h1!.isHeld()).toBe(false);
             const h2 = await l.acquire('k');
             expect(h2).not.toBeNull();
@@ -157,11 +179,10 @@ export function runLockContract(name: string, make: () => Promise<ILock>) {
 
         it('renew extends the lease', async () => {
             const l = await make();
-            const h = await l.acquire('k', { ttlMs: 200 });
-            await new Promise((r) => setTimeout(r, 50));
-            await h!.renew(400);
-            await new Promise((r) => setTimeout(r, 250));
-            // total 300ms in, original TTL would have expired at 200ms.
+            const h = await l.acquire('k', { ttlMs: STALL_MS });
+            await h!.renew(5_000);
+            await pause(STALL_MS + GRACE_MS);
+            // Past the original TTL, counted from the acquire or from the renewal.
             expect(h!.isHeld()).toBe(true);
             await h!.release();
             await l.close();
@@ -169,8 +190,8 @@ export function runLockContract(name: string, make: () => Promise<ILock>) {
 
         it('renew on a lost lock throws', async () => {
             const l = await make();
-            const h = await l.acquire('k', { ttlMs: 50 });
-            await new Promise((r) => setTimeout(r, 150));
+            const h = await l.acquire('k', { ttlMs: STALL_MS });
+            await pause(STALL_MS + GRACE_MS);
             await expect(h!.renew()).rejects.toThrow();
             await l.close();
         });
@@ -256,9 +277,9 @@ export function runKVContract(name: string, make: () => Promise<IKV>) {
 
         it('TTL expires entries', async () => {
             const kv = await make();
-            await kv.set('k', 'v', { ttl: 0.03 }); // 30ms
+            await kv.set('k', 'v', { ttl: STALL_MS / 1000 }); // seconds
             expect((await kv.get('k'))?.value).toBe('v');
-            await new Promise((r) => setTimeout(r, 60));
+            await pause(STALL_MS + GRACE_MS);
             expect(await kv.get('k')).toBeUndefined();
             await kv.close();
         });
@@ -315,8 +336,6 @@ export interface LeaseReplicas {
     close(): Promise<void>;
 }
 
-const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
 /**
  * `holdLease` over a driver's lock, as two replicas see it: the bounds hold
  * across both, a renewed lease outlives its TTL, a holder that stops renewing
@@ -358,10 +377,13 @@ export function runLeaseContract(name: string, make: () => Promise<LeaseReplicas
 
         it('a held lease is renewed past its TTL and stays exclusive', async () => {
             const r = await make();
-            const lease = await holdLease(r.a, 'long', { ttlMs: 90 });
-            await pause(300);
+            // Renewed every ttlMs / 3, so a stall may eat the other two thirds.
+            const ttlMs = STALL_MS * 1.5;
+            const lease = await holdLease(r.a, 'long', { ttlMs });
+            // Past the end of a lease renewed only once (ttlMs / 3 + ttlMs), too.
+            await pause((ttlMs * 4) / 3 + GRACE_MS);
             expect(lease!.isHeld()).toBe(true);
-            expect(await holdLease(r.b, 'long', { ttlMs: 90 })).toBeNull();
+            expect(await holdLease(r.b, 'long', { ttlMs })).toBeNull();
             await lease!.release();
             await r.close();
         });
@@ -369,10 +391,10 @@ export function runLeaseContract(name: string, make: () => Promise<LeaseReplicas
         it('a holder that stops renewing frees its slot on the TTL', async () => {
             const r = await make();
             // A raw acquire is a lease nobody renews: the process that took it died.
-            const dead = await r.a.acquire(leaseSlotKey('rec', 0, 1), { ttlMs: 60 });
+            const dead = await r.a.acquire(leaseSlotKey('rec', 0, 1), { ttlMs: STALL_MS });
             expect(dead).not.toBeNull();
             expect(await holdLease(r.b, 'rec', { ttlMs: 5_000 })).toBeNull();
-            await pause(150);
+            await pause(STALL_MS + GRACE_MS);
             const lease = await holdLease(r.b, 'rec', { ttlMs: 5_000 });
             expect(lease?.isHeld()).toBe(true);
             await lease!.release();
@@ -399,9 +421,9 @@ export function runLeaseContract(name: string, make: () => Promise<LeaseReplicas
                 close: () => r.a.close(),
             };
             const onLost = vi.fn();
-            const lease = await holdLease(cutOff, 'cut', { ttlMs: 90, onLost });
+            const lease = await holdLease(cutOff, 'cut', { ttlMs: STALL_MS, onLost });
             expect(lease?.isHeld()).toBe(true);
-            await pause(150);
+            await pause(STALL_MS + GRACE_MS);
             expect(lease!.isHeld()).toBe(false);
             expect(onLost).toHaveBeenCalledTimes(1);
             const next = await holdLease(r.b, 'cut', { ttlMs: 5_000 });
