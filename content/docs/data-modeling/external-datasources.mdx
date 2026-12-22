@@ -111,7 +111,10 @@ unless `id` is declared as text.
 remote column's own type is read. When it is an integer, a key written with a fraction or an
 exponent (`"1.0"`, `"1e3"`), or past 64 bits, is refused with a `400` and nothing is read or
 written, because the database could round it to a neighbouring row. The same goes for a
-lookup's column. When the remote key is text, `"1.0"` and `"7e22"` are ordinary keys.
+lookup's column. On MySQL a key that is empty or is not a number (`""`, `"abc"`, `"1abc"`) is
+refused the same way over any number column, decimals included, because MySQL reads it as
+the number it starts with, or as 0. When the remote key is text, `"1.0"`, `"7e22"` and
+`"1abc"` are ordinary keys.
 
 `private` keys reads to the row's owner, and only an `owner_id` declared in `fields`,
 or named by an `external.columnMap` entry, counts as one. Without it a member reads
