@@ -517,11 +517,64 @@ is a decision of its own record.
 
 | Column | Holds |
 |:--|:--|
-| `_sync_source` | the name of the `mapping` that wrote the row |
+| `_sync_source` | the `mapping` that wrote the row, named with its holder: `PACKAGE/NAME`, or `_env/NAME` for a mapping no package holds *(amended 2026-12-22, see the note under this table)* |
 | `_sync_external_id` | the row's key in the source: the source values `upsertKey`'s target fields are copied from, as text |
 | `_sync_pulled_at` | when a pull last wrote the row |
 | `_sync_run_id` | the `sys_sync_run` row of that pull ([D7](#d7--the-run-record-sys_sync_run-beside-sys_job_run)); text, not a lookup, so run retention never cascades into data |
 | `_sync_deleted_at` | [D3](#d3--deletes-mark-or-ignore-never-a-physical-delete)'s mark |
+
+> **Amendment note (2026-12-22, #43154; item [`7151120322`](https://github.com/objectstack-ai/objectstack/issues/32062#issuecomment-7151120322)
+> on #32062) — `_sync_source` names the mapping's holder beside its name.** The row above read "the name of the
+> `mapping` that wrote the row".
+>
+> **Why the name alone is not enough.** ADR-0150 addresses a mapping by `(package, name)` (its D1, bucket 2), so two
+> packages may each hold a mapping of one name, and both may target one `synced` object. A full pull marks the rows of
+> its mapping that it did not read (D3), and it finds its mapping's rows by this column. On `main` at `11a513d1` a pull
+> stamps the name alone, so each package's full pull marks the other package's rows deleted, and the other's next pull
+> clears the marks again. The header of `packages/services/service-automation/src/sync-delete-mark.ts` names the case,
+> and it was measured on that code for the card.
+>
+> **The value.** The column holds the holder and the name:
+>
+> - **`PACKAGE/NAME`** for a mapping a package holds. `PACKAGE` is the package id, as ADR-0150 D2 has every stored
+>   package column hold it. The holder is the one the pull resolved: the package that holds the mapping, which is not
+>   always the package of the job that pulls it. It is the holder the run record names and the read position is kept
+>   by (D7; `mapping_package` in `packages/services/service-automation/src/sys-sync-run.object.ts#SysSyncRun`).
+> - **`_env/NAME`** for a mapping no package holds. `_env` is the segment ADR-0150 D5 reserves for an environment item
+>   (`packages/spec/src/kernel/address-grammar.ts#ENVIRONMENT_ADDRESS_SEGMENT`). No package id spells it, since a
+>   package id admits no underscore (`#MANIFEST_ID_PATTERN`). Such a mapping is qualified too, so that a bare name has
+>   one meaning for good: a row written before this note's rule.
+>
+> A mapping name admits no `/`, so the last `/` splits the value.
+>
+> **Rows written before.** A row that carries a bare name belongs to the mapping whose holder ran the pull that the
+> row's `_sync_run_id` names, as that `sys_sync_run` row records the holder: a package, or none. A pull writes the
+> holder to its run record before it writes a row, and the run record has carried the holder since before any row was
+> stamped (`ed95466e`, then `1d284058`).
+>
+> - **A row whose run record is gone, or that names no run, belongs to no mapping.** D7's retention removes a run
+>   record (after 30 days on `main`, except the one that holds a mapping's read position), and a pull that ran with no
+>   run record stamped no `_sync_run_id`. No pull marks such a row. The platform does not guess its mapping from the
+>   mappings that exist now, not even where one mapping of the name is left, because the package that wrote the row may
+>   have been uninstalled.
+> - **A pull that reads the row again stamps the full value**, and so does a pull that marks it deleted.
+> - So an old row that no pull reads again or marks while its run record is kept belongs to no mapping from then on.
+>   The organization delete above still counts it, and a purge of one mapping's rows does not name it. What the purge
+>   does with such a row is its PR's to state, with who may run it (an open point below).
+>
+> **Where the code stands.** On `main` at `11a513d1` the pull still stamps the bare name. The engine child's change
+> is slice 10 part B of #32062, which is not merged at this note's date and does not merge before this note. As
+> written there, it stamps the value above, attributes a bare row by its run record as above, and rewrites no existing
+> row when it lands.
+>
+> *Considered and not taken:* refusing the second package's mapping at registration, the other fix the item offered.
+> It forbids two packages that are each valid on their own, and it does not tell apart the rows two such mappings have
+> already written.
+>
+> **This closes the open point "two mappings on one target object"**, which this note removes from
+> [What this record does not decide](#what-this-record-does-not-decide): they are not refused, and each marks and
+> clears only its own rows. The engine child decided that for two mappings of different names when it built the mark
+> (`8236d9bc`, #37179). This note makes it hold for two packages' mappings of one name.
 
 - An index on (`organization_id`, `_sync_source`, `_sync_external_id`) serves the delete diff and the match.
 - **The prefix is reserved.** An author field whose name starts `_sync_` is refused on any object. Field keys may
@@ -633,6 +686,25 @@ mapping's read position; how the sweep keeps it is open for the engine child.
     third door. The refusal at each:
     - **at boot, from `AppPlugin`**: the boot is refused by name, as the standing rule says. This takes the place of
       today's `isolated` skip and `group` arming;
+      > **Amendment note (2026-12-22, #43154; contract review
+      > [`7935749273`](https://github.com/objectstack-ai/objectstack/pull/42807#issuecomment-7935749273), section ④) —
+      > two compositions whose boot is not refused.** As built (`e0cb389f` on `main`, #42807), the boot judges pull
+      > jobs only where this composition could arm one
+      > (`packages/runtime/src/app-artifact-handlers.ts#scheduleAppArtifactJobs`). With the switch on, two
+      > compositions are not refused:
+      >
+      > - **no job service is registered.** The binder arms no package job and says so once at `warn`, before it
+      >   judges any;
+      > - **the `automation` service serves no pull**: none is registered, or the one registered has no
+      >   `pullConnectorSource` (`#servesPulls`). No pull job is armed, and each is named as not scheduled. One that
+      >   declares no organization is still named at `error`, in the refusal's own sentence.
+      >
+      > Both are the reason this decision gives below for the switch, with another cause: a job that is never armed
+      > writes nothing, and the next boot of a composition that can arm a pull judges every one. So a kernel
+      > composed without those services (a maintenance command, a node that runs no jobs) is not stopped over a job
+      > it could never run. Both refuse less than the sentence above and never more, and the review read them as
+      > inside this decision. The install route judges whatever services the composition holds, as it judges
+      > whatever the switch says.
     - **at the install-local rehydrate**: the job is not armed, and is reported at `error` once. That door's precedent
       for an entry an older build installed is "reported and not run", and a pull job keeps that precedent. The
       install route below refuses the shape from now on, so only an entry installed before this rule can reach the
@@ -851,8 +923,6 @@ already parses. The runtime job door proves the bridge against a stored pull job
 - `sys_sync_run` retention against the read position it holds: the latest committed run of a mapping must survive
   the sweep (D7);
 - a composite `upsertKey` written as `_sync_external_id` text: the encoding, and an order that stays stable (D4);
-- two mappings on one target object: whether they are refused, or each marks only its own rows by `_sync_source`
-  (D3, D4);
 - the catalog or the driver's own introspection, and which the drift judgment asks first (D6).
 
 ## References
