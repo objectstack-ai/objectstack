@@ -2388,7 +2388,7 @@ export const enObjects: NonNullable<TranslationData['objects']> = {
       },
       expires_at: {
         label: "Expires At",
-        help: "When the key may no longer be used to verify tokens"
+        help: "When the key stops signing new tokens. Tokens it signed keep verifying for 30 days after that."
       }
     }
   },

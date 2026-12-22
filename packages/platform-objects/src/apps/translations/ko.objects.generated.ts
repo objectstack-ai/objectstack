@@ -2388,7 +2388,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
       },
       expires_at: {
         label: "만료 시각",
-        help: "이 키를 더 이상 토큰 검증에 사용할 수 없게 되는 시각"
+        help: "이 키가 새 토큰에 서명하지 않게 되는 시각입니다. 이미 서명한 토큰은 그 후 30일 동안 계속 검증됩니다."
       }
     }
   },
