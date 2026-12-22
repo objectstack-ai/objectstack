@@ -47,6 +47,9 @@ vi.mock('@object-ui/plugin-grid', async (importOriginal) => ({
   },
 }));
 
+// The wizard is lazy and its mock inherits the real package: load it with the
+// file, not inside a test's one-second wait.
+import '@object-ui/plugin-grid';
 import { RelatedRecordActionsBridge } from '../RelatedRecordActionsBridge';
 import { withDetailWritesWithheld } from '../recordEditState';
 import { useRelatedRecordActions, type RelatedRecordHandlers, type ResolveRelatedRecordActionsInput } from '@object-ui/react';
