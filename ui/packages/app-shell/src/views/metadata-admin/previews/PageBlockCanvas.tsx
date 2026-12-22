@@ -42,7 +42,7 @@ import {
   type BlockTypeId,
 } from './block-types.js';
 import { parsePath, hopsToPath, getByPath, setByPath } from '../inspectors/PageBlockInspector.js';
-import { SchemaRenderer, PreviewModeProvider } from '@object-ui/react';
+import { SchemaRenderer, PreviewModeProvider, RecordContextProvider } from '@object-ui/react';
 import { PreviewErrorBoundary } from './PreviewShell.js';
 import { isOverlayFormType } from './form-preview.js';
 import { t as tr, tFormat } from '../i18n.js';
@@ -107,6 +107,38 @@ function BlockPreviewPending() {
   return <div className="min-h-[64px] animate-pulse rounded bg-muted/40" aria-hidden="true" />;
 }
 
+/** The sample record a record page's blocks draw against. */
+export interface CanvasRecordBinding {
+  objectName: string;
+  recordId: string | number | null | undefined;
+  data: Record<string, unknown>;
+  objectSchema?: unknown;
+}
+
+/** The canvas's record binding, for its live blocks at any depth. */
+const CanvasRecordBindingContext = React.createContext<CanvasRecordBinding | null>(null);
+
+/** Draw a block's preview against the bound sample record. With no sample there
+ *  is no record context at all, which is what a `record:*` block's "bind a
+ *  record" placeholder reads. The binding sits here, below the canvas, because
+ *  it arrives late: wrapped around the canvas it mounted the whole canvas again
+ *  and closed an open "Add block" picker. */
+function BoundToSampleRecord({ children }: { children: React.ReactNode }) {
+  const binding = React.useContext(CanvasRecordBindingContext);
+  if (!binding) return <>{children}</>;
+  return (
+    <RecordContextProvider
+      objectName={binding.objectName}
+      recordId={binding.recordId}
+      data={binding.data}
+      objectSchema={binding.objectSchema}
+      embedded
+    >
+      {children}
+    </RecordContextProvider>
+  );
+}
+
 /** Render a single block via the real runtime renderer, behind a click-trap, so
  *  the design canvas mirrors the live preview. Mounting is deferred until the
  *  block scrolls near the viewport: data-bound blocks (grids, related lists,
@@ -132,13 +164,15 @@ function BlockLivePreview({
   return (
     <div ref={ref} className={cn('pointer-events-none select-none overflow-hidden p-3', maxHeightClass)}>
       {inView ? (
-        <PreviewErrorBoundary fallbackHint={tFormat('engine.pageBlockCanvas.renderFailed', locale, { type: typeStr })}>
-          <PreviewModeProvider>
-            <React.Suspense fallback={<BlockPreviewPending />}>
-              <SchemaRenderer schema={toCanvasSchema(block) as never} />
-            </React.Suspense>
-          </PreviewModeProvider>
-        </PreviewErrorBoundary>
+        <BoundToSampleRecord>
+          <PreviewErrorBoundary fallbackHint={tFormat('engine.pageBlockCanvas.renderFailed', locale, { type: typeStr })}>
+            <PreviewModeProvider>
+              <React.Suspense fallback={<BlockPreviewPending />}>
+                <SchemaRenderer schema={toCanvasSchema(block) as never} />
+              </React.Suspense>
+            </PreviewModeProvider>
+          </PreviewErrorBoundary>
+        </BoundToSampleRecord>
       ) : (
         <BlockPreviewPending />
       )}
@@ -234,6 +268,8 @@ export interface PageBlockCanvasProps {
   onSelectionChange?: (next: MetadataSelection | null) => void;
   /** The designer locale the canvas's own words read in — `PagePreview` passes the one it receives (objectui#10862). */
   locale?: string;
+  /** The sample record the blocks draw against; absent or `null` while there is none. */
+  recordBinding?: CanvasRecordBinding | null;
 }
 
 /** Canonical record-page slots, in render order. A `kind:'slotted'` page
@@ -372,6 +408,7 @@ export function PageBlockCanvas({
   selection,
   onSelectionChange,
   locale,
+  recordBinding = null,
 }: PageBlockCanvasProps) {
   const readOnly = !onPatch;
   const { regions, shape } = React.useMemo(() => readRegions(draft), [draft]);
@@ -563,52 +600,54 @@ export function PageBlockCanvas({
   }
 
   return (
-    <div className="h-full overflow-auto bg-muted/20" onClick={handleBgClick}>
-      <div
-        className={cn('mx-auto px-6 py-6 space-y-5', columnWidth === null && 'max-w-3xl')}
-        // The column's content box plus this wrapper's 24px on each side.
-        style={columnWidth === null ? undefined : { maxWidth: columnWidth + 48 }}
-        data-page-column={columnWidth ?? undefined}
-        onClick={handleBgClick}
-      >
-        {regions.map((region, regionIdx) => (
-          <RegionSection
-            key={regionIdx}
-            region={region}
-            regionIdx={regionIdx}
-            shape={shape}
-            selectedId={selectedId}
-            readOnly={readOnly}
-            onSelectBlock={(compIdx, blk) =>
-              onSelectionChange?.({
-                kind: 'block',
-                id: selectionId(shape, regionIdx, compIdx, region.name),
-                label: blockLabel(blk),
-              })
-            }
-            onMoveBlock={moveBlock}
-            onAddBlock={addBlock}
-            onRenameLabel={renameLabel}
-            baseIdOf={(compIdx) => selectionId(shape, regionIdx, compIdx, region.name)}
-            onSelectId={(sid, lbl) => onSelectionChange?.({ kind: 'block', id: sid, label: lbl })}
-            onAddNested={addNestedBlock}
-            template={(draft as { template?: unknown }).template}
-            locale={locale}
-          />
-        ))}
-        {!readOnly && shape === 'regions' && (
-          <div className="pt-1">
-            <AddRegionControl
-              offer={offer}
-              onAdd={addRegion}
-              variant="ghost"
-              className="text-muted-foreground"
+    <CanvasRecordBindingContext.Provider value={recordBinding}>
+      <div className="h-full overflow-auto bg-muted/20" onClick={handleBgClick}>
+        <div
+          className={cn('mx-auto px-6 py-6 space-y-5', columnWidth === null && 'max-w-3xl')}
+          // The column's content box plus this wrapper's 24px on each side.
+          style={columnWidth === null ? undefined : { maxWidth: columnWidth + 48 }}
+          data-page-column={columnWidth ?? undefined}
+          onClick={handleBgClick}
+        >
+          {regions.map((region, regionIdx) => (
+            <RegionSection
+              key={regionIdx}
+              region={region}
+              regionIdx={regionIdx}
+              shape={shape}
+              selectedId={selectedId}
+              readOnly={readOnly}
+              onSelectBlock={(compIdx, blk) =>
+                onSelectionChange?.({
+                  kind: 'block',
+                  id: selectionId(shape, regionIdx, compIdx, region.name),
+                  label: blockLabel(blk),
+                })
+              }
+              onMoveBlock={moveBlock}
+              onAddBlock={addBlock}
+              onRenameLabel={renameLabel}
+              baseIdOf={(compIdx) => selectionId(shape, regionIdx, compIdx, region.name)}
+              onSelectId={(sid, lbl) => onSelectionChange?.({ kind: 'block', id: sid, label: lbl })}
+              onAddNested={addNestedBlock}
+              template={(draft as { template?: unknown }).template}
               locale={locale}
             />
-          </div>
-        )}
+          ))}
+          {!readOnly && shape === 'regions' && (
+            <div className="pt-1">
+              <AddRegionControl
+                offer={offer}
+                onAdd={addRegion}
+                variant="ghost"
+                className="text-muted-foreground"
+                locale={locale}
+              />
+            </div>
+          )}
+        </div>
       </div>
-    </div>
+    </CanvasRecordBindingContext.Provider>
   );
 }
 
