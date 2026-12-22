@@ -143,6 +143,8 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
   if (!meta) return json(200, []);
   const seg = meta[1]!.split('/').map(decodeURIComponent);
   if (seg[0] === '_drafts') return json(200, { drafts: [] });
+  // The platform's own skills (objectstack#41812): this server ships none.
+  if (seg[0] === 'skill' && url.searchParams.get('package') === '_platform') return json(200, { items: [] });
   if (seg.length === 1) return json(200, { items: seg[0] === 'object' ? OBJECT_LIST : seg[0] === 'skill' ? SKILL_LIST : [] });
   if (method === 'PUT' && server.refuse?.at === 'save') return planRefusal(server.refuse.reason);
   if (method === 'POST' && seg[2] === 'publish' && server.refuse?.at === 'publish') return planRefusal(server.refuse.reason);
@@ -203,6 +205,9 @@ import { MetadataResourceEditPage } from './ResourceEditPage';
 import { registerDefaultMetadataSchemas } from './default-schemas';
 
 client.current = new MetadataClient({ baseUrl: '', fetch: vi.fn(serve) as unknown as typeof fetch });
+// The skill picker reads the platform's own skills with a console client of its
+// own, over the page's `fetch`. Up for the whole file: a read may outlive a test.
+vi.stubGlobal('fetch', vi.fn(serve));
 registerDefaultMetadataSchemas();
 
 beforeEach(() => {

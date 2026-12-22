@@ -148,7 +148,7 @@ export async function getMetaItemsOrPlatformSkills(
     if (type !== 'skill' || packageId !== PLATFORM_SKILLS_ADDRESS) return getMetaItems(host, request);
     const rows = await platformSkillHolderRows(
         () => host.engine, (...a) => host.findEnvironmentRows(...a), (...a) => host.convertStoredItem(...a),
-        (error) => host.rethrowUnlessMetadataStoreUnprovisioned(error));
+        (error) => host.rethrowUnlessMetadataStoreUnprovisioned(error, 'sys_metadata'));
     const named = names === undefined ? rows : rows.filter((row) => names.includes(String((row as { name?: unknown }).name)));
     return { type, items: named.map((row) => decorateMetadataItem(type, row)) };
 }

@@ -139,6 +139,7 @@ describe('the skill catalog is the shared rule\'s answer (cloud#5879)', () => {
     const c = await loadAgentSkillCatalog(async () => ROWS, APP, {
       fetchManifests: async () => MANIFESTS,
       loadRule: async () => rule,
+      fetchPlatformRows: async () => [],
     });
     expect(c.options).toEqual(CATALOG.options);
   });
@@ -246,5 +247,86 @@ describe('the two-holders hint is true for an agent in no app as well (objectsta
     const zh = t('engine.form.skillRefusedHint.ambiguous-in-closure', 'zh-CN');
     expect(zh).not.toContain('本应用能用的范围');
     expect(zh).toContain('不属于任何应用的智能体，则是本环境');
+  });
+});
+
+/**
+ * objectstack#41812: a package's own stored skill row hides the built-in skill
+ * of its name from the served list, and the publish door counts both. The
+ * loader reads the built-in skills beside the list, over the real client, so
+ * the picker's state and hint are the door's verdict in both directions.
+ */
+describe('a built-in skill hidden behind a package\'s own skill of its name (objectstack#41812)', () => {
+  const NAME = 'case_digest';
+  /** The served list: the package's row alone, the built-in one folded away. */
+  const servedWith = (holder: string) => [skill('own_triage', { _packageId: APP }), skill(NAME, { label: 'Their digest', _packageId: holder })];
+  const BUILT_IN = skill(NAME, { label: 'Case digest', _provenance: 'platform' });
+  const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  /** Load the catalog the page loads, over a server that answers the built-in list with `answer`. */
+  async function loadWith(holder: string, answer: () => Response) {
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      asked.push(String(input instanceof Request ? input.url : input));
+      return answer();
+    }));
+    const catalog = await loadAgentSkillCatalog(async () => servedWith(holder), APP, {
+      fetchManifests: async () => MANIFESTS,
+      loadRule: async () => rule,
+    });
+    return { catalog, asked };
+  }
+  const builtIn = () => json(200, { type: 'skill', items: [BUILT_IN] });
+
+  it('a dependency holds it too: refused as two holders, not offered as the dependency\'s, with the two-holders hint', async () => {
+    const { catalog, asked } = await loadWith(DEP, builtIn);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toMatch(/\/api\/v1\/meta\/skill\?package=_platform$/);
+    expect(catalog.refused.get(NAME)).toBe('ambiguous-in-closure');
+    expect(catalog.options.map((o) => o.name)).toEqual(['own_triage']);
+
+    renderRow({ conditionScope: 'none', agentSkills: loaded(catalog) }, [NAME]);
+    expect(screen.getByTestId('ref-multi-skill-flag').textContent).toBe(t('engine.form.skillRefused.ambiguous-in-closure', 'en-US'));
+    const hint = t('engine.form.skillRefusedHint.ambiguous-in-closure', 'en-US');
+    expect(within(screen.getByTestId('ref-multi-skill-hints')).getByRole('listitem').textContent).toBe(
+      tFormat('engine.form.skillFlagged', 'en-US', { skill: 'Their digest', hint }),
+    );
+    // The reach the hint names holds the second skill: the built-in ones, in both catalogues.
+    expect(hint).toMatch(/built-in skills/);
+    expect(t('engine.form.skillRefusedHint.ambiguous-in-closure', 'zh-CN')).toContain('内置技能');
+  });
+
+  it('only a package the app does not depend on holds it: the built-in skill is offered, picked, and never flagged', async () => {
+    const { catalog } = await loadWith(OTHER, builtIn);
+    expect(catalog.refused.has(NAME)).toBe(false);
+    expect(catalog.sources.get(NAME)).toEqual({ kind: 'platform' });
+
+    const ctx: WidgetContext = { conditionScope: 'none', agentSkills: loaded(catalog) };
+    const onChange = renderRow(ctx);
+    await userEvent.click(screen.getByRole('combobox', { name: ADD }));
+    await userEvent.click(await screen.findByRole('option', { name: /Case digest.*case_digest.*Built-in skill/ }));
+    expect(onChange).toHaveBeenLastCalledWith({ skills: [NAME] });
+    cleanup();
+    renderRow(ctx, [NAME]);
+    expect(screen.queryByTestId('ref-multi-skill-flag')).toBeNull();
+    expect(screen.queryByTestId('ref-multi-skill-hints')).toBeNull();
+  });
+
+  it('a server without the read answers an empty list: the served list alone is judged, as before', async () => {
+    const { catalog } = await loadWith(OTHER, () => json(200, { type: 'skill', items: [] }));
+    expect(catalog.refused.get(NAME)).toBe('outside-closure');
+    expect(catalog.options.map((o) => o.name)).toEqual(['own_triage']);
+  });
+
+  it('a server that refuses the read does not take the picker down', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { catalog } = await loadWith(OTHER, () => json(503, { error: { code: 'SERVICE_UNAVAILABLE', message: 'down' } }));
+    expect(catalog.options.map((o) => o.name)).toEqual(['own_triage']);
+    expect(warn).toHaveBeenCalled();
   });
 });
