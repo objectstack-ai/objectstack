@@ -100,7 +100,10 @@
  * same expiry.
  *
  * Each check fails closed: a clock or a record that cannot be read refuses
- * what it was asked to admit.
+ * what it was asked to admit. A password sign-in refused because a reading
+ * could not be taken answers `503 SERVICE_UNAVAILABLE`, not what a wrong
+ * password answers: the store did not answer, and nothing is known to be
+ * wrong with the password.
  *
  * ## Where it is wired
  *
@@ -462,7 +465,7 @@ async function readCredential(ctx: any, userId: string): Promise<string | undefi
  * the account the request names and the credential it holds now, left on the
  * request for {@link refuseSignInAcrossCredentialChange}. `findAccountId`
  * answers the account the door's identifier names. A reading that cannot be
- * taken leaves none, which the second reading refuses.
+ * taken is left as such, with what stopped it, and the second reading refuses.
  */
 export async function noteSignInCredential(
   ctx: any,
@@ -474,8 +477,9 @@ export async function noteSignInCredential(
     const userId = await findAccountId();
     if (!userId) return;
     ctx.context[SIGN_IN_READING] = { userId, credential: await readCredential(ctx, userId) };
-  } catch {
+  } catch (unreadable) {
     // No reading: a sign-in it would have judged is refused after the fact.
+    ctx.context[SIGN_IN_READING] = { unreadable };
   }
 }
 
@@ -483,34 +487,49 @@ export async function noteSignInCredential(
  * A password sign-in's second reading, after the vendor opened its session:
  * when the account's credential is not the one the first reading saw (or
  * either reading is missing), the session is ended, the response carries no
- * session, and the refusal `refusal` builds is answered. Answers that refusal
- * for the caller to throw, or `undefined` when the sign-in stands. Inert for
- * a request that opened no session.
+ * session, and the refusal `refusal` builds is answered; when a reading could
+ * not be taken, a `503 SERVICE_UNAVAILABLE` is answered instead. Answers that
+ * refusal for the caller to throw, or `undefined` when the sign-in stands.
+ * Inert for a request that opened no session.
  */
 export async function refuseSignInAcrossCredentialChange(
   ctx: any,
   refusal: () => Promise<Error>,
 ): Promise<Error | undefined> {
   const opened = ctx?.context?.newSession;
-  const reading = ctx?.context?.[SIGN_IN_READING] as { userId: string; credential?: string } | undefined;
+  const reading = ctx?.context?.[SIGN_IN_READING] as
+    | { userId: string; credential?: string }
+    | { unreadable: unknown }
+    | undefined;
   if (ctx?.context) delete ctx.context[SIGN_IN_READING];
   const userId: unknown = opened?.user?.id;
   const token: unknown = opened?.session?.token;
   if (typeof userId !== 'string' || typeof token !== 'string') return undefined;
-  let stands = false;
-  if (reading && reading.userId === userId && reading.credential !== undefined) {
-    try {
-      stands = (await readCredential(ctx, userId)) === reading.credential;
-    } catch {
-      stands = false;
+  // What stopped a reading, when one could not be taken.
+  let fault: { cause: unknown } | undefined;
+  if (reading && 'userId' in reading) {
+    if (reading.userId === userId && reading.credential !== undefined) {
+      try {
+        if ((await readCredential(ctx, userId)) === reading.credential) return undefined;
+      } catch (cause) {
+        fault = { cause };
+      }
     }
+  } else if (reading) {
+    fault = { cause: reading.unreadable };
   }
-  if (stands) return undefined;
   await ctx.context.internalAdapter.deleteSession(token);
   ctx.context.setNewSession?.(null);
   const { deleteSessionCookie } = await import('better-auth/cookies');
   deleteSessionCookie(ctx, true);
-  return refusal();
+  if (!fault) return refusal();
+  const { APIError } = await import('better-auth/api');
+  const err = new APIError('SERVICE_UNAVAILABLE', {
+    code: 'SERVICE_UNAVAILABLE',
+    message: 'The account could not be read to complete this sign-in. Try again.',
+  });
+  (err as { cause?: unknown }).cause = fault.cause;
+  return err;
 }
 
 /**

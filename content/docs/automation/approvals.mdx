@@ -1080,7 +1080,15 @@ flow's `revise` edge. The submitter reworks the record and `resubmit`s (a fresh
 round opens for all approvers) or `recall`s (abandons it). Past the node's
 `maxRevisions` budget (default 3) a send-back **auto-rejects** instead. The
 flow's approval node must declare a `revise` edge, and that edge must target an
-`approval_revise` node, for send-back to be available. A record that is in one
+`approval_revise` node, for send-back to be available. A request that is already
+waiting is judged on the flow its own run goes on in. That is the version the
+run started on, as long as that version can still be found: a published version
+is kept in the flow history, so changing and publishing the flow then decides
+only for the requests opened afterwards. A run whose version was not recorded,
+or can no longer be found, goes on in the registered flow, and its request is
+judged on that one. The usual case is a flow loaded from code, after a restart
+on changed code. When the run's flow cannot be read, send-back answers
+`409 INVALID_STATE` and records nothing. A record that is in one
 of its object's [closed states](/docs/data-modeling/closed-states) through
 another field stays closed in the revise window, and the submitter cannot rework
 it ([An approval that does not mirror onto the closing field](#an-approval-that-does-not-mirror-onto-the-closing-field)). A recall from the revise
@@ -1117,8 +1125,10 @@ so the pause it parks on declares `resumeAuthority: 'service'` and the generic
 ADR-0044 D3 originally prescribed a `wait` here; its 2026-07-28 amendment
 reversed that (#3823). A flow still carrying the old shape publishes with an
 error (`flow-approval-revise-target-not-service-owned`) and its `revise` verb is
-refused at runtime until the node's `type` is changed — approve/reject are
-unaffected.
+refused at runtime. Changing the node's `type` and publishing opens `revise` for
+the requests opened afterwards. A request already waiting keeps the refusal while
+the version its run started on can still be found; otherwise it is judged on the
+registered flow, the changed one. Approve and reject are unaffected.
 
 ### Acting on requests in the console
 
@@ -1510,7 +1520,7 @@ user directly.
 | `FORBIDDEN` | 403 | Actor can read the request but may not take this action (not a pending approver, or not the submitter for a submitter-only verb) |
 | `REQUEST_NOT_FOUND` | 404 | No such request — or one the caller may not read: every door that reads or acts on a request gives both the same answer |
 | `DUPLICATE_REQUEST` | 409 | A pending request already exists for this record |
-| `INVALID_STATE` | 409 | The request is no longer pending |
+| `INVALID_STATE` | 409 | The request is no longer pending, or its flow run does not wait on it. In the second case nothing is recorded and reloading does not help: recall the request to release the record |
 | `THROTTLED` | 429 | Rate limited |
 
 ### Best practices

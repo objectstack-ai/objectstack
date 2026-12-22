@@ -52,6 +52,7 @@ import { describeThrownForLog } from './thrown-cause-diagnostics.js';
 import { resume, resumeInternal, resolveResumeTarget } from './run-resume.js';
 import { ResumeGate, watchLateBranches, type PendingAncestorFailure } from './late-branch-watch.js';
 import { readRecordRun, readRootRun, type RecordRun, type RootRun } from './root-run.js';
+import { resumeInRecordChangeScope } from './record-change-chain.js';
 import type { ChildRunRefusal, FlowSuspendSignal } from './engine-signals.js';
 import type { NodeExecutionResult } from './engine-node-contract.js';
 import type {
@@ -390,7 +391,7 @@ export class SuspensionModule {
             failAncestors: (...a) => this.bubble.failAncestors(...a),
             renderFlowTerminalMessage: (...a) => this.renderFlowTerminalMessage(...a),
         };
-        return resumeInternal.call(host, runId, signal, skipBubble, childSummary, childRefusal, childDroppedFields);
+        return resumeInRecordChangeScope(() => resumeInternal.call(host, runId, signal, skipBubble, childSummary, childRefusal, childDroppedFields));
     }
 
     // What the engine and its other modules call of the four, by its owner.
