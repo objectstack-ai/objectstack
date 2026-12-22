@@ -149,6 +149,20 @@ describe('windows: the backlog oldest first, one checkpoint per chain per window
     expect([...reads].filter(([, n]) => n !== 1)).toEqual([]);
   });
 
+  it.each([
+    ['an earlier hour', '2026-11-10T06:10:00.000Z'],
+    ['a later hour', '2026-11-10T11:30:00.000Z'],
+  ])('walks forward over every window at a row the store orders in another hour than the one it names: %s', async (_hour, text) => {
+    const s = setup();
+    s.hot.table('ledger_probe').push(row('r1', at(7, 10)), row('x', at(9, 10)), row('r2', at(9, 20)), row('r3', at(10, 5)), row('r4', at(11, 10)));
+    const find = s.hot.find.bind(s.hot);
+    s.hot.find = async (object, query) => (await find(object, query)).map((r) => (r.id === 'x' ? { ...r, created_at: text } : r));
+    expect(await s.sealer.runPass()).toBe(4);
+    expect(s.checkpoints().map((c) => [c.kind, c.window_start, c.row_ids])).toEqual([
+      ['window', at(7, 0), ['r1']], ['window', at(9, 0), ['r2']], ['window', at(10, 0), ['r3']], ['window', at(11, 0), ['r4']],
+    ]);
+  });
+
   it('writes nothing on a second pass with nothing new', async () => {
     const s = setup();
     s.hot.table('ledger_probe').push(row('r1', at(8, 10)));

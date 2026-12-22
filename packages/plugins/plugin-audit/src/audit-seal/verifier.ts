@@ -3,7 +3,7 @@
 import { parseLifecycleDuration } from '@objectstack/objectql';
 import type { IAuditCheckpointSigner, ICryptoProvider } from '@objectstack/spec/contracts';
 import { isMissingTableError } from '@objectstack/types';
-import { canonicalDatetime, chainValueOf, leafHash, leafInput, rowIdOf, sealChainFieldOf, type SealedFieldTypes } from './canonical.js';
+import { CanonicalFormError, canonicalDatetime, chainValueOf, leafHash, leafInput, rowIdOf, sealChainFieldOf, type SealedFieldTypes } from './canonical.js';
 import { AUDIT_AMENDMENT_OBJECT, AUDIT_CHECKPOINT_OBJECT, AUDIT_SIGNING_KEY_OBJECT, checkpointSeedContext, columnSaltsOf, decodeCheckpointSeed } from './seed.js';
 import { AUDIT_SEAL_OVERDUE_MS, AUDIT_SEAL_WINDOW_MS } from './sealer.js';
 import {
@@ -19,6 +19,7 @@ import {
 } from './signed-body.js';
 import { auditTrustedKeyOf, verifyAuditSignature, type AuditTrustedKey } from './signature.js';
 import { readAuditSealSecret, trustedSigningKey, type SealStorageDriver, type SealStorageReader } from './signer.js';
+import { isOrderedElsewhere } from './window-walk.js';
 
 /** Where a seed's and a signing key's wrapped handles are stored (`readAuditSealSecret`). */
 const SECRET_OBJECT = 'sys_secret';
@@ -298,6 +299,8 @@ const PAGE_SIZE = 500;
 const iso = (ms: number): string => new Date(ms).toISOString();
 const windowOf = (ms: number): number => Math.floor(ms / AUDIT_SEAL_WINDOW_MS) * AUDIT_SEAL_WINDOW_MS;
 const zero = (): AuditVerdictCounts => ({ unmodified: 0, modified: 0, missing: 0, late: 0, redacted: 0, expired: 0, unsealed: 0 });
+/** The refusal of a row its store orders in another hour than the one it names (`window-walk.ts`). */
+const orderedElsewhere = (id: string) => new CanonicalFormError(`${id}.created_at: its store orders it in another hour than the one it names`);
 const messageOf = (err: unknown): string => String((err as Error)?.message ?? err);
 
 /** @internal A checkpoint as the link pass keeps it: its signed coordinates, not its row lists. */
@@ -1062,21 +1065,34 @@ class ObjectCheck extends ChainCheck<LedgerCheck> {
     return undefined;
   }
 
-  /** The earliest `created_at` in `[from, to)` across the stores, as epoch ms. */
-  private async firstRowAt(from: number, to: number): Promise<number | null> {
+  /**
+   * The earliest `created_at` in `[from, to)` across the stores, as epoch ms:
+   * where a walk over the windows goes next, never before `from`. At a row the
+   * store orders in another hour than the one it names (`window-walk.ts`), a
+   * walk that `steps` goes on at `from` itself, so it reaches every window. One
+   * that does not, or that has no `from`, is refused with the row named.
+   */
+  private async firstRowAt(from: number, to: number, steps: boolean): Promise<number | null> {
     let first: number | null = null;
-    const range: Row = Number.isFinite(from) ? { $gte: iso(from), $lt: iso(to) } : { $lt: iso(to) };
+    const start = Number.isFinite(from) ? from : null;
+    const firstOf = async (store: SealStorageDriver, lo: number | null, hi: number): Promise<Row | undefined> => (await this.find(store, {
+      where: { created_at: lo === null ? { $lt: iso(hi) } : { $gte: iso(lo), $lt: iso(hi) } }, orderBy: [{ field: 'created_at', order: 'asc' }], limit: 1,
+    }))[0];
     for (const store of this.stores()) {
-      const [row] = await this.find(store, { where: { created_at: range }, orderBy: [{ field: 'created_at', order: 'asc' }], limit: 1 });
+      const row = await firstOf(store, start, to);
       if (!row) continue;
-      const at = Date.parse(canonicalDatetime(row.created_at, `${rowIdOf(row)}.created_at`));
+      let at = Date.parse(canonicalDatetime(row.created_at, `${rowIdOf(row)}.created_at`));
+      if (await isOrderedElsewhere(start, at, windowOf(at), async (lo, hi) => (await firstOf(store, lo, hi)) !== undefined)) {
+        if (!steps || start === null) throw orderedElsewhere(rowIdOf(row));
+        at = start;
+      }
       if (first === null || at < first) first = at;
     }
     return first;
   }
 
-  /** The rows of window `start` in the stores, each once, keyed by id; a row whose window is another is left out. */
-  private async windowRows(start: number): Promise<Map<string, Row>> {
+  /** The rows of window `start` in the stores, each once, keyed by id; a row whose window is another is left out, and named to `leftOut`. */
+  private async windowRows(start: number, leftOut: (id: string) => void = () => {}): Promise<Map<string, Row>> {
     const rows = new Map<string, Row>();
     const range = { created_at: { $gte: iso(start), $lt: iso(start + AUDIT_SEAL_WINDOW_MS) } };
     for (const store of this.stores()) {
@@ -1100,6 +1116,7 @@ class ObjectCheck extends ChainCheck<LedgerCheck> {
             /* an unreadable created_at is judged in the window the store placed it in */
           }
           if (window === start) rows.set(id, row);
+          else leftOut(id);
         }
         if (page.length < PAGE_SIZE) break;
         after = page[page.length - 1];
@@ -1121,7 +1138,7 @@ class ObjectCheck extends ChainCheck<LedgerCheck> {
     for (;;) {
       while (w < inScopeWindows.length && inScopeWindows[w] < cursor) w += 1;
       const nextCheckpoint = w < inScopeWindows.length ? inScopeWindows[w] : null;
-      const nextRow = Number.isFinite(rowsTo) && cursor < rowsTo ? await this.firstRowAt(cursor, rowsTo) : null;
+      const nextRow = Number.isFinite(rowsTo) && cursor < rowsTo ? await this.firstRowAt(cursor, rowsTo, true) : null;
       const candidates = [nextCheckpoint, nextRow === null ? null : windowOf(nextRow)].filter((v): v is number => v !== null);
       if (candidates.length === 0) break;
       const start = Math.min(...candidates);
@@ -1142,18 +1159,19 @@ class ObjectCheck extends ChainCheck<LedgerCheck> {
    * is simply due, is not counted.
    *
    * It runs after every verdict is in, and never costs the run one: whatever
-   * stops it (a row whose `created_at` does not parse, a read that fails) is
-   * reported beside the rows counted so far.
+   * stops it (a row whose `created_at` does not parse, or that its store orders
+   * in another hour than the one it names; a read that fails) is reported
+   * beside the rows counted so far.
    */
   private async countUncovered(sealedEnd: number): Promise<void> {
     const to = Math.min(windowOf(this.check.checkTime - AUDIT_SEAL_OVERDUE_MS), this.check.rowRangeHi);
     let cursor = Math.max(sealedEnd, this.check.rowRangeLo);
     try {
       while (cursor < to) {
-        const next = await this.firstRowAt(cursor, to);
+        const next = await this.firstRowAt(cursor, to, false);
         if (next === null) return;
         const start = windowOf(next);
-        for (const [id, row] of await this.windowRows(start)) {
+        for (const [id, row] of await this.windowRows(start, (id) => { throw orderedElsewhere(id); })) {
           const chain = chainKeyOf(chainValueOf(row, this.chainField));
           if (this.check.inScope(chain) && !this.held.has(id) && !this.unheld.has(id)) this.check.leaveUncovered(this.name, chain, start);
         }

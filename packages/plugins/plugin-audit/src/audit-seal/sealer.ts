@@ -58,6 +58,7 @@ import {
   type AuditSealPassLocks,
 } from './seal-lock.js';
 import { anchoredPublicKeyOf, SigningKeyTrust } from './verifier.js';
+import { isOrderedElsewhere } from './window-walk.js';
 
 /**
  * ADR-0154 D3 — the sealer: after a settle lag, one window at a time, under
@@ -430,7 +431,7 @@ export class AuditSealer {
     for (const [key, { fault, from, remedy }] of skipped) {
       this.report(`chain:${object}:${key}:${fault}`, () =>
         `AuditSealer: '${object}' chain '${key}' is skipped (${fault}) — its rows from the window of ${iso(from)} on are ` +
-        'NOT being sealed, and no checkpoint\'s sealed_through passes that window. It does not hold back the other chains. ' +
+        'NOT being sealed, and no checkpoint\'s sealed_through passes that window. The other chains are still sealed, unless a line of its own says the walk stopped. ' +
         `Each pass retries the chain from that window. ${remedy ?? 'Fix the fault named here.'}`);
     }
   }
@@ -982,17 +983,24 @@ class ObjectPass {
     return total;
   }
 
-  /** The earliest `created_at` at or after `from` and before `to`, across the stores, as epoch ms. */
+  /**
+   * The earliest `created_at` at or after `from` and before `to`, across the
+   * stores, as epoch ms: where the walk goes next. At a row the store orders in
+   * another hour than the one it names (`window-walk.ts`) that is `from`
+   * itself, so the walk only moves forward and passes over no window.
+   */
   private async firstRowAt(from: number | null, to: number): Promise<number | null> {
     let first: number | null = null;
     for (const store of this.stores()) {
-      const [row] = await this.find(store, {
-        where: { created_at: from === null ? { $lt: iso(to) } : { $gte: iso(from), $lt: iso(to) } },
+      const firstOf = async (lo: number | null, hi: number) => (await this.find(store, {
+        where: { created_at: lo === null ? { $lt: iso(hi) } : { $gte: iso(lo), $lt: iso(hi) } },
         orderBy: [{ field: 'created_at', order: 'asc' }],
         limit: 1,
-      });
+      }))[0];
+      const row = await firstOf(from, to);
       if (!row) continue;
-      const at = Date.parse(canonicalDatetime(row.created_at, `${rowIdOf(row)}.created_at`));
+      let at = Date.parse(canonicalDatetime(row.created_at, `${rowIdOf(row)}.created_at`));
+      if (from !== null && await isOrderedElsewhere(from, at, windowOf(at), async (lo, hi) => (await firstOf(lo, hi)) !== undefined)) at = from;
       if (first === null || at < first) first = at;
     }
     return first;

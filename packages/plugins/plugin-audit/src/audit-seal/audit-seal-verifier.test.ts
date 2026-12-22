@@ -113,6 +113,12 @@ const comparable = (report: AuditVerifyReport) => ({
   faults: report.faults.map(({ message: _message, ...fault }) => fault),
 });
 
+/** Row `id` reads with the time `text`, while the store goes on ordering it where its row stands: a text column orders by its characters. */
+function readAs(s: Awaited<ReturnType<typeof sealedLedger>>, id: string, text: string) {
+  const find = s.hot.find.bind(s.hot);
+  s.hot.find = async (object, query) => (await find(object, query)).map((r) => (r.id === id ? { ...r, created_at: text } : r));
+}
+
 /** Each row that is not unmodified, as `id: verdict` (`late!` for an unsealed late row). */
 const verdicts = (report: AuditVerifyReport) =>
   Object.fromEntries(report.rows.map((r) => [r.row, r.verdict === 'late' && !r.sealed ? 'late!' : r.verdict]));
@@ -262,9 +268,7 @@ describe('rows sealing is behind on: counted per chain, with no verdict', () => 
   it('keeps the verdict when the count cannot finish, and says where it stopped and why', async () => {
     const s = await sealedLedger();
     s.ledger.push(row('w1', at(12, 20)), row('w2', at(14, 10)), row('w3', at(15, 10)));
-    // The store orders w2 among its rows, and its time does not parse.
-    const find = s.hot.find.bind(s.hot);
-    s.hot.find = async (object, query) => (await find(object, query)).map((r) => (r.id === 'w2' ? { ...r, created_at: '2026-11-10T14:1x' } : r));
+    readAs(s, 'w2', '2026-11-10T14:1x');
     s.clock.now = DAY0 + 20 * H;
     const report = await s.verifyNow();
     expect(report).toMatchObject({ ok: true, faults: [], rows: [], totals: { unmodified: 5 } });
@@ -275,11 +279,49 @@ describe('rows sealing is behind on: counted per chain, with no verdict', () => 
     expect(verdicts(await s.verifyNow())).toEqual({ r1: 'modified' });
   });
 
+  it.each([
+    ['an earlier hour', '2026-11-10T09:10:00.000Z', []],
+    ['a later hour', '2026-11-10T17:10:00.000Z', []],
+    ['a later hour, after a row of its own', '2026-11-10T17:10:00.000Z', [row('w0', at(14, 5))]],
+  ])('stops the count with a reason at a row the store orders in another hour than the one it names: %s', async (_hour, text, beside) => {
+    const s = await sealedLedger();
+    s.ledger.push(row('w1', at(12, 20)), ...beside, row('w2', at(14, 10)), row('w3', at(15, 10)));
+    readAs(s, 'w2', text);
+    s.clock.now = DAY0 + 20 * H;
+    const report = await s.verifyNow();
+    expect(report).toMatchObject({ ok: true, faults: [], rows: [], totals: { unmodified: 5 } });
+    expect(report.uncovered).toEqual([{ object: 'ledger_probe', chain: 'org:org_a', rows: 1, oldest_window: at(12, 0) }]);
+    expect(report.uncovered_incomplete).toEqual([{ object: 'ledger_probe', from: at(13, 0), message: expect.stringContaining('w2.created_at') }]);
+  });
+
   it('answers null offline: a proof bundle does not carry them', async () => {
     const s = await sealedLedger();
     const offline = await verifyAuditProofBundle(await s.bundleNow(), { trustedKeys: [s.keyId], now: () => s.clock.now });
     expect(offline.uncovered).toBeNull();
     expect(offline.uncovered_incomplete).toEqual([]);
+  });
+});
+
+describe('every window up to the last sealed one is judged, once and in order', () => {
+  it.each([
+    ['an earlier hour', '2026-11-10T06:10:00.000Z'],
+    ['a later hour', '2026-11-10T11:30:00.000Z'],
+  ])('passes over no window at a row the store orders in another hour than the one it names: %s', async (_hour, text) => {
+    const s = await sealedLedger();
+    // Nothing is sealed at 09:00 but for the two rows, which no checkpoint lists.
+    s.ledger.push(row('x1', at(9, 10)), row('x2', at(9, 20)));
+    readAs(s, 'x1', text);
+    const report = await s.verifyNow();
+    expect(verdicts(report)).toMatchObject({ x2: 'late!' });
+    expect(report.ok).toBe(false);
+    expect(report.totals.unmodified).toBe(5);
+  });
+
+  it('gives no verdict where the first row of all is ordered in another hour: the first window is not known', async () => {
+    const s = await sealedLedger();
+    s.ledger.push(row('x0', at(5, 10)));
+    readAs(s, 'x0', '2026-11-10T09:10:00.000Z');
+    await expect(s.verifyNow()).rejects.toThrow(/x0\.created_at/);
   });
 });
 

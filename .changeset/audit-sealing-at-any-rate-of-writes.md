@@ -13,3 +13,5 @@ GHSA-2747-cqx6-pgxr. A checkpoint part now holds at most 10,000 rows and at most
 A chain that is behind catches up by itself on the next passes, and one info line names the chains and the hours that were sealed late. If the database still refuses a chain's checkpoint row, only that chain waits: an error line names the chain, the hour and what to do, and the other chains are sealed. When three chains in a row are refused, the fault is the store's: the pass stops there, an error line says so, and the next pass tries again.
 
 `os audit verify` now also counts the rows past their sealing time that no checkpoint covers yet, per chain and with their oldest hour: a warning in the text output, and the new `uncovered` field of the JSON report (`null` for `--bundle`). They do not change the verdict or the exit code. If the count cannot finish, the report says where it stopped and why (`uncovered_incomplete`), and the verdict stands.
+
+The sealer and `os audit verify` step through a ledger's hours forward only and leave out no hour between two steps, whatever text form a stored `created_at` has.
