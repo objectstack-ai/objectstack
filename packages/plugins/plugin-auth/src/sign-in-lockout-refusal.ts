@@ -148,11 +148,16 @@ export async function readLockoutRequestState(): Promise<LockoutRequest | undefi
  * Record the gate's verdict for the request that is running (`undefined`: this
  * attempt has none, whatever an earlier call recorded). `false` when no request
  * state is open, which the gate treats as "the verifier cannot carry the
- * refusal" and refuses by itself instead.
+ * refusal" and refuses by itself instead. `releaseReservation` hands back the
+ * reservation an admitted attempt holds ({@link releaseUndecidedSignInAttempt}).
  */
-export async function recordSignInAttempt(attempt: SignInAttempt | undefined): Promise<boolean> {
+export async function recordSignInAttempt(
+  attempt: SignInAttempt | undefined,
+  releaseReservation?: () => Promise<void>,
+): Promise<boolean> {
   try {
     await signInAttemptState.set(attempt);
+    await openReservationState.set(releaseReservation);
     return true;
   } catch {
     return false;
@@ -168,6 +173,41 @@ export async function readSignInAttempt(): Promise<SignInAttempt | undefined> {
   }
 }
 
+/**
+ * How to hand back the recorded attempt's reservation, while nothing has
+ * decided it: neither its credential check answered "no match" nor the
+ * after-hook settled it.
+ */
+const openReservationState = defineRequestState<(() => Promise<void>) | undefined>(() => undefined);
+
+/** Mark the running request's attempt as decided: its reservation is no longer open. Never throws. */
+export async function markSignInAttemptDecided(): Promise<void> {
+  try {
+    await openReservationState.set(undefined);
+  } catch {
+    /* no request state is open: no attempt is recorded either */
+  }
+}
+
+/**
+ * ADR-0069 D2 — a request that ended in a server fault hands back the
+ * reservation its password sign-in was admitted with, when nothing decided the
+ * attempt. A fault is not a wrong password, so it does not move the account
+ * toward its lock; a wrong password stays counted, whatever its request then
+ * answers. No-op for any other request, and at most once per attempt. Never
+ * throws.
+ */
+export async function releaseUndecidedSignInAttempt(): Promise<void> {
+  try {
+    const release = await openReservationState.get();
+    if (!release) return;
+    await openReservationState.set(undefined);
+    await release();
+  } catch {
+    /* no request state is open: no reservation is recorded either */
+  }
+}
+
 /** better-auth's `emailAndPassword.password` pair. */
 export interface PasswordHasher {
   hash: (password: string) => Promise<string>;
@@ -180,7 +220,8 @@ export interface PasswordHasher {
  * none, with one change. `verify` always runs the real verification, and then
  * answers `false` while the current request carries a `locked` verdict, so the
  * endpoint refuses a locked account by its own wrong-password path. Outside
- * such a request it answers exactly what the underlying verifier answers.
+ * such a request it answers exactly what the underlying verifier answers. A
+ * "no match" decides the attempt: it stays counted however the request ends.
  */
 export async function withLockoutRefusal(hasher: PasswordHasher | undefined): Promise<PasswordHasher> {
   const base: PasswordHasher = hasher ?? await (async () => {
@@ -193,7 +234,10 @@ export async function withLockoutRefusal(hasher: PasswordHasher | undefined): Pr
       // The verification runs first and in full, whatever the verdict: the
       // refusal costs what a wrong password costs.
       const verified = await base.verify(args);
-      if (!verified) return false;
+      if (!verified) {
+        await markSignInAttemptDecided();
+        return false;
+      }
       return (await readSignInAttempt())?.verdict !== 'locked';
     },
   };

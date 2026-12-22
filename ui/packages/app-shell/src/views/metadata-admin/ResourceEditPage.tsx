@@ -135,7 +135,8 @@ import {
 import { settleDraftRead } from './draftVersionGuard.js';
 import { usePackageCreateAsk } from './PackageCreateAsk.js';
 // objectstack#36902 — Save takes effect at once; the AI draft's notice is the designers'.
-import { isAiDraft, publishDetailSave } from './detailSaveAtOnce.js';
+import { isAiDraft, publishDetailSave, type DetailPublishOutcome } from './detailSaveAtOnce.js';
+import { withHeldSaveAdvisories } from '../../providers/saveAdvisoryToast.js';
 import { agentSaveRefusalSentence } from './agentSaveRefusal.js';
 import { StudioAiDraftNotice, aiDraftDiscardConfirmUnsaved } from '../studio-design/StudioAiDraftNotice.js';
 import { publishFailureOf, publishRefusal, type StudioRefusal } from '../studio-design/metadataError.js';
@@ -2372,38 +2373,36 @@ function MetadataResourceEditPageImpl({
       // (`If-None-Match: *`): the door refuses it where the name already holds
       // a draft instead of writing over it, and reads it as a create. A save of
       // the item this editor loaded sends the pin its load or last save held.
-      let wroteDraft = true;
       // objectstack#37440 — the version this Save's own draft write returned, which pins its publish.
       let draftVersion: string | undefined;
-      if (createMode) {
-        // objectui#7611 — a type whose edit page writes the live item creates
-        // it live too (`createLive`): nothing is left in the draft to publish.
-        // objectstack#38149 — a create names a package now (the ask above), so
-        // such a type takes the draft-and-publish path like every other.
-        const live = !!config.createLive && !activePackage;
-        // objectstack#39998 — and states it IS a create (`createOnly`): the
-        // pin alone covers only this lifecycle's row, so a published item with
-        // no pending draft would pass it. The door refuses a name held in the
-        // package in either lifecycle, the race the check above cannot close.
-        pinnedCreateName = savedName;
-        const receipt = await client.save<any>(type, savedName, itemToSave, { ...(live ? { force } : saveOptions), ifNoneMatch: '*', createOnly: true });
-        pinnedCreateName = undefined;
-        wroteDraft = !live;
-        draftVersion = draftReceiptVersion(receipt);
-      } else if ((await saveDraftVersioned(type, savedName, itemToSave, saveOptions)) === 'reloaded') {
-        // The author chose the saved version; the load effect replaces the draft.
-        return;
-      } else {
-        draftVersion = heldDraftVersion(type, savedName, activePackage);
-      }
-      if (wroteDraft) {
+      // objectui#7611 — a type whose edit page writes the live item creates
+      // it live too (`createLive`): nothing is left in the draft to publish.
+      // objectstack#38149 — a create names a package now (the ask above), so
+      // such a type takes the draft-and-publish path like every other.
+      const createsLive = createMode && !!config.createLive && !activePackage;
+      const writeItem = async (): Promise<DetailPublishOutcome | 'live' | 'reloaded'> => {
+        if (createMode) {
+          // objectstack#39998 — and states it IS a create (`createOnly`): the
+          // pin alone covers only this lifecycle's row, so a published item with
+          // no pending draft would pass it. The door refuses a name held in the
+          // package in either lifecycle, the race the check above cannot close.
+          pinnedCreateName = savedName;
+          const receipt = await client.save<any>(type, savedName, itemToSave, { ...(createsLive ? { force } : saveOptions), ifNoneMatch: '*', createOnly: true });
+          pinnedCreateName = undefined;
+          draftVersion = draftReceiptVersion(receipt);
+        } else if ((await saveDraftVersioned(type, savedName, itemToSave, saveOptions)) === 'reloaded') {
+          // The author chose the saved version; the load effect replaces the draft.
+          return 'reloaded';
+        } else {
+          draftVersion = heldDraftVersion(type, savedName, activePackage);
+        }
+        if (createsLive) return 'live';
         // objectstack#34818 — a flow whose Problems tab lists the draft's
         // publish checks: the author has read them (`publishChecksShown.ts`).
         const reviewedChecks = type === 'flow' && (draftDiagnostics?.warnings?.length ?? 0) > 0;
         if (reviewedChecks) markPublishChecksShown(type, savedName);
-        let live: Awaited<ReturnType<typeof publishDetailSave>>;
         try {
-          live = await publishDetailSave(
+          return await publishDetailSave(
             client,
             {
               type,
@@ -2423,6 +2422,17 @@ function MetadataResourceEditPageImpl({
         } finally {
           if (reviewedChecks) clearPublishChecksShown(type, savedName);
         }
+      };
+      // objectstack#42980 — the draft write's advisories wait for the publish's
+      // answer: told once the item is live, dropped when the publish is refused.
+      // A create written live has no publish to wait for, so its toast is not held.
+      const written = createsLive
+        ? await writeItem()
+        : await withHeldSaveAdvisories({ type, name: savedName }, writeItem, (w) => typeof w === 'object' && w.kind === 'published');
+      if (written === 'reloaded') return;
+      const wroteDraft = written !== 'live';
+      if (written !== 'live') {
+        const live = written;
         // The published row moved and the author chose to reload it.
         if (live.kind === 'reloaded') return;
         if (live.kind === 'refused') {

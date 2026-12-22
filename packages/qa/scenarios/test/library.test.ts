@@ -97,9 +97,9 @@ const EXPECTED_TRUTHS: Record<string, Record<string, Truth>> = {
 /** The same questions answered AS a persona: row scope applied, hidden reads withheld. */
 const EXPECTED_PERSONA_TRUTHS: Record<string, Record<string, Record<string, Truth>>> = {
   invoice_with_line_items: {
-    // sales_rep owns i1 and i3 (scope reaches lines through `invoice.owner`);
-    // warehouse_staff must not see `amount`.
-    amount_per_invoice: { sales_rep: groups(['i1', 100], ['i3', 75]), warehouse_staff: WITHHELD },
+    // Neither persona may see `amount`: it is computed from `unit_price`, which both are denied.
+    amount_per_invoice: { sales_rep: WITHHELD, warehouse_staff: WITHHELD },
+    // sales_rep owns i1 and i3.
     invoice_count: { sales_rep: scalar(2), warehouse_staff: scalar(3) },
   },
   project_with_tasks: {

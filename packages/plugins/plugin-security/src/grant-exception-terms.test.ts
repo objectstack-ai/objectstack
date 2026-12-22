@@ -56,7 +56,7 @@ afterEach(async () => {
   }
 });
 
-async function boot() {
+async function boot(grantObject: unknown = SysUserPermissionSet) {
   const driver = new SqlDriver({ client: 'better-sqlite3', connection: { filename: ':memory:' }, useNullAsDefault: true });
   const engine = new ObjectQL();
   engine.registerDriver(driver, true);
@@ -67,7 +67,7 @@ async function boot() {
     version: '1.0.0',
     type: 'plugin',
     scope: 'system',
-    objects: [SysPosition, SysUserPosition, SysPermissionSet, SysPositionPermissionSet, SysUserPermissionSet, SysMember],
+    objects: [SysPosition, SysUserPosition, SysPermissionSet, SysPositionPermissionSet, grantObject, SysMember],
   } as any);
   await engine.syncSchemas();
   // The organization-less holdings and rows below exist only on a store built
@@ -218,6 +218,41 @@ describe("the set a new account starts with (Create User, Add SSO users)", () =>
     const h = await boot();
     const context = JSON.parse(JSON.stringify({ ...ADMIN, accountCreationGrant: 'u_1', 'objectstack.core.accountCreationGrant': 'u_1' }));
     expectFaults(await refusalOf(() => h.engine.insert(GRANTS, starts, { context } as any)), [NO_END, NO_REASON]);
+  });
+
+  it('is stored as one; a grant made any other way is not, whatever the caller sends', async () => {
+    const h = await boot();
+    await h.engine.insert(GRANTS, starts, { context: markAccountCreationGrant(ADMIN, 'u_1') } as any);
+    await h.engine.insert(GRANTS, row({ valid_until: at(HOUR), granted_at_account_creation: true }, 'u_2'), { context: ADMIN } as any);
+    expect((await grantsOf(h)).map((g) => g.granted_at_account_creation)).toEqual([true]);
+    const [other] = await grantsOf(h, 'u_2');
+    expect(other).toBeDefined();
+    expect(other.granted_at_account_creation ?? null).toBeNull();
+  });
+
+  it('a later write neither claims nor clears the record; pointing the grant at another set clears it', async () => {
+    const h = await boot();
+    await h.engine.insert(GRANTS, { id: 'g_new', ...starts }, { context: markAccountCreationGrant(ADMIN, 'u_1') } as any);
+    await h.engine.insert(GRANTS, { id: 'g_old', ...starts, user_id: 'u_2' }, { context: SYS } as any);
+    const patch = (id: string, data: Record<string, unknown>) => h.engine.update(GRANTS, { id, ...data }, { context: ADMIN } as any);
+    const recorded = async (userId: string) => (await grantsOf(h, userId))[0].granted_at_account_creation ?? null;
+
+    await patch('g_new', { reason: 'Starts with it', granted_at_account_creation: false });
+    await patch('g_old', { reason: 'Before the rule', granted_at_account_creation: true });
+    expect([await recorded('u_1'), await recorded('u_2')]).toEqual([true, null]);
+
+    await patch('g_new', { permission_set: 'qa_beta', valid_until: at(HOUR), reason: REASON });
+    expect((await grantsOf(h))[0].permission_set).toBe('qa_beta');
+    expect(await recorded('u_1')).toBeNull();
+  });
+
+  it('a table declared without the column takes the grant with no record of it', async () => {
+    const { granted_at_account_creation: _omitted, ...fields } = SysUserPermissionSet.fields as Record<string, unknown>;
+    const h = await boot({ ...SysUserPermissionSet, fields });
+    await h.engine.insert(GRANTS, starts, { context: markAccountCreationGrant(ADMIN, 'u_1') } as any);
+    const [stored] = await grantsOf(h);
+    expect(stored.permission_set).toBe('qa_alpha');
+    expect(stored).not.toHaveProperty('granted_at_account_creation');
   });
 });
 
