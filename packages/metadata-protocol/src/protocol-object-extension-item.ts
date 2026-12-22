@@ -761,12 +761,15 @@ export function storedObjectExtensionInvalidLine(
  * absent from the object while the boot completes and everything else looks
  * healthy. When the body also fails the current schema, the refused paths
  * and their upgrade entries are named too, so the author fixes both at once.
+ * [ADR-0168 D4.7] `visibility` is the sentence saying what is served for the
+ * default visibility the row sets (`accessKeyServingPhrase`), when it sets one.
  */
 export function storedObjectExtensionNotRegisteredLine(
     name: string,
     packageId: string | undefined,
     error: unknown,
     refusals: readonly StoredObjectExtensionRefusal[],
+    visibility?: string,
 ): string {
     const message = error instanceof Error ? error.message : String(error);
     const code = (error as { code?: unknown } | null)?.code;
@@ -775,6 +778,7 @@ export function storedObjectExtensionNotRegisteredLine(
         + `${message}${typeof code === 'string' && code !== '' ? ` (code=${code})` : ''}. Until the row is corrected the `
         + `fields it adds are absent from the object it extends (no read, write or column serves them) while the `
         + `boot completes and everything else looks healthy. `
+        + (visibility !== undefined ? `${visibility} ` : '')
         + (refusals.length > 0 ? `Its body also fails the current spec schema: ${refusalsPhrase(refusals)}. ` : '')
         + `The row itself is untouched and still reachable. ${storedRowFix(name, packageId)}`
     );

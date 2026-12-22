@@ -453,20 +453,21 @@ describe('[#35138] stdio door: the answer names only what the caller can see', (
   );
 });
 
-describe('[#35429] the record read tools say up front what notRecorded means, and never name the search companion', () => {
-  async function toolDescriptions(bridge: McpDataBridge): Promise<Record<string, string>> {
-    const runtime = new MCPServerRuntime({ name: 't', version: '1.0.0' });
-    const body = { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} };
-    const req = new Request('http://localhost/api/v1/mcp', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
-      body: JSON.stringify(body),
-    });
-    const res = await runtime.handleHttpRequest(req, { bridge, parsedBody: body });
-    const json: any = await res.json();
-    return Object.fromEntries(json.result.tools.map((t: { name: string; description: string }) => [t.name, t.description]));
-  }
+/** Each served tool's description, read through a real `tools/list` round-trip. */
+async function toolDescriptions(bridge: McpDataBridge): Promise<Record<string, string>> {
+  const runtime = new MCPServerRuntime({ name: 't', version: '1.0.0' });
+  const body = { jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} };
+  const req = new Request('http://localhost/api/v1/mcp', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+    body: JSON.stringify(body),
+  });
+  const res = await runtime.handleHttpRequest(req, { bridge, parsedBody: body });
+  const json: any = await res.json();
+  return Object.fromEntries(json.result.tools.map((t: { name: string; description: string }) => [t.name, t.description]));
+}
 
+describe('[#35429] the record read tools say up front what notRecorded means, and never name the search companion', () => {
   it.each(['query_records', 'aggregate_records', 'get_record'])(
     '%s\'s description names notRecorded and ifNotRecorded, and says never to report 0 or empty for it',
     async (tool) => {
@@ -585,6 +586,17 @@ describe('[#42105] a forbidden record read never says the data is not recorded',
       // note must not say these fields caused it.
       expect(answer.payload.withheldFieldsNote).not.toMatch(/\bso this call was refused|because|caused/i);
       expect(answer.payload.withheldFieldsNote).toMatch(/Say they are not visible to you; never say they are not recorded/);
+    },
+  );
+
+  // [#42284] Every tool whose refusal can name withheldFields says up front what it means.
+  it.each(['query_records', 'aggregate_records', 'get_record'])(
+    '%s\'s description names withheldFields and says such a field is hidden from the caller',
+    async (tool) => {
+      const description = (await toolDescriptions(makeBridge({ served: { [OBJECT]: SERVED_FIELDS } })))[tool];
+      expect(typeof description).toBe('string');
+      expect(mentions(description, 'withheldFields')).toBe(true);
+      expect(description).toMatch(/hidden from you/);
     },
   );
 

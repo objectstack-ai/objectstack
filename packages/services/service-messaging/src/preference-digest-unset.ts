@@ -4,25 +4,30 @@
  * `sys_notification_preference.digest`: an insert that leaves the digest unset
  * stores it EMPTY, on every database (ruling 7073270426 on #35123).
  *
- * ## Why a hook, and why it is temporary
+ * ## Why a hook, and what it waits for
  *
  * The field declares no `defaultValue` any more: empty is "not set" (the next
  * row decides) and a stored `none` is a person's explicit "send each one right
  * away". But a SQL database an earlier release created carries the old
  * declaration as a PHYSICAL column default (`digest … default 'none'`), and
- * schema sync never retrofits a column default on an existing table. On such
- * a database an insert that omits `digest` gets `none` from the database, which
- * now reads as the member's explicit opt-out from the organization's digest:
+ * an ordinary production boot does not remove it (below). On such a database
+ * an insert that omits `digest` gets `none` from the database, which now reads
+ * as the member's explicit opt-out from the organization's digest:
  * any writer creating a row for them (the Setup grid, the API, a flow, an
  * agent, the Notification Settings page saving only quiet hours) would
  * silently turn the organization's digest off for them.
  *
  * So the owner of the object writes `digest: null` on every insert that leaves
  * it unset: a key present as `null` is written as NULL, and the column default
- * never fires. ⚠️ TEMPORARY: the cause is the SQL driver keeping a default the
- * metadata no longer declares, carried by #36245; this hook comes out in the
- * change that lands it. Until then a write that skips engine hooks (raw SQL, a
- * bulk load straight into the table) still stores `none` on such a database.
+ * never fires. A write that skips engine hooks (raw SQL, a bulk load straight
+ * into the table) still stores `none` on such a database.
+ *
+ * ⛔ Do not remove it because schema sync now detects the stale default
+ * (#36245, `drop_column_default`). A dev boot, an artifact-pinned boot and
+ * `os migrate apply` drop that default; an ordinary production boot only warns
+ * about it (`reconcileAndWarnDrift` in driver-sql). A self-hosted database
+ * whose operator has not run `os migrate apply` therefore still carries it.
+ * The hook can go once every upgrade is certain to drop the default (#36570).
  *
  * It fires for every context, `isSystem` included, and only on insert: an
  * update that leaves `digest` out leaves the stored value alone, and the
