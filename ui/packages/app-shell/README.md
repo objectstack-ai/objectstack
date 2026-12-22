@@ -540,7 +540,7 @@ viewer's language.
 | `usage-bar` | how much of a limit is used | `label`, `used`, `limit?` (absent or `0` = unlimited: no bar), `unit?` |
 | `checklist` | steps that tick as they are done | `items: [{ label, done, action? }]`, `collapsedWhenDone?` (draw nothing once every step is done) |
 | `tile-grid` | the console home's launcher tiles | `items: [{ label, href, icon?, caption? }]` (a list, or a `${…}` hole naming one), `addTile?: { label, href }`, `columns?` (1–6, or counts by breakpoint), `fallback?` (`icon` · `letter`), `empty?` (a node or a string, drawn for an empty list) |
-| `row-table` | the rows a bound list holds, as a table | `rows` (a list, or a `${…}` hole naming one), `columns: [{ path, label, format?, enum?, tones?, secondary? }]`, `emptyLabel?`, `rowActions?: [{ name, label, visible?, type, target, values?, confirmText?, variant?, params? }]`, `rowActionsFallback?` |
+| `row-table` | the rows a bound list holds, as a table | `rows` (a list, or a `${…}` hole naming one), `columns: [{ path, label, format?, enum?, tones?, secondary? }]`, `emptyLabel?`, `rowActions?: [{ name, label, visible?, type, target, values?, confirmText?, successMessage?, variant?, params? }]`, `rowActionsFallback?` |
 | `avatar-stack` | overlapping avatars, then a count of the rest | `items: [{ name, src? }]` (a list, or a `${…}` hole naming one), `maxVisible?` (5 when omitted), `total?`, `label?` (the stack's accessible name) |
 
 Any of them can carry the spec's API binding, and then read values from the
@@ -556,11 +556,14 @@ answer through `${…}` holes:
 
 `row-table` draws every row, its columns in the order written. A column's
 `path` is a dotted path into one row (`owner.name`), its `label` the heading,
-and its `format` one of `text` (the default, drawn as written), `datetime` (an
-instant in the viewer's display locale and time zone, the `datetime` field
-cell's face) or `enum` (the label `enum: { value: label }` names; a value the
-map does not name is drawn as written). A field the row lacks, `null` or empty
-draws `—`; an empty list draws `emptyLabel` ("No rows to display" when
+and its `format` one of `text` (the default, drawn as written), `date` (a day,
+such as `Dec 11, 2026`), `datetime` (an instant, the `datetime` field cell's
+face), `enum` or `badge`. A `date` and a `datetime` are drawn in the viewer's
+display locale and time zone; a value with no time (`2026-12-11`) is the day it
+names in every zone. An `enum` column draws the label its `enum: { value: label }`
+map names, and a value the map does not name as written; a `badge` column draws
+the same text in a status chip, coloured by `tones: { value: tone }`. A field the
+row lacks, `null` or empty draws `—`; an empty list draws `emptyLabel` ("No rows to display" when
 omitted). A `rows` hole that resolves to anything but a list, or a column the
 block cannot draw, draws the binding's error panel instead of an empty table:
 
@@ -583,16 +586,21 @@ block cannot draw, draws the binding's error panel instead of an empty table:
 A `row-table` may declare `rowActions` (objectstack#40180): each row draws a
 trailing "⋮" menu of the actions it admits, the list view row menu's trigger
 and dropdown. An action is `{ name, label, visible?, type, target, values?,
-confirmText?, variant? }`: `name` a snake_case id, `visible` a CEL predicate over the row
-as `record` (a row it rejects does not offer the action), and `type` / `target`
+confirmText?, successMessage?, variant? }`: `name` a snake_case id, `visible` a
+CEL predicate over the row as `record` (a row it rejects does not offer the action), and `type` / `target`
 / `confirmText` the page button's `url` and `api` vocabulary, run through the
 page's action runner — `target` may carry `${ctx.record.FIELD}` tokens from the
 row (a `url` target is judged as a page button's url target is; an `api` target
 starts with `/` or `http(s)://`), and an `api` action `POST`s `values`
 (`{ key: dotted row path }`, read from the row; a key opening with `_` and
 `recordId` are the runner's own and refused) after its confirmation. On success the page's bound lists read
-again; a refusal shows the server's sentence. A row that admits no action draws
-`rowActionsFallback`, or nothing. An action that destroys or revokes something
+again; a refusal shows the server's sentence. An `api` action's `successMessage`
+(objectstack#41403), a string or an inline translation map, is what the success
+toast says in place of the line naming the action's `label`. Its
+`{{ record.FIELD }}` holes are filled from the row (a dotted path, such as
+`{{ record.owner.email }}`) and its `{{ result.FIELD }}` holes from the answer;
+a `${…}` token, `target`'s spelling, is refused there. A row that admits no
+action draws `rowActionsFallback`, or nothing. An action that destroys or revokes something
 declares `variant: 'danger'` (objectstack#41480), the object action's own key
 and value: its menu entry is drawn in the destructive colour and its
 `confirmText` is asked with a destructive confirm button, as the record delete
@@ -610,7 +618,8 @@ cannot use, draws the error panel naming it:
       "visible": "record.source == 'marketplace'",
       "type": "api",
       "target": "/api/v1/cloud/installations/${ctx.record.installationId}/uninstall",
-      "confirmText": { "en": "Uninstall this app? Its data is kept." }
+      "confirmText": { "en": "Uninstall this app? Its data is kept." },
+      "successMessage": { "en": "{{ record.name }} is uninstalled", "zh-CN": "已卸载 {{ record.name }}" }
     }
   ],
   "rowActionsFallback": { "en": "Managed in Studio" }
@@ -632,7 +641,8 @@ dialog, so there the block does not run the action and the row says it failed.
 
 A column may declare `secondary`, a muted second line under its value: 1 to 4
 parts `{ path, label?, format? }` joined by " · ", each a row value led by its
-optional word and drawn as text or, with `format: "datetime"`, as an instant. A
+optional word and drawn as text or, with `format: "date"` or `"datetime"`, as a
+day or an instant. A
 part whose value is missing is left out, and the line is drawn only when one
 part has a value:
 

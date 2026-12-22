@@ -312,7 +312,9 @@ save is not that save's to answer for. Every door that publishes the object
 refuses it: an active save, the object's per-item publish, a package's "Publish
 all", and the draft verdict of the object draft, bound to a package or not. A
 "Publish all" that carries the dataset's new dimension beside the object edit
-publishes both.
+publishes both. An object extension save is judged the same way: one that turns
+a field it adds into a `record`-mode amount or quantity is refused at the same
+doors while a stored dataset totals that field ungrouped.
 
 ### 7. Navigation exposing objects nobody can read
 
@@ -526,7 +528,7 @@ orthogonal to both, and no cell here can carry it; it is written out in
 | View container shape | ✓ | ✓ | ✓ | — |
 | Widget-binding integrity (ADR-0021) — and a dashboard with no widgets, which opens on its header over an empty canvas (`dashboard-without-widgets`, #35143): a warning at every door, since Studio, the create seed and `os generate dashboard` write it empty and fill it afterwards | ✓ | ✓ | ✓ | ✓ᵈ |
 | Dataset measure `aggregate` × the field's declared type — a pair the spec's compatibility table refuses, e.g. `avg` over a `datetime` field (#16354) | ✓ | ✓ | ✓ | ✓ᵈᵗ |
-| Dataset measure totals over a per-record currency or unit — a `sum` / `avg` / `min` / `max` with no dimension over the code or unit field, or a derived sum across units (`measure-record-mode-ungrouped-refused`, `measure-derived-unit-mixed-refused`); an object save that newly breaks a stored dataset this way, by making a totalled field `record`-mode, is refused at the object's save and publish, a package's "Publish all" included (see §6) | ✓ | ✓ | ✓ | ✓ᵈᵗᵒ |
+| Dataset measure totals over a per-record currency or unit — a `sum` / `avg` / `min` / `max` with no dimension over the code or unit field, or a derived sum across units (`measure-record-mode-ungrouped-refused`, `measure-derived-unit-mixed-refused`); an object or object extension save that newly breaks a stored dataset this way, by making a totalled field `record`-mode, is refused at that item's save and publish, a package's "Publish all" included (see §6) | ✓ | ✓ | ✓ | ✓ᵈᵗᵒᵒˣ |
 | Dashboard action/route references (ADR-0049) | ✓ | ✓ | ✓ | — |
 | Filter placeholder resolvability (#3574) | ✓ | ✓ | ✓ | — |
 | Ordering comparands naming a date-range preset — `last_30_days` in a `>=` position (#8793) | ✓ | ✓ | ✓ | ✓ᵈᵛᵒᵖᶠʳ |
@@ -902,7 +904,7 @@ A clean run walks the registry and reports timing:
   Config: /path/to/support-desk/objectstack.config.ts
   Load time: 21ms
   → Validating against ObjectStack Protocol...
-  → Running author-time rules (98)...
+  → Running author-time rules (99)...
   → Checking that every required capability has a provider installable in this edition...
   → Checking package docs (ADR-0046)...
 

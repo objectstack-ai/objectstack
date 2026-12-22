@@ -50,8 +50,9 @@
  *     does.
  *   - `row-table` draws the `Table` primitives (`@object-ui/components`), reads
  *     each column's `path` with the binding's own path reader
- *     (`selectElementApiPath`), formats `datetime` through the one date-display
- *     path (`formatDateTime`, `@object-ui/core`, the `datetime` cell's face),
+ *     (`selectElementApiPath`), formats `date` and `datetime` through the one
+ *     date-display path (`formatDate` / `formatDateTime`, `@object-ui/core`,
+ *     the `datetime` cell's face and its date half),
  *     and draws a list it cannot read with the binding's error face. Its
  *     declared row actions (objectstack#40180) are `./rowTableActions`: a
  *     trailing "⋮" menu per row, run through the page's action runner. Below
@@ -80,7 +81,7 @@
 import * as React from 'react';
 import { Link } from 'react-router-dom';
 import { Check, CheckCircle2, Circle, Copy, Plus } from 'lucide-react';
-import { ComponentRegistry, formatDateTime, getDisplayTimeZone, subscribeDisplayTimeZone } from '@object-ui/core';
+import { ComponentRegistry, formatDate, formatDateTime, getDisplayTimeZone, subscribeDisplayTimeZone } from '@object-ui/core';
 import { SchemaRenderer, selectElementApiPath, useConfigBagEvaluator, type ElementApiPending } from '@object-ui/react';
 import {
   Avatar,
@@ -567,7 +568,7 @@ export function TileGridBlock({ schema, className }: BlockRendererProps) {
 // ---------------------------------------------------------------------------
 
 /** The formats a `row-table` column draws; anything else is refused. */
-const ROW_TABLE_FORMATS = new Set(['text', 'datetime', 'enum', 'badge']);
+const ROW_TABLE_FORMATS = new Set(['text', 'date', 'datetime', 'enum', 'badge']);
 
 /** The keys one part of a column's second line reads, in the order its refusal names them. */
 const ROW_TABLE_SECONDARY_KEYS = ['path', 'label', 'format'] as const;
@@ -580,19 +581,19 @@ const ROW_TABLE_PATH_RE = /^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*$/;
 
 /**
  * One part of a column's second line (objectstack#41731): a row value, led by
- * an optional word (`Turned off by`), as text or as an instant.
+ * an optional word (`Turned off by`), as text, as a day or as an instant.
  */
 interface RowTableSecondaryPart {
   path: string;
   label?: unknown;
-  format: 'text' | 'datetime';
+  format: 'text' | 'date' | 'datetime';
 }
 
 /** One column, read from the props bag. */
 interface RowTableColumn {
   path: string;
   label: unknown;
-  format: 'text' | 'datetime' | 'enum' | 'badge';
+  format: 'text' | 'date' | 'datetime' | 'enum' | 'badge';
   enum?: Record<string, unknown>;
   /** For `format: 'badge'`: each value's tone (ADR-0167 D5); a value it does not name is `neutral`. */
   tones?: Record<string, StatusTone>;
@@ -636,8 +637,8 @@ function readRowTableSecondary(
       return { ok: false, message: `${where}.label is not a string or a translation map.` };
     }
     const format = part.format ?? 'text';
-    if (format !== 'text' && format !== 'datetime') {
-      return { ok: false, message: `${where}.format "${String(format)}" is not one of text, datetime.` };
+    if (format !== 'text' && format !== 'date' && format !== 'datetime') {
+      return { ok: false, message: `${where}.format "${String(format)}" is not one of text, date, datetime.` };
     }
     parts.push({ path: part.path, ...(part.label !== undefined ? { label: part.label } : {}), format });
   }
@@ -670,7 +671,7 @@ export function readRowTable(
     }
     const format = column.format ?? 'text';
     if (typeof format !== 'string' || !ROW_TABLE_FORMATS.has(format)) {
-      return { ok: false, message: `${at}.format "${String(format)}" is not one of text, datetime, enum, badge.` };
+      return { ok: false, message: `${at}.format "${String(format)}" is not one of text, date, datetime, enum, badge.` };
     }
     if (format === 'enum' && !isRecord(column.enum)) {
       return { ok: false, message: `${at} has format enum and no enum label map.` };
@@ -710,6 +711,22 @@ export function readRowTable(
   return { ok: true, rows, columns, actions: actions.actions, fallback: actions.fallback };
 }
 
+/** Whether a column or a second-line part draws its value as a day or an instant. */
+const isRowTableDateFormat = (format: string | undefined): format is 'date' | 'datetime' =>
+  format === 'date' || format === 'datetime';
+
+/**
+ * A `date` or `datetime` value in the viewer's locale and display zone. A
+ * `date` is the date half of the `datetime` face, its year always written, so
+ * the two formats write one day one way; a value with no time is the day it
+ * names in every zone.
+ */
+function rowTableDateText(value: string | number, format: 'date' | 'datetime', locale: string | undefined): string {
+  return format === 'date'
+    ? formatDate(value, undefined, { locale, alwaysShowYear: true })
+    : formatDateTime(value, { locale, style: 'compact' });
+}
+
 /** A cell's text: `—` for a field the row lacks, `null` or `''`. */
 function rowTableCell(
   row: unknown,
@@ -720,10 +737,8 @@ function rowTableCell(
   const selected = selectElementApiPath(row, column.path);
   const value = selected.found ? selected.value : undefined;
   if (value === undefined || value === null || value === '') return '—';
-  if (column.format === 'datetime') {
-    return typeof value === 'string' || typeof value === 'number'
-      ? formatDateTime(value, { locale, style: 'compact' })
-      : '—';
+  if (isRowTableDateFormat(column.format)) {
+    return typeof value === 'string' || typeof value === 'number' ? rowTableDateText(value, column.format, locale) : '—';
   }
   if ((column.format === 'enum' || column.format === 'badge') && (typeof value === 'string' || typeof value === 'number')) {
     const key = String(value);
@@ -742,7 +757,7 @@ function rowTableCell(
  */
 export function rowTableSecondaryText(
   row: unknown,
-  parts: readonly { path: string; label?: unknown; format?: 'text' | 'datetime' }[],
+  parts: readonly { path: string; label?: unknown; format?: 'text' | 'date' | 'datetime' }[],
   language: string,
   locale: string | undefined,
 ): string {
@@ -752,9 +767,9 @@ export function rowTableSecondaryText(
     const value = selected.found ? selected.value : undefined;
     if (value === undefined || value === null || value === '') continue;
     let text: string;
-    if (part.format === 'datetime') {
+    if (isRowTableDateFormat(part.format)) {
       if (typeof value !== 'string' && typeof value !== 'number') continue;
-      text = formatDateTime(value, { locale, style: 'compact' });
+      text = rowTableDateText(value, part.format, locale);
     } else {
       text = typeof value === 'object' ? JSON.stringify(value) : String(value);
     }
@@ -826,7 +841,7 @@ export function RowTableBlock({ schema, className }: BlockRendererProps) {
   const props = propsOf(schema);
   const { t, language } = useObjectTranslation();
   const locale = useDisplayLocale();
-  // A datetime cell is an instant in the display zone: draw again when the
+  // A date or datetime cell reads the display zone: draw again when the
   // host declares another one.
   React.useSyncExternalStore(subscribeDisplayTimeZone, getDisplayTimeZone, getDisplayTimeZone);
   const read = readRowTable(props);
@@ -882,7 +897,7 @@ export function RowTableBlock({ schema, className }: BlockRendererProps) {
               {columns.map((column, index) => (
                 <TableCell
                   key={`${column.path}-${index}`}
-                  className={cn(OBJECT_GRID_COMPACT_CELL_CLASS, column.format === 'datetime' && 'tabular-nums whitespace-nowrap')}
+                  className={cn(OBJECT_GRID_COMPACT_CELL_CLASS, isRowTableDateFormat(column.format) && 'tabular-nums whitespace-nowrap')}
                 >
                   <RowTableCellContent
                     row={row}
@@ -934,7 +949,7 @@ export function RowTableBlock({ schema, className }: BlockRendererProps) {
                   <React.Fragment key={`${column.path}-${index + 1}`}>
                     <dt className="text-muted-foreground">{pickLocalized(column.label, language)}</dt>
                     <dd
-                      className={cn('min-w-0 [overflow-wrap:anywhere]', column.format === 'datetime' && 'tabular-nums')}
+                      className={cn('min-w-0 [overflow-wrap:anywhere]', isRowTableDateFormat(column.format) && 'tabular-nums')}
                       data-testid={`row-table-card-value-${rowIndex}-${index + 1}`}
                     >
                       <RowTableCellContent
@@ -1125,9 +1140,9 @@ ComponentRegistry.register('row-table', RowTableBlock, {
   category: 'content',
   inputs: [
     { name: 'rows', type: ['array', 'string'], of: 'object', required: true, description: 'The rows, or a ${…} hole naming a list of them in the bound data. Every row is drawn, in order. A hole that resolves to anything but a list draws an error panel, never the empty state.' },
-    { name: 'columns', type: 'array', of: 'object', required: true, description: 'The columns, in order: { path, label, format?, enum?, tones?, secondary? }. path is a dotted path into one row (owner.name); label is a string or an inline translation map. format is text (the default, drawn as written), datetime (an instant in the viewer\'s display locale and time zone), enum (the value\'s label from enum: { value: label }; a value the map does not name is drawn as written) or badge (the value in a status chip: its label from the optional enum map as for enum, its colour from tones: { value: tone }, a tone being neutral, info, success, warning or danger; a value tones does not name is neutral). A field the row lacks, null or empty draws "—". secondary is a muted second line under the value: a list of 1 to 4 parts { path, label?, format? } joined by " · ", each a row value led by its optional word (a string or an inline translation map) and drawn as text or, with format datetime, as an instant; a part whose value is missing is left out, and the line is drawn only when one part has a value. Below md (phone width) each row is a stacked card: the first column and the row\'s menu on top, then every other column as its label and value.' },
+    { name: 'columns', type: 'array', of: 'object', required: true, description: 'The columns, in order: { path, label, format?, enum?, tones?, secondary? }. path is a dotted path into one row (owner.name); label is a string or an inline translation map. format is text (the default, drawn as written), date (a day) or datetime (an instant), both in the viewer\'s display locale and time zone, a date with no time being the day it names in every zone, enum (the value\'s label from enum: { value: label }; a value the map does not name is drawn as written) or badge (the value in a status chip: its label from the optional enum map as for enum, its colour from tones: { value: tone }, a tone being neutral, info, success, warning or danger; a value tones does not name is neutral). A field the row lacks, null or empty draws "—". secondary is a muted second line under the value: a list of 1 to 4 parts { path, label?, format? } joined by " · ", each a row value led by its optional word (a string or an inline translation map) and drawn as text, or with format date as a day, or with format datetime as an instant; a part whose value is missing is left out, and the line is drawn only when one part has a value. Below md (phone width) each row is a stacked card: the first column and the row\'s menu on top, then every other column as its label and value.' },
     { name: 'emptyLabel', type: ['string', 'object'], description: 'What the table says when there are no rows; "No rows to display" when omitted.' },
-    { name: 'rowActions', type: 'array', of: 'object', description: 'Actions on each row, drawn in a trailing "⋮" menu: { name, label, visible?, type, target, values?, confirmText?, variant?, params? }. name is a snake_case id; label a string or an inline translation map. visible is a CEL predicate over the row as record (record.source == \'marketplace\'); a row it rejects does not offer the action, and a row that offers none draws no menu. type is url (open target) or api (send a request to target, POST, through the page\'s action runner). target may carry ${ctx.record.FIELD} tokens from the row: a url target is what a page button\'s url action opens (http(s)://, mailto:, or an in-app path starting with / or ./), an api target starts with / or http(s)://. values (api only) is the request body: { key: dotted row path }; a key opening with _ and recordId are refused. confirmText asks before running. variant: danger (the object action\'s destructive mark, its one value taken here) draws the menu entry in the destructive colour and asks confirmText with a destructive confirm button. params (api only) are inputs the person fills in first, in one dialog headed by confirmText: { name, label, type, required?, placeholder?, helpText?, defaultFrom? }, type text (one line), textarea (several lines) or tags (a list of strings); name is the request key, sent beside values and never one of them; label, placeholder and helpText are strings or inline translation maps; defaultFrom is a dotted row path the input starts from. An empty required input holds the dialog open with a sentence naming it. On success the page\'s bound lists read again; a refusal shows the server\'s sentence. A key the block does not read is refused with an error panel naming it.' },
+    { name: 'rowActions', type: 'array', of: 'object', description: 'Actions on each row, drawn in a trailing "⋮" menu: { name, label, visible?, type, target, values?, confirmText?, successMessage?, variant?, params? }. name is a snake_case id; label a string or an inline translation map. visible is a CEL predicate over the row as record (record.source == \'marketplace\'); a row it rejects does not offer the action, and a row that offers none draws no menu. type is url (open target) or api (send a request to target, POST, through the page\'s action runner). target may carry ${ctx.record.FIELD} tokens from the row: a url target is what a page button\'s url action opens (http(s)://, mailto:, or an in-app path starting with / or ./), an api target starts with / or http(s)://. values (api only) is the request body: { key: dotted row path }; a key opening with _ and recordId are refused. confirmText asks before running. successMessage (api only) is the success toast\'s text, a string or an inline translation map, its {{ record.FIELD }} holes filled from the row and its {{ result.FIELD }} holes from the answer; when omitted the toast names the action\'s label. variant: danger (the object action\'s destructive mark, its one value taken here) draws the menu entry in the destructive colour and asks confirmText with a destructive confirm button. params (api only) are inputs the person fills in first, in one dialog headed by confirmText: { name, label, type, required?, placeholder?, helpText?, defaultFrom? }, type text (one line), textarea (several lines) or tags (a list of strings); name is the request key, sent beside values and never one of them; label, placeholder and helpText are strings or inline translation maps; defaultFrom is a dotted row path the input starts from. An empty required input holds the dialog open with a sentence naming it. On success the page\'s bound lists read again; a refusal shows the server\'s sentence. A key the block does not read is refused with an error panel naming it.' },
     { name: 'rowActionsFallback', type: ['string', 'object'], description: 'Drawn in the actions cell of a row that offers no action, in place of the menu (on a phone card, on its own line under the title); nothing when omitted. Read only beside rowActions.' },
     API_BINDING_INPUT,
   ],
