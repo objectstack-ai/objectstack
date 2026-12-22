@@ -43,18 +43,16 @@
  *    terse fragment. The copy says the widget LOADED SUCCESSFULLY — the one
  *    fact the reader of a blank tile cannot otherwise get.
  *
- * ## `source` names what is empty, and it is a raw identifier on purpose
+ * ## `source` names what is empty, by its display label
  *
- * The card asks the default to name the widget's label and/or its data source
- * rather than the bare placeholder. The widget's own title is already rendered
- * by the `CardHeader` directly above every tile (`DashboardRenderer`), so
- * repeating it here says nothing new; the DATA SOURCE is the half the reader
- * cannot see. What is reachable at each render site is the authored binding —
- * `widget.dataset` for the dataset path, `schema.objectName` for the
- * object-bound table/pivot — i.e. a raw metadata name (`crm_forecast`), not a
- * localized label. It is rendered as a labelled monospace value rather than
- * folded into a sentence for exactly that reason: a truthful narrow statement
- * beats an invented friendly one, and a label/value pair translates cleanly in
+ * The widget's own title is already rendered by the `CardHeader` directly above
+ * every tile (`DashboardRenderer`), so repeating it here says nothing new; the
+ * DATA SOURCE is the half the reader cannot see. Each render site passes the
+ * label a reader knows it by: the dataset's (`useDatasetLabel`) on the dataset
+ * path, the object's on the object-bound table and pivot. A dataset or object
+ * NAME (`crm_forecast`) is an internal identifier and is never passed: with no
+ * label in hand the line is left out, and the title and the explanation stand
+ * on their own. It stays a label/value pair because that translates cleanly in
  * every pack (including RTL) where a concatenated sentence would not.
  *
  * That is also why the copy carries no `{{interpolation}}`. `useSafeTranslate`
@@ -78,10 +76,10 @@ import { Inbox } from 'lucide-react';
 
 export interface WidgetEmptyStateProps {
   /**
-   * The authored binding this widget is empty FOR — `widget.dataset` on the
-   * dataset path, `schema.objectName` on the object-bound one. Omitted when the
-   * render site genuinely has no source to name (an inline-data pivot), in
-   * which case the title and explanation still stand on their own.
+   * The display label of the dataset or object this widget is empty FOR, never
+   * its name. Omitted when the render site has none (it is still being read, the
+   * source declares none, or an inline-data pivot has no source), in which case
+   * the title and explanation still stand on their own.
    */
   source?: string;
   /** Layout classes for the surrounding tile; the muted/centred look is fixed. */
@@ -119,7 +117,7 @@ export function WidgetEmptyState({ source, className, testId }: WidgetEmptyState
               concatenated in code — `Source:` / `数据源：` / `:المصدر` each
               spell it the way their language does. */}
           <span>{tt('dashboard.empty.sourceLabel', 'Source:')}</span>{' '}
-          <span className="font-mono">{source}</span>
+          <span>{source}</span>
         </p>
       ) : null}
     </DataEmptyState>
