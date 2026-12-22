@@ -1097,6 +1097,34 @@ over approval items), the recall also wakes the batch, which records the item's
 slot as the cancelled marker `{ $status: 'cancelled', $itemRunId }` and moves on
 to its next item or its end.
 
+**A decision needs a branch.** A decision is taken only when the approval step
+has a branch for it: an `approve` needs an out-edge labelled `approve`, a
+`reject` one labelled `reject`, and so does a send-back past `maxRevisions`,
+which rejects. Otherwise it is refused `400 VALIDATION_FAILED` before anything
+is recorded: the request stays `pending` and takes another decision. A vote that
+would not end the request is judged the same way, and so is a `resubmit`, on the
+`resubmit` edge out of the revise window: label the edge that leads from the
+window back to the approval step `resubmit`, or give it no label. A step whose
+out-edges carry no label has no branches to choose from, so every decision goes
+on along them; `fault` edges are not counted. An approval step needs an out-edge
+labelled `reject` for a rejection to take its own path: the server log names each
+flow and step without one when the server has started, or when the step first
+opens for a flow registered later, and each request whose rejection went on along
+an edge with no label. Like send-back, this is judged on
+the flow the request's own run goes on in: the version the run started on while
+that version can still be found, the registered flow otherwise. When that flow
+cannot be read, the resume step judges the branch.
+
+**A recall needs no branch.** Recalling a `pending` request takes the step's
+out-edge labelled `reject`. Where the step has out-edges and none is labelled
+`reject`, the request is `recalled`, the record unlocks and the run is
+cancelled, with the `subflow` runs waiting on it. The run follows no other
+branch, and the run log of each gives the missing branch as the reason. A batch
+sign-off is woken as by a recall from the revise window. While the flow of the
+waiting run cannot be read, the recall is refused `409 INVALID_STATE` with
+nothing recorded, so the same recall can be sent again. Where no run is waiting
+that could go on, the recall is recorded and the record unlocks.
+
 **A request with no submitter.** A run whose trigger resolved no user (a
 schedule, time-relative or api trigger, or a record-change fired by a system
 write) opens its request with no submitter. An approver can still send it back,
@@ -1406,7 +1434,9 @@ that request's drawer directly instead of a generic list.
 `escalation` is real, not decorative: set `enabled: true` and `timeoutHours`,
 and pick an `action` — `notify` (default), `reassign`, `auto_approve`, or
 `auto_reject`. Auto decisions run through the normal decide path, so the flow
-resumes exactly as if a human had clicked. Every escalation writes an audit row
+resumes exactly as if a human had clicked, and the step needs a branch for them
+too: without one the request stays `pending`, its approvers are kept and
+notified, and the timeline says the decision was not applied. Every escalation writes an audit row
 of kind `escalate` naming the configured action; it, the auto decision that
 follows it, and the escalation's notifications record no actor, because no
 person acted (ADR-0118 D1).
@@ -1516,11 +1546,11 @@ user directly.
 
 | Code | HTTP | Meaning |
 |:---|:---|:---|
-| `VALIDATION_FAILED` | 400 | Malformed request |
+| `VALIDATION_FAILED` | 400 | Malformed request, or the approval step has no branch for the action |
 | `FORBIDDEN` | 403 | Actor can read the request but may not take this action (not a pending approver, or not the submitter for a submitter-only verb) |
 | `REQUEST_NOT_FOUND` | 404 | No such request — or one the caller may not read: every door that reads or acts on a request gives both the same answer |
 | `DUPLICATE_REQUEST` | 409 | A pending request already exists for this record |
-| `INVALID_STATE` | 409 | The request is no longer pending, or its flow run does not wait on it. In the second case nothing is recorded and reloading does not help: recall the request to release the record |
+| `INVALID_STATE` | 409 | The request is no longer pending, or its flow run does not wait on it. In the second case nothing is recorded and reloading does not help: recall the request to release the record. A send-back or a recall that meets a flow that cannot be read right now gets it too: nothing is recorded and it can be sent again |
 | `THROTTLED` | 429 | Rate limited |
 
 ### Best practices
