@@ -77,7 +77,7 @@ const result = AiAgentRunSchema.parse(data);
 | **recordId** | `string` | ✅ | The record the run was given |
 | **field** | `string` | ✅ | The writeBack field at run time: where a write goes, or went; the first of fields when the target names several. Every run has one: an agent that declares no writeBack is refused before it runs (agent_has_no_write_back) |
 | **fields** | `string[]` | optional | Every writeBack field at run time, in the order the definition names them (agentWriteBackTargets); field is the first. Absent on a run recorded before several fields, and on a producer that does not stamp it: read it as [field] then |
-| **trigger** | `Enum<'test_panel' \| 'record_create' \| 'record_update'>` | optional | What started the run: test_panel (a person, from the test panel), record_create or record_update (the agent's trigger, in the background). Absent reads as test_panel: a producer that predates background runs records no other kind |
+| **trigger** | `Enum<'test_panel' \| 'record_create' \| 'record_update' \| 'batch'>` | optional | What started the run: test_panel (a person, from the test panel), record_create or record_update (the agent's trigger, in the background), batch (an administrator over existing records, in the background). Absent reads as test_panel: a producer that predates background runs records no other kind |
 | **startedBy** | `{ id: string; name?: string }` | optional | Who ran it. Absent until the account was entered: a queued run (listed as running), and a run skipped before the entrance (no_account among them) |
 | **startedAt** | `string` | ✅ | Start time (ISO 8601) |
 | **endedAt** | `string` | optional | End time (ISO 8601); absent while running |
@@ -326,7 +326,7 @@ This schema accepts one of the following structures:
 | **recordId** | `string` | ✅ | The record the run was given |
 | **field** | `string` | ✅ | The writeBack field at run time: where a write goes, or went; the first of fields when the target names several. Every run has one: an agent that declares no writeBack is refused before it runs (agent_has_no_write_back) |
 | **fields** | `string[]` | optional | Every writeBack field at run time, in the order the definition names them (agentWriteBackTargets); field is the first. Absent on a run recorded before several fields, and on a producer that does not stamp it: read it as [field] then |
-| **trigger** | `Enum<'test_panel' \| 'record_create' \| 'record_update'>` | optional | What started the run: test_panel (a person, from the test panel), record_create or record_update (the agent's trigger, in the background). Absent reads as test_panel: a producer that predates background runs records no other kind |
+| **trigger** | `Enum<'test_panel' \| 'record_create' \| 'record_update' \| 'batch'>` | optional | What started the run: test_panel (a person, from the test panel), record_create or record_update (the agent's trigger, in the background), batch (an administrator over existing records, in the background). Absent reads as test_panel: a producer that predates background runs records no other kind |
 | **startedBy** | `{ id: string; name?: string }` | optional | Who ran it. Absent until the account was entered: a queued run (listed as running), and a run skipped before the entrance (no_account among them) |
 | **startedAt** | `string` | ✅ | Start time (ISO 8601) |
 | **endedAt** | `string` | optional | End time (ISO 8601); absent while running |
@@ -395,6 +395,7 @@ running: not ended yet (a list read while it runs); succeeded: the model answere
 * `test_panel`
 * `record_create`
 * `record_update`
+* `batch`
 
 
 ---
@@ -430,7 +431,7 @@ running: not ended yet (a list read while it runs); succeeded: the model answere
 | **package** | `string` | optional | Id of the package that holds the agent. Given, the name resolves inside that package only: an unknown package, or one that holds no agent of the name, is 404. Absent, the bare name resolves, and a name two packages hold is refused 409 RESOURCE_CONFLICT; retry with package |
 | **limit** | `integer` | optional | Page size, 1 to 100 (the producer's default when absent) |
 | **cursor** | `string` | optional | The nextCursor of the previous page |
-| **trigger** | `Enum<'background' \| 'test_panel'>` | optional | Keep background runs (record_create, record_update) or test-panel runs only |
+| **trigger** | `Enum<'background' \| 'test_panel' \| 'batch'>` | optional | Keep the runs a record save started (background: record_create, record_update), test-panel runs, or batch runs only |
 | **status** | `Enum<'running' \| 'succeeded' \| 'failed' \| 'skipped'>` | optional | Keep runs with this status only (e.g. skipped, failed) |
 | **writeBack** | `Enum<'written' \| 'preview' \| 'refused' \| 'none'>` | optional | Keep runs with this write outcome only (e.g. written) |
 | **chainRootRunId** | `string` | optional | Keep this agent's runs in the agent chain this run started (ADR-0165 D6): the runs whose chainRootRunId is it |
@@ -459,7 +460,7 @@ running: not ended yet (a list read while it runs); succeeded: the model answere
 | **recordId** | `string` | ✅ | The record the run was given |
 | **field** | `string` | ✅ | The writeBack field at run time: where a write goes, or went; the first of fields when the target names several. Every run has one: an agent that declares no writeBack is refused before it runs (agent_has_no_write_back) |
 | **fields** | `string[]` | optional | Every writeBack field at run time, in the order the definition names them (agentWriteBackTargets); field is the first. Absent on a run recorded before several fields, and on a producer that does not stamp it: read it as [field] then |
-| **trigger** | `Enum<'test_panel' \| 'record_create' \| 'record_update'>` | optional | What started the run: test_panel (a person, from the test panel), record_create or record_update (the agent's trigger, in the background). Absent reads as test_panel: a producer that predates background runs records no other kind |
+| **trigger** | `Enum<'test_panel' \| 'record_create' \| 'record_update' \| 'batch'>` | optional | What started the run: test_panel (a person, from the test panel), record_create or record_update (the agent's trigger, in the background), batch (an administrator over existing records, in the background). Absent reads as test_panel: a producer that predates background runs records no other kind |
 | **startedBy** | `{ id: string; name?: string }` | optional | Who ran it. Absent until the account was entered: a queued run (listed as running), and a run skipped before the entrance (no_account among them) |
 | **startedAt** | `string` | ✅ | Start time (ISO 8601) |
 | **endedAt** | `string` | optional | End time (ISO 8601); absent while running |
@@ -485,6 +486,7 @@ running: not ended yet (a list read while it runs); succeeded: the model answere
 
 * `background`
 * `test_panel`
+* `batch`
 
 
 ---

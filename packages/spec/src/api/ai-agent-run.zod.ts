@@ -154,7 +154,7 @@ export const AiAgentRunStatusSchema = lazySchema(() => z.enum(['running', 'succe
 ));
 
 /**
- * What started a run (ADR-0165, objectstack#40917).
+ * What started a run (ADR-0165, objectstack#40917, objectstack#42990).
  *
  * - `test_panel`: a person, from the test panel on the agent's page (ADR-0164
  *   D4). The only kind a producer that predates background runs records, so an
@@ -162,9 +162,12 @@ export const AiAgentRunStatusSchema = lazySchema(() => z.enum(['running', 'succe
  * - `record_create` / `record_update`: the agent's `trigger` (ADR-0165 D1),
  *   after a record of its write-back object was created or updated. The save
  *   the dispatch message reports (`AgentRunDispatchEvent`), never `write`.
- *   These two are the background runs.
+ *   These two are the runs a record save starts.
+ * - `batch`: an administrator, over existing records (the batch routes,
+ *   `./ai-agent-batch.zod.ts`): one run for each record of the batch. A
+ *   background run like the two above, and no save started it.
  */
-export const AiAgentRunTriggerSchema = lazySchema(() => z.enum(['test_panel', 'record_create', 'record_update']));
+export const AiAgentRunTriggerSchema = lazySchema(() => z.enum(['test_panel', 'record_create', 'record_update', 'batch']));
 
 /**
  * Why a background run was skipped (ADR-0165 D3, "The cases a skipped run can
@@ -201,7 +204,8 @@ export const AiAgentRunTriggerSchema = lazySchema(() => z.enum(['test_panel', 'r
  *   run starts (`readonly`, or `readonlyWhen`: a lock, a closed record), so the
  *   write would be refused; the model is not called.
  * - `expired`: the run was not started within the host's window after its
- *   save (a queue backlog, a host restart or a sleep). The window is the host's.
+ *   save, or after its batch started (a queue backlog, a host restart or a
+ *   sleep). The window is the host's.
  *   An agent republished without the trigger is `agent_changed`, not this.
  *
  * The three bounds of D6, as `AgentRunRefusalBound` spells the first two:
@@ -392,7 +396,7 @@ export const AiAgentRunWriteOutcomeSchema = lazySchema(() => z.enum(['written', 
  * answer hands it to the person who ran it.
  *
  * A background run (ADR-0165) is recorded the same way: `trigger` says which
- * save started it, `startedBy` is the agent's AI service account (D4), and a
+ * save started it, or that a batch did, `startedBy` is the agent's AI service account (D4), and a
  * run a check stopped is `skipped` with its `skipReason`. `chainRootRunId`
  * names the first run of the agent chain the run belongs to (D6), so a reader
  * can open the chain a refusal by a bound belongs to.
@@ -418,8 +422,8 @@ export const AiAgentRunSchema = lazySchema(() => z.object({
   ),
   trigger: AiAgentRunTriggerSchema.optional().describe(
     'What started the run: test_panel (a person, from the test panel), record_create or record_update (the '
-    + 'agent\'s trigger, in the background). Absent reads as test_panel: a producer that predates background runs '
-    + 'records no other kind',
+    + 'agent\'s trigger, in the background), batch (an administrator over existing records, in the background). '
+    + 'Absent reads as test_panel: a producer that predates background runs records no other kind',
   ),
   startedBy: z.object({
     id: z.string().describe(
@@ -512,9 +516,11 @@ export const AiAgentRunResponseSchema = lazySchema(() => z.object({
  * Which runs the `trigger` filter of the runs list keeps: `background` the
  * runs the agent's trigger started (`record_create` and `record_update`),
  * `test_panel` the runs a person started from the test panel (an absent
- * `trigger` included).
+ * `trigger` included), `batch` the runs of a batch (`batch`). The three keep
+ * no run in common: `background` leaves a batch's runs out although they run
+ * in the background too, so its meaning is the one it had before `batch`.
  */
-export const AiAgentRunsTriggerFilterSchema = lazySchema(() => z.enum(['background', 'test_panel']));
+export const AiAgentRunsTriggerFilterSchema = lazySchema(() => z.enum(['background', 'test_panel', 'batch']));
 
 /**
  * `GET /api/v1/ai/agents/:agentName/runs` query. Newest first. The parameter
@@ -534,7 +540,7 @@ export const AiAgentRunsQuerySchema = lazySchema(() => z.strictObject({
   limit: z.coerce.number().int().min(1).max(100).optional().describe('Page size, 1 to 100 (the producer\'s default when absent)'),
   cursor: z.string().optional().describe('The nextCursor of the previous page'),
   trigger: AiAgentRunsTriggerFilterSchema.optional().describe(
-    'Keep background runs (record_create, record_update) or test-panel runs only',
+    'Keep the runs a record save started (background: record_create, record_update), test-panel runs, or batch runs only',
   ),
   status: AiAgentRunStatusSchema.optional().describe('Keep runs with this status only (e.g. skipped, failed)'),
   writeBack: AiAgentRunWriteOutcomeSchema.optional().describe('Keep runs with this write outcome only (e.g. written)'),

@@ -170,6 +170,7 @@ describe('AiAgentRunResponseSchema / AiAgentRunsResponseSchema', () => {
     expect(AiAgentRunsQuerySchema.parse({ trigger: 'background', status: 'skipped' })).toEqual({ trigger: 'background', status: 'skipped' });
     expect(AiAgentRunsQuerySchema.parse({ trigger: 'test_panel', writeBack: 'written' })).toEqual({ trigger: 'test_panel', writeBack: 'written' });
     expect(AiAgentRunsQuerySchema.parse({ chainRootRunId: 'run_8f2c' })).toEqual({ chainRootRunId: 'run_8f2c' });
+    expect(AiAgentRunsQuerySchema.parse({ trigger: 'batch', status: 'failed' })).toEqual({ trigger: 'batch', status: 'failed' });
     expect(AiAgentRunsQuerySchema.safeParse({ trigger: 'record_create' }).success).toBe(false);
     expect(AiAgentRunsQuerySchema.safeParse({ status: 'cancelled' }).success).toBe(false);
     expect(AiAgentRunsQuerySchema.safeParse({ writeBack: 'partial' }).success).toBe(false);
@@ -232,6 +233,12 @@ describe('AiAgentRunSchema — a background run (ADR-0165, #40917)', () => {
     expect(parsed.trigger).toBe('record_create');
     expect(parsed.startedBy?.id).toBe('usr_ai_1');
     expect(parsed.chainRootRunId).toBe('run_9a01');
+  });
+
+  it('parses a run a batch started: a background run, its account the subject (#42990)', () => {
+    const parsed = AiAgentRunSchema.parse({ ...background, trigger: 'batch' });
+    expect(parsed.trigger).toBe('batch');
+    expect(parsed.startedBy?.id).toBe('usr_ai_1');
   });
 
   it('parses a run with no trigger kind: a producer that predates background runs records test-panel runs only', () => {
