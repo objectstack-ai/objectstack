@@ -59,6 +59,7 @@ import {
   type InboxPageTab,
 } from './inboxPageModel.js';
 import { useInboxPageApprovals } from './useInboxPageApprovals.js';
+import { useStartEmbeddedRecordReads, useStartObjectsReferencing } from '../../console/appObjectScope.js';
 import { InboxListNote, InboxListRow } from './InboxPageList.js';
 import {
   APPROVAL_REQUEST_OBJECT,
@@ -178,6 +179,14 @@ export function InboxPage({ dataSource }: InboxPageProps) {
     if (tab === 'activity') return activityRows.map((a) => a.id);
     return groups.map((g) => g.items[0].id);
   }, [tab, approvalRows, activityRows, groups]);
+  // objectstack#42692 — an item on the approvals tab is a request's page, so what
+  // that page reads is asked beside the list; and what points at the submitted
+  // record's object, which the row names, before the request's page asks for it.
+  // On a phone the list stands alone until a row is picked.
+  const requestShown = tab === 'approvals' && (!isMobile || selectedId !== null);
+  const submittedObject = requestShown ? approvalRows.find((r) => r.id === selectedId)?.row?.object_name : undefined;
+  useStartEmbeddedRecordReads(requestShown ? APPROVAL_REQUEST_OBJECT : null);
+  useStartObjectsReferencing(typeof submittedObject === 'string' && submittedObject !== '' ? submittedObject : null);
   const listAnswered =
     tab === 'approvals' ? approvals.status !== 'loading' : tab === 'activity' ? activity.status !== 'idle' && activity.status !== 'loading' : bell.status !== 'idle' && bell.status !== 'loading';
 

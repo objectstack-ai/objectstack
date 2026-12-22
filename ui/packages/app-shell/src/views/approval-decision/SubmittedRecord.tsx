@@ -198,7 +198,7 @@ import {
 import { ExternalLink, Paperclip } from 'lucide-react';
 import { deriveRecordDetailSections } from '../recordDetailSections.js';
 import { deriveRelatedLists } from '../../utils/deriveRelatedLists.js';
-import { useLinkTargets, useObjectsReferencing } from '../../console/appObjectScope.js';
+import { useLinkTargets, useObjectsReferencing, useStartObjectsReferencing } from '../../console/appObjectScope.js';
 import { servedObjectLabel, servedObjectPluralLabel } from '../../hooks/servedObjectLabel.js';
 import { useReportRecordRead } from './recordReadReport.js';
 import { LazyRelatedList } from '../lazyDetailSurfaces.js';
@@ -383,6 +383,9 @@ export function useSubmittedRecord(request: {
   // The reader's permissions grant no read of the object: what they read of
   // it comes from the approval (see "Read through the approval" above).
   const readThroughApproval = target !== null && perms?.isLoaded === true && !perms.can(target, 'read');
+  // objectstack#42692 — what points at the record's object is asked beside the
+  // record, for the child tables drawn once it has read ({@link SubmittedChildTables}).
+  useStartObjectsReferencing(hasSnapshot && recordId !== null && !readThroughApproval ? target : null);
   // The definition is withheld because the reader may not read the object,
   // not because it is still loading or names no object.
   const definitionWithheld = target !== null && hasSnapshot && objectDef === null && !definitionLoading

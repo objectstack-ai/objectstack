@@ -55,12 +55,19 @@ vi.mock('../../views/RecordDetailView', () => ({
   },
 }));
 
+vi.mock('../../views/lazyDetailSurfaces', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  LazyRelatedList: (props: { api: string }) => <div data-testid="child-table">{props.api}</div>,
+}));
+
 // Pay the source's dynamic imports at collection, never inside a case's
 // clocked window (`check:test-source-alias`).
 import '@objectstack/formula/eval-permissions';
 import { MetadataProvider, useMetadata } from '../MetadataProvider';
 import { PreviewModeProvider } from '../../preview/PreviewModeContext';
-import { useLinkTargets, useObjectsReferencing } from '../../console/appObjectScope';
+import { AdapterCtx } from '@object-ui/react';
+import { useLinkTargets, useObjectsReferencing, useStartEmbeddedRecordReads } from '../../console/appObjectScope';
+import { SubmittedChildTables, useSubmittedRecord } from '../../views/approval-decision/SubmittedRecord';
 import { InboxEmbeddedRecord } from '../../views/inbox/InboxPageDetail';
 
 type Doc = { name: string; [key: string]: any };
@@ -376,5 +383,85 @@ describe('the embedded record while its object cannot be read', () => {
     down = false;
     fireEvent.click(retry);
     expect(await screen.findByTestId('record-stub')).toBeTruthy();
+  });
+});
+
+describe('the reads start before what draws them (objectstack#42692)', () => {
+  /** The request page's submitted record, as the decision panel mounts it. */
+  function Submitted({ request }: { request: Record<string, unknown> }) {
+    const model = useSubmittedRecord(request);
+    return <div data-testid="submitted">{model && <SubmittedChildTables model={model} />}</div>;
+  }
+  const DEAL = { object_name: 'sales_deal', record_id: 'd1', payload: { title: 'Big deal' } };
+
+  function mount(element: React.ReactElement, over: Omit<Server, 'calls'> = {}) {
+    const server: Server = { calls: [], ...over };
+    let answer: (row: unknown) => void = () => {};
+    const row = new Promise<unknown>((resolve) => { answer = resolve; });
+    const source = { findOne: async (name: string, id: string) => { server.calls.push(`record/${name}/${id}`); return row; } };
+    render(
+      <MemoryRouter initialEntries={['/apps/app.desk/inbox']}>
+        <I18nProvider config={{ defaultLanguage: 'en', detectBrowserLanguage: false }} persistLanguage={false}>
+          <AdapterCtx.Provider value={source as never}>
+            <MetadataProvider adapter={makeAdapter(server)}>
+              <Routes><Route path="/apps/:appName/inbox" element={element} /></Routes>
+            </MetadataProvider>
+          </AdapterCtx.Provider>
+        </I18nProvider>
+      </MemoryRouter>,
+    );
+    return { calls: server.calls, answer: (value: unknown) => act(async () => { answer(value); await row; }) };
+  }
+  const settle = () => act(async () => { await new Promise((done) => setTimeout(done, 20)); });
+
+  it('while the record is on the wire, what points at its object is asked and nothing is drawn', async () => {
+    const { calls, answer } = mount(<Submitted request={DEAL} />);
+    await waitFor(() => expect(calls).toContain('object?names=sales_alpha,sales_secret,sales_zeta'));
+    expect(calls).toContain('record/sales_deal/d1');
+    expect(calls).toContain('references/sales_deal');
+    expect(screen.queryByTestId('submitted-child-tables')).toBeNull();
+
+    const asked = calls.filter((c) => c.startsWith('references/')).length;
+    await answer({ id: 'd1', title: 'Big deal' });
+    expect((await screen.findAllByTestId('child-table')).map((el) => el.textContent)).toEqual(['sales_alpha']);
+    expect(calls.filter((c) => c.startsWith('references/'))).toHaveLength(asked);
+    expect(wholeLists(calls)).toEqual([]);
+  });
+
+  it.each([
+    ['read by name', {}],
+    ['whose reference read failed: not the whole registry either', { references: () => refusal(503) }],
+  ])('a record the user cannot read draws no child table, %s', async (_label, over) => {
+    const { calls, answer } = mount(<Submitted request={DEAL} />, over);
+    await waitFor(() => expect(calls).toContain('references/sales_deal'));
+    await answer(null);
+    await settle();
+    expect(screen.queryByTestId('submitted-child-tables')).toBeNull();
+    expect(wholeLists(calls)).toEqual([]);
+  });
+
+  it('an early read that failed: a readable record takes the whole registry, and its child table is drawn', async () => {
+    const { calls, answer } = mount(<Submitted request={DEAL} />, { references: () => refusal(503) });
+    await waitFor(() => expect(calls).toContain('references/sales_deal'));
+    await settle();
+    expect(wholeLists(calls)).toEqual([]);
+    await answer({ id: 'd1', title: 'Big deal' });
+    expect((await screen.findAllByTestId('child-table')).map((el) => el.textContent)).toEqual(['sales_alpha']);
+    expect(calls.filter((c) => c === 'object')).toHaveLength(1);
+  });
+
+  it('an embedded record’s own reads can be started with no record, and never take the whole registry', async () => {
+    function Start() {
+      useStartEmbeddedRecordReads('sales_deal');
+      return null;
+    }
+    const held = mount(<Start />);
+    await waitFor(() => expect(held.calls).toContain('object?names=sales_alpha,sales_secret,sales_zeta'));
+    expect(wholeLists(held.calls)).toEqual([]);
+    cleanup();
+    const failed = mount(<Start />, { references: () => refusal(503) });
+    await waitFor(() => expect(failed.calls).toContain('references/sales_deal'));
+    await settle();
+    expect(wholeLists(failed.calls)).toEqual([]);
   });
 });

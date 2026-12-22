@@ -1301,14 +1301,37 @@ const NO_PAGES: PagesRead = { pages: [], settled: true };
  */
 export function useEmbeddedRecordObjects(objectName: string): EmbeddedRecordObjects {
   const metadata = useMetadata();
-  const { readObjectScope, readRecordPages, getTypeStatus, loading } = metadata;
-  const { appName, objectsReferencing } = useReferencingInApp();
-  const keepsAuthoredPage = authoredRecordPageApplies({ embedded: true, phone: false, objectName, requestedPageName: null });
-  const typeSettled = (type: string) => {
-    const status = getTypeStatus?.(type);
-    return status === undefined || status === 'ready' || status === 'error';
+  const { getTypeStatus, loading } = metadata;
+  const { scope, ready, failedNames, failedAnswer } = useEmbeddedRecordRead()(objectName);
+  if (scope) return { objects: scope.objects as any[], ready, failedNames, failedAnswer };
+  const objects = metadata.objects;
+  const status = getTypeStatus?.('object');
+  return {
+    objects: Array.isArray(objects) ? objects : [],
+    ready: !loading && (status === undefined || status === 'ready' || status === 'error'),
+    failedNames: [],
+    failedAnswer: null,
   };
-  const { scope, ready, failedNames, failedAnswer } = readAppObjectScope(
+}
+
+/**
+ * objectstack#42692 — starts the reads {@link useEmbeddedRecordObjects} waits
+ * for, on a page that knows the object before it knows the record: beside the
+ * page's own list instead of after it. It only asks. Nothing is answered, and
+ * where the names cannot be known the whole registry is left to the component
+ * that draws the record. No `objectName` asks nothing.
+ */
+export function useStartEmbeddedRecordReads(objectName: string | null): void {
+  const read = useEmbeddedRecordRead();
+  if (objectName) read(objectName);
+}
+
+/** The by-name read of an embedded record's objects; a null `scope` where the names cannot be known. */
+function useEmbeddedRecordRead(): (objectName: string) => AppObjectScopeRead {
+  const metadata = useMetadata();
+  const { readObjectScope, readRecordPages, getTypeStatus } = metadata;
+  const { appName, objectsReferencing } = useReferencingInApp();
+  return (objectName) => readAppObjectScope(
     readObjectScope,
     // Only its name: the page's assignment to an app is judged by it. The app's
     // own entries are the shell's to read.
@@ -1318,22 +1341,15 @@ export function useEmbeddedRecordObjects(objectName: string): EmbeddedRecordObje
     [],
     undefined,
     (name) => {
-      if (!keepsAuthoredPage) return NO_PAGES;
+      if (!authoredRecordPageApplies({ embedded: true, phone: false, objectName, requestedPageName: null })) return NO_PAGES;
       if (readRecordPages) return readRecordPages(name);
       const pages = metadata.pages;
-      return { pages: Array.isArray(pages) ? pages : [], settled: typeSettled('page') };
+      const status = getTypeStatus?.('page');
+      return { pages: Array.isArray(pages) ? pages : [], settled: status === undefined || status === 'ready' || status === 'error' };
     },
     undefined,
     objectsReferencing,
   );
-  if (scope) return { objects: scope.objects as any[], ready, failedNames, failedAnswer };
-  const objects = metadata.objects;
-  return {
-    objects: Array.isArray(objects) ? objects : [],
-    ready: !loading && typeSettled('object'),
-    failedNames: [],
-    failedAnswer: null,
-  };
 }
 
 const NO_REFERENCING: any[] = [];
@@ -1357,4 +1373,19 @@ export function useObjectsReferencing(objectName: string | null): any[] {
   const names = [objectName, ...referencing.value];
   const read = readObjectScope({ names });
   return routeReadDone(read) ? (inRelatedOrder(read, referencing.value).objects as any[]) : NO_REFERENCING;
+}
+
+/**
+ * objectstack#42692 — starts the reads {@link useObjectsReferencing} waits for,
+ * once the object is known and before its record has answered. It only asks:
+ * whether the child tables are drawn, and the whole registry where the names
+ * cannot be known, stay with the component that draws them, so a record the
+ * reader cannot read costs no whole list. No `objectName` asks nothing.
+ */
+export function useStartObjectsReferencing(objectName: string | null): void {
+  const { readObjectScope } = useMetadata();
+  const { objectsReferencing } = useReferencingInApp();
+  if (!objectName || !readObjectScope) return;
+  const referencing = objectsReferencing(objectName);
+  if (referencing.state !== 'pending' && referencing.state !== 'miss') readObjectScope({ names: [objectName, ...referencing.value] });
 }
