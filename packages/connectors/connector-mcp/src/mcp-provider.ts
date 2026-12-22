@@ -12,7 +12,7 @@ import {
   ConnectorUpstreamChangedError,
   ConnectorUpstreamUnavailableError,
 } from '@objectstack/spec/integration';
-import { callWithBorrowedCredential } from '@objectstack/types';
+import { assertSendableHeaders, callWithBorrowedCredential, withoutBorrowedCredentialThrown } from '@objectstack/types';
 import {
   createMcpConnector,
   defaultMcpClientFactory,
@@ -219,6 +219,13 @@ function normalizeTransport(
     }
     const headers: Record<string, string> = { ...(isStringRecord(t.headers) ? t.headers : {}) };
     applyAuthToHeaders(auth, headers);
+    try {
+      assertSendableHeaders(connectorName, headers, auth ?? { type: 'none' });
+    } catch (err) {
+      // Degrades the instance until the value is set again, as a failed send
+      // does; a plain throw would be a configuration fault and fail the boot.
+      throw new ConnectorUpstreamUnavailableError(`connector-mcp provider: ${(err as Error).message}`, { cause: err });
+    }
     return { kind: 'http', url: t.url, headers: Object.keys(headers).length > 0 ? headers : undefined };
   }
   throw new Error(
@@ -275,15 +282,24 @@ function withBorrowedAuth(
  * The fetch an http transport sends every request through when the instance
  * borrows its credential (ADR-0143 D4): the handle is asked for `request` on
  * each one, a `401` refreshes once and is sent once more, and a second `401`
- * is the seam's `503` naming the instance.
+ * is the seam's `503` naming the instance. A credential a header cannot carry
+ * is refused before anything is sent, and no error carries the credential.
+ * (The transport itself follows a redirect only within the request's origin.)
  */
 function borrowingFetch(handle: ConnectorCredentialHandle, request: ConnectorCredentialRequest, base: typeof fetch = fetch): typeof fetch {
   return ((input: string | URL | Request, init?: RequestInit) =>
     callWithBorrowedCredential(
       handle,
-      (credential) => {
-        const next = withBorrowedAuth(input, init, credential);
-        return base(next.url, next.init);
+      async (credential) => {
+        try {
+          const presented: Record<string, string> = {};
+          applyAuthToHeaders(credential, presented);
+          assertSendableHeaders(handle.connector, presented, credential);
+          const next = withBorrowedAuth(input, init, credential);
+          return await base(next.url, next.init);
+        } catch (err) {
+          throw withoutBorrowedCredentialThrown(err, credential);
+        }
       },
       request.organizationId === undefined ? {} : { organizationId: request.organizationId },
     )) as typeof fetch;
