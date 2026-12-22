@@ -5,6 +5,10 @@ user, and hands the PDF back as a download. A print stores nothing: no file
 and no attachment on the record. Keeping a PDF on the record is a separate,
 explicit act (an upload, or an action of the app's own).
 
+`os start`, `os dev` and `os serve` compose this plugin on every boot, through
+the always-on `print` capability. List it yourself only on a `--preset minimal`
+boot or a kernel you compose by hand:
+
 ```ts
 import { PrintServicePlugin } from '@objectstack/service-print';
 
