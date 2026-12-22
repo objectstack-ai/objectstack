@@ -78,7 +78,8 @@ import { declaredColumnSet, rowsWithDeclaredColumnsOnly, selectedStoredColumns, 
 import { externalPredicateWriteRefusal, isExternalDriverFloor } from './external-driver-floor.js';
 import { ENGINE_UPDATE_REJECT_MESSAGE, engineUpdateDispatchRejectError, resolveEngineUpdateDispatch, scalarUpdateId } from './engine-update-dispatch.js';
 import type { EngineUpdateDispatchData, EngineUpdateDispatchInput } from './engine-update-dispatch.js';
-import { withPayloadIdAsWhereReadsIt, withoutAddressOnFederatedWrite } from './engine-update-payload-id.js';
+import { holdsOnlyFederatedAddress, withPayloadIdAsWhereReadsIt, withoutAddressOnFederatedWrite } from './engine-update-payload-id.js';
+import { assertExactPayloadId } from './exact-key-comparand.js';
 import {
   ENGINE_UPDATE_OPTION_KEYS, ENGINE_WHERE_SLOTS, WRITE_PRECONDITION_OPTION, applyFormulaPlan, applyStoredExpressionsToPatch,
   computeStoredExpressions, declaredDatetimeLowering, foldEngineOptionAliases, formulaValuesFor, hydrateWriteFormulas,
@@ -260,6 +261,7 @@ export class UpdateFacet {
      // the `where` doors gave that one, so the engine's own rewrite is never
      // read below as two different rows.
      data = withPayloadIdAsWhereReadsIt(data, whereIdAsWritten, scalarUpdateId(options as EngineUpdateDispatchInput | undefined));
+     assertExactPayloadId(object, data);
 
      // 1. Extract ID from data or where if it's a single update by ID.
      //    Only a SCALAR `where.id` means "update one row by primary key". An
@@ -1695,7 +1697,11 @@ export class UpdateFacet {
                }
                // [#34746] Both strips are done: did they take everything the
                // caller sent? Asked here, before any later pass adds a key.
-               noOpUpdate = everyCallerKeyDropped(hookContext.input.data as Record<string, unknown>);
+               // So is an external row's payload that holds its number key alone:
+               // no column is left to write, and the key may refuse a `SET`.
+               noOpUpdate = everyCallerKeyDropped(hookContext.input.data as Record<string, unknown>)
+                 || (Object.keys(opCtx.writePrecondition ?? {}).length === 0
+                   && holdsOnlyFederatedAddress(updateSchema, hookContext.input.data as Record<string, unknown>, hookContext.input.id));
                // Both strips are done: wrap and judge what is left.
                judgeStrippedPayload(hookContext.input.data as Record<string, unknown>);
                // [#5126] Both strip passes are done; refuse now if the caller
