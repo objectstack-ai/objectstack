@@ -135,10 +135,10 @@ describe('the list compile on MySQL (no server)', () => {
 
   it('a list with a 16-digit numeral text compiles to equalities, $nin to their negation', () => {
     expect(compile('mysql2', { parent: { $in: [ODD, 77] } })).toBe(
-      `select * from \`${T}\` where ((\`parent\` = '${ODD}' or \`parent\` = '77'))`,
+      `select * from \`${T}\` where (\`parent\` = '${ODD}' or \`parent\` = '77')`,
     );
     expect(compile('mysql2', { parent: { $nin: [ODD, '77'] } })).toBe(
-      `select * from \`${T}\` where ((\`parent\` is null or not (\`parent\` = '${ODD}' or \`parent\` = '77')))`,
+      `select * from \`${T}\` where (\`parent\` is null or not (\`parent\` = '${ODD}' or \`parent\` = '77'))`,
     );
   });
 
