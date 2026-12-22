@@ -106,6 +106,8 @@ async function settle(locale: string, node: React.ReactNode, ready: RegExp, act?
 }
 
 const DE_DATETIME = /4\.3\.2020, 15:30:00/;
+/** The shared timestamp face, on the 12-hour clock a `datetime` cell draws. */
+const DE_STAMP = /4\.3\.2020, 3:30:00\sPM/;
 const EN_DATETIME = /3\/4\/2020, 3:30:00\sPM/;
 
 const SURFACES: Surface[] = [
@@ -113,7 +115,7 @@ const SURFACES: Surface[] = [
     name: 'AuditPanel — event time',
     read: (locale) =>
       settle(locale, <AuditPanel type="object" name="a_account" client={auditClient} />, /admin@objectos\.ai/),
-    de: DE_DATETIME,
+    de: DE_STAMP,
     en: EN_DATETIME,
   },
   {
@@ -134,7 +136,7 @@ const SURFACES: Surface[] = [
       cleanup();
       return text;
     },
-    de: DE_DATETIME,
+    de: DE_STAMP,
     en: EN_DATETIME,
   },
   {
@@ -160,8 +162,7 @@ const SURFACES: Surface[] = [
       );
       return settle(locale, <FlowRunsPanel flowName="sync" />, /2020/);
     },
-    // The shared timestamp face, on the 12-hour clock a `datetime` cell draws.
-    de: /4\.3\.2020, 3:30:00\sPM/,
+    de: DE_STAMP,
     en: EN_DATETIME,
   },
   {

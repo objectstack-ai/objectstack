@@ -106,7 +106,7 @@ import { validateViewContainers } from './validate-view-containers.js';
 import { validateWidgetBindings } from './validate-widget-bindings.js';
 import { validateAppNavigationPresent, validateObjectShellReach } from './validate-app-shell-reach.js';
 import { validateDatasetMeasureAggregates } from './validate-dataset-measure-aggregates.js';
-import { validateDatasetRecordModeMeasures } from './validate-dataset-record-mode-measures.js';
+import { datasetRecordModeMeasureFindings } from './validate-dataset-record-mode-measures.js';
 import { validateDatasetMemberVocabulary } from './validate-dataset-member-vocabulary.js';
 import { validateDashboardActionRefs } from './validate-dashboard-action-refs.js';
 import { validateDashboardWidgetOptions } from './validate-dashboard-widget-options.js';
@@ -1233,6 +1233,10 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
   // objects; this entry is judged there against the fold WITHOUT it
   // (`LIVE_SELF_PASS_ENTRIES` in `runtime-gate.ts`), so the stored pass reads
   // the object's live self and those doors refuse the edit as the item doors do.
+  // And for `object_extension` (#42541): an extension that turns a field it
+  // adds to `record` mode breaks the same datasets. The door folds the written
+  // entry onto its target among the other packages' extensions, and states the
+  // package's live extension so a dataset ungrouped before the write cancels.
   {
     name: 'validateDatasetRecordModeMeasures',
     tier: 'gating',
@@ -1240,8 +1244,12 @@ export const AUTHORING_RULES: readonly AuthoringRule[] = [
     commands: ALL,
     source: 'packages/lint/src/validate-dataset-record-mode-measures.ts',
     surfaces: CLI_AND_RUNTIME,
-    runtimeTypes: ['dataset', 'object'],
-    run: (stack) => validateDatasetRecordModeMeasures(stack),
+    runtimeTypes: ['dataset', 'object', 'object_extension'],
+    run: (stack, ctx) =>
+      datasetRecordModeMeasureFindings(
+        stack,
+        ctx.storedObjectExtensions !== undefined ? { storedObjectExtensions: ctx.storedObjectExtensions } : {},
+      ),
   },
   // ADR-0149 D1 — a dataset measure or dimension with neither `synonyms` nor a
   // `description` answers only to its own name and label, so a question asked

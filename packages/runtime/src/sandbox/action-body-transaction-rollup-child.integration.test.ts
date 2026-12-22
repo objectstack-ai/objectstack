@@ -229,6 +229,30 @@ describe('an action body transaction inserting a roll-up child completes on SQLi
     expect(await e.find('rux_line', SYS)).toEqual([]);
   }, 30_000);
 
+  // The declaration a driver with no transactions makes (Turso's remote
+  // transport), on the real engine: `{ require: true }` is refused before the
+  // callback, and the same body without it keeps the write made before a throw.
+  it('on a driver that declares no transactions: { require: true } writes nothing and answers its code, and without it the write before a throw stays', async () => {
+    const { e, begins, primary } = await boot(false);
+    Object.defineProperty(primary, 'supports', { value: { ...primary.supports, transactionsUnsupported: true } });
+    const source = (opts: string) => `
+      return await ctx.api.transaction(async (tx) => {
+        await tx.object('rux_claim').insert({ name: 'C-4' });
+        throw new Error('the lines do not add up');
+      }${opts});`;
+
+    const refused = (await throughActionsDoor(e, source(', { require: true }'))).response;
+    expect(refused.status).toBeGreaterThanOrEqual(400);
+    expect(refused.body?.error?.code, JSON.stringify(refused.body)).toBe('ERR_TRANSACTION_UNSUPPORTED');
+    expect(JSON.stringify(refused.body)).not.toContain('the lines do not add up');
+    expect(await e.find('rux_claim', SYS)).toEqual([]);
+
+    const ran = (await throughActionsDoor(e, source(''))).response;
+    expect(JSON.stringify(ran.body)).toContain('the lines do not add up');
+    expect(((await e.find('rux_claim', SYS)) as any[]).map((c) => c.name)).toEqual(['C-4']);
+    expect(begins.count).toBe(0);
+  }, 30_000);
+
   // The first call of a script action stalled to the wall clock and answered
   // `500`, its transaction rolled back, and an identical retry succeeded: the
   // roll-up's update of the parent fired a record-triggered flow whose run

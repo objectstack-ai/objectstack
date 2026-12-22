@@ -80,6 +80,18 @@
  *     prose ("Delete the key…", "Rename the key to…"), which every
  *     prescription already carries — the sentence never restates it.
  *
+ * **`<N>` is the newest start that replays the conversion and nothing the app
+ * has already passed.** A key retired by a major `T.0.0` names `T-1`: no app
+ * on `T` can hold it. A key retired later on the `T` line names the last
+ * release that accepted it, its conversion's `retiredAfter` (`19.0` for a key
+ * 19.1.0 retired), because an app on that release has taken step `T` already.
+ * Its body prose then tells an app coming from the `T-1` line to start from
+ * `T-1`, since step `T` is still ahead of it. A value of the key that `T.0.0`
+ * already refused keeps `T-1` (`guidanceFor` on {@link retiredKey}).
+ * `retired-key-removal-version.pin.test.ts` derives the start from the
+ * registry for every retirement after 19.0.0 that has a conversion; the texts
+ * of the 17.x and 18.x lines, written before this rule, keep the major.
+ *
  * ONE exception: a conversion that covers only PART of the value keeps the
  * two-clause form naming which part — "… to list the mechanical edits for
  * the <X> case; `--write` applies the ones it can prove, and <what the tool
@@ -179,6 +191,10 @@ type Tombstone<Mark> = z.ZodOptional<z.ZodType<Mark, Mark>>;
  *   doc for anyone who hits it. When an ADR-0087 conversion covers the surface,
  *   close with the house `os migrate meta` sentence (module docblock above —
  *   the wording is pinned, not a choice).
+ * @param guidanceFor - The prescription for a value an EARLIER release already
+ *   refused, whose sources therefore start their migration from an earlier
+ *   version; `undefined` for every value `guidance` answers. The description
+ *   is always `guidance`.
  *
  * @example
  * ```ts
@@ -190,8 +206,11 @@ type Tombstone<Mark> = z.ZodOptional<z.ZodType<Mark, Mark>>;
  * ),
  * ```
  */
-export function retiredKey(guidance: string): RetiredKeySchema {
-  return z.never({ error: () => guidance }).optional().describe(`[REMOVED] ${guidance}`);
+export function retiredKey(
+  guidance: string,
+  guidanceFor?: (input: unknown) => string | undefined,
+): RetiredKeySchema {
+  return z.never({ error: (issue) => guidanceFor?.(issue.input) ?? guidance }).optional().describe(`[REMOVED] ${guidance}`);
 }
 
 /**

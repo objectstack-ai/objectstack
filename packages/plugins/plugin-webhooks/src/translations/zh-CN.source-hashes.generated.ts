@@ -18,6 +18,7 @@
  */
 
 export const zhCNGeneratedSourceHashes: Readonly<Record<string, string>> = {
+  "objects.sys_http_delivery.fields.webhook_id.label": "b608f1636b7e8184",
   "objects.sys_webhook.fields.id.label": "9a4c8ec2a2567b95",
   "objects.sys_webhook.fields.method.options.delete": "f59e059ed51f9bfc",
   "objects.sys_webhook.fields.method.options.patch": "7de3603749decb30",

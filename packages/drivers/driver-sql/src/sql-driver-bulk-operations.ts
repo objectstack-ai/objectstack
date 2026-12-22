@@ -37,7 +37,7 @@ import type { AutoNumberReservation } from './sql-driver-top-level.js';
 import type { SqlDriver } from './sql-driver.js';
 import { primeFixedReadLeafKeyTypes } from './fixed-read-leaf-key-type.js';
 import { orValueRefusal, writeValueRefusal } from './sql-driver-value-refusal.js';
-import { assignInsertKey, insertKeySource, insertLearningKeys } from './sql-driver-federated-key.js';
+import { assignInsertKey, insertKeySource, insertLearningKeys, insertsRowByRow } from './sql-driver-federated-key.js';
 
 /**
  * The `SqlDriver` members the bodies of {@link BulkOperationsFacet} read — every one of
@@ -65,6 +65,7 @@ export interface BulkOperationsHost {
   keepSuppliedUpdatedAt: SqlDriver['keepSuppliedUpdatedAt'];
   readonly knex: SqlDriver['knex'];
   oracleUuidBinding: SqlDriver['oracleUuidBinding'];
+  readonly physicalTableByObject: SqlDriver['physicalTableByObject'];
   primeMssqlGuidColumns: SqlDriver['primeMssqlGuidColumns'];
   primeOracleRawUuidColumns: SqlDriver['primeOracleRawUuidColumns'];
   readBackInsertedRows: SqlDriver['readBackInsertedRows'];
@@ -149,7 +150,7 @@ export function compilesSqliteInsert(knex: Knex): boolean {
 /** The bodies of the "Bulk & Batch Operations" section of `SqlDriver`: a stateless facet, called by the class's stubs. */
 export class BulkOperationsFacet {
   /** The body of `SqlDriver#bulkCreate`; the method's docblock there is its contract. */
-  static async bulkCreate(this: Pick<BulkOperationsHost, 'applyWriteColumnMap' | 'auditMissingTenant' | 'autoNumberCounterKey' | 'collidingAutoNumberReservations' | 'fillAutoNumberFields' | 'formatInput' | 'formatOutput' | 'getBuilder' | 'injectTenantOnInsert' | 'insertReturnsStoredRows' | 'isMssql' | 'isOracle' | 'knex' | 'primeOracleRawUuidColumns' | 'readBackInsertedRows' | 'remoteColumn' | 'resyncSequenceToDataMax' | 'rotationWriteTarget' | 'stampInsertTimestamps' | 'valueShapeFields'>, object: string, data: any[], options?: DriverOptions): Promise<Record<string, unknown>[]> {
+  static async bulkCreate(this: Pick<BulkOperationsHost, 'applyWriteColumnMap' | 'auditMissingTenant' | 'autoNumberCounterKey' | 'collidingAutoNumberReservations' | 'fillAutoNumberFields' | 'formatInput' | 'formatOutput' | 'getBuilder' | 'injectTenantOnInsert' | 'insertReturnsStoredRows' | 'isMssql' | 'isOracle' | 'knex' | 'physicalTableByObject' | 'primeOracleRawUuidColumns' | 'readBackInsertedRows' | 'remoteColumn' | 'resyncSequenceToDataMax' | 'rotationWriteTarget' | 'stampInsertTimestamps' | 'valueShapeFields'>, object: string, data: any[], options?: DriverOptions): Promise<Record<string, unknown>[]> {
     // [#31390] On Oracle a federated object's RAW(16) uuid columns are read from
     // the remote catalog before a comparand or a written value is bound.
     if (this.isOracle) await this.primeOracleRawUuidColumns(object);
@@ -244,7 +245,8 @@ export class BulkOperationsFacet {
     //     statements run in a savepoint of it, the runner idiom `bulkUpdate`
     //     uses, so a failed batch is undone and the caller's transaction is not.
     // A batch that fits one statement is sent exactly as before: one INSERT, no
-    // transaction. Other dialects are not split.
+    // transaction. On other dialects only one batch is split, by the same rules:
+    // [#43023] one MySQL makes the keys of, row by row (`insertsRowByRow`).
     const mayRetry = options?.transaction === undefined;
     // What each row currently holds, ACROSS attempts. A retry regenerates only
     // the fields it cleared, so `fillAutoNumberFields` reports only those; a
@@ -281,15 +283,21 @@ export class BulkOperationsFacet {
       // dialect's RETURNING answers them, nothing otherwise.
       const insertStatement = (statementRows: any[], statementOptions?: DriverOptions): Promise<unknown> => {
         const builder = this.getBuilder(target, statementOptions);
-        if (!this.insertReturnsStoredRows) return insertLearningKeys(builder, this.remoteColumn(object, 'id', 'id'), rows, statementRows);
+        if (!this.insertReturnsStoredRows) {
+          const from = formattedRows.indexOf(statementRows[0]);
+          const written = rows.slice(from, from + statementRows.length);
+          return insertLearningKeys(builder, this.remoteColumn(object, 'id', 'id'), written, statementRows);
+        }
         // [#31327] Through a temp table on SQL Server — see `create`.
         return (this.isMssql
           ? builder.insert(statementRows).returning('*', { includeTriggerModifications: true })
           : builder.insert(statementRows).returning('*')) as unknown as Promise<unknown>;
       };
-      // [#38236] The statements this batch needs: one, except a SQLite batch
-      // past one statement's bounds (see the section above).
-      const statements = compilesSqliteInsert(this.knex) ? sqliteInsertStatements(formattedRows) : [formattedRows];
+      // [#38236] The statements this batch needs: one, except the two batches
+      // the section above names.
+      const statements = compilesSqliteInsert(this.knex)
+        ? sqliteInsertStatements(formattedRows)
+        : insertsRowByRow(this.knex, rows) ? formattedRows.map((row) => [row]) : [formattedRows];
 
       try {
         let result: unknown;
