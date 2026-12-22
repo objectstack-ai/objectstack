@@ -97,9 +97,13 @@ export interface RecordChangeDataEngine {
      * {@link RecordChangeTrigger} does not dispatch a flow for a write to an
      * object whose OWNING package is disabled. Typed structurally so this
      * plugin keeps its zero build-time dependency on objectql; an engine
-     * without it dispatches as before.
+     * without it dispatches as before. `getAllObjects` names the objects a
+     * flow without an object may start on, for the roll-up half of the chain limit.
      */
-    registry?: { isObjectPackageDisabled?(name: string): boolean };
+    registry?: {
+        isObjectPackageDisabled?(name: string): boolean;
+        getAllObjects?(): readonly { readonly name: string }[];
+    };
     /** Optional: the roll-ups `parent` holds (the ObjectQL engine's own index), read for the objects they sum up. */
     getOwnedSummaryDescriptors?(parent: string): readonly { readonly childObject: string }[];
     /** Optional: run `fn` around every engine operation, once per call and ahead of its hooks. */
@@ -510,18 +514,20 @@ export class RecordChangeTrigger implements FlowTrigger {
             // First, because below the limit it is the only thing read.
             if (binding.refuseWrite?.() === undefined) continue;
             if (!this.sumsUp(binding.object, child) || this.standsAtLimit(op.object, op.options)) continue;
-            if (this.engine.registry?.isObjectPackageDisabled?.(binding.object!) === true) continue;
+            if (binding.object && this.engine.registry?.isObjectPackageDisabled?.(binding.object) === true) continue;
             this.assertMayStart(binding);
         }
     }
 
     /**
      * Is a roll-up of `parent` recomputed after a write of `child`, directly or
-     * through the objects between them? Without a `child`: has it any roll-up?
+     * through the objects between them? Without a `parent` (a flow that names
+     * no object, so any update starts it): is one of any object's? Without a
+     * `child`: is there any roll-up?
      */
     private sumsUp(parent: string | undefined, child: string | undefined): boolean {
         const seen = new Set<string>();
-        const queue = parent ? [parent] : [];
+        const queue = parent ? [parent] : (this.engine.registry?.getAllObjects?.() ?? []).map((object) => object.name);
         for (let object = queue.pop(); object !== undefined; object = queue.pop()) {
             if (seen.has(object)) continue;
             seen.add(object);

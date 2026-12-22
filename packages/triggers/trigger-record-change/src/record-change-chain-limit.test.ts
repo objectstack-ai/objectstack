@@ -283,6 +283,20 @@ describe('a write whose roll-up would start one more run', () => {
     }, 60_000,
   );
 
+  it('is refused as well for a flow that names no object, which the update of any parent starts', async () => {
+    const h = await boot(objects(), 1);
+    const top = await h.insert('lim_top', { status: 'open' });
+    const parent = await h.insert('lim_head', { status: 'open', head: top.id });
+    h.arm('lim_watch', { triggerType: 'record-after-update' }, [create('lim_seen')]);
+    h.flow('lim_writer', 'lim_item', 'record-after-create', newLine);
+
+    await h.insert('lim_item', { status: parent.id });
+
+    expect(await h.rows('lim_line')).toHaveLength(0);
+    expect((await h.runs('lim_writer')).failed).toEqual([expect.stringContaining(LIMIT_TEXT)]);
+    expect(await h.runs('lim_watch')).toEqual({ completed: 0, failed: [] });
+  }, 20_000);
+
   describe('of the recycle bin', () => {
     const script: Step = { type: 'script', config: { function: 'lim_act', inputs: {} } };
     const bin = table('sys_recycle_bin', { managedBy: 'engine-owned', fields: RECYCLE_BIN_ENTRY_FIELDS });
