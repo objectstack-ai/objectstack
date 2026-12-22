@@ -2625,7 +2625,8 @@ export function PermissionMatrixEditPage({ type, name, packageId, onDraftSaved, 
             // objectstack-ai/objectstack#41230 — the name and label editor
             // only where they can be saved: `writable` holds the author
             // answer, so a Studio reader is offered no edit the door refuses.
-            menuItems: writable ? basicsItemEl : null,
+            // Nor beside a refused draft read, where no such panel is drawn.
+            menuItems: writable && !draftRefused ? basicsItemEl : null,
             sectionTabs: sectionTabsEl,
           })
         ) : (

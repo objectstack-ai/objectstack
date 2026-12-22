@@ -16,6 +16,8 @@
  *    question discards nothing, a never-published set goes back to the list,
  *    a read-only package offers no discard, and an unanswered read of the
  *    package's sets never counts a set as never published;
+ *  - beside a draft that could not be read the header states no counts and
+ *    offers no discard, the AI draft's included (objectstack#41464);
  *  - the matrix's sections behave as they did in the Access pillar
  *    (objectui#12456): five tabs, Objects the landing, each other tab its
  *    section, the facet panels kept mounted for the Save gate, the bulk strip
@@ -354,6 +356,60 @@ describe('an AI draft gets the designers\' notice and discard (objectstack#36905
     mount(CUSTOM_PKG);
     await screen.findByTestId('access-discard-draft', undefined, { timeout: 8000 });
     expect(screen.queryByTestId('studio-ai-draft-notice')).toBeNull();
+  });
+});
+
+describe('beside a draft that could not be read, the header states and offers nothing about it (objectstack#41464)', () => {
+  const COUNTS = '1 object granted · 0 field overrides';
+  const header = () => screen.getByTestId('permission-detail-header');
+  const refuseDraftRead = (status: number) => {
+    clientImpl.getDraft = vi.fn(async () => {
+      throw Object.assign(new Error('no answer'), { status, code: status === 403 ? 'PERMISSION_DENIED' : undefined });
+    }) as unknown as typeof clientImpl.getDraft;
+  };
+  /** The refusal is on screen, and the page knows its set holds a draft. */
+  async function refusedPage() {
+    await screen.findByTestId('perm-draft-unreadable', undefined, { timeout: 8000 });
+    await act(async () => {
+      await Promise.all([...clientImpl.list.mock.results, ...clientImpl.listDrafts.mock.results].map((r) => r.value));
+    });
+  }
+
+  it.each([403, 502])('%s: no counts, no Discard draft, no "Edit name and label"', async (status) => {
+    clientImpl = makeClient([SET], draftOf('studio'));
+    refuseDraftRead(status);
+    mount(CUSTOM_PKG);
+    await refusedPage();
+    expect(header()).toHaveTextContent(SET);
+    expect(header()).not.toHaveTextContent(/granted|overrides/);
+    expect(screen.queryByTestId('access-discard-draft')).toBeNull();
+    expect(screen.queryByTestId('studio-detail-more')).toBeNull();
+  });
+
+  it('an AI draft whose re-read is refused offers neither Discard, and its notice goes', async () => {
+    clientImpl = makeClient([SET], draftOf('copilot'));
+    const page = (publishNonce: number) => (
+      <MemoryRouter>
+        <StudioPermissionSetPage packageId={CUSTOM_PKG} name={SET} publishNonce={publishNonce} />
+      </MemoryRouter>
+    );
+    const { rerender } = render(page(0));
+    // CONTROL: readable, the AI draft's notice carries its Discard.
+    await screen.findByTestId('studio-ai-draft-discard', undefined, { timeout: 8000 });
+    refuseDraftRead(403);
+    rerender(page(1));
+    await refusedPage();
+    expect(screen.queryByTestId('studio-ai-draft-notice')).toBeNull();
+    expect(screen.queryByTestId('access-discard-draft')).toBeNull();
+    expect(header()).not.toHaveTextContent(/granted|overrides/);
+  });
+
+  it('CONTROL: a readable draft shows the counts, Discard draft and the ⋯ menu', async () => {
+    clientImpl = makeClient([SET], draftOf('studio'));
+    mount(CUSTOM_PKG);
+    await screen.findByTestId('access-discard-draft', undefined, { timeout: 8000 });
+    expect(header()).toHaveTextContent(COUNTS);
+    expect(screen.getByTestId('studio-detail-more')).toBeInTheDocument();
   });
 });
 
