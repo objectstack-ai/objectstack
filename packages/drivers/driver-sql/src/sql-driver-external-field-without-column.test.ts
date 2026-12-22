@@ -86,10 +86,10 @@ for (const cell of [...DIALECT_CELLS, MSSQL_CELL, ORACLE_CELL]) {
 
       it('a filter by the field is refused, at every door that takes one', async () => {
         for (const where of [{ alpha: 'a-1' }, { $or: [{ alpha: { $contains: 'a' } }, { id: 'r1' }] }, { beta: { $ne: { $field: 'alpha' } } }]) {
-          expect(await refusalOf(() => driver.find('ext_field', { where } as any))).toMatchObject({ code: 'INVALID_FILTER', status: 400 });
-          expect(await refusalOf(() => driver.count('ext_field', { where } as any))).toMatchObject({ code: 'INVALID_FILTER', status: 400 });
-          await refusalOf(() => driver.updateMany('ext_field', { where } as any, { beta: 'x' }));
-          await refusalOf(() => driver.deleteMany('ext_field', { where } as any));
+          expect(await refusalOf(() => driver.find('ext_field', { where }))).toMatchObject({ code: 'INVALID_FILTER', status: 400 });
+          expect(await refusalOf(() => driver.count('ext_field', { where }))).toMatchObject({ code: 'INVALID_FILTER', status: 400 });
+          await refusalOf(() => driver.updateMany('ext_field', { where }, { beta: 'x' }));
+          await refusalOf(() => driver.deleteMany('ext_field', { where }));
         }
         expect(await stored()).toEqual(ROWS);
       });
