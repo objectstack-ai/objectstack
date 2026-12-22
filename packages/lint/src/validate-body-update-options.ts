@@ -200,7 +200,7 @@ function readBody(masked: string): BodyReading {
   for (let k = 0; k < masked.length; k++) {
     const closed = /[)\]}]/.test(masked[k]) ? open.pop() : undefined;
     if (closed !== undefined) closers[closed] = k;
-    around[k] = open.at(-1) ?? -1;
+    around[k] = open[open.length - 1] ?? -1;
     if (/[([{]/.test(masked[k])) open.push(k);
   }
   return { masked, around, closers, names: new Map() };
