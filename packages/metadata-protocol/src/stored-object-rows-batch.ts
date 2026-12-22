@@ -14,11 +14,19 @@
  * one batch (`applyConversionsToStoredItems`) and answers, for each row a move
  * touches (the parent that receives a value and the child that gives it), the
  * batch's item and notices. Every other row is absent from the answer, and the
- * door converts it one at a time, as before.
+ * door converts it one at a time, as before, unless the door asks for every
+ * object row (#42314 item 2): the boot hydration then serves each untouched
+ * object row the batch's own one-row result, so no row runs the chain twice.
  *
  * Rows are batched by `state`: a draft parent does not receive an active
  * child's values. Nothing here writes; the stored pass's `--apply` re-saves
  * both rows through the save door.
+ *
+ * Two object rows of one name in a state (#42314 item 1): a batch entry reads
+ * a parent as the first object of its name, so such a batch is read row by
+ * row instead ({@link objectRowsByPackage}): a child's values land on the row
+ * of the parent's name in the child's own package, and on no row where not
+ * exactly one is, with a notice saying so.
  *
  * Stored translation rows (#41414 PR 2b): the 19.1 entry
  * `field-title-keys-to-parent` moves a child FK's `relatedListTitle` /
@@ -27,7 +35,10 @@
  * the parent's `_relatedLists.<list>.label` / `_sections.<group>.label`. Where
  * the string goes is read off the object rows, so a translation row converts
  * with the object rows of its `state` BESIDE it (as context, never changed
- * here), and the batch answers each translation row a string moved off.
+ * here), and the batch answers each translation row a string moved off. A
+ * draft translation row also reads the active row of each object with no
+ * draft row (#42373 item 3), so a draft bundle beside active objects moves
+ * its strings rather than losing them.
  *
  * Stored page rows (#41948, ruling of record 7884700813): the 19 entry
  * `master-detail-amount-field-defaulted` writes the child column an
@@ -43,6 +54,7 @@
  */
 
 import {
+  ALL_CONVERSIONS,
   applyConversionsToStoredItem,
   applyConversionsToStoredItems,
   storedBatchConversionIds,
@@ -75,6 +87,27 @@ export interface StoredObjectBatchEntry {
    * where a move adds no TODO.
    */
   readonly todos?: readonly ConversionTodoNotice[];
+  /**
+   * [#42314 item 1] The notices of this row whose value moved onto no row,
+   * because two stored rows of the state carry the parent's name and none
+   * (or more than one) is of this row's package. Absent where there is none.
+   */
+  readonly unplaced?: ReadonlySet<ConversionNotice>;
+  /**
+   * [#42314 item 1] `false` for a row answered only for its
+   * {@link unplaced} notices: no value moved onto it or off it.
+   */
+  readonly moved?: false;
+  /**
+   * [#42314 item 2] `true` for a row no move touches, answered only where the
+   * door asks for every object row
+   * ({@link StoredObjectRowsBatchOptions.answerEveryObjectRow}): `item` and
+   * `notices` are the row's one-row conversion, exactly what
+   * `convertStoredItemDetailed` answers for it, taken from the batch's own
+   * run of the chain over the row. The door serves it as a one-row read
+   * (`serveStoredItemConversion`), never through {@link servedFromStoredBatch}.
+   */
+  readonly alone?: true;
 }
 
 /** A stored `sys_metadata` row, as the doors read it. */
@@ -83,6 +116,8 @@ interface StoredRowLike {
   readonly state?: unknown;
   readonly name?: unknown;
   readonly metadata?: unknown;
+  /** The package the row belongs to; `null` / absent for an environment row. */
+  readonly package_id?: unknown;
 }
 
 /** What a door tells the batch about the rows it reads. */
@@ -95,6 +130,15 @@ export interface StoredObjectRowsBatchOptions {
    * a row it skips. Absent, every object row is read.
    */
   readonly declinesObjectRow?: (name: string) => boolean;
+  /**
+   * [#42314 item 2] Answer every stored object row the batch reads, a row no
+   * move touches included ({@link StoredObjectBatchEntry.alone}), so the door
+   * serves each object row off the batch's one run of the chain instead of
+   * converting the untouched ones a second time alone. The boot hydration
+   * asks for it; the stored pass does not (it converts each row alone with
+   * its datasources for its report).
+   */
+  readonly answerEveryObjectRow?: boolean;
 }
 
 /**
@@ -136,22 +180,45 @@ export function storedObjectRowsBatch<R extends StoredRowLike>(
     into.set(state, batch);
   }
   const batchIds = new Set(storedBatchConversionIds());
-  for (const batch of batches.values()) {
-    const notices: ConversionNotice[][] = batch.map(() => []);
-    const moved = new Set<number>();
-    const items = applyConversionsToStoredItems('object', batch.map((b) => b.body), {
-      onNotice: (notice, indexes) => {
-        for (const i of indexes) notices[i]?.push(notice);
-        // A notice naming two rows is a move between them.
-        if (batchIds.has(notice.conversionId) && indexes.length > 1) for (const i of indexes) moved.add(i);
-      },
+  // Every entry of the chain but the batch entries: those run over a stack below.
+  const rest = ALL_CONVERSIONS.map((c) => c.id).filter((id) => !batchIds.has(id));
+  for (const [state, batch] of batches) {
+    // [#42314 item 2] Each row runs the chain without the batch entries once;
+    // the moves below and every row's one-row answer read that one run.
+    const rowNotices: ConversionNotice[][] = batch.map(() => []);
+    const perRow = batch.map((b, i) => applyConversionsToStoredItem('object', b.body, {
+      excludeConversionIds: [...batchIds],
+      onNotice: (n) => rowNotices[i].push(n),
+    }));
+    // #42314 item 1: a batch entry takes the first object of a name, which
+    // need not be the row the child belongs beside.
+    const answered = hasSameNamedRows(batch)
+      ? objectRowsByPackage(batch, state, perRow, rowNotices, rest)
+      : objectRowsAsOneStack(batch, perRow, rowNotices, rest);
+    for (const [row, entry] of answered) out.set(row, entry);
+    if (!options.answerEveryObjectRow) continue;
+    batch.forEach((b, i) => {
+      if (answered.has(b.row)) return;
+      // The batch entries over the row alone, as the one-row seam runs them
+      // (after every other entry: `storedBatchConversionIds`), so the answer
+      // is the one-row conversion's, item and notices in order.
+      const notices = [...rowNotices[i]];
+      const [item] = applyConversionsToStoredItems('object', [perRow[i]], {
+        excludeConversionIds: rest,
+        onNotice: (n) => notices.push(n),
+      });
+      out.set(b.row, { item, notices, alone: true });
     });
-    for (const i of moved) out.set(batch[i].row, { item: items[i], notices: notices[i] });
   }
   for (const [state, batch] of translationBatches) {
-    // No object row of the state: no string can move, and the one-row
-    // conversion deletes the retired keys as the batch would.
-    const objects = batches.get(state)?.map((b) => b.body) ?? [];
+    // #42373 item 3: a draft translation row reads the object rows it would
+    // be published beside — its own state's rows, and the active row of every
+    // object with no row of its state — so a draft bundle beside active object
+    // rows moves its strings instead of losing them. An active row reads only
+    // the active rows: a draft object is not what it translates.
+    const objects = translationContextObjects(batches, state);
+    // No object row to read: no string can move, and the one-row conversion
+    // deletes the retired keys as the batch would.
     if (objects.length === 0) continue;
     const notices: ConversionNotice[][] = batch.map(() => []);
     const moved = new Set<number>();
@@ -197,6 +264,235 @@ export function storedObjectRowsBatch<R extends StoredRowLike>(
   return out;
 }
 
+type BatchRow<R> = { readonly row: R; readonly body: Record<string, unknown> };
+
+/**
+ * The object rows of one state's batch, each name carried by one row, as one
+ * stack: the batch entries run once over every row's chain result
+ * (`perRow`, its notices `rowNotices`), and a notice naming two rows is a
+ * move between them. Answers the rows a move touches.
+ */
+function objectRowsAsOneStack<R extends StoredRowLike>(
+  batch: ReadonlyArray<BatchRow<R>>,
+  perRow: readonly unknown[],
+  rowNotices: ReadonlyArray<readonly ConversionNotice[]>,
+  rest: readonly string[],
+): Map<R, StoredObjectBatchEntry> {
+  const batchIds = new Set(storedBatchConversionIds());
+  const notices: ConversionNotice[][] = rowNotices.map((n) => [...n]);
+  const moved = new Set<number>();
+  const items = applyConversionsToStoredItems('object', perRow, {
+    excludeConversionIds: rest,
+    onNotice: (notice, indexes) => {
+      for (const i of indexes) notices[i]?.push(notice);
+      // A notice naming two rows is a move between them.
+      if (batchIds.has(notice.conversionId) && indexes.length > 1) for (const i of indexes) moved.add(i);
+    },
+  });
+  const out = new Map<R, StoredObjectBatchEntry>();
+  for (const i of moved) out.set(batch[i].row, { item: items[i], notices: notices[i] });
+  return out;
+}
+
+const isBody = (item: unknown): item is Record<string, unknown> =>
+  item != null && typeof item === 'object' && !Array.isArray(item);
+
+/** The name a batch entry reads a stored object row by: its body's. */
+const objectNameOf = (b: BatchRow<StoredRowLike>): string => String(b.body.name ?? b.row.name ?? '');
+
+/** Do two object rows of one batch carry one name? */
+function hasSameNamedRows(batch: ReadonlyArray<BatchRow<StoredRowLike>>): boolean {
+  const seen = new Set<string>();
+  for (const b of batch) {
+    const name = objectNameOf(b);
+    if (seen.has(name)) return true;
+    seen.add(name);
+  }
+  return false;
+}
+
+/** The package a row belongs to, as a key: `''` for a row of no package. */
+const packageKeyOf = (row: StoredRowLike): string =>
+  typeof row.package_id === 'string' ? row.package_id : '';
+
+/** A one-line list of the packages of rows, for a notice. */
+const packagesText = (rows: ReadonlyArray<StoredRowLike>): string =>
+  rows.map((r) => (packageKeyOf(r) === '' ? 'no package' : `'${packageKeyOf(r)}'`)).join(', ');
+
+/** A field of a stored object body that names another object: `[field, reference]`. */
+function relationshipsOf(body: unknown): Array<[string, string]> {
+  if (!isBody(body) || !isBody(body.fields)) return [];
+  const out: Array<[string, string]> = [];
+  for (const [field, def] of Object.entries(body.fields)) {
+    if (isBody(def) && RELATIONSHIP_TYPES.has(def.type) && typeof def.reference === 'string') out.push([field, def.reference]);
+  }
+  return out;
+}
+
+/** A batch notice about a key of a field of the row at the head of a stack: `objects[0].fields.FIELD.KEY`. */
+const HEAD_FIELD_KEY = /^objects\[0\]\.fields\.([^.]+)\.[^.]+$/;
+
+/**
+ * The `reference` a stack member's relationship is rewritten to where the rule
+ * did not choose the stack's row as its parent: no object carries it (an object
+ * name is snake_case), so a batch entry finds no parent for it in the stack and
+ * the member's keys move onto no row. Only a member is rewritten, never the
+ * row whose item is answered, and the notices about a member are not read.
+ */
+const NO_PARENT_IN_STACK = '#not-this-row';
+
+/**
+ * A stack member `body` with each relationship whose parent the rule did not
+ * choose as the stack's row pointed at no object ({@link NO_PARENT_IN_STACK}):
+ * `keep(field, reference)` says which it chose.
+ */
+function withRelationshipsKept(body: unknown, keep: (field: string, reference: string) => boolean): unknown {
+  if (!isBody(body) || !isBody(body.fields)) return body;
+  let fields: Record<string, unknown> | undefined;
+  for (const [field, reference] of relationshipsOf(body)) {
+    if (keep(field, reference)) continue;
+    fields ??= { ...body.fields };
+    fields[field] = { ...(body.fields[field] as Record<string, unknown>), reference: NO_PARENT_IN_STACK };
+  }
+  return fields ? { ...body, fields } : body;
+}
+
+/**
+ * [#42314 item 1] The object rows of one state's batch, two of which carry
+ * one name, converted so each relationship is read against the right row.
+ *
+ * A batch entry reads a child's parent as the first object of the parent's
+ * name in its stack. Where two stored rows of the state carry that name, the
+ * first need not be the row the child belongs beside. So the parent of a
+ * child's relationship is the one row of the name where only one carries it;
+ * where several do, the one of the child's own package; and where none or
+ * more than one of them is of that package, no row: the value moves onto
+ * neither, and the notice says why.
+ *
+ * Each row has converted once through the chain without the batch entries
+ * (`perRow`, its notices `rowNotices`); the batch entries then run twice for
+ * each row `j`. First over `j` and the parents of its relationships: what
+ * moves off `j`. Then over that result and the children whose relationship's
+ * parent is `j`: what moves onto `j`. In both stacks a member's relationship
+ * reaches `j` only where the rule chose `j` as its parent; every other
+ * relationship of a member points at no object. So a parent that refers back
+ * to its child, or a same-named row the rule refused, never receives a value
+ * through the stack built for it, and a child's own relationship never lands
+ * on a member the rule did not choose.
+ * Answers the rows a move touches, as {@link storedObjectRowsBatch} does, and
+ * a child whose value moved onto no row for the reason above.
+ */
+function objectRowsByPackage<R extends StoredRowLike>(
+  batch: ReadonlyArray<BatchRow<R>>,
+  state: string,
+  perRow: readonly unknown[],
+  rowNotices: ReadonlyArray<readonly ConversionNotice[]>,
+  // Only the batch entries run over a stack below: every row already took the rest of the chain.
+  rest: readonly string[],
+): Map<R, StoredObjectBatchEntry> {
+  const named = new Map<string, number[]>();
+  batch.forEach((b, i) => {
+    if (!isBody(perRow[i])) return;
+    const name = objectNameOf({ row: b.row, body: perRow[i] as Record<string, unknown> });
+    named.set(name, [...(named.get(name) ?? []), i]);
+  });
+  /** The parent row of a relationship of row `i` to `reference`; `undefined` for none. */
+  const parentOf = (i: number, reference: string): number | undefined => {
+    const rows = named.get(reference) ?? [];
+    if (rows.length <= 1) return rows[0];
+    const own = rows.filter((j) => packageKeyOf(batch[j].row) === packageKeyOf(batch[i].row));
+    return own.length === 1 ? own[0] : undefined;
+  };
+  const parents = batch.map(() => new Set<number>());
+  const children = batch.map(() => new Set<number>());
+  /** Row `i`'s relationships to a name several rows carry, with no row of `i`'s package among them: field → name. */
+  const unplacedFields = batch.map(() => new Map<string, string>());
+  batch.forEach((_, i) => {
+    for (const [field, reference] of relationshipsOf(perRow[i])) {
+      const parent = parentOf(i, reference);
+      if (parent !== undefined) {
+        parents[i].add(parent);
+        children[parent].add(i);
+      } else if ((named.get(reference)?.length ?? 0) > 1) {
+        unplacedFields[i].set(field, reference);
+      }
+    }
+  });
+  const out = new Map<R, StoredObjectBatchEntry>();
+  batch.forEach((b, i) => {
+    if (!isBody(perRow[i])) return;
+    const notices = [...rowNotices[i]];
+    const unplaced = new Set<ConversionNotice>();
+    let moved = false;
+    /**
+     * The batch entries over `i` at the head of a stack of `members`, read only
+     * for what reaches `i`; `delivers` says whether a member's relationship may.
+     */
+    const runFor = (head: unknown, members: readonly number[], delivers: boolean): unknown => {
+      const stack = [head, ...members.map((j) => withRelationshipsKept(
+        perRow[j],
+        (_, reference) => delivers && parentOf(j, reference) === i,
+      ))];
+      const [item] = applyConversionsToStoredItems('object', stack, {
+        excludeConversionIds: rest,
+        onNotice: (notice, indexes) => {
+          if (!indexes.includes(0)) return;
+          if (indexes.length > 1) {
+            moved = true;
+            notices.push(notice);
+            return;
+          }
+          const match = HEAD_FIELD_KEY.exec(notice.path);
+          const parent = match ? unplacedFields[i].get(match[1]) : undefined;
+          if (parent === undefined) {
+            notices.push(notice);
+            return;
+          }
+          const carriers = (named.get(parent) ?? []).map((j) => batch[j].row);
+          const why = `${carriers.length} stored ${state} object rows are named '${parent}' (packages: `
+            + `${packagesText(carriers)}), and not exactly one of them is of this row's package `
+            + `(${packagesText([b.row])}), so the value moved onto none of them`;
+          const to = notice.to.startsWith('(') && notice.to.endsWith(')')
+            ? `${notice.to.slice(0, -1)}; ${why})`
+            : `${notice.to} (${why})`;
+          const said = { ...notice, to, message: notice.message.replace(`→ '${notice.to}'`, `→ '${to}'`) };
+          unplaced.add(said);
+          notices.push(said);
+        },
+      });
+      return item;
+    };
+    // What moves off `i`: its parents beside it, none of which carries the name
+    // of a relationship of `i` the rule placed nowhere (each parent's name is one
+    // the rule placed). No parent delivers here: one whose relationship the rule
+    // placed on `i` is a child of `i` below, so its value lands once.
+    const off = runFor(perRow[i], [...parents[i]].filter((j) => j !== i && isBody(perRow[j])).sort((x, y) => x - y), false);
+    // What moves onto `i`: every key `i` gives has left it above, so a child
+    // carrying a name `i` refers to receives nothing here.
+    const item = runFor(off, [...children[i]].filter((j) => j !== i && isBody(perRow[j])).sort((x, y) => x - y), true);
+    if (moved) out.set(b.row, { item, notices, ...(unplaced.size > 0 ? { unplaced } : {}) });
+    else if (unplaced.size > 0) out.set(b.row, { item, notices, unplaced, moved: false });
+  });
+  return out;
+}
+
+/**
+ * The object bodies a translation row of `state` converts beside (#42373 item
+ * 3): the rows of its state, then, for a state other than `active`, the
+ * active row of each object name no row of the state carries.
+ */
+function translationContextObjects(
+  batches: ReadonlyMap<string, ReadonlyArray<{ row: StoredRowLike; body: Record<string, unknown> }>>,
+  state: string,
+): Record<string, unknown>[] {
+  const own = batches.get(state) ?? [];
+  if (state === 'active') return own.map((b) => b.body);
+  const nameOf = (b: { row: StoredRowLike; body: Record<string, unknown> }) => String(b.row.name ?? b.body.name ?? '');
+  const shadowed = new Set(own.map(nameOf));
+  const active = (batches.get('active') ?? []).filter((b) => !shadowed.has(nameOf(b)));
+  return [...own, ...active].map((b) => b.body);
+}
+
 /**
  * The served body of a row the batch answers, with each notice warned; the
  * remedy names the stored pass only, since a Studio save reads one row and
@@ -208,7 +504,8 @@ export function servedFromStoredBatch<R extends StoredRowLike>(
   row: R,
 ): unknown {
   const entry = batch.get(row);
-  if (!entry) return undefined;
+  // [#42314 item 2] A row no move touches is a one-row read: `serveStoredItemConversion`.
+  if (!entry || entry.alone) return undefined;
   const singular = pluralToSingular(String(row.type ?? ''));
   const translation = singular === 'translation';
   if (singular === 'page') {
@@ -231,6 +528,17 @@ export function servedFromStoredBatch<R extends StoredRowLike>(
     return withDeclaredPageTypeDefault(singular, entry.item);
   }
   for (const n of entry.notices) {
+    if (!translation && (entry.moved === false || entry.unplaced?.has(n))) {
+      // [#42314 item 1] Nothing moved onto another row for this notice.
+      console.warn(
+        `[Protocol] stored object/${String(row.name ?? '<unnamed>')} carries a pre-protocol shape; ${n.message} `
+        + `The row itself is unchanged: run "os migrate meta --stored --apply" over every type (no --type) to `
+        + `persist it.${entry.unplaced?.has(n)
+          ? ' Then write the value on the parent row the registry serves, through its own save.'
+          : ''}`,
+      );
+      continue;
+    }
     console.warn(
       translation
         ? `[Protocol] stored translation/${String(row.name ?? '<unnamed>')} carries a pre-protocol shape; `

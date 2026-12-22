@@ -9,7 +9,7 @@
  */
 
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { initRuntimeConfig, getRuntimeConfig, getPlatformStage, getProductName, isDefaultProductName, isAiStudioEnabled, isMarketplaceEnabled, isStorageUsageServed, isSingleAppSwitcherHidden, isCodeProjectRuntime, getClientErrorReporting, getUpgradeUrl, getCloudHomeUrl, resetRuntimeConfigForTesting } from './runtime-config.js';
+import { initRuntimeConfig, getRuntimeConfig, getPlatformStage, getProductName, isDefaultProductName, isAiStudioEnabled, isMarketplaceEnabled, isStorageUsageServed, isSingleAppSwitcherHidden, isViewerTimeZoneDeclared, isCodeProjectRuntime, getClientErrorReporting, getUpgradeUrl, getCloudHomeUrl, resetRuntimeConfigForTesting } from './runtime-config.js';
 
 function mockConfig(features: Record<string, unknown>) {
     vi.stubGlobal('fetch', vi.fn(async () => ({
@@ -277,6 +277,43 @@ describe('runtime-config hideSingleAppSwitcher (objectui#12913)', () => {
         mockPayload({ singleEnvironment: false });
         await initRuntimeConfig();
         expect(isSingleAppSwitcherHidden()).toBe(false);
+    });
+});
+
+describe('runtime-config viewerTimeZone (objectstack#42495)', () => {
+    it('is OFF before init', () => {
+        resetRuntimeConfigForTesting();
+        expect(getRuntimeConfig().viewerTimeZone).toBe(false);
+        expect(isViewerTimeZoneDeclared()).toBe(false);
+    });
+
+    it('is ON when the host sends the literal true', async () => {
+        mockPayload({ viewerTimeZone: true });
+        await initRuntimeConfig();
+        expect(getRuntimeConfig().viewerTimeZone).toBe(true);
+        expect(isViewerTimeZoneDeclared()).toBe(true);
+    });
+
+    it.each([
+        ['absent (every workspace and environment console)', { singleEnvironment: true }],
+        ['false', { viewerTimeZone: false }],
+        ["the string 'true'", { viewerTimeZone: 'true' }],
+        ['a zone name', { viewerTimeZone: 'Asia/Shanghai' }],
+        ['nested under features, where it is not read', { features: { viewerTimeZone: true } }],
+    ])('is OFF when the key is %s', async (_label, payload) => {
+        mockPayload(payload);
+        await initRuntimeConfig();
+        expect(isViewerTimeZoneDeclared()).toBe(false);
+    });
+
+    it('withdraws it when a later fetch no longer serves it', async () => {
+        mockPayload({ viewerTimeZone: true });
+        await initRuntimeConfig();
+        expect(isViewerTimeZoneDeclared()).toBe(true);
+
+        mockPayload({ singleEnvironment: false });
+        await initRuntimeConfig();
+        expect(isViewerTimeZoneDeclared()).toBe(false);
     });
 });
 

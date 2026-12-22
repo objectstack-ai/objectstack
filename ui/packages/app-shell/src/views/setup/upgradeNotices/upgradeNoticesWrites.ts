@@ -24,6 +24,16 @@
  * A widening the set door still asks to confirm is answered with
  * `confirmWidening: true` only after the page asked the administrator
  * (`asksConfirmation`).
+ *
+ * 「保持我的设置」 (`keepRow`, ruling 7910347415) keeps a whole row as it is
+ * in force, through the same doors, and changes no value:
+ *
+ *  - a default visibility → the object door with `{ acknowledge: true }`;
+ *  - a permission set → the set door with the set as it is in force and
+ *    `acknowledge: true` (and `confirmWidening: true`: the page asked first,
+ *    and a kept wider cell is the widening the administrator confirmed);
+ *  - a position → the position door with the row's own lists, unchanged: the
+ *    door writes the row again under the app's current version.
  */
 
 import { createAuthenticatedFetch } from '@object-ui/auth';
@@ -31,12 +41,13 @@ import { actionErrorDetail } from '@object-ui/core';
 import { apiBase } from '../../../utils/apiBase.js';
 import { DEFAULT_VISIBILITY_PATH } from '../accessOverview/accessOverviewModel.js';
 import {
+  adjustableContentOf,
   adjustmentOf,
   appDefinitionOf,
   inForceDefinitionOf,
   withCellRestored,
 } from '../permission-sets/permissionSetAdjustment.js';
-import { submitAdjustment } from '../permission-sets/permissionSetAdjustmentWrites.js';
+import { adjustmentDoorUrl, submitAdjustment } from '../permission-sets/permissionSetAdjustmentWrites.js';
 import type { ServedPermissionSetUsage, SetDefinition } from '../permission-sets/permissionSetsModel.js';
 import { refusalSentence, submitPositionAdjustment } from '../positions/positionWrites.js';
 import {
@@ -46,6 +57,7 @@ import {
   positionListsWithout,
   readFindingsAnswer,
   setCellOf,
+  type AdjustmentRowRef,
   type PositionLists,
   type UpgradeFinding,
   type UpgradeFindingsAnswer,
@@ -143,7 +155,7 @@ async function clearDefaultVisibility(object: string, io: NoticeWriteIo): Promis
 }
 
 /** The served set of the app the finding names. */
-function servedSet(f: UpgradeFinding, io: NoticeWriteIo): ServedPermissionSetUsage | undefined {
+function servedSet(f: { name: string; package: string }, io: NoticeWriteIo): ServedPermissionSetUsage | undefined {
   return io.sets.find((s) => s.name === f.name && s._packageId === f.package)
     ?? io.sets.find((s) => s.name === f.name && (s._packageId === undefined || s._packageId === null));
 }
@@ -216,4 +228,48 @@ async function positionAction(f: UpgradeFinding, action: UpgradeNoticeAction, io
   const current = positionListsOf(await io.readPositionRow(f.name, io.pairOf(f.package)));
   if (!current) return { kind: 'refused', message: '' };
   return submitLists(f.name, positionListsWithout(current, cell), io);
+}
+
+// ─── 「保持我的设置」 ───────────────────────────────────────────────────────────
+
+/** Keep one adjustment row as it is in force: every cell stays, the row is recorded under the app's current version. */
+export async function keepRow(row: AdjustmentRowRef, io: NoticeWriteIo): Promise<NoticeActionOutcome> {
+  try {
+    if (row.type === 'object_extension') return await keepDefaultVisibility(row.name, io);
+    if (row.type === 'permission_extension') return await keepSet(row, io);
+    const current = positionListsOf(await io.readPositionRow(row.name, io.pairOf(row.package)));
+    if (!current) return { kind: 'refused', message: '' };
+    return await submitLists(row.name, current, io);
+  } catch (error) {
+    return { kind: 'refused', message: refusalSentence(error) || String(error) };
+  }
+}
+
+async function putJson(url: string, body: unknown, io: NoticeWriteIo): Promise<NoticeActionOutcome> {
+  const fetchImpl = io.fetchImpl ?? defaultFetch;
+  const res = await fetchImpl(url, {
+    method: 'PUT',
+    credentials: 'include',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const json = await readJson(res);
+  if (res.ok && !(isRecord(json) && json.success === false)) return { kind: 'done' };
+  return { kind: 'refused', message: actionErrorDetail(json, io.fallback(res.status)) };
+}
+
+function keepDefaultVisibility(object: string, io: NoticeWriteIo): Promise<NoticeActionOutcome> {
+  return putJson(`${apiBase()}${DEFAULT_VISIBILITY_PATH}/${encodeURIComponent(object)}`, { acknowledge: true }, io);
+}
+
+async function keepSet(row: AdjustmentRowRef, io: NoticeWriteIo): Promise<NoticeActionOutcome> {
+  const served = servedSet(row, io);
+  if (!served) return { kind: 'refused', message: '' };
+  const inForce = inForceDefinitionOf(served, adjustmentOf(served));
+  // ⛔ Only the keys the request declares; the door refuses any other.
+  return putJson(
+    adjustmentDoorUrl(row.name, row.package),
+    { permissionSet: adjustableContentOf(inForce), confirmWidening: true, acknowledge: true },
+    io,
+  );
 }

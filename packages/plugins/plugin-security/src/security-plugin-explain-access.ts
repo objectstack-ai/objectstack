@@ -490,6 +490,9 @@ async function explainForCallerSettledOnce(
       getObjectSecurityMeta: (o: string) => this.getObjectSecurityMeta(o),
       requiredCaps: (meta: any, engineOp: string) => requiredCapsForOperation(meta, engineOp),
       computeRlsFilter: (sets, o, engineOp, c) => this.computeRlsFilter(sets as any, o, engineOp, c),
+      // [#42596] The collection the read door compiles Layer 1 from, so the
+      // rls layer names the sets whose row rules narrow the read.
+      collectRowRules: (sets, o, engineOp, c) => this.collectRLSPolicies(sets as any, o, engineOp, (c?.positions ?? []) as string[], c),
       getFieldMask: (sets, o, fieldRequired) => {
         let fp = this.permissionEvaluator.getFieldPermissions(o, sets as any);
         fp = this.foldFieldRequiredPermissions(fp, fieldRequired, sets as any);

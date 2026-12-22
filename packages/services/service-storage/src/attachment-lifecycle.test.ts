@@ -430,8 +430,8 @@ describe('createSysFileReapGuard', () => {
     // ONE tombstoned row in ⇒ exactly ONE irreversible byte delete: the count IS
     // the contract for a sweep that re-runs, and `toHaveBeenCalledWith` alone is
     // satisfied by a repeat just as well as by a single call (#15607).
-    expect(s.delete).toHaveBeenCalledTimes(1);
-    expect(s.delete).toHaveBeenCalledWith('attachments/f1.bin');
+    // The source's bytes, then its preview PDF copy — and nothing else.
+    expect((s.delete as ReturnType<typeof vi.fn>).mock.calls).toEqual([['attachments/f1.bin'], ['_derived/preview/f1.pdf']]);
     expect(confirmed).toEqual(['f1']);
   });
 
@@ -482,8 +482,8 @@ describe('createSysFileReapGuard', () => {
 
     // One released field file, one open gate ⇒ exactly one byte delete; a second
     // call would be a re-reap of a key already gone (#15607).
-    expect(s.delete).toHaveBeenCalledTimes(1);
-    expect(s.delete).toHaveBeenCalledWith('user/f1.png');
+    // The source's bytes, then its preview PDF copy — and nothing else.
+    expect((s.delete as ReturnType<typeof vi.fn>).mock.calls).toEqual([['user/f1.png'], ['_derived/preview/f1.pdf']]);
     expect(confirmed).toEqual(['f1']);
   });
 
@@ -554,8 +554,8 @@ describe('createSysFileReapGuard', () => {
     ]);
 
     expect(confirmed).toEqual(['a1']);
-    expect(s.delete).toHaveBeenCalledTimes(1);
-    expect(s.delete).toHaveBeenCalledWith('attachments/a1.bin');
+    // The source's bytes, then its preview PDF copy — and nothing else.
+    expect((s.delete as ReturnType<typeof vi.fn>).mock.calls).toEqual([['attachments/a1.bin'], ['_derived/preview/a1.pdf']]);
   });
 
   it('reads the gate once per sweep batch', async () => {
@@ -583,8 +583,8 @@ describe('createSysFileReapGuard', () => {
     ]);
 
     // Best-effort cleanup of ONE abandoned upload — exactly one delete (#15607).
-    expect(s.delete).toHaveBeenCalledTimes(1);
-    expect(s.delete).toHaveBeenCalledWith('user/p1.bin');
+    // The source's bytes, then its preview PDF copy — and nothing else.
+    expect((s.delete as ReturnType<typeof vi.fn>).mock.calls).toEqual([['user/p1.bin'], ['_derived/preview/p1.pdf']]);
     expect(confirmed).toEqual(['p1']);
   });
 
@@ -665,8 +665,8 @@ describe('[#33125] createSysFileReapGuard — an upload-link file no record took
 
   it('never held, past its claim window, gate open: the bytes go and the row is confirmed', async () => {
     const { confirmed, s, engine } = await run(stamped());
-    expect(s.delete).toHaveBeenCalledTimes(1);
-    expect(s.delete).toHaveBeenCalledWith('user/u1.pdf');
+    // The source's bytes, then its preview PDF copy — and nothing else.
+    expect((s.delete as ReturnType<typeof vi.fn>).mock.calls).toEqual([['user/u1.pdf'], ['_derived/preview/u1.pdf']]);
     expect(confirmed).toEqual(['u1']);
     expect(engine.updates).toEqual([]);
   });

@@ -40,6 +40,17 @@ export interface LocalizationValue {
    * `undefined`.
    */
   timezone?: string;
+  /**
+   * The organization's zone as the server resolves it: the zone for a value
+   * that must match what the server stores or computes (a pre-filled time-zone
+   * field, the day an exchange rate is taken on), never for drawing a time.
+   *
+   * It is the same zone as {@link timezone} unless the host shows each viewer
+   * their own (`viewerTimeZone`, objectstack#42495); that host states the key,
+   * `undefined` while the served zone is not known yet. A provider value
+   * without the key reads back {@link timezone}.
+   */
+  organizationTimezone?: string;
 }
 
 const LocalizationCtx = React.createContext<LocalizationValue>({});
@@ -72,10 +83,19 @@ export function LocalizationProvider({
   }, [timezone]);
   const appliedZone = React.useSyncExternalStore(subscribeDisplayTimeZone, getDisplayTimeZone, getDisplayTimeZone);
 
+  // The KEY decides, not its value: a host that shows another zone must not have
+  // that zone read as the organization's before the served one arrives.
+  const organizationZone = 'organizationTimezone' in value ? value.organizationTimezone : appliedZone;
+
   // Stable identity unless the resolved values actually change.
   const memo = React.useMemo<LocalizationValue>(
-    () => ({ currency: value.currency, locale: value.locale, timezone: appliedZone }),
-    [value.currency, value.locale, appliedZone],
+    () => ({
+      currency: value.currency,
+      locale: value.locale,
+      timezone: appliedZone,
+      organizationTimezone: organizationZone,
+    }),
+    [value.currency, value.locale, appliedZone, organizationZone],
   );
   return <LocalizationCtx.Provider value={memo}>{children}</LocalizationCtx.Provider>;
 }

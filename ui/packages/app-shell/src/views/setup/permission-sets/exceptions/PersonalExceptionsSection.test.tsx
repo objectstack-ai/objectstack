@@ -10,7 +10,8 @@
  *  - a row the platform maintains is listed as granted by the system, offers
  *    no write and is not counted;
  *  - 给某个人单独开 requires a person, an end and a reason (said inline, never
- *    an alert) and writes them; a person's ended row is removed first;
+ *    an alert) and writes them; a person's ended row is replaced in one
+ *    atomic batch, and a refused batch leaves it as it was;
  *  - 补填到期 updates the row's end; 提前结束 asks, then sets the end to now
  *    (an update, never a delete); Cancel writes nothing;
  *  - a refused write is said in the server's words, a concurrent change
@@ -98,6 +99,16 @@ const adapter = {
   }),
   delete: vi.fn(async (_object: string, id: string) => {
     rows = rows.filter((r) => r.id !== id);
+    return {};
+  }),
+  // The cross-object `POST /batch`: every op commits, or none does.
+  batchTransaction: vi.fn(async (ops: { object: string; action: string; id?: string; data?: Row }[]) => {
+    if (writeRefusal) throw writeRefusal;
+    let next = rows.filter((r) => !ops.some((o) => o.action === 'delete' && o.id === r.id));
+    for (const o of ops.filter((op) => op.action === 'create')) {
+      next = [...next, { id: `ups_${nextId++}`, organization_id: 'org_1', granted_by: 'u_9', created_at: new Date(NOW).toISOString(), ...o.data }];
+    }
+    rows = next;
     return {};
   }),
 };
@@ -232,7 +243,7 @@ describe('the rows', () => {
   });
 
   it('says a refused read in the server’s words, never as empty, and retries', async () => {
-    readRefusal = Object.assign(new Error('Permission denied: sys_user_permission_set'), { code: 'PERMISSION_DENIED' });
+    readRefusal = Object.assign(new Error('Store unreachable: sys_user_permission_set'), { code: 'SERVICE_UNAVAILABLE', httpStatus: 503 });
     await mount();
     expect(screen.getByTestId('permission-set-exceptions-read-failed')).toHaveTextContent('sys_user_permission_set');
     expect(screen.queryByTestId('permission-set-exceptions-empty')).toBeNull();
@@ -305,25 +316,38 @@ describe('adding an exception', () => {
     expect(shownUsers()).toContain('u_5');
   });
 
-  it('removes the person’s ended row before writing the fresh one', async () => {
+  it('re-adds a person whose row has ended in one atomic batch: the ended row goes and the new one lands (objectstack#42597)', async () => {
     await openAdd();
     fireEvent.click(screen.getAllByTestId('permission-set-exceptions-add-option').find((o) => o.getAttribute('data-user') === 'u_4')!);
     fireEvent.change(screen.getByTestId('permission-set-exceptions-add-reason'), { target: { value: 'Back again' } });
     fireEvent.click(screen.getByTestId('permission-set-exceptions-add-submit'));
-    await waitFor(() => expect(adapter.create).toHaveBeenCalled());
-    expect(adapter.delete).toHaveBeenCalledWith('sys_user_permission_set', 'ups_4');
-    expect(adapter.delete.mock.invocationCallOrder[0]).toBeLessThan(adapter.create.mock.invocationCallOrder[0]);
+    await waitFor(() => expect(adapter.batchTransaction).toHaveBeenCalledTimes(1));
+    expect(adapter.batchTransaction).toHaveBeenCalledWith([
+      { object: 'sys_user_permission_set', action: 'delete', id: 'ups_4' },
+      {
+        object: 'sys_user_permission_set',
+        action: 'create',
+        data: { user_id: 'u_4', permission_set: 'crm_sales_mgr', valid_until: expect.any(String), reason: 'Back again' },
+      },
+    ]);
+    expect(adapter.delete).not.toHaveBeenCalled();
+    expect(adapter.create).not.toHaveBeenCalled();
+    await waitFor(() => expect(shownUsers()).toContain('u_4'));
+    expect(rows.some((r) => r.id === 'ups_4')).toBe(false);
   });
 
-  it('a create refused after the ended row was removed says the old record is gone (L2 N3)', async () => {
+  it('a refused re-add batch leaves the ended row as it was, and says nothing was changed (objectstack#42597)', async () => {
     await openAdd();
     fireEvent.click(screen.getAllByTestId('permission-set-exceptions-add-option').find((o) => o.getAttribute('data-user') === 'u_4')!);
     fireEvent.change(screen.getByTestId('permission-set-exceptions-add-reason'), { target: { value: 'Back again' } });
+    const ended = { ...rows.find((r) => r.id === 'ups_4') };
     writeRefusal = Object.assign(new Error('Permission denied: create sys_user_permission_set'), { code: 'PERMISSION_DENIED' });
     fireEvent.click(screen.getByTestId('permission-set-exceptions-add-submit'));
-    await waitFor(() => expect(screen.getByTestId('permission-set-exceptions-add-error')).toHaveTextContent('already removed'));
+    await waitFor(() => expect(screen.getByTestId('permission-set-exceptions-add-error')).toHaveTextContent('Nothing was changed'));
     expect(screen.getByTestId('permission-set-exceptions-add-error')).toHaveTextContent('Permission denied: create sys_user_permission_set');
-    expect(adapter.delete).toHaveBeenCalledWith('sys_user_permission_set', 'ups_4');
+    expect(adapter.delete).not.toHaveBeenCalled();
+    expect(adapter.create).not.toHaveBeenCalled();
+    expect(rows.find((r) => r.id === 'ups_4')).toEqual(ended);
   });
 
   it('a create refused with no row removed is the plain refusal', async () => {
@@ -333,7 +357,7 @@ describe('adding an exception', () => {
     writeRefusal = Object.assign(new Error('Permission denied'), { code: 'PERMISSION_DENIED' });
     fireEvent.click(screen.getByTestId('permission-set-exceptions-add-submit'));
     await waitFor(() => expect(screen.getByTestId('permission-set-exceptions-add-error')).toHaveTextContent('Not saved: Permission denied'));
-    expect(screen.getByTestId('permission-set-exceptions-add-error')).not.toHaveTextContent('already removed');
+    expect(screen.getByTestId('permission-set-exceptions-add-error')).not.toHaveTextContent('Nothing was changed');
   });
 
   it('refuses, in a sentence, an add that would delete an ended row the platform maintains, and writes nothing', async () => {
@@ -439,13 +463,44 @@ describe('a caller who may not write the rows', () => {
     );
   });
 
-  it('whose read is refused too sees only the refusal, never "you can view"', async () => {
+  it('whose read is refused too sees one line that the exceptions are not shown, never "you can view"', async () => {
     grants.write = false;
     readRefusal = Object.assign(new Error('Permission denied: sys_user_permission_set'), { code: 'PERMISSION_DENIED' });
     await mount();
-    expect(screen.getByTestId('permission-set-exceptions-read-failed')).toBeInTheDocument();
+    expect(screen.getByTestId('permission-set-exceptions-not-shown')).toBeInTheDocument();
     expect(screen.queryByTestId('permission-set-exceptions-read-only')).toBeNull();
     expect(screen.queryByTestId('permission-set-exceptions-add')).toBeNull();
+  });
+});
+
+/**
+ * objectstack#42594 — a read-only admin (no read on the grant rows) is told the
+ * exceptions are not shown, as the access overview says it, and the title
+ * carries no count: never 「个人例外（0）」 for a count nobody measured.
+ */
+describe('[#42594] a read refused for the caller\'s authority', () => {
+  for (const [loc, title, line] of [
+    ['en', 'Personal exceptions', 'Personal exceptions are not shown here: you cannot read grant records.'],
+    ['zh-CN', '个人例外', '这里没有显示个人例外：你无权查看授权记录。'],
+  ] as const) {
+    it(`titles the section with no count and says the exceptions are not shown, with no refusal and no retry (${loc})`, async () => {
+      locale.value = loc;
+      grants.write = false;
+      readRefusal = Object.assign(new Error('Permission denied: sys_user_permission_set'), { code: 'PERMISSION_DENIED', httpStatus: 403 });
+      await mount();
+      expect(screen.getByTestId('permission-set-exceptions-title').textContent).toBe(title);
+      expect(screen.getByTestId('permission-set-exceptions-not-shown')).toHaveTextContent(line);
+      expect(screen.queryByTestId('permission-set-exceptions-read-failed')).toBeNull();
+      expect(screen.queryByTestId('permission-set-exceptions-empty')).toBeNull();
+    });
+  }
+
+  it('a read that fails for another reason keeps the refusal and the retry, and still no count', async () => {
+    readRefusal = Object.assign(new Error('Service unavailable'), { code: 'SERVICE_UNAVAILABLE', httpStatus: 503 });
+    await mount();
+    expect(screen.getByTestId('permission-set-exceptions-read-failed')).toHaveTextContent('Service unavailable');
+    expect(screen.getByTestId('permission-set-exceptions-title').textContent).toBe('Personal exceptions');
+    expect(screen.queryByTestId('permission-set-exceptions-not-shown')).toBeNull();
   });
 });
 

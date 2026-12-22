@@ -51,8 +51,13 @@ const UPLOAD_SCOPE_LABELS: Record<UploadScope, string> = {
  * writes a fresh `key` and `committed`). A non-system create, the one write
  * that does not come from those writers, has its `key` dropped and starts
  * `pending`, so no file field can claim it. The declaration stays as it is.
+ *
+ * `preview_state` records the Office preview outcome (ready or failed, the
+ * failure's code, the converter version and the time), written by the preview
+ * door alone (`preview-door.ts`). A caller who could write it could mark a
+ * file as failed for everyone, or as ready with no PDF behind it.
  */
-export const SYS_FILE_STORAGE_OWNED_COLUMNS = ['key', 'mime_type', 'size', 'status', 'etag'] as const;
+export const SYS_FILE_STORAGE_OWNED_COLUMNS = ['key', 'mime_type', 'size', 'status', 'etag', 'preview_state'] as const;
 
 /**
  * The `sys_file` columns the file-reference lifecycle owns: which record and
@@ -262,6 +267,14 @@ export const SystemFile = ObjectSchema.create({
       maxLength: 64,
       description: 'Primary key of the record that last owned this file, after it let the file go',
       group: 'Field Reference',
+      readonly: true,
+    }),
+
+    // Storage-owned (SYS_FILE_STORAGE_OWNED_COLUMNS): the Office preview
+    // outcome, a JSON text written by the preview door (`preview-door.ts`).
+    preview_state: Field.text({
+      label: 'Preview State (JSON)',
+      description: 'Office preview outcome: ready or failed, the failure code, the converter version and when it was recorded',
       readonly: true,
     }),
 

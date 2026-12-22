@@ -52,7 +52,7 @@ import { SqlNotificationOutbox, DELIVERY_OBJECT } from './sql-outbox.js';
 import { MemoryNotificationOutbox } from './memory-outbox.js';
 import { NotificationDispatcher } from './dispatcher.js';
 import { NotificationTextRenderer, type NotificationTextKeys } from './notification-text.js';
-import { translateMetadataDocument } from '@objectstack/spec/system';
+import { translateMetadataDocument, translatePermissionSet, translatePosition } from '@objectstack/spec/system';
 import { DIGEST_HEADING_KEY } from './digest-render.js';
 import { MessagingTranslations } from './translations/index.js';
 import { enMessages as messagingEnMessages, messagingMessages } from './translations/messages.js';
@@ -879,6 +879,177 @@ describe('#35384 — an object label param reads as /meta serves the object', ()
         for (const object of bad) {
             const keyedText = { ...TYPED, params: { object, record: 'D_1' } };
             await expect(messaging.emit(emitDeal(['u_zh'], keyedText as unknown as NotificationTextKeys)), JSON.stringify(object))
+                .rejects.toBeInstanceOf(TypeError);
+        }
+        expect(await ql.find(NOTIFICATION_EVENT_OBJECT, { fields: ['id'] }, SYSTEM)).toEqual([]);
+    });
+});
+
+/**
+ * [#42617] The typed permission-set, position and field label params,
+ * `{ permissionSet, fallback }`, `{ position, fallback }` and
+ * `{ object, field, fallback }`: each label is METADATA, so it is resolved as
+ * the metadata route serves its item (`translatePermissionSet` /
+ * `translatePosition` over the authored label the producer read;
+ * `translateObject` over the object's served field and packaged base), with
+ * the same resolve options as the object label param, never by `t()`.
+ *
+ * The deployment of the #35384 pins: authored in English (`sourceLocale:
+ * 'en'`), defaulting its users to Chinese (`defaultLocale` and the declared
+ * fallback `zh-CN`), with a `zh-CN` pack holding the three labels. A `{ key }`
+ * param asks `t()`, which answers the English reader with the `zh-CN` row; the
+ * typed params answer the reader in the declared source locale with the
+ * authored label. The oracle is the spec translators the metadata routes call.
+ */
+describe('#42617 — permission set, position and field label params read as /meta serves the item', () => {
+    const ACCESS_CATALOG: Record<string, Record<string, unknown>> = {
+        en: { messages: { accessTitle: 'Access', accessBody: 'Set {{set}}, position {{position}}, field {{field}}.' } },
+        'zh-CN': {
+            messages: { accessTitle: '访问', accessBody: '权限集{{set}}，岗位{{position}}，字段{{field}}。' },
+            permissions: { crm_auditor: { label: '审计员' } },
+            positions: { crm_rep: { label: '销售代表' } },
+            objects: { crm_deal: { label: '商机', fields: { amount: { label: '金额' } } } },
+        },
+    };
+    const TYPED: NotificationTextKeys = {
+        titleKey: 'messages.accessTitle',
+        bodyKey: 'messages.accessBody',
+        params: {
+            set: { permissionSet: 'crm_auditor', fallback: 'Auditor' },
+            position: { position: 'crm_rep', fallback: 'Sales rep' },
+            field: { object: 'crm_deal', field: 'amount', fallback: 'crm_deal.amount' },
+        },
+    };
+    const LEGACY: NotificationTextKeys = {
+        ...TYPED,
+        params: {
+            set: { key: 'permissions.crm_auditor.label', fallback: 'Auditor' },
+            position: { key: 'positions.crm_rep.label', fallback: 'Sales rep' },
+            field: { key: 'objects.crm_deal.fields.amount.label', fallback: 'crm_deal.amount' },
+        },
+    };
+    const ACCESS_LITERAL = { title: 'Access', body: 'Set Auditor, position Sales rep, field Amount.' };
+    const EN_BODY = 'Set Auditor, position Sales rep, field Amount.';
+    const ZH_BODY = '权限集审计员，岗位销售代表，字段金额。';
+
+    function sourceLocaleI18n() {
+        const i18n = createMemoryI18n();
+        for (const [locale, data] of Object.entries(ACCESS_CATALOG)) i18n.loadTranslations(locale, data);
+        i18n.setDefaultLocale('zh-CN');
+        i18n.setFallbackLocale('zh-CN');
+        i18n.setSourceLocale('en');
+        return Object.assign(i18n, { getFallbackLocale: (): string | undefined => 'zh-CN' });
+    }
+
+    async function bootDeal(): Promise<ObjectQL> {
+        const ql = await boot();
+        ql.registry.registerObject(
+            { name: 'crm_deal', label: 'Opportunity', fields: { amount: { type: 'number', label: 'Amount' } } } as never,
+            'com.acme.crm', undefined, 'own',
+        );
+        return ql;
+    }
+
+    /** What the metadata routes serve for each item to a request in `locale`: the oracle. */
+    function metaLabels(ql: ObjectQL, locale: string): { set: unknown; position: unknown; field: unknown } {
+        const i18n = sourceLocaleI18n();
+        const bundle = Object.fromEntries(i18n.getLocales().map((code) => [code, i18n.getTranslations(code)])) as never;
+        const options = { locale, fallbackChain: ['zh-CN'], defaultLocale: 'en' };
+        const deal = translateMetadataDocument('object', ql.getSchema('crm_deal') as never, bundle, {
+            ...options, packagedBase: ql.registry.getPackagedObjectBase('crm_deal'),
+        }) as { fields: Record<string, { label?: unknown }> };
+        return {
+            set: translatePermissionSet({ name: 'crm_auditor', label: 'Auditor' }, bundle, options).label,
+            position: translatePosition({ name: 'crm_rep', label: 'Sales rep' }, bundle, options).label,
+            field: deal.fields.amount.label,
+        };
+    }
+
+    const emitAccess = (audience: string[], keyedText: NotificationTextKeys, over: Partial<EmitInput> = {}): EmitInput => ({
+        topic: 'access.notice', audience, organizationId: ORG, channels: ['inbox'],
+        payload: { ...ACCESS_LITERAL }, keyedText, ...over,
+    });
+
+    it("the defect's precondition: t() answers an en reader with the zh-CN rows, and so does a { key } param", async () => {
+        const ql = await bootDeal();
+        const i18n = sourceLocaleI18n();
+        expect(i18n.t('permissions.crm_auditor.label', 'en')).toBe('审计员');
+        const c = compose(ql, { i18n });
+        await c.messaging.emit(emitAccess(['u_en'], LEGACY));
+        expect((await inboxOf(ql, 'u_en'))[0]?.body_md).toBe('Set 审计员, position 销售代表, field 金额.');
+    });
+
+    it('inline fan-out: a reader in the source locale reads the authored labels; CONTROL: a zh-CN reader reads the zh-CN rows', async () => {
+        const ql = await bootDeal();
+        expect(metaLabels(ql, 'en')).toEqual({ set: 'Auditor', position: 'Sales rep', field: 'Amount' });
+        expect(metaLabels(ql, 'zh-CN')).toEqual({ set: '审计员', position: '销售代表', field: '金额' });
+        const c = compose(ql, { i18n: sourceLocaleI18n() });
+        await c.messaging.emit(emitAccess(['u_en', 'u_zh'], TYPED));
+        expect(await inboxOf(ql, 'u_en')).toEqual([{ title: 'Access', body_md: EN_BODY }]);
+        expect(await inboxOf(ql, 'u_zh')).toEqual([{ title: '访问', body_md: ZH_BODY }]);
+    });
+
+    it('durable path (SQL outbox + dispatcher): the same, and the snapshot stores the typed params as emitted', async () => {
+        const ql = await bootDeal();
+        const c = compose(ql, { i18n: sourceLocaleI18n(), outbox: 'sql' });
+        expect((await c.messaging.emit(emitAccess(['u_en', 'u_zh'], TYPED))).enqueued).toBe(2);
+        const [row] = (await ql.find(DELIVERY_OBJECT, { fields: ['payload'] }, SYSTEM)) as any[];
+        const payload = typeof row.payload === 'string' ? JSON.parse(row.payload) : row.payload;
+        expect(payload.keyedText).toEqual(TYPED);
+        await c.dispatcher!.tick();
+        expect((await inboxOf(ql, 'u_en'))[0]?.body_md).toBe(EN_BODY);
+        expect((await inboxOf(ql, 'u_zh'))[0]?.body_md).toBe(ZH_BODY);
+    });
+
+    it("the inbox reader's render resolves them the same way, in the READER's language", async () => {
+        const ql = await bootDeal();
+        const c = compose(ql, { i18n: sourceLocaleI18n(), deploymentDefault: 'zh-CN' });
+        expect(installInboxReaderLocale(ql, c.textRenderer!)).toBe(true);
+        await c.messaging.emit(emitAccess(['u_none'], TYPED));
+        const readAs = async (locale: string) => ((await ql.find(
+            INBOX_OBJECT, { where: { user_id: 'u_none' }, fields: ['body_md'] },
+            { context: { userId: 'u_none', locale } as ExecutionContext },
+        )) as any[]).map((r) => r.body_md);
+        expect(await readAs('en')).toEqual([EN_BODY]);
+        expect(await readAs('zh-CN')).toEqual([ZH_BODY]);
+    });
+
+    it('never reads the labels through t(): a service that cannot hand its translations over delivers the fallbacks', async () => {
+        const ql = await bootDeal();
+        const full = sourceLocaleI18n();
+        const tOnly = { t: full.t.bind(full), getLocales: full.getLocales.bind(full) };
+        const c = compose(ql, { i18n: tOnly as unknown as ReturnType<typeof catalog> });
+        await c.messaging.emit(emitAccess(['u_zh'], TYPED));
+        expect((await inboxOf(ql, 'u_zh'))[0]?.body_md).toBe('权限集Auditor，岗位Sales rep，字段crm_deal.amount。');
+    });
+
+    it('a field the engine does not serve, with no catalog row, is its fallback', async () => {
+        const ql = await bootDeal();
+        const c = compose(ql, { i18n: sourceLocaleI18n() });
+        const keyedText = { ...TYPED, params: { ...TYPED.params, field: { object: 'crm_deal', field: 'gone', fallback: 'crm_deal.gone' } } };
+        await c.messaging.emit(emitAccess(['u_zh'], keyedText));
+        expect((await inboxOf(ql, 'u_zh'))[0]?.body_md).toBe('权限集审计员，岗位销售代表，字段crm_deal.gone。');
+    });
+
+    it('each typed param is closed: a malformed one is refused before anything is written', async () => {
+        const ql = await bootDeal();
+        const { messaging } = compose(ql, { i18n: sourceLocaleI18n() });
+        const bad: Array<[string, unknown]> = [
+            ['set', { permissionSet: 'crm_auditor' }],                                      // no fallback
+            ['set', { permissionSet: 'crm auditor', fallback: 'Auditor' }],                // not a name
+            ['set', { permissionSet: 'permissions.crm_auditor.label', fallback: 'A' }],    // a catalog key is not a name
+            ['set', { permissionSet: 'crm_auditor', fallback: 'A', key: 'permissions.crm_auditor.label' }],
+            ['position', { position: 7, fallback: 'Sales rep' }],
+            ['position', { position: 'crm_rep', fallback: 'Sales rep', object: 'crm_deal' }],
+            ['field', { object: 'crm_deal', field: 'amount' }],                            // no fallback
+            ['field', { field: 'amount', fallback: 'Amount' }],                            // no object
+            ['field', { object: 'crm deal', field: 'amount', fallback: 'Amount' }],
+            ['field', { object: 'crm_deal', field: 'crm_deal.amount', fallback: 'Amount' }],
+            ['field', { object: 'crm_deal', field: 'amount', fallback: 'Amount', position: 'crm_rep' }],
+        ];
+        for (const [hole, param] of bad) {
+            const keyedText = { ...TYPED, params: { ...TYPED.params, [hole]: param } };
+            await expect(messaging.emit(emitAccess(['u_zh'], keyedText as unknown as NotificationTextKeys)), JSON.stringify(param))
                 .rejects.toBeInstanceOf(TypeError);
         }
         expect(await ql.find(NOTIFICATION_EVENT_OBJECT, { fields: ['id'] }, SYSTEM)).toEqual([]);

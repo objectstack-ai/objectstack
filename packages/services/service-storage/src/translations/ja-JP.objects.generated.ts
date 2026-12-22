@@ -90,6 +90,10 @@ export const jaJPObjects: NonNullable<TranslationData['objects']> = {
         label: "解放元レコード",
         help: "このファイルを最後に所有し、解放したレコードの主キー"
       },
+      preview_state: {
+        label: "プレビュー状態(JSON)",
+        help: "Office プレビューの結果：準備完了または失敗、失敗コード、コンバーターのバージョン、記録日時"
+      },
       metadata: {
         label: "メタデータ(JSON)"
       },

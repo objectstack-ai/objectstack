@@ -83,7 +83,16 @@
 // spec` the starter depends on, never a copy of the list kept here, and sent in
 // the order the file gives. That file carries nothing else: any other key in it
 // is refused, because this publish would not send it. Nothing else is invented
-// for the listing: no tags, no other facet, no translated copy.
+// for the listing: no tags, no other facet.
+//
+// The listing's name and one-liner are sent in every language the starter
+// carries them in: `translations` on the package upsert, one entry per locale
+// (`{ displayName, description }`), read from the built artifact's own
+// translation rows for the package (`packages['com.example.starter']`, name and
+// description) and keyed by the locale tag they are written under. The start
+// wizard and the marketplace name the listing from it; with no entry for a
+// reader's language they show the English base columns. English has no row,
+// because those base columns are the English copy.
 //
 // ## Refusals, all before the first request (a dry run included)
 //
@@ -247,6 +256,28 @@ export function loadStarter(appDir) {
   return { artifact, version, readme, license: typeof pkg.license === 'string' ? pkg.license : undefined, stampedFrom, businessFunctions, specVersion };
 }
 
+/**
+ * The listing's `translations`: the artifact's own translation rows for this
+ * package, as the locale map the package upsert takes. `undefined` when the
+ * artifact translates neither the name nor the description.
+ * @returns {Record<string, { displayName?: string, description?: string }> | undefined}
+ */
+export function listingTranslations(artifact) {
+  /** @type {Record<string, { displayName?: string, description?: string }>} */
+  const out = {};
+  for (const bundle of Array.isArray(artifact.translations) ? artifact.translations : []) {
+    for (const [locale, data] of Object.entries(bundle ?? {})) {
+      const row = data?.packages?.[STARTER_MANIFEST_ID];
+      const entry = {
+        ...(row?.name ? { displayName: row.name } : {}),
+        ...(row?.description ? { description: row.description } : {}),
+      };
+      if (Object.keys(entry).length > 0) out[locale] = { ...out[locale], ...entry };
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 /** The body of `POST /api/v1/cloud/packages`. ⛔ Never an `owner_org_id`: its absence is what makes the row first-party. */
 export function packageBody({ artifact, readme, license, businessFunctions }) {
   /** @type {Record<string, any>} */
@@ -261,6 +292,8 @@ export function packageBody({ artifact, readme, license, businessFunctions }) {
     icon_url: STARTER_ICON_URL,
     business_functions: [...businessFunctions],
   };
+  const translations = listingTranslations(artifact);
+  if (translations) body.translations = translations;
   if (artifact.manifest.namespace) body.namespace = artifact.manifest.namespace;
   if (license) body.license = license;
   if (readme) body.readme = readme;
@@ -383,6 +416,7 @@ export async function publish({
   log(`── ${STARTER_MANIFEST_ID} @ ${version} → ${base || '(no control plane: dry run)'}`);
   if (stampedFrom !== undefined) log(`  artifact manifest.version ${stampedFrom} set to ${version}, the package.json version this publishes`);
   log(`  business functions: ${businessFunctions.join(', ')} (primary ${businessFunctions[0]}; checked by @objectstack/spec ${specVersion})`);
+  log(`  listing translations: ${Object.keys(pkgBody.translations ?? {}).join(', ') || 'none -- every language reads the base name and description'}`);
   log(`  bundle: ${describeBundle(artifact)}`);
   log(`  built from commit ${commit ?? builtFrom(appDir)}`);
   log(`  bundle sha256 ${bundleDigest(artifact)}`);
@@ -487,13 +521,30 @@ const SELF_TEST_BATTERIES = Object.freeze({
   'a businessFunctions the spec schema rejects is refused with the schema\'s own message': 1,
   'a spec that cannot be loaded from the app is refused before any request and names the build command': 1,
   'the starter\'s own objectstack.manifest.json carries only the keys this publish sends': 1,
+  'the listing translations go on the package upsert, one entry per locale the artifact names the package in, zh-Hans included': 1,
+  'an artifact that translates no package name sends no translations, and the run says so': 1,
 });
 // Deleting a roster entry silences its floor as surely as zeroing it.
-const SELF_TEST_BATTERY_FLOOR = 27;
+const SELF_TEST_BATTERY_FLOOR = 29;
 
 let selfTestReachedVerdict = false;
 
 const FIXTURE_FUNCTIONS = ['sales', 'customer_service', 'collaboration'];
+
+/** The artifact's `translations` as the build writes them: English names no package, and a row can be another package's. */
+const FIXTURE_TRANSLATIONS = [
+  {
+    en: { objects: { biz_o0: { label: 'Company' } } },
+    'zh-Hans': {
+      packages: {
+        [STARTER_MANIFEST_ID]: { name: '入门示例', description: '公司与联系人。' },
+        'com.example.other': { name: '其他应用', description: '不是这个包。' },
+      },
+    },
+    fr: { packages: { 'com.example.other': { name: 'Autre application' } } },
+    ja: { packages: { [STARTER_MANIFEST_ID]: { name: 'スターター' } } },
+  },
+];
 
 /**
  * A stand-in `@objectstack/spec` under the fixture's node_modules, so the
@@ -519,6 +570,7 @@ function fixtureDir({
   dist = true,
   facets = { $schema: 'https://schemas.objectstack.dev/template-manifest.json', businessFunctions: FIXTURE_FUNCTIONS },
   spec = true,
+  translations = FIXTURE_TRANSLATIONS,
 } = {}) {
   const dir = fs.mkdtempSync(path.join(tmpdir(), 'publish-starter-'));
   fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: '@objectstack/example-starter', version, license: 'Apache-2.0' }));
@@ -539,6 +591,7 @@ function fixtureDir({
       manifest: { id, namespace: 'biz', version: manifestVersion, type: 'app', name: 'Starter', description: 'Companies and contacts.' },
       objects: Array.from({ length: objects }, (_, i) => ({ name: `biz_o${i}` })),
       apps: [{ name: 'starter' }],
+      translations,
     };
     fs.writeFileSync(path.join(dir, 'dist', 'objectstack.json'), JSON.stringify(artifact));
   }
@@ -913,6 +966,34 @@ const SELF_TEST_CASES = [
       const fns = facets.businessFunctions;
       if (!Array.isArray(fns) || fns.length === 0 || !fns.every((x) => typeof x === 'string')) problems.push(`businessFunctions is ${JSON.stringify(fns)}`);
       return problems;
+    },
+  },
+  {
+    label: 'the listing translations go on the package upsert, one entry per locale the artifact names the package in, zh-Hans included',
+    check: async (dir) => {
+      const f = fakeFetch([PKG_OK, VER_OK]);
+      const r = await run({ appDir: dir, fetchImpl: f.impl });
+      const problems = [];
+      if (r.code !== 0) problems.push(`exit ${r.code}: ${r.err}`);
+      const sent = f.calls[0]?.body?.translations;
+      const want = { 'zh-Hans': { displayName: '入门示例', description: '公司与联系人。' }, ja: { displayName: 'スターター' } };
+      if (JSON.stringify(sent) !== JSON.stringify(want)) problems.push(`the upsert sent translations ${JSON.stringify(sent)}`);
+      if (f.calls[1] && 'translations' in f.calls[1].body) problems.push('the version body carries the listing translations too');
+      if (!r.out.includes('listing translations: zh-Hans, ja\n')) problems.push(`no listing-translations line:\n${r.out}`);
+      return problems;
+    },
+  },
+  {
+    label: 'an artifact that translates no package name sends no translations, and the run says so',
+    fixture: { translations: [{ en: { objects: {} } }] },
+    check: async (dir) => {
+      const f = fakeFetch([PKG_OK, VER_OK]);
+      const r = await run({ appDir: dir, fetchImpl: f.impl });
+      return [
+        ...(r.code === 0 ? [] : [`exit ${r.code}: ${r.err}`]),
+        ...(f.calls[0] && !('translations' in f.calls[0].body) ? [] : ['the upsert carries translations']),
+        ...(r.out.includes('listing translations: none') ? [] : [`no line says none were sent:\n${r.out}`]),
+      ];
     },
   },
 ];

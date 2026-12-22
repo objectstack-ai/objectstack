@@ -64,7 +64,9 @@ import { getDisplayTimeZone } from './date-display.js';
  * `setDisplayTimeZone` (`./date-display.ts`), which `LocalizationProvider`
  * fills from the served `localization.timezone`. That is the zone the server
  * resolves the same tokens in when a filter reaches it unresolved, so a view's
- * authored `{today}` and a reader's panel `{today}` name one day. With no zone
+ * authored `{today}` and a reader's panel `{today}` name one day. One host
+ * differs: a control plane that declares `viewerTimeZone` (objectstack#42495)
+ * shows the viewer's zone, and the tokens resolved here follow it. With no zone
  * declared, the viewer's own clock decides.
  *
  * The instant tokens (`now`, `N_minutes`, `N_hours`) are not days: they stay

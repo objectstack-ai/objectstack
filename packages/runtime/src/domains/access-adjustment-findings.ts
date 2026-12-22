@@ -31,10 +31,17 @@
  * it is named in `planOnlyVendorAddedSets`, since only its upgrade plan lists
  * S32.
  *
+ * The same record names the adjusted cells the app's last upgrade left as they
+ * were, with nothing owed on them before it. A finding on such a cell, on a row
+ * not written since (same `basedOn`), carries `unchanged: true`. It is still
+ * listed: only the upgrade notices page leaves it out. Without a record nothing
+ * is marked.
+ *
  * ## The answer
  *
  * `{ findings, apps, planOnlyVendorAddedSets? }`: `findings` in listing order
- * (`compareAccessAdjustmentFindings`), each an `AccessAdjustmentFinding`;
+ * (`compareAccessAdjustmentFindings`), each an `AccessAdjustmentFinding` with
+ * its row's `basedOn` beside it when the row records one (#41804);
  * `apps`, one entry per app with an adjustment row, `{ package,
  * customizationPackage, version? }` — the installed version the findings were
  * judged against; `planOnlyVendorAddedSets`, present only when not empty, the
@@ -86,9 +93,19 @@ export interface AccessAdjustmentFindingsApp {
     version?: string;
 }
 
+/**
+ * A finding as the door serves it: the classification's, plus the `basedOn`
+ * of the row it was read from (#41804, ruling 7910347415 item 3), the app
+ * version the adjustment was last written or kept under. Absent when the row
+ * records none. Only the upgrade notices page reads it (a finding whose row is
+ * based on the installed version is not an upgrade's); classification, the
+ * upgrade plan and the boot report do not.
+ */
+export type AccessAdjustmentFindingServed = AccessAdjustmentFinding & { basedOn?: string };
+
 /** The door's answer. */
 export interface AccessAdjustmentFindingsAnswer {
-    findings: AccessAdjustmentFinding[];
+    findings: AccessAdjustmentFindingServed[];
     apps: AccessAdjustmentFindingsApp[];
     /** The apps with an adjusted position and no install record: S32 is listed by their upgrade plan only. */
     planOnlyVendorAddedSets?: string[];
@@ -105,6 +122,8 @@ export const ACCESS_UPGRADE_RECORD_SERVICE = 'marketplace.accessUpgradeRecord';
 export interface AccessUpgradeRecordReader {
     /** The sets the app's last install added to a position the customer adjusted; `undefined`: the door never installed it. */
     vendorAddedSets(packageId: string): ReadonlyArray<{ position: string; set: string }> | undefined;
+    /** The adjusted cells the app's last upgrade left as they were; absent from an older door. */
+    unchangedAdjustments?(packageId: string): ReadonlyArray<{ type: string; name: string; cell: string; basedOn: string }> | undefined;
 }
 
 /** Does this request belong to the door? Any method under the segment (the arm refuses all but GET). */
@@ -147,6 +166,25 @@ export function collectAccessAdjustmentFindings(
     }
     findings.sort(compareAccessAdjustmentFindings);
 
+    // Each finding carries its row's `basedOn` (a row with no readable body records none).
+    const basedOnOf = new Map<string, string>();
+    for (const row of rows) {
+        const based = row.body?.basedOn;
+        if (typeof based === 'string' && based !== '') basedOnOf.set(`${row.type}\u0000${row.base}\u0000${row.name}`, based);
+    }
+    // The cells the app's last upgrade left as they were, each at the `basedOn` its row had then.
+    const cellKey = (base: string, f: { type: string; name: string; cell?: string }, basedOn: string): string =>
+        JSON.stringify([base, f.type, f.name, f.cell ?? null, basedOn]);
+    const unchanged = new Set<string>();
+    for (const base of new Set(rows.map((row) => row.base))) {
+        for (const cell of record?.unchangedAdjustments?.(base) ?? []) unchanged.add(cellKey(base, cell, cell.basedOn));
+    }
+    const served: AccessAdjustmentFindingServed[] = findings.map((finding) => {
+        const based = basedOnOf.get(`${finding.type}\u0000${finding.package}\u0000${finding.name}`);
+        if (based === undefined) return finding;
+        return { ...finding, basedOn: based, ...(unchanged.has(cellKey(finding.package, finding, based)) ? { unchanged: true as const } : {}) };
+    });
+
     const apps: AccessAdjustmentFindingsApp[] = [];
     for (const base of [...new Set(rows.map((row) => row.base))].sort()) {
         const pair = customizationPackageId(base);
@@ -157,7 +195,7 @@ export function collectAccessAdjustmentFindings(
             ...(typeof version === 'string' && version !== '' ? { version } : {}),
         });
     }
-    return { findings, apps, ...(planOnly.length > 0 ? { planOnlyVendorAddedSets: planOnly } : {}) };
+    return { findings: served, apps, ...(planOnly.length > 0 ? { planOnlyVendorAddedSets: planOnly } : {}) };
 }
 
 /** The record service as resolved: one with the read, else none (a composition without the door). */

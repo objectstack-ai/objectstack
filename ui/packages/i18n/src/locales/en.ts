@@ -554,6 +554,11 @@ const en = {
       truncatedRows: 'Showing the first {{limit}} rows.',
       truncatedLines: 'Showing the first {{limit}} lines.',
       empty: 'This file is empty.',
+      generating: 'Generating the preview…',
+      passwordProtected: 'This file is password-protected and cannot be previewed. Please download it.',
+      previewFailed: 'A preview of this file could not be generated. Please download it.',
+      converterBusy: 'The preview service is busy. Try again in a moment, or download the file.',
+      retry: 'Try again',
     },
     image: {
       upload: 'Upload image',
@@ -2355,6 +2360,9 @@ const en = {
     loading: 'Loading chart…',
     refreshing: 'Refreshing…',
     nullCategory: '(None)',
+    loadFailed: 'Couldn\u2019t load chart data',
+    loadFailedConfig: 'This chart\u2019s settings don\u2019t match its data. Ask an administrator to check them.',
+    loadFailedUnavailable: 'The data is temporarily unavailable. Try again later.',
     // The refusal a scatter renders when handed more than one series
     // (objectui#7194): it binds ONE measure, so a second series was painted at
     // the first one's y values. One short sentence on purpose — this pack is

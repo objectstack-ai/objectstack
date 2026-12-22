@@ -40,6 +40,7 @@ import { Loader2, ChevronDown } from 'lucide-react';
 import { resolveIcon } from './resolve-icon';
 import { hasDeclaredVisibilityGate } from './visibility-gate';
 import { readActionEntryParamValues } from './static-params';
+import { useRecordInScope, withRecordStash } from './record-stash';
 import { withRenderableLabel } from './renderable-label';
 import { toButtonVariant, toRunnerVariant } from './runner-variant';
 import {
@@ -326,6 +327,9 @@ const ActionGroupRenderer = forwardRef<HTMLDivElement, { schema: ActionGroupSche
 
     // The row bound the three canonical ways — see `usePredicateRecordContext`.
     const recordData = usePredicateRecordContext(data);
+    // The record in scope for a member's `defaultFromRow` param prompt default
+    // (see `./record-stash`): the bound row, else the record page's own record.
+    const recordInScope = useRecordInScope(data);
 
     // The group's OWN gate fails CLOSED on a faulting predicate, like its
     // members' (`useMemberVisible`) and like the `action:bar` / `action:menu`
@@ -372,8 +376,19 @@ const ActionGroupRenderer = forwardRef<HTMLDivElement, { schema: ActionGroupSche
         // inline action vocabulary: an action that needs them is its own
         // `action:button` node, whose `params` object carries them (the spec's
         // member prescription, objectui#11638).
+        //
+        // A member whose action declares a `defaultFromRow` param carries the
+        // record in scope under `_rowRecord`, the one value its prompt seeds
+        // that param from, as on `action:button` (leg 2 of `withRecordStash`;
+        // the Undo-baseline leg is `action:button`'s alone). Any other member
+        // is handed exactly what it was handed before.
+        // The stash rides in its own `ActionDef`-annotated binding whose two
+        // branches are literals: `{}` adds no key at all (not `params: undefined`),
+        // and the forward-parity gate can read both branches.
+        const rowStash = withRecordStash(action, undefined, recordInScope, { undoBaseline: false });
+        const rowStashPayload: ActionDef = rowStash ? { params: rowStash } : {};
         const paramsPayload: ActionDef = Array.isArray(action.params)
-          ? { actionParams: action.params as any }
+          ? { actionParams: action.params as any, ...rowStashPayload }
           : { params: readActionEntryParamValues(action, action.type, 'action:group') };
         // The face is drawn only while the request is out: off behind the param
         // dialog and the result dialog (see action-button.tsx).
@@ -444,7 +459,7 @@ const ActionGroupRenderer = forwardRef<HTMLDivElement, { schema: ActionGroupSche
           objectName: (action as any).objectName,
         });
       },
-      [runnerExecute, runner],
+      [runnerExecute, runner, recordInScope],
     );
 
     // Dropdown items share the trigger's loading spinner, so wrap execution to

@@ -25,9 +25,22 @@
  *    gives more than the customer's (the customer's value is narrower), and
  *    moving a row to its new name (one confirmation for both writes).
  *
- * 「保持我的设置」 is not offered: it waits for the maintainer's ruling on
- * objectstack#42571 (the findings never read `basedOn`, so keeping cannot yet
- * make a notice go away).
+ * 「保持我的设置」 (ruling 7910347415, 「按建议:都记版本,整组保持」): one press
+ * keeps a whole adjustment row (an object's default visibility, a set, a
+ * position), every cell of it, by re-stamping the row's `basedOn` with the
+ * app's installed version through the row's door. Decided here:
+ *
+ *  - which notices the page lists ({@link isOpenNotice}): a finding whose row
+ *    was kept (its `basedOn` is the installed version), or whose cell the app's
+ *    upgrades left as it was (`unchanged`, from the install door's record), is
+ *    not listed, on the page or in a banner. Only here: the door, the upgrade plan and the boot
+ *    report still list it;
+ *  - where the button stands ({@link noticeRowsOf}): on each row's block of
+ *    notices, offered ({@link keepsRow}) only when every notice of the row is
+ *    about a value in force (wider, narrower, equal, or the app's added set)
+ *    and the app's version is known. A row with an orphan or an unreadable
+ *    cell is cleaned first: keeping it would hide a tightening that no longer
+ *    holds.
  */
 
 /** The classes, as the server lists them (`ACCESS_ADJUSTMENT_CLASSES`, `@objectstack/core`). */
@@ -61,6 +74,10 @@ export interface UpgradeFinding {
   reason?: string;
   set?: string;
   requiresAcknowledgement: boolean;
+  /** The app version the row was last written or kept under (the row's `basedOn`), when it records one. */
+  basedOn?: string;
+  /** The app's upgrades since the row was written left this cell as it was. */
+  unchanged?: boolean;
 }
 
 /** One app the findings were judged against. */
@@ -111,6 +128,8 @@ export function readFindingsAnswer(json: unknown): UpgradeFindingsAnswer | null 
       ...(str(raw.reason) ? { reason: raw.reason as string } : {}),
       ...(str(raw.set) ? { set: raw.set as string } : {}),
       requiresAcknowledgement: raw.requiresAcknowledgement === true,
+      ...(str(raw.basedOn) ? { basedOn: raw.basedOn as string } : {}),
+      ...(raw.unchanged === true ? { unchanged: true } : {}),
     });
   }
   const apps: UpgradeFindingsApp[] = [];
@@ -151,8 +170,9 @@ export interface UpgradeNoticeGroup {
  * order the server lists them (by package id), each in the server's order.
  */
 export function groupNotices(answer: UpgradeFindingsAnswer): UpgradeNoticeGroup[] {
-  const attention = answer.findings.filter((f) => f.requiresAcknowledgement);
-  const rest = answer.findings.filter((f) => !f.requiresAcknowledgement);
+  const open = openNotices(answer);
+  const attention = open.filter((f) => f.requiresAcknowledgement);
+  const rest = open.filter((f) => !f.requiresAcknowledgement);
   const order = [...new Set([...answer.apps.map((a) => a.package), ...rest.map((f) => f.package)])];
   const groups: UpgradeNoticeGroup[] = [];
   if (attention.length > 0) groups.push({ kind: 'attention', findings: sortByClass(attention) });
@@ -174,7 +194,89 @@ function sortByClass(findings: UpgradeFinding[]): UpgradeFinding[] {
 /** The findings about one row (a set's or a position's page, an object's row in the access overview). */
 export function findingsFor(answer: UpgradeFindingsAnswer | null, type: AdjustmentRowType, name: string): UpgradeFinding[] {
   if (!answer) return [];
-  return answer.findings.filter((f) => f.type === type && f.name === name);
+  return openNotices(answer).filter((f) => f.type === type && f.name === name);
+}
+
+/**
+ * Whether the page lists the finding. Not when the app's upgrades left the cell
+ * as it was: the page lists what the app changed. Otherwise when its row
+ * records no `basedOn`, the app's installed version is not known, or the row
+ * was written under another version. A row kept (or saved) under the installed
+ * version is not listed.
+ */
+export function isOpenNotice(f: UpgradeFinding, answer: UpgradeFindingsAnswer): boolean {
+  if (f.unchanged) return false;
+  if (!f.basedOn) return true;
+  const version = answer.apps.find((a) => a.package === f.package)?.version;
+  return version === undefined || f.basedOn !== version;
+}
+
+/** The findings the page lists ({@link isOpenNotice}), in the server's order. */
+export function openNotices(answer: UpgradeFindingsAnswer): UpgradeFinding[] {
+  return answer.findings.filter((f) => isOpenNotice(f, answer));
+}
+
+// ─── 「保持我的设置」: one adjustment row at a time ───────────────────────────
+
+/** One adjustment row: what the door that owns it addresses. */
+export interface AdjustmentRowRef {
+  type: AdjustmentRowType;
+  name: string;
+  /** The app package. */
+  package: string;
+}
+
+/** The row a finding is about. */
+export function rowOf(f: UpgradeFinding): AdjustmentRowRef {
+  return { type: f.type, name: f.name, package: f.package };
+}
+
+/** A stable key for one adjustment row. */
+export function rowKey(row: AdjustmentRowRef): string {
+  return [row.package, row.type, row.name].join('|');
+}
+
+/** One row's notices within a group: the block that carries 「保持我的设置」. */
+export interface UpgradeNoticeRowBlock {
+  row: AdjustmentRowRef;
+  findings: UpgradeFinding[];
+}
+
+/** A group's notices, one block per adjustment row, rows in the order their first notice is listed. */
+export function noticeRowsOf(findings: readonly UpgradeFinding[]): UpgradeNoticeRowBlock[] {
+  const blocks = new Map<string, UpgradeNoticeRowBlock>();
+  for (const f of findings) {
+    const key = rowKey(rowOf(f));
+    const block = blocks.get(key);
+    if (block) block.findings.push(f);
+    else blocks.set(key, { row: rowOf(f), findings: [f] });
+  }
+  return [...blocks.values()];
+}
+
+/** The classes a kept row may carry: every one is about a value in force. */
+export const KEEPABLE_CLASSES: readonly UpgradeNoticeClass[] = [
+  'in_force_wider_than_app',
+  'in_force_narrower_than_app',
+  'equal_to_app',
+  'vendor_added_set',
+];
+
+/** Every open notice of the row, wherever the page lists it (a row may stand in two groups). */
+export function rowNotices(answer: UpgradeFindingsAnswer, row: AdjustmentRowRef): UpgradeFinding[] {
+  const key = rowKey(row);
+  return openNotices(answer).filter((f) => rowKey(rowOf(f)) === key);
+}
+
+/**
+ * Whether 「保持我的设置」 is offered on the row: the app's version is known
+ * (it is what the row is kept under), and every open notice of the row is of
+ * a keepable class.
+ */
+export function keepsRow(answer: UpgradeFindingsAnswer, row: AdjustmentRowRef): boolean {
+  if (!answer.apps.find((a) => a.package === row.package)?.version) return false;
+  const notices = rowNotices(answer, row);
+  return notices.length > 0 && notices.every((f) => KEEPABLE_CLASSES.includes(f.class));
 }
 
 // ─── What a notice offers ──────────────────────────────────────────────────

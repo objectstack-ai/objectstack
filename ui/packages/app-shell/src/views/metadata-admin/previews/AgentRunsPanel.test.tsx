@@ -531,6 +531,20 @@ describe('[#42135] a failed run says why in the display language, from its failu
     expect(items[0].textContent).not.toContain('Why: m');
   });
 
+  it('says a write-back answer that did not fit (objectstack#42636) in English and in Chinese', async () => {
+    const invalid = () => ready([failed('4001', { code: 'WRITE_BACK_ANSWER_INVALID', message: ENGLISH, reason: 'write_back_answer_invalid' })]);
+    const { unmount } = render(<AgentRunsPanel state={invalid()} variant="full" />);
+    expect(reasonLines()).toEqual([
+      'Why: the model\'s answer was not one JSON object or did not fit the fields the agent writes (a missing or unknown field, the wrong type, a number out of range or a value that is not allowed), so nothing was written',
+    ]);
+    unmount();
+    await loadStudioCatalogue('zh');
+    render(<AgentRunsPanel state={invalid()} variant="full" locale="zh-CN" />);
+    expect(reasonLines()).toEqual([
+      '原因：模型的回答不是一个 JSON 对象，或与 AI 员工要写入的字段不符（缺少或多出字段、类型不对、数值超出范围或取值不在允许范围内），没有写入',
+    ]);
+  });
+
   it('shows the producer\'s sentence when the run carries no word', async () => {
     await loadStudioCatalogue('zh');
     render(<AgentRunsPanel state={ready([failed('4001', { code: 'PERMISSION_DENIED', message: ENGLISH })])} variant="full" locale="zh-CN" />);
@@ -610,5 +624,77 @@ describe("#42611 useAgentRuns — every page names the agent's package", () => {
     const bare = renderHook(() => useAgentRuns('a', true, 0));
     await waitFor(() => expect(bare.result.current.state.status).toBe('ready'));
     expect(asked.map((q) => 'package' in q)).toEqual([false]);
+  });
+});
+
+describe('[#42608] a failed model call says how the provider answered, and what to do next', () => {
+  // A sentence the producer could have built from the provider's answer: never
+  // shown when the run carries a word.
+  const PROVIDER_TEXT = 'Error 429: {"error":{"type":"insufficient_quota","message":"You exceeded your current quota"}}';
+  const failed = (id: string, reason?: string) =>
+    AiAgentRunsResponseSchema.parse({
+      runs: [run(id, { status: 'failed', writeBack: 'none', error: { code: 'SERVICE_UNAVAILABLE', message: PROVIDER_TEXT, ...(reason ? { reason } : {}) } as AiAgentRun['error'] })],
+    }).runs[0] as AiAgentRun;
+  const reasonLines = () => screen.getAllByTestId('agent-runs-reason').map((r) => r.textContent);
+
+  // Each word with the cause and the next step its sentence must carry.
+  const EXPECTED: Record<string, { en: [RegExp, RegExp]; zh: [RegExp, RegExp] }> = {
+    model_key_invalid: { en: [/refused the model key/, /check the key/], zh: [/拒绝了模型密钥/, /请检查密钥/] },
+    model_rate_limited: { en: [/rate limit.*quota is used up/, /try again later/], zh: [/限流或额度用尽/, /请稍后再试/] },
+    model_payment_required: { en: [/asked for payment/, /balance or billing with the provider/], zh: [/要求付款/, /供应商处查看账户余额/] },
+    model_unavailable: { en: [/could not be reached or did not answer in time/, /try again later/], zh: [/连不上或没有及时回答/, /请稍后再试/] },
+  };
+
+  it('covers every model word of the contract but the fallback', () => {
+    const modelWords = AiAgentRunFailureReasonSchema.options.filter((reason) => reason.startsWith('model_') && reason !== 'model_failed');
+    expect(modelWords.sort()).toEqual(Object.keys(EXPECTED).sort());
+  });
+
+  for (const locale of ['en', 'zh'] as const) {
+    for (const [reason, expected] of Object.entries(EXPECTED)) {
+      it(`says ${reason} with its next step in ${locale}, never the provider's text`, async () => {
+        await loadStudioCatalogue(locale);
+        render(<AgentRunsPanel state={ready([failed('6001', reason)])} variant="full" locale={locale === 'zh' ? 'zh-CN' : undefined} />);
+        const [line] = reasonLines();
+        expect(line).toMatch(expected[locale][0]);
+        expect(line).toMatch(expected[locale][1]);
+        expect(line).not.toContain('429');
+        expect(screen.queryByText(/insufficient_quota|exceeded your current quota/)).toBeNull();
+      });
+    }
+  }
+
+  it('gives each model word its own sentence, apart from model_failed and from each other', async () => {
+    for (const locale of ['en', 'zh']) {
+      await loadStudioCatalogue(locale);
+      const words = [...Object.keys(EXPECTED), 'model_failed'] as const;
+      const texts = words.map((reason) => failureReasonText(reason as (typeof AiAgentRunFailureReasonSchema.options)[number], locale));
+      expect(new Set(texts).size, locale).toBe(words.length);
+    }
+  });
+
+  it('shows model_failed as before', async () => {
+    render(<AgentRunsPanel state={ready([failed('6002', 'model_failed')])} variant="full" />);
+    expect(reasonLines()).toEqual(['Why: the model call failed, so the run produced no reply']);
+    await loadStudioCatalogue('zh');
+    cleanup();
+    render(<AgentRunsPanel state={ready([failed('6002', 'model_failed')])} variant="full" locale="zh-CN" />);
+    expect(reasonLines()).toEqual(['原因：模型调用失败，没有得到回答']);
+  });
+
+  it('reads a model word newer than the bundle as a failed run with no word, its sentence shown', async () => {
+    const NEWER = 'model_region_blocked';
+    expect(AiAgentRunFailureReasonSchema.safeParse(NEWER).success).toBe(false);
+    const sentence = 'The model call failed, so the run produced no reply.';
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+      success: true,
+      data: { runs: [{ ...run('6003', { status: 'failed', writeBack: 'none' }), error: { code: 'SERVICE_UNAVAILABLE', message: sentence, reason: NEWER } }] },
+    }), { status: 200 })));
+    const result = await fetchAgentRuns('ticket_summarizer');
+    expect(result.kind).toBe('ok');
+    if (result.kind !== 'ok') return;
+    render(<AgentRunsPanel state={ready(result.data.runs as AiAgentRun[])} variant="full" />);
+    expect(reasonLines()).toEqual([`Why: ${sentence}`]);
+    expect(screen.queryByText(new RegExp(NEWER))).toBeNull();
   });
 });

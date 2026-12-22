@@ -420,8 +420,9 @@ export function clearStoodAside(storage: ChecklistStorage | undefined, key: stri
  * `resolvedOptions().timeZone` is `undefined` on engines that cannot tell, and
  * ICU answers `Etc/Unknown` when the host zone is unknown; the second is not a
  * zone (`new Intl.DateTimeFormat('en-US', { timeZone: 'Etc/Unknown' })` throws),
- * which `isAdmissibleValue` refuses. This is the console's ONE reader of the
- * browser's zone: nothing else in the console source reads it.
+ * which `isAdmissibleValue` refuses. This is the reader for a zone about to be
+ * SAVED; `LocalizationFetchProvider` reads the zone it displays through
+ * `readBrowserTimeZone` in `@object-ui/core`.
  */
 export function browserTimeZone(): string | undefined {
   try {

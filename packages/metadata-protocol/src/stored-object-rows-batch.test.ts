@@ -125,6 +125,36 @@ describe('storedObjectRowsBatch', () => {
       const draftChild = row(TITLED_CHILD, { state: 'draft' });
       expect(storedObjectRowsBatch([draftParent, draftChild, t]).has(t)).toBe(false);
     });
+
+    // #42373 item 3: a draft translation row beside active object rows.
+    it('a draft translation row beside only active object rows moves its string, read off the active rows', () => {
+      const t = tRow('zh', ZH, { state: 'draft' });
+      const batch = storedObjectRowsBatch([row(parent([LINES])), row(TITLED_CHILD), t]);
+      expect(batch.has(t)).toBe(true);
+      const served = servedFromStoredBatch(batch, t) as any;
+      expect(served.objects.sb_order._sections.lines.label).toBe('明细');
+      expect(served.objects.sb_order_line.fields.order).toEqual({ label: '订单' });
+    });
+
+    it('a draft translation row reads a draft object row of its state before the active row of that name', () => {
+      // Draft parent (only in draft) beside the active child: both are read.
+      const t = tRow('zh', ZH, { state: 'draft' });
+      const draftParent = row(parent([LINES]), { state: 'draft' });
+      expect(storedObjectRowsBatch([draftParent, row(TITLED_CHILD), t]).has(t)).toBe(true);
+      // A draft child row without the title shadows the active child that has
+      // it: nothing moves, so the batch does not answer the row.
+      const untitled = { ...TITLED_CHILD, fields: { order: { type: 'master_detail', reference: 'sb_order' } } };
+      const shadowed = storedObjectRowsBatch([
+        row(parent([LINES])), row(TITLED_CHILD), row(untitled, { state: 'draft' }), t,
+      ]);
+      expect(shadowed.has(t)).toBe(false);
+    });
+
+    it('an active translation row never reads a draft object row', () => {
+      const t = tRow('zh', ZH);
+      const draftChild = row(TITLED_CHILD, { state: 'draft' });
+      expect(storedObjectRowsBatch([row(parent([LINES])), draftChild, t]).has(t)).toBe(false);
+    });
   });
 });
 
@@ -299,5 +329,202 @@ describe('storedKeysAwaitingBatchPass — the keys only the stored pass can plac
     expect(err.details).toEqual({ paths: ['fields.order.inlineAmountField'], state: 'active' });
     expect(err.message).toContain('fields.order.inlineAmountField');
     expect(err.message).toContain('"os migrate meta --stored --apply" over every type (no --type) first');
+  });
+});
+
+describe('storedObjectRowsBatch — two stored object rows of the parent\'s name (#42314 item 1)', () => {
+  beforeEach(() => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const MOVED = { ...LINES, inlineEdit: 'form', formColumns: [{ name: 'qty' }], amountField: 'amount' };
+  const groupsOf = (item: unknown) => (item as { fieldGroups: unknown[] }).fieldGroups;
+
+  it('the child\'s values land on the row of the child\'s package, whichever row comes first', () => {
+    for (const order of ['core first', 'sales first'] as const) {
+      const core = row(parent([LINES]), { package_id: 'com.acme.core' });
+      const sales = row(parent([LINES]), { package_id: 'com.acme.sales' });
+      const c = row(CHILD, { package_id: 'com.acme.sales' });
+      const rows = order === 'core first' ? [core, sales, c] : [sales, core, c];
+      const batch = storedObjectRowsBatch(rows);
+      expect(groupsOf(batch.get(sales)?.item)[0], order).toEqual(MOVED);
+      expect(batch.has(core), order).toBe(false);
+      expect((batch.get(c)?.item as any).fields.order, order).toEqual({ type: 'master_detail', reference: 'sb_order' });
+      expect(batch.get(c)?.moved, order).toBeUndefined();
+    }
+  });
+
+  it('no row of the child\'s package: the values move onto neither row, and the notice says why', () => {
+    const core = row(parent([LINES]), { package_id: 'com.acme.core' });
+    const vendor = row(parent([LINES]), { package_id: 'com.vendor' });
+    const c = row(CHILD, { package_id: 'com.acme.sales' });
+    const batch = storedObjectRowsBatch([core, vendor, c]);
+    expect(batch.has(core)).toBe(false);
+    expect(batch.has(vendor)).toBe(false);
+    const entry = batch.get(c);
+    expect(entry?.moved).toBe(false);
+    expect((entry?.item as any).fields.order).toEqual({ type: 'master_detail', reference: 'sb_order' });
+    const said = entry?.notices.filter((n) => entry.unplaced?.has(n)) ?? [];
+    expect(said.map((n) => n.path.replace(/^objects\[\d+\]/, 'objects[i]'))).toEqual([
+      'objects[i].fields.order.inlineEdit',
+      'objects[i].fields.order.inlineColumns',
+      'objects[i].fields.order.inlineAmountField',
+    ]);
+    for (const n of said) {
+      expect(n.to).toContain("2 stored active object rows are named 'sb_order' (packages: 'com.acme.core', 'com.vendor')");
+      expect(n.to).toContain("this row's package ('com.acme.sales')");
+      expect(n.message).toContain(n.to);
+    }
+    servedFromStoredBatch(batch, c);
+    const lines = (console.warn as unknown as { mock: { calls: unknown[][] } }).mock.calls.map((x) => String(x[0]));
+    expect(lines.length).toBe(3);
+    for (const line of lines) {
+      expect(line).toContain('moved onto none of them');
+      expect(line).not.toContain('this move spans two rows');
+    }
+  });
+
+  it('two rows of the name in the child\'s own package are no answer either', () => {
+    const a = row(parent([LINES]), { package_id: 'com.acme.sales', id: 'a' });
+    const b = row(parent([LINES]), { package_id: 'com.acme.sales', id: 'b' });
+    const c = row(CHILD, { package_id: 'com.acme.sales' });
+    const batch = storedObjectRowsBatch([a, b, c]);
+    expect(batch.has(a) || batch.has(b)).toBe(false);
+    expect(batch.get(c)?.moved).toBe(false);
+  });
+
+  /** A parent row that refers back to the child: its own relationship names `sb_order_line`. */
+  const referringBack = () => ({ ...parent([LINES]), fields: { last_line: { type: 'lookup', reference: 'sb_order_line' } } });
+
+  it('no row of the child\'s package, and a parent row refers back to the child: no row receives the values', () => {
+    for (const order of ['core first', 'vendor first'] as const) {
+      for (const vendorRefersBack of [false, true]) {
+        const label = `${order}, vendor ${vendorRefersBack ? 'refers back too' : 'does not refer back'}`;
+        const core = row(referringBack(), { package_id: 'com.acme.core' });
+        const vendor = row(vendorRefersBack ? referringBack() : parent([LINES]), { package_id: 'com.vendor' });
+        const c = row(CHILD, { package_id: 'com.acme.sales' });
+        const batch = storedObjectRowsBatch(order === 'core first' ? [core, vendor, c] : [vendor, core, c]);
+        for (const refused of [core, vendor]) {
+          expect(batch.has(refused), label).toBe(false);
+          const served = batch.get(refused)?.item ?? JSON.parse(refused.metadata);
+          expect(groupsOf(served)[0], label).toEqual(LINES);
+        }
+        const entry = batch.get(c);
+        expect(entry?.moved, label).toBe(false);
+        expect(entry?.unplaced?.size, label).toBe(3);
+        expect((entry?.item as any).fields.order, label).toEqual({ type: 'master_detail', reference: 'sb_order' });
+      }
+    }
+  });
+
+  it('the child\'s package has a row, and the other row refers back to the child: only the child\'s package row receives the values', () => {
+    for (const order of ['core first', 'sales first'] as const) {
+      const core = row(referringBack(), { package_id: 'com.acme.core' });
+      const sales = row(parent([LINES]), { package_id: 'com.acme.sales' });
+      const c = row(CHILD, { package_id: 'com.acme.sales' });
+      const batch = storedObjectRowsBatch(order === 'core first' ? [core, sales, c] : [sales, core, c]);
+      expect(groupsOf(batch.get(sales)?.item)[0], order).toEqual(MOVED);
+      expect(batch.has(core), order).toBe(false);
+      expect(batch.get(c)?.moved, order).toBeUndefined();
+      expect((batch.get(c)?.item as any).fields.order, order).toEqual({ type: 'master_detail', reference: 'sb_order' });
+    }
+  });
+
+  it('a parent whose own relationship the rule placed on the child still gives the child its value, once', () => {
+    // `core` refers back to the child with a related-list title the batch moves:
+    // the rule places that relationship on the one `sb_order_line` row, so the
+    // child receives it, while the child's own values land on `sales` only.
+    const titled = { ...parent([LINES]), fields: { last_line: { type: 'lookup', reference: 'sb_order_line', relatedListTitle: 'Orders' } } };
+    const core = row(titled, { package_id: 'com.acme.core' });
+    const sales = row(parent([LINES]), { package_id: 'com.acme.sales' });
+    const c = row(CHILD, { package_id: 'com.acme.sales' });
+    const batch = storedObjectRowsBatch([core, sales, c]);
+    expect(groupsOf(batch.get(sales)?.item)[0]).toEqual(MOVED);
+    expect(batch.get(core)?.moved).toBeUndefined();
+    expect((batch.get(core)?.item as any).fields.last_line).toEqual({ type: 'lookup', reference: 'sb_order_line' });
+    const childItem = batch.get(c)?.item as any;
+    expect(JSON.stringify(childItem)).toContain('Orders');
+    expect(JSON.stringify(childItem).split('Orders').length).toBe(2);
+    expect(groupsOf(batch.get(core)?.item)[0]).toEqual(LINES);
+  });
+
+  it('a parent and child that each place a relationship on the other: each value moves once, each notice once', () => {
+    // `sales` is the child's parent and refers back to the child: it is both a
+    // parent of the child's stack and a child of it.
+    const titled = { ...parent([LINES]), fields: { last_line: { type: 'lookup', reference: 'sb_order_line', relatedListTitle: 'Orders' } } };
+    const core = row(parent([LINES]), { package_id: 'com.acme.core' });
+    const sales = row(titled, { package_id: 'com.acme.sales' });
+    const c = row(CHILD, { package_id: 'com.acme.sales' });
+    const batch = storedObjectRowsBatch([core, sales, c]);
+    expect(groupsOf(batch.get(sales)?.item)[0]).toEqual(MOVED);
+    expect(batch.has(core)).toBe(false);
+    const notices = batch.get(c)?.notices ?? [];
+    const titles = notices.filter((n) => n.conversionId === 'field-title-keys-to-parent');
+    expect(titles.length).toBe(1);
+    expect(new Set(notices.map((n) => `${n.conversionId} ${n.path}`)).size).toBe(notices.length);
+  });
+
+  it('a name only one row carries still moves across packages beside a same-named pair elsewhere', () => {
+    const p = row(parent([LINES]), { package_id: 'com.acme.core' });
+    const c = row(CHILD, { package_id: 'com.acme.sales' });
+    const twinA = row({ name: 'sb_twin', label: 'Twin', fields: {} }, { package_id: 'com.a' });
+    const twinB = row({ name: 'sb_twin', label: 'Twin', fields: {} }, { package_id: 'com.b' });
+    const batch = storedObjectRowsBatch([twinA, p, twinB, c]);
+    expect(groupsOf(batch.get(p)?.item)[0]).toEqual(MOVED);
+    expect(batch.get(c)?.notices.some((n) => n.to === "inlineEdit on the field group 'lines'")).toBe(true);
+    expect(batch.has(twinA) || batch.has(twinB)).toBe(false);
+  });
+});
+
+describe('storedObjectRowsBatch — every object row answered off one run of the chain (#42314 item 2)', () => {
+  /** An untouched row in a pre-protocol shape: the `Z`-suffixed `time` default `time-default-utc-suffix-dropped` converts. */
+  const LEGACY = { name: 'sb_shift', label: 'Shift', fields: { opens: { type: 'time', label: 'Opens', defaultValue: '12:00Z' } } };
+  /** A child whose parent is no stored row: the batch entries delete its keys, as the one-row read does. */
+  const ORPHAN = { ...CHILD, name: 'sb_orphan_line', fields: { order: { ...CHILD.fields.order, reference: 'sb_code_parent' } } };
+
+  /** The one-row conversion of a body: what `convertStoredItemDetailed` answers. */
+  const alone = (body: unknown) => {
+    const notices: unknown[] = [];
+    const item = applyConversionsToStoredItem('object', body, { onNotice: (n) => notices.push(n) });
+    return { item, notices };
+  };
+
+  it('a row no move touches is answered its one-row conversion, item and notices in order, and is not served by the batch', () => {
+    const p = row(parent([LINES]));
+    const c = row(CHILD);
+    const legacy = row(LEGACY);
+    const orphan = row(ORPHAN);
+    const batch = storedObjectRowsBatch([c, p, legacy, orphan], undefined, { answerEveryObjectRow: true });
+    expect(batch.size).toBe(4);
+    for (const [r, body] of [[legacy, LEGACY], [orphan, ORPHAN]] as const) {
+      const entry = batch.get(r);
+      expect(entry?.alone).toBe(true);
+      expect({ item: entry?.item, notices: entry?.notices }).toEqual(alone(body));
+      expect(entry?.notices.length).toBeGreaterThan(0);
+      expect(servedFromStoredBatch(batch, r)).toBeUndefined();
+    }
+    // The moved rows are answered as without the option.
+    expect(batch.get(p)?.alone).toBeUndefined();
+    expect(batch.get(c)?.alone).toBeUndefined();
+    expect((servedFromStoredBatch(batch, p) as any).fieldGroups[0].inlineEdit).toBe('form');
+  });
+
+  it('a batch of two rows of one name answers its untouched rows the same way', () => {
+    const a = row(LEGACY, { package_id: 'com.acme.a' });
+    const b = row(LEGACY, { package_id: 'com.acme.b' });
+    const batch = storedObjectRowsBatch([a, b], undefined, { answerEveryObjectRow: true });
+    for (const r of [a, b]) expect({ item: batch.get(r)?.item, notices: batch.get(r)?.notices, alone: batch.get(r)?.alone }).toEqual({ ...alone(LEGACY), alone: true });
+  });
+
+  it('the other way: without the option no untouched row is answered, and with it no row the batch cannot read', () => {
+    const legacy = row(LEGACY);
+    expect(storedObjectRowsBatch([legacy]).size).toBe(0);
+    const unreadable = { type: 'object', state: 'active', name: 'sb_bad', metadata: '{not json' };
+    const view = { type: 'view', state: 'active', name: 'v', metadata: '{}' };
+    const batch = storedObjectRowsBatch([legacy, unreadable, view], undefined, { answerEveryObjectRow: true });
+    expect([...batch.keys()]).toEqual([legacy]);
   });
 });

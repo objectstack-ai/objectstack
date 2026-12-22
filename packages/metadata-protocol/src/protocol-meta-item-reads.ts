@@ -34,6 +34,7 @@ import { otherCollectionSpelling } from './collection-spelling-own-key.js';
 import { pluralToSingular } from '@objectstack/spec/shared';
 // [#24395] The draft row's per-key provenance, read back for the strict draft read.
 import { storedDraftChanges } from './draft-changes.js';
+import { judgeAmbiguousDraftHolders } from './protocol-draft-holders.js';
 import { installedManifestsOfEngine } from './installed-manifests.js';
 import { type StoredOverlayRow, resolveItemLock, storedRowDocument } from './item-lock.js';
 import {
@@ -1141,12 +1142,20 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
                 servedOverride: true,
             });
             let draftRec = servedDraft?.row;
-            // [#23715] Two or more packages and no package-unbound draft:
-            // the best-effort first match, as the strict read below.
+            // [#23715, #42667] Two or more packages and no package-unbound
+            // draft: the strict read's judgment ({@link
+            // judgeAmbiguousDraftHolders}): two or more enabled draft holders
+            // refused naming them, one served at its address, none (only
+            // disabled packages hold drafts) no draft, so the active read
+            // below answers.
             if (!draftRec && draftContentAddress?.bestEffort) {
-                draftRec = (await host.findServedOverlayRow({
-                    type: request.type, name: request.name, state: 'draft', ...memberOption(member),
-                }))?.row;
+                const judged = await judgeAmbiguousDraftHolders(host, request.type, request.name, member);
+                if (judged.kind === 'refused') throw judged.error;
+                draftRec = judged.kind === 'served'
+                    ? (await host.findServedOverlayRow({
+                        type: request.type, name: request.name, state: 'draft', packageId: judged.packageId, ...memberOption(member),
+                    }))?.row
+                    : undefined;
             }
             // [#32568, epic ruling 6817768147] At an exact address a sealed
             // type's package-less draft is declined, as the active row is
@@ -1222,6 +1231,10 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
     let draftChanges: ReturnType<typeof storedDraftChanges>;
     // [#26707] The draft row this read serves, for its publish verdict.
     let servedDraftRow: { metadata?: unknown; package_id?: string | null } | undefined;
+    // [#42621] The one enabled package whose draft the strict draft read
+    // naming no package serves beside disabled packages' drafts: the
+    // address its `version` is read at.
+    let draftServedAt: string | undefined;
     // [#31196] When the stored row whose content the active read adopts last
     // changed: the item's own `Last-Modified` ({@link withServedRowChangedAt}).
     // Unset for an item no stored row serves.
@@ -1250,17 +1263,28 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
         if (!record && readState === 'active' && wantedMember !== undefined && typeof contentPackageId === 'string') {
             record = await host.findPairAddedMemberRow(request.type, request.name, contentPackageId, member, wantedMember, activeRows);
         }
-        // [#23715] Two or more packages and no package-unbound draft: the
-        // best-effort first match ADR-0048 §3.3 states, as before, served
-        // with `version: null` (no row at the address the save naming none
-        // resolves, and that save is refused there).
+        // [#23715] Two or more packages and no package-unbound draft: no
+        // row stands at the address the save naming none resolves, and
+        // that save is refused there.
+        // [#42621, #42667] Whose draft is then served is
+        // {@link judgeAmbiguousDraftHolders}' judgment, the one the preview
+        // above and the layered draft layer take: two or more enabled draft
+        // holders are refused naming them, one is served at its address
+        // (the `version` below is read there), and none (only disabled
+        // packages hold drafts) is no pending draft.
         if (!record && readState === 'draft' && draftContentAddress?.bestEffort) {
-            record = (await host.findServedOverlayRow({
-                type: request.type,
-                name: request.name,
-                state: readState,
-                ...memberOption(member),
-            }))?.row;
+            const judged = await judgeAmbiguousDraftHolders(host, request.type, request.name, member);
+            if (judged.kind === 'refused') throw judged.error;
+            if (judged.kind === 'served') {
+                draftServedAt = judged.packageId;
+                record = (await host.findServedOverlayRow({
+                    type: request.type,
+                    name: request.name,
+                    state: readState,
+                    packageId: judged.packageId,
+                    ...memberOption(member),
+                }))?.row;
+            }
         }
         storedRowServed = record !== undefined && record !== null;
         storedRow = storedRowServed ? record : undefined;
@@ -1345,7 +1369,7 @@ export async function readMetaItem(host: Pick<ProtocolHost, 'artifactLockLayerAt
             // (`?mode=draft`) at this address accepts as `If-Match`.
             // [#22877] The member's own row's, as a save of that member's
             // body addresses it.
-            version: await host.readVersionToken({ ...request, member }, 'draft'),
+            version: await host.readVersionToken({ ...request, ...(draftServedAt !== undefined ? { packageId: draftServedAt } : {}), member }, 'draft'),
             // [#24395] `GetMetaItemResponseSchema.draftChanges`: present
             // only when the draft row's saves recorded at least one entry
             // — ⛔ never `[]` for a row that recorded none.

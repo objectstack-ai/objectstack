@@ -133,11 +133,12 @@ export interface PlannedException {
  * or starting later, theirs or the system's) is not offered: the add would do
  * nothing. A person whose row has ended gets a fresh row in its place: one
  * grant of a set per person and organization is a unique key, so the ended
- * row is removed first, then the new row is written, and the new row's
- * `granted_by` and `created_at` name this add.
- * The two are separate requests: if the delete is admitted and the create
- * is then refused, the ended row's stored end, reason and granter are gone,
- * and the section says so in the refusal (`ex.replacedThenRefused`).
+ * row is removed and the new row is written in ONE atomic batch
+ * (`planReAdd`, objectstack#42597, the shape a position member's re-add has
+ * since objectstack#41805): both land or neither does, so a refusal leaves the
+ * ended row as it was. The new row's `granted_by` and `created_at` name this
+ * add; the removed row's end, reason and granter stay in the audit log's
+ * delete entry.
  *
  * An ended row the platform maintains (`isSystemPermissionSetGrant`) is never
  * removed from here: the plan carries `refusedSystemRow` and the add writes
@@ -149,6 +150,27 @@ export function planException(userId: string, rows: readonly ExceptionRow[], now
   const ended = own.find((r) => statusOf(r, nowMs) === 'ended');
   if (ended?.system) return { userId, replaces: null, refusedSystemRow: true };
   return { userId, replaces: ended?.id ?? null };
+}
+
+/** One op of the cross-object `POST /batch`, as `DataSource.batchTransaction` takes it. */
+export interface ExceptionBatchOp {
+  object: string;
+  action: 'create' | 'delete';
+  id?: string;
+  data?: Record<string, unknown>;
+}
+
+/**
+ * Re-adding a person whose exception has ended (`replaces`, the ended row's
+ * id): one atomic batch that removes the ended row and writes the new one, so
+ * the unique key never answers a duplicate and a refusal of either op leaves
+ * the ended row in place.
+ */
+export function planReAdd(setName: string, userId: string, replaces: string, validUntil: string, reason: string): ExceptionBatchOp[] {
+  return [
+    { object: GRANT_OBJECT, action: 'delete', id: replaces },
+    { object: GRANT_OBJECT, action: 'create', data: newExceptionPayload(setName, userId, validUntil, reason) },
+  ];
 }
 
 /** The payload of a new exception. The end and the reason are required (the card's rule for every new one). */

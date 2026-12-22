@@ -161,8 +161,47 @@ All routes are mounted at `/api/v1/storage` (configurable via `basePath`).
 | POST | `/upload/chunked/:uploadId/complete` | Complete chunked upload |
 | GET | `/upload/chunked/:uploadId/progress` | Get upload progress |
 | GET | `/files/:fileId/url` | Get download URL |
+| GET | `/files/:fileId` | 302 to the same download URL (a browser link) |
+| GET | `/files/:fileId/preview/url` | Get the URL of the PDF preview of an Office file (`client.storage.getPreviewUrl`) |
+| GET | `/files/:fileId/preview` | 302 to the same PDF preview (a browser link) |
 | PUT | `/_local/raw/:token` | Local raw upload (presigned) |
 | GET | `/_local/raw/:token` | Local raw download (presigned) |
+
+### Office preview (optional converter)
+
+The two preview routes serve a PDF copy of a docx, xlsx, pptx, doc, xls or ppt
+file. They are gated exactly as the download routes; the copy is made on the
+first request by a Gotenberg 9 converter this deployment runs, and stored at
+`_derived/preview/<fileId>.pdf`. With no converter configured they answer
+`404 PREVIEW_NOT_CONFIGURED`, read nothing, and Office files stay download-only.
+
+The converter is host configuration only, never a `storage` setting. Each
+plugin option (`preview: { … }`, also accepted by `mountStorageRoutes` and
+`registerStorageRoutes`) wins over its environment variable:
+
+| Option | Environment | Default |
+|--------|-------------|---------|
+| `converterUrl` | `OS_STORAGE_PREVIEW_CONVERTER_URL` | — (unset: preview off) |
+| `converterUsername` / `converterPassword` | `OS_STORAGE_PREVIEW_CONVERTER_USERNAME` / `OS_STORAGE_PREVIEW_CONVERTER_PASSWORD` | none (Basic Auth off) |
+| `maxSourceMb` | `OS_STORAGE_PREVIEW_MAX_SOURCE_MB` | 30 |
+| `timeoutSeconds` | `OS_STORAGE_PREVIEW_TIMEOUT_SECONDS` | 25 (keep the converter's `API_TIMEOUT` above it) |
+| `maxPages` | `OS_STORAGE_PREVIEW_MAX_PAGES` | 50 (the first pages only) |
+
+A failure that is the document's own is recorded in the read-only
+`sys_file.preview_state` column and answered from it until the converter's
+version changes: a password (`PREVIEW_PASSWORD_PROTECTED`), the converter's 400
+or 500 or an answer that is not a PDF (`PREVIEW_CONVERSION_FAILED`). A busy or
+unreachable converter is never recorded.
+
+A timeout (`PREVIEW_CONVERTER_TIMEOUT`) is counted from sending, so it includes
+any time the file waited in the converter's queue, which this side cannot see.
+It is recorded only on the file's second timeout in a row with the same
+converter version where no other conversion from this process was in flight at
+any moment; the count lives in process memory. A timeout beside another of
+this process's conversions, or a file's first, is answered and not recorded,
+and the next open tries again. Limit: processes sharing one converter cannot
+see each other's work, so a file that waited behind another process's
+conversions for the whole timeout, twice in a row, is still recorded.
 
 ### Mounting the routes from a host (kernels with no `http-server` service)
 

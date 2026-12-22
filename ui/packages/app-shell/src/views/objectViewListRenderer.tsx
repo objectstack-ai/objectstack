@@ -312,7 +312,8 @@ export function useObjectViewListRenderer({
     actionsRef.current = actions;
     const createRecord = useCallback(() => actionsRef.current.create(), []);
     // The workspace zone the authored filter's date macros resolve in
-    // (`resolveDateMacros` reads it from core). It is served after the first
+    // (`resolveDateMacros` reads it from core); on a host that declares
+    // `viewerTimeZone` it is the viewer's (objectstack#42495). It is served after the first
     // render, so it is a dependency of the callback below: when it lands, the
     // view's filter is resolved again and a changed day reaches the list.
     const { timezone: workspaceTimeZone } = useLocalization();
