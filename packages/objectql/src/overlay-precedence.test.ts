@@ -207,10 +207,9 @@ describe('overlay whitelist enforcement (shared-DB invariant)', () => {
     //     (artifact-free) names succeed. Tested separately below.
     //
     //  2. Types with `allowRuntimeCreate: false` — after ADR-0088 retired the
-    //     router/function/service placeholder kinds, the members include `job`
-    //     (a code artifact: its `handler` names a function in the compiled
-    //     bundle's function table, so a runtime-created job could never be
-    //     scheduled — #4509) — blocked for ANY write in project-kernel mode.
+    //     router/function/service placeholder kinds, the members include `queue`
+    //     — blocked for ANY write in project-kernel mode. `job` sat here
+    //     (#4509) until ADR-0153 D11 opened its `pull` run form.
     //     `agent` sat here (ADR-0063) until ADR-0164 D1 made it
     //     runtime-creatable within the customer-agent bounds.
     //
@@ -225,9 +224,9 @@ describe('overlay whitelist enforcement (shared-DB invariant)', () => {
     describe('denied — must throw 403 (not_overridable or not_creatable)', () => {
         const deniedTypeWide: Array<{ type: string; reason: string; item: any }> = [
             {
-                type: 'job',
-                reason: 'jobs are code artifacts (#4509): `handler` resolves only through the compiled bundle function table, so a runtime-created job could never be scheduled',
-                item: { name: 'nightly_sync', label: 'Nightly Sync', schedule: '0 2 * * *', handler: 'syncAll' },
+                type: 'queue',
+                reason: 'queues are declared by a package; no runtime door creates one',
+                item: { name: 'support_queue', label: 'Support' },
             },
         ];
 
@@ -372,9 +371,9 @@ describe('overlay whitelist enforcement (shared-DB invariant)', () => {
             const { protocol: localProto } = makeProtocol({ environmentId: undefined });
             await expect(
                 localProto.saveMetaItem({
-                    type: 'job',
-                    name: 'my_job',
-                    item: { name: 'my_job', label: 'My Job', schedule: { type: 'cron', expression: '0 0 * * *' }, handler: 'nope' },
+                    type: 'queue',
+                    name: 'my_queue',
+                    item: { name: 'my_queue', label: 'My Queue' },
                 }),
             ).rejects.toMatchObject({ code: 'NOT_CREATABLE', status: 403 });
         });

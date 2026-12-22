@@ -1065,41 +1065,28 @@ export const DEFAULT_METADATA_TYPE_REGISTRY: MetadataTypeRegistryEntryParsed[] =
   // that write overlays no code-shipped automation and is what ADR-0005 means by
   // "a deployment"). What is closed is overlaying a PACKAGED flow.
   { type: 'flow', label: 'Flow', filePatterns: ['**/*.flow.ts', '**/*.flow.yml', '**/*.flow.json'], supportsOverlay: false, allowEnvironmentOverlay: false, allowRuntimeCreate: true, supportsVersioning: true, executionPinned: true, loadOrder: 80, domain: 'automation' },
-  // `job`: A JOB IS A CODE ARTIFACT, and the flags now say so (#4509).
+  // `job`: a job that runs CODE is a code artifact; a job that only PULLS is
+  // data, and a runtime writer may create one (ADR-0153 D11, #32063).
   //
-  // `JobSchema.handler` is the name of a function in the compiled bundle's
-  // function table — the schema says as much ("must match a key in
-  // `defineStack({ functions })`"), and the scheduler is built that way:
-  // `AppPlugin` sources jobs from `bundle.jobs` alone and resolves each
-  // `handler` through `collectBundleFunctions(bundle)`, skipping any job whose
-  // handler is not in that table (packages/runtime/src/app-plugin.ts).
+  // #4509 closed this type because nothing carried a stored job to the
+  // scheduler, and a `handler` names a function that exists only inside a
+  // compiled bundle. Both halves are answered for one run form, `pull`: it
+  // names a stored `mapping`, so there is no code to find, and the runtime's
+  // pull-job bridge (`packages/runtime/src/stored-pull-jobs.ts`) schedules a
+  // stored job when it is written, follows its edits, stops it on delete and
+  // schedules it again at boot.
   //
-  // So a job created at runtime, or overlaid per-org, could never be scheduled
-  // — not "is not yet scheduled", but CANNOT BE: its handler names a function
-  // that exists only inside a bundle the runtime writer never had. Both doors
-  // led to metadata that parses, saves, and never runs. Under ADR-0049
-  // enforce-or-remove that is not a state to leave standing, and there is
-  // nothing here to enforce: the missing piece is not a bridge but a
-  // handler-binding design.
+  // `allowRuntimeCreate: true` therefore opens the `pull` form ALONE. The save
+  // door refuses a job with a `body` or a `handler`
+  // (`runtimeJobRefusal`, metadata-protocol), and refuses every job on a
+  // deployment that composes no bridge, where a stored job would never run.
+  // ⛔ Do not relax either refusal without a run path for what it lets in: the
+  // open flag without one is the silent no-op #4509 removed.
   //
-  // Hence allowRuntimeCreate:false (no "create job" in Studio / PUT /meta) and
-  // allowEnvironmentOverlay:false (no environment fork of a packaged job).
-  // `job` stays a first-class authorable type in code: `*.job.ts` and
-  // `defineStack({ jobs })` are the supported doors, and they work — the file
-  // loader is genuinely consumed, so the kind still passes the ADR-0088
-  // admission test and stays registered.
-  //
-  // Consequence that looks like a bug and is not: `migrateStoredMetadata`
-  // reports runtime-authored `job` rows `skipped` (no governed write path).
-  // Rows already in `sys_metadata` are left alone; they were never scheduled,
-  // so nothing changes behaviorally.
-  //
-  // Re-opening this type means designing a handler a runtime writer can
-  // actually name — e.g. constraining `handler` to an already-registered flow
-  // or a named, separately-governed function — and then building the bridge
-  // from job metadata to `IJobService.schedule`. Opening the flag without that
-  // work just restores the silent no-op.
-  { type: 'job', label: 'Background Job', filePatterns: ['**/*.job.ts', '**/*.job.yml', '**/*.job.json'], supportsOverlay: false, allowEnvironmentOverlay: false, allowRuntimeCreate: false, supportsVersioning: false, executionPinned: false, loadOrder: 80, domain: 'automation' },
+  // `allowEnvironmentOverlay` stays false: a packaged job is not forked per
+  // environment. Jobs of every run form stay authorable in code (`*.job.ts`,
+  // `defineStack({ jobs })`).
+  { type: 'job', label: 'Background Job', filePatterns: ['**/*.job.ts', '**/*.job.yml', '**/*.job.json'], supportsOverlay: false, allowEnvironmentOverlay: false, allowRuntimeCreate: true, supportsVersioning: false, executionPinned: false, loadOrder: 80, domain: 'automation' },
 
   // System Protocol
   // `datasource`: runtime-creatable (ADR-0015 Addendum) — the Studio wizard

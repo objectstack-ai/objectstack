@@ -152,10 +152,20 @@ export interface MetaItemPublishedEvent {
  */
 export type MetadataMutationProjector = (
     evt: MetadataMutationEvent & { body?: unknown },
-) => Promise<void>;
+) => Promise<void | MutationProjectionReport>;
+
+/**
+ * [ADR-0153 D11] What a projector that finished has to tell the writer: a thing
+ * it did not do on purpose, and why. ⛔ Not a failure, which a projector throws.
+ */
+export interface MutationProjectionReport {
+    notice?: string;
+}
 
 /** Per-write outcome of the awaited mutation projector (ADR-0094). */
 export interface MutationProjectionOutcome {
     success: boolean;
     error?: string;
+    /** [ADR-0153 D11] The projector's {@link MutationProjectionReport.notice}, on a success only. */
+    notice?: string;
 }

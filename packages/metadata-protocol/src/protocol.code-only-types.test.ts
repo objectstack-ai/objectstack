@@ -69,15 +69,9 @@ const CODE_ONLY_TYPES = DEFAULT_METADATA_TYPE_REGISTRY
  * refusal came from the registry consult.
  */
 const PROBES: Record<string, { name: string; item: Record<string, unknown> }> = {
-    job: {
-        name: 'rc3_runtime_job',
-        item: {
-            name: 'rc3_runtime_job',
-            label: 'J',
-            schedule: { type: 'cron', expression: '0 0 * * *' },
-            handler: 'nope',
-        },
-    },
+    // `job` was the first flagged type (#4509), until ADR-0153 D11 opened its
+    // `pull` run form to a runtime writer. A job that runs code is still refused,
+    // by the save door's own rule: the D11 block at the end of this file.
     // `agent` was flagged here (ADR-0063 §2) until ADR-0164 D1 made it
     // runtime-creatable within the customer-agent bounds; its door is the
     // authoring gate (`agent-authoring-withdrawn`), not this refusal.
@@ -298,7 +292,7 @@ describe('code-only metadata types are refused on every kernel (#5086)', () => {
     // ── the flags are data: keep the suite honest about new ones ──────────
 
     it('covers every code-only type the registry declares', () => {
-        // Today: job (#4509), api (#5488, ADR-0049 remove side — the maintainer
+        // Today: api (#5488, ADR-0049 remove side — the maintainer
         // ruling of 2026-08-07 withdrew a runtime create door the endpoint
         // matcher could never read) and field (#7893, the same remove side —
         // ruled 2026-08-12; a `field` write minted a standalone row nothing
@@ -312,7 +306,7 @@ describe('code-only metadata types are refused on every kernel (#5086)', () => {
         // (Prime Directive #8).
         expect(CODE_ONLY_TYPES.length).toBeGreaterThan(0);
         expect([...CODE_ONLY_TYPES].sort()).toEqual([
-            'api', 'assignment_rule', 'field', 'job', 'picklist', 'queue', 'sharing_rule',
+            'api', 'assignment_rule', 'field', 'picklist', 'queue', 'sharing_rule',
         ]);
         for (const type of CODE_ONLY_TYPES) {
             expect(PROBES[type], `no probe payload for code-only type '${type}'`).toBeDefined();
@@ -616,5 +610,74 @@ describe('code-only metadata types are refused on every kernel (#5086)', () => {
                 expect(writes.some((w) => w.table === 'sys_metadata_history')).toBe(true);
             });
         }
+    });
+});
+
+/**
+ * [ADR-0153 D11, #32063] `job` takes a runtime write for one run form: a `pull`
+ * alone, on a deployment that schedules a stored job. The type flag cannot say
+ * that, so the save door does (`runtimeJobRefusal`). The restore doors are
+ * pinned in `protocol.restore-doors-save-refusal-family.test.ts`, the scheduling
+ * in `@objectstack/runtime`.
+ */
+describe('a runtime-saved job runs a `pull` and nothing else (ADR-0153 D11)', () => {
+    const base = { name: 'pull_customers', label: 'Pull customers', schedule: { type: 'interval', intervalMs: 60_000 } };
+    const pull = { mapping: 'crm_customers' };
+    const body = { language: 'js', source: 'return;' };
+    const save = (protocol: any, item: Record<string, unknown>, mode: 'draft' | 'publish') =>
+        protocol.saveMetaItem({ type: 'job', name: base.name, packageId: TEST_PKG, item: { ...base, ...item }, mode })
+            .then((result: any) => ({ result }), (error: any) => ({ error }));
+
+    for (const { label, environmentId } of KERNELS) {
+        for (const mode of ['draft', 'publish'] as const) {
+            describe(`${label}, ${mode}`, () => {
+                it.each([
+                    ['a `handler`', { handler: 'sweep' }],
+                    ['a `body`', { body }],
+                ])('refuses %s: VALIDATION_ERROR / 400, nothing stored', async (_form, item) => {
+                    const { protocol, rows } = makeProtocol(environmentId);
+                    protocol.registerMutationProjector('job', async () => {});
+                    const { error } = await save(protocol, item, mode);
+                    expect({ code: error?.code, status: error?.status }).toEqual({ code: 'VALIDATION_ERROR', status: 400 });
+                    expect(error.message).toContain(`'${base.name}'`);
+                    expect(error.message).toContain('`pull`');
+                    expect(metaRows(rows)).toEqual([]);
+                });
+
+                it('refuses a `pull` job where nothing schedules a stored job: NOT_IMPLEMENTED / 501, nothing stored', async () => {
+                    const { protocol, rows } = makeProtocol(environmentId);
+                    const { error } = await save(protocol, { pull }, mode);
+                    expect({ code: error?.code, status: error?.status, refusal: error?.refusal })
+                        .toEqual({ code: 'NOT_IMPLEMENTED', status: 501, refusal: true });
+                    expect(error.message).toContain('StoredPullJobsPlugin');
+                    expect(metaRows(rows)).toEqual([]);
+                });
+
+                it('CONTROL: the same `pull` job is stored once a `job` projector is registered', async () => {
+                    const { protocol, rows } = makeProtocol(environmentId);
+                    protocol.registerMutationProjector('job', async () => {});
+                    const { result, error } = await save(protocol, { pull }, mode);
+                    expect(error).toBeUndefined();
+                    expect(result.success).toBe(true);
+                    expect(metaRows(rows)).toHaveLength(1);
+                });
+            });
+        }
+    }
+
+    it('a `pull` beside a `handler` stores nothing', async () => {
+        const { protocol, rows } = makeProtocol(undefined);
+        protocol.registerMutationProjector('job', async () => {});
+        const { error } = await save(protocol, { pull, handler: 'sweep' }, 'publish');
+        expect(error?.status).toBeGreaterThanOrEqual(400);
+        expect(error?.status).toBeLessThan(500);
+        expect(metaRows(rows)).toEqual([]);
+    });
+
+    it('a projector\'s `notice` reaches the save receipt as `projectionApplied.notice`', async () => {
+        const { protocol } = makeProtocol(undefined);
+        protocol.registerMutationProjector('job', async () => ({ notice: 'Scheduled work is off.' }));
+        const { result } = await save(protocol, { pull }, 'publish');
+        expect(result.projectionApplied).toEqual({ success: true, notice: 'Scheduled work is off.' });
     });
 });

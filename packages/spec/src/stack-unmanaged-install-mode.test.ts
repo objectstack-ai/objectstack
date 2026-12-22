@@ -65,7 +65,7 @@ const rows: Array<{ site: string; extra: Record<string, unknown>; manifestExtra?
 describe('defineStack refuses `installModes` with `unmanaged` on a package the copy cannot write (ADR-0131 D6)', () => {
   it('the premise: the registry declares runtime-uncreatable types, `picklist` among them', () => {
     const uncreatable = DEFAULT_METADATA_TYPE_REGISTRY.filter((e) => !e.allowRuntimeCreate).map((e) => e.type);
-    expect(uncreatable).toEqual(expect.arrayContaining(['api', 'field', 'job', 'picklist']));
+    expect(uncreatable).toEqual(expect.arrayContaining(['api', 'field', 'picklist', 'queue']));
     // [ADR-0164 D1] `agent` became runtime-creatable, so an unmanaged copy writes it.
     expect(uncreatable).not.toContain('agent');
   });
@@ -113,6 +113,30 @@ describe('defineStack refuses `installModes` with `unmanaged` on a package the c
       });
     });
   }
+
+  it('[ADR-0153 D11] permits a job that runs a `pull` alone, and refuses one that runs code, by name', () => {
+    const schedule = { type: 'interval', intervalMs: 60_000 };
+    const copy = {
+      name: 'probe_customer', label: 'Customer', managedBy: 'synced', sharingModel: 'public_read',
+      fields: { title: { type: 'text', label: 'Title', externalId: true, unique: true } },
+    };
+    const objects = [task, copy];
+    const mappings = [{
+      name: 'probe_customers', targetObject: 'probe_customer', mode: 'upsert', upsertKey: ['title'], fieldMapping: [{ source: 'title', target: 'title' }],
+      connectorSource: { connector: 'probe_api', action: 'list_customers' },
+    }];
+    const pull = { name: 'probe_pull', schedule, pull: { mapping: 'probe_customers' } };
+    expect(refusal({ manifest: manifest(BOTH), objects, mappings, jobs: [pull] })).toBeNull();
+
+    const code = { name: 'probe_sweep', schedule, handler: 'sweep' };
+    const refused = refusal({ manifest: manifest(BOTH), objects, mappings, jobs: [pull, code], functions: { sweep: () => undefined } });
+    expect(refused?.code).toBe('STACK_UNMANAGED_INSTALL_UNCOPYABLE');
+    const finding = refused?.issues?.find((issue) => issue.includes('`jobs`'));
+    expect(finding).toContain("'probe_sweep'");
+    expect(finding).not.toContain('probe_pull');
+    // CONTROL: the same jobs on a managed-only package are accepted.
+    expect(refusal({ manifest: manifest(['managed']), objects, mappings, jobs: [pull, code], functions: { sweep: () => undefined } })).toBeNull();
+  });
 
   it('judges the manifest\'s own keys too — `manifest.navigationContributions` targets another package\'s app', () => {
     const navigationContributions = [{ app: 'setup', items: [{ id: 'nav_probe', type: 'url', label: 'Probe', url: '/probe' }] }];

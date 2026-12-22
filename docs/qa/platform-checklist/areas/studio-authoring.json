@@ -720,7 +720,7 @@
       "title": "The metadata type registry gates runtime writes: allowEnvironmentOverlay=false kinds refuse overlay (403 NOT_OVERRIDABLE), allowRuntimeCreate=false kinds refuse creation (403 NOT_CREATABLE) — both sides",
       "since": "v16",
       "status": "active",
-      "revision": 10,
+      "revision": 11,
       "priority": "P1",
       "surface": "api",
       "personas": ["admin"],
@@ -739,7 +739,7 @@
         "read the authority first: DEFAULT_METADATA_TYPE_REGISTRY in packages/spec/src/kernel/metadata-plugin.zod.ts declares per-kind allowEnvironmentOverlay and allowRuntimeCreate — if the flags have changed, revise this item's variants before running",
         "positive override: POST /api/v1/packages/com.example.showcase/ensure-customization (201 on a fresh DB, 200 after); then PUT /api/v1/meta/view/<a packaged showcase view name>?package=com.example.showcase.custom with a modified label and overrides: { package: 'com.example.showcase', basedOn: '0.1.0' } (view is an overridable type; the registry flag no longer opens the write, the declaration does — ADR-0146 D2) → expect acceptance; GET the name with no package and confirm the override wins at read. The same PUT naming no package answers 403 NOT_OVERRIDABLE naming the pair — the closed door, recorded here, scored by cli.packageless-overlay-ceremony-and-close",
         "negative overlay: PUT /api/v1/meta/object/showcase_task (artifact-backed; object: allowEnvironmentOverlay false) with any modified body → capture the refusal",
-        "negative create: PUT /api/v1/meta/job/qa_probe_job (job: allowRuntimeCreate false — a runtime-authored job could never be scheduled, #4509) → capture the refusal",
+        "negative create: PUT /api/v1/meta/queue/qa_probe_queue with { name, label } (queue: allowRuntimeCreate false) → capture the refusal",
         "positive create: PUT /api/v1/meta/object/qa_org_probe as a brand-NEW object (object: allowRuntimeCreate true) whose body declares sharingModel (e.g. 'private') → expect acceptance — the two flags gate different doors. Without sharingModel the save answers 422 security-owd-unset, an error-tier authoring rule (packages/lint/src/validate-security-posture.ts), before the create gate is visible: that refusal is the body's, not this gate's (QA run #27438 met it, then saved 200 with sharingModel private)",
         "cleanup + reset semantics: DELETE /api/v1/meta/view/<overridden name>?package=com.example.showcase.custom and confirm reset:true, then GET (no package) returns the artifact default again",
         "run every probe against the LIVE server os dev runs — never a simulated dispatch"
@@ -760,7 +760,7 @@
         {
           "clause": "a kind with allowRuntimeCreate=false refuses creation with 403 NOT_CREATABLE — declared-but-inert metadata is refused at the door, not stored to never run",
           "oracle": "api",
-          "verify": "PUT /api/v1/meta/job/qa_probe_job answers 403 with code NOT_CREATABLE (job's flags exist precisely because a runtime job's handler could never resolve — ADR-0049)",
+          "verify": "PUT /api/v1/meta/queue/qa_probe_queue answers 403 with code NOT_CREATABLE",
           "evidence": "the 403 response"
         },
         {
@@ -782,14 +782,14 @@
       "variants": [
         "object (override locked, create open)",
         "field (override locked, create LOCKED — the standalone runtime-create door was retired by the 2026-08-12 ruling, #7893: field declares allowRuntimeCreate:false, so PUT /api/v1/meta/field/OBJECT.NAME for a new name answers 403 NOT_CREATABLE; fields are authored inside the object)",
-        "job (create locked — 403 NOT_CREATABLE)",
+        "queue (create locked — 403 NOT_CREATABLE)",
         "view (override open — declared, from the base's .custom pair)",
         "dashboard (override open — declared, from the base's .custom pair)"
       ],
       "traps": ["dispatcher-vs-hono-route"],
       "automated": { "kind": "unit", "ref": "packages/objectql/src/overlay-precedence.test.ts — a unit test of the overlay whitelist (describe 'overlay whitelist enforcement (shared-DB invariant)') that stops above the HTTP door. It corroborates acceptance[0], [2] and [3] and negative[0] and scores none of them, since every clause here is api-oracle; no pin touches acceptance[4]'s DELETE reset. The whole item is the run's live leg" },
       "source": [
-        "packages/spec/src/kernel/metadata-plugin.zod.ts#DEFAULT_METADATA_TYPE_REGISTRY (DEFAULT_METADATA_TYPE_REGISTRY per-kind flags; allowEnvironmentOverlay doc: 'runtime returns HTTP 403 not_overridable', whose served message is now the sealed-sentence regime's, acceptance[0]; the object/field lock rationale; job's #4509 create lock)",
+        "packages/spec/src/kernel/metadata-plugin.zod.ts#DEFAULT_METADATA_TYPE_REGISTRY (DEFAULT_METADATA_TYPE_REGISTRY per-kind flags; allowEnvironmentOverlay doc: 'runtime returns HTTP 403 not_overridable', whose served message is now the sealed-sentence regime's, acceptance[0]; the object/field lock rationale; job's create flag, open for the `pull` run form alone)",
         "packages/objectql/src/overlay-precedence.test.ts#not_overridable ('denied — must throw 403 (not_overridable or not_creatable)')",
         "packages/metadata-protocol/src/protocol.ts#isRuntimeCreateAllowed (isRuntimeCreateAllowed — the write-gate authority)",
         "ADR-0005 (metadata customization opt-in), ADR-0049 (enforce-or-remove — the job rationale)",
@@ -822,7 +822,8 @@
           "date": "2026-11-04",
           "change": "acceptance[0].verify and source[0] annotated from QA run #29893 (W5-STUDIO, at 589049b0): the 403 NOT_OVERRIDABLE on object/showcase_task carries the managed-item sealed sentence, not the registry-flag text. The clause scores the code, so the verdict stands. Read at base f68b47ca",
           "ref": "#29906"
-        }
+        },
+        { "revision": 11, "date": "2026-12-22", "change": "steps[3], acceptance[2].verify and variants[2] move from job to queue as the create-locked kind: ADR-0153 D11 opened job to a runtime create whose only run form is pull, so PUT /meta/job no longer answers NOT_CREATABLE. The clause is unchanged", "ref": "#32063" }
       ]
     },
     {

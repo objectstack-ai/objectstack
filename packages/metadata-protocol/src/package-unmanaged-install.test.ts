@@ -279,7 +279,10 @@ describe('planUnmanagedImport — what the body alone answers', () => {
 
     const uncreatable = UNMANAGED_IMPORT_COLLECTIONS.filter(([, type]) => !registryCreatable(type));
     it('has runtime-uncreatable collections to refuse — the premise, read off the registry', () => {
-        expect(uncreatable.map(([key]) => key)).toEqual(expect.arrayContaining(['jobs']));
+        expect(uncreatable.map(([key]) => key)).toEqual(expect.arrayContaining(['queues']));
+        // [ADR-0153 D11] `jobs` left it too, for the `pull` run form alone; the
+        // plan refuses the rest by item, below.
+        expect(uncreatable.map(([key]) => key)).not.toContain('jobs');
         // [ADR-0164 D1] `agents` left the set: an agent is copied like any
         // runtime-creatable item, through the save door that judges its bounds.
         expect(uncreatable.map(([key]) => key)).not.toContain('agents');
@@ -295,6 +298,30 @@ describe('planUnmanagedImport — what the body alone answers', () => {
             expect(err.details.findings.map((f: any) => f.key)).toEqual([key]);
         });
     }
+
+    describe('[ADR-0153 D11] a job: the `pull` run form is copied, code is refused', () => {
+        const schedule = { type: 'interval', intervalMs: 60_000 };
+        const pull = { name: 'crm_pull', schedule, pull: { mapping: 'crm_customers' } };
+
+        it('a job whose only run form is `pull` is planned like any other item', () => {
+            const p = plan(crmBody({ jobs: [pull] }));
+            expect(p.items.filter((i) => i.type === 'job').map((i) => i.name)).toEqual(['crm_pull']);
+        });
+
+        it.each([
+            ['a `handler`', { name: 'crm_code', schedule, handler: 'sweep' }],
+            ['a `body`', { name: 'crm_code', schedule, body: { language: 'js', source: 'return;' } }],
+        ])('%s is refused, naming the job and not the pull job beside it', (_form, code) => {
+            let err: any;
+            try { plan(crmBody({ jobs: [pull, code] })); } catch (e) { err = e; }
+            const envelope = resolveThrownHttpError(err);
+            expect([envelope.status, envelope.code]).toEqual([422, 'UNMANAGED_INSTALL_UNCOPYABLE']);
+            expect(err.details.findings).toHaveLength(1);
+            expect(err.details.findings[0].key).toBe('jobs');
+            expect(err.details.findings[0].reason).toContain("'crm_code'");
+            expect(err.details.findings[0].reason).not.toContain('crm_pull');
+        });
+    });
 
     for (const key of ['functions', 'onEnable', 'plugins', 'main', 'objectExtensions', 'navigationContributions', 'packages', 'not_a_package_key']) {
         it(`refuses a body carrying \`${key}\` with UNMANAGED_INSTALL_UNCOPYABLE / 422, naming the key`, () => {
@@ -780,11 +807,11 @@ describe('importUnmanagedPackage — the verb', () => {
     });
 
     it('refuses a runtime-uncreatable type before any write — and the OS_METADATA_WRITABLE hatch does not open it', async () => {
-        process.env.OS_METADATA_WRITABLE = 'job';
+        process.env.OS_METADATA_WRITABLE = 'queue';
         resetEnvWritableMetadataTypes();
         const { protocol, writes, packages } = makeProtocol();
         const err = await refusalOf(() => protocol.importUnmanagedPackage({
-            manifest: crmBody({ jobs: [{ name: 'crm_sweep', label: 'Sweep', schedule: { type: 'cron', expression: '0 0 * * *' } }] }),
+            manifest: crmBody({ queues: [{ name: 'crm_support', label: 'Support' }] }),
         }));
         const envelope = resolveThrownHttpError(err);
         expect(envelope.status).toBe(422);

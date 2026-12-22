@@ -217,6 +217,10 @@ export {
     PullJobOrganizationMissingError,
 } from './pull-job-organization.js';
 export type { PullJobOrganizationRefusal, PullJobWithoutOrganization } from './pull-job-organization.js';
+// [ADR-0153 D11] What runs a pull job saved through the metadata API. A host that
+// builds its own kernel composes it; without it the save door refuses every `job`.
+export { StoredPullJobsPlugin, storedPullJobKey } from './stored-pull-jobs.js';
+export type { StoredPullJobsPluginOptions } from './stored-pull-jobs.js';
 // The `i18n` reader both binder doors hand `bindAppArtifactHandlers`, so a
 // declared hook or action refusal is answered in the caller's language: read
 // from the kernel at refusal time. `AppPlugin.start` passes it; install-local

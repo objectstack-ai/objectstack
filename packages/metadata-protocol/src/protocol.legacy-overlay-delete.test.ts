@@ -113,7 +113,7 @@ const OVERLAY_INCAPABLE_TYPES: readonly string[] = DEFAULT_METADATA_TYPE_REGISTR
     .sort();
 
 /**
- * …minus the CODE-ONLY ones (`allowRuntimeCreate: false` — `job`, `agent`,
+ * …minus the CODE-ONLY ones (`allowRuntimeCreate: false` — `queue`, `agent`,
  * `api`, `capability`). Those never reach either gate on a control-plane
  * kernel: `useRepoPath` is false for them, so `deleteMetaItem` serves them
  * from the LEGACY raw-engine path, which #5264 left ungated ON PURPOSE
@@ -719,11 +719,11 @@ describe('#6960 — SysMetadataRepository: the delete verb diverges, the put ver
             // means "nothing ships this name", which the create tier governs —
             // so a code-only type (`allowRuntimeCreate: false`) is still
             // refused with `NOT_CREATABLE`, unchanged by this card.
-            const { repo } = makeRepo([seedRow('job', 'legacy_job')]);
+            const { repo } = makeRepo([seedRow('queue', 'legacy_queue')]);
 
             const err = await repo
                 .delete(
-                    { org: 'env', type: 'job', name: 'legacy_job' } as any,
+                    { org: 'env', type: 'queue', name: 'legacy_queue' } as any,
                     { parentVersion: OVERLAY_CHECKSUM, actor: null, intent: 'runtime-only' },
                 )
                 .then(() => null, (e: any) => e);

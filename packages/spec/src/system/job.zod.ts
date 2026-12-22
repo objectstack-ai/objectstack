@@ -458,6 +458,24 @@ export type Job = z.input<typeof JobSchema>;
 export type JobParsed = z.infer<typeof JobSchema>;
 
 /**
+ * [ADR-0153 D11] Is `pull` the only run form this job declares?
+ *
+ * A pull is data, so a job of this form runs wherever it is stored. A `body`
+ * or a `handler` is code, which only a package ships: such a job is authored in
+ * code and never through the metadata API. This is the one reading of that
+ * line, shared by the metadata save door, the unmanaged install's plan and
+ * `defineStack`'s judgement of a package that permits an unmanaged install.
+ *
+ * It reads which keys are declared and nothing else: whether the job is valid
+ * is {@link JobSchema}'s answer.
+ */
+export function isPullOnlyJob(job: unknown): boolean {
+  if (!job || typeof job !== 'object' || Array.isArray(job)) return false;
+  const { pull, body, handler } = job as { pull?: unknown; body?: unknown; handler?: unknown };
+  return pull !== undefined && body === undefined && handler === undefined;
+}
+
+/**
  * Type-safe factory for declaring background jobs in metadata-as-code.
  *
  * @example

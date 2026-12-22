@@ -172,18 +172,18 @@ describe('[#39652] a sealed row the delete door refuses: the census prescribes n
 describe('[#39652] the census asks the verdict deleteMetaItem applies on the kernel it runs on', () => {
     const HOST_CONFIG = { environmentId: undefined };
 
-    it.each(['job', 'queue', 'sharing_rule', 'assignment_rule', 'api'])(
+    it.each(['queue', 'sharing_rule', 'assignment_rule', 'api'])(
         'host-config %s: the delete takes the raw-engine path and removes the row, so the old remedy stands',
         (type) => {
             expect(sealedOverlayRowOf(hostOf(['com.acme.crm'], HOST_CONFIG), type, 'guide')).toEqual({ type, name: 'guide' });
         },
     );
 
-    // [ADR-0164 D1] `agent` left the raw-engine list above when it became
-    // runtime-creatable: its delete now takes the repository path, so the
+    // [ADR-0164 D1] `agent`, then `job` ([ADR-0153 D11]), left the raw-engine list
+    // above when it became runtime-creatable: its delete now takes the repository path, so the
     // host-config kernel refuses the sealed row as the environment one does.
-    it('host-config agent beside one holder: refused, as on an environment kernel', () => {
-        expect(sealedOverlayRowOf(hostOf(['com.acme.crm'], HOST_CONFIG), 'agent', 'guide')).toEqual({ type: 'agent', name: 'guide', removalRefused: true });
+    it.each(['agent', 'job'])('host-config %s beside one holder: refused, as on an environment kernel', (type) => {
+        expect(sealedOverlayRowOf(hostOf(['com.acme.crm'], HOST_CONFIG), type, 'guide')).toEqual({ type, name: 'guide', removalRefused: true });
     });
 
     it.each(['hook', 'flow', 'action', 'doc', 'mapping', 'agent'])(
@@ -202,14 +202,14 @@ describe('[#39652] the census asks the verdict deleteMetaItem applies on the ker
         },
     );
 
-    it('the census line on a host-config kernel: the hook is refused, the job keeps the delete', () => {
+    it('the census line on a host-config kernel: the hook is refused, the queue keeps the delete', () => {
         const rows = [
             sealedOverlayRowOf(hostOf(['com.acme.crm'], HOST_CONFIG), 'hook', 'managed'),
-            sealedOverlayRowOf(hostOf(['com.acme.crm'], HOST_CONFIG), 'job', 'nightly'),
+            sealedOverlayRowOf(hostOf(['com.acme.crm'], HOST_CONFIG), 'queue', 'nightly'),
         ];
         const [line] = censusLine(rows);
         expect(line).toContain('A row of type hook is sealed against removal as well');
-        expect(line).not.toContain('type job');
+        expect(line).not.toContain('type queue');
         expect(line!.endsWith(`For every other row: ${OLD_REMEDY}`)).toBe(true);
     });
 });

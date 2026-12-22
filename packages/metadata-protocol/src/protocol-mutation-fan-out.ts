@@ -78,8 +78,8 @@ export async function runMutationProjector(
     const projector = this.mutationProjectors.get(evt.type);
     if (!projector) return undefined;
     try {
-        await projector(evt);
-        return { success: true };
+        const report = await projector(evt);
+        return { success: true, ...(report?.notice ? { notice: report.notice } : {}) };
     } catch (e) {
         const error = e instanceof Error ? e.message : String(e);
         console.warn(

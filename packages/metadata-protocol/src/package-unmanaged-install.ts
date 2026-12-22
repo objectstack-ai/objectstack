@@ -118,6 +118,7 @@ import type { ImportUnmanagedPackageResponse } from '@objectstack/spec/api';
 import { METADATA_ITEM_NAME_PATTERN, PLURAL_TO_SINGULAR, applyProtection } from '@objectstack/spec/shared';
 import { ASSEMBLED_VIEW_ITEMS_KEY, expandViewContainer, isAggregatedViewContainer } from '@objectstack/spec/ui';
 import { postureEnforcesWall, type TenancyPosture } from '@objectstack/spec/security';
+import { isPullOnlyJob } from '@objectstack/spec/system';
 import { resolveTenancyPosture } from '@objectstack/types';
 import { deriveViewContainerObject } from '@objectstack/metadata/view-container';
 import {
@@ -452,6 +453,19 @@ export function planUnmanagedImport(
                     reason: `${value.length} '${type}' item(s); the metadata-type registry declares '${type}' `
                         + 'runtime-uncreatable, so no environment row can hold one',
                 });
+            }
+            // [ADR-0153 D11] A job row can hold the `pull` run form alone: the
+            // save door refuses the rest (`runtimeJobRefusal`), after the base exists.
+            if (type === 'job' && Array.isArray(value)) {
+                const code = value.filter((job) => !isPullOnlyJob(job))
+                    .map((job) => `'${String((job as { name?: unknown } | null)?.name)}'`);
+                if (code.length > 0) {
+                    findings.push({
+                        key,
+                        reason: `job(s) ${code.join(', ')} run code (\`body\` or \`handler\`), which runs only from a package; `
+                            + 'an environment row can hold a job whose only run form is `pull`',
+                    });
+                }
             }
             continue;
         }

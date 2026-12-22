@@ -4525,6 +4525,25 @@ export default class Serve extends Command {
         }
       }
 
+      // 5c-bis′. [ADR-0153 D11, #32063] What runs a pull job saved through the
+      // metadata API. Composed on every served kernel, one with no code app
+      // included: an environment authored only in Studio is where such a job
+      // lives. A failed composition is not silent either way — the metadata
+      // save door refuses every `job` while this plugin is absent.
+      const hasStoredPullJobsPlugin = plugins.some(
+        (p: any) => p?.name === 'com.objectstack.stored-pull-jobs'
+          || p?.constructor?.name === 'StoredPullJobsPlugin'
+      );
+      if (!hasStoredPullJobsPlugin) {
+        try {
+          const { StoredPullJobsPlugin } = await import('@objectstack/runtime');
+          await kernel.use(new StoredPullJobsPlugin());
+          trackPlugin('StoredPullJobs');
+        } catch (err: any) {
+          console.warn(chalk.yellow(`  ⚠ StoredPullJobsPlugin auto-inject failed: ${err?.message ?? err}`));
+        }
+      }
+
       // 5c-ter. [ADR-0131 D10 item 5] The v18 boot refusal, beside the
       // recovery scan: it refuses to start a database still in the v17
       // organization-ownership shape whose ceremony marker is not verified,

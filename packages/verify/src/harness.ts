@@ -65,6 +65,7 @@ import {
   createDispatcherPlugin,
   isHttpUrl,
   loadArtifactBundle,
+  StoredPullJobsPlugin,
 } from '@objectstack/runtime';
 import { ObjectQLPlugin } from '@objectstack/objectql';
 import { HonoServerPlugin } from '@objectstack/plugin-hono-server';
@@ -1229,6 +1230,11 @@ async function bootClaimed(
   // (#4270) — the latter is what the LocalCryptoProvider wiring below writes
   // into, and the engine fails CLOSED on secret-field writes without it.
   await kernel.use(new PlatformObjectsPlugin());
+
+  // [ADR-0153 D11] What runs a pull job saved through the metadata API; `os
+  // serve` composes it on every served kernel, and without it the save door
+  // refuses every `job`.
+  await kernel.use(new StoredPullJobsPlugin());
 
   // Service plugins `objectstack dev` auto-loads for an app of this shape.
   // [#21499] The settings service seals under the harness's in-process key,

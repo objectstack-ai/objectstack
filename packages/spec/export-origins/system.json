@@ -858,6 +858,7 @@
     "isPlatformProvidedObjectName": "src/system/constants/platform-object-names.ts#isPlatformProvidedObjectName (function)",
     "isPlatformProvidedToolName": "src/system/constants/platform-tool-names.ts#isPlatformProvidedToolName (function)",
     "isPublicAudience": "src/system/book.zod.ts#isPublicAudience (function)",
+    "isPullOnlyJob": "src/system/job.zod.ts#isPullOnlyJob (function)",
     "minioStorageExample": "src/system/object-storage.zod.ts#minioStorageExample (const)",
     "normalizeSupportedLocales": "src/system/i18n-resolver.ts#normalizeSupportedLocales (function)",
     "objectFieldLabelKey": "src/system/i18n-resolver.ts#objectFieldLabelKey (function)",

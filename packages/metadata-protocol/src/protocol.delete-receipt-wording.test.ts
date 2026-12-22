@@ -171,12 +171,12 @@ describe('#5927 — a delete receipt names what actually happened', () => {
     it('the registry really does declare the two populations these cases need', () => {
         // The premise, pinned. `object` is runtime-writable but NOT
         // org-overridable, so it can only ever be a runtime-only delete;
-        // `view` is both, so it can be either; `job` is neither, which is what
+        // `view` is both, so it can be either; `queue` is neither, which is what
         // routes it to the legacy path. If any of this flips, these cases must
         // be re-read rather than repaired.
         expect(entry('object')).toMatchObject({ allowRuntimeCreate: true, allowEnvironmentOverlay: false });
         expect(entry('view')).toMatchObject({ allowRuntimeCreate: true, allowEnvironmentOverlay: true });
-        expect(entry('job')).toMatchObject({ allowRuntimeCreate: false, allowEnvironmentOverlay: false });
+        expect(entry('queue')).toMatchObject({ allowRuntimeCreate: false, allowEnvironmentOverlay: false });
         // #6283 → commit ee58392e1 — the overlay-less-yet-overridable specimen the last
         // case in this file needs. It was `flow` until #6283 rolled that
         // flag back to `false` (ADR-0005:57), then `action` until commit ee58392e1
@@ -310,46 +310,46 @@ describe('#5927 — a delete receipt names what actually happened', () => {
     // exactly as it was.
 
     it('deleting a runtime-only code-only row is not reported as a reset', async () => {
-        const { protocol } = controlPlaneProtocol({ rows: [overlayRow('job', 'rc9_nightly')] });
+        const { protocol } = controlPlaneProtocol({ rows: [overlayRow('queue', 'rc9_support')] });
 
-        const result = await protocol.deleteMetaItem({ type: 'job', name: 'rc9_nightly' });
+        const result = await protocol.deleteMetaItem({ type: 'queue', name: 'rc9_support' });
 
         expect(result.success).toBe(true);
         expect(result.reset).toBe(true);
         expect(result.message).not.toContain('artifact default');
-        expect(result.message).toBe(`Deleted job 'rc9_nightly' — it no longer exists.`);
+        expect(result.message).toBe(`Deleted queue 'rc9_support' — it no longer exists.`);
         expect(result.seq).toBeUndefined();
     });
 
     it('deleting an artifact-backed code-only row keeps the original sentence', async () => {
         const { protocol } = controlPlaneProtocol({
-            rows: [overlayRow('job', 'rc9_nightly')],
-            artifacts: [{ type: 'job', name: 'rc9_nightly' }],
+            rows: [overlayRow('queue', 'rc9_support')],
+            artifacts: [{ type: 'queue', name: 'rc9_support' }],
         });
 
-        const result = await protocol.deleteMetaItem({ type: 'job', name: 'rc9_nightly' });
+        const result = await protocol.deleteMetaItem({ type: 'queue', name: 'rc9_support' });
 
         expect(result.message).toBe(
-            'Customization overlay deleted — job/rc9_nightly reset to artifact default.',
+            'Customization overlay deleted — queue/rc9_support reset to artifact default.',
         );
     });
 
     it('a legacy-path miss on a runtime-only name does not claim an artifact default', async () => {
         const { protocol } = controlPlaneProtocol({});
 
-        const result = await protocol.deleteMetaItem({ type: 'job', name: 'rc9_nightly' });
+        const result = await protocol.deleteMetaItem({ type: 'queue', name: 'rc9_support' });
 
         expect(result.reset).toBe(false);
-        expect(result.message).toBe(`No job 'rc9_nightly' found — nothing to delete.`);
+        expect(result.message).toBe(`No queue 'rc9_support' found — nothing to delete.`);
     });
 
     it('a legacy-path miss on an artifact-backed name keeps the original sentence', async () => {
-        const { protocol } = controlPlaneProtocol({ artifacts: [{ type: 'job', name: 'rc9_nightly' }] });
+        const { protocol } = controlPlaneProtocol({ artifacts: [{ type: 'queue', name: 'rc9_support' }] });
 
-        const result = await protocol.deleteMetaItem({ type: 'job', name: 'rc9_nightly' });
+        const result = await protocol.deleteMetaItem({ type: 'queue', name: 'rc9_support' });
 
         expect(result.message).toBe(
-            'No customization overlay found for job/rc9_nightly — already at artifact default.',
+            'No customization overlay found for queue/rc9_support — already at artifact default.',
         );
     });
 

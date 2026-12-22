@@ -1472,6 +1472,11 @@ export const SaveMetaItemResponseSchema = lazySchema(() => z.object({
   projectionApplied: z.object({
     success: z.boolean().describe('False when the projector threw; the metadata write itself still succeeded.'),
     error: z.string().optional().describe('Projector failure message, present only when `success` is false.'),
+    notice: z.string().optional().describe(
+      'What the projector did not do on purpose, and why, in one sentence for the writer. Nothing failed: '
+      + '`success` is true. Example: a saved pull `job` that is not scheduled because the deployment runs no '
+      + 'scheduled work.',
+    ),
   }).optional().describe(
     'Outcome of the awaited ADR-0094 mutation projector — the post-persist step '
     + 'that materializes this metadata into its derived data-plane read model '
@@ -1969,6 +1974,11 @@ export const PublishMetaItemResponseSchema = lazySchema(() => z.object({
   projectionApplied: z.object({
     success: z.boolean().describe('False when the projector threw; the metadata promotion itself still succeeded.'),
     error: z.string().optional().describe('Projector failure message, present only when `success` is false.'),
+    notice: z.string().optional().describe(
+      'What the projector did not do on purpose, and why, in one sentence for the writer. Nothing failed: '
+      + '`success` is true. Example: a saved pull `job` that is not scheduled because the deployment runs no '
+      + 'scheduled work.',
+    ),
   }).optional().describe(
     'Outcome of the awaited ADR-0094 mutation projector — the post-persist step '
     + 'that materializes this metadata into its derived data-plane read model. '
@@ -2724,6 +2734,11 @@ export const DeleteMetaItemResponseSchema = lazySchema(() => z.object({
   projectionApplied: z.object({
     success: z.boolean().describe('False when the projector threw; the metadata delete itself still succeeded.'),
     error: z.string().optional().describe('Projector failure message, present only when `success` is false.'),
+    notice: z.string().optional().describe(
+      'What the projector did not do on purpose, and why, in one sentence for the writer. Nothing failed: '
+      + '`success` is true. Example: a saved pull `job` that is not scheduled because the deployment runs no '
+      + 'scheduled work.',
+    ),
   }).optional().describe(
     'Outcome of the awaited ADR-0094 mutation projector — the post-persist step '
     + 'that materializes this metadata into its derived data-plane read model. '

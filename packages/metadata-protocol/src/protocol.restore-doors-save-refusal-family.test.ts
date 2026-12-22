@@ -434,6 +434,29 @@ pinBothDoors({
     expectDetail: (error) => expect(error.message).toContain("'stamp_assignee'"),
 });
 
+const job = (label: string, extra: Record<string, unknown> = {}) => ({
+    name: 'pull_customers', label, schedule: { type: 'interval', intervalMs: 60_000 }, pull: { mapping: 'crm_customers' }, ...extra,
+});
+
+pinBothDoors({
+    title: 'a job that runs code (runtimeJobRefusal)',
+    type: 'job',
+    name: 'pull_customers',
+    code: 'VALIDATION_ERROR',
+    status: 400,
+    async stage(h) {
+        h.protocol.registerMutationProjector('job', async () => {});
+        await seedLoose(h, 'job', 'pull_customers', job('v1'));
+        for (const label of ['v1', 'v2', 'v3']) {
+            await h.protocol.saveMetaItem({ type: 'job', name: 'pull_customers', item: job(label) });
+        }
+        // v1 as a job stored through the operator hatch: a `handler` and no `pull`.
+        rewriteHistory(h, 'job', 'pull_customers', 1, ({ pull: _pull, ...rest }) => ({ ...rest, handler: 'pullCustomers' }));
+        return { refused: 1, accepted: 2 };
+    },
+    expectDetail: (error) => expect(error.message).toContain("'pull_customers'"),
+});
+
 pinBothDoors({
     title: 'a second default record page of an object (defaultRecordPageSaveRefusal)',
     type: 'page',

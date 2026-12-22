@@ -898,6 +898,7 @@
     "isPlatformProvidedObjectName (function)",
     "isPlatformProvidedToolName (function)",
     "isPublicAudience (function)",
+    "isPullOnlyJob (function)",
     "minioStorageExample (const)",
     "normalizeSupportedLocales (function)",
     "objectFieldLabelKey (function)",

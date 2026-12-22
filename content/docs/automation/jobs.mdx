@@ -42,7 +42,7 @@ writes carry*:
 | | `job` | `schedule`-type flow |
 |:---|:---|:---|
 | What runs | a sandboxed `body`, a mapping `pull`, or (deprecated) one TypeScript function from `defineStack({ functions })` | a node graph — record operations, `notify`, `http`, approvals, subflows |
-| Changeable after deploy | **No.** `job` is `allowRuntimeCreate: false` and `allowEnvironmentOverlay: false` — there is no "create job" in Studio and no per-tenant fork | Yes — a new flow can be authored through Studio / `PUT /meta` (`allowRuntimeCreate: true`) |
+| Changeable after deploy | **Only a `pull` job**, through `PUT /meta/job/<name>` — see [Adding a pull job to a running system](#adding-a-pull-job-to-a-running-system). A job that runs code changes with its package | Yes — a new flow can be authored through Studio / `PUT /meta` (`allowRuntimeCreate: true`) |
 | Identity of its data writes | system, in the job's declared [`organization`](#the-organization-a-job-runs-as) | declared by [`runAs`](/docs/automation/flows) — and a `user` run that resolves no trigger user has its data operations **refused**, so a scheduled flow normally declares `runAs: 'system'` |
 | Retry / time limit | `retryPolicy` + `timeoutMs` on the job, honoured by the job adapter | the flow's own error handling |
 | Run history | `sys_job` + `sys_job_run` | `sys_automation_run` |
@@ -52,10 +52,10 @@ declare a job. If the work is a sequence of record operations that an
 administrator may reasonably need to re-sequence without a deploy, build a
 schedule-triggered flow.
 
-The "no runtime create" restriction is a consequence, not a policy preference:
-`handler` names a key in the compiled bundle's function table, so a job created
-through the runtime API could only ever name a function that the writer's process
-does not have. Both doors were closed rather than left to fail silently at boot.
+A job that runs code ships in a package, where it is reviewed with the package.
+`handler` names a key in the compiled bundle's function table, which a runtime
+writer cannot reach, and a `body` is code. Both are refused through the metadata
+API with `400 VALIDATION_ERROR`, never stored to fail later.
 
 ## Where a job lives
 
@@ -422,6 +422,41 @@ export const OrdersPullJob = defineJob({
   A disabled package's mapping is never pulled: when it is the one the job
   would read, the pull answers `404` as if the mapping did not exist, as every
   other read of it does.
+
+## Adding a pull job to a running system
+
+A `pull` job is data, so it can be created, changed and deleted without a restart,
+as can the [mapping](#pulling-a-mapping) it names:
+
+```bash
+curl -X PUT "$OS_URL/api/v1/meta/job/orders_pull_hourly?package=com.example.ops" \
+  -H "Authorization: Bearer $OS_TOKEN" -H 'Content-Type: application/json' \
+  -d '{
+    "name": "orders_pull_hourly",
+    "label": "Pull orders",
+    "schedule": { "type": "cron", "expression": "0 * * * *", "timezone": "UTC" },
+    "pull": { "mapping": "orders_pull" }
+  }'
+```
+
+- **When it takes effect.** The answer comes back once the job service holds the
+  new schedule. A changed schedule replaces the old one, a delete or
+  `enabled: false` stops it, and a restart schedules it again. Saving a draft
+  changes nothing until it is published. In a cluster every node follows the write.
+- **What the answer says.** `projectionApplied` reports the scheduling half of the
+  write. `success: true` with a `notice` means the job is stored and the deployment
+  does not run it (packaged scheduled work is
+  [switched off](#does-this-deployment-run-packaged-jobs-at-all), say), or that it
+  is scheduled and its mapping is not there yet. `success: false` with an `error`
+  means the job is stored and may not run as it is written.
+- **What is refused, and stores nothing.** A job with a `body` or a `handler`, alone
+  or beside a `pull` (`400`). Under the `group` and `isolated` postures, a job that
+  declares no `organization`, and, except in a draft, one naming an organization
+  that does not exist (`422`). Any job, on a host that does not schedule stored jobs
+  (`501`): `os serve` and `os start` do, and a host that composes its own kernel adds
+  `StoredPullJobsPlugin` from `@objectstack/runtime`.
+- **Its name on the job service.** `sys_job` holds it as
+  `runtime:<packageId>:<name>`, so it never replaces a packaged job of the same name.
 
 ## The organization a job runs as
 
