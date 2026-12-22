@@ -14,6 +14,8 @@ const ODD = '9007199254740993';
 const INEXACT = 2 ** 53;
 const PARENT = 'exact_key_parent';
 const CHILD = 'exact_key_child';
+/** Declares no `id`, so its remote key's type is unknown. */
+const SILENT = 'exact_key_silent';
 
 const object = (name: string, fields: Record<string, unknown>) => ({
   name, label: name, external: { remoteName: name, writable: true }, tenancy: { enabled: false }, fields,
@@ -44,7 +46,9 @@ describe('a key comparand past 2^53', () => {
     }) as never, 'test');
     engine.registry.registerObject(object(CHILD, {
       id: { name: 'id', type: 'text' }, parent: { name: 'parent', type: 'lookup', reference: PARENT },
+      sibling: { name: 'sibling', type: 'lookup', reference: CHILD }, silent: { name: 'silent', type: 'lookup', reference: SILENT },
     }) as never, 'test');
+    engine.registry.registerObject(object(SILENT, { title: { name: 'title', type: 'text' } }) as never, 'test');
   });
 
   const refusal = (run: Promise<unknown>) =>
@@ -54,7 +58,6 @@ describe('a key comparand past 2^53', () => {
     ['implicit', { id: ODD }],
     ['$eq', { id: { $eq: ODD } }],
     ['$gt', { id: { $gt: ODD } }],
-    ['a fraction that rounds onto a key', { id: '9007199254740992.5' }],
     ['a relation column', { parent: ODD }],
   ])('text stays the text it is: %s', async (_name, where) => {
     await engine.find('parent' in where ? CHILD : PARENT, { where: where as FilterCondition });
@@ -64,6 +67,16 @@ describe('a key comparand past 2^53', () => {
   it('a list narrows the members a number names exactly and keeps the rest', async () => {
     await engine.find(PARENT, { where: { id: { $in: ['1', ODD] } } });
     expect(seen).toEqual([{ id: { $in: [1, ODD] } }]);
+  });
+
+  it.each([
+    ['a text id', { id: `${ODD}.0` }],
+    ['a relation to a text key', { sibling: `${ODD}.0` }],
+    ['a fraction a number holds, on a relation', { parent: '1.5' }],
+    ['digits on a relation to an undeclared key', { silent: ODD }],
+  ])('CONTROL, reaches the driver as written: %s', async (_name, where) => {
+    await engine.find(CHILD, { where: where as FilterCondition });
+    expect(seen).toEqual([where]);
   });
 
   it('a safe key and a number field that is not a key narrow as before', async () => {
@@ -78,7 +91,17 @@ describe('a key comparand past 2^53', () => {
     ['a text id', CHILD, { id: INEXACT }],
     ['a relation column', CHILD, { parent: INEXACT }],
     ['an exponent spelling', PARENT, { id: '9.007199254740993e15' }],
-  ])('a value whose digits are already lost is refused before any read: %s', async (_name, target, where) => {
+    ['a zero fraction', PARENT, { id: `${ODD}.0` }],
+    ['a trailing point', PARENT, { id: `${ODD}.` }],
+    ['a fraction between two keys', PARENT, { id: '9007199254740992.5' }],
+    ['a fraction that rounds onto a small key', PARENT, { id: '5.00000000000000000001' }],
+    ['a fraction in a list', PARENT, { id: { $in: ['1', `${ODD}.0`] } }],
+    ['a fraction on an external object that declares no id', SILENT, { id: `${ODD}.0` }],
+    ['a fraction on a relation to a number key', CHILD, { parent: `${ODD}.0` }],
+    ['a padded, signed fraction on a relation', CHILD, { parent: ` +${ODD}.0 ` }],
+    ['an exponent with no whole part on a relation', CHILD, { parent: '.9007199254740993e16' }],
+    ['a fraction on a relation to an undeclared key', CHILD, { silent: `${ODD}.0` }],
+  ])('a value a database would round to a key is refused before any read: %s', async (_name, target, where) => {
     const err = await refusal(engine.find(target, { where: where as FilterCondition }));
     expect(err).toMatchObject({ code: 'INVALID_FILTER', status: 400 });
     expect(err!.message).toContain('names a record');

@@ -152,6 +152,32 @@ for (const { label, config } of CELLS) {
       expect(await stored(C, 'parent')).toEqual([`1=${EVEN}`, `2=${ODD}`, `3=${ODD}`]);
     });
 
+    // Before the refusal, `…993.0` reached row …992 on SQLite and `…992.5` a neighbour on SQLite and MySQL.
+    it.each([`${ODD}.0`, `${ODD}.`, `${EVEN}.5`, '9.007199254740993e15', '1.00000000000000000001'])('an id spelled %s is refused on every route, and no row changes', async (id) => {
+      const before = [await stored(), await stored(C, 'parent')];
+      const calls: Array<[string, string, Record<string, string>, unknown?, object?]> = [
+        ['GET', ':object/:id', { object: T, id }],
+        ['PATCH', ':object/:id', { object: T, id }, { title: 'x' }],
+        ['DELETE', ':object/:id', { object: T, id }],
+        ['GET', ':object', { object: T }, undefined, { id }],
+        ['POST', ':object/query', { object: T }, { where: { id } }],
+        ['POST', ':object/query', { object: T }, { where: { id: { $in: ['1', id] } } }],
+        ['POST', ':object/query', { object: C }, { where: { parent: id } }],
+      ];
+      for (const [method, path, params, body, query] of calls) {
+        const answer = await call(method, path, params, body, query);
+        expect([answer.status, answer.body.code], `${method} ${path} ${JSON.stringify(body)}`).toEqual([400, 'INVALID_FILTER']);
+      }
+      // These answer per row, or refuse the parent the new row names.
+      await call('POST', ':object/deleteMany', { object: T }, { ids: [id] });
+      await call('POST', ':object/updateMany', { object: T }, { records: [{ id, data: { title: 'x' } }] });
+      for (const operation of ['update', 'delete']) {
+        await call('POST', ':object/batch', { object: T }, { operation, records: [{ id, data: { title: 'x' } }] });
+      }
+      await call('POST', ':object', { object: C }, { id: '9', title: 'new', parent: id });
+      expect([await stored(), await stored(C, 'parent')]).toEqual(before);
+    });
+
     it('an id sent as a JSON number past 2^53 is refused, and no row changes', async () => {
       const before = await stored();
       const filtered = await call('POST', ':object/query', { object: T }, { where: { id: Number(EVEN) } });

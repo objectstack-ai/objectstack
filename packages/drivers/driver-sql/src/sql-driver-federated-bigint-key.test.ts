@@ -104,6 +104,22 @@ function declareKeySuite(label: string, oracle: boolean, config: () => SqlDriver
       expect(await titles()).toEqual(allBut('odd'));
     });
 
+    it('pages that end between two neighbouring keys answer every row once, in key order', async () => {
+      // How a sync-in pull reads a table: each page starts after the last key of the page before.
+      for (const limit of [1, 2, 3]) {
+        const seen: unknown[] = [];
+        for (let cursor: unknown; seen.length <= ROWS.length;) {
+          const where = { title: { $ne: 'none' }, ...(cursor === undefined ? {} : { id: { $gt: cursor } }) };
+          const page = await driver.find(T, { where, orderBy: [{ field: 'id', order: 'asc' }], limit } as never, BYPASS);
+          seen.push(...page.map((row) => row.id));
+          if (page.length < limit) break;
+          cursor = page[page.length - 1].id;
+        }
+        expect(seen, `${limit} a page`).toEqual(PRESENTED);
+      }
+      expect(await driver.count(T, { where: { id: { $gt: EVEN } } } as never, BYPASS as never)).toBe(2);
+    });
+
     it('a list that mixes a safe number and a key past 2^53 matches the named rows only', async () => {
       // MySQL compares a mixed list as doubles when it scans and exactly when it
       // looks each member up, so the count (which scans the key's index) says which.

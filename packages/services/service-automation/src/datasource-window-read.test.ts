@@ -549,11 +549,11 @@ describe('[ADR-0153 D2] builtin: aligned windows read whole, paged by key', () =
         expect(err.reason).toBe('watermark_not_exact');
         expect(err.code).toBe('VALIDATION_ERROR');
         expect(err.status).toBe(400);
-        await d.knex.raw('update LEDGER set SEQ = 2 where K = 2');
+        // One watermark, so one window, and one row a page: each key is the cursor the next page starts after.
+        await d.knex.raw('update LEDGER set SEQ = 1');
         const rec = recorder();
-        // One row a page, so each key is the cursor the next page starts after.
         await readSourceInWindows(source, { find: (q) => engine.find('ledger_row', q), ...rec }, { path: 'builtin', from: 0, pageSize: 1 });
-        expect(rec.written.map((r) => r.id).sort()).toEqual([2, '9007199254740992', '9007199254740993']);
+        expect(rec.written.map((r) => r.id)).toEqual([2, '9007199254740992', '9007199254740993']);
     });
 
     it('[S1] a multi-page window whose high-water read found nothing commits its own lo, never the largest value written', async () => {
