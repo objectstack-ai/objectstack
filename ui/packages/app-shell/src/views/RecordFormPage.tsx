@@ -110,7 +110,7 @@ export function RecordFormPage({ mode, objects: routeObjects }: RecordFormPagePr
   const objects = routeObjects ?? metadata.objects;
   const { t, language } = useObjectTranslation();
   const { objectLabel, objectPluralLabel } = useObjectLabel();
-  const { user, getAuthConfig, activeOrganization } = useAuth();
+  const { user, session, getAuthConfig, activeOrganization } = useAuth();
 
   // Pull deployment-level feature flags so action visibility predicates
   // (e.g. `features.multiOrgEnabled != false` on sys_organization's create
@@ -295,7 +295,10 @@ export function RecordFormPage({ mode, objects: routeObjects }: RecordFormPagePr
   // would be a static edge from the split chunk back into the module it was
   // split out of — what `check-eager-closure-budget` weighs. The leaf module
   // beside the provider is what makes the shared normaliser reachable here.
-  const expressionUser = useMemo(() => buildExpressionUser(user), [user]);
+  const expressionUser = useMemo(
+    () => buildExpressionUser(user, session?.activeOrganizationId),
+    [user, session?.activeOrganizationId],
+  );
 
   // The list the form may draw: `recordFormFieldNames`, the same gate as the
   // console's global record-form modal, so page mode and modal mode list the
