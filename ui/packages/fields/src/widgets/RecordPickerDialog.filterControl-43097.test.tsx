@@ -23,6 +23,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ValueDataSource, convertFiltersToAST, setDisplayTimeZone } from '@object-ui/core';
 import { isFilterAST, parseFilterAST } from '@objectstack/spec/data';
+import { LookupField } from './LookupField';
 import { RecordPickerDialog } from './RecordPickerDialog';
 import type { RecordPickerDialogProps, RecordPickerFilterBarProps } from './RecordPickerDialog';
 
@@ -237,8 +238,8 @@ describe('which control and which options', () => {
   });
 });
 
-describe('a picker that declares its own filter columns is unchanged', () => {
-  it('keeps the declared control, whatever the field\'s type', async () => {
+describe('a picker that declares its own filter columns', () => {
+  it('keeps the declared control and options, whatever the field\'s type', async () => {
     const filterColumns: RecordPickerDialogProps['filterColumns'] = [
       { field: 'close_date', type: 'text' },
       { field: 'bare_stage', type: 'select' },
@@ -255,12 +256,45 @@ describe('a picker that declares its own filter columns is unchanged', () => {
     ]);
   });
 
-  it('sends the value as entered', async () => {
+  it('sends a day on a date field as it is stored', async () => {
     const { type, lastFilter } = await openPicker({
-      filterColumns: [{ field: 'created_at', type: 'date' }],
+      filterColumns: [{ field: 'close_date', type: 'date' }],
       fieldsMeta: FIELDS,
     });
-    type('2026-03-10');
-    await waitFor(() => expect(lastFilter()).toEqual({ created_at: '2026-03-10' }));
+    type('2026-03-11');
+    await expectRows(['Deal D']);
+    expect(lastFilter()).toEqual({ close_date: '2026-03-11' });
+  });
+
+  it('a lookup with a typed date-time column finds the records of the day picked', async () => {
+    setDisplayTimeZone('Asia/Shanghai');
+    const ds = makeDataSource();
+    const dataSource = Object.assign(ds, {
+      getObjectSchema: vi.fn(async () => ({ name: 'opportunity', nameField: 'name', fields: FIELDS })),
+    });
+    render(
+      <LookupField
+        value={null}
+        onChange={vi.fn()}
+        field={{
+          name: 'deal',
+          type: 'lookup',
+          reference: 'opportunity',
+          lookupColumns: [{ field: 'name' }, { field: 'created_at', label: 'Created', type: 'datetime' }],
+        } as any}
+        {...({ dataSource } as any)}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('browse-all-records'));
+    fireEvent.click((await screen.findByTestId('record-picker-filter-bar')).querySelector('button')!);
+    const input = (await screen.findByTestId('record-picker-filter-panel')).querySelector('input')!;
+    expect(input.type).toBe('date');
+    fireEvent.change(input, { target: { value: '2026-03-10' } });
+    const table = within(screen.getByTestId('record-picker-dialog'));
+    await waitFor(() =>
+      expect(table.queryAllByText(/^Deal [A-D]$/).map((n) => n.textContent)).toEqual(['Deal B', 'Deal C']));
+    expect((ds.find.mock.calls.at(-1)?.[1] as any).$filter).toEqual({
+      created_at: { $gte: '2026-03-09T16:00:00.000Z', $lt: '2026-03-10T16:00:00.000Z' },
+    });
   });
 });

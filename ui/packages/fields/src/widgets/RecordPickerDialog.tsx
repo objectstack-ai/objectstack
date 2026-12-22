@@ -761,7 +761,6 @@ export function RecordPickerDialog({
   // statement), and a declared select column whose field has no options stays
   // optionless: an empty dropdown for THAT field is the honest rendering of
   // missing metadata.
-  const declaresFilterColumns = !!filterColumns && filterColumns.length > 0;
   const effectiveFilterColumns = useMemo<RecordPickerFilterColumn[] | undefined>(() => {
     const schemaOptions = (field: string) =>
       resolveSchemaOptions(fieldsMeta?.[field], objectName, field, translateOptions);
@@ -832,8 +831,8 @@ export function RecordPickerDialog({
       ? filterValuesToRecord(
         filterValues,
         effectiveFilterColumns,
-        // Only a day control this dialog chose: a declared filter column sends the value as entered.
-        (col) => !declaresFilterColumns && col.type === 'date' && isInstantField(fieldsMeta?.[col.field])
+        // Declared columns too: a typed `datetime` picker column is a day control here.
+        (col) => col.type === 'date' && isInstantField(fieldsMeta?.[col.field])
           ? (day) => wholeDayCondition(day, displayTimeZone)
           : undefined,
       )
@@ -860,7 +859,7 @@ export function RecordPickerDialog({
     const rulesNode = toFilterNodeSafely(rules);
     if (!rulesNode.ok) return rulesNode;
     return { ok: true, node: mergeFilterNodes(recordNode.node, rulesNode.node) };
-  }, [lookupFilters, effectiveFilterColumns, filterValues, baseFilter, declaresFilterColumns, fieldsMeta, displayTimeZone]);
+  }, [lookupFilters, effectiveFilterColumns, filterValues, baseFilter, fieldsMeta, displayTimeZone]);
   const filterRefusal = mergedFilter.ok ? undefined : mergedFilter.refusal;
 
   // Shared query kernel: builds params, fetches, and owns records/loading/error/
