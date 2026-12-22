@@ -25,8 +25,10 @@ import ts from 'typescript';
 import {
   APP_ROUTE_METADATA_READS,
   ALL_LAZY_METADATA_TYPES,
-  collectRoutePaths,
+  collectHostRoutes,
   metadataReadsForAppRoute,
+  type AppRouteHandle,
+  type LazyMetadataType,
 } from '../appRouteMetadataReads';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -109,26 +111,75 @@ describe('a URL is matched to the reads of the route that renders it (objectui#1
     expect(metadataReadsForAppRoute(subPath as string)).toEqual(reads);
   });
 
-  it('a host route waits for every bucket, ranked above the generic object routes', () => {
-    const host = collectRoutePaths(
+  it('a host route that declares nothing waits for every bucket, ranked above the generic object routes', () => {
+    const host = collectHostRoutes(
       React.createElement(
         React.Fragment,
         null,
         React.createElement(Route, { path: 'system/settings' }),
         React.createElement(
           Route,
-          { path: 'docs' },
+          { path: 'docs', element: 'docs layout' },
           React.createElement(Route, { index: true }),
           React.createElement(Route, { path: ':slug' }),
         ),
       ),
     );
-    expect(new Set(host)).toEqual(new Set(['system/settings', 'docs', 'docs/:slug']));
-    // Without the host paths, `system/settings` would read as the record-id
+    expect(new Set(host.map((r) => r.path))).toEqual(new Set(['system/settings', 'docs', 'docs/:slug']));
+    // Without the host routes, `system/settings` would read as the record-id
     // redirect and `docs` as an object list.
     expect(metadataReadsForAppRoute('system/settings')).toEqual([]);
     expect(metadataReadsForAppRoute('system/settings', host)).toEqual(ALL_LAZY_METADATA_TYPES);
     expect(metadataReadsForAppRoute('docs', host)).toEqual(ALL_LAZY_METADATA_TYPES);
     expect(metadataReadsForAppRoute('docs/intro', host)).toEqual(ALL_LAZY_METADATA_TYPES);
+  });
+});
+
+describe('a host route declares its reads on the route itself (objectstack#42692)', () => {
+  const route = (props: Record<string, unknown>, ...children: React.ReactNode[]) =>
+    React.createElement(Route, props as React.ComponentProps<typeof Route>, ...children);
+  const reading = (...metadataReads: LazyMetadataType[]) => ({ metadataReads }) satisfies AppRouteHandle;
+
+  it('waits for what it declares, and a sibling that declares nothing for all four', () => {
+    const host = collectHostRoutes(
+      React.createElement(
+        React.Fragment,
+        null,
+        route({ path: 'system/settings', handle: reading(), element: 'hub' }),
+        route({ path: 'system/settings/:namespace', handle: reading(), element: 'page' }),
+        route({ path: 'system/audit-log', handle: reading('object'), element: 'log' }),
+        route({ path: 'system/apps', element: 'apps' }),
+        route({ path: 'system/other', handle: { crumb: 'x' }, element: 'other' }),
+      ),
+    );
+    expect(metadataReadsForAppRoute('system/settings', host)).toEqual([]);
+    expect(metadataReadsForAppRoute('system/settings/company', host)).toEqual([]);
+    expect(metadataReadsForAppRoute('system/audit-log', host)).toEqual(['object']);
+    expect(metadataReadsForAppRoute('system/apps', host)).toEqual(ALL_LAZY_METADATA_TYPES);
+    // Another use of `handle` is not a declaration.
+    expect(metadataReadsForAppRoute('system/other', host)).toEqual(ALL_LAZY_METADATA_TYPES);
+  });
+
+  it('also waits for what the elements around it read', () => {
+    const host = collectHostRoutes(
+      React.createElement(
+        React.Fragment,
+        null,
+        route({ path: 'a', element: 'undeclared layout' }, route({ path: 'x', handle: reading(), element: 'x' })),
+        route({ path: 'b', handle: reading('page'), element: 'layout' }, route({ path: 'x', handle: reading('object'), element: 'x' })),
+        route({ path: 'c' }, route({ path: 'x', handle: reading(), element: 'x' })),
+      ),
+    );
+    expect(metadataReadsForAppRoute('a/x', host)).toEqual(ALL_LAZY_METADATA_TYPES);
+    expect(metadataReadsForAppRoute('b/x', host)).toEqual(['object', 'page']);
+    expect(metadataReadsForAppRoute('c/x', host)).toEqual([]);
+  });
+
+  it('a path both fragments declare waits for what either reads', () => {
+    const declared = route({ path: 'system/settings', handle: reading(), element: 'hub' });
+    const undeclared = route({ path: 'system/settings', element: 'hub' });
+    expect(metadataReadsForAppRoute('system/settings', collectHostRoutes(declared, declared))).toEqual([]);
+    expect(metadataReadsForAppRoute('system/settings', collectHostRoutes(declared, undeclared))).toEqual(ALL_LAZY_METADATA_TYPES);
+    expect(metadataReadsForAppRoute('system/settings', collectHostRoutes(undeclared, declared))).toEqual(ALL_LAZY_METADATA_TYPES);
   });
 });
