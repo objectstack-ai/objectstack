@@ -40,11 +40,10 @@
  * address they take the row-held base's draft where there is one
  * (`packagelessRowHeldBaseAddress`), then judge the address's own
  * candidates, which are the active rows' bindings where those are two or
- * more packages. The save and the discard act at one enabled holder only
- * beside a disabled package, counting the registry's holders of the name too
- * (`soleEnabledRowHolder`); the per-item publish asks no such holder yet and
- * refuses there, naming the disabled package (#42707). All three refuse two
- * or more enabled draft holders of an item with no active row, as this does.
+ * more packages. For a type the registry reads by package, all three act at
+ * the one enabled holder beside a disabled package, counting the registry's
+ * holders of the name too (`soleEnabledRowHolder`). All three refuse two or
+ * more enabled draft holders of an item with no active row, as this does.
  *
  * [#42708] A name whose draft address is not ambiguous never asks this: its
  * one draft is judged by `withheldByDisable` (`protocol-meta-item-face.ts`),
