@@ -16,6 +16,13 @@ export interface GroupingFieldEntry {
   field: string;
   order: 'asc' | 'desc';
   collapsed: boolean;
+  /**
+   * The level's own heading and empty-group word (the spec's
+   * `GroupingFieldSchema.label` / `nullLabel`), passed through untouched. They
+   * describe THIS field, so picking another field for the level drops both.
+   */
+  label?: string | Record<string, string>;
+  nullLabel?: string | Record<string, string>;
 }
 
 export interface GroupingConfigValue {
@@ -138,7 +145,14 @@ export function GroupingEditor({
               value={g.field}
               onValueChange={(field) => {
                 const next = [...current];
-                next[idx] = { ...g, field };
+                // The level's heading and empty-group word name the field it
+                // held; on another field they would head the wrong groups.
+                if (field === g.field) {
+                  next[idx] = { ...g, field };
+                } else {
+                  const { label: _label, nullLabel: _nullLabel, ...rest } = g;
+                  next[idx] = { ...rest, field };
+                }
                 writeFields(next);
               }}
             >

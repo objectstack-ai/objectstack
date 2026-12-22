@@ -45,6 +45,7 @@ import type { DriverOptions } from '@objectstack/spec/data';
 import { redactStatementFromMessage } from '@objectstack/types';
 import type { Knex } from 'knex';
 import type { SqlDriver } from './sql-driver.js';
+import { predicateValueRefusal } from './sql-driver-value-refusal.js';
 import {
   CREATE_INDEX_DDL,
   DROP_INDEX_DDL,
@@ -105,8 +106,11 @@ export async function execute(this: Pick<RawExecutionHost, 'knex' | 'noteRuntime
   try {
     result = await builder;
   } catch (error) {
+    // [#42834] A read with bound values (an analytics query) that the database
+    // refused over one of them. A value spelled in the text is the author's.
+    const refused = params?.length && /^\s*(?:select|with)\b/i.test(command) ? predicateValueRefusal(error) : undefined;
     // [#16019] The raw path's terminal — see {@link SqlDriver.rawStatementFault}.
-    throw this.rawStatementFault(command, error);
+    throw refused ?? this.rawStatementFault(command, error);
   }
   // Only after the statement actually succeeded — an index we failed to
   // create is not one we own (#4884).

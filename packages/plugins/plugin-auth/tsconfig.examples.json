@@ -51,5 +51,5 @@
     // nothing is emitted from here -- see the header.
     "rootDir": "../.."
   },
-  "include": ["examples/**/*", "objectstack.config.ts"]
+  "include": ["examples/**/*", "objectstack.config.ts", "scripts/**/*"]
 }

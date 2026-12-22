@@ -406,8 +406,8 @@ export const JobSchema = lazySchema(() => strictObject({
       + 'says when.',
     ),
   }).optional().describe(
-    'Pull run form: on each run the platform pulls the named mapping\'s `connectorSource` (one action call, '
-    + 'one response) and writes the rows through the import runner — no code. A refused pull records the run '
+    'Pull run form: on each run the platform pulls the named mapping\'s source (a `connectorSource` page '
+    + 'by page as its `paging` declares, a `datasourceSource` in windows) and writes the rows through the import runner — no code. A refused pull records the run '
     + '`failed` (retried per `retryPolicy`); a pull whose rows the import runner refused records it '
     + '`degraded`. Data like `body`, so every door schedules it. Refused beside `body` or `handler`.',
   ),

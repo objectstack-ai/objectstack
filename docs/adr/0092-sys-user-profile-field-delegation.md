@@ -1,7 +1,7 @@
 # ADR-0092: Identity-table write guard — engine-enforced `managedBy: 'better-auth'`, with sys_user profile fields as the first whitelist
 
 **Status**: Accepted
-- **Date:** 2026-07-10 (proposed) · 2026-07-11 (revised: D2 generalized from a sys_user-only hook to a registry-driven guard over every better-auth-managed object, per review) · 2026-07-11 (accepted) · **2026-09-03 (amended: D5 — self-service edits of the whitelisted columns route through the generic data path; see the D5 Amendment)** · **2026-09-05 (amended: D1 — Tier 1 becomes `{name, image, locale}`, carrying the 2026-09-03 ruling on #14787; see the D1 Amendment)**
+- **Date:** 2026-07-10 (proposed) · 2026-07-11 (revised: D2 generalized from a sys_user-only hook to a registry-driven guard over every better-auth-managed object, per review) · 2026-07-11 (accepted) · **2026-09-03 (amended: D5 — self-service edits of the whitelisted columns route through the generic data path; see the D5 Amendment)** · **2026-09-05 (amended: D1 — Tier 1 becomes `{name, image, locale}`, carrying the 2026-09-03 ruling on #14787; see the D1 Amendment)** · **2026-12-22 (amended: D2 — on `sys_user` and `sys_organization`, a field that a package shipped as code adds is a second opening of the guard, and standard permissions decide who writes it; ruling record [`7942120532`](https://github.com/objectstack-ai/objectstack/issues/42783#issuecomment-7942120532) on #42783; see the D2 Amendment)**
 - **Implementation:** #2816 (generic identity write guard — D2/D3/D6) → #2817 (sys_user edit affordance + form field gating — D4, gated on #2816)
 - **Deciders:** ObjectStack Protocol Architects
 - **Relates to:** [ADR-0010](./0010-metadata-protection-model.md) (identity tables managed by better-auth), [ADR-0049](./0049-no-unenforced-security-properties.md) (no unenforced security properties), [ADR-0068](./0068-unified-user-context-and-built-in-identity-roles.md) (platform-admin gate), [ADR-0069](./0069-enterprise-authentication-hardening.md) (system-managed auth stamps), #2766 / PR #2771 (admin user management + identity import), #2784 (originating RFC)
@@ -33,6 +33,11 @@ Decision — one mechanism serves both:
   is the only opening; `sys_user → {name, image, locale}` is its first entry
   (`{name, image}` as originally shipped — see the D1 Amendment). Internal
   writes (better-auth adapter, `isSystem` plugin/system contexts) bypass untouched.
+  ⚠️ **Amended 2026-12-22** — on `sys_user` and `sys_organization` the whitelist
+  is no longer the only opening: a field that a package shipped as code adds is a
+  second one (ruling record
+  [`7942120532`](https://github.com/objectstack-ai/objectstack/issues/42783#issuecomment-7942120532)).
+  Read the D2 Amendment below.
 - **D3** — one whitelist module; the import upsert's `UPDATE_ALLOWED_FIELDS`
   (PR #2771) becomes a superset-by-construction of the sys_user entry.
 - **D4** — only after D2 lands, flip the UI affordance: `userActions: { edit: true }`
@@ -53,6 +58,11 @@ Scope note: the *decision* about which fields open up is sys_user-specific (D1);
 the *mechanism* (D2) is family-wide by construction. A future "org admins may edit
 `sys_organization.name`" is a one-line whitelist registration citing this ADR,
 not a new ADR.
+⚠️ **Amended 2026-12-22** — that holds for a field the object's owner declares. A
+field that a package shipped as code adds to `sys_user` or `sys_organization`
+opens with no registration (ruling record
+[`7942120532`](https://github.com/objectstack-ai/objectstack/issues/42783#issuecomment-7942120532));
+read the D2 Amendment below.
 
 ## Context
 
@@ -191,6 +201,12 @@ door:
 > decides which columns** any permitted actor may touch (D2's guard), and
 > **permission sets decide who** may update at all (D5). Widening Tier 1 does not
 > widen who; widening a permission set does not widen which columns.
+> ⚠️ **Amended 2026-12-22** — "the whitelist decides which columns" holds for the
+> fields the owner declares. A field that a package shipped as code adds to
+> `sys_user` or `sys_organization` passes the guard with no whitelist entry
+> (ruling record
+> [`7942120532`](https://github.com/objectstack-ai/objectstack/issues/42783#issuecomment-7942120532));
+> read the D2 Amendment.
 >
 > ⚠️ **On member self-service, read the D5 Amendment rather than this paragraph.**
 > The #14787 ruling that admitted `locale` opened *columns*, not *principals*; it
@@ -234,6 +250,14 @@ Behaviour:
   entry's field set, not the number of registered objects.
   Unknown/new columns are non-whitelisted by construction — adding a field to any
   identity table never silently opens it.
+  ⚠️ **Amended 2026-12-22** (ruling record
+  [`7942120532`](https://github.com/objectstack-ai/objectstack/issues/42783#issuecomment-7942120532))
+  — on `sys_user` and `sys_organization`, two sentences of this bullet no longer
+  hold for a field that a package shipped as code adds: "is the only opening", and
+  "adding a field to any identity table never silently opens it". Read the D2
+  Amendment below. "Still the only entry" has not held since ADR-0105 D7 either:
+  the registry also holds `sys_organization` and `sys_api_key`
+  (`packages/plugins/plugin-auth/src/managed-extension-fields.ts#MANAGED_EXTENSION_EDITABLE_FIELDS`).
 - **Covers both update shapes**: single-id updates and `options.multi` bulk updates
   run through the same `beforeUpdate` event; the filter applies to the payload in
   both cases.
@@ -264,6 +288,115 @@ identity tables goes away at the HTTP data API. Rescue now requires system conte
 (server-side script / CLI), which is deliberate hardening — the rows in question are
 exactly the ones raw rescue is most dangerous for, and every legitimate admin
 operation has (or should get) a dedicated endpoint that runs the real pipeline.
+
+> **D2 Amendment (2026-12-22, #42786)** — carrying ruling record
+> [`7942120532`](https://github.com/objectstack-ai/objectstack/issues/42783#issuecomment-7942120532)
+> on #42783. **It declares; nothing below is built yet.** The guard opens with
+> #42790, and the refusals of point 7 are built in #42788. Until then
+> `packages/plugins/plugin-auth/src/identity-write-guard.ts#guardUpdate` strips a
+> developer's field from every user-context write, as it does today.
+>
+> **1 — A second opening, on two objects.** On `sys_user` and `sys_organization`
+> the guard passes, on a user-context update, a field that a package shipped as
+> code adds through `objectExtensions` (ADR-0029 D3 and D4) and that the object's
+> owner does not declare. Any package shipped as code may add one; there is no
+> list of admitted packages. Maintainer, verbatim: 「开发人员定制就不应该限制软件包」.
+> On every other managed object, `sys_member` included, the whitelist stays the
+> only opening.
+>
+> **2 — Standard permissions decide who writes it.** The question put:
+> 「开发人员给「用户」「组织」加的字段，谁可以填？」, with 「平台管理员填，本人只读」
+> recommended. The maintainer's answer, verbatim:
+> 「为什么不按照标准的权限控制？这个是需要单独限制吗」. The answer is a question. It is
+> read here as: standard permissions decide, and no separate rule is added. So
+> object permission, row scope and field permission decide, as on any object, and
+> no rule reserves these fields to administrators. That reading is the seat's; the
+> maintainer's approval of the pull request that lands this amendment confirms it.
+>
+> **3 — What that means by default.** A field that no permission set names follows
+> the object grant: whoever may edit the row may edit the field
+> (`packages/plugins/plugin-security/src/permission-evaluator.ts#getFieldPermissions`
+> merges only the entries that name it). With the sets the platform ships, read at
+> `origin/main` `7f47c106`
+> (`packages/plugins/plugin-security/src/objects/default-permission-sets.ts`):
+>
+> - **On a user.** `member_default` and `external_default` grant edit on
+>   `sys_user`, narrowed to the caller's own row by `sys_user_self`;
+>   `admin_full_access` grants it on every row. **So a person can change a
+>   developer's field on their own user row** (an employee can change their own
+>   employee number), and a platform administrator can change it on anyone's.
+>   `organization_admin` grants no edit on the table, so an organization
+>   administrator reaches their own row only, as a member does.
+> - **On an organization.** Only `admin_full_access` grants edit on
+>   `sys_organization`, so a platform administrator writes the field.
+>
+> This is the consequence of today's sets, not a rule of this amendment: a set
+> that grants edit moves it.
+>
+> **4 — What a developer ships to lock a field.** One of two things.
+>
+> - **`readonly: true` on the field.** A user-context write does not change it, an
+>   administrator's included; system-context code does
+>   (`packages/objectql/src/engine-update.ts#staticReadonlyStripRuns`; Context
+>   finding 1 describes the engine before that strip). It holds from the first
+>   boot.
+> - **Field permissions, in two halves**, the pattern the platform uses for its own
+>   `Admin` field group
+>   (`packages/plugins/plugin-security/src/objects/default-permission-sets.ts#identityAdminFieldSecurity`).
+>   Field votes merge most-permissively across the sets a caller holds, so: a set
+>   that the locked-out people hold names the field `editable: false`, and a set
+>   that the administrators hold names it `editable: true`. `admin_full_access`
+>   names none of a developer's fields, and an administrator holds the first set
+>   too, so the first half alone locks administrators out as well.
+>
+> **5 — When that lock is in force.** A permission set does nothing until someone
+> holds it:
+>
+> - the first `isDefault` set of the served app is held by every signed-in member
+>   from boot
+>   (`packages/plugins/plugin-security/src/app-default-permission-set.ts#appSecurityPluginOptions`);
+> - an `isDefault` set that any other package ships is a suggestion, held by nobody
+>   until a holder of `manage_metadata` accepts it
+>   (`packages/plugins/plugin-security/src/suggested-audience-bindings.ts#confirmAudienceBindingSuggestion`),
+>   or the host names it in the security plugin's `acceptedDefaultPermissionSets`
+>   option;
+> - any other set is held only through a position or a grant that an administrator
+>   assigns.
+>
+> **So a package installed into a running deployment does not lock its field on
+> the day it is installed.** Until an administrator accepts or assigns its sets,
+> point 3 applies. External members hold none of the sets bound to everyone
+> (`packages/core/src/security/resolve-authz-context.ts#holdsExternalIdentity`), so
+> a field-permission lock reaches them only through a set granted to them.
+>
+> **6 — One row per person.** A person has one `sys_user` row, whatever
+> organizations they belong to, so a value on it is the same in all of them.
+> [ADR-0105](./0105-group-tenancy-posture-and-first-class-org-scope.md) D7 names
+> `sys_member` as the home of a per-organization fact, and this amendment does not
+> open `sys_member`.
+>
+> **7 — What is refused, whoever ships it.** An extension setting that would stop
+> a person from being created is refused from the start, with no warning release.
+> The question put: 「开发人员加的字段会让所有人都无法注册时，怎么处理？」; the
+> maintainer's answer, verbatim: 「应该直接拒绝啊」. The question spoke of sign-up.
+> Card #42788 reads the answer for every object the auth library manages, so a
+> setting that would stop an organization from being created is refused as well;
+> and it asks ADR-0146 D10's rule of a package shipped as code, so an owner's
+> field redeclared beyond its display properties is refused too. Those two are
+> the card's reading, not sentences of the ruling. The refused shapes and the
+> doors are #42788's. What boot does for an app already running with a refused
+> field is open with the maintainer, and is settled on #42788.
+>
+> **8 — What does not move.** Every field the owner declares stays exactly as it
+> is: D1's tiers, the registered whitelists, the dedicated surfaces. A
+> user-context insert or delete on these tables stays refused. A developer's
+> field keeps a plain name. `__c` is the customer's layer
+> ([ADR-0146](./0146-studio-designs-setup-administers-one-editor-per-item-paired-customize-package.md)
+> D10), and its stage comes after this one: nothing here opens the guard for a
+> field a stored `object_extension` row adds, and for a field a customer adds in
+> the interface the earlier answer stands (question 5 of ruling record
+> [`7932468829`](https://github.com/objectstack-ai/objectstack/issues/42783#issuecomment-7932468829):
+> administrators write, the person reads their own).
 
 ### D3 — One whitelist module, import re-uses it
 
@@ -315,6 +448,13 @@ not disable those param inputs before choosing between `readonly: true` and a
 form-level exclusion. Sequencing is a hard rule either way: **affordance ships in the
 same or a later release as the guard, never earlier** (ADR-0049). No other identity
 table changes its affordances in this ADR.
+
+⚠️ **2026-12-22** — "every non-Tier-1 field must render non-editable" was written
+when the guard stripped every such field. The D2 Amendment (ruling record
+[`7942120532`](https://github.com/objectstack-ai/objectstack/issues/42783#issuecomment-7942120532))
+lets standard permissions decide who writes a field that a package shipped as
+code adds. How the form draws such a field is not ruled; card #42792 carries the
+pages.
 
 ### D5 — Who can edit whom: unchanged permission topology
 
@@ -376,6 +516,12 @@ name"), that is a permission-set + RLS decision (`sys_user_org_members` is curre
 >   The shape rules on the columns refuse a malformed value identically on every
 >   path, which is the property that made this the small decision rather than
 >   the large one.
+>   ⚠️ **Amended 2026-12-22** — "the registered whitelist" bounds the fields the
+>   owner declares. A field that a package shipped as code adds passes the guard
+>   too, so a member can write one on their own row unless it is locked (ruling
+>   record
+>   [`7942120532`](https://github.com/objectstack-ai/objectstack/issues/42783#issuecomment-7942120532));
+>   read the D2 Amendment.
 >
 > `name` and `image` therefore become editable on the generic path too, not only
 > through `/update-user`. That is the real cost of the amendment and it is

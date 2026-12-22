@@ -48,7 +48,7 @@ import type { MutationProjectionOutcome } from './protocol-mutation-events.js';
 import { PREFLIGHT_AUDIT_CODE, withPendingAudit } from './protocol-audit-entry.js';
 import type { PublishMetaItemRequest } from './protocol-door-requests.js';
 import { withRefusalAudit } from './protocol-refusal-audit.js';
-import { environmentActionPublishSlotRefusal, packagelessHolderRefusal, packagelessRowHeldBaseAddress } from './protocol-save.js';
+import { besideOwnItemHoldersRefusal, environmentActionPublishSlotRefusal, packagelessHolderRefusal, packagelessRowHeldBaseAddress } from './protocol-save.js';
 import { overlayMemberWhere } from './migrations/overlay-index.js';
 import { isMissingTableError } from '@objectstack/metadata/errors';
 import { readPublishBackfillRequest } from './protocol-publish-backfill-request.js';
@@ -896,14 +896,39 @@ export class ProtocolHistoryAndPublishFacet {
             // is the 503 the lock read raised before this read moved above it
             // ({@link packagelessAddress} discriminates both).
             const address = await host.packagelessDraftAddress(singularType, request.name, request.member);
+            // [#42531, #34402 ruling A 7666203447, ADR-0150 D3] FIRST, as on
+            // the save naming no package, the holders the read naming no
+            // package counts beside a package's OWN stored item of a name
+            // another enabled package ships ({@link besideOwnItemHoldersRefusal}):
+            // two holders, refused naming each, nothing promoted. The rows
+            // below know the one package with a row, so the publish promoted
+            // that package's draft, or a package-unbound draft, over that
+            // package's own item, while the read and the save refused.
+            //
+            // Not asked where the draft would be promoted into the
+            // package-unbound row (`into: null`: the environment's own action
+            // draft, or an item no package's active row holds): it reaches no
+            // holder's row. Nor where no draft is stored at all: whichever
+            // package the publish names there is nothing to promote, so it
+            // keeps its `NO_DRAFT`, as beside the disabled holders below.
+            const reachesHolderRow = address.kind === 'ambiguous'
+                || (address.into !== null && (address.drafts.unbound || address.drafts.candidates.length > 0));
+            const besideOwnItem = reachesHolderRow
+                ? await besideOwnItemHoldersRefusal(host, 'publish', request.type, singularType, request.name, request.member)
+                : undefined;
             // [#34681] Active rows bound to two or more packages where the read
             // naming no package serves the row-held base: the base's draft, as
             // the publish naming that base promotes it
             // ({@link packagelessRowHeldBaseAddress}).
-            const base = address.kind === 'ambiguous'
+            const base = address.kind === 'ambiguous' && besideOwnItem === undefined
                 ? await packagelessRowHeldBaseAddress(host, singularType, request.name, request.member)
                 : undefined;
-            if (base !== undefined) {
+            if (besideOwnItem !== undefined) {
+                // The `_lock` gate below still judges the row it judged.
+                draftKey = address.kind === 'ambiguous' ? null : address.key;
+                promoteInto = address.kind === 'ambiguous' ? null : address.into;
+                addressRefusal = besideOwnItem;
+            } else if (base !== undefined) {
                 draftKey = base;
                 promoteInto = base;
             } else if (address.kind === 'ambiguous') {

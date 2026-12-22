@@ -184,6 +184,22 @@ function measureBounded(cell: DialectCell): void {
       }
     }
 
+    // [#42900] The cut carries the filter three times, and PostgreSQL serves
+    // 65,535 parameters in one statement: a longer list is read by the plain
+    // order, which carries it once.
+    it('a filter with a list so long that three copies pass the parameter limit: the plain order, the same rows', async () => {
+      const expected = await reference(PAGED, `owner_id = 'me'`, 'desc', 7, 3);
+      for (const [length, cut] of [[21_843, true], [21_844, false], [60_000, false]] as const) {
+        const list = ['me', ...Array.from({ length: length - 1 }, (_, i) => `nobody${i}`)];
+        let rows: Row[] = [];
+        const sent = await statementsOf(driver, async () => {
+          rows = await driver.find(PAGED, { object: PAGED, where: { owner_id: { $in: list } }, orderBy: orderBy('desc'), limit: 7, offset: 3 } as QueryAST, BYPASS);
+        });
+        expect(rows.map((r) => r.id), `${length} values`).toEqual(expected);
+        expect(sent[sent.length - 1].includes('__os_instant_bound'), `${length} values`).toBe(cut);
+      }
+    });
+
     it('nothing matches: an empty page', async () => {
       const query = { object: PAGED, where: { owner_id: 'nobody' }, orderBy: orderBy('asc'), limit: 5 } as QueryAST;
       expect(await driver.find(PAGED, query, BYPASS)).toEqual([]);
