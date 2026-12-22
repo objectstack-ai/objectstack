@@ -33,6 +33,10 @@ import { validateActionParams } from '@objectstack/spec/ui';
 import { SchemaRendererProvider } from '@object-ui/react';
 import { ActionParamDialog, filterVisibleParams, serializeParamValues } from './ActionParamDialog';
 import { expectedParamShape, classifyValueShape } from '../utils/paramValueShape';
+// The permission-set picker is a `React.lazy` widget. Its first import can take
+// longer than the one second `findByRole` waits, so the module is loaded here,
+// in the import phase, which no test timeout bounds.
+import '../../../fields/src/widgets/RegistryRefField';
 
 const p = (name: string, visible?: string): ActionParamDef => ({
   name,

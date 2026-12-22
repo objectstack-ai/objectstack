@@ -65,13 +65,13 @@ function moveDays(date: Date, days: number): Date {
  *
  * The widening is what makes a day-bounded comparison safe on every stored
  * shape. A date-time is stored as a UTC instant, and the calendar places it on
- * the LOCAL day it falls on; the two differ by up to fourteen hours, so an event
- * at 01:00 on the first visible day in UTC+8 is stored on the previous UTC day
- * and would fall outside an unwidened `from`. One day covers every offset, and a
- * date-only value (`YYYY-MM-DD`, compared as written) is covered either way. The
- * extra day on each side is fetched and not drawn: the grids place an event by
- * its day, so a row outside the drawn days costs a row of the batch and nothing
- * on screen.
+ * the day it falls on in the DISPLAY zone (`getDisplayTimeZone`); the two differ
+ * by up to fourteen hours, so an event at 01:00 on the first visible day in
+ * UTC+8 is stored on the previous UTC day and would fall outside an unwidened
+ * `from`. One day covers every offset, and a date-only value (`YYYY-MM-DD`,
+ * compared as written) is covered either way. The extra day on each side is
+ * fetched and not drawn: the grids place an event by its day, so a row outside
+ * the drawn days costs a row of the batch and nothing on screen.
  */
 export function calendarWindowFor(range: CalendarVisibleRange): CalendarWindow {
   return { from: localDay(moveDays(range.start, -1)), to: localDay(moveDays(range.end, 1)) };
@@ -88,9 +88,12 @@ export function calendarWindowFor(range: CalendarVisibleRange): CalendarWindow {
  * month that opens on the week's first day). Covering that bound means this
  * window holds every day of the grid whatever the locale, so the calendar's
  * first report, which is the exact grid, falls inside it and asks for nothing
- * more. It also means a list view always has a window to fetch: one whose
- * calendar never reports a range (a host's own `object-calendar` renderer)
- * still draws today's month instead of nothing.
+ * more. The one exception is a month's edge: this reads today on the browser's
+ * clock and the calendar on the display zone's, so while the two name different
+ * months the report can fall outside, and the reported days are fetched next.
+ * It also means a list view always has a window to fetch: one whose calendar
+ * never reports a range (a host's own `object-calendar` renderer) still draws
+ * today's month instead of nothing.
  */
 export function initialCalendarWindow(now: Date = new Date()): CalendarWindow {
   const first = new Date(now.getFullYear(), now.getMonth(), 1);
