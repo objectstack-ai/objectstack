@@ -26,8 +26,8 @@
 //  10. a row left over beside a packaged job of its name never runs, and no
 //      delete removes it while a package ships the name;
 //  11. two packages may each hold a job of one name: each write is answered for
-//      its own, and history and rollback serve the package they name, or refuse
-//      the bare name and name both;
+//      its own, and the read, history and rollback serve the package they name;
+//      they and the delete refuse the bare name and name both;
 //  12. a package's draft publish names a published job that is not scheduled;
 //  13. one name in one package is one job, whichever organization it names: a
 //      save for a second organization moves it, and the answer says so.
@@ -290,14 +290,19 @@ describe('a pull job saved through the metadata API', () => {
     }
     expect((await scheduled()).sort()).toEqual([KEY, `runtime:${B}:${JOB}`].sort());
 
-    // Named bare, history and rollback refuse the name and name both; nothing moves.
-    for (const answer of [await call('GET', `/meta/job/${JOB}/history`), await call('POST', `/meta/job/${JOB}/rollback`, { toVersion: 1 })]) {
+    // Named bare, every door refuses the name and names both; nothing moves.
+    for (const answer of [await call('GET', `/meta/job/${JOB}`), await call('GET', `/meta/job/${JOB}/published`), await call('DELETE', `/meta/job/${JOB}`), await call('GET', `/meta/job/${JOB}/history`), await call('POST', `/meta/job/${JOB}/rollback`, { toVersion: 1 })]) {
       expect(answer.status, JSON.stringify(answer.body)).toBe(409);
       expect(refusal(answer).code).toBe('RESOURCE_CONFLICT');
       expect(refusal(answer).message).toContain(BASE);
       expect(refusal(answer).message).toContain(B);
     }
     expect([await label(BASE), await label(B)]).toEqual(['A2', 'B2']);
+    for (const [pkg, name] of [[BASE, 'A2'], [B, 'B2']] as const) {
+      const read = await call('GET', `/meta/job/${JOB}?package=${pkg}`);
+      expect(read.status, JSON.stringify(read.body)).toBe(200);
+      expect((read.body?.data ?? read.body)?.item?.label).toBe(name);
+    }
 
     // Named with its package, each serves its own versions, and another package's version is not one of them.
     const versions = async (pkg: string): Promise<number[]> => {
