@@ -38,6 +38,7 @@ import {
 import { usePageVariables } from './hooks/usePageVariables.js';
 import { resolveKeyedI18nLabel } from './utils/i18n.js';
 import { isConfigBag } from './utils/configBag.js';
+import { useExpressionDisplayZone } from './utils/expressionDisplayZone.js';
 import { PARAMS_KEY, isParamsBag, mapParamsLeaves } from './utils/paramsBag.js';
 import { isInlineLocaleMap, mapLocaleMapMembers } from './utils/localeMap.js';
 import { reportUnevaluatedExpressions } from './utils/unevaluatedExpression.js';
@@ -1316,6 +1317,9 @@ export const SchemaRenderer: ForwardRefExoticComponent<
   // Stable fallback id for scoping a styled node that didn't declare an `id`.
   const autoStyleId = React.useId();
 
+  // The zone `DATEFORMAT` prints in, when this node names it; it can arrive after the first render.
+  const displayZone = useExpressionDisplayZone(schema);
+
   // Evaluate schema expressions against the data source
   const evaluatedSchema = useMemo(() => {
     // Nothing to evaluate unless the node is an OBJECT. `!schema` covers the
@@ -2201,7 +2205,7 @@ export const SchemaRenderer: ForwardRefExoticComponent<
     }
 
     return newSchema;
-  }, [schema, dataSource, ambientScope, pageVariables, boundRecord, apiStatus, apiData]);
+  }, [schema, dataSource, ambientScope, pageVariables, boundRecord, apiStatus, apiData, displayZone]);
 
   /**
    * SDUI scoped styling (ADR-0065): a node's `responsiveStyles` compiles to

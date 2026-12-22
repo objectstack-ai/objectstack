@@ -51,7 +51,7 @@ import { NotificationTemplateStore } from './template-renderer.js';
 import { SqlNotificationOutbox, DELIVERY_OBJECT } from './sql-outbox.js';
 import { MemoryNotificationOutbox } from './memory-outbox.js';
 import { NotificationDispatcher } from './dispatcher.js';
-import { NotificationTextRenderer, type NotificationTextKeys } from './notification-text.js';
+import { NotificationTextRenderer, readNotificationTextKeys, type NotificationTextKeys } from './notification-text.js';
 import { translateMetadataDocument, translatePermissionSet, translatePosition } from '@objectstack/spec/system';
 import { DIGEST_HEADING_KEY } from './digest-render.js';
 import { MessagingTranslations } from './translations/index.js';
@@ -1053,5 +1053,109 @@ describe('#42617 — permission set, position and field label params read as /me
                 .rejects.toBeInstanceOf(TypeError);
         }
         expect(await ql.find(NOTIFICATION_EVENT_OBJECT, { fields: ['id'] }, SYSTEM)).toEqual([]);
+    });
+});
+
+describe('#42617 — a keyed-sentence param: a catalog sentence with params of its own, read per recipient', () => {
+    const SENTENCE_CATALOG: Record<string, Record<string, unknown>> = {
+        en: {
+            messages: {
+                cellTitle: 'Access', cellBody: 'Cell {{cell}}; {{rows}}.', cellRow: 'row {{cell}}', cellSep: '; ',
+                cellSentence: '{{object}} × {{operation}}', opCreate: 'Create',
+            },
+        },
+        'zh-CN': {
+            messages: {
+                cellTitle: '访问', cellBody: '格子{{cell}}；{{rows}}。', cellRow: '行{{cell}}', cellSep: '；',
+                cellSentence: '{{object}} × {{operation}}', opCreate: '创建',
+            },
+            objects: { crm_deal: { label: '商机' } },
+        },
+    };
+    function sentenceI18n() {
+        const i18n = createMemoryI18n();
+        for (const [locale, data] of Object.entries(SENTENCE_CATALOG)) i18n.loadTranslations(locale, data);
+        i18n.setDefaultLocale('zh-CN');
+        i18n.setFallbackLocale('zh-CN');
+        i18n.setSourceLocale('en');
+        return Object.assign(i18n, { getFallbackLocale: (): string | undefined => 'zh-CN' });
+    }
+    async function bootDeal(): Promise<ObjectQL> {
+        const ql = await boot();
+        ql.registry.registerObject({ name: 'crm_deal', label: 'Opportunity', fields: { amount: { type: 'number' } } } as never, 'com.acme.crm', undefined, 'own');
+        return ql;
+    }
+    const CELL = {
+        key: 'messages.cellSentence',
+        params: { object: { object: 'crm_deal', fallback: 'Deal' }, operation: { key: 'messages.opCreate', fallback: 'Create' } },
+        fallback: 'Deal × Create',
+    };
+    const KEYED: NotificationTextKeys = {
+        titleKey: 'messages.cellTitle',
+        bodyKey: 'messages.cellBody',
+        params: {
+            cell: CELL,
+            // As a list item's param, too.
+            rows: { list: [{ key: 'messages.cellRow', params: { cell: CELL }, fallback: 'row Deal × Create' }], separator: { key: 'messages.cellSep', fallback: '; ' } },
+        },
+    };
+    const LITERAL = { title: 'Access', body: 'Cell Deal × Create; row Deal × Create.' };
+    const emitCell = (audience: string[], keyedText: NotificationTextKeys): EmitInput => ({
+        topic: 'access.notice', audience, organizationId: ORG, channels: ['inbox'], payload: { ...LITERAL }, keyedText,
+    });
+
+    it('inline fan-out: each reader reads the sentence in their language, its own params resolved for them — the source-locale reader the authored label', async () => {
+        const ql = await bootDeal();
+        const c = compose(ql, { i18n: sentenceI18n() });
+        await c.messaging.emit(emitCell(['u_en', 'u_zh'], KEYED));
+        expect(await inboxOf(ql, 'u_en')).toEqual([{ title: 'Access', body_md: 'Cell Opportunity × Create; row Opportunity × Create.' }]);
+        expect(await inboxOf(ql, 'u_zh')).toEqual([{ title: '访问', body_md: '格子商机 × 创建；行商机 × 创建。' }]);
+    });
+
+    it('durable path: the snapshot stores the sentence as emitted, and the dispatcher renders it per recipient', async () => {
+        const ql = await bootDeal();
+        const c = compose(ql, { i18n: sentenceI18n(), outbox: 'sql' });
+        expect((await c.messaging.emit(emitCell(['u_en', 'u_zh'], KEYED))).enqueued).toBe(2);
+        const [row] = (await ql.find(DELIVERY_OBJECT, { fields: ['payload'] }, SYSTEM)) as any[];
+        expect((typeof row.payload === 'string' ? JSON.parse(row.payload) : row.payload).keyedText).toEqual(KEYED);
+        await c.dispatcher!.tick();
+        expect((await inboxOf(ql, 'u_zh'))[0]?.body_md).toBe('格子商机 × 创建；行商机 × 创建。');
+    });
+
+    it('a sentence with no entry in the reader\'s locale, nor the fallback one, is its fallback', async () => {
+        const ql = await bootDeal();
+        const c = compose(ql, { i18n: sentenceI18n() });
+        const keyedText = { ...KEYED, params: { ...KEYED.params, cell: { ...CELL, key: 'messages.noSuchSentence' } } };
+        await c.messaging.emit(emitCell(['u_zh'], keyedText));
+        expect((await inboxOf(ql, 'u_zh'))[0]?.body_md).toBe('格子Deal × Create；行商机 × 创建。');
+    });
+
+    it('one level deep and closed: a malformed sentence param is refused before anything is written', async () => {
+        const ql = await bootDeal();
+        const { messaging } = compose(ql, { i18n: sentenceI18n() });
+        const bad: unknown[] = [
+            { ...CELL, params: { inner: CELL } },                                                       // a sentence in a sentence
+            { ...CELL, params: { rows: KEYED.params!.rows } },                                          // a list in a sentence
+            { key: 'messages.cellSentence', params: CELL.params },                                      // no fallback
+            { params: CELL.params, fallback: 'Deal × Create' },                                         // no key
+            { ...CELL, key: 'cellSentence' },                                                           // not a catalog key
+            { ...CELL, params: ['crm_deal'] },                                                          // params not an object
+            { ...CELL, params: { 'bad hole': 'x' } },                                                   // a hole no {{name}} spells
+            { ...CELL, params: { object: { object: 'crm deal', fallback: 'Deal' } } },                  // a malformed leaf
+            { ...CELL, object: 'crm_deal' },                                                            // an undeclared member
+        ];
+        for (const cell of bad) {
+            await expect(messaging.emit(emitCell(['u_zh'], { ...KEYED, params: { cell } } as unknown as NotificationTextKeys)), JSON.stringify(cell))
+                .rejects.toBeInstanceOf(TypeError);
+        }
+        // Inside a list item, a sentence's own params are one level deep too.
+        const nested = { list: [{ key: 'messages.cellRow', params: { cell: { ...CELL, params: { inner: CELL } } }, fallback: 'row' }], separator: { key: 'messages.cellSep', fallback: '; ' } };
+        await expect(messaging.emit(emitCell(['u_zh'], { ...KEYED, params: { rows: nested } } as unknown as NotificationTextKeys))).rejects.toBeInstanceOf(TypeError);
+        expect(await ql.find(NOTIFICATION_EVENT_OBJECT, { fields: ['id'] }, SYSTEM)).toEqual([]);
+    });
+
+    it('a stored row whose sentence is nested two deep is delivered as its literal, as any malformed row is', () => {
+        expect(readNotificationTextKeys(KEYED)).toEqual(KEYED);
+        expect(readNotificationTextKeys({ ...KEYED, params: { cell: { ...CELL, params: { inner: CELL } } } })).toBeUndefined();
     });
 });

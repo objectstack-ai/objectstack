@@ -2388,7 +2388,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       expires_at: {
         label: "Läuft ab am",
-        help: "Ab wann der Schlüssel nicht mehr zum Prüfen von Token verwendet werden darf"
+        help: "Ab wann der Schlüssel keine neuen Token mehr signiert. Die von ihm signierten Token lassen sich danach noch 30 Tage lang prüfen."
       }
     }
   },
@@ -2617,7 +2617,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
       },
       delete_sso_provider: {
         label: "SSO-Anbieter löschen",
-        description: "Diesen SSO-Anbieter löschen? Jeder damit verknüpfte Benutzer wird getrennt, auch Benutzer ohne andere verknüpfte Anmeldemethode (kein Passwort, kein anderer Anbieter). Jede darüber angemeldete Sitzung endet, auch Ihre eigene, wenn Sie sich darüber angemeldet haben. Benutzer ohne andere Anmeldemethode werden überall abgemeldet, ihre API-Schlüssel werden gesperrt (der Eigentümer stellt sie nach erneuter Anmeldung wieder her, oder ein Plattformadministrator tut es) und die von ihnen autorisierten Apps verlieren den Zugriff; ihre SCIM-Anmeldedaten und registrierten OAuth-Anwendungen bleiben erhalten. Seine IdP-Gruppenzuordnungen und die damit vergebenen Berechtigungssätze werden mit entfernt. Dies kann nicht rückgängig gemacht werden.",
+        description: "Diesen SSO-Anbieter löschen? Jeder damit verknüpfte Benutzer wird getrennt, auch Benutzer ohne andere verknüpfte Anmeldemethode (kein Passwort, kein anderer Anbieter). Jede darüber angemeldete Sitzung endet, auch Ihre eigene, wenn Sie sich darüber angemeldet haben. Benutzer ohne andere Anmeldemethode werden überall abgemeldet, ihre API-Schlüssel werden gesperrt (der Eigentümer stellt sie nach erneuter Anmeldung wieder her, oder ein Plattformadministrator tut es), ihre Kalenderlinks werden gelöscht und können nicht wiederhergestellt werden (sie bleiben bei Benutzern, die sich noch per SMS-Code oder E-Mail-Link anmelden können), und die von ihnen autorisierten Apps verlieren den Zugriff; ihre SCIM-Anmeldedaten und registrierten OAuth-Anwendungen bleiben erhalten. Seine IdP-Gruppenzuordnungen und die damit vergebenen Berechtigungssätze werden mit entfernt. Dies kann nicht rückgängig gemacht werden.",
         resultDialog: {
           title: "SSO-Anbieter gelöscht",
           acknowledge: "Fertig",
@@ -2631,6 +2631,7 @@ export const deObjects: NonNullable<TranslationData['objects']> = {
             linkedUsers: "Getrennte Benutzer",
             usersWithoutOtherSignIn: "Benutzer ohne andere verknüpfte Anmeldemethode",
             apiKeysSuspended: "Gesperrte API-Schlüssel",
+            calendarLinksDeleted: "Gelöschte Kalenderlinks (nicht wiederherstellbar)",
             authorizedAppsSuspended: "Autorisierte Apps, deren Zugriff endet"
           }
         }

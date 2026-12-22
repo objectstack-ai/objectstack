@@ -13,8 +13,10 @@
  * stuck state.
  *
  * Every refusal asserts `code` AND `status` (ADR-0112); where several answer
- * the same pair, the message's first sentence is asserted too, because the
- * console shows it to the administrator as the refusal.
+ * the same pair, the message's first sentence is asserted too, because it is
+ * what tells those refusals apart. The sentence the console shows instead of it
+ * (`userMessage`) is pinned per refusal in
+ * `organization-admit-invitation.refusals-42255.test.ts`.
  */
 
 // Pays the first load of the egress module at collection, not inside a clocked test.

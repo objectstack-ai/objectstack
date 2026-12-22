@@ -343,6 +343,7 @@ const es = {
       pdfOutside: "En este dispositivo, un PDF se abre en una pestaña nueva o en el visor del dispositivo.",
       truncatedRows: "Se muestran las primeras {{limit}} filas.",
       truncatedLines: "Se muestran las primeras {{limit}} líneas.",
+      truncatedSheets: "Se muestran las primeras {{limit}} filas de cada hoja. Descarga el archivo para ver el contenido completo.",
       empty: "Este archivo está vacío.",
       generating: "Generando la vista previa…",
       passwordProtected: "Este archivo está protegido con contraseña y no se puede previsualizar. Descárgalo.",

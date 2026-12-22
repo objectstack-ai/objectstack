@@ -118,7 +118,7 @@ export const SysJwks = ObjectSchema.create({
     expires_at: Field.datetime({
       label: 'Expires At',
       required: false,
-      description: 'When the key may no longer be used to verify tokens',
+      description: 'When the key stops signing new tokens. Tokens it signed keep verifying for 30 days after that.',
     }),
   },
 
