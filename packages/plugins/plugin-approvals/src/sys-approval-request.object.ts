@@ -985,7 +985,13 @@ export const SysApprovalRequest = ObjectSchema.create({
       params: [
         { name: 'comment', label: 'Note', type: 'textarea', required: false },
       ],
-      visible: 'has(record.status) && record.status == "pending" && has(record.viewer) && has(record.viewer.is_submitter) && record.viewer.is_submitter == true',
+      // [#42901] Not while the slate names no person: `ApprovalNotifier.notify`
+      // drops every `type:value` slot, so a reminder on an empty slate, or on
+      // one of unstaffed positions alone, reaches no one. A row served without
+      // the slate keeps the button: it says nothing about who is on it.
+      visible:
+        'has(record.status) && record.status == "pending" && has(record.viewer) && has(record.viewer.is_submitter) && record.viewer.is_submitter == true' +
+        ' && !(has(record.pending_approvers) && record.pending_approvers != null && !record.pending_approvers.exists(slot, !slot.contains(":")))',
       locations: ['record_section'],
       successMessage: 'Reminder sent for "{{ result.request.record_title }}"',
       refreshAfter: true,

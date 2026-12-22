@@ -449,6 +449,12 @@ filter:
 | `select`, `lookup` | Dropdown | `{ field: value }`, or `$in` for several values |
 | `date` | Preset / custom range | `{ field: { $gte: from, $lte: to } }` |
 
+An entry with no `type` takes the type of the field it is bound to: a numeric field gets the
+number input, a `date` or `datetime` field the date range, a yes/no field a Yes / No select, and
+any other field, a dotted path included, the text input. When widgets bind the entry to fields
+of different kinds (`filterBindings`), it stays a text input, and each widget reads the typed
+text for its own field.
+
 Static `options` are `{ value, label }` pairs, where `label` is a string or an inline locale
 map (`{ en: 'AMER', 'zh-CN': '美洲' }`). The bare-string shorthand (`options: ['EMEA',
 'APAC']`) is refused at publish, and a stored filter written that way renders with an empty

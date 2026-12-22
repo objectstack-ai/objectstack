@@ -75,6 +75,58 @@ describe('field-related-list-columns-to-parent — a parent in the stack', () =>
     expect(out.objects![0]!.relatedLists).toEqual(['c_case', 'a_note', { list: 'b_task', columns: ['status', 'name'] }, '*', 'sys_activity']);
   });
 
+  // #43059 — the record page draws the lists a field group of the parent
+  // places first, then the rest, each half in registration order
+  // (`orderedRelations`); the written entries keep that order, so no tab moves.
+  it("lists a field group places come first, as the page drew them: the showcase account's order", () => {
+    const stack = {
+      objects: [
+        account({
+          fieldGroups: [
+            { key: 'invoices', label: 'Invoices', relatedList: 'd_invoice.acct' },
+            { key: 'projects', label: 'Projects', relatedList: 'e_project.acct' },
+          ],
+        }),
+        childOf('a_contact', {}),
+        childOf('b_zoo', {}),
+        childOf('d_invoice', { relatedListColumns: ['name', 'status'] }),
+        childOf('e_project', { relatedListColumns: ['status', 'name'] }),
+      ],
+    };
+    const { out } = run(stack);
+    expect(out.objects![0]!.relatedLists).toEqual([
+      { list: 'd_invoice', columns: ['name', 'status'] },
+      { list: 'e_project', columns: ['status', 'name'] },
+      '*',
+    ]);
+  });
+
+  it('an unplaced list with columns is named after every placed list, which the page drew ahead of it', () => {
+    const stack = {
+      objects: [
+        account({ fieldGroups: [{ key: 'lines', label: 'Lines', relatedList: 'c_line' }] }),
+        childOf('a_note', {}),
+        childOf('b_task', { relatedListColumns: ['status', 'name'] }),
+        childOf('c_line', { type: 'master_detail' }),
+      ],
+    };
+    const { out } = run(stack);
+    expect(out.objects![0]!.relatedLists).toEqual(['c_line', 'a_note', { list: 'b_task', columns: ['status', 'name'] }, '*']);
+  });
+
+  it("…and under a declared '*' the placed lists '*' holds come first there too", () => {
+    const stack = {
+      objects: [
+        account({ relatedLists: ['sys_activity', '*'], fieldGroups: [{ key: 'lines', label: 'Lines', relatedList: 'c_line' }] }),
+        childOf('a_note', {}),
+        childOf('b_task', { relatedListColumns: ['status', 'name'] }),
+        childOf('c_line', { type: 'master_detail' }),
+      ],
+    };
+    const { out } = run(stack);
+    expect(out.objects![0]!.relatedLists).toEqual(['sys_activity', 'c_line', 'a_note', { list: 'b_task', columns: ['status', 'name'] }, '*']);
+  });
+
   it('names a child with two relationships to the parent as child.field', () => {
     const child = {
       name: 'deal',
