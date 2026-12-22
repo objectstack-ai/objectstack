@@ -16,10 +16,22 @@
  *   DIR/01-com.acme.crm/objectstack.json
  *   DIR/02-com.acme.crm.custom/objectstack.json
  *
- * Each file is the package's export, and each is installable as it stands with
- * `os package install DIR/NN-ID/objectstack.json` on an open runtime. Install
- * them in the numbered order: the order is the read's, and this command never
- * re-sorts it.
+ * Each file is the package's export, written as it came. The closing lines
+ * print `os package install DIR/NN-ID/objectstack.json` for each package an
+ * open runtime installs as it is, in the numbered order: the order is the
+ * read's, and this command never re-sorts it.
+ *
+ * A package carrying access adjustments of an installed app that an install
+ * does not take as they are (`pairCarriedAccessAdjustments`,
+ * `@objectstack/cloud-connection`, the answer the install door's own refusals
+ * read) gets no install line. Its file still records them; the closing lines
+ * name the package and each such key with the permission sets, positions or
+ * objects it adjusts: a non-empty `permissionExtensions` or
+ * `positionExtensions` is always refused (ADR-0168 D3.3 / D3.2), and an
+ * `objectExtensions` row carrying a `sharingModel` is refused unless the
+ * target environment already holds the same value (ADR-0168 D3.1). Those keys
+ * are removed from the file before it is installed, and the adjustments are
+ * made again in Setup in the target environment.
  *
  * Loud, never partial: the read is whole or absent (a package whose export
  * cannot be assembled fails it, and the runtime's refusal names that package),
@@ -43,6 +55,7 @@ import { basename, dirname, join, resolve as resolvePath } from 'node:path';
 import { Command, Flags } from '@oclif/core';
 import { printHeader, printKV, printSuccess, printWarning, printError, printStep, isExitSignal } from '../../utils/format.js';
 import { createApiClient, requireAuth } from '../../utils/api-client.js';
+import type { PairCarriedAccessAdjustment } from '@objectstack/cloud-connection';
 
 /** The file each package directory holds: the name `os package install` is shown first in its examples. */
 export const EXPORTED_PACKAGE_FILE = 'objectstack.json';
@@ -76,6 +89,44 @@ export function exportedPackagePath(outDir: string, index: number, total: number
     );
   }
   return dir;
+}
+
+const ADJUSTED_WHAT: Record<PairCarriedAccessAdjustment['kind'], string> = {
+  permission_set: "adjustments of the app's permission sets",
+  position: "adjustments of the app's positions",
+  default_visibility: 'the default visibility (`sharingModel`) of objects',
+};
+
+const SETUP_PAGE: Record<PairCarriedAccessAdjustment['kind'], string> = {
+  permission_set: 'Setup → Permission sets',
+  position: 'Setup → Positions',
+  default_visibility: "Setup → Access overview (each object's default visibility)",
+};
+
+/**
+ * The closing warning for a written package carrying access adjustments an
+ * install does not take as they are: the file, each key with what it adjusts,
+ * that installing the file as it is is refused, what to remove first, and the
+ * Setup pages that make the same adjustments in the target environment.
+ */
+export function carriedAdjustmentsWarning(file: string, adjustments: readonly PairCarriedAccessAdjustment[]): string {
+  const keys = adjustments.map((a) => {
+    const names = a.names.map((n) => (n === undefined ? '?' : `'${n}'`)).join(', ');
+    const when = a.refusal === 'always'
+      ? 'refused by every install'
+      : 'refused unless the target environment already holds the same value';
+    return `\`${a.key}\`: ${ADJUSTED_WHAT[a.kind]} ${names} (${when})`;
+  });
+  const remove = adjustments.map((a) => (a.refusal === 'always'
+    ? `\`${a.key}\``
+    : `\`sharingModel\` from each \`${a.key}\` row named`));
+  const pages = [...new Set(adjustments.map((a) => SETUP_PAGE[a.kind]))];
+  const refused = adjustments.some((a) => a.refusal === 'always')
+    ? 'Installing this file as it is is refused.'
+    : 'Installing this file as it is is refused wherever the target environment holds another value.';
+  return `${file} carries access adjustments an install does not take as they are: ${keys.join('; ')}. `
+    + `${refused} Remove ${remove.join(' and ')} from it before installing it, `
+    + `then make the same adjustments in the target environment in ${pages.join(', ')}.`;
 }
 
 export default class PackageExport extends Command {
@@ -160,18 +211,22 @@ export default class PackageExport extends Command {
         return;
       }
 
+      // Read before anything is written, so a package that cannot be loaded still writes nothing. Loaded here, not
+      // at module load: the package carries the install doors, and only this command's closing lines need it.
+      const { pairCarriedAccessAdjustments } = await import('@objectstack/cloud-connection');
+
       // Every directory is placed before the first one is made, so a refusal still writes nothing.
       const planned = packages.map((entry, index) => ({
         entry,
         dir: exportedPackagePath(outDir, index, packages.length, (entry as { id: string }).id),
       }));
       await mkdir(outDir, { recursive: true });
-      const written: string[] = [];
+      const written: Array<{ file: string; adjustments: PairCarriedAccessAdjustment[] }> = [];
       for (const { entry, dir } of planned) {
         await mkdir(dir);
         const file = join(dir, EXPORTED_PACKAGE_FILE);
         await writeFile(file, `${JSON.stringify(entry, null, 2)}\n`, 'utf-8');
-        written.push(file);
+        written.push({ file, adjustments: pairCarriedAccessAdjustments(entry as Record<string, unknown>) });
       }
 
       console.log('');
@@ -179,8 +234,15 @@ export default class PackageExport extends Command {
       printKV('  Directory', outDir);
       console.log('');
       console.log('  Install them on an open runtime in this order:');
-      for (const file of written) console.log(`    os package install ${file}`);
+      for (const { file, adjustments } of written) {
+        console.log(adjustments.length === 0
+          ? `    os package install ${file}`
+          : `    (no install line: ${file} carries access adjustments, see below)`);
+      }
       console.log('');
+      for (const { file, adjustments } of written) {
+        if (adjustments.length > 0) printWarning(carriedAdjustmentsWarning(file, adjustments));
+      }
     } catch (error) {
       if (isExitSignal(error)) throw error;
       printError((error as Error).message);
