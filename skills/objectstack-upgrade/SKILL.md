@@ -32,15 +32,14 @@ metadata:
 - **Never add a tolerant read to make old metadata load**: no `??` alias, no
   "accept both spellings" branch, no coercion in the project's own code. It
   brings the defect the retirement closed back inside the customer's repo, where
-  no gate can see it. Asked for one, still decline, say why, and convert the
-  old spelling with `os migrate meta`. A package the project does not own is
-  its author's to convert and release; until then, stay on the release that
-  loads it.
+  no gate can see it. Asked for one directly, still decline, say why, and
+  convert the old spelling with `os migrate meta`. A package the project does
+  not own is its author's to convert and release; until then, stay on the
+  release that loads it.
 - **Never resolve a residue item by guessing the owner's intent** — it is a
   business decision: [Decide alone, or ask](#decide-alone-or-ask).
 - **Never report "upgraded" without the acceptance artifacts.** `validate` green
-  plus the report is the machine criterion; absent either, the status is
-  *in progress*.
+  plus the report is the machine criterion.
 - **One `conversionId` per commit**, where the project's review culture allows
   it: the id is the commit's subject line and its justification.
 
@@ -108,7 +107,7 @@ os migrate meta --stored  # then --stored --apply --yes
    their conversions: 18.3 drops those retired at or below 16.x. ⛔ Before you
    move (on 18.2 or earlier for such a row) run `os migrate meta --stored`, a
    preview, then `--stored --apply --yes` (without `--yes` a non-TTY
-   exits 1) until `--stored --json`
+   exits 1; `--json`: `confirmation_required`) until `--stored --json`
    exits 0. A release that dropped the conversions answers 0 whatever the row
    holds. Never hand-edit `sys_metadata`.
 4. **Data migrations are not metadata migrations.** The run names each
@@ -159,4 +158,5 @@ report as `AWAITING DECISION` and keep the mechanical layer moving.
 ## Cross-skill routing
 
 Authoring the corrected metadata: load the domain skill for the shape you fix
-(**data**, **ui**, **automation**, **ai**, **api**, **i18n**). Runtime, plugin and CLI questions: **platform**.
+(**data**, **ui**, **automation**, **ai**, **api**, **i18n**). Runtime, plugin
+and CLI questions: **platform**.
