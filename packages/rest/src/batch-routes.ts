@@ -78,6 +78,7 @@ import {
     type RestServer,
 } from './rest-server.js';
 import { earnedWriteDespiteStaleSummary } from './stale-summary-answer.js';
+import { sendError } from '@objectstack/types';
 
 /**
  * The `RestServer` members {@link registerBatchEndpoints} reads — every one of
@@ -409,11 +410,9 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                             ? `Operation ${index}'s \`expectedVersion\` addresses a record this batch creates, which has no stored version to compare: drop the token`
                             : undefined);
                     if (refusal) {
-                        res.status(400).json({
-                            error: refusal,
-                            code: 'VALIDATION_FAILED',
-                            fields: [],
-                            failedOperation: { index, object: op.object } satisfies FailedBatchOperation,
+                        // The declared envelope (#3843): the op it names rides in `error.details`.
+                        sendError(res, 400, 'VALIDATION_FAILED', refusal, {
+                            details: { failedOperation: { index, object: op.object } satisfies FailedBatchOperation },
                         });
                         return;
                     }
@@ -437,10 +436,7 @@ export function registerBatchEndpoints(this: BatchRouteHost, basePath: string): 
                 // versioned batch rather than run it unguarded: the caller asked
                 // for a conditional write.
                 if (typeof p.assertRecordVersion !== 'function' && ops.some((op) => op.expectedVersion !== undefined)) {
-                    res.status(501).json({
-                        error: 'This runtime cannot check expectedVersion on a batch operation: send the batch without it, or save each record through its own door with If-Match',
-                        code: 'NOT_IMPLEMENTED',
-                    });
+                    sendError(res, 501, 'NOT_IMPLEMENTED', 'This runtime cannot check expectedVersion on a batch operation: send the batch without it, or save each record through its own door with If-Match');
                     return;
                 }
                 const objects = new Map<string, any>();

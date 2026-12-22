@@ -224,8 +224,8 @@ describe('[#42729] a version token the batch cannot judge is refused before anyt
       { object: 'ev_invoice', action: 'update', id: 'inv-1', data: { memo: 'x' }, expectedVersion: '  ' },
     ]);
     expect(answer.status).toBe(400);
-    expect(answer.body.code).toBe('VALIDATION_FAILED');
-    expect(answer.body.failedOperation).toEqual({ index: 1, object: 'ev_invoice' });
+    expect(answer.body.error.code).toBe('VALIDATION_FAILED');
+    expect(answer.body.error.details.failedOperation).toEqual({ index: 1, object: 'ev_invoice' });
     expect((await ctx.read('ev_line', 'line-1')).quantity).toBe(1);
   });
 
@@ -236,8 +236,8 @@ describe('[#42729] a version token the batch cannot judge is refused before anyt
       { object: 'ev_line', action: 'update', data: { id: { $ref: 0 }, quantity: 3 }, expectedVersion: ctx.asRead.line.updated_at },
     ]);
     expect(answer.status).toBe(400);
-    expect(answer.body.code).toBe('VALIDATION_FAILED');
-    expect(answer.body.failedOperation).toEqual({ index: 1, object: 'ev_line' });
+    expect(answer.body.error.code).toBe('VALIDATION_FAILED');
+    expect(answer.body.error.details.failedOperation).toEqual({ index: 1, object: 'ev_line' });
     expect(await ctx.read('ev_line', 'line-2')).toBeNull();
   });
 
