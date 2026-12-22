@@ -1,6 +1,6 @@
 ---
-"@objectstack/metadata-protocol": minor
-"@objectstack/cli": minor
+"@objectstack/metadata-protocol": patch
+"@objectstack/cli": patch
 ---
 
 `os migrate apply` now builds three unique indexes that only a server start built before (#42938).
