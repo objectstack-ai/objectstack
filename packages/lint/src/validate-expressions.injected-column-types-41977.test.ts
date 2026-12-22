@@ -1,0 +1,255 @@
+// Copyright (c) 2026 ObjectStack. Licensed under the Apache-2.0 license.
+//
+// #41977 — the build's field-type index carried the authored fields alone, so
+// date arithmetic on a column the registry injects (`updated_at - created_at`)
+// passed `os build` and was refused at the publish door, whose objects are
+// served with each injected column a declared field. The index now types the
+// injected columns from the registry's own definitions. The type verdict is
+// asserted by the shared validator's code (`dateVerdict`, asked under the
+// served types) and by build == door, not by its prose.
+
+import { describe, it, expect } from 'vitest';
+
+import { validateExpression } from '@objectstack/formula';
+import { applyInjectedSystemColumns } from '@objectstack/metadata-core';
+import { EXPRESSION_INVALID, runAuthoringRules } from './authoring-rules.js';
+import { runRuntimeAuthoringRules } from './runtime-gate.js';
+
+type Rec = Record<string, unknown>;
+
+const account = {
+  name: 'crm_account',
+  label: 'Account',
+  sharingModel: 'private',
+  fields: { name: { type: 'text', label: 'Name' }, amount: { type: 'number', label: 'Amount' } } as Rec,
+};
+const withFields = (fields: Rec): Rec => ({ ...account, fields: { ...account.fields, ...fields } });
+
+type Found = { rule: string; severity: string; where: string; path?: string; message: string };
+const shape = (f: Found): Found => ({ rule: f.rule, severity: f.severity, where: f.where, path: f.path, message: f.message });
+/** `os build`: the object as authored. */
+const atBuild = (stack: Rec): Found[] =>
+  runAuthoringRules('build', { normalized: stack, parsed: stack }).filter((f) => f.rule === EXPRESSION_INVALID).map(shape);
+/** The publish door: the written item, over the objects as served. */
+const atDoor = (type: string, item: Rec, objects: Rec[] = [account]): Found[] => {
+  const { errors, advisories } = runRuntimeAuthoringRules({ type, item, context: { objects: objects.map((o) => applyInjectedSystemColumns(o)) } });
+  // The door spells a path into the written object by name, the build by index.
+  return [...errors, ...advisories].filter((f) => f.rule === EXPRESSION_INVALID).map(shape)
+    .map((f) => ({ ...f, path: f.path?.replace(`objects.${account.name}.`, 'objects[0].') }));
+};
+
+/** The date family's code of the one type error the served types owe the expression, and its message. */
+const dateVerdict = (source: string, scope: 'record' | 'flattened') => {
+  const served = applyInjectedSystemColumns(account).fields as Record<string, { type: string }>;
+  const { errors } = validateExpression('predicate', source, {
+    objectName: account.name,
+    fields: [...Object.keys(served), 'id'],
+    fieldTypes: Object.fromEntries(Object.entries(served).map(([n, d]) => [n, d.type])),
+    scope,
+    faultOutcome: scope === 'flattened' ? 'run-fails' : 'fail-closed',
+  });
+  expect(errors, source).toHaveLength(1);
+  return errors[0]!.code;
+};
+/** The date family's codes, whichever arm a site's fault outcome picks. */
+const DATE_CODES = /^date-(text-arithmetic|arithmetic|number-ordering)/;
+/** A finding about the type of a date column, whichever arm of the family it is. */
+const isDateFinding = (f: Found) => !f.message.includes('declares as nullable');
+
+const flowAt = (slot: 'start' | 'edge' | 'branch', condition: string, config: Rec = { triggerType: 'record-after-update' }): Rec => ({
+  name: `at_${slot}`,
+  label: 'Probe',
+  type: 'autolaunched',
+  nodes: [
+    { id: 'start', type: 'start', label: 'Start', config: { objectName: account.name, ...config, ...(slot === 'start' ? { condition } : {}) } },
+    {
+      id: 'triage', type: 'decision', label: 'Triage',
+      ...(slot === 'branch' ? { config: { conditions: [{ label: 'hit', expression: condition }, { label: 'rest', expression: 'true' }] } } : {}),
+    },
+    { id: 'alert', type: 'end', label: 'Alert' },
+    { id: 'calm', type: 'end', label: 'Calm' },
+  ],
+  edges: [
+    { id: 'e1', source: 'start', target: 'triage' },
+    { id: 'e2', source: 'triage', target: 'alert', ...(slot === 'branch' ? { label: 'hit' } : slot === 'edge' ? { condition } : {}) },
+    { id: 'e3', source: 'triage', target: 'calm', ...(slot === 'branch' ? { label: 'rest' } : { isDefault: true }) },
+  ],
+});
+const SLOTS = ['start', 'edge', 'branch'] as const;
+const hookOn = (object: string | string[], condition: string): Rec => ({
+  name: 'probe_hook', object, events: ['beforeUpdate'], condition, body: { language: 'js', source: 'return;' },
+});
+
+/** Every date shape the door refuses on the two injected timestamps, spelled off one root. */
+const dateShapes = (read: (column: string) => string): string[] => [
+  `${read('updated_at')} - ${read('created_at')} > duration('1h')`,
+  `${read('created_at')} + 1 > 0`,
+  `${read('created_at')} > 5`,
+];
+
+describe('os build types the injected columns as the publish door does (#41977)', () => {
+  it('⭐ LIT — a flow\'s bare date arithmetic on `created_at` / `updated_at` is refused at the build with the door\'s finding, at every slot', () => {
+    for (const source of dateShapes((c) => c)) {
+      expect(dateVerdict(source, 'flattened'), source).toMatch(DATE_CODES);
+      for (const slot of SLOTS) {
+        const flow = flowAt(slot, source);
+        const door = atDoor('flow', flow);
+        expect(door, `${slot}: ${source}`).toHaveLength(1);
+        expect(door[0]!.severity, `${slot}: ${source}`).toBe('error');
+        expect(door[0]!.message, `${slot}: ${source}`).toContain('`created_at`');
+        expect(atBuild({ objects: [account], flows: [flow] }), `${slot}: ${source}`).toEqual(door);
+      }
+    }
+  });
+
+  it('⭐ LIT — a flow\'s `record.` spelling, a time-relative sweep and an after-create flow get the door\'s findings too', () => {
+    for (const source of dateShapes((c) => `record.${c}`)) {
+      for (const config of [
+        { triggerType: 'record-after-create' },
+        { triggerType: 'record-before-create' },
+        { timeRelative: { object: account.name, dateField: 'created_at' } },
+      ]) {
+        const flow = flowAt('start', source, config);
+        const door = atDoor('flow', flow);
+        expect(door.filter(isDateFinding), source).toHaveLength(1);
+        expect(atBuild({ objects: [account], flows: [flow] }), source).toEqual(door);
+      }
+    }
+  });
+
+  it('⭐ LIT — a hook condition is refused at the build with the door\'s finding, on one object and on a list', () => {
+    for (const source of dateShapes((c) => `record.${c}`)) {
+      expect(dateVerdict(source, 'record'), source).toMatch(DATE_CODES);
+      for (const object of [account.name, [account.name]]) {
+        const hook = hookOn(object, source);
+        const door = atDoor('hook', hook);
+        expect(door.filter(isDateFinding), source).toHaveLength(1);
+        expect(atBuild({ objects: [account], hooks: [hook] }), source).toEqual(door);
+      }
+    }
+  });
+
+  it('⭐ LIT — a top-level action\'s `visible` is refused at the build with the door\'s finding', () => {
+    for (const source of dateShapes((c) => `record.${c}`)) {
+      const action = { name: 'touch', label: 'Touch', objectName: account.name, type: 'script', visible: source, body: { language: 'js', source: 'return;' } };
+      const door = atDoor('action', action);
+      expect(door, source).toHaveLength(1);
+      expect(atBuild({ objects: [account], actions: [action] }), source).toEqual(door);
+    }
+  });
+
+  it('⭐ CONTROL — a well-typed read of the same columns is accepted at both doors', () => {
+    for (const read of [(c: string) => c, (c: string) => `record.${c}`]) {
+      for (const source of [
+        `${read('created_at')} > timestamp('2025-01-01T00:00:00Z')`,
+        `${read('updated_at')} > ${read('created_at')}`,
+        `${read('created_at')} >= daysAgo(7)`,
+        `${read('owner_id')} != null && ${read('owner_id')} == 'usr_1'`,
+      ]) {
+        for (const slot of SLOTS) {
+          const flow = flowAt(slot, source);
+          expect(atDoor('flow', flow), source).toEqual([]);
+          expect(atBuild({ objects: [account], flows: [flow] }), source).toEqual([]);
+        }
+        if (!source.includes('record.')) continue;
+        const hook = hookOn(account.name, source);
+        expect(atDoor('hook', hook), source).toEqual([]);
+        expect(atBuild({ objects: [account], hooks: [hook] }), source).toEqual([]);
+      }
+    }
+  });
+
+  it('⭐ CONTROL — the authored field wins: a `created_at` declared as a number is typed as the author declared it, at both doors', () => {
+    const declared = withFields({ created_at: { type: 'number', label: 'Opened', required: true } });
+    const flow = flowAt('start', 'created_at + 1 > 0');
+    expect(atDoor('flow', flow, [declared])).toEqual([]);
+    expect(atBuild({ objects: [declared], flows: [flow] })).toEqual([]);
+  });
+
+  it('⭐ CONTROL — an object that opts out of the audit columns has none to type', () => {
+    const bare = { ...account, systemFields: { audit: false } };
+    const flow = flowAt('start', 'created_at + 1 > 0');
+    expect(atBuild({ objects: [bare], flows: [flow] }).filter((f) => f.message.startsWith('date arithmetic'))).toEqual([]);
+    expect(atBuild({ objects: [account], flows: [flow] }).filter((f) => f.message.startsWith('date arithmetic'))).toHaveLength(1);
+  });
+
+  it('⭐ CONTROL — an injected name two packages tie on keeps no type: which definition is served is not stated', () => {
+    const tie = (type: string): Rec => ({ extend: account.name, priority: 300, fields: { created_at: { type, label: 'Opened' } } });
+    const flow = flowAt('start', 'created_at + 1 > 0');
+    const stack = { objects: [account], objectExtensions: [{ ...tie('datetime'), _packageId: 'a' }, { ...tie('number'), _packageId: 'b' }], flows: [flow] };
+    expect(atBuild(stack).filter((f) => f.message.startsWith('date arithmetic'))).toEqual([]);
+  });
+});
+
+// Both doors judge an object's own body as authored, so neither typed an
+// injected column there. Measured on the engine (sqlite, a system write):
+// a validation rule `record.updated_at - record.created_at < duration('1h')`
+// refused the create ("no such overload: dyn<string> - dyn<string>"), as the
+// same rule over two declared datetimes did; a formula of it read null on
+// every row, as over the declared pair; and a `requiredWhen` reading
+// `record.owner_id.name` refused the create ("No such key: name").
+describe('an object\'s own predicates over an injected column get the declared field\'s verdict at both doors (#41977)', () => {
+  /** The object with `source` at one slot, and the slot's twin over declared fields of the same types. */
+  const SITES: Record<string, (source: string) => Rec> = {
+    'validation rule': (condition) => ({ ...account, validations: [{ name: 'probe_rule', type: 'script', condition, message: 'Probe', severity: 'error' }] }),
+    formula: (expression) => withFields({ probe: { type: 'formula', label: 'Probe', returnType: 'boolean', expression } }),
+    requiredWhen: (requiredWhen) => withFields({ probe: { type: 'text', label: 'Probe', requiredWhen } }),
+    visibleWhen: (visibleWhen) => withFields({ probe: { type: 'text', label: 'Probe', visibleWhen } }),
+  };
+  /** The same object, its two timestamps authored under other names: what a declared datetime earns. */
+  const declaredTwin = (source: string) => source.replaceAll('created_at', 'opened_at').replaceAll('updated_at', 'edited_at');
+  const authored = { opened_at: { type: 'datetime', label: 'Opened' }, edited_at: { type: 'datetime', label: 'Edited' } };
+
+  for (const [site, objectWith] of Object.entries(SITES)) {
+    it(`⭐ LIT — date arithmetic at a ${site}: refused at both doors, as over a declared datetime`, () => {
+      for (const source of dateShapes((c) => `record.${c}`)) {
+        const obj = objectWith(source);
+        const build = atBuild({ objects: [obj] });
+        const twin = objectWith(declaredTwin(source));
+        const declared = atBuild({ objects: [{ ...twin, fields: { ...(twin.fields as Rec), ...authored } }] }).filter(isDateFinding);
+        expect(declared, source).toHaveLength(1);
+        expect(build, source).toHaveLength(1);
+        expect(build.map((f) => ({ ...f, message: declaredTwin(f.message) })), source).toEqual(declared);
+        expect(atDoor('object', obj), source).toEqual(build);
+      }
+    });
+
+    it(`⭐ CONTROL — an ordering against an instant at a ${site} is accepted at both doors`, () => {
+      const obj = objectWith("record.created_at > timestamp('2025-01-01T00:00:00Z')");
+      expect(atBuild({ objects: [obj] })).toEqual([]);
+      expect(atDoor('object', obj)).toEqual([]);
+    });
+  }
+
+  it('⭐ LIT — a `requiredWhen` reading through the injected `owner_id` is refused at both doors, on the object and on an extension\'s field', () => {
+    const requiredWhen = "record.owner_id.name == 'x'";
+    const obj = SITES.requiredWhen!(requiredWhen);
+    const build = atBuild({ objects: [obj] });
+    expect(build).toHaveLength(1);
+    expect(build[0]).toMatchObject({ severity: 'error', where: "object 'crm_account' · field 'probe' requiredWhen" });
+    expect(atDoor('object', obj)).toEqual(build);
+
+    const extension = { extend: account.name, fields: { probe: { type: 'text', label: 'Probe', requiredWhen } } };
+    const extended = atBuild({ objects: [account], objectExtensions: [extension] });
+    expect(extended).toHaveLength(1);
+    expect(extended[0]!.message).toBe(build[0]!.message);
+    expect(atDoor('object_extension', extension)).toEqual(extended);
+  });
+
+  it('⭐ LIT — a validation rule reading `owner_id` both through it and as a value is refused once at both doors, by the shared validator', () => {
+    const obj = SITES['validation rule']!("record.owner_id != null && record.owner_id.name == 'x'");
+    const build = atBuild({ objects: [obj] });
+    expect(build).toHaveLength(1);
+    expect(atDoor('object', obj)).toEqual(build);
+  });
+
+  it('⭐ CONTROL — a sharing rule, which no runtime door judges, gains no type finding on an injected column', () => {
+    const sharingRule = {
+      name: 'probe_share', label: 'Probe', object: account.name, type: 'criteria', condition: 'record.created_at > 5',
+      accessLevel: 'read', sharedWith: { type: 'position', value: 'rep' },
+    };
+    expect(atBuild({ objects: [account], sharingRules: [sharingRule] })).toEqual([]);
+    const declared = withFields(authored);
+    expect(atBuild({ objects: [declared], sharingRules: [{ ...sharingRule, condition: 'record.opened_at > 5' }] })).toHaveLength(1);
+  });
+});

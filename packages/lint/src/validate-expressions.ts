@@ -93,7 +93,6 @@ import {
   parseCelToAst,
   SCOPE_ROOTS,
   analyzeRelationshipTraversals,
-  findTraversalConflicts,
   buildScope,
   declaresOptionsOnceServed,
   findHopListEquality,
@@ -473,15 +472,18 @@ function collectBoundRecordReads(source: string): Map<string, string> {
  * check. Handles both `fields` shapes (array of `{name, type}` and name-keyed
  * map). Fields with a non-string `type` are simply omitted (treated as `dyn`).
  *
- * DECLARED fields only — deliberately NOT widened with the injected columns
- * {@link buildFieldIndex} resolves (#5378). Their TYPES are the registry's
- * (`AUDIT_FIELD_DEFS` and its siblings own what each column looks like; the spec
- * derivation owns only which ones exist), so typing them here would be the
- * hand-copied second table this change exists to avoid. Omitted ⇒ `dyn` ⇒ no
- * type-soundness verdict on an injected column, which is the safe direction: the
- * pass gains no false finding, it simply does not cover them yet.
+ * [#41977] Given `servedObjects`, the columns the registry injects on each
+ * object and the object as read does not carry are typed too
+ * ({@link injectedColumnsNotCarried}): `created_at` is a `datetime`,
+ * `owner_id` a `lookup`. Their types are the registry's own definitions,
+ * derived and never copied (`injectedColumnDefsFor`), so `os build` types them
+ * as a runtime door does over the served objects, where each is a declared
+ * field; without it date arithmetic on `created_at` passed the build and was
+ * refused at publish. An authored field keeps its own type, and a field two
+ * packages tie on is carried, so it stays untyped. Without `servedObjects`,
+ * the declared fields alone: what a site no runtime door judges reads.
  */
-function buildFieldTypeIndex(objects: AnyRec[]): Map<string, Record<string, string>> {
+function buildFieldTypeIndex(objects: AnyRec[], servedObjects: AnyRec[] = []): Map<string, Record<string, string>> {
   const idx = new Map<string, Record<string, string>>();
   for (const obj of objects) {
     const name = typeof obj.name === 'string' ? obj.name : undefined;
@@ -501,6 +503,14 @@ function buildFieldTypeIndex(objects: AnyRec[]): Map<string, Record<string, stri
       }
     }
     idx.set(name, types);
+  }
+  for (const obj of servedObjects) {
+    const types = typeof obj.name === 'string' ? idx.get(obj.name) : undefined;
+    if (!types) continue;
+    for (const [fn, def] of injectedColumnDefsFor(obj)) {
+      const ft = def.type;
+      if (typeof ft === 'string' && injectedColumnsNotCarried(obj).includes(fn)) types[fn] = ft;
+    }
   }
   return idx;
 }
@@ -2782,7 +2792,13 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
   const typedObjects = objectsWithoutTiedFields({ objects: servedObjects, tied });
   const fieldIndex = buildFieldIndex(servedObjects);
   const attachedOnReadIndex = buildAttachedOnReadIndex(objects);
-  const fieldTypeIndex = buildFieldTypeIndex(typedObjects);
+  // [#41977] Every reader but two types the injected columns, as the door does.
+  // The hook traversal index joins them itself, and a sharing rule reads the
+  // declared fields alone: it is declared in code only (no runtime door
+  // judges one), so an injected column there would be a refusal with no door
+  // behind it.
+  const declaredFieldTypeIndex = buildFieldTypeIndex(typedObjects);
+  const fieldTypeIndex = buildFieldTypeIndex(typedObjects, servedObjects);
   const multiValueFieldIndex = buildMultiValueFieldIndex(typedObjects);
   const nullableIndex = buildNullableFieldIndex(typedObjects);
   // [#33435] The flow and hook condition sites (and, #34196, the
@@ -2930,25 +2946,9 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       const injectedReferences = new Set(
         injectedColumnsNotCarried(obj).filter((fname) => referenceTargetOf(injectedDefs[fname] as AnyRec) !== undefined),
       );
-      // [#34195] The shared validator's traversal conflicts (a reference read
-      // both through the relationship and as a plain value, or more than one
-      // hop deep) know the object's declared reference fields only, so an
-      // injected one is judged here, by the same analysis and in the same
-      // words. Measured on the engine: `record.owner_id != null &&
-      // record.owner_id.name == 'Ann'` refused every write ("reads a reference
-      // field both through the relationship and as a value"), with `owner_id`
-      // set or empty, while both doors accepted it. Judged whatever the
-      // target: the engine refuses the conflict before it reads the hop.
-      if (analysis && injectedReferences.size > 0) {
-        for (const conflict of findTraversalConflicts(
-          analysis,
-          (field) => injectedReferences.has(field),
-          'record',
-          site === 'formula' ? 'formula' : 'predicate',
-        )) {
-          issues.push({ where, message: conflict.message, source, severity: 'error' });
-        }
-      }
+      // [#41977] A reference read both through the relationship and as a plain
+      // value, or more than one hop deep, is the shared validator's verdict for
+      // an injected reference as for a declared one: its hint types both.
       const hopFields: Array<[string, AnyRec]> = [
         ...fieldEntries(obj),
         ...[...injectedReferences].map((fname): [string, AnyRec] => [fname, injectedDefs[fname] as AnyRec]),
@@ -3253,7 +3253,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       // Field types feed the #1928 tier-4 soundness check, at both scopes: the
       // `record.<field>` read at a `record` site; the bare name and its
       // `record.<field>` / `previous.<field>` read at a flattened one (#29959).
-      fieldTypes: objectName ? fieldTypeIndex.get(objectName) : undefined,
+      fieldTypes: objectName ? (filterCompiled ? declaredFieldTypeIndex : fieldTypeIndex).get(objectName) : undefined,
       // [#36167] The list-valued fields, so a list compared with a scalar is refused.
       multiValueFields: objectName ? multiValueFieldIndex.get(objectName) : undefined,
     });
@@ -3694,7 +3694,10 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
       if (!nullGuardObject) return;
       // [#41856] The two stamped columns too: the door judges them at every
       // flow site over the served object, leaving out only an ordering over
-      // the current row's column. A bare spelling is not added to
+      // the current row's column. [#41980] A `record-before-create` flow is no
+      // exception: the trigger registers its hook with no priority, so it runs
+      // after the stamp, and the condition read both columns valued on a
+      // member, a system and a context-less write. A bare spelling is not added to
       // `nullGuardBare`: the door's per-write snapshot judges no bare name.
       checkNullGuards(where, where, raw, nullGuardObject, flowFaultOutcome, {
         bareFields: nullGuardBare,
@@ -5201,7 +5204,7 @@ export function runStackExpressionPasses(stack: AnyRec, options: StackExpression
   // run on every record (or never) instead of the intended subset.
   // A read THROUGH a reference field faults on every write that sets it
   // ({@link hookConditionTraversalIssues}).
-  const hookReferences = buildHookConditionReferenceIndex(servedObjects, fieldTypeIndex);
+  const hookReferences = buildHookConditionReferenceIndex(servedObjects, declaredFieldTypeIndex);
   // [#41996] The operands the null guard reported on each hook's condition,
   // over every target, for the insert-time `previous` pass below, by the
   // hook's position in `recordsOf(stack.hooks)` (a keyed map is re-spread).
