@@ -214,9 +214,9 @@ async function measure(page: Page, width: number) {
 }
 
 /** The tag form, hit-tested: every point is asked of the page, so an area another control covers does not count. */
-async function measureTagForm(page: Page, width: number, tags: string[]) {
+async function measureTagForm(page: Page, width: number, tags: string[], dir: 'ltr' | 'rtl' = 'ltr') {
   await page.setViewportSize({ width, height: 812 });
-  await page.setContent(`<style>html,body{margin:0}${css}</style>${tagForm(tags)}`, { waitUntil: 'load' });
+  await page.setContent(`<html dir="${dir}"><style>html,body{margin:0}${css}</style>${tagForm(tags)}</html>`, { waitUntil: 'load' });
   return page.evaluate(() => {
     const hit = (el: Element, x: number, y: number) => document.elementFromPoint(x, y) === el;
     const corners = (el: Element, l: number, t: number, w: number, h: number) =>
@@ -237,13 +237,21 @@ async function measureTagForm(page: Page, width: number, tags: string[]) {
         const r = el.getBoundingClientRect();
         const tag = el.parentElement!.getBoundingClientRect();
         const [l, t] = [r.left + r.width / 2 - 22, r.top + r.height / 2 - 22];
+        const rtl = document.documentElement.dir === 'rtl';
+        const range = document.createRange();
+        range.selectNodeContents(el.previousSibling!);
+        const text = range.getBoundingClientRect();
         return {
           name: el.getAttribute('aria-label')!,
           drawn: [Math.round(r.width * 10) / 10, r.height],
           tagHeight: tag.height,
           inside: corners(el, l, t, 44, 44),
           outside: [hit(el, l - 1, t + 22), hit(el, l + 45, t + 22), hit(el, l + 22, t - 1), hit(el, l + 22, t + 45)],
-          label: hit(el.parentElement!, tag.left + 12, tag.top + tag.height / 2),
+          label: hit(el.parentElement!, rtl ? tag.right - 12 : tag.left + 12, tag.top + tag.height / 2),
+          // Read from the side the page starts on: the text's distance from the
+          // tag's edge, and the button's from the opposite edge.
+          textGap: Math.round((rtl ? tag.right - text.right : text.left - tag.left) * 10) / 10,
+          buttonGap: Math.round((rtl ? r.left - tag.left : tag.right - r.right) * 10) / 10,
         };
       }),
       controls: ['draft', 'cancel', 'reset', 'submit'].map((id) => own(document.getElementById(id)!)),
@@ -296,6 +304,7 @@ test.describe('form field controls at phone width (objectstack#29072)', () => {
           expect(x.inside, `${x.name}: a corner of the 44 px square does not hit it`).toEqual([true, true, true, true]);
           expect(x.outside, `${x.name}: the tap area reaches past its 44 px`).toEqual([false, false, false, false]);
           expect(x.label, `${x.name}: the tap area covers the tag's own text`).toBe(true);
+          expect({ text: x.textGap, button: x.buttonGap }, `${x.name}: px from the text and from the button to the tag's edge`).toEqual({ text: 11, button: 1 });
         }
         for (const c of r.controls) {
           expect(c.h, `${c.id} height`).toBeGreaterThanOrEqual(44);
@@ -308,6 +317,23 @@ test.describe('form field controls at phone width (objectstack#29072)', () => {
       });
     }
   }
+
+  // The console sets `dir="rtl"` on the page for Arabic. The tag then mirrors:
+  // its text keeps the padding on the right, and its button reaches the left edge.
+  test('in a right-to-left page a tag mirrors and its remove button keeps its 44 px tap (objectstack#42965)', async ({ page }) => {
+    for (const [name, tags] of Object.entries(TAG_SETS)) {
+      const r = await measureTagForm(page, 390, tags, 'rtl');
+      expect(r.removes.map((x) => x.name)).toEqual(tags.map((t) => `Remove ${t}`));
+      for (const x of r.removes) {
+        const at = `${name}, ${x.name}`;
+        expect.soft({ text: x.textGap, button: x.buttonGap }, `${at}: px from the text and from the button to the tag's edge`).toEqual({ text: 11, button: 1 });
+        expect.soft(x.inside, `${at}: a corner of the 44 px square does not hit it`).toEqual([true, true, true, true]);
+        expect.soft(x.outside, `${at}: the tap area reaches past its 44 px`).toEqual([false, false, false, false]);
+        expect.soft(x.label, `${at}: the tap area covers the tag's own text`).toBe(true);
+      }
+      expect.soft(r.docScroll, `${name}: the page scrolls sideways`).toBeLessThanOrEqual(390);
+    }
+  });
 
   test('from sm up a tag and the form\'s own buttons keep their sizes (objectstack#42965)', async ({ page }) => {
     const r = await measureTagForm(page, 1280, TAG_SETS.several);

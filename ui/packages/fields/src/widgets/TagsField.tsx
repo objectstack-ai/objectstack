@@ -19,10 +19,11 @@ const BOX_CLASS =
 /**
  * One tag. Below `sm` (objectstack#42965) it is drawn 32 px high with a 6 px
  * margin above and below, which makes its line 44 px. A tag longer than the
- * line wraps, so its remove button stays on the screen.
+ * line wraps, so its remove button stays on the screen. The padding it drops is
+ * the one at the button's end, which is on the left in a right-to-left page.
  */
 const TAG_CLASS =
-  'gap-1 max-sm:my-1.5 max-sm:min-h-8 max-sm:max-w-full max-sm:gap-0 max-sm:rounded-2xl max-sm:py-1 max-sm:pr-0 max-sm:whitespace-normal max-sm:[overflow-wrap:anywhere]';
+  'gap-1 max-sm:my-1.5 max-sm:min-h-8 max-sm:max-w-full max-sm:gap-0 max-sm:rounded-2xl max-sm:py-1 max-sm:pe-0 max-sm:whitespace-normal max-sm:[overflow-wrap:anywhere]';
 
 /**
  * A tag's remove button. Below `sm` it is a 44 px wide part of the tag, and an
