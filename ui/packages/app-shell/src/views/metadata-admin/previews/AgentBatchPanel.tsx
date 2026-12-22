@@ -547,7 +547,7 @@ function ConfirmDialog({
         )}
         {shown && (
           <>
-            <dl className="divide-y rounded-lg border text-[13px]">
+            <dl className="divide-y rounded-lg border text-sm">
               {rows.map(({ label, value, note, testId }) => (
                 <div key={testId} className="grid grid-cols-[6.5rem_1fr] gap-3 px-3.5 py-2.5">
                   <dt className="text-muted-foreground">{label}</dt>
@@ -670,7 +670,7 @@ function CurrentBatch({
   return (
     <div className="border-t" data-testid="agent-batch-current">
       <div className="space-y-3 p-4 sm:px-5">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
           <span className="font-semibold">{tr(running ? STATUS_KEY.running : 'engine.agentBatch.latest', locale)}</span>
           <Pill tone={STATUS_TONE[batch.status]}>{running ? `${ended} / ${batch.total}` : tr(STATUS_KEY[batch.status], locale)}</Pill>
           <span className="text-xs text-muted-foreground">{when}</span>
@@ -692,7 +692,7 @@ function CurrentBatch({
           {counts.map(({ key, value }) => (
             <div key={key} className="flex flex-col-reverse">
               <dt className="text-xs text-muted-foreground">{tr(key, locale)}</dt>
-              <dd className="text-lg font-semibold tabular-nums">{value.toLocaleString(displayLocale)}</dd>
+              <dd className="text-base font-semibold tabular-nums">{value.toLocaleString(displayLocale)}</dd>
             </div>
           ))}
         </dl>
@@ -711,7 +711,7 @@ function CurrentBatch({
       </div>
       {problems.length > 0 && (
         <div className="max-h-96 overflow-y-auto border-t">
-          <table className="w-full text-[13px]" aria-label={tr('engine.agentBatch.problems', locale)} data-testid="agent-batch-problems">
+          <table className="w-full text-sm" aria-label={tr('engine.agentBatch.problems', locale)} data-testid="agent-batch-problems">
             <thead className="bg-muted/40">
               <tr>
                 <th scope="col" className={TH}>{tr('engine.agentBatch.col.record', locale)}</th>
@@ -753,7 +753,7 @@ function EarlierBatches({ batches, locale }: { batches: readonly AgentBatchSumma
   return (
     <div className="border-t" data-testid="agent-batch-earlier">
       <h4 className="px-4 pb-2 pt-3 sm:px-5 text-xs font-semibold">{tr('engine.agentBatch.earlier', locale)}</h4>
-      <table className="w-full text-[13px]">
+      <table className="w-full text-sm">
         <thead className="bg-muted/40">
           <tr>
             <th scope="col" className={TH}>{tr('engine.agentBatch.col.startedAt', locale)}</th>

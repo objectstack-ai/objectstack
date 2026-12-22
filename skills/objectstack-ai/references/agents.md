@@ -37,36 +37,32 @@ export default defineAgent({
   `"previous.status != 'escalated' && record.status == 'escalated'"`. Blank is
   refused; one that faults at a save starts nothing and is logged.
 - **An update of only write-back fields starts no run.** The open
-  edition saves a trigger and runs nothing: a host provides the runner, and
+  edition only saves a trigger: a host provides the runner, and
   `requires` lists `triggers` (and `automation` for a `condition`).
 - **A chain of runs is capped at five.** What a run writes, directly or
   through a hook, flow or approval step, does not start that agent again. It
   may start others; a save a bound stops is handed to the host as a refusal.
   A decision naming a person (signed-in session or action link) ends the
-  chain; one by API key keeps it. A person's edit starts a chain for each
-  agent it triggers: two agents triggered by updates of one object answer
-  each other for up to ten runs per edit. No bound here stops a chain that
-  spreads across records (the rate on one record and any budget are the
-  host's ☁️). Give each agent a `condition` the other's answer leaves false.
+  chain; one by API key keeps it. Each agent an edit triggers starts its own
+  chain: two agents triggered by updates of one object make up to ten runs.
+  No bound here stops a chain that spreads across records (the rate on one
+  record and any budget are the host's ☁️). Give each agent a `condition` the other's answer leaves false.
 - **A background run needs an account and the switch** ☁️. Where the host
   serves `GET` / `PUT /api/v1/ai/agents/:agentName/background`, an
   organization administrator binds an AI service account (kind `agent`, never
-  a person) on the agent's **Background** tab in Studio and turns the switch
-  on; it starts off, and a save made while off never runs.
-  Binding grants nothing. `notRunningReason` names the first blocker, in
+  a person) on the agent's **Background** tab and turns the switch
+  on; it starts off, and a save made while off never runs. Binding grants nothing. `notRunningReason` names the first blocker, in
   fixing order: `not_configured` (also where the route is not served),
   `free_plan`, `agent_disabled`, `agent_inactive`, `no_trigger` (none
   published), `no_account`, `account_suspended`, `account_retired`,
   `no_seat`, `paused`; `free_plan` and `no_seat` are the host's.
-- **Existing records** ☁️. A trigger never reaches records saved before it. At
-  the foot of the **Background** tab an administrator picks up to 500 of them
-  and the published agent runs once on each, one at a time, as the bound
-  account. It needs `writeBack`, an account and the switch, and no `trigger`.
-- **The Runs tab** ☁️ shows each run's `trigger`: `record_create` or
-  `record_update` in the background, `batch` for picked existing records. A run a check stopped is `skipped`,
-  called no model and carries a `skipReason`; for a bound that is
-  `same_agent`, `chain_cap` or `rate`, and `chainRootRunId` names the chain's
-  first run.
+- **Records saved earlier** ☁️: on that tab an administrator picks up to 500
+  and the published agent runs once on each. This needs no `trigger`.
+- **The Runs tab** ☁️ shows each run's `trigger`: `record_create`,
+  `record_update`, or `batch` for picked records. A run a check
+  stopped is `skipped`, called no model and carries a `skipReason`; for a
+  bound that is `same_agent`, `chain_cap` or `rate`, and `chainRootRunId`
+  names the chain's first run.
 - **`skills`** take `surface` `'ask'` or `'both'`. Publish refuses a name no
   skill carries (install too); one switched off in the agent's package or its
   pair (an app and the `<app>.custom` that customizes it), or the environment
@@ -80,11 +76,9 @@ export default defineAgent({
   `trigger.condition` that is not valid CEL.
 - **`access` and `permissions` are removed** (19.1.0). No key names who may run
   an agent or a user to run as: it acts as the person who runs it, under
-  their permission sets; a triggered run acts as the AI service account
-  bound to the agent, with that account's grants, never as whoever saved the
-  record (ADR-0165). The parse refuses each, so delete both;
-  `os migrate meta --from 18 --write` does it. A package whose
-  `engines.protocol` floor is below 19.1.0 still installs, with both deleted
+  their permission sets; a background run acts as the bound AI service
+  account. The parse refuses each; `os migrate meta --from 18 --write`
+  deletes both. A package whose `engines.protocol` floor is below 19.1.0 still installs, with both deleted
   from its top-level `agents`.
 - **Never overridden** by a package or environment: edit an agent in the
   package that wrote it, or add one under a new name.
