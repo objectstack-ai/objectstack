@@ -31,6 +31,7 @@ import {
   collectSchemaSyncIndexes,
   renderSchemaSyncIndexes,
   SCHEMA_SYNC_INDEX_MIGRATIONS,
+  describeUnsettledIndexes,
   schemaSyncIndexesAreWork,
   type CollectSchemaSyncIndexesInput,
   type SchemaSyncIndexStep,
@@ -231,6 +232,18 @@ describe('[#42938] the three that are work of their own', () => {
     const steps = await collectSchemaSyncIndexes(alone());
     expect(steps).toEqual([expect.objectContaining({ index: SETTING_INDEX, status: 'blocked', duplicateKeys: 1, duplicateRows: 2 })]);
     expect(schemaSyncIndexesAreWork(steps)).toBe(false);
+    expect(describeUnsettledIndexes(steps)).toContain('waits for its rows to be resolved');
+  });
+
+  it('a database that cannot be read: listed with nothing else to apply, never "in sync"', async () => {
+    const dead = { config: { client: 'better-sqlite3' }, execute: async () => { throw new Error('connection reset'); } };
+    const steps = await collectSchemaSyncIndexes(alone({ engine: engineOf(dead) }));
+    expect(steps.map((s) => [s.table, s.status])).toEqual(
+      ['sys_setting', 'sys_notification_preference', 'sys_metadata_activation'].map((table) => [table, 'unreadable']),
+    );
+    expect(schemaSyncIndexesAreWork(steps)).toBe(false);
+    expect(describeUnsettledIndexes(steps)).toContain('could not be read');
+    expect(describeUnsettledIndexes([])).toBeUndefined();
   });
 
   it('a database without the three tables: no step, and no statement the database refuses', async () => {

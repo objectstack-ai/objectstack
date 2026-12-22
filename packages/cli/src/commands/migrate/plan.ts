@@ -44,6 +44,7 @@ import {
 } from '../../utils/nullable-tenant-columns.js';
 import {
   collectSchemaSyncIndexes,
+  describeUnsettledIndexes,
   renderSchemaSyncIndexes,
   schemaSyncIndexesAreWork,
   type SchemaSyncIndexStep,
@@ -498,14 +499,11 @@ export default class MigratePlan extends Command {
             'No drift over the tables this database holds — but its additive schema work was NOT examined (see above). '
             + 'This is a PARTIAL plan: it is not evidence that every declared table and column exists.',
           );
-        } else if (schemaSyncIndexes.length > 0) {
-          // [#42938] Only refused indexes are listed here: their rows come first.
-          printWarning(
-            'Nothing for "os migrate apply" to do until the rows above are resolved: every declared table, column '
-            + 'and index is in place.',
-          );
         } else {
-          printSuccess('Physical schema is in sync with metadata — nothing to migrate.');
+          // [#42938] A refused or unread index is listed above: not "in sync".
+          const unsettled = describeUnsettledIndexes(schemaSyncIndexes);
+          if (unsettled) printWarning(unsettled);
+          else printSuccess('Physical schema is in sync with metadata — nothing to migrate.');
         }
         console.log('');
         return;

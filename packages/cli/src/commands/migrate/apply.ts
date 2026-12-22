@@ -52,6 +52,7 @@ import {
 import {
   collectSchemaSyncIndexes,
   renderSchemaSyncIndexes,
+  describeUnsettledIndexes,
   schemaSyncIndexesAreWork,
   type SchemaSyncIndexStep,
 } from '../../utils/schema-sync-indexes.js';
@@ -341,7 +342,8 @@ export default class MigrateApply extends Command {
           await emitJson(
             {
               ...target, applied: [], skipped: [], created: [],
-              message: unexamined > 0 || schemaSyncSkipped ? 'in_sync_partial' : 'in_sync',
+              // [#42938] A listed index here is refused or unread, so this is no "in sync".
+              message: unexamined > 0 || schemaSyncSkipped || indexSteps.length > 0 ? 'in_sync_partial' : 'in_sync',
               ...indexPayload,
               ...compositionPayload,
             },
@@ -368,9 +370,9 @@ export default class MigrateApply extends Command {
           );
           return;
         }
-        // [#42938] Only refused indexes are listed here: their rows come first.
-        if (indexSteps.length > 0) {
-          printWarning('Nothing to apply until the rows above are resolved: every declared table, column and index is in place.');
+        const unsettled = describeUnsettledIndexes(indexSteps);
+        if (unsettled) {
+          printWarning(unsettled);
           return;
         }
         printSuccess('Physical schema is already in sync with metadata — nothing to apply.');

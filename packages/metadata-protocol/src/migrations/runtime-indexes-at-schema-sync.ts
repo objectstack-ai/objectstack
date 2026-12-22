@@ -208,7 +208,7 @@ export function createRuntimeIndexesAtSchemaSync(
             logProblem(
                 logger,
                 `[metadata-protocol] the runtime index build on "${table}" stopped, so ${unenforced} was not ensured ` +
-                    'this boot. Fix the cause below and restart.',
+                    'this boot. Fix the cause below, then run "os migrate apply" or restart.',
                 operatorFacingErrorText(err),
             );
             return 'failed';

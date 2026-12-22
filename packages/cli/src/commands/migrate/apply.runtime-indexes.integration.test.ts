@@ -239,6 +239,7 @@ describe('[#42938] os migrate apply builds the three runtime-owned indexes, and 
 
     // Only the refused one is left: nothing to apply, and the document still says why it is not in place.
     const again = await run(MigrateApply, file, '--yes');
+    expect(again.document.message).toBe('in_sync_partial');
     expect(again.document.schemaSyncIndexes).toEqual([expect.objectContaining({ index: SETTING, status: 'blocked' })]);
   }, CASE_TIMEOUT_MS);
 });

@@ -1311,7 +1311,9 @@ work for `apply`: it asks for confirmation and builds it, also on a database tha
 an earlier version migrated and that needs nothing else. The first two are built
 beside other work, or by a serving boot that runs schema sync and may create
 indexes. With `--json`, `apply` reports the listed indexes as `schemaSyncIndexes`
-and the names of those it built as `builtIndexes`.
+and the names of those it built as `builtIndexes`. When nothing is left to apply
+but one of them is refused or could not be read, its `message` is
+`in_sync_partial`.
 
 Once the grant's or the connection's guard stands, the next safe sync (or `os migrate apply`) retires the key
 it stands beside — the grant's `(user_id, permission_set, organization_id)`, the

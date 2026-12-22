@@ -187,16 +187,29 @@ export interface CollectSchemaSyncIndexesInput {
  *
  * [#42938] With no other change to perform, what decides is whether one of the
  * three that are work of their own is missing. If so apply runs, and builds
- * every index listed; if not, only what blocks one of them is listed, because
- * apply then does nothing and the operator has rows to settle.
+ * every index listed; if not, apply does nothing, and only what keeps one of the
+ * three from being called in place is listed: rows to settle, or a failed read.
  */
 export async function collectSchemaSyncIndexes(input: CollectSchemaSyncIndexesInput): Promise<SchemaSyncIndexStep[]> {
   if (input.schemaSync !== 'deferred') return [];
   const owners = Object.entries(SCHEMA_SYNC_INDEX_OWNERS).filter(([migration]) => input.only?.includes(migration) ?? true);
   if (input.applyPerformsWork) return readSteps(input, owners);
   const own = await readSteps(input, owners.filter(([, owner]) => owner.isWork));
-  if (!schemaSyncIndexesAreWork(own)) return own.filter((step) => step.status === 'blocked');
+  if (!schemaSyncIndexesAreWork(own)) return own;
   return readSteps(input, owners);
+}
+
+/**
+ * What `plan` and `apply` say in place of "in sync" when nothing is left to
+ * apply but these steps are listed. `undefined` when none is.
+ */
+export function describeUnsettledIndexes(steps: readonly SchemaSyncIndexStep[]): string | undefined {
+  if (steps.length === 0) return undefined;
+  const reasons = [
+    ...(steps.some((step) => step.status === 'blocked') ? ['a refused index waits for its rows to be resolved'] : []),
+    ...(steps.some((step) => step.status === 'unreadable') ? ['whether an index stands could not be read'] : []),
+  ];
+  return `Nothing to apply now, but the indexes above are not known to be in place: ${reasons.join(', and ')}.`;
 }
 
 /** Whether `os migrate apply` has one of these indexes to build. */
@@ -310,7 +323,7 @@ export function renderSchemaSyncIndexes(steps: readonly SchemaSyncIndexStep[]): 
       lines.push(
         `    ${chalk.yellow('?')} ${chalk.yellow(name)} ${chalk.dim(`[${shape}]`)} ` +
         `— whether it already stands could not be read${step.detail ? ` (${step.detail})` : ''}; ` +
-        'apply builds it if it is missing',
+        'an apply with other work to do builds it if it is missing',
       );
     }
   }
