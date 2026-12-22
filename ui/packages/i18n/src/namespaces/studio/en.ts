@@ -5722,6 +5722,10 @@ const STUDIO_EN: Record<string, string> = {
   'engine.agentRun.webSearch.recheck': 'Check again',
   // An agent save or publish the host refused for its plan, named by `details.reason`.
   'engine.agentSave.refused.freePlan': 'The Free plan does not include AI agents, so this agent cannot be saved or published until the plan is upgraded.',
+  // The agent list and create form where the plan has no customer agents; the cloud's own words for both.
+  'engine.agentPlan.paidFeature': 'Paid feature',
+  'engine.agentPlan.upgrade': 'Upgrade plan',
+  'engine.agentPlan.listHint': 'Your plan does not include AI agents. Upgrade to create and publish them.',
   // Why an agent run failed, from its closed failure word (`error.reason`, objectstack#42135).
   'engine.agentRun.failure.limitExceeded': 'the run reached its time or token limit before it finished, so nothing was written',
   'engine.agentRun.failure.roundsExhausted': 'the run used all its rounds before it finished, so nothing was written',
