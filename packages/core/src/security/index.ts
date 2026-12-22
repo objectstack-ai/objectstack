@@ -791,6 +791,14 @@ export {
   keepsFlowWriteReferenceCheck,
 } from './flow-write-reference-check.js';
 
+// The mark Create User and Add SSO users put on the new user's own permission
+// set grant. Set by plugin-auth, read by plugin-security's end-and-reason rule.
+export {
+  ACCOUNT_CREATION_GRANT,
+  markAccountCreationGrant,
+  isAccountCreationGrantFor,
+} from './account-creation-grant.js';
+
 // The mark a service verb's own write carries for one reference to a record
 // the same call authorized and created. Set by service-storage's
 // file-attachments writer, read by objectql's write-time reference check.

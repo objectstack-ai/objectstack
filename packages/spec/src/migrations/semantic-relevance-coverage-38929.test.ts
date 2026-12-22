@@ -104,6 +104,10 @@ const STAYS_LISTED: Readonly<Record<string, { readonly class: StaysListedClass; 
     class: 'code',
     why: 'an exported helper renamed, and the module suffix of its callers',
   },
+  '19:direct-grant-end-date-and-reason-required': {
+    class: 'deployment',
+    why: 'a grant an integration, a flow or a script writes',
+  },
   '19:disabled-holder-package-less-row-bare-read-judged-as-absent': {
     class: 'deployment',
     why: 'a read that names no package, judged against installed packages and stored rows',
