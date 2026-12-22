@@ -3585,7 +3585,9 @@ The records written before that stay.
 This holds for a create, an update and a delete, for a before-save and an
 after-save flow alike, and for a write a script or a hook makes inside the run.
 It also holds for a write whose [roll-up](/docs/data-modeling/field-types#summary) updates a
-parent record that a flow starts on.
+parent record that a flow starts on. That is decided by object: every write of
+such a child counts, also one that changes no summed field, and so does a
+restore from the recycle bin, which may bring such records back.
 
 The start condition is not considered. A flow whose condition would have been
 false counts too, because the record can still change before it is stored.

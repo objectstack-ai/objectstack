@@ -17,6 +17,7 @@ import { ObjectQLPlugin, ObjectQL } from '@objectstack/objectql';
 import { SqlDriver } from '@objectstack/driver-sql';
 import { AutomationServicePlugin, type AutomationEngine } from '@objectstack/service-automation';
 import type { IDataEngine } from '@objectstack/spec/contracts';
+import { RECYCLE_BIN_ENTRY_FIELDS } from '@objectstack/spec/data';
 import { RecordChangeTriggerPlugin } from './plugin.js';
 import { installDefaultOrganization } from './default-organization.testkit.js';
 
@@ -281,6 +282,74 @@ describe('a write whose roll-up would start one more run', () => {
       }
     }, 60_000,
   );
+
+  describe('of the recycle bin', () => {
+    const script: Step = { type: 'script', config: { function: 'lim_act', inputs: {} } };
+    const bin = table('sys_recycle_bin', { managedBy: 'engine-owned', fields: RECYCLE_BIN_ENTRY_FIELDS });
+
+    /**
+     * One head with two lines of 1, the second in the bin. `act` then runs as
+     * a script in a chain that is at its limit.
+     */
+    const inBin = async (act: (h: Awaited<ReturnType<typeof boot>>, ids: { line: string; entry: string }) => Promise<unknown>) => {
+      const h = await boot([...objects(), bin], 1);
+      const top = await h.insert('lim_top', { status: 'open' });
+      const parent = await h.insert('lim_head', { status: 'open', head: top.id });
+      const kept = await h.insert('lim_line', { status: 'kept', amount: 1, head: parent.id });
+      const binned = await h.insert('lim_line', { status: 'binned', amount: 1, head: parent.id });
+      await h.data.delete('lim_line', { where: { id: binned.id }, ...SYS } as never);
+      const [entry] = await h.rows('sys_recycle_bin');
+      h.flow('lim_watch', 'lim_head', 'record-after-update', create('lim_seen'));
+      h.ql.registerFunction('lim_act', async () => { await act(h, { line: kept.id, entry: entry!.id }); });
+      h.flow('lim_writer', 'lim_item', 'record-after-create', script);
+      await h.insert('lim_item', { status: 'first' });
+      return {
+        lines: (await h.rows('lim_line')).length, total: (await h.rows('lim_head'))[0]?.total,
+        writer: await h.runs('lim_writer'), watch: await h.runs('lim_watch'),
+      };
+    };
+    const refused = {
+      lines: 1, total: 1,
+      writer: { completed: 0, failed: [expect.stringContaining(LIMIT_TEXT)] }, watch: { completed: 0, failed: [] },
+    };
+
+    it('is refused before a line is deleted for good', async () => {
+      expect(await inBin((h, { line }) => h.data.delete('lim_line', { where: { id: line }, permanent: true, ...SYS } as never))).toEqual(refused);
+    }, 20_000);
+
+    it('is refused before a line is restored', async () => {
+      expect(await inBin((h, { entry }) => h.ql.restore(entry, SYS as never))).toEqual(refused);
+    }, 20_000);
+
+    it('is refused before a record is restored whose lines another object sums up', async () => {
+      const h = await boot([
+        table('lim_item'), table('lim_seen'), table('lim_folder'), head('lim_ledger', 'lim_line'), bin,
+        table('lim_line', { fields: { ...line('lim_folder').fields, ledger: { type: 'lookup', label: 'Ledger', reference: 'lim_ledger' } } }),
+      ], 1);
+      const folder = await h.insert('lim_folder', { status: 'open' });
+      const ledger = await h.insert('lim_ledger', { status: 'open' });
+      await h.insert('lim_line', { status: 'x', amount: 1, head: folder.id, ledger: ledger.id });
+      const total = async () => (await h.rows('lim_ledger'))[0]!.total;
+      expect(await total()).toBe(1);
+      await h.data.delete('lim_folder', { where: { id: folder.id }, ...SYS } as never);
+      expect(await total()).toBe(0);
+      const [entry] = await h.rows('sys_recycle_bin');
+      h.flow('lim_watch', 'lim_ledger', 'record-after-update', create('lim_seen'));
+      h.ql.registerFunction('lim_act', async () => { await h.ql.restore(entry!.id, SYS as never); });
+      h.flow('lim_writer', 'lim_item', 'record-after-create', script);
+
+      await h.insert('lim_item', { status: 'first' });
+
+      expect(await h.rows('lim_folder')).toHaveLength(0);
+      expect(await total()).toBe(0);
+      expect((await h.runs('lim_writer')).failed).toEqual([expect.stringContaining(LIMIT_TEXT)]);
+    }, 20_000);
+
+    it('goes through when an entry is removed from the bin, which changes no total', async () => {
+      const got = await inBin((h, { entry }) => h.ql.purge(entry, SYS as never));
+      expect(got).toEqual({ lines: 1, total: 1, writer: { completed: 1, failed: [] }, watch: { completed: 0, failed: [] } });
+    }, 20_000);
+  });
 
   it('goes through when no flow starts on the update of a parent', async () => {
     const done = { lines: [1, 5], total: 6, writer: { completed: 1, failed: [] } };

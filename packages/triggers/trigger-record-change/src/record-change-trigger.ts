@@ -114,8 +114,18 @@ interface EngineOperation {
     readonly context?: { readonly skipTriggers?: boolean };
 }
 
-/** The operations a roll-up is recomputed after. */
-const ROLLED_UP_WRITES: ReadonlySet<string> = new Set(['insert', 'update', 'delete']);
+/** The operations that change no row. Every other one is asked about, so a verb added later is not missed. */
+const READS: ReadonlySet<string> = new Set(['find', 'findOne', 'count', 'aggregate']);
+
+/**
+ * Does `op` change stored rows, after which roll-ups are recomputed? A `purge`
+ * does as the permanent delete of a record; as the removal of a recycle-bin
+ * entry it changes no row a roll-up reads.
+ */
+function changesRows(op: EngineOperation): boolean {
+    if (op.operation === 'purge') return (op.options as { permanent?: unknown } | undefined)?.permanent === true;
+    return !READS.has(op.operation);
+}
 
 /** The `managedBy` buckets whose rows the platform writes and no user does (ADR-0103). */
 const PLATFORM_WRITTEN: ReadonlySet<string> = new Set(['engine-owned', 'append-only']);
@@ -478,38 +488,45 @@ export class RecordChangeTrigger implements FlowTrigger {
      * One middleware serves every such flow. It is a middleware and not a hook
      * on each child object, because a hook would turn a bulk write of children
      * into a per-row dispatch, with that dispatch's ceiling. The child objects
-     * are read per write, so a roll-up published later is seen.
+     * are read per write, so a roll-up published later is seen. It is asked by
+     * object, so a write that changes no summed field is refused as well.
      */
     private guardRollUp(binding: FlowTriggerBinding): void {
         this.rollUpGuards.set(binding.flowName, binding);
         if (this.rollUpGuarded || !this.engine.registerMiddleware) return;
         this.rollUpGuarded = true;
         this.engine.registerMiddleware(async (op, next) => {
-            if (ROLLED_UP_WRITES.has(op.operation)) this.assertRollUpsMayStart(op);
+            if (changesRows(op)) this.assertRollUpsMayStart(op);
             await next();
         });
     }
 
     private assertRollUpsMayStart(op: EngineOperation): void {
         if (op.context?.skipTriggers) return;
+        // A restore also brings back the rows deleted with the record, and the
+        // operation does not say of which objects, so any roll-up may move.
+        const child = op.operation === 'restore' ? undefined : op.object;
         for (const binding of this.rollUpGuards.values()) {
             // First, because below the limit it is the only thing read.
             if (binding.refuseWrite?.() === undefined) continue;
-            if (!this.sumsUp(binding.object, op.object) || this.standsAtLimit(op.object, op.options)) continue;
+            if (!this.sumsUp(binding.object, child) || this.standsAtLimit(op.object, op.options)) continue;
             if (this.engine.registry?.isObjectPackageDisabled?.(binding.object!) === true) continue;
             this.assertMayStart(binding);
         }
     }
 
-    /** Is a roll-up of `parent` recomputed after a write of `child`, directly or through the objects between them? */
-    private sumsUp(parent: string | undefined, child: string): boolean {
+    /**
+     * Is a roll-up of `parent` recomputed after a write of `child`, directly or
+     * through the objects between them? Without a `child`: has it any roll-up?
+     */
+    private sumsUp(parent: string | undefined, child: string | undefined): boolean {
         const seen = new Set<string>();
         const queue = parent ? [parent] : [];
         for (let object = queue.pop(); object !== undefined; object = queue.pop()) {
             if (seen.has(object)) continue;
             seen.add(object);
             for (const { childObject } of this.engine.getOwnedSummaryDescriptors?.(object) ?? []) {
-                if (childObject === child) return true;
+                if (child === undefined || childObject === child) return true;
                 queue.push(childObject);
             }
         }
