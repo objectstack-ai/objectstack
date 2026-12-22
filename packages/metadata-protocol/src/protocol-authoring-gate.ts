@@ -37,7 +37,7 @@
  * it: tests replace them on a constructed protocol.
  *
  * The other module-level declarations the bodies read
- * (`permissionSetOwnerBindingRefusal`, `runtimeHookWithoutBodyRefusal`, `runtimeJobRefusal`) stay in
+ * (`permissionSetOwnerBindingRefusal`, `runtimeHookWithoutBodyRefusal`) stay in
  * `protocol.ts`, where code that did not move reads them too, and are imported
  * from there: the module cycle is evaluation-safe because each is read only
  * inside a function body, never while the two modules are first evaluated.
@@ -47,7 +47,7 @@
  */
 
 import type { ObjectStackProtocolImplementation } from './protocol.js';
-import { permissionSetOwnerBindingRefusal, runtimeHookWithoutBodyRefusal, runtimeJobRefusal } from './protocol.js';
+import { permissionSetOwnerBindingRefusal, runtimeHookWithoutBodyRefusal } from './protocol.js';
 import { objectBodyExtensionFieldSuffixRefusal } from './protocol-extension-field-suffix.js';
 import { picklistExtensionItemRefusal } from './protocol-picklist-extension-item.js';
 import { positionExtensionItemRefusal, type PositionExtensionRegistry } from './protocol-position-extension-item.js';
@@ -56,7 +56,7 @@ import type { PicklistExtensionRegistry } from './protocol-picklist-extension-it
 import { datasourceCredentialsRefSaveRefusal } from './protocol-datasource-credentials-ref.js';
 import { storedFlowVerdictBody } from './protocol-flow-save-replay.js';
 import { withoutPlatformOrigin } from '@objectstack/metadata';
-import { noPendingDraftError } from './protocol-authoring-refusals.js';
+import { noPendingDraftError, runtimeJobRefusal } from './protocol-authoring-refusals.js';
 import { memberOption } from './protocol-bundle-members.js';
 import { evaluateRuntimeAuthoringGate, flowCallsAnotherFlow } from './runtime-authoring-gate.js';
 import { toolRecordPublishOpenings } from './protocol-tool-record-publish-openings.js';
@@ -109,7 +109,6 @@ export interface AuthoringGateHost {
     externalBindingSaveRefusal: ObjectStackProtocolImplementation['externalBindingSaveRefusal'];
     foldStoredCollection: ObjectStackProtocolImplementation['foldStoredCollection'];
     getOverlayRepo: ObjectStackProtocolImplementation['getOverlayRepo'];
-    readonly mutationProjectors: ObjectStackProtocolImplementation['mutationProjectors'];
     objectNamespaceObjectNameClash: ObjectStackProtocolImplementation['objectNamespaceObjectNameClash'];
     objectNamespacePrefixViolation: ObjectStackProtocolImplementation['objectNamespacePrefixViolation'];
     hierarchyResolverMounted: ObjectStackProtocolImplementation['hierarchyResolverMounted'];
@@ -265,18 +264,20 @@ export function restoredBodyWriter(
 
 /** The body of `ObjectStackProtocolImplementation#refuseRestoredBodyTheSaveDoorRefuses`; the method's docblock there is its contract. */
 export async function refuseRestoredBodyTheSaveDoorRefuses(
-    this: Pick<AuthoringGateHost, 'anonymousElevatedFlowRefusal' | 'assertRuntimeAuthoringRules' | 'authoringChannel' | 'credentialChannelFor' | 'defaultRecordPageSaveRefusal' | 'externalBindingSaveRefusal' | 'getOverlayRepo' | 'mutationProjectors' | 'permissionSetNameCollisionRefusal' | 'runAuthoringGate' | 'seedExternalIdSaveRefusal' | 'unknownDatasourceSaveRefusal' | 'unknownGrantObjectSaveRefusal' | 'unknownPicklistBindingSaveRefusal'>,
+    this: Pick<AuthoringGateHost, 'anonymousElevatedFlowRefusal' | 'assertRuntimeAuthoringRules' | 'authoringChannel' | 'credentialChannelFor' | 'defaultRecordPageSaveRefusal' | 'externalBindingSaveRefusal' | 'getOverlayRepo' | 'permissionSetNameCollisionRefusal' | 'runAuthoringGate' | 'seedExternalIdSaveRefusal' | 'unknownDatasourceSaveRefusal' | 'unknownGrantObjectSaveRefusal' | 'unknownPicklistBindingSaveRefusal'>,
     type: string,
     name: string,
     body: unknown,
     binding: string | null,
     source: string,
+    /** Whether this deployment schedules a stored job: a projector is registered for the type. */
+    jobsScheduled: boolean,
 ): Promise<void> {
     const nameCollision = await this.permissionSetNameCollisionRefusal(type, name, binding, 'restore', body);
     if (nameCollision) throw nameCollision;
     const hookRefusal = runtimeHookWithoutBodyRefusal(type, body, name);
     if (hookRefusal) throw hookRefusal;
-    const jobRefusal = runtimeJobRefusal(type, body, name, this.mutationProjectors.has('job'));
+    const jobRefusal = runtimeJobRefusal(type, body, name, jobsScheduled);
     if (jobRefusal) throw jobRefusal;
     const defaultPageRefusal = await this.defaultRecordPageSaveRefusal(type, body, name, 'restored');
     if (defaultPageRefusal) throw defaultPageRefusal;

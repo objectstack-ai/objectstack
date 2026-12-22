@@ -424,7 +424,6 @@ import {
     isItemOfDisabledPackage,
     permissionSetOwnerBindingRefusal,
     runtimeHookWithoutBodyRefusal,
-    runtimeJobRefusal,
 } from './protocol-authoring-refusals.js';
 export {
     isActionWithheldByDisabledPackage,
@@ -435,7 +434,6 @@ export {
     permissionSetOwnerBindingRefusal,
     remainingRowsPhrase,
     runtimeHookWithoutBodyRefusal,
-    runtimeJobRefusal,
 } from './protocol-authoring-refusals.js';
 import type { MetadataIssueEntry } from './protocol-metadata-issues.js';
 export { zodIssuesToMetadataIssues } from './protocol-metadata-issues.js';
@@ -566,7 +564,6 @@ export type {
     MetadataMutationEvent,
     MetadataMutationProjector,
     MutationProjectionOutcome,
-    MutationProjectionReport,
 } from './protocol-mutation-events.js';
 import type {
     MetadataAuthoringChannel,
@@ -1663,9 +1660,7 @@ export class ObjectStackProtocolImplementation implements
      *    here. A version restored after another owner took the name — its set
      *    deleted, then a package declaring the name installed — is refused
      *    rather than made a second holder;
-     *  - a hook with no `body` ({@link runtimeHookWithoutBodyRefusal});
-     *  - a job that runs code, or any job where none is scheduled
-     *    ({@link runtimeJobRefusal});
+     *  - a hook with no `body` ({@link runtimeHookWithoutBodyRefusal}), a job that cannot run (`runtimeJobRefusal`);
      *  - a second default record page of an object
      *    ({@link defaultRecordPageSaveRefusal});
      *  - an `external` object binding on a datasource this environment holds as
@@ -1734,7 +1729,6 @@ export class ObjectStackProtocolImplementation implements
     ): Promise<void> {
         // [#25467 cut 8] The body moved to `protocol-authoring-gate.ts` (see `AuthoringGateHost`).
         const readAuthoringChannel = () => this.authoringChannel;
-        const readMutationProjectors = () => this.mutationProjectors;
         const host: ThisParameterType<typeof refuseRestoredBodyTheSaveDoorRefuses> = {
             anonymousElevatedFlowRefusal: (...a) => this.anonymousElevatedFlowRefusal(...a),
             assertRuntimeAuthoringRules: (...a) => this.assertRuntimeAuthoringRules(...a),
@@ -1743,7 +1737,6 @@ export class ObjectStackProtocolImplementation implements
             defaultRecordPageSaveRefusal: (...a) => this.defaultRecordPageSaveRefusal(...a),
             externalBindingSaveRefusal: (...a) => this.externalBindingSaveRefusal(...a),
             getOverlayRepo: (...a) => this.getOverlayRepo(...a),
-            get mutationProjectors() { return readMutationProjectors(); },
             permissionSetNameCollisionRefusal: (...a) => this.permissionSetNameCollisionRefusal(...a),
             runAuthoringGate: (...a) => this.runAuthoringGate(...a),
             unknownDatasourceSaveRefusal: (...a) => this.unknownDatasourceSaveRefusal(...a),
@@ -1751,7 +1744,7 @@ export class ObjectStackProtocolImplementation implements
             unknownPicklistBindingSaveRefusal: (...a) => this.unknownPicklistBindingSaveRefusal(...a),
             seedExternalIdSaveRefusal: (...a) => this.seedExternalIdSaveRefusal(...a),
         };
-        return refuseRestoredBodyTheSaveDoorRefuses.call(host, type, name, body, binding, source);
+        return refuseRestoredBodyTheSaveDoorRefuses.call(host, type, name, body, binding, source, this.mutationProjectors.has('job'));
     }
 
     /**
