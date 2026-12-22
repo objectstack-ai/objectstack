@@ -9,6 +9,8 @@
 // Boot fails loudly for unknown provider / name conflict / factory failure; a
 // credentialRef nothing resolves degrades the instance naming it (#27237).
 
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
@@ -1970,6 +1972,42 @@ describe('ADR-0143 D4 — a grant-bearing instance is served through its credent
         expect(typeof calls[0].credentialHandle?.get).toBe('function');
         expect(automationOf(kernel).getConnectorDescriptors().find((d) => d.name === 'vendor')?.state).toBe('ready');
         await kernel.shutdown();
+    });
+
+    it('no failure of a custom provider carries a credential its handle answered, a refreshed one included', async () => {
+        let issued = 0;
+        const idp = createServer((_req, res) => {
+            res.writeHead(200, { 'content-type': 'application/json' })
+                .end(JSON.stringify({ access_token: `dummy-access-${++issued}`, token_type: 'Bearer', expires_in: 3600 }));
+        });
+        await new Promise<void>((done) => idp.listen(0, '127.0.0.1', done));
+        const factory: ConnectorProviderFactory = (ctx) => ({
+            def: { name: ctx.name, label: ctx.label, type: 'api', actions: [{ key: 'ping', label: 'Ping' }] } as unknown as Connector,
+            handlers: {
+                ping: async () => {
+                    const answered = [await ctx.credentialHandle!.get(), await ctx.credentialHandle!.refresh()];
+                    const [first, second] = answered.map(({ auth }) => (auth.type === 'bearer' ? auth.token : ''));
+                    throw Object.assign(new Error(`refused ${second}`), { code: 'X_CODE', errors: [new Error(`refused ${first}`)] });
+                },
+            },
+        });
+        const tokenUrl = `http://127.0.0.1:${(idp.address() as AddressInfo).port}/token`;
+        const kernel = await boot([providerConnector('vendor', { auth: { ...CLIENT_CREDENTIALS, tokenUrl } as ConnectorInstanceAuth })], {
+            providerFactory: factory,
+            providerOptions: { credentialHandle: true },
+            credentialResolver: () => 'resolved-secret',
+        });
+        try {
+            const ping = automationOf(kernel).resolveConnectorAction('vendor', 'ping')!;
+            const err = await Promise.resolve(ping({}, {} as never)).then(() => undefined, (e: unknown) => e as Error & { errors?: unknown });
+            expect(issued).toBe(2);
+            expect(err).toMatchObject({ message: 'refused [credential withheld]', code: 'X_CODE' });
+            expect(err?.errors).toBeUndefined();
+            expect(err?.stack).toBeUndefined();
+        } finally {
+            await kernel.shutdown();
+            await new Promise((done) => { idp.close(done); });
+        }
     });
 
     it("holds an `authorization_code` instance nobody connected degraded \"not connected\" — the boot does not fail", async () => {

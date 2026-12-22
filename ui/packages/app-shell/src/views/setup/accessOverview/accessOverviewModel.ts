@@ -279,6 +279,16 @@ export function isWidening(from: string, to: string): boolean {
 }
 
 /**
+ * What a widening from `from` to `to` gives members, for the words that name
+ * it: `'edit'` only from `public_read` to `public_read_write`, where every
+ * member already sees every record and the widening is to editing; `'see'`
+ * for every other pair.
+ */
+export function wideningCopyKind(from: string, to: string): 'see' | 'edit' {
+  return from === 'public_read' && to === 'public_read_write' ? 'edit' : 'see';
+}
+
+/**
  * Whether the door asks for the widening to be confirmed: `400
  * VALIDATION_FAILED` naming the `confirmWidening` field. The page answers it
  * with its own confirm step; the server's sentence is never shown.

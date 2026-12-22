@@ -35,6 +35,8 @@ import { getIcon } from '../utils/getIcon.js';
 import { NavTargetLink, resolveHref, resolveNavItemLabel } from '@object-ui/layout';
 import { useNavTargetLabel } from '../hooks/useNavTargetLabel.js';
 import { useAuth } from '@object-ui/auth';
+import type { NavigationItem } from '@object-ui/types';
+import { navEntriesShownToMember, useNavMemberGates } from '../hooks/useNavMemberGates.js';
 
 interface SearchResult {
   id: string;
@@ -92,12 +94,35 @@ export function SearchResultsPage() {
   // else its target's machine name (objectui#9868).
   const targetLabel = useNavTargetLabel();
 
+  // The app's navigation as the sidebar shows it to this member: the sidebar's
+  // own gates (`useNavMemberGates`, the object-read prune and per entry its
+  // `visible`, `requiredPermissions` and runtime-capability gates), so an entry
+  // the app hides with `visible`, or that sits in a group whose `visible` is
+  // false, is neither listed here nor searched for records. Flattening the raw
+  // tree listed and linked every leaf the other surfaces hide. `visible` is a
+  // display rule: what the member may open is still judged where it is served.
+  // Memoised for cost only (ui AGENTS.md #10): every consumer below re-derives
+  // from the leaves' content, and the record search keys on the object names.
+  const gates = useNavMemberGates(activeApp ?? undefined);
+  const { evaluateVisibility, checkPermission, checkCapability, can } = gates;
+  const shownLeaves = useMemo(
+    () =>
+      flattenNavigation(
+        navEntriesShownToMember((activeApp?.navigation || []) as NavigationItem[], {
+          evaluateVisibility,
+          checkPermission,
+          checkCapability,
+          can,
+        }),
+      ),
+    [activeApp, evaluateVisibility, checkPermission, checkCapability, can],
+  );
+
   // Build searchable items from navigation
   const allItems = useMemo((): SearchResult[] => {
     if (!activeApp) return [];
-    const navItems = flattenNavigation(activeApp.navigation || []);
     const templateContext = { currentUserId: user?.id ?? null, currentOrgId: activeOrganization?.id ?? null };
-    return navItems.map((item: any) => {
+    return shownLeaves.map((item: any) => {
       const { href } = resolveHref(item, baseUrl, templateContext);
 
       return {
@@ -113,7 +138,7 @@ export function SearchResultsPage() {
         description: item.description,
       };
     }).filter((item: SearchResult) => item.href !== '#');
-  }, [activeApp, baseUrl, user?.id, t, targetLabel, language]);
+  }, [activeApp, shownLeaves, baseUrl, user?.id, t, targetLabel, language]);
 
   // Filter results
   const results = useMemo(() => {
@@ -147,11 +172,10 @@ export function SearchResultsPage() {
   // what makes the full-page search actually surface records, not just the
   // metadata nav items above (issue objectstack-ai/objectstack#3371 follow-up).
   const searchableObjectNames = useMemo(() => {
-    if (!activeApp) return [] as string[];
-    return flattenNavigation(activeApp.navigation || [])
+    return shownLeaves
       .filter((i: any) => i.type === 'object' && typeof i.objectName === 'string')
       .map((i: any) => i.objectName as string);
-  }, [activeApp]);
+  }, [shownLeaves]);
 
   // A hit is labelled from the row as the viewer may read it: the hook removes
   // the fields this policy denies before the resolver reads it (objectui#10500).

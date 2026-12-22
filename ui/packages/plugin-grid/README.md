@@ -69,7 +69,40 @@ two calls in `src/index.tsx` claim exactly these keys:
 The `import-wizard` node key is RETIRED (objectui#10859 batch 8): no schema
 produced it, and `objectui validate` refused it at `type`. `ImportWizard` is still
 exported, and `@object-ui/app-shell` mounts it directly (the object view's import
-flow).
+flow, and a related list's).
+
+**A value the opener already knows** goes in `fixedValues` (objectstack#42538).
+A related list's Import passes the parent this way: every row is sent with it,
+the mapping step does not ask for the field, and the downloaded template leaves
+its column out. A file that carries the column anyway is checked against it. An
+empty cell, or one naming the same record (by `value`, or by a text in
+`accepts`), imports; a row naming another is refused with a sentence that names
+the row, and is not sent.
+
+```tsx
+import type { ComponentProps } from 'react';
+import { ImportWizard } from '@object-ui/plugin-grid';
+import type { DataSource } from '@object-ui/types';
+
+export function ImportContacts({ account, fields, dataSource, onClose }: {
+  account: { id: string; name: string };
+  /** The contact fields a file may fill, `account` among them. */
+  fields: ComponentProps<typeof ImportWizard>['fields'];
+  dataSource: DataSource;
+  onClose: () => void;
+}) {
+  return (
+    <ImportWizard
+      open
+      onOpenChange={(open) => { if (!open) onClose(); }}
+      objectName="contact"
+      fields={fields}
+      dataSource={dataSource}
+      fixedValues={[{ field: 'account', value: account.id, label: account.name, accepts: [account.name] }]}
+    />
+  );
+}
+```
 
 **Bare `grid` is deliberately not ours.** `skipFallback: true` on the second call
 keeps this plugin from claiming it, because `grid` belongs to the CSS Grid *layout*

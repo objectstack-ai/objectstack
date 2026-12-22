@@ -71,6 +71,7 @@ const ACTIONS_WITH_WRITERS: ReadonlyArray<readonly [action: string, writer: stri
   ['update', 'plugin-audit/src/audit-writers.ts — actionFor(afterUpdate)'],
   ['delete', 'plugin-audit/src/audit-writers.ts — actionFor(afterDelete)'],
   ['restore', 'plugin-audit/src/restore-audit.ts — installRestoreAudit restore middleware (#40300)'],
+  ['purge', 'plugin-audit/src/recycle-bin-removal-audit.ts — installRecycleBinRemovalAudit purge middleware'],
   ['login', 'plugin-audit/src/auth-event-audit.ts — createAuthEventAuditSink (#8144)'],
   ['logout', 'plugin-audit/src/auth-event-audit.ts — createAuthEventAuditSink (#8144)'],
   [

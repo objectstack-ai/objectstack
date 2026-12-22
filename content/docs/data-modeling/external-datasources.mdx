@@ -460,6 +460,12 @@ The `/* ... */` above still has to carry a `sharingModel` — a custom (non-`sys
 that declares no OWD is an **`os validate` error** (`security-owd-unset`), federated or
 not. See the full object above.
 
+A write sends only columns the remote has. The platform's own `created_at`, `updated_at`,
+`created_by`, `updated_by` and `owner_id` are stamped on a federated object only where
+`fields` declares them or an `external.columnMap` entry names them. On SQL Server and
+Oracle a row created without an `id` gets one its key column holds: a uuid for a
+`uniqueidentifier` or `RAW(16)` key, and the database's own number for a numeric one.
+
 <Callout type="warn">
 **This gate is federation-only — it does nothing on a managed datasource.**
 `allowWrites` answers *who owns this external database*, not *is this connection

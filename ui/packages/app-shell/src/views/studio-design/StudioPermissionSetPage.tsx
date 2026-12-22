@@ -319,7 +319,10 @@ export function StudioPermissionSetPage({
                 locale={locale}
               />
             )}
-            {hasDraft && !aiDraft && (
+            {/* objectstack#41464 — only beside a draft the matrix has read: it
+                states no counts while its read is under way or was refused, and
+                a draft nobody could read is not offered for discarding. */}
+            {hasDraft && !aiDraft && parts.meta !== undefined && (
               <button
                 type="button"
                 data-testid="access-discard-draft"

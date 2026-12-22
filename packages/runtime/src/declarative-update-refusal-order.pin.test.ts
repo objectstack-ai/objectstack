@@ -31,6 +31,10 @@
  *      it can see is that same answer too;
  *   3. a refused write leaves the row untouched.
  *
+ * [#42678] The last block pins the listing beside the run: `list_actions`
+ * marks the action for the reader with the refusal its run answers, and for
+ * nobody whose refusal depends on the row.
+ *
  * The MCP leg drives the runtime's bridge (`buildMcpBridge`, served at `/mcp`)
  * through a stand-in `mcp` service that calls the two bridge members and
  * reports the thrown `status` and `code`, which is what the MCP tools read.
@@ -123,6 +127,10 @@ function bridgeProbeMcpPlugin(): Plugin {
           const { member, recordId } = opts.parsedBody ?? {};
           let answer: Record<string, unknown>;
           try {
+            if (member === 'list_actions') {
+              const listed = await opts.bridge.listActions();
+              return new Response(JSON.stringify({ status: 200, listed }), { status: 200, headers: { 'content-type': 'application/json' } });
+            }
             if (member === 'update_record') await opts.bridge.update(OBJECT, recordId, PATCH);
             else await opts.bridge.runAction(ACTION, { objectName: OBJECT, recordId });
             answer = { status: 200 };
@@ -358,4 +366,30 @@ describe('[#30848] no existence oracle: a hidden row and a missing id answer ali
       expect(visible).toEqual(missing);
     });
   }
+});
+
+describe('[#42678] list_actions marks the update its caller cannot make', () => {
+  /** The declared action's row, as `caller` is listed it. */
+  const listedFor = async (caller: Caller): Promise<any> => {
+    const res = await as(tokens[caller], 'POST', '/mcp', { member: 'list_actions' });
+    const body = await readJson(res);
+    expect(body.status, JSON.stringify(body)).toBe(200);
+    const rows = (body.listed as any[]).filter((a) => a.objectName === OBJECT && a.name === ACTION);
+    expect(rows, 'the action is listed once, marked or not').toHaveLength(1);
+    return rows[0];
+  };
+
+  it('⭐ the reader is told the refusal run_action answers, on every row, code and sentence', async () => {
+    const { unavailable } = await listedFor('reader');
+    expect(unavailable?.code).toBe('PERMISSION_DENIED');
+    for (const row of ['visible', 'hidden', 'missing'] as const) {
+      const run = await knock('action MCP', 'reader', idOf('reader', row));
+      expect({ code: run.code, reason: (run.body as any).message }).toEqual(unavailable);
+    }
+  });
+
+  it('the editor is not marked: a row its scope hides stays the run\'s to refuse', async () => {
+    expect(await listedFor('editor')).not.toHaveProperty('unavailable');
+    expect(await knock('action MCP', 'editor', idOf('editor', 'hidden'))).toMatchObject(NOT_FOUND);
+  });
 });

@@ -506,3 +506,59 @@ describe('the v18 boot refusal (ADR-0131 D10 item 5; the birth marker, ruling â‘
     }
   });
 });
+
+describe('[#42845] an empty PostgreSQL database and a role that may not create tables', () => {
+  /** PostgreSQL to such a role: no table is there, so the marker read throws; `rights` answers the catalog read. */
+  const emptyPostgres = (rights: Record<string, unknown> | Error) => {
+    const asked: string[] = [];
+    const driver = {
+      dialectName: 'postgres',
+      async execute(sql: string) {
+        if (!sql.includes('has_schema_privilege')) return { rows: [] };
+        asked.push(sql);
+        if (rights instanceof Error) throw rights;
+        return { rows: [{ role_name: 'app_rt', schema_name: 'public', ...rights }] };
+      },
+      getSchemaSyncStats: () => ({ created: 0, existing: 0 }),
+    };
+    return {
+      asked,
+      engine: {
+        registry: { getAllObjects: () => OBJECTS },
+        getDriverForObject: () => driver,
+        async findOne() {
+          throw new Error('relation "sys_migration" does not exist');
+        },
+      },
+    };
+  };
+  const refusalOf = (e: ReturnType<typeof emptyPostgres>['engine']) =>
+    assertOrganizationOwnershipMigrated(e).then(() => undefined, (error: unknown) => error as Error);
+
+  it('names the database user, the privilege, the command and the switch, and not the marker', async () => {
+    const error = await refusalOf(emptyPostgres({ ledger_exists: false, may_create: false }).engine);
+    expect(error?.message).toContain('"app_rt" may not create them: it has no CREATE privilege on schema "public"');
+    expect(error?.message).toContain('os migrate apply');
+    expect(error?.message).toContain('OS_SKIP_SCHEMA_SYNC=1');
+    expect(error?.message).not.toMatch(/marker|organization-ownership/);
+    // No ceremony is owed, so a host must not be told one is.
+    expect(isOrganizationOwnershipBootRefusal(error)).toBe(false);
+  });
+
+  it('a user that sees no schema at all is told so', async () => {
+    const error = await refusalOf(emptyPostgres({ ledger_exists: false, may_create: null, schema_name: null }).engine);
+    expect(error?.message).toContain('no CREATE privilege on any schema on its search_path');
+  });
+
+  it.each([
+    ['the table is there', { ledger_exists: true, may_create: false }],
+    ['the role may create tables', { ledger_exists: false, may_create: true }],
+    ['the catalog read is refused', new Error('gone')],
+  ])('%s: the unread-marker refusal stands', async (_label, rights) => {
+    const { engine: e, asked } = emptyPostgres(rights);
+    const error = await refusalOf(e);
+    expect(asked).toHaveLength(1);
+    expect(isOrganizationOwnershipBootRefusal(error)).toBe(true);
+    expect(error?.message).toContain('could not be read');
+  });
+});

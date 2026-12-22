@@ -297,6 +297,22 @@ enabled package with `enableOnInstall: false` that would leave such a package
 disabled; the overwrite lands and the package stays enabled. A fresh install
 with `enableOnInstall: false` lands disabled, as before.
 
+Items elsewhere may keep naming a field the disabled package adds: a save of a
+`view`, `form`, `dataset`, `report` or `dashboard` keeps such a reference, while
+a name no package declares on the object is judged as it is with the package
+enabled (refused `422 INVALID_METADATA`; where the rule only warns, as on a form
+section's field, the save succeeds with an advisory).
+
+An analytics query that names such a field, a dashboard tile's query included, is
+refused `400 INVALID_FIELD` (`400 DATASET_INVALID` where a dataset's `include`
+goes through a relationship field the package adds). A caller who may see that
+field gets a message that names the disabled package and says that enabling it
+again restores the read; every other caller gets the same answer a field that
+does not exist gets. A duration measure's `duration.from` and `duration.to` are
+judged like a measure's `field`: a withheld column gets that same answer, and a
+misspelt one is refused `400 INVALID_FIELD` with a message naming the slot,
+whether the package is enabled or not.
+
 ---
 
 ## See also
