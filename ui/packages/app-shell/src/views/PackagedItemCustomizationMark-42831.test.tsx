@@ -18,7 +18,10 @@
  *  - in the design mode it drops the staged change, made over the document
  *    that is gone;
  *  - where the ensure door refuses this caller, the mark offers no Restore;
- *  - a refused Restore deletes nothing and says why.
+ *  - a refused Restore deletes nothing and says why;
+ *  - the confirmation says a pending draft goes too: asked before the package
+ *    list has answered it waits for it, and where the draft cannot be read it
+ *    says one would go, never nothing.
  */
 
 import * as React from 'react';
@@ -38,7 +41,7 @@ vi.mock('sonner', () => ({ toast: toasts }));
 const meta = vi.hoisted(() => ({ value: null as any }));
 const client = vi.hoisted(() => ({ value: null as any }));
 const gate = vi.hoisted(() => ({ entry: null as null | { path: string; posture: 'edit' }, walled: false }));
-const doors = vi.hoisted(() => ({ listed: new Map<string, any>(), ensure: null as any }));
+const doors = vi.hoisted(() => ({ listed: new Map<string, any>(), list: null as any, ensure: null as any }));
 
 vi.mock('../providers/MetadataProvider', () => ({ useMetadata: () => meta.value }));
 vi.mock('react-router-dom', () => ({
@@ -59,7 +62,7 @@ vi.mock('../hooks/useStudioDesignGate', () => ({
 vi.mock('./metadata-admin/useMetadata', () => ({ useMetadataClient: () => client.value }));
 vi.mock('./studio-design/packages-io', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  fetchListedPackageManifests: async () => doors.listed,
+  fetchListedPackageManifests: () => doors.list(),
   ensureCustomizationPackage: (base: string) => doors.ensure(base),
 }));
 vi.mock('./studio-design/customizeOverride', async (importOriginal) => ({
@@ -189,6 +192,7 @@ beforeEach(() => {
     [BASE, { id: BASE, name: 'Acme CRM', writable: false, manifest: { id: BASE, version: '1.4.0' } }],
     [PAIR, { id: PAIR, name: 'Acme CRM (custom)', writable: true, manifest: { id: PAIR, version: '0.1.0' } }],
   ]);
+  doors.list = async () => doors.listed;
   doors.ensure = vi.fn(async () => ({ packageId: PAIR, writable: true }));
 });
 afterEach(() => {
@@ -264,6 +268,43 @@ describe.each(PAGES.map((page) => [page.type, page] as const))('a customized pac
     mount(page, { overrides: OVERRIDE });
     await screen.findAllByText('Operations');
     expect(chip()).toBeNull();
+  });
+});
+
+describe('what the confirmation says of the pending draft (objectstack#42831)', () => {
+  const page = PAGES[0];
+  const DRAFT = 'Its unpublished draft is discarded first.';
+  const UNKNOWN = 'If it has an unpublished draft, that is discarded first.';
+
+  it('says nothing of a draft where there is none', async () => {
+    mount(page, { overrides: OVERRIDE });
+    const dialog = await askRestore();
+    expect(dialog).not.toHaveTextContent(DRAFT);
+    expect(dialog).not.toHaveTextContent(UNKNOWN);
+  });
+
+  it('asked while the package list is read, waits for it and says the draft goes too', async () => {
+    let answer: (listed: unknown) => void = () => {};
+    const pending = new Promise((resolve) => { answer = resolve; });
+    doors.list = () => pending;
+    mount(page, { overrides: OVERRIDE });
+    client.value.getDraft.mockResolvedValue({ item: { ...page.doc, label: 'Drafted' } });
+    fireEvent.click(await screen.findByTestId('studio-override-chip'));
+    fireEvent.click(await screen.findByTestId('studio-override-restore'));
+    expect(screen.queryByTestId('studio-restore-original-dialog')).toBeNull();
+    await act(async () => answer(doors.listed));
+    expect(await screen.findByTestId('studio-restore-original-dialog')).toHaveTextContent(DRAFT);
+    expect(client.value.getDraft).toHaveBeenCalledWith('dashboard', 'ops', { packageId: PAIR });
+  });
+
+  it.each([
+    ['the package list cannot be read', () => { doors.list = async () => { throw new Error('down'); }; }],
+    ['the list does not name the customization package', () => { doors.listed.delete(PAIR); }],
+    ['the draft cannot be read', () => { client.value.getDraft.mockRejectedValue(new Error('down')); }],
+  ])('says a draft would go where %s', async (_case, fail) => {
+    mount(page, { overrides: OVERRIDE });
+    fail();
+    expect(await askRestore()).toHaveTextContent(UNKNOWN);
   });
 });
 

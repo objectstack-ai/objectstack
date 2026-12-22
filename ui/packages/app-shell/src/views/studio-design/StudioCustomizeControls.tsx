@@ -341,6 +341,7 @@ export function StudioRestoreOriginalDialog({
   label,
   baseLabel,
   hasDraft,
+  draftUnknown = false,
   locale,
   onConfirm,
   kind = 'item',
@@ -351,6 +352,8 @@ export function StudioRestoreOriginalDialog({
   label: string;
   baseLabel: string;
   hasDraft: boolean;
+  /** The host could not read whether a draft is pending: the dialog says one would go too (objectstack#42831). */
+  draftUnknown?: boolean;
   locale: string;
   onConfirm: () => void;
   /** What is restored: an item served in the base's place, or a flow that runs in its place. */
@@ -362,13 +365,16 @@ export function StudioRestoreOriginalDialog({
     locale,
     vars,
   );
+  const draftLine = hasDraft
+    ? t('engine.studio.customize.restoreDraft', locale)
+    : draftUnknown ? t('engine.studio.customize.restoreDraftUnknown', locale) : null;
   return (
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent data-testid="studio-restore-original-dialog">
         <AlertDialogHeader>
           <AlertDialogTitle>{tFormat('engine.studio.customize.restoreConfirm', locale, vars)}</AlertDialogTitle>
           <AlertDialogDescription>
-            {hasDraft ? `${body} ${t('engine.studio.customize.restoreDraft', locale)}` : body}
+            {draftLine ? `${body} ${draftLine}` : body}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

@@ -85,7 +85,7 @@ import { AppDesignModeBanner, useAppDesignModeTarget } from './AppDesignModeLink
 import {
   PackagedItemReadOnlyBanner,
   packagedItemReadOnlyOwner,
-  packagedItemReadOnlyReason,
+  usePackagedItemReadOnlyReason,
 } from './packagedItemReadOnly.js';
 import { PAGE_HEADER_MARK, PackagedItemCustomizationMark, servedCustomizationOf } from '../PackagedItemCustomizationMark.js';
 import {
@@ -2115,14 +2115,16 @@ function MetadataResourceEditPageImpl({
   // console's design mode: under the area the page says so and links there.
   const appDesignMode = useAppDesignModeTarget(name, type === 'app' && hostReadOnly && !createMode);
   // objectstack#29148 — and none while the pending draft's read is refused.
-  // objectstack#42831 — nor on a package's item with no package bound: every
-  // write here would name none and be refused 403. Read off the binding the
-  // writes send (`readActivePackageBinding`), so the two cannot disagree.
+  // objectstack#42831 — nor on a package's item with no package bound: a save
+  // here would name none, which the server refuses (403) except for the few
+  // package-less writes `packagedItemReadOnly.tsx` lists. Read off the binding
+  // the writes send (`readActivePackageBinding`), so the two cannot disagree.
   const packagedOwner = packagedItemReadOnlyOwner({
     packaged: itemWritable && isArtifactItem && !hostReadOnly,
     binding: readActivePackageBinding(),
     layered,
   });
+  const packagedReason = usePackagedItemReadOnlyReason(packagedOwner, layered, locale);
   const canWrite = itemWritable && canAuthor && !walled && !hostReadOnly && packagedOwner === null && !draftRefused;
   // Auto-enable design mode for designer-capable types. We do this once
   // per (type,name) navigation so the user lands in the productive
@@ -3420,7 +3422,7 @@ function MetadataResourceEditPageImpl({
     if (isLocked) return [lockBannerTitle(layered?.lock, locale), lockReason].filter(Boolean).join(' ');
     if (declarationOnly) return t(`engine.catalog.declaredOnly.hint.${type}`, locale);
     if (!canAuthor) return t('engine.edit.capabilityReadOnly', locale);
-    if (packagedOwner !== null) return packagedItemReadOnlyReason(packagedOwner, locale);
+    if (packagedOwner !== null) return packagedReason;
     if (showArtifactLockedBanner) return tFormat('engine.edit.artifactLockedBanner', locale, { type });
     return tFormat('engine.edit.readOnlyTypeBanner', locale, { flag: 'OS_METADATA_WRITABLE', type });
   })();
@@ -3772,7 +3774,7 @@ function MetadataResourceEditPageImpl({
                 className="text-xs text-emerald-900 border border-emerald-300 bg-emerald-50 rounded p-3 dark:text-emerald-200 dark:border-emerald-700/50 dark:bg-emerald-950/30 flex items-center gap-3"
               >
                 <Send className="h-3.5 w-3.5 shrink-0" />
-                <span className="flex-1">{t('engine.edit.unpublishedChanges', locale)}</span>
+                <span className="flex-1">{t(canWrite ? 'engine.edit.unpublishedChanges' : 'engine.edit.unpublishedChangesReadOnly', locale)}</span>
                 {canWrite && (
                   <>
                     <Button
@@ -3864,7 +3866,9 @@ function MetadataResourceEditPageImpl({
               <PackagedItemReadOnlyBanner
                 type={type}
                 name={name}
+                member={bundleMember}
                 packageId={packagedOwner}
+                reason={packagedReason}
                 locale={locale}
               />
             )}

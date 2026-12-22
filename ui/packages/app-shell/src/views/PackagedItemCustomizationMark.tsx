@@ -47,9 +47,11 @@ export interface ServedCustomization {
 }
 
 /**
- * The customization `doc` declares of the package it is served from (`base`,
- * its `_packageId` unless the caller read it elsewhere), or `null`. An override served under any other package is not this item's own
- * mark (the rule a packaged list view's mark reads, `objectViewTitleSwitcher`).
+ * The customization `doc` declares of the package it is served from, or
+ * `null`. `base` is that package: the document's `_packageId`, unless the
+ * caller read it elsewhere. An override served under any other package is not
+ * this item's own mark (the rule a packaged list view's mark reads,
+ * `objectViewTitleSwitcher`).
  */
 export function servedCustomizationOf(
   doc: unknown,
@@ -60,10 +62,12 @@ export function servedCustomizationOf(
   return { base, basedOn: typeof overrides.basedOn === 'string' ? overrides.basedOn : '' };
 }
 
-/** The package list as listed, or `null` while it is read or when the read failed. */
-function useListedPackageManifests(): ReadonlyMap<string, ListedPackageManifest> | null {
+/** The listed package `packageId`, or `null` while the list is read, when it failed, or when it lists no such id. */
+export function useListedPackage(packageId: string | null): ListedPackageManifest | null {
   const [listed, setListed] = React.useState<ReadonlyMap<string, ListedPackageManifest> | null>(null);
+  const wanted = packageId !== null;
   React.useEffect(() => {
+    if (!wanted) return;
     let cancelled = false;
     fetchListedPackageManifests().then(
       (manifests) => {
@@ -75,8 +79,36 @@ function useListedPackageManifests(): ReadonlyMap<string, ListedPackageManifest>
     return () => {
       cancelled = true;
     };
-  }, []);
-  return listed;
+  }, [wanted]);
+  return packageId === null ? null : (listed?.get(packageId) ?? null);
+}
+
+/** What the page can say of a customization's pending draft: it has one, it has none, or neither read said. */
+type PendingDraft = 'yes' | 'no' | 'unknown';
+
+/**
+ * Whether the customization of `item` has a pending draft, looked for at the
+ * listed customization package: reading never creates one. A customized item
+ * whose package the list does not name (a read that failed, or a pair listed
+ * under another id) is `unknown`, never `no`: Restore deletes the draft it
+ * could not see.
+ */
+async function pendingDraftOf(
+  client: Pick<RestoreClient, 'getDraft'>,
+  item: { type: string; name: string; member?: string },
+  base: string,
+): Promise<PendingDraft> {
+  try {
+    const pair = listedCustomizationPairOf(await fetchListedPackageManifests(), base);
+    if (pair === null) return 'unknown';
+    const draft = await client.getDraft(item.type, item.name, {
+      packageId: pair,
+      ...(item.member ? { member: item.member } : {}),
+    });
+    return extractDraftBody(draft) ? 'yes' : 'no';
+  } catch {
+    return 'unknown';
+  }
 }
 
 /**
@@ -143,22 +175,17 @@ export function PackagedItemCustomizationMark({
 }): React.ReactElement {
   const locale = useMetadataLocale();
   const walled = useCustomizeDoorWalled();
-  const listed = useListedPackageManifests();
-  const [asking, setAsking] = React.useState<{ hasDraft: boolean } | null>(null);
+  const [asking, setAsking] = React.useState<{ draft: PendingDraft } | null>(null);
   const [busy, setBusy] = React.useState(false);
   const { base, basedOn } = customization;
-  const baseLabel = listed?.get(base)?.name ?? base;
+  const baseLabel = useListedPackage(base)?.name ?? base;
 
-  // The confirmation says a pending draft goes too, so it is looked for
-  // first, at the listed pair: reading never creates one.
+  // The confirmation says a pending draft goes too, so it is looked for first.
   const ask = async () => {
     setBusy(true);
-    const pair = listed ? listedCustomizationPairOf(listed, base) : null;
-    const draft = pair
-      ? await client.getDraft(type, name, { packageId: pair, ...(member ? { member } : {}) }).catch(() => null)
-      : null;
+    const draft = await pendingDraftOf(client, { type, name, member }, base);
     setBusy(false);
-    setAsking({ hasDraft: !!extractDraftBody(draft) });
+    setAsking({ draft });
   };
 
   const restore = async () => {
@@ -192,7 +219,8 @@ export function PackagedItemCustomizationMark({
         }}
         label={label}
         baseLabel={baseLabel}
-        hasDraft={unsavedEdit || !!asking?.hasDraft}
+        hasDraft={unsavedEdit || asking?.draft === 'yes'}
+        draftUnknown={asking?.draft === 'unknown'}
         locale={locale}
         onConfirm={() => void restore()}
       />

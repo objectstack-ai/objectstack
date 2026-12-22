@@ -1199,6 +1199,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.edit.draftDiscarded': '已丢弃 {item} 的待发布草稿',
   'engine.edit.draftPending': '存在未发布的草稿 — 保存仅写入草稿，点击"发布"使其生效。',
   'engine.edit.unpublishedChanges': '这一项有未发布的改动，可以在这里发布或放弃。',
+  'engine.edit.unpublishedChangesReadOnly': '这一项有未发布的改动。',
   'engine.edit.unpublishedPublishDirty': '保存会让这些改动和本页的修改一起生效。',
   'engine.edit.rollback': '回滚到此版本',
   'engine.edit.rollbackConfirm': '恢复版本 {version}？该历史内容将被写回作为当前已发布的覆盖层。',
@@ -1214,7 +1215,9 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.edit.lockNoDelete': '该元数据已锁定，不可删除。',
   'engine.edit.appDesignModeHint': '这个应用的菜单和页面布局在应用的设计模式中定制，在那里所做的修改会保存为本环境的定制。',
   'engine.edit.appDesignModeOpen': '在设计模式中打开',
-  'engine.edit.packagedReadOnlyHint': '此项由 {package} 提供，在这里只读。要在本部署中定制它，请在所属软件包中打开。',
+  'engine.edit.packagedReadOnlyHint': '此项由 {package} 提供，在这里只读。',
+  'engine.edit.packagedReadOnlyCustomize': '要在本部署中定制它，请在所属软件包中打开。',
+  'engine.edit.packagedReadOnlyMigrate': '本部署对它的改动是在定制归入专门的软件包之前保存的。运行 `{command}` 把改动移过去，再在所属软件包中打开它进行编辑。',
   'engine.edit.packagedReadOnlyOpen': '在所属软件包中打开',
   'engine.edit.lockUnknown':
     '该元数据已锁定，但当前控制台无法识别锁状态“{state}”——它可能来自更新版本的服务端。部分操作将被阻止。',
@@ -3816,6 +3819,7 @@ const STUDIO_ZH: Record<string, string> = {
   'engine.studio.customize.restoreBody': '本部署对「{item}」的定制会被删除，重新使用 {package} 的版本。',
   'engine.studio.customize.restoreFlowBody': '本部署对「{item}」的定制会被删除，{package} 的流程重新替它运行，启用开关保持不变。',
   'engine.studio.customize.restoreDraft': '会先丢弃它未发布的草稿。',
+  'engine.studio.customize.restoreDraftUnknown': '如果它有未发布的草稿，会先丢弃。',
   'engine.studio.customize.restoreDone': '「{item}」已恢复为 {package} 的版本',
   // objectstack#28572 — 只读基础包与其定制包合为一个界面。
   'engine.studio.customize.addedIn': '位于 {pair}',

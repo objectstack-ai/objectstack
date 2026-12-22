@@ -1354,6 +1354,8 @@ const STUDIO_EN: Record<string, string> = {
   'engine.edit.draftDiscarded': 'Draft discarded: {item}',
   'engine.edit.draftPending': 'Pending changes — save lives in a draft. Click Publish to release.',
   'engine.edit.unpublishedChanges': 'This item has unpublished changes. Publish or discard them here.',
+  // objectstack#42831 — on a read-only page, which offers neither button.
+  'engine.edit.unpublishedChangesReadOnly': 'This item has unpublished changes.',
   'engine.edit.unpublishedPublishDirty': 'Saving makes these changes live together with your edits.',
   'engine.edit.rollback': 'Rollback to this version',
   'engine.edit.rollbackConfirm': 'Restore version {version}? This writes the historical body back as the current published overlay.',
@@ -1373,8 +1375,12 @@ const STUDIO_EN: Record<string, string> = {
   // objectstack#39472 — a read-only package's app is customized in the console's design mode, which the item page links.
   'engine.edit.appDesignModeHint': 'This app’s menu and page layout are customized in the app’s design mode. Your changes there are saved as this environment’s customization.',
   'engine.edit.appDesignModeOpen': 'Open in design mode',
-  // objectstack#42831 — a package's item opened from the list across every package: nothing is saved there.
-  'engine.edit.packagedReadOnlyHint': '{package} ships this item, so it is read-only here. Open it in its package to customize it for this deployment.',
+  // objectstack#42831 — a package's item opened at an address that names no package: nothing is saved there.
+  // The second sentence is added where the package can be customized (a kernel package cannot), the third
+  // instead of it where this deployment's change is a row stored before customizations had a package.
+  'engine.edit.packagedReadOnlyHint': '{package} ships this item, so it is read-only here.',
+  'engine.edit.packagedReadOnlyCustomize': 'Open it in its package to customize it for this deployment.',
+  'engine.edit.packagedReadOnlyMigrate': 'This deployment’s change to it was saved before customizations had a package of their own. Run `{command}` to move it there, then open the item in its package to edit it.',
   'engine.edit.packagedReadOnlyOpen': 'Open in its package',
   // objectui#5024 — the headline for a lock state this console has no
   // sentence for. Reachable without any change here: `layered()` casts the
@@ -4292,6 +4298,7 @@ const STUDIO_EN: Record<string, string> = {
   'engine.studio.customize.restoreBody': 'This deployment’s customization of “{item}” is deleted, and {package}’s version is served again.',
   'engine.studio.customize.restoreFlowBody': 'This deployment’s customization of “{item}” is deleted, and {package}’s flow runs again in its place, under the same on/off switch.',
   'engine.studio.customize.restoreDraft': 'Its unpublished draft is discarded first.',
+  'engine.studio.customize.restoreDraftUnknown': 'If it has an unpublished draft, that is discarded first.',
   'engine.studio.customize.restoreDone': '“{item}” is back to {package}’s version',
   // objectstack#28572 — one surface for a read-only base and its customization package.
   'engine.studio.customize.addedIn': 'In {pair}',
