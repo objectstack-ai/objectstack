@@ -1198,9 +1198,10 @@ export interface ApprovalDecisionAdmissionInput {
 
 /**
  * A decision admission check's refusal ({@link ApprovalDecisionAdmission.check}).
- * The decision is answered `403 FORBIDDEN`, nothing is recorded and the
- * request stays as it was: pending, or `returned` for a recall from the
- * revision window.
+ * The door that was asked answers `403 FORBIDDEN` and itself records nothing:
+ * the request stays as it was, pending, or `returned` for a recall from the
+ * revision window. What a route writes around the door is on
+ * {@link ApprovalDecisionAdmission}.
  */
 export interface ApprovalDecisionRefusal {
   /**
@@ -1244,16 +1245,29 @@ export interface ApprovalDecisionRefusal {
  *   verbs reads {@link ApprovalDecisionAdmissionInput.decision} and admits a
  *   `recall` it does not mean to judge.
  * - **Refusal:** {@link check} answers an {@link ApprovalDecisionRefusal}. The
- *   decision answers `403 FORBIDDEN` with its `userMessage`; nothing is
- *   recorded, the request stays pending (a recall from the revision window:
- *   `returned`), its approvers and the approver index are unchanged, the run
- *   stays parked and no one is notified.
+ *   door that was asked answers `403 FORBIDDEN` with its `userMessage` and
+ *   itself records nothing: the request stays pending (a recall from the
+ *   revision window: `returned`), its approvers and the approver index are
+ *   unchanged, the run stays parked and the door notifies no one.
+ * - **What the routes leave behind:** the holds above are the door's
+ *   (ADR-0019, the 2026-12-20 addendum). Two routes write to the request's
+ *   own trail or token around it. The action link spends its single-use token
+ *   before it asks the door, so a refused link is used up. The SLA sweep
+ *   writes its `escalate` row before it asks; when its auto-decision is
+ *   refused, or the check throws, it writes a `comment` row that says the
+ *   automatic decision was not applied and why, then takes the `notify`
+ *   action: the pending approvers and any `escalateTo` holders are told the
+ *   SLA lapsed, and so is the submitter unless the step sets
+ *   `notifySubmitter: false`. The request stays pending. Apart from the
+ *   request, where the host runs the audit plugin, the action door's
+ *   invocation audit records a refused decision or recall as it records any
+ *   action call that ran and failed: one `action_invocation` row.
  * - **Admission:** {@link check} answers `undefined` (or `null`). Any other
  *   answer refuses — fail closed: a value that is not a refusal object
  *   (`false`, a string) refuses with no `userMessage`.
  * - **Failure:** a check that throws fails closed. Its throw reaches the
  *   caller as thrown — a throw declaring its own `status` and `code` answers
- *   them, any other a 5xx — and nothing is recorded.
+ *   them, any other a 5xx — and the door records nothing.
  * - **Sync or async:** {@link check} may return its answer or a promise of it.
  */
 export interface ApprovalDecisionAdmission {
