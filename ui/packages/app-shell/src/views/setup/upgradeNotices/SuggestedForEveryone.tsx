@@ -27,7 +27,7 @@ import { usePositionsCopy } from '../positions/positionsCopy.js';
 import { useUpgradeNoticesCopy } from './upgradeNoticesCopy.js';
 
 /** Where a suggestion is decided: the everyone position's permission sets. */
-export const EVERYONE_SETS_PATH = `${ACCESS_DIRECTORY_PATH}/${SETUP_POSITIONS_TYPE}/${EVERYONE_POSITION}/sets`;
+const EVERYONE_SETS_PATH = `${ACCESS_DIRECTORY_PATH}/${SETUP_POSITIONS_TYPE}/${EVERYONE_POSITION}/sets`;
 
 export function SuggestedForEveryone(props: {
   /** The suggestions waiting for a decision. */
