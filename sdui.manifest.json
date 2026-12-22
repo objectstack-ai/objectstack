@@ -882,7 +882,7 @@
         {
           "name": "grouping",
           "type": "object",
-          "description": "Only `grouping.fields[0].field` is read, and only as the FALLBACK for `swimlaneField`: it names the record field that splits the board into horizontal swimlanes when no `swimlaneField` is authored. An explicit `swimlaneField` wins. Every other position inside `grouping`, later `fields` entries included, is inert on this board."
+          "description": "`grouping.fields[0].field` is the FALLBACK for `swimlaneField`: it names the record field that splits the board into horizontal swimlanes when no `swimlaneField` is authored. An explicit `swimlaneField` wins. The `fields` entry that names the swimlane field also gives the swimlanes their text: its `label` is drawn beside each swimlane title, and its `nullLabel` titles the swimlane of cards with no value (default “Uncategorized”). Everything else inside `grouping` is inert on this board."
         },
         {
           "name": "conditionalFormatting",
