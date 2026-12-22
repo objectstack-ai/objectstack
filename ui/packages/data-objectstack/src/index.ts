@@ -6321,6 +6321,50 @@ export class ObjectStackAdapter<T = unknown> implements DataSource<T> {
   }
 
   /**
+   * The permission sets that grant one capability and the positions that grant
+   * one of those sets (the `DataSource` contract), from the one read that says
+   * both as they are in force: `GET /api/v1/meta/permission?include=usage`.
+   *
+   * A set the organization adjusted serves the app's original beside
+   * `_adjustment`, so an adjusted set is judged by what the server composed,
+   * and one whose adjustment cannot be read grants nothing until it is
+   * repaired. A failure, or an answer without the `items` list, rejects.
+   */
+  async listCapabilityCarriers(
+    capability: string,
+  ): Promise<{ permissionSets: Array<{ name: string; packageId?: string }>; positions: string[] }> {
+    await this.connect();
+    const result: { items?: unknown } | null | undefined = await this.client.meta.getItems('permission', { include: 'usage' });
+    if (!Array.isArray(result?.items)) {
+      throw new Error('GET /meta/permission answered without an items list');
+    }
+    const permissionSets: Array<{ name: string; packageId?: string }> = [];
+    const positions = new Set<string>();
+    for (const it of result.items as unknown[]) {
+      const item = (it ?? {}) as {
+        name?: unknown;
+        systemPermissions?: unknown;
+        _packageId?: unknown;
+        _usedByPositions?: unknown;
+        _adjustment?: { status?: unknown; composed?: { systemPermissions?: unknown } } | null;
+      };
+      if (typeof item.name !== 'string' || !item.name) continue;
+      const status = item._adjustment?.status;
+      const granted =
+        status === 'adjusted' || status === 'unreadable' ? item._adjustment?.composed?.systemPermissions : item.systemPermissions;
+      if (!Array.isArray(granted) || !granted.includes(capability)) continue;
+      permissionSets.push({
+        name: item.name,
+        ...(typeof item._packageId === 'string' && item._packageId ? { packageId: item._packageId } : {}),
+      });
+      for (const position of Array.isArray(item._usedByPositions) ? item._usedByPositions : []) {
+        if (typeof position === 'string' && position) positions.add(position);
+      }
+    }
+    return { permissionSets, positions: [...positions] };
+  }
+
+  /**
    * Get access to the underlying ObjectStack client for advanced operations.
    */
   getClient(): ObjectStackClient {
