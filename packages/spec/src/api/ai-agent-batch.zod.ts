@@ -123,16 +123,14 @@ export const AiAgentBatchPreviewSchema = lazySchema(() => z.object({
 export const AiAgentBatchStatusSchema = lazySchema(() => z.enum(['running', 'completed', 'stopped']));
 
 /**
- * Why a record of a batch failed or was skipped: a word the runs list already
- * uses, {@link AiAgentRunSkipReasonSchema} for a skipped run and
- * {@link AiAgentRunFailureReasonSchema} for a failed one, or `not_configured`,
- * spelled as {@link AiAgentBackgroundNotRunningReasonSchema} spells it. Built
- * from those two sets, so a word added to either is a word here.
+ * Why a record of a batch failed or was skipped: the word the runs list uses,
+ * {@link AiAgentRunSkipReasonSchema} for a skipped run and
+ * {@link AiAgentRunFailureReasonSchema} for a failed one. Built from those two
+ * sets, so a word added to either is a word here.
  */
 export const AiAgentBatchProblemReasonSchema = lazySchema(() => z.enum([
   ...AiAgentRunSkipReasonSchema.options,
   ...AiAgentRunFailureReasonSchema.options,
-  'not_configured',
 ]));
 
 /** One record of a batch that failed or was skipped. Its run is in the runs list of the agent. */
@@ -141,7 +139,8 @@ export const AiAgentBatchProblemSchema = lazySchema(() => z.object({
   recordId: z.string().describe('The record'),
   status: AiAgentRunStatusSchema.extract(['failed', 'skipped']).describe('How its run ended'),
   reason: AiAgentBatchProblemReasonSchema.optional().describe(
-    'Why, as one closed word a client shows in its own language; absent when the run recorded no word',
+    'Why, as one closed word a client shows in its own language; absent when the run recorded no word. The set grows '
+    + 'with the run reasons, so a client drops a word it does not know and still shows the record',
   ),
 }));
 
@@ -167,9 +166,12 @@ export const AiAgentBatchSchema = lazySchema(() => z.object({
   startedBy: z.object({
     id: z.string().describe('User id of the administrator who started it'),
     name: z.string().optional().describe('Display name, when the store resolved one'),
-  }).optional().describe('Who started the batch'),
+  }).optional().describe('Who started the batch; absent when the host has no starter on record'),
   startedAt: z.string().describe('Start time (ISO 8601)'),
-  expiresAt: z.string().describe('When the batch stops starting runs (ISO 8601); a record not started by then is skipped'),
+  expiresAt: z.string().describe(
+    'When the batch stops starting runs (ISO 8601); a record not started by then is skipped, unless an administrator '
+    + 'stopped the batch before',
+  ),
   endedAt: z.string().optional().describe('End time (ISO 8601); absent while running'),
   stoppedBy: z.object({
     id: z.string().describe('User id of the administrator who stopped it'),
@@ -180,7 +182,10 @@ export const AiAgentBatchSchema = lazySchema(() => z.object({
   ),
   done: z.number().int().nonnegative().describe('How many records the agent ran on with success'),
   failed: z.number().int().nonnegative().describe('How many records\' runs failed'),
-  skipped: z.number().int().nonnegative().describe('How many records were skipped: a check said no before the model was called'),
+  skipped: z.number().int().nonnegative().describe(
+    'How many records were skipped: a check said no before the model was called, or the host ended the batch before '
+    + 'their turn',
+  ),
   remaining: z.number().int().nonnegative().describe(
     'How many records have no ended run, the running one among them; after a stop, the ones not started, which never '
     + 'will be, and the one that was running until it ends',

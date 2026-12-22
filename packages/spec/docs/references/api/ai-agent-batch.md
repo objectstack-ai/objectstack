@@ -71,15 +71,15 @@ const result = AiAgentBatchSchema.parse(data);
 | **fields** | `string[]` | ✅ | The writeBack fields the runs write |
 | **status** | `Enum<'running' \| 'completed' \| 'stopped'>` | ✅ | running, completed or stopped |
 | **endReason** | `string` | optional | The one cause for which the host ended a completed batch early, skipping every record left: not_configured, or a word of the skip reasons (paused, no_account, budget_exhausted, agent_changed; expired when its time ran out). Absent on a batch that ran every record and on one a person stopped, which has stoppedBy. A client that does not know the word shows status alone |
-| **startedBy** | `{ id: string; name?: string }` | optional | Who started the batch |
+| **startedBy** | `{ id: string; name?: string }` | optional | Who started the batch; absent when the host has no starter on record |
 | **startedAt** | `string` | ✅ | Start time (ISO 8601) |
-| **expiresAt** | `string` | ✅ | When the batch stops starting runs (ISO 8601); a record not started by then is skipped |
+| **expiresAt** | `string` | ✅ | When the batch stops starting runs (ISO 8601); a record not started by then is skipped, unless an administrator stopped the batch before |
 | **endedAt** | `string` | optional | End time (ISO 8601); absent while running |
 | **stoppedBy** | `{ id: string; name?: string }` | optional | Who stopped the batch; absent when no one did |
 | **total** | `integer` | ✅ | How many records the batch holds, each id counted once; the sum of done, failed, skipped and remaining |
 | **done** | `integer` | ✅ | How many records the agent ran on with success |
 | **failed** | `integer` | ✅ | How many records' runs failed |
-| **skipped** | `integer` | ✅ | How many records were skipped: a check said no before the model was called |
+| **skipped** | `integer` | ✅ | How many records were skipped: a check said no before the model was called, or the host ended the batch before their turn |
 | **remaining** | `integer` | ✅ | How many records have no ended run, the running one among them; after a stop, the ones not started, which never will be, and the one that was running until it ends |
 | **running** | `integer` | ✅ | How many of the remaining records are being run now; may stay above 0 for a moment after a stop |
 | **problems** | `{ runId: string; recordId: string; status: Enum<'failed' \| 'skipped'>; reason?: Enum<'no_account' \| 'account_suspended' \| 'account_retired' \| 'agent_disabled' \| …> }[]` | optional | The records that failed or were skipped, each with its reason; never on a batch of the list |
@@ -105,7 +105,7 @@ const result = AiAgentBatchSchema.parse(data);
 | **runId** | `string` | ✅ | Id of the record's run, as the runs list holds it |
 | **recordId** | `string` | ✅ | The record |
 | **status** | `Enum<'failed' \| 'skipped'>` | ✅ | How its run ended |
-| **reason** | `Enum<'no_account' \| 'account_suspended' \| 'account_retired' \| 'agent_disabled' \| …>` | optional | Why, as one closed word a client shows in its own language; absent when the run recorded no word |
+| **reason** | `Enum<'no_account' \| 'account_suspended' \| 'account_retired' \| 'agent_disabled' \| …>` | optional | Why, as one closed word a client shows in its own language; absent when the run recorded no word. The set grows with the run reasons, so a client drops a word it does not know and still shows the record |
 
 
 ---
@@ -191,7 +191,7 @@ Allowed Values: `ROUTE_NOT_FOUND`
 | **runId** | `string` | ✅ | Id of the record's run, as the runs list holds it |
 | **recordId** | `string` | ✅ | The record |
 | **status** | `Enum<'failed' \| 'skipped'>` | ✅ | How its run ended |
-| **reason** | `Enum<'no_account' \| 'account_suspended' \| 'account_retired' \| 'agent_disabled' \| 'agent_inactive' \| 'agent_changed' \| 'paused' \| 'record_not_readable' \| … +45 more>` | optional | Why, as one closed word a client shows in its own language; absent when the run recorded no word |
+| **reason** | `Enum<'no_account' \| 'account_suspended' \| 'account_retired' \| 'agent_disabled' \| 'agent_inactive' \| 'agent_changed' \| 'paused' \| 'record_not_readable' \| … +45 more>` | optional | Why, as one closed word a client shows in its own language; absent when the run recorded no word. The set grows with the run reasons, so a client drops a word it does not know and still shows the record |
 
 ### Allowed Values: `AiAgentBatchProblem.reason`
 
@@ -215,6 +215,7 @@ Allowed Values: `ROUTE_NOT_FOUND`
 * `agent_run_cap`
 * `web_search_unavailable`
 * `check_unavailable`
+* `not_configured`
 * `limit_exceeded`
 * `rounds_exhausted`
 * `tool_repeat`
@@ -247,7 +248,6 @@ Allowed Values: `ROUTE_NOT_FOUND`
 * `run_unrecorded`
 * `interrupted_twice`
 * `not_resumed`
-* `not_configured`
 
 
 ---
@@ -276,6 +276,7 @@ Allowed Values: `ROUTE_NOT_FOUND`
 * `agent_run_cap`
 * `web_search_unavailable`
 * `check_unavailable`
+* `not_configured`
 * `limit_exceeded`
 * `rounds_exhausted`
 * `tool_repeat`
@@ -308,7 +309,6 @@ Allowed Values: `ROUTE_NOT_FOUND`
 * `run_unrecorded`
 * `interrupted_twice`
 * `not_resumed`
-* `not_configured`
 
 
 ---
@@ -375,15 +375,15 @@ Allowed Values: `ROUTE_NOT_FOUND`
 | **fields** | `string[]` | ✅ | The writeBack fields the runs write |
 | **status** | `Enum<'running' \| 'completed' \| 'stopped'>` | ✅ | running, completed or stopped |
 | **endReason** | `string` | optional | The one cause for which the host ended a completed batch early, skipping every record left: not_configured, or a word of the skip reasons (paused, no_account, budget_exhausted, agent_changed; expired when its time ran out). Absent on a batch that ran every record and on one a person stopped, which has stoppedBy. A client that does not know the word shows status alone |
-| **startedBy** | `{ id: string; name?: string }` | optional | Who started the batch |
+| **startedBy** | `{ id: string; name?: string }` | optional | Who started the batch; absent when the host has no starter on record |
 | **startedAt** | `string` | ✅ | Start time (ISO 8601) |
-| **expiresAt** | `string` | ✅ | When the batch stops starting runs (ISO 8601); a record not started by then is skipped |
+| **expiresAt** | `string` | ✅ | When the batch stops starting runs (ISO 8601); a record not started by then is skipped, unless an administrator stopped the batch before |
 | **endedAt** | `string` | optional | End time (ISO 8601); absent while running |
 | **stoppedBy** | `{ id: string; name?: string }` | optional | Who stopped the batch; absent when no one did |
 | **total** | `integer` | ✅ | How many records the batch holds, each id counted once; the sum of done, failed, skipped and remaining |
 | **done** | `integer` | ✅ | How many records the agent ran on with success |
 | **failed** | `integer` | ✅ | How many records' runs failed |
-| **skipped** | `integer` | ✅ | How many records were skipped: a check said no before the model was called |
+| **skipped** | `integer` | ✅ | How many records were skipped: a check said no before the model was called, or the host ended the batch before their turn |
 | **remaining** | `integer` | ✅ | How many records have no ended run, the running one among them; after a stop, the ones not started, which never will be, and the one that was running until it ends |
 | **running** | `integer` | ✅ | How many of the remaining records are being run now; may stay above 0 for a moment after a stop |
 

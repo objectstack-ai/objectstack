@@ -88,7 +88,6 @@ const REFUSAL_KEY: Partial<Record<AiAgentBatchRefusalReason, string>> = {
   no_write_back: 'engine.agentBatch.refusal.noWriteBack',
   object_mismatch: 'engine.agentBatch.refusal.objectMismatch',
   batch_running: 'engine.agentBatch.refusal.batchRunning',
-  not_configured: 'engine.agentBatch.reason.notConfigured',
 };
 
 /** Why the agent cannot run a batch now, in words that end a sentence. */
@@ -103,7 +102,6 @@ const isFailureReason = (reason: string): reason is AiAgentRunFailureReason =>
 
 /** Why a record of a batch failed or was skipped, in words. */
 export function batchProblemText(reason: AiAgentBatchProblemReason, locale?: string): string {
-  if (reason === 'not_configured') return tr('engine.agentBatch.reason.notConfigured', locale);
   return isFailureReason(reason) ? failureReasonText(reason, locale) : batchSkipReasonText(reason, locale);
 }
 

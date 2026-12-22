@@ -251,7 +251,7 @@ describe('AiAgentRunSchema — a background run (ADR-0165, #40917)', () => {
       'no_account', 'account_suspended', 'account_retired', 'agent_disabled', 'agent_inactive', 'agent_changed',
       'paused', 'record_not_readable', 'condition_not_met', 'field_locked', 'expired', 'same_agent', 'chain_cap',
       'rate', 'free_plan', 'no_seat', 'budget_exhausted', 'agent_run_cap', 'web_search_unavailable',
-      'check_unavailable',
+      'check_unavailable', 'not_configured',
     ]) {
       const skipped = { ...background, status: 'skipped', writeBack: 'none', skipReason };
       expect(AiAgentRunSchema.safeParse(skipped).success, skipReason).toBe(true);

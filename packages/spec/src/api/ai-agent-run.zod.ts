@@ -230,6 +230,9 @@ export const AiAgentRunTriggerSchema = lazySchema(() => z.enum(['test_panel', 'r
  *   (`AiAgentRunRefusalReasonSchema`, objectstack#41736).
  * - `check_unavailable`: a store or a quota the host must read could not be
  *   read, so the host failed closed (D3).
+ * - `not_configured`: the deployment does not serve this agent's background
+ *   runs. The word `AiAgentBackgroundNotRunningReasonSchema` has for the same
+ *   cause, and the one a batch it ends early carries as its `endReason`.
  */
 export const AiAgentRunSkipReasonSchema = lazySchema(() => z.enum([
   'no_account',
@@ -252,6 +255,7 @@ export const AiAgentRunSkipReasonSchema = lazySchema(() => z.enum([
   'agent_run_cap',
   'web_search_unavailable',
   'check_unavailable',
+  'not_configured',
 ]));
 
 /**

@@ -175,6 +175,7 @@ const SKIP_KEY: Record<AiAgentRunSkipReason, string> = {
   agent_run_cap: 'engine.agentRun.skip.agentRunCap',
   web_search_unavailable: 'engine.agentRun.skip.webSearchUnavailable',
   check_unavailable: 'engine.agentRun.skip.checkUnavailable',
+  not_configured: 'engine.agentRun.skip.notConfigured',
 };
 
 /** Why a run was skipped, in words (the cap's number is the platform's constant). */
