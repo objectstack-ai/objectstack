@@ -48,7 +48,7 @@
  * whose `live-postgres` filter selects it by name.
  */
 
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import pg from 'pg';
 
 import {
@@ -64,6 +64,7 @@ import {
 } from './notification-preference-identity-index.js';
 import {
     buildOverlayDuplicateProbeSql,
+    ensureOverlayStateIndex,
     OVERLAY_INDEX_NAMES,
     OVERLAY_PROBE_INDEX_NAMES,
     OVERLAY_TABLE,
@@ -133,6 +134,31 @@ describe.skipIf(!PG_URL)('#26630 identity indexes on a LIVE PostgreSQL', () => {
                 'unique ("organization_id", "namespace", "key", "scope", "user_id")',
         );
         expect(await constraintHolds(SYS_SETTING_TABLE, SYS_SETTING_IDENTITY_INDEX_NAME)).toBe(true);
+    };
+
+    const seedNotificationPreference = async (): Promise<void> => {
+        await client.query('DROP TABLE IF EXISTS sys_notification_preference');
+        await client.query(
+            'CREATE TABLE sys_notification_preference (id VARCHAR(64) PRIMARY KEY, ' +
+                'organization_id VARCHAR(64) NOT NULL, user_id VARCHAR(64), topic VARCHAR(255), ' +
+                'channel VARCHAR(64))',
+        );
+        await client.query(
+            `alter table "sys_notification_preference" add constraint ` +
+                `"${NOTIFICATION_PREFERENCE_IDENTITY_INDEX_NAME}" ` +
+                'unique ("organization_id", "user_id", "topic", "channel")',
+        );
+        expect(
+            await constraintHolds(NOTIFICATION_PREFERENCE_TABLE, NOTIFICATION_PREFERENCE_IDENTITY_INDEX_NAME),
+        ).toBe(true);
+    };
+
+    const seedOverlay = async (): Promise<void> => {
+        await client.query(`DROP TABLE IF EXISTS ${OVERLAY_TABLE}`);
+        await client.query(
+            `CREATE TABLE ${OVERLAY_TABLE} (id VARCHAR(64) PRIMARY KEY, type VARCHAR(255), name VARCHAR(255), ` +
+                'package_id VARCHAR(255), bundle_member VARCHAR(255), state VARCHAR(32))',
+        );
     };
 
     beforeAll(async () => {
@@ -242,22 +268,7 @@ describe.skipIf(!PG_URL)('#26630 identity indexes on a LIVE PostgreSQL', () => {
     });
 
     describe('sys_notification_preference', () => {
-        beforeEach(async () => {
-            await client.query('DROP TABLE IF EXISTS sys_notification_preference');
-            await client.query(
-                'CREATE TABLE sys_notification_preference (id VARCHAR(64) PRIMARY KEY, ' +
-                    'organization_id VARCHAR(64) NOT NULL, user_id VARCHAR(64), topic VARCHAR(255), ' +
-                    'channel VARCHAR(64))',
-            );
-            await client.query(
-                `alter table "sys_notification_preference" add constraint ` +
-                    `"${NOTIFICATION_PREFERENCE_IDENTITY_INDEX_NAME}" ` +
-                    'unique ("organization_id", "user_id", "topic", "channel")',
-            );
-            expect(
-                await constraintHolds(NOTIFICATION_PREFERENCE_TABLE, NOTIFICATION_PREFERENCE_IDENTITY_INDEX_NAME),
-            ).toBe(true);
-        });
+        beforeEach(seedNotificationPreference);
 
         const insertPreference = (id: string) =>
             client.query(
@@ -297,6 +308,60 @@ describe.skipIf(!PG_URL)('#26630 identity indexes on a LIVE PostgreSQL', () => {
             expect(rows[0].n).toBe(3);
             const [message] = logger.error.mock.calls[0]!;
             expect(message).toContain('(1 duplicated key, held by 3 rows)');
+        });
+    });
+
+    // [#42845] A server may run as a role that owns no table and may create
+    // none. Its boot asks for every index below, and each one is in place.
+    describe('a role without DDL rights, over indexes the owner already built', () => {
+        const ROLE = `os42845_${process.pid}`;
+
+        beforeAll(async () => {
+            await client.query(`CREATE ROLE ${ROLE}`);
+            await client.query(`GRANT USAGE ON SCHEMA "${SCHEMA}" TO ${ROLE}`);
+        });
+        afterEach(() => client.query('RESET ROLE'));
+        afterAll(async () => {
+            await client.query('RESET ROLE');
+            await client.query(`DROP OWNED BY ${ROLE}`);
+            await client.query(`DROP ROLE ${ROLE}`);
+        });
+
+        /** The ensurer as the owner, then as the role; every statement the role's pass sends. */
+        const asOwnerThenRole = async (ensure: (exec: IndexExec, log: ReturnType<typeof quietLogger>) => Promise<unknown>) => {
+            await ensure(exec, quietLogger());
+            await client.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA "${SCHEMA}" TO ${ROLE}`);
+            await client.query(`SET ROLE ${ROLE}`);
+            const seen: string[] = [];
+            const logger = quietLogger();
+            const result = await ensure((sql) => {
+                seen.push(sql);
+                return exec(sql);
+            }, logger);
+            return { result, seen, logger };
+        };
+
+        it.each([
+            ['sys_setting', seedSysSetting, (e: IndexExec, l: ReturnType<typeof quietLogger>) => ensureSysSettingIdentityIndex(e, l, { client: 'pg' })],
+            ['sys_notification_preference', seedNotificationPreference, (e: IndexExec, l: ReturnType<typeof quietLogger>) => ensureNotificationPreferenceIdentityIndex(e, l, { client: 'pg' })],
+            ['sys_metadata (active)', seedOverlay, (e: IndexExec, l: ReturnType<typeof quietLogger>) => ensureOverlayStateIndex(e, 'active', l, { client: 'pg' })],
+        ] as const)('%s: created, no DDL, no error line', async (_table, seed, ensure) => {
+            await seed();
+            const { result, seen, logger } = await asOwnerThenRole(ensure);
+            expect(result).toMatchObject({ status: 'created' });
+            expect(seen.filter((sql) => !/^\s*SELECT/i.test(sql))).toEqual([]);
+            expect(logger.error).not.toHaveBeenCalled();
+            expect(logger.warn).not.toHaveBeenCalled();
+        });
+
+        it('CONTROL: the same role over the declared, NULL-distinct key is refused, and says so', async () => {
+            await seedSysSetting();
+            await client.query(`GRANT SELECT ON ALL TABLES IN SCHEMA "${SCHEMA}" TO ${ROLE}`);
+            await client.query(`SET ROLE ${ROLE}`);
+            const logger = quietLogger();
+            const result = await ensureSysSettingIdentityIndex(exec, logger, { client: 'pg' });
+            expect(result.status).toBe('failed');
+            expect(logger.error).toHaveBeenCalledTimes(1);
         });
     });
 });

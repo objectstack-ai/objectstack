@@ -31,7 +31,10 @@
  *    `object`, in the recipient's language, else `fallback`; or [#42617]
  *    spelled `{ permissionSet, fallback }`, `{ position, fallback }` or
  *    `{ object, field, fallback }`, is the label of that permission set,
- *    position or field, in the recipient's language, else `fallback`; or [#36853],
+ *    position or field, in the recipient's language, else `fallback`; or
+ *    [#42617] spelled `{ key, params, fallback }`, is the catalog sentence
+ *    `key` rendered in the recipient's language with its own params, else
+ *    `fallback` ({@link NotificationSentenceParam}); or [#36853],
  *    spelled `{ list, separator }`, is a list of catalog sentences, each with
  *    its own params, every item rendered in the recipient's language (else
  *    its `fallback`) and the items joined by the separator entry, so a list
@@ -117,8 +120,10 @@ export type NotificationTextParam = NotificationScalarParam | NotificationListPa
 
 /**
  * [#36853] A value that fills one hole by itself: the text, a catalog key with
- * its `fallback`, or an object's label ({@link NotificationObjectLabelParam}).
- * A {@link NotificationListItem}'s own params take these, never a list.
+ * its `fallback`, or an object's label ({@link NotificationObjectLabelParam});
+ * or [#42617] a catalog sentence with its own params
+ * ({@link NotificationSentenceParam}). A {@link NotificationListItem}'s own
+ * params take these, never a list.
  */
 export type NotificationScalarParam =
     | string
@@ -126,7 +131,28 @@ export type NotificationScalarParam =
     | NotificationObjectLabelParam
     | NotificationPermissionSetLabelParam
     | NotificationPositionLabelParam
-    | NotificationFieldLabelParam;
+    | NotificationFieldLabelParam
+    | NotificationSentenceParam;
+
+/**
+ * [#42617] A `{{name}}` value that is a catalog sentence with holes of its
+ * own, rendered in the recipient's language: the entry `key` filled with
+ * `params`, else `fallback`. An access notice's cell (`{{object}} ×
+ * {{operation}}`) is one: the object by its label param, the operation by a
+ * catalog word, composed per recipient inside the line that quotes the cell.
+ *
+ * One level deep: a sentence's params are the scalar params that fill a hole
+ * by themselves, never a sentence nor a list. It is taken as a top-level
+ * param and as a {@link NotificationListItem}'s param.
+ */
+export interface NotificationSentenceParam {
+    /** The sentence's catalog key, e.g. `messages.securityAccessCellObject`. */
+    readonly key: string;
+    /** Values for the sentence's own `{{name}}` holes. */
+    readonly params: Readonly<Record<string, Exclude<NotificationScalarParam, NotificationSentenceParam>>>;
+    /** The sentence's text when its entry has no row in the recipient's locale. */
+    readonly fallback: string;
+}
 
 /**
  * [#36853] A `{{name}}` value that is a list read in the recipient's language:
@@ -265,6 +291,7 @@ const POSITION_LABEL_PARAM_MEMBERS: ReadonlySet<string> = new Set(['position', '
 const FIELD_LABEL_PARAM_MEMBERS: ReadonlySet<string> = new Set(['object', 'field', 'fallback']);
 const LIST_PARAM_MEMBERS: ReadonlySet<string> = new Set(['list', 'separator']);
 const LIST_ITEM_MEMBERS: ReadonlySet<string> = new Set(['key', 'params', 'fallback']);
+const SENTENCE_PARAM_MEMBERS: ReadonlySet<string> = new Set(['key', 'params', 'fallback']);
 
 /**
  * [#36853] The most items one list param holds. A list is rendered item by
@@ -323,10 +350,43 @@ function problemOf(value: unknown): string | undefined {
 
 /** The first thing wrong with `param` as a {@link NotificationScalarParam} at `at`, or `undefined`. */
 function scalarParamProblem(at: string, param: unknown): string | undefined {
+    // [#42617] A sentence with params of its own: the one shape carrying `params`.
+    if (isPlainObject(param) && 'params' in param) return sentenceParamProblem(at, param);
+    return leafParamProblem(at, param);
+}
+
+/**
+ * [#42617] The first thing wrong with `param` as a
+ * {@link NotificationSentenceParam} at `at`, or `undefined`. One level deep:
+ * each of its params is a scalar that fills a hole by itself.
+ */
+function sentenceParamProblem(at: string, param: Record<string, unknown>): string | undefined {
+    for (const member of Object.keys(param)) {
+        if (!SENTENCE_PARAM_MEMBERS.has(member)) return `${at} has an undeclared member '${member}' (declared: key, params, fallback)`;
+    }
+    if (typeof param.key !== 'string' || !CATALOG_KEY_SHAPE.test(param.key)) {
+        return `${at}.key must be a catalog key such as 'messages.mySentence' (got ${JSON.stringify(param.key)})`;
+    }
+    if (typeof param.fallback !== 'string') return `${at}.fallback must be a string`;
+    if (!isPlainObject(param.params)) return `${at}.params must be an object`;
+    for (const [name, value] of Object.entries(param.params)) {
+        if (!PARAM_NAME_SHAPE.test(name)) return `${at}.params has a name '${name}' no {{hole}} can spell`;
+        if (isPlainObject(value) && 'list' in value) return `${at}.params.${name}: a sentence param's param cannot be a list`;
+        if (isPlainObject(value) && 'params' in value) {
+            return `${at}.params.${name}: a sentence param's param cannot be a sentence (one level deep)`;
+        }
+        const problem = leafParamProblem(`${at}.params.${name}`, value);
+        if (problem !== undefined) return problem;
+    }
+    return undefined;
+}
+
+/** The first thing wrong with `param` as a scalar that fills a hole by itself (no sentence, no list), or `undefined`. */
+function leafParamProblem(at: string, param: unknown): string | undefined {
     if (typeof param === 'string') return undefined;
     if (!isPlainObject(param)) {
-        return `${at} must be a string, { key, fallback }, { object, fallback }, { permissionSet, fallback }, ` +
-            '{ position, fallback }, { object, field, fallback } or { list, separator }';
+        return `${at} must be a string, { key, fallback }, { key, params, fallback }, { object, fallback }, ` +
+            '{ permissionSet, fallback }, { position, fallback }, { object, field, fallback } or { list, separator }';
     }
     // [#42617] A set's, a position's or a field's label, each a closed shape.
     if ('permissionSet' in param) {
@@ -582,6 +642,12 @@ export class NotificationTextRenderer {
             (translation ??= { value: metaLabelTranslation(i18n, locale) }).value;
         const scalar = (param: NotificationScalarParam): string => {
             if (typeof param === 'string') return param;
+            // [#42617] A sentence with its own params, each a scalar that fills a hole by itself.
+            if ('params' in param) {
+                const own: Record<string, string> = {};
+                for (const [hole, value] of Object.entries(param.params)) own[hole] = scalar(value);
+                return lookup(i18n, param.key, locale, own) ?? param.fallback;
+            }
             // [#42617] A set's, a position's, a field's label: metadata, never `t()`.
             if ('permissionSet' in param) return securityCatalogLabel(meta(), 'permission', param.permissionSet, param.fallback) ?? param.fallback;
             if ('position' in param) return securityCatalogLabel(meta(), 'position', param.position, param.fallback) ?? param.fallback;

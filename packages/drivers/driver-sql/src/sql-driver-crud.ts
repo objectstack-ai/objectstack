@@ -32,10 +32,9 @@ import type { DriverOptions } from '@objectstack/spec/data';
 import type { DriverQuery } from '@objectstack/spec/contracts';
 import type { Knex } from 'knex';
 import { MSSQL_NEUTRAL_ORDER_SQL, mssqlWindow } from '@objectstack/core';
-import { nanoid } from 'nanoid';
 import { createHash } from 'node:crypto';
 import {
-  AUTONUMBER_COLLISION_RETRIES, DEFAULT_ID_LENGTH, SEQUENCES_TABLE, insertedRowsNotReadBackError,
+  AUTONUMBER_COLLISION_RETRIES, SEQUENCES_TABLE, insertedRowsNotReadBackError,
   isUnresolvableColumnError,
 } from './sql-driver-top-level.js';
 import type { SqlDriver } from './sql-driver.js';
@@ -44,6 +43,7 @@ import { StandardErrorCode } from '@objectstack/spec/api';
 import { latestPerDirectiveOf, latestPerIdSubquery } from './sql-driver-latest-per.js';
 import { primeFixedReadLeafKeyTypes } from './fixed-read-leaf-key-type.js';
 import { writeValueRefusal } from './sql-driver-value-refusal.js';
+import { assignInsertKey, insertKeySource, insertLearningKeys } from './sql-driver-federated-key.js';
 import { instantColumnsRetyped, orderAtPresentedInstant, presentedInstantColumns } from './sql-driver-instant-order.js';
 
 /**
@@ -357,7 +357,8 @@ export class CrudFacet {
     if (_id !== undefined && toInsert.id === undefined) {
       toInsert.id = _id;
     } else if (toInsert.id === undefined) {
-      toInsert.id = nanoid(DEFAULT_ID_LENGTH);
+      // [#42787] In the form the key column holds: see `sql-driver-federated-key.ts`.
+      assignInsertKey(toInsert, await insertKeySource(this, object, options));
     }
 
     this.auditMissingTenant(object, 'create', options, [toInsert]);
@@ -399,7 +400,7 @@ export class CrudFacet {
             : builder.insert(formatted).returning('*'));
           return this.formatOutput(object, result[0]);
         }
-        await builder.insert(formatted);
+        await insertLearningKeys(builder, this.remoteColumn(object, 'id', 'id'), [toInsert], [formatted]);
       } catch (error) {
         // #11627: on a table whose UNIQUE index is carried by a hash shadow,
         // `ER_DUP_ENTRY` quotes a binary digest and names the shadow index, so
@@ -457,11 +458,13 @@ export class CrudFacet {
    * # The read key: the written id, which this driver always holds
    *
    * Every row reaches the INSERT carrying the id this driver gave it: the
-   * caller's `id`, else its `_id`, else a nanoid minted in `create` /
-   * `bulkCreate` before the statement is built. The id is never asked of the
-   * database, so no insert id is read: the managed `id` column is a
-   * `varchar(255)` PRIMARY KEY with no AUTO_INCREMENT, and the insert id
-   * MySQL reports for it is `0`. The column is resolved through
+   * caller's `id`, else its `_id`, else one minted in `create` /
+   * `bulkCreate` before the statement is built. The one exception is an
+   * imported Oracle table whose numeric key the database makes: its INSERT
+   * names no id and answers the one made, which is the written id here
+   * (`insertLearningKeys`, #42787). MySQL's insert id is never read: the
+   * managed `id` column is a `varchar(255)` PRIMARY KEY with no
+   * AUTO_INCREMENT, and MySQL reports `0` for it. The column is resolved through
    * {@link remoteColumn}, so an external object whose `columnMap` renames
    * `id` is read by its physical column, as its INSERT was written.
    *

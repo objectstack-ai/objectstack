@@ -7,8 +7,13 @@ import { defineDataset } from '@objectstack/spec/ui';
  *
  * The single semantic source of truth for pipeline metrics. The Pipeline
  * dashboard binds every widget to this dataset and selects measures BY NAME
- * (`total_amount`, `avg_amount`, `opp_count`) so "pipeline revenue" means the
- * same thing on every tile. Single-object dataset (no `include`).
+ * (`total_amount`, `open_pipeline`, `avg_amount`, `opp_count`) so "pipeline
+ * revenue" means the same thing on every tile. Single-object dataset (no
+ * `include`).
+ *
+ * A number people ask for by name is a measure, with its own `filter` when it
+ * counts only some records (`open_pipeline`). A filter on the tile alone would
+ * give the tile a number that nobody can look up or query by that name.
  */
 export const OpportunityDataset = defineDataset({
   name: 'crm_opportunity_metrics',
@@ -81,9 +86,21 @@ export const OpportunityDataset = defineDataset({
       format: '0,0',
       description:
         'The sum of the Amount of every opportunity at every stage, open, won and lost alike, so it is neither '
-        + 'the open pipeline nor booked revenue. Open pipeline is this total narrowed to the three open stages; '
-        + 'won revenue is it narrowed to Closed Won.',
+        + 'the open pipeline nor booked revenue. The open pipeline is its own measure, Open Pipeline; '
+        + 'won revenue is this total narrowed to Closed Won.',
       synonyms: ['deal value', 'opportunity amount', '商机金额', '金额合计'],
+    },
+    {
+      name: 'open_pipeline',
+      label: 'Open Pipeline',
+      aggregate: 'sum',
+      field: 'amount',
+      filter: { stage: { $nin: ['closed_won', 'closed_lost'] } },
+      format: '0,0',
+      description:
+        'The sum of the Amount of every open opportunity: those still in Prospecting, Qualification or Proposal. '
+        + 'Won and lost deals are left out. It is not weighted by the chance of winning.',
+      synonyms: ['total pipeline', 'pipeline value', 'pipeline amount', '在途商机总额', '在途商机金额', '漏斗金额'],
     },
     {
       name: 'avg_amount',

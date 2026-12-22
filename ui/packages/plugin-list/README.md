@@ -32,7 +32,12 @@ The toolbar and cell renderers are tuned for low visual noise on dense tables:
   button per control instead (objectui#12423).
 - **Flat user-filter pills**: `userFilters` (dropdown mode) render as ghost
   text + count. Active state is shown via `text-foreground font-medium`
-  rather than a filled / bordered pill.
+  rather than a filled / bordered pill. A field with `showCount` lists each
+  option's record count over the whole filtered set, as if the field itself
+  had no choice made. The counts are asked of the data source
+  (`queryGroupHeaders`), never taken from the page on screen: while they load,
+  when the read fails, over a source without that method, and on a
+  multi-value field, no count is shown.
 - **Quiet active state for tool buttons**: filter / group / sort / color /
   density / search no longer paint a `bg-primary/10 border` block when
   active — they switch to `text-foreground font-medium` and rely on the

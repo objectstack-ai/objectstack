@@ -539,6 +539,29 @@ describe('[#41795] who sees records by default, set through the default visibili
     expect(within(cell('crm_opportunity')).queryByTestId('access-overview-owd-restore')).toBeNull();
   });
 
+  it('[objectstack#42406] read → read/write names editing on the restore label and on the confirm, never seeing', async () => {
+    fakeDoor([
+      { ...SEED[0]!, effective: 'public_read', adjusted: true },
+      { ...SEED[1]!, effective: 'public_read', adjusted: true },
+      ...SEED.slice(2),
+    ]);
+    await openPage();
+    const restore = within(cell('crm_opportunity')).getByTestId('access-overview-owd-restore');
+    expect(restore.getAttribute('data-widens')).toBe('true');
+    expect(restore).toHaveTextContent(/^恢复应用默认（更多成员能修改这些记录）$/);
+    const dialog = await change('crm_account', 'public_read_write');
+    const confirm = within(dialog).getByTestId('owd-confirm');
+    expect(confirm).toHaveTextContent(/^我确认放宽：更多成员能修改这些记录$/);
+    expect(dialog).not.toHaveTextContent('更多成员会看到这些记录');
+  });
+
+  it('[objectstack#42406] private → read/write still names seeing on the confirm', async () => {
+    fakeDoor(SEED);
+    await openPage();
+    const dialog = await change('showcase_contact', 'public_read_write');
+    expect(within(dialog).getByTestId('owd-confirm')).toHaveTextContent(/^我确认放宽：更多成员会看到这些记录$/);
+  });
+
   it('S4: 客户 → 所有人能看 is a tightening and saves without a confirm', async () => {
     fakeDoor(SEED);
     await openPage();
@@ -563,6 +586,7 @@ describe('[#41795] who sees records by default, set through the default visibili
     expect(said).toHaveTextContent('外部成员和访客不受这次放宽影响。');
     const save = within(dialog).getByTestId('owd-save');
     expect(save).toBeDisabled();
+    expect(within(dialog).getByTestId('owd-confirm')).toHaveTextContent(/^我确认放宽：更多成员会看到这些记录$/);
     fireEvent.click(within(within(dialog).getByTestId('owd-confirm')).getByRole('checkbox'));
     expect(save).toBeEnabled();
     fireEvent.click(save);
@@ -605,6 +629,8 @@ describe('[#41795] who sees records by default, set through the default visibili
     fakeDoor([{ ...SEED[2]!, effective: 'public_read_write', adjusted: true }, ...SEED.filter((e) => e.object !== 'showcase_contact')]);
     await openPage();
     const dialog = await change('showcase_contact', 'public_read');
+    // Wider than the app's `private` only: the confirm is judged against the app's value, and names seeing.
+    expect(within(dialog).getByTestId('owd-confirm')).toHaveTextContent(/^我确认放宽：更多成员会看到这些记录$/);
     fireEvent.click(within(within(dialog).getByTestId('owd-confirm')).getByRole('checkbox'));
     fireEvent.click(within(dialog).getByTestId('owd-save'));
     await waitFor(() => expect(screen.queryByTestId('owd-dialog')).toBeNull());

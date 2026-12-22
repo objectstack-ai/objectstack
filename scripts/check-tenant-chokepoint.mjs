@@ -264,6 +264,7 @@ const DECLARED_WATCH_HINTS = [
   'packages/drivers/driver-sql/src/sql-driver-deferred-ddl.ts',
   'packages/drivers/driver-sql/src/sql-driver-distinct.ts',
   'packages/drivers/driver-sql/src/sql-driver-facet-hosts.ts',
+  'packages/drivers/driver-sql/src/sql-driver-federated-key.ts',
   'packages/drivers/driver-sql/src/sql-driver-field-mapping.ts',
   'packages/drivers/driver-sql/src/sql-driver-filter-helpers.ts',
   'packages/drivers/driver-sql/src/sql-driver-in-list-ceiling.ts',

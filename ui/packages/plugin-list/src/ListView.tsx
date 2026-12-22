@@ -37,7 +37,8 @@ import {
   PHONE_CHIP_ACTIVE,
   type ListPhonePanels,
 } from './phone/PhoneListPanels';
-import { UserFilters, type UserFiltersHandle } from './UserFilters';
+import { UserFilters, countedFilterFields, type UserFiltersHandle } from './UserFilters';
+import { useUserFilterCounts } from './userFilterCounts';
 import { ConditionChipRow, SortPanel } from './conditions/ListConditionControls';
 import {
   TOOLBAR_ROW,
@@ -1241,6 +1242,9 @@ function mergeEffectiveFilterSources(
     ...queueSittingConditions.map((c) => [...c]),
   );
 }
+
+/** No chip draws a count, so none is asked. */
+const NO_COUNTED_FIELDS: readonly string[] = [];
 
 /** One condition of the "In a queue" filter, in the filter AST's triple form. */
 export type QueueSittingCondition = readonly [field: string, operator: string, value: boolean];
@@ -4108,7 +4112,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
    *
    * ⛔ Nor does suppressing the bar make this component's query dead: `data`
    * still gates the loading skeleton and the load-error panel (so it decides
-   * whether the chart mounts at all), feeds `UserFilters`' option counts, and
+   * whether the chart mounts at all) and
    * is what the client-side CSV/JSON export writes out. Measured with the paged
    * response delayed: while it was in flight the skeleton was up and the chart
    * had 0 rows, though its own unbounded response had already arrived.
@@ -4133,7 +4137,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
    * lane for its first page and its count (`lanePaging` on `ObjectKanban`),
    * under the same effective filter, search and sort this component would have
    * sent. The window this component still fetches feeds what it always fed
-   * besides the board — the empty state, the export, the filter option counts —
+   * besides the board — the empty state and the export —
    * and its total is the record count the footer shows for the board.
    *
    * Only where the lanes are known before the query — the lane field's options
@@ -4364,7 +4368,7 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
     // [objectui#10881] A grouped grid this data source cannot count is refused
     // before it is mounted (`groupingNeedsHeaderQuery`), so no window is
     // fetched for it, and none held: the rows of an earlier query would
-    // otherwise still feed the filter option counts and the client export.
+    // otherwise still feed the client export.
     if (groupingNeedsHeaderQuery) {
       setData([]);
       setLoading(false);
@@ -7310,6 +7314,28 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
   // are the reader's filter, so the empty state's "Clear filters" counts them;
   // preset tabs are the view's presets and are not cleared.
   const userFilterBarShown = listChromeShown && !!filterElements && toolbarFlags.showUserFilters;
+  // objectstack#42833 — the chips' `showCount` counts, over the whole filtered
+  // set and never the page in `data`. Rows handed in whole (`inlineRows`) are
+  // the set, so the bar counts those itself.
+  const countedFields = userFilterBarShown && !inlineRows && objectDefLoaded
+    ? countedFilterFields(filterElements, objectDef).filter((field) =>
+        !queryDropFields.has(field) && canReadField(perms, schema.objectName, field))
+    : NO_COUNTED_FIELDS;
+  const userFilterCounts = useUserFilterCounts({
+    dataSource,
+    objectName: schema.objectName,
+    fields: countedFields,
+    filterWithout: (field) => buildEffectiveFilter(
+      authoredFilter,
+      appliedFilters,
+      appliedUserFilterConditions.filter((condition) => !Array.isArray(condition) || condition[0] !== field),
+      appliedQueueSittingConditions,
+      queryDropFields,
+    ),
+    search: searchTerm,
+    searchFields: searchFieldsSent,
+    reloadKey: `${refreshKey}:${String(schema.refreshTrigger ?? '')}`,
+  });
   const userFilterChipsClearable =
     userFilterBarShown && filterElements?.element !== 'tabs' && appliedUserFilterConditions.length > 0;
   // The records the query matched, once a load settles: the server's total, or
@@ -7982,7 +8008,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                     config={filterElements}
                     objectDef={objectDef}
                     objectDefPending={!objectDefLoaded}
-                    data={data}
+                    data={inlineRows ? data : undefined}
+                    optionCounts={inlineRows ? undefined : userFilterCounts}
                     onFilterChange={setUserFilterConditions}
                     maxVisible={3}
                     initialSelections={userFilterSelections}
@@ -8088,7 +8115,8 @@ export const ListView = React.forwardRef<ListViewHandle, ListViewProps>(({
                   config={filterElements}
                   objectDef={objectDef}
                   objectDefPending={!objectDefLoaded}
-                  data={data}
+                  data={inlineRows ? data : undefined}
+                  optionCounts={inlineRows ? undefined : userFilterCounts}
                   onFilterChange={setUserFilterConditions}
                   maxVisible={3}
                   initialSelections={userFilterSelections}

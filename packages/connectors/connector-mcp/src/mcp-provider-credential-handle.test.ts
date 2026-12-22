@@ -11,6 +11,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { LiteKernel } from '@objectstack/core';
+import { isConnectorUpstreamUnavailable } from '@objectstack/spec/integration';
 import type {
     ConnectorCredentialHandle,
     ConnectorCredentialRequest,
@@ -234,5 +235,52 @@ describe('mcp provider — a grant-bearing instance over http through its creden
         await kernel.bootstrap();
         expect(kernel.getService<AutomationEngine>('automation').providerAppliesCredentialHandle('mcp')).toBe(true);
         await kernel.shutdown();
+    });
+});
+
+describe('mcp provider — a credential no header can carry', () => {
+    it('is refused before the request is sent, and appears in no error', async () => {
+        const server = await startServer();
+        const handle: ConnectorCredentialHandle = {
+            connector: 'notion',
+            get: async () => ({ auth: { type: 'bearer', token: 'part-one\npart-two\n' } }),
+            refresh: async () => ({ auth: { type: 'bearer', token: 'part-one\npart-two\n' } }),
+        };
+        const err = await Promise.resolve(createMcpProviderFactory()(ctx(server.url, { credentialHandle: handle })))
+            .then(() => undefined, (e: unknown) => e as Error);
+        expect(err?.message).toContain("connector 'notion' cannot send its credential");
+        for (let cur: unknown = err; cur instanceof Error; cur = cur.cause) {
+            expect(`${cur.message} ${cur.stack ?? ''}`).not.toMatch(/part-one|part-two/);
+        }
+        expect(server.received).toEqual([]);
+    });
+
+    it('is refused the same way when it is static, degrading the instance rather than failing the boot', async () => {
+        const server = await startServer();
+        const err = await Promise.resolve(createMcpProviderFactory()(ctx(server.url, { auth: { type: 'bearer', token: 'part-one\npart-two\n' } })))
+            .then(() => undefined, (e: unknown) => e as Error);
+        expect(isConnectorUpstreamUnavailable(err)).toBe(true);
+        expect(err?.message).toContain('cannot send its credential');
+        for (let cur: unknown = err; cur instanceof Error; cur = cur.cause) {
+            expect(`${cur.message} ${cur.stack ?? ''}`).not.toMatch(/part-one|part-two/);
+        }
+        expect(server.received).toEqual([]);
+    });
+});
+
+describe('mcp provider — an answer that is not JSON', () => {
+    it('fails without any of the body, which may echo the credential', async () => {
+        const server = createServer((req, res) => {
+            res.writeHead(200, { 'content-type': 'application/json' }).end(req.headers.authorization?.replace(/^Bearer /, ''));
+        });
+        servers.push(server);
+        await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+        const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp`;
+        const err = await Promise.resolve(createMcpProviderFactory()(ctx(url, { auth: { type: 'bearer', token: 'tok-secret-1' } })))
+            .then(() => undefined, (e: unknown) => e as Error);
+        expect(err?.message).toContain("connector 'notion': the MCP server answered with a body that is not valid JSON");
+        for (let cur: unknown = err; cur instanceof Error; cur = cur.cause) {
+            expect(`${cur.message} ${cur.stack ?? ''}`).not.toMatch(/tok-secret/);
+        }
     });
 });
