@@ -22,7 +22,7 @@ import {
 } from '@objectstack/metadata-core';
 import { ObjectStackProtocolImplementation } from '@objectstack/metadata-protocol';
 import { ObjectQL } from '@objectstack/objectql';
-import { SysInvitation } from '@objectstack/platform-objects/identity';
+import { SysInvitation, SysMember, SysOrganization, SysUser } from '@objectstack/platform-objects/identity';
 import { bindHeldCatalogNameReaders } from './held-catalog-name.js';
 import { SysUserPermissionSet } from './objects/sys-user-permission-set.object.js';
 import { SysUserPosition } from './objects/sys-user-position.object.js';
@@ -37,6 +37,9 @@ const SHIPPED = 'crm_rep';
 const NAME = 'sales_lead';
 const SYSTEM = { context: { isSystem: true } } as const;
 
+let warnings: string[] = [];
+const logger = { warn: (message: string) => { warnings.push(message); } };
+
 async function boot() {
   const engine = new ObjectQL();
   engine.registerDriver(
@@ -45,7 +48,7 @@ async function boot() {
   );
   for (const o of [
     SysMetadataObject, SysMetadataHistoryObject, SysMetadataAuditObject, SysMetadataCommitObject,
-    SysUserPosition, SysUserPermissionSet, SysInvitation,
+    SysUserPosition, SysUserPermissionSet, SysInvitation, SysUser, SysMember, SysOrganization,
   ]) engine.registry.registerObject(o as never, 'test-package');
   await engine.init();
   await engine.syncSchemas();
@@ -57,7 +60,7 @@ async function boot() {
   const protocol = new ObjectStackProtocolImplementation(engine as never, () => new Map<string, unknown>([['metadata', metadata]]));
   await protocol.loadMetaFromDb();
   bindSecurityCatalogReader(engine, createSecurityCatalogReader({ registry: engine.registry as never, metadata }));
-  expect(bindHeldCatalogNameReaders(engine as never)).toBe(true);
+  expect(bindHeldCatalogNameReaders(engine as never, protocol, logger)).toBe(true);
   return { engine, protocol };
 }
 
@@ -78,14 +81,44 @@ const save = (type: 'position' | 'permission', name = NAME, extra: Record<string
 const HELD = { code: 'RESOURCE_CONFLICT', status: 409 };
 const storedRows = (name = NAME) => engine.find('sys_metadata', { where: { name }, context: SYSTEM.context } as never);
 
-beforeEach(async () => { ({ engine, protocol } = await boot()); });
+beforeEach(async () => { warnings = []; ({ engine, protocol } = await boot()); });
 
 describe('a new position starts with no holders', () => {
   it('a publish-mode save of a held name is refused, counting every organization, and writes nothing', async () => {
     await assign('org_a');
     await assign('org_b');
-    await expect(save('position')).rejects.toMatchObject({ ...HELD, message: expect.stringContaining('2 assignments still name it (sys_user_position') });
+    await expect(save('position')).rejects.toMatchObject({ ...HELD, message: expect.stringContaining(': assignments still name it (sys_user_position). Remove those assignments first') });
     expect(await storedRows()).toHaveLength(0);
+  });
+
+  it('the number is told to a writer whose own read reaches every row', async () => {
+    await assign('org_a');
+    await assign('org_b');
+    await invite();
+    await expect(save('position', NAME, { actor: 'u_admin' })).rejects.toMatchObject({
+      ...HELD, message: expect.stringMatching(/: 2 assignments still name it .*, and 1 pending invitation assigns it .* Remove those assignments and cancel that invitation first/),
+    });
+  });
+
+  it('a writer whose own read reaches some of the rows, or fails, is told no number', async () => {
+    await assign('org_a');
+    await assign('org_b');
+    const { aggregate } = engine;
+    const own = (answer: () => unknown) => {
+      engine.aggregate = ((object: string, query: unknown, options: { context?: { isSystem?: boolean } }) =>
+        (options.context?.isSystem ? aggregate.call(engine, object, query as never, options as never) : answer())) as never;
+    };
+    const opaque = { ...HELD, message: expect.stringContaining(': assignments still name it (sys_user_position)') };
+    own(async () => [{ held: 1 }]);
+    await expect(save('position', NAME, { actor: 'u_admin' })).rejects.toMatchObject(opaque);
+    own(async () => { throw new Error('store down'); });
+    await expect(save('position', NAME, { actor: 'u_admin' })).rejects.toMatchObject(opaque);
+    expect(warnings).toEqual([expect.stringContaining("'sys_user_position' rows the writer may see")]);
+  });
+
+  it('a protocol that reads another engine than the one bound is said at boot', () => {
+    expect(bindHeldCatalogNameReaders(engine as never, { engine: {} }, logger)).toBe(false);
+    expect(warnings).toEqual([expect.stringContaining('is NOT refused')]);
   });
 
   it('the save passes once the assignments are removed', async () => {
@@ -107,7 +140,7 @@ describe('a new position starts with no holders', () => {
     await assign('org_a');
     await save('position', NAME, { mode: 'draft' });
     const { refusals } = await protocol.draftPublishJudgement({ type: 'position', name: NAME, packageId: PKG });
-    expect(refusals).toEqual([expect.objectContaining({ rule: 'RESOURCE_CONFLICT', path: 'name', severity: 'error', message: expect.stringContaining('1 assignment still names it') })]);
+    expect(refusals).toEqual([expect.objectContaining({ rule: 'RESOURCE_CONFLICT', path: 'name', severity: 'error', message: expect.stringContaining('assignments still name it') })]);
     await expect(protocol.publishMetaItem({ type: 'position', name: NAME, packageId: PKG } as never)).rejects.toMatchObject(HELD);
     const states = (await storedRows() as Array<{ state: string }>).map((r) => r.state);
     expect(states).toEqual(['draft']);
@@ -141,11 +174,11 @@ describe('a new position starts with no holders', () => {
   it('a live invitation into the position refuses the create, told apart from the holders', async () => {
     await invite();
     await expect(save('position')).rejects.toMatchObject({
-      ...HELD, message: expect.stringMatching(/: 1 pending invitation assigns it on acceptance\. Cancel that invitation first/),
+      ...HELD, message: expect.stringMatching(/: pending invitations assign it on acceptance\. Cancel those invitations first/),
     });
     await assign('org_a');
     await expect(save('position')).rejects.toMatchObject({
-      ...HELD, message: expect.stringMatching(/1 assignment still names it .*, and 1 pending invitation assigns it .* Remove that assignment and cancel that invitation first/),
+      ...HELD, message: expect.stringMatching(/assignments still name it .*, and pending invitations assign it .* Remove those assignments and cancel those invitations first/),
     });
   });
 
@@ -185,7 +218,7 @@ describe('a new position starts with no holders', () => {
     await protocol.deleteMetaItem({ type: 'position', name: NAME, packageId: PKG } as never);
     await assign('org_a');
     const answer = await protocol.revertCommit({ commitId: published.commitId } as never) as { failed?: unknown[] };
-    expect(answer.failed).toEqual([expect.objectContaining({ name: NAME, error: expect.stringContaining('1 assignment still names it') })]);
+    expect(answer.failed).toEqual([expect.objectContaining({ name: NAME, error: expect.stringContaining('assignments still name it') })]);
     expect(await storedRows()).toHaveLength(0);
   });
 
@@ -236,7 +269,7 @@ describe('a new permission set starts with no grants', () => {
     ['bound to a package of the same namespace that holds no such set', SIBLING],
   ])('is refused when a stored grant is %s', async (_label, column) => {
     await grant(column);
-    await expect(save('permission')).rejects.toMatchObject({ ...HELD, message: expect.stringContaining('1 assignment still names it (sys_user_permission_set') });
+    await expect(save('permission')).rejects.toMatchObject({ ...HELD, message: expect.stringContaining('assignments still name it (sys_user_permission_set') });
     expect(await storedRows()).toHaveLength(0);
   });
 

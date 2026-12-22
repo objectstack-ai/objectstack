@@ -37,9 +37,12 @@
  *
  * ## What is not judged
  *
- *  - an application's install, uninstall and upgrade, which declare
- *    definitions through the package registry or the `package-unmanaged-import`
- *    face;
+ *  - an application's install, uninstall and upgrade. The maintainer's rule of
+ *    2026-12-21: installing an app, managed or as an editable copy, is not
+ *    judged. A managed install declares its definitions through the package
+ *    registry; the editable copy saves the app's items through the save door on
+ *    the `package-unmanaged-import` face, which the import states and no
+ *    request body reaches;
  *  - a write that carries a definition over rather than creating one: a
  *    package move-in, which removes the item and saves it into its package in
  *    one step (`carriesDefinitionOver`), and the organization-ownership
@@ -52,10 +55,13 @@
  *
  * `RESOURCE_CONFLICT` / 409: the body is valid, and the stored rows are what it
  * conflicts with, so the same save passes once they are removed. The sentence
- * gives the count, the object and both ways on, then the holders the writer may
+ * names the object and both ways on, then the holders the writer may
  * read, up to {@link NAMED_HOLDERS_CAP}: no list in Setup starts from a name no
  * definition carries. The holders come last because a 4xx message crosses the
- * REST boundary bounded at 500 characters with its tail truncated.
+ * REST boundary bounded at 500 characters with its tail truncated. The number
+ * is told only to a writer whose own read reaches every counted row, the rule
+ * the engine's `DELETE_RESTRICTED` follows; anyone else, and the draft verdict,
+ * which knows no reader, is told that assignments still name it.
  */
 
 import { catalogNameHolderReaderOf, type CatalogNameHolders } from '@objectstack/core';
@@ -71,7 +77,7 @@ export interface HeldNameWrite {
 
 export type HeldNameRefusal = Error & { code: 'RESOURCE_CONFLICT'; status: 409 };
 
-/** How many holders the refusal names before it counts the rest. */
+/** The most holders the refusal names. */
 export const NAMED_HOLDERS_CAP = 5;
 
 /** The longest display name the refusal prints, so five of them fit the bounded message. */
@@ -86,13 +92,11 @@ export function isHeldNameExemptWrite(request: HeldNameWrite): boolean {
         || request.packagelessCreateProvenance === 'organization-ownership-ceremony';
 }
 
-/** ` Held by A, B and 3 more.`, or nothing when the writer may read none of them. */
+/** ` Holders include A, B.`, or nothing when the writer may read none of them. People, not rows: one person can hold several. */
 function heldBy(held: CatalogNameHolders): string {
     const named = (held.visibleHolders ?? []).slice(0, NAMED_HOLDERS_CAP)
         .map((label) => (label.length > HOLDER_NAME_MAX ? `${label.slice(0, HOLDER_NAME_MAX - 1)}…` : label));
-    if (named.length === 0) return '';
-    const more = held.count - named.length;
-    return more > 0 ? ` Held by ${named.join(', ')} and ${more} more.` : ` Held by ${named.join(', ')}.`;
+    return named.length === 0 ? '' : ` Holders include ${named.join(', ')}.`;
 }
 
 /** The protocol members this judge reads. */
@@ -135,12 +139,16 @@ export async function heldNameCreateRefusal(
     const why: string[] = [];
     const first: string[] = [];
     if (held.count > 0) {
-        why.push(`${held.count === 1 ? '1 assignment still names' : `${held.count} assignments still name`} it (${held.object}, every organization counted)`);
-        first.push(`remove ${held.count === 1 ? 'that assignment' : 'those assignments'}`);
+        const one = held.countDisclosable === true && held.count === 1;
+        const many = held.countDisclosable === true ? `${held.count} assignments` : 'assignments';
+        why.push(`${one ? '1 assignment still names' : `${many} still name`} it (${held.object})`);
+        first.push(`remove ${one ? 'that assignment' : 'those assignments'}`);
     }
     if (invited > 0) {
-        why.push(`${invited === 1 ? '1 pending invitation assigns' : `${invited} pending invitations assign`} it on acceptance`);
-        first.push(`cancel ${invited === 1 ? 'that invitation' : 'those invitations'}`);
+        const one = held.pendingInvitationsDisclosable === true && invited === 1;
+        const many = held.pendingInvitationsDisclosable === true ? `${invited} pending invitations` : 'pending invitations';
+        why.push(`${one ? '1 pending invitation assigns' : `${many} assign`} it on acceptance`);
+        first.push(`cancel ${one ? 'that invitation' : 'those invitations'}`);
     }
     const remedy = first.join(' and ');
     return Object.assign(new Error(

@@ -17,15 +17,23 @@
 export interface CatalogNameHolders {
   /** How many rows carry the name, across every organization. */
   readonly count: number;
+  /**
+   * The ACTOR's own read reaches every counted row, so the refusal may tell the
+   * number. Absent or `false`: the refusal says that assignments name it, and
+   * no number.
+   */
+  readonly countDisclosable?: boolean;
   /** The object that stores them. */
   readonly object: string;
   /**
    * The display names of holders the ACTOR may read, for the refusal to name.
-   * A holder the actor cannot read is counted and never named.
+   * A holder the actor cannot read is never named.
    */
   readonly visibleHolders?: readonly string[];
   /** Invitations that would store such a row when accepted, told apart from the holders. */
   readonly pendingInvitations?: number;
+  /** As {@link countDisclosable}, for {@link pendingInvitations}. */
+  readonly pendingInvitationsDisclosable?: boolean;
 }
 
 /** The definition about to be created. */

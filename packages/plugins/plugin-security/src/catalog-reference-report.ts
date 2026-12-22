@@ -766,7 +766,7 @@ function logReport(report: CatalogReferenceReport, logger?: CatalogReferenceRepo
       `[security] ${grants.count} ${GRANT_OBJECT} grant(s) name a permission set the security catalog does not ` +
         'resolve at this boot (ADR-0131 D4), so each confers nothing, while Setup still lists it. Nothing was ' +
         'changed. Fix: remove the grants, or install again the package that declared the permission set. A new ' +
-        'environment definition of the name is refused while they stand.' +
+        'environment definition that these grants would read is refused while they stand.' +
         (refused.length > 0
           ? ' A grant listed under refusals names a set that is held, but the catalog refuses the reading the grant ' +
             'asks for — more than one holder, and none named (ADR-0150 D3) — so installing it again changes nothing: ' +

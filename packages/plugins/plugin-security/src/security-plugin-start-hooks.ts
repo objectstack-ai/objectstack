@@ -338,7 +338,7 @@ export function registerStartHooks(
         registerPositionAgentCeilingGate(protocol);
         // A new position or permission set starts with no holders: the count
         // the metadata door refuses such a create by (`held-catalog-name.ts`).
-        bindHeldCatalogNameReaders(ql);
+        bindHeldCatalogNameReaders(ql, protocol, ctx.logger);
         // [commit 5619aace3 — maintainer ruling 2026-08-25, option B] The packaged-
         // permission-set lock's METADATA-door registration: the same
         // classifier and error classes the data door runs

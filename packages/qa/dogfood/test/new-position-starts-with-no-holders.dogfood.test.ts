@@ -7,8 +7,9 @@
 // claim the server's own exemptions, and a package move-in, which carries an
 // existing definition over, keeps its holders.
 //
-// The refusal names the holders its writer may read and counts the rest: the
-// same write made in the name of an ordinary member names nobody.
+// The refusal tells the number to a writer whose own read reaches every row, and
+// names the holders it reaches: the same write made in the name of an ordinary
+// member tells neither.
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { VerifyStack } from '@objectstack/verify';
@@ -71,7 +72,7 @@ describe('a new position or permission set starts with no holders', { timeout: 6
     expect(refused.status, refused.text).toBe(409);
     expect(refused.text).toContain('RESOURCE_CONFLICT');
     expect(refused.text).toContain('1 assignment still names it');
-    expect(refused.text).toMatch(/Held by [^"]+\./);
+    expect(refused.text).toMatch(/Holders include [^"]+\./);
     expect(await served('position', name)).toBe(404);
 
     await ql.delete('sys_user_position', { where: { id: 'usp_held_lead' }, context: SYSTEM_CTX });
@@ -88,7 +89,7 @@ describe('a new position or permission set starts with no holders', { timeout: 6
     const rollback = () => call('POST', `/meta/position/${name}/rollback`, { toVersion: 1 });
     const refused = await rollback();
     expect(refused.status, refused.text).toBe(409);
-    expect(refused.text).toMatch(/1 assignment still names it.*Held by [^"]+\./);
+    expect(refused.text).toMatch(/1 assignment still names it.*Holders include [^"]+\./);
     expect(await served('position', name)).toBe(404);
 
     await ql.delete('sys_user_position', { where: { id: 'usp_held_back' }, context: SYSTEM_CTX });
@@ -114,7 +115,7 @@ describe('a new position or permission set starts with no holders', { timeout: 6
     expect(draft.status, draft.text).toBe(200);
     const read = await call('GET', at('position', name, '&state=draft'));
     expect(read.status, read.text).toBe(200);
-    expect(read.text).toContain('1 assignment still names it');
+    expect(read.text).toContain('assignments still name it');
     const live = await call('POST', `/meta/position/${name}/publish?package=${encodeURIComponent(PKG)}`, {});
     expect(live.status, live.text).toBe(409);
     expect(await served('position', name)).toBe(404);
@@ -128,7 +129,7 @@ describe('a new position or permission set starts with no holders', { timeout: 6
     expect(refused.text).toContain('sys_user_permission_set');
   });
 
-  it('a writer who cannot read the holders is told the count and no name', async () => {
+  it('a writer who cannot read the holders is told that assignments exist, with no number and no name', async () => {
     const name = 'heldname_unseen';
     await assign('usp_held_unseen', name);
     const protocol = (await stack.kernel.getServiceAsync('protocol')) as unknown as { saveMetaItem(request: unknown): Promise<unknown> };
@@ -136,8 +137,8 @@ describe('a new position or permission set starts with no holders', { timeout: 6
       type: 'position', name, item: { name, label: 'Unseen' }, packageId: PKG, mode: 'publish', actor: member,
     }).then(() => undefined, (error: Error) => error);
     expect(refusal).toMatchObject({ code: 'RESOURCE_CONFLICT', status: 409 });
-    expect(refusal!.message).toContain('1 assignment still names it');
-    expect(refusal!.message).not.toContain('Held by');
+    expect(refusal!.message).toContain(': assignments still name it (sys_user_position)');
+    expect(refusal!.message).not.toContain('Holders include');
   });
 
   it('a package publish carrying a held position is refused, names the holder, and publishes nothing', async () => {
@@ -150,7 +151,7 @@ describe('a new position or permission set starts with no holders', { timeout: 6
     }
     const published = await call('POST', `/packages/${encodeURIComponent(PKG)}/publish-drafts`, {});
     expect(published.text).toContain('RESOURCE_CONFLICT');
-    expect(published.text).toMatch(/Held by [^"]+\./);
+    expect(published.text).toMatch(/Holders include [^"]+\./);
     expect(await served('position', name)).toBe(404);
     expect(await served('position', sibling)).toBe(404);
   });
