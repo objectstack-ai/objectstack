@@ -8,7 +8,7 @@
  * warning instead, which objects are judged, and that nothing about the
  * package decides. That the refused settings really stop a sign-up, and that
  * {@link SIGN_UP_ROWS} is what the library writes, is run on a real kernel in
- * `packages/plugins/plugin-auth/src/extension-sign-up-refusal.test.ts`. The
+ * `packages/qa/dogfood/test/extension-sign-up-refusal.dogfood.test.ts`. The
  * doors pin their own envelopes.
  */
 

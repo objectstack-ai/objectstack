@@ -148,9 +148,9 @@ const AT = '2026-01-01T00:00:00.000Z';
  * these tables named neither here nor by an owner default is empty on that
  * row. A sample stands in for a value that differs per row.
  *
- * `plugin-auth`'s `extension-sign-up-refusal.test.ts` signs a person up and
- * compares the rows with this table, so a library upgrade that writes other
- * columns fails there.
+ * `packages/qa/dogfood/test/extension-sign-up-refusal.dogfood.test.ts` signs
+ * people up and compares the rows with this table, so a library upgrade that
+ * writes other columns fails there.
  */
 export const SIGN_UP_ROWS: Readonly<Record<string, Readonly<Record<string, LibraryValue>>>> = {
     sys_user: {
