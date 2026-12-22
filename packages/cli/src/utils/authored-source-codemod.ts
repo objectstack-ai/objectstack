@@ -42,6 +42,8 @@
  *    helpers that spread their config over what they add
  *    (`authored-source-field-helpers.ts`), save the removal of a key such a
  *    helper writes itself;
+ *  - a key is removed from a literal only when no object spread into it would
+ *    bring the key back (`authored-source-spread-keys.ts`);
  *  - through `composeStacks([…])`, only into an artifact package body:
  *    `packages[i].manifest.<key>` is read from input i the way composition
  *    assembles the body (see {@link packageBodyKeys}), and only when every
@@ -115,6 +117,7 @@ import { entryKey, heldPairs, type HeldPair } from './authored-source-write-unit
 import { FIELD_CONFIG_ARGUMENT, FIELD_HELPER_KEYS } from './authored-source-field-helpers.js';
 import { SEED_HELPER, seedHelperReads } from './authored-source-seed-helper.js';
 import { moveSource, readPathText, resolvePathSteps } from './authored-source-move-paths.js';
+import { spreadCarries } from './authored-source-spread-keys.js';
 
 type Ts = typeof TS;
 
@@ -134,7 +137,7 @@ export type CodemodRefusalKind =
    * the config of one that writes the same key itself.
    */
   | 'helper'
-  /** A spread supplies the key (or the array element), or may override it. */
+  /** A spread supplies the key (or the array element), may override it, or would bring it back once it is removed. */
   | 'spread'
   /** The literal is reachable through a binding something else also references. */
   | 'shared'
@@ -159,7 +162,8 @@ export type CodemodRefusalKind =
   /**
    * It was written, and the re-run of the chain over the written sources did
    * not agree with it, so its own edits were put back and the rest of the write
-   * stands.
+   * stands. Also every planned site of a write that did not stand at all, as
+   * `--json` lists it.
    */
   | 'unverified';
 
@@ -605,8 +609,10 @@ type SNode =
   /**
    * `helperKeys`: for the config of a followed `Field.*` call, each key that
    * call writes ahead of the spread, by the call as the source spells it.
+   * `parsedBy`: the `define*` or `.create` call the literal is the argument of,
+   * whose parse may add keys the literal does not write.
    */
-  | { k: 'object'; file: SourceFileRec; node: TS.ObjectLiteralExpression; helperKeys?: ReadonlyMap<string, string> }
+  | { k: 'object'; file: SourceFileRec; node: TS.ObjectLiteralExpression; helperKeys?: ReadonlyMap<string, string>; parsedBy?: string }
   | { k: 'array'; file: SourceFileRec; node: TS.ArrayLiteralExpression }
   /** A sequence the authored code assembles (`Object.values(ns)`, an array with spreads). */
   | { k: 'list'; items: Array<(trail: Trail) => SNode>; describe: string }
@@ -961,7 +967,8 @@ class SourceGraph {
     if (args.length < 1 || ts.isSpreadElement(args[0]!)) {
       refuse('helper', `\`${this.snippet(file, callee)}(…)\` is not called with a literal argument`);
     }
-    return this.resolveExpr(file, args[0]!, trail);
+    const built = this.resolveExpr(file, args[0]!, trail);
+    return built.k === 'object' ? { ...built, parsedBy: `${this.snippet(file, callee)}(…)` } : built;
   }
 
   private objectValues(
@@ -1199,6 +1206,38 @@ class SourceGraph {
     }
     if (found < lastSpread) refuse('spread', `a spread written after \`${key}\` in ${this.rel(obj.file)} may override it`);
     return props[found]!;
+  }
+
+  /**
+   * Refuse to take `key` out of an object literal that spreads an object
+   * carrying it, or one whose keys cannot be read: the spread's value would
+   * come back (`authored-source-spread-keys.ts`).
+   */
+  refuseReturningSpread(obj: { file: SourceFileRec; node: TS.ObjectLiteralExpression }, key: string): void {
+    const ts = this.ts;
+    const reader = {
+      object: (file: SourceFileRec, expr: TS.Expression) => {
+        try {
+          const read = this.resolveExpr(file, expr, new Trail());
+          if (read.k === 'object') return read;
+          if (read.k === 'scalar' && typeof this.scalarValue(read.node) !== 'string') return 'none' as const;
+          return { unread: 'it is not written as an object literal' };
+        } catch (error) {
+          if (error instanceof Refusal) return { unread: error.refusal.reason };
+          throw error;
+        }
+      },
+      propName: (name: TS.PropertyName) => this.propName(name),
+    };
+    for (const p of obj.node.properties) {
+      if (!ts.isSpreadAssignment(p)) continue;
+      const carries = spreadCarries(ts, reader, obj.file, p.expression, key);
+      if (carries === 'absent') continue;
+      const spread = `\`${this.snippet(obj.file, p)}\` at ${this.at(obj.file, p)}`;
+      refuse('spread', carries === 'carries'
+        ? `the spread ${spread} carries \`${key}\` too, so removing the \`${key}\` written beside it would bring the spread's value back`
+        : `the keys of the spread ${spread} cannot be read (${carries.unread}), so removing the \`${key}\` written beside it could bring back a value the spread carries`);
+    }
   }
 
   snippet(file: SourceFileRec, node: TS.Node): string {
@@ -1865,6 +1904,7 @@ class Planner {
     if (helper !== undefined) {
       refuse('helper', `\`${helper}\` writes \`${member}\` itself, so removing it from the config at ${g.at(file, prop)} would bring the helper's own value back`);
     }
+    if (change.op === 'delete') g.refuseReturningSpread(node, member);
     if (change.op === 'set') {
       if (!ts.isPropertyAssignment(prop)) refuse('computed', `\`${member}\` is written as the binding \`${g.snippet(file, prop)}\`, not a literal`);
       this.provenLiteral(file, prop.initializer, rtObject[member]);
@@ -2077,16 +2117,16 @@ class Planner {
     if (!range) refuse('layout', `the member at ${this.graph.at(file, anchor)} shares its line with other code`);
     const indent = indentAt(text, s);
     const entries = adds.map((a) => spell(a, indent));
-    const out: TextEdit[] = [];
-    if (!hasComma) out.push({ start: anchor.end, end: anchor.end, text: ',', component });
+    const lines = entries.map((x, i) => `\n${indent}${x}${hasComma || i < entries.length - 1 ? ',' : ''}`).join('');
     const at = lineBreakAfter(range, text);
-    out.push({
-      start: at,
-      end: at,
-      text: entries.map((x, i) => `\n${indent}${x}${hasComma || i < entries.length - 1 ? ',' : ''}`).join(''),
-      component,
-    });
-    return out;
+    if (hasComma) return [{ start: at, end: at, text: lines, component }];
+    // The last member has no comma, so it takes one. Where its line ends right
+    // after it, the comma and the new lines go in at one offset: one edit.
+    if (at === anchor.end) return [{ start: at, end: at, text: `,${lines}`, component }];
+    return [
+      { start: anchor.end, end: anchor.end, text: ',', component },
+      { start: at, end: at, text: lines, component },
+    ];
   }
 }
 
