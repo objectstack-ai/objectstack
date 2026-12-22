@@ -118,10 +118,22 @@ export interface AgentTestPanelProps {
    * never says which switch is off, so its hint is chosen by this.
    */
   agentSwitch?: 'on' | 'off';
+  /**
+   * What each definition's own `active` says, for the same hint: `agent_disabled`
+   * is also the refusal of an agent whose definition says `active: false`. A
+   * version is absent while the page does not know what a run of it reads.
+   */
+  definitionActive?: Partial<Record<Version, 'on' | 'off'>>;
   locale?: string;
 }
 
 type Version = 'published' | 'draft';
+
+/** The definition one run executed, and what its own `active` said; `active` absent: not known. */
+interface RunDefinition {
+  version: Version;
+  active?: 'on' | 'off';
+}
 
 /** The longest delay `setTimeout` holds (2^31 - 1 ms). */
 const MAX_TIMEOUT_MS = 2_147_483_647;
@@ -142,6 +154,7 @@ export function AgentTestPanel({
   onShowRuns,
   draftPending = false,
   agentSwitch,
+  definitionActive,
   locale,
 }: AgentTestPanelProps) {
   const adapter = useAdapter() as unknown;
@@ -152,7 +165,12 @@ export function AgentTestPanel({
   const [previewSwitch, setPreviewSwitch] = React.useState(true);
   const [pickerOpen, setPickerOpen] = React.useState(false);
   const [running, setRunning] = React.useState(false);
-  const [outcome, setOutcome] = React.useState<{ result: AgentRunCallResult<AiAgentRunResponse, AgentRunRefusal>; recordId: string } | null>(null);
+  const [outcome, setOutcome] = React.useState<{
+    result: AgentRunCallResult<AiAgentRunResponse, AgentRunRefusal>;
+    recordId: string;
+    /** The definition the run executed, as the page knew it when Run was pressed. */
+    definition: RunDefinition;
+  } | null>(null);
   // While the week's AI allowance is spent and waiting is the only exit, no new run is offered: until `resetsAt` (epoch ms).
   const [spentUntil, setSpentUntil] = React.useState<number | null>(null);
   const [spentRearm, setSpentRearm] = React.useState(0);
@@ -183,11 +201,12 @@ export function AgentTestPanel({
   const onRun = async () => {
     if (!canRun) return;
     const id = recordId.trim();
+    const definition: RunDefinition = { version, active: definitionActive?.[version] };
     setRunning(true);
     setOutcome(null);
     const result = await runAgent(agentName, buildRunRequest(version, id, previewOnly), undefined, packageId);
     setRunning(false);
-    setOutcome({ result, recordId: id });
+    setOutcome({ result, recordId: id, definition });
     setSpentUntil(result.kind === 'refused' ? allowanceSpentUntil(result.error) : null);
     if (result.kind !== 'offline') {
       onRunEnded?.();
@@ -333,6 +352,7 @@ export function AgentTestPanel({
             writeBack={writeBack}
             onShowRuns={onShowRuns}
             agentSwitch={agentSwitch}
+            definition={outcome.definition}
             locale={locale}
           />
         )
@@ -480,6 +500,7 @@ function RunOutcome({
   writeBack,
   onShowRuns,
   agentSwitch,
+  definition,
   locale,
 }: {
   result: AgentRunCallResult<AiAgentRunResponse, AgentRunRefusal>;
@@ -487,6 +508,7 @@ function RunOutcome({
   writeBack: AgentWriteBack;
   onShowRuns?: () => void;
   agentSwitch?: 'on' | 'off';
+  definition: RunDefinition;
   locale?: string;
 }) {
   if (result.kind === 'not_configured') return <NotConfiguredNotice locale={locale} />;
@@ -496,7 +518,16 @@ function RunOutcome({
   if (result.kind === 'refused') {
     const { error } = result;
     if (isAllowanceRefusal(error)) return <AllowanceRefusedNotice error={error} locale={locale} />;
-    return <RefusedNotice status={result.status} error={error} writeBack={writeBack} agentSwitch={agentSwitch} locale={locale} />;
+    return (
+      <RefusedNotice
+        status={result.status}
+        error={error}
+        writeBack={writeBack}
+        agentSwitch={agentSwitch}
+        definition={definition}
+        locale={locale}
+      />
+    );
   }
   if (result.kind === 'unknown') {
     return <OutcomeUnknownNotice status={result.status} message={result.message} onShowRuns={onShowRuns} locale={locale} />;
@@ -714,29 +745,47 @@ function OutcomeUnknownNotice({
 }
 
 /**
- * Where to switch a disabled agent back on (objectstack#42606). Two switches
- * refuse with one reason: this page's (the whole environment) and the AI
- * employees page's (the organization). With this page's on, the other one is
- * off; with it off, the other may be off too, so the hint says what to do if
- * one is not enough; with it unread, the hint names both.
+ * Where to switch a disabled agent back on (objectstack#42606). Three things
+ * refuse with one reason: the definition's own `active: false`, this page's
+ * switch (the whole environment) and the AI employees page's (the
+ * organization). The page reads the first two, never the third:
+ *
+ *   - the definition the run executed off: say so, with this page's switch
+ *     when that is off too;
+ *   - that definition on: this page's switch when it is off, else the AI
+ *     employees page's; with this page's switch unread, both;
+ *   - that definition not known: no cause can be claimed, so all three.
+ *
+ * One change may not be enough, so a hint that names a switch the page reads
+ * as off also says what a second refusal means.
  */
-const AGENT_DISABLED_HINT = {
-  off: 'engine.agentRun.reason.agentDisabledHintThisPage',
-  on: 'engine.agentRun.reason.agentDisabledHintAiEmployees',
-  unread: 'engine.agentRun.reason.agentDisabledHint',
-} as const;
+function agentDisabledHintKey(definition: RunDefinition, agentSwitch?: 'on' | 'off'): string {
+  if (definition.active === undefined) return 'engine.agentRun.reason.agentDisabledHintUnknown';
+  if (definition.active === 'off') {
+    const draft = definition.version === 'draft';
+    return agentSwitch === 'off'
+      ? `engine.agentRun.reason.agentDisabledHint${draft ? 'DraftAndSwitch' : 'PublishedAndSwitch'}`
+      : `engine.agentRun.reason.agentDisabledHint${draft ? 'Draft' : 'Published'}`;
+  }
+  if (agentSwitch === undefined) return 'engine.agentRun.reason.agentDisabledHint';
+  return agentSwitch === 'off'
+    ? 'engine.agentRun.reason.agentDisabledHintThisPage'
+    : 'engine.agentRun.reason.agentDisabledHintAiEmployees';
+}
 
 function RefusedNotice({
   status,
   error,
   writeBack,
   agentSwitch,
+  definition,
   locale,
 }: {
   status: number;
   error: AiAgentRunError;
   writeBack: AgentWriteBack;
   agentSwitch?: 'on' | 'off';
+  definition: RunDefinition;
   locale?: string;
 }) {
   const reason = error?.details?.reason;
@@ -750,7 +799,7 @@ function RefusedNotice({
     >
       {reason === 'agent_disabled' && (
         <p className="text-sm leading-relaxed text-muted-foreground" data-testid="agent-run-disabled-hint">
-          {tr(AGENT_DISABLED_HINT[agentSwitch ?? 'unread'], locale)}
+          {tr(agentDisabledHintKey(definition, agentSwitch), locale)}
         </p>
       )}
       {reason === 'agent_has_no_write_back' && (

@@ -3459,11 +3459,16 @@ const STUDIO_EN: Record<string, string> = {
   'engine.agentRun.refused.noCost': 'The model was not called; no usage.',
   'engine.agentRun.allowance.resetsAt': 'Your AI allowance frees up by itself from {date}.',
   'engine.agentRun.reason.agentDisabled': 'this agent is switched off',
-  // Two switches refuse a run as `agent_disabled` (objectstack#42606): the page's own (`engine.agentActivation.title`,
-  // the whole environment) and the AI employees page's (the organization).
+  // Three things refuse a run as `agent_disabled` (objectstack#42606): the page's own switch (`engine.agentActivation.title`,
+  // the whole environment), the AI employees page's (the organization), and Active in the definition the run executes.
   'engine.agentRun.reason.agentDisabledHint': 'It can be switched off in two places: “Agent switch” at the top of the Details tab on this page (the whole environment), and the AI employees page (your organization). It runs only when it is on in both. Check both, then try again.',
   'engine.agentRun.reason.agentDisabledHintThisPage': 'It is switched off for the whole environment by “Agent switch”, at the top of the Details tab on this page. Switch it back on there, then try again. If it is still refused as switched off, it is off for your organization too: switch it back on on the AI employees page as well.',
   'engine.agentRun.reason.agentDisabledHintAiEmployees': '“Agent switch” on this page is on; it was switched off for your organization on the AI employees page. Switch it back on there, then try again.',
+  'engine.agentRun.reason.agentDisabledHintPublished': '“Active” is off in the published version. Turn it on in the form on the Details tab, save and publish, then try again. If it is still refused as switched off, it is switched off somewhere else too, and the next refusal says where.',
+  'engine.agentRun.reason.agentDisabledHintDraft': '“Active” is off in the draft. Turn it on in the form on the Details tab, save and publish, then try again. If it is still refused as switched off, it is switched off somewhere else too, and the next refusal says where.',
+  'engine.agentRun.reason.agentDisabledHintPublishedAndSwitch': 'It is off in two places: “Active” is off in the published version, and “Agent switch” at the top of the Details tab on this page is off (the whole environment). Turn on “Active” in the form on the Details tab, save and publish, and switch “Agent switch” back on, then try again. If it is still refused as switched off, it is off for your organization too: switch it back on on the AI employees page as well.',
+  'engine.agentRun.reason.agentDisabledHintDraftAndSwitch': 'It is off in two places: “Active” is off in the draft, and “Agent switch” at the top of the Details tab on this page is off (the whole environment). Turn on “Active” in the form on the Details tab, save and publish, and switch “Agent switch” back on, then try again. If it is still refused as switched off, it is off for your organization too: switch it back on on the AI employees page as well.',
+  'engine.agentRun.reason.agentDisabledHintUnknown': 'It can be switched off in three places: “Active” in the form on the Details tab (as saved in the version you ran), “Agent switch” at the top of that tab (the whole environment), and the AI employees page (your organization). It runs only when all three are on. Check them, then try again.',
   'engine.agentRun.reason.draftNotFound': 'there is no saved draft',
   'engine.agentRun.reason.draftSkillUnresolved': 'the draft names skills that cannot be found',
   'engine.agentRun.reason.draftOutsideBounds': 'the draft goes past a limit publishing refuses',

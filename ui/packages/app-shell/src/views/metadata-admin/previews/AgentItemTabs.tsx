@@ -32,7 +32,10 @@
  *     Active row says so (objectstack#42250). What it reads also goes to Test
  *     run and Background, so the words under "this agent is switched off" name
  *     the switch that is off: this one, for the whole environment, or the AI
- *     employees page's, for the organization (objectstack#42606).
+ *     employees page's, for the organization (objectstack#42606). A run is
+ *     refused with the same reason when the definition it executes says
+ *     `active: false`, so Test run is told that too, for the published
+ *     definition and for the SAVED draft; Background has its own reason for it.
  *   • A platform agent is not run here: "Try in chat" opens it in the
  *     console's agent chat, from the page header.
  *   • An old `?tab=preview` opens Test run where it is offered, and Details
@@ -101,6 +104,32 @@ function readWriteBack(value: unknown): AgentWriteBack | undefined {
   const fields = agentWriteBackTargets(value).map((t) => t.field);
   if (typeof object !== 'string' || !object || fields.length === 0) return undefined;
   return fields.length > 1 ? { object, field: fields[0]!, fields } : { object, field: fields[0]! };
+}
+
+/** What a definition's own `active` says; an absent key is the schema's default, on. */
+function activeOf(definition: Record<string, unknown>): 'on' | 'off' {
+  return definition.active === false ? 'off' : 'on';
+}
+
+/**
+ * What the SAVED draft's own `active` says, which is what a draft run reads.
+ * The page hands over its edit buffer, so the value is held from the server's
+ * last answer: every load, save, publish and discard brings a new published
+ * definition or changes whether a draft is pending, and the buffer then holds
+ * what the server holds. While the form's Active differs from that value, the
+ * edit may not be saved, and the answer is `undefined`: not known.
+ */
+function useSavedDraftActive(
+  name: string,
+  draft: Record<string, unknown>,
+  baseline: Record<string, unknown> | undefined,
+  hasDraft: boolean,
+): 'on' | 'off' | undefined {
+  const shown = activeOf(draft);
+  const [saved, setSaved] = React.useState({ name, baseline, hasDraft, active: shown });
+  const current = saved.name === name && saved.baseline === baseline && saved.hasDraft === hasDraft;
+  if (!current) setSaved({ name, baseline, hasDraft, active: shown });
+  return !hasDraft || (current && saved.active !== shown) ? undefined : shown;
 }
 
 const ALL_RUNS: AgentRunsSelection = { filter: 'all' };
@@ -181,6 +210,8 @@ export function useAgentItemTabs({ enabled, name, draft, baseline, packageId, ha
   // Coming back to the page while Background is shown reads the status again: its warnings are fixed elsewhere.
   useReloadOnReturn(runTabs && activeTab === 'background', () => setBackgroundReload((k) => k + 1));
 
+  const draftActive = useSavedDraftActive(name, draft, baseline, !!hasDraft);
+
   if (!enabled) return { tabs: [] };
   if (!runTabs) {
     return {
@@ -240,6 +271,7 @@ export function useAgentItemTabs({ enabled, name, draft, baseline, packageId, ha
                 onShowRuns={() => selectTab('runs')}
                 draftPending={hasDraft}
                 agentSwitch={agentSwitch}
+                definitionActive={{ published: baseline ? activeOf(baseline) : undefined, draft: draftActive }}
                 locale={locale}
               />
             </div>
