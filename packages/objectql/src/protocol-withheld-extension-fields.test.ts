@@ -326,7 +326,7 @@ const ANALYTICS_READERS: Array<[string, (label: string, field?: string) => { nam
   ['dashboard', dashboardBody, 'widget-filter-field-unknown'],
 ];
 
-const saveInPair = (protocol: any, type: string, item: { name: string }) =>
+const saveInPair = (protocol: any, type: string, item: { name: string; label?: string }) =>
   outcome(() => protocol.saveMetaItem({ type, name: item.name, item, packageId: PAIR }));
 
 describe('[#42179] a dataset, a report and a dashboard over a field a disabled package contributes', () => {
