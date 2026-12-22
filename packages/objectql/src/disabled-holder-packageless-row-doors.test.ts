@@ -616,3 +616,105 @@ describe('[#40874] `_env` of a row stamped to a package that is not installed, b
         expect(await answers()).toEqual(expected);
     });
 });
+
+/**
+ * [#42036, ADR-0150 D3, the 2026-11-26 note; ADR-0146 D11] The CLOSE's sentence
+ * over a disabled base. At a member the package ships (`en-US`) the D11 close
+ * answers before the disabled-holders judgment, `403 NOT_OVERRIDABLE`, whether
+ * the package is enabled or not. Where a package-less row or draft is stored
+ * there and every holder is disabled, that row is the hidden customization: the
+ * pair write the close prescribes would succeed unseen and replace it on the
+ * next enable, so the sentence gives the enable and names no pair. Every other
+ * cell keeps the close's own sentence.
+ */
+describe('[#42036] the ADR-0146 D11 close over a disabled base, where a package-less row or draft is stored', () => {
+    const PAIR = `${PKG}.custom`;
+    /** What a door's client message is cut at (`CLIENT_MESSAGE_MAX`, `@objectstack/types`). */
+    const CLIENT_MESSAGE_MAX = 500;
+    const address = { type: 'email_template', name: NAME, member: 'en-US' };
+    const DOORS = [
+        ['save', 'save', (p: ObjectStackProtocolImplementation) => p.saveMetaItem({ type: 'email_template', name: NAME, item: template('en-US', 'EDITED en') } as any)],
+        ['draft save', 'save', (p: ObjectStackProtocolImplementation) => p.saveMetaItem({ type: 'email_template', name: NAME, item: template('en-US', 'EDITED en'), mode: 'draft' } as any)],
+        ['publish', 'publish', (p: ObjectStackProtocolImplementation) => p.publishMetaItem(address as any)],
+        ['delete', 'delete', (p: ObjectStackProtocolImplementation) => p.deleteMetaItem(address as any)],
+        ['rollback', 'rollback', (p: ObjectStackProtocolImplementation) => p.rollbackMetaItem({ ...address, toVersion: 1 } as any)],
+    ] as const;
+    const CELLS = [['a row', ['active']], ['a draft only', ['draft']], ['a row and a draft', ['active', 'draft']]] as const;
+
+    /** Every stored row, whole, as the store holds it. */
+    const storedRows = (stores: Stores) => JSON.stringify(Array.from(stores.get('sys_metadata')?.entries() ?? []));
+    const refusalOf = (pending: Promise<unknown>): Promise<any> => pending.then(() => undefined, (error: unknown) => error);
+    const seeded = async (states: readonly ('active' | 'draft')[]) => {
+        const stores: Stores = new Map();
+        const { engine, protocol } = await boot(stores);
+        for (const state of states) {
+            await (protocol as any).getOverlayRepo().put({ type: 'email_template', name: NAME, org: 'env' }, template('en-US', `ENV ${state}`), {
+                parentVersion: null, actor: null, source: 'older-release', intent: 'override-artifact', packageId: null, state,
+            });
+        }
+        return { stores, engine, protocol };
+    };
+
+    it.each(CELLS.flatMap(([cell, states]) => DOORS.map(([door, verb, write]) => [door, cell, verb, states, write] as const)))('%s, %s stored: 403 with the enable as the remedy and no pair, nothing written; re-enabled, the same request answers the close\'s own sentence', async (_door, _cell, verb, states, write) => {
+        const { stores, engine, protocol } = await seeded(states);
+        const before = storedRows(stores);
+        // CONTROL — enabled: the close's own sentence, read before the disable.
+        const enabled = await refusalOf(write(protocol));
+        expect([enabled?.status, enabled?.code], String(enabled?.message ?? 'no refusal')).toEqual([403, 'NOT_OVERRIDABLE']);
+        expect(String(enabled?.message)).toContain(`?package=${PAIR}`);
+
+        engine.registry.disablePackage(PKG);
+        expect(await subjectAt(protocol, 'en-US')).toBeUndefined();
+        const refused = await refusalOf(write(protocol));
+        const message = String(refused?.message ?? 'no refusal');
+        expect([refused?.status, refused?.code], message).toEqual([403, 'NOT_OVERRIDABLE']);
+        expect(message.startsWith(`Enable the package that holds email_template '${NAME}' first (`), message).toBe(true);
+        expect(message).toContain('PATCH /api/v1/packages/:id/enable');
+        expect(message).toContain(verb === 'delete' ? 'Nothing was deleted.' : 'Nothing was written.');
+        // Neither the pair nor the package is named, so no `?package=ID` is offered.
+        expect(message).not.toContain(PKG);
+        expect(message.length).toBeLessThanOrEqual(CLIENT_MESSAGE_MAX);
+        expect(storedRows(stores)).toBe(before);
+
+        // CONTROL — re-enabled: what the sentence promises. The row is served as
+        // stored, and the same request reads the close's own sentence, which
+        // says where the row goes.
+        engine.registry.enablePackage(PKG);
+        expect(await subjectAt(protocol, 'en-US')).toBe((states as readonly string[]).includes('active') ? 'ENV active' : 'PKG en');
+        const again = await refusalOf(write(protocol));
+        expect([again?.status, again?.code, again?.message]).toEqual([403, 'NOT_OVERRIDABLE', enabled.message]);
+        expect(String(again?.message)).toContain('`os migrate packageless-overlays`');
+        expect(storedRows(stores)).toBe(before);
+    });
+
+    it.each(DOORS)('CONTROL — %s with nothing stored: the sentence is the enabled one, unchanged', async (_door, _verb, write) => {
+        const { stores, engine, protocol } = await seeded([]);
+        const enabled = await refusalOf(write(protocol));
+        engine.registry.disablePackage(PKG);
+        const refused = await refusalOf(write(protocol));
+        expect([refused?.status, refused?.code, refused?.message]).toEqual([403, 'NOT_OVERRIDABLE', enabled?.message]);
+        expect(String(refused?.message)).toContain(`?package=${PAIR}`);
+        expect(storedRows(stores)).toBe('[]');
+    });
+
+    it('CONTROL — a package-less row at another member only is not the row the write addresses: the sentence is unchanged', async () => {
+        const { stores, engine, protocol } = await seeded([]);
+        await seedPackagelessRow(protocol, template('fr-FR', 'ENV fr'));
+        engine.registry.disablePackage(PKG);
+        const before = storedRows(stores);
+        const refused = await refusalOf(DOORS[0][2](protocol));
+        expect([refused?.status, refused?.code]).toEqual([403, 'NOT_OVERRIDABLE']);
+        expect(String(refused?.message)).toContain(`?package=${PAIR}`);
+        expect(storedRows(stores)).toBe(before);
+    });
+
+    it.each(CELLS)('CONTROL — the draft discard, %s stored: 409 with the enable as the remedy, as before', async (_cell, states) => {
+        const { stores, engine, protocol } = await seeded(states);
+        engine.registry.disablePackage(PKG);
+        const before = storedRows(stores);
+        const refused = await refusalOf(protocol.deleteMetaItem({ ...address, state: 'draft' } as any));
+        expect([refused?.status, refused?.code], String(refused?.message ?? 'no refusal')).toEqual([409, 'RESOURCE_CONFLICT']);
+        expect(String(refused?.message).startsWith(`Enable the package that holds email_template '${NAME}' first, then send this delete again`)).toBe(true);
+        expect(storedRows(stores)).toBe(before);
+    });
+});

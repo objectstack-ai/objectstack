@@ -61,6 +61,7 @@ import type {
     PackagelessWriteOperation,
 } from './protocol-packaged-base-refusal.js';
 import { isOwnPackageItem } from './protocol-own-package-item.js';
+import { packagelessHolderRefusal } from './protocol-save.js';
 import type { ProtocolHost } from './protocol-host.js';
 // [#29985 codemod] `ObjectStackProtocolImplementation` here is `ObjectStackProtocolImplementationStatics` (imported AS the class): forwarders to its statics (#30147).
 import { ObjectStackProtocolImplementationStatics as ObjectStackProtocolImplementation } from './protocol.js';
@@ -548,6 +549,14 @@ export class ProtocolWriteGatesFacet {
      * first; the one store read (the item's rows) only when the registry has
      * not left the write open.
      *
+     * [#42036, ADR-0150 D3, the 2026-11-26 note] …except where that row (or
+     * draft) is stored and every package holding the name is disabled: it is
+     * then their customization, hidden with them, and the remedy is the enable,
+     * never `?package=`. The disabled-holders judgment itself is asked
+     * ({@link packagelessHolderRefusal}, on what the close's subject read), so
+     * the condition has one spelling; only the sentence changes, never the code,
+     * the status or which answer comes first.
+     *
      * Asked by {@link saveMetaItem} and {@link publishMetaItem} (authoring
      * writes only: the server-stated rewrites name the row they rewrite),
      * {@link deleteMetaItem}, and {@link rollbackMetaItem} (whose address is the
@@ -559,7 +568,7 @@ export class ProtocolWriteGatesFacet {
      * keeps its answer): those describe the item, which the pair's write still
      * changes.
      */
-    static async packagelessOverlayWriteRefusal(this: Pick<ProtocolHost, 'engine' | 'findEnvironmentRows' | 'overlayBaseShippers' | 'overrideWriteVerdict' | 'rethrowUnlessMetadataStoreUnprovisioned'>, request: PackagelessWriteSubject,
+    static async packagelessOverlayWriteRefusal(this: Pick<ProtocolHost, 'engine' | 'findEnvironmentRows' | 'overlayBaseShippers' | 'overrideWriteVerdict' | 'rethrowUnlessMetadataStoreUnprovisioned' | 'shippedArtifactsOf'>, request: PackagelessWriteSubject,
         operation: PackagelessWriteOperation,): Promise<Error | null> {
         const host: ThisParameterType<typeof packagelessCloseSubject> = {
             engine: this.engine,
@@ -569,7 +578,13 @@ export class ProtocolWriteGatesFacet {
             overrideWriteVerdict: (...a) => this.overrideWriteVerdict(...a),
         };
         const closed = await packagelessCloseSubject.call(host, request);
-        return closed ? packagelessOverlayWriteRefusal(request, closed, operation) : null;
+        if (!closed) return null;
+        const stored = closed.storedPackageless;
+        const hiddenWithHolders = stored !== undefined && packagelessHolderRefusal(
+            this, operation, request.type, pluralToSingular(request.type), request.name, stored.member,
+            { candidates: stored.boundTo, unbound: true }, 'disabled-holders',
+        ) !== undefined;
+        return packagelessOverlayWriteRefusal(request, closed, operation, hiddenWithHolders);
     }
 
     /**
