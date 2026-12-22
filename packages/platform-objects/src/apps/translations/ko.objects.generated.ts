@@ -2712,13 +2712,13 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         label: "그룹 클레임 편집",
         params: {
           groupsClaim: {
-            label: "그룹 클레임",
-            helpText: "사용자의 그룹을 담는 OIDC 클레임 또는 SAML 속성입니다. 로그인할 때마다 해당 그룹에 매핑된 권한 집합이 부여됩니다. 비워 두면 제거되며, 이 공급자는 더 이상 그룹을 매핑하지 않습니다.",
+            label: "새 그룹 클레임",
+            helpText: "사용자의 그룹을 담는 OIDC 클레임 또는 SAML 속성입니다. 로그인할 때마다 해당 그룹에 매핑된 권한 집합이 부여됩니다. 비워 두면 저장된 값을 유지합니다.",
             placeholder: "groups"
           },
           removeGroupsClaim: {
-            label: "Remove the groups claim",
-            helpText: "The provider then maps no groups, and each user’s next sign-in removes the permission sets it granted them from groups. Leave “New groups claim” blank with this on."
+            label: "그룹 클레임 제거",
+            helpText: "이 공급자는 더 이상 그룹을 매핑하지 않으며, 각 사용자가 다음에 로그인할 때 이 공급자가 그룹에 따라 부여한 권한 집합이 제거됩니다. 이 옵션을 켤 때는 \"새 그룹 클레임\"을 비워 두세요."
           }
         },
         resultDialog: {
@@ -2731,7 +2731,7 @@ export const koObjects: NonNullable<TranslationData['objects']> = {
         },
         preflight: {
           fields: {
-            groupsClaim: "Stored groups claim"
+            groupsClaim: "저장된 그룹 클레임"
           }
         }
       },

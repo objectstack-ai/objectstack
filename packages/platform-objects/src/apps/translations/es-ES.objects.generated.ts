@@ -2712,13 +2712,13 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         label: "Editar reclamo de grupos",
         params: {
           groupsClaim: {
-            label: "Reclamo de grupos",
-            helpText: "El reclamo OIDC o el atributo SAML que contiene los grupos del usuario. Cada inicio de sesión concede los conjuntos de permisos asignados a esos grupos. Déjelo en blanco para eliminarlo: el proveedor dejará de asignar grupos.",
+            label: "Nuevo reclamo de grupos",
+            helpText: "El reclamo OIDC o el atributo SAML que contiene los grupos del usuario. Cada inicio de sesión concede los conjuntos de permisos asignados a esos grupos. Déjelo en blanco para conservar el valor guardado.",
             placeholder: "groups"
           },
           removeGroupsClaim: {
-            label: "Remove the groups claim",
-            helpText: "The provider then maps no groups, and each user’s next sign-in removes the permission sets it granted them from groups. Leave “New groups claim” blank with this on."
+            label: "Eliminar el reclamo de grupos",
+            helpText: "El proveedor deja de asignar grupos y, en el siguiente inicio de sesión de cada usuario, se retiran los conjuntos de permisos que el proveedor le concedió por sus grupos. Deje «Nuevo reclamo de grupos» en blanco si activa esta opción."
           }
         },
         resultDialog: {
@@ -2731,7 +2731,7 @@ export const esESObjects: NonNullable<TranslationData['objects']> = {
         },
         preflight: {
           fields: {
-            groupsClaim: "Stored groups claim"
+            groupsClaim: "Reclamo de grupos guardado"
           }
         }
       },

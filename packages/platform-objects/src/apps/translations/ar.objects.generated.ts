@@ -2712,13 +2712,13 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         label: "تعديل مطالبة المجموعات",
         params: {
           groupsClaim: {
-            label: "مطالبة المجموعات",
-            helpText: "مطالبة OIDC أو سمة SAML التي تحمل مجموعات المستخدم. يمنح كل تسجيل دخول مجموعات الأذونات المعيَّنة لتلك المجموعات. اتركه فارغًا لإزالتها: عندها لا يعيّن الموفّر أي مجموعات.",
+            label: "مطالبة المجموعات الجديدة",
+            helpText: "مطالبة OIDC أو سمة SAML التي تحمل مجموعات المستخدم. يمنح كل تسجيل دخول مجموعات الأذونات المعيَّنة لتلك المجموعات. اتركه فارغًا للإبقاء على القيمة المخزّنة.",
             placeholder: "groups"
           },
           removeGroupsClaim: {
-            label: "Remove the groups claim",
-            helpText: "The provider then maps no groups, and each user’s next sign-in removes the permission sets it granted them from groups. Leave “New groups claim” blank with this on."
+            label: "إزالة مطالبة المجموعات",
+            helpText: "بعد ذلك لا يعيّن الموفّر أي مجموعات، وعند تسجيل الدخول التالي لكل مستخدم تُزال مجموعات الأذونات التي منحه إياها هذا الموفّر بناءً على المجموعات. اترك \"مطالبة المجموعات الجديدة\" فارغًا عند تفعيل هذا الخيار."
           }
         },
         resultDialog: {
@@ -2731,7 +2731,7 @@ export const arObjects: NonNullable<TranslationData['objects']> = {
         },
         preflight: {
           fields: {
-            groupsClaim: "Stored groups claim"
+            groupsClaim: "مطالبة المجموعات المخزّنة"
           }
         }
       },

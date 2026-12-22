@@ -2712,13 +2712,13 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         label: "Modifier la revendication des groupes",
         params: {
           groupsClaim: {
-            label: "Revendication des groupes",
-            helpText: "La revendication OIDC ou l’attribut SAML qui contient les groupes de l’utilisateur. Chaque connexion accorde les ensembles d’autorisations mappés à ces groupes. Laissez vide pour la supprimer : le fournisseur ne mappe alors aucun groupe.",
+            label: "Nouvelle revendication des groupes",
+            helpText: "La revendication OIDC ou l’attribut SAML qui contient les groupes de l’utilisateur. Chaque connexion accorde les ensembles d’autorisations mappés à ces groupes. Laissez vide pour conserver la valeur enregistrée.",
             placeholder: "groups"
           },
           removeGroupsClaim: {
-            label: "Remove the groups claim",
-            helpText: "The provider then maps no groups, and each user’s next sign-in removes the permission sets it granted them from groups. Leave “New groups claim” blank with this on."
+            label: "Supprimer la revendication des groupes",
+            helpText: "Le fournisseur ne mappe alors plus aucun groupe, et la prochaine connexion de chaque utilisateur retire les ensembles d’autorisations que ce fournisseur lui avait accordés d’après ses groupes. Laissez « Nouvelle revendication des groupes » vide lorsque cette option est activée."
           }
         },
         resultDialog: {
@@ -2731,7 +2731,7 @@ export const frObjects: NonNullable<TranslationData['objects']> = {
         },
         preflight: {
           fields: {
-            groupsClaim: "Stored groups claim"
+            groupsClaim: "Revendication des groupes enregistrée"
           }
         }
       },
