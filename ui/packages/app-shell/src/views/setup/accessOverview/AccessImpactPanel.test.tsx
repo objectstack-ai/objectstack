@@ -566,12 +566,9 @@ describe('[#43096] the save dialog keeps its title and buttons outside its one s
     }
   });
 
-  it('the panel gives up its own height limit here, and keeps it in a host that does not scroll', async () => {
+  it('the panel has no height limit of its own, so it is no scroll area inside the dialog\'s', async () => {
     await openFull();
-    expect(screen.getByTestId('access-impact')).not.toHaveClass('overflow-y-auto');
-    cleanup();
-    render(<AccessImpactPanel change={CHANGE} labels={labels} read={async () => ({ ok: true, answer: AccessImpactAnswerSchema.parse(S23) })} />);
-    await waitFor(() => expect(screen.getByTestId('access-impact')).toHaveClass('max-h-[40vh]', 'overflow-y-auto'));
+    expect(screen.getByTestId('access-impact').className).not.toMatch(/max-h-|overflow-/);
   });
 
   it('the scrolling region takes the keyboard and has a name; focus still opens on Cancel', async () => {

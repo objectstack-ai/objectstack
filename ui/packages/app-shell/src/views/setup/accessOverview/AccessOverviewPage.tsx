@@ -82,6 +82,7 @@ import { positionLabelOf, setLabelOf, sourceLabel } from '../positions/positions
 import { adjustmentOf, sourceOf } from '../positions/positionsModel.js';
 import { usePositionsCopy } from '../positions/positionsCopy.js';
 import { failureText, httpStatusOf } from '../positions/positionWhat.js';
+import { showRefusal } from '../positions/ConfirmWriteDialog.js';
 import { useAccessOverviewCopy } from './accessOverviewCopy.js';
 import { UpgradeNoticeLink } from '../upgradeNotices/UpgradeNoticeBanner.js';
 import { useUpgradeFindings } from '../upgradeNotices/useUpgradeFindings.js';
@@ -770,6 +771,9 @@ function DefaultCell({
  * the proposed value really changes; it never blocks the save (who
  * is affected, by name and count); until it is served the fixed sentences
  * stand alone. No note field yet: the door takes no change note.
+ *
+ * (objectstack#43407) The dialog is at most 90vh tall: its header and its
+ * buttons stay on screen, and everything between them is one scrolling region.
  */
 export function DefaultVisibilityDialog({
   open,
@@ -796,6 +800,7 @@ export function DefaultVisibilityDialog({
   const [serverAsked, setServerAsked] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
   const [failure, setFailure] = React.useState<string | null>(null);
+  const body = React.useRef<HTMLDivElement>(null);
 
   const changed = choice !== entry.effective;
   const widensCurrent = changed && isWidening(entry.effective, choice);
@@ -857,93 +862,112 @@ export function DefaultVisibilityDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-[520px]" data-testid="owd-dialog">
+      <DialogContent
+        className="flex max-h-[90vh] flex-col sm:max-w-[520px]"
+        data-testid="owd-dialog"
+        // The scrolling region takes focus; the dialog still opens on its first choice.
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          body.current?.querySelector('input')?.focus();
+        }}
+      >
         <DialogHeader>
           <DialogTitle>{c('owd.dialog.title', { object: objectLabel })}</DialogTitle>
           <DialogDescription>{c('owd.dialog.intro')}</DialogDescription>
         </DialogHeader>
-        <div className="space-y-2" role="radiogroup" aria-label={c('col.default')}>
-          {DEFAULT_VISIBILITY_CHOICES.map((value) => (
-            <label
-              key={value}
-              className={cn(
-                'flex cursor-pointer items-start gap-2.5 rounded-md border px-3 py-2 text-sm',
-                choice === value ? 'border-primary bg-primary/5' : 'hover:bg-muted/50',
-              )}
-              data-testid="owd-choice"
-              data-value={value}
-            >
-              <input
-                type="radio"
-                name="owd-choice"
-                className="mt-1"
-                value={value}
-                checked={choice === value}
-                onChange={() => choose(value)}
-              />
-              <span className="min-w-0">
-                <span className="font-medium">{c(sharingCopyKey(value))}</span>
-                {entry.effective === value ? <span className="ml-2 text-xs text-muted-foreground">{c('owd.current')}</span> : null}
-                {entry.appDefault === value ? <span className="ml-2 text-xs text-muted-foreground">{c('owd.appDefaultTag')}</span> : null}
-                <span className="block text-xs text-muted-foreground">
-                  {c(value === 'private' ? 'owd.desc.private' : value === 'public_read' ? 'owd.desc.public_read' : 'owd.desc.public_read_write')}
+        {/* The ONE scrolling region, focusable so the keyboard can scroll it;
+            the classes are the ones of `ConfirmWriteDialog`. */}
+        <div
+          ref={body}
+          className="-mx-6 -my-1 grid min-h-0 flex-1 gap-4 overflow-y-auto px-6 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [&>*]:min-w-0"
+          role="region"
+          aria-label={c('owd.dialog.title', { object: objectLabel })}
+          tabIndex={0}
+          data-testid="owd-body"
+        >
+          <div className="space-y-2" role="radiogroup" aria-label={c('col.default')}>
+            {DEFAULT_VISIBILITY_CHOICES.map((value) => (
+              <label
+                key={value}
+                className={cn(
+                  'flex cursor-pointer items-start gap-2.5 rounded-md border px-3 py-2 text-sm',
+                  choice === value ? 'border-primary bg-primary/5' : 'hover:bg-muted/50',
+                )}
+                data-testid="owd-choice"
+                data-value={value}
+              >
+                <input
+                  type="radio"
+                  name="owd-choice"
+                  className="mt-1"
+                  value={value}
+                  checked={choice === value}
+                  onChange={() => choose(value)}
+                />
+                <span className="min-w-0">
+                  <span className="font-medium">{c(sharingCopyKey(value))}</span>
+                  {entry.effective === value ? <span className="ml-2 text-xs text-muted-foreground">{c('owd.current')}</span> : null}
+                  {entry.appDefault === value ? <span className="ml-2 text-xs text-muted-foreground">{c('owd.appDefaultTag')}</span> : null}
+                  <span className="block text-xs text-muted-foreground">
+                    {c(value === 'private' ? 'owd.desc.private' : value === 'public_read' ? 'owd.desc.public_read' : 'owd.desc.public_read_write')}
+                  </span>
                 </span>
-              </span>
-            </label>
-          ))}
-        </div>
-        {changed ? (
-          <div
-            className={cn(
-              'space-y-1.5 rounded-md border px-3 py-2 text-sm',
-              widensCurrent
-                ? 'border-destructive/30 bg-danger-subtle text-danger-subtle-foreground'
-                : 'border-info/30 bg-info-subtle text-info-subtle-foreground',
-            )}
-            data-testid="owd-consequence"
-            data-widening={String(widensCurrent)}
-          >
-            <p>
-              {widensCurrent ? <b>{c('owd.widening')}</b> : null}
-              {sentences
-                .filter((key) => key !== 'owd.change.external')
-                .map((key) => c(key, { object: objectLabel }))
-                .join(' ')}
-            </p>
-            {details.length > 0 ? (
-              <p>{c(widensCurrent ? 'owd.change.detailsWiden' : 'owd.change.detailsTighten', { details: details.join(c('explain.list')), object: objectLabel })}</p>
-            ) : null}
-            {sentences.includes('owd.change.external') ? <p>{c('owd.change.external')}</p> : null}
+              </label>
+            ))}
           </div>
-        ) : null}
-        {changed && isCustomSharingModel(choice) ? (
-          <div data-testid="owd-impact">
-            <AccessImpactPanel
-              change={{ sharingModel: { object: entry.object, sharingModel: choice } }}
-              labels={{ object: (name) => (name === entry.object ? objectLabel : name), ...impactLabels }}
-            />
-          </div>
-        ) : null}
-        {needsConfirm ? (
-          <div className="space-y-1">
-            {!widensCurrent ? (
-              <p className="text-sm text-muted-foreground" data-testid="owd-confirm-needed">
-                {widerThanApp
-                  ? c('owd.widerThanApp', { owd: c(sharingCopyKey(entry.appDefault)) })
-                  : c('owd.confirmNeeded')}
+          {changed ? (
+            <div
+              className={cn(
+                'space-y-1.5 rounded-md border px-3 py-2 text-sm',
+                widensCurrent
+                  ? 'border-destructive/30 bg-danger-subtle text-danger-subtle-foreground'
+                  : 'border-info/30 bg-info-subtle text-info-subtle-foreground',
+              )}
+              data-testid="owd-consequence"
+              data-widening={String(widensCurrent)}
+            >
+              <p>
+                {widensCurrent ? <b>{c('owd.widening')}</b> : null}
+                {sentences
+                  .filter((key) => key !== 'owd.change.external')
+                  .map((key) => c(key, { object: objectLabel }))
+                  .join(' ')}
               </p>
-            ) : null}
-            <label className="flex cursor-pointer items-start gap-2 text-sm" data-testid="owd-confirm">
-              <input type="checkbox" className="mt-0.5" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
-              <span>{c(confirmKey)}</span>
-            </label>
-          </div>
-        ) : null}
-        {failure ? (
-          <p className="text-sm text-destructive" role="alert" data-testid="owd-failed">
-            {c('owd.saveFailed', { reason: failure })}
-          </p>
-        ) : null}
+              {details.length > 0 ? (
+                <p>{c(widensCurrent ? 'owd.change.detailsWiden' : 'owd.change.detailsTighten', { details: details.join(c('explain.list')), object: objectLabel })}</p>
+              ) : null}
+              {sentences.includes('owd.change.external') ? <p>{c('owd.change.external')}</p> : null}
+            </div>
+          ) : null}
+          {changed && isCustomSharingModel(choice) ? (
+            <div data-testid="owd-impact">
+              <AccessImpactPanel
+                change={{ sharingModel: { object: entry.object, sharingModel: choice } }}
+                labels={{ object: (name) => (name === entry.object ? objectLabel : name), ...impactLabels }}
+              />
+            </div>
+          ) : null}
+          {needsConfirm ? (
+            <div ref={serverAsked ? showRefusal : undefined} className="space-y-1">
+              {!widensCurrent ? (
+                <p className="text-sm text-muted-foreground" data-testid="owd-confirm-needed">
+                  {widerThanApp
+                    ? c('owd.widerThanApp', { owd: c(sharingCopyKey(entry.appDefault)) })
+                    : c('owd.confirmNeeded')}
+                </p>
+              ) : null}
+              <label className="flex cursor-pointer items-start gap-2 text-sm" data-testid="owd-confirm">
+                <input type="checkbox" className="mt-0.5" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
+                <span>{c(confirmKey)}</span>
+              </label>
+            </div>
+          ) : null}
+          {failure ? (
+            <p ref={showRefusal} className="text-sm text-destructive" role="alert" data-testid="owd-failed">
+              {c('owd.saveFailed', { reason: failure })}
+            </p>
+          ) : null}
+        </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} data-testid="owd-cancel">
             {c('owd.cancel')}

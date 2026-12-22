@@ -145,8 +145,8 @@ export function DelegateReachWarning({ losses }: { losses: readonly DelegateReac
   );
 }
 
-/** Brings a refusal into view as it appears: it is the last thing in the scrolling region. */
-const showRefusal = (node: HTMLParagraphElement | null) => node?.scrollIntoView?.({ block: 'nearest' });
+/** A `ref` that brings a refusal into view as it appears: it is the last thing in a dialog's scrolling region. */
+export const showRefusal = (node: HTMLElement | null) => node?.scrollIntoView?.({ block: 'nearest' });
 
 export function ConfirmWriteDialog({
   title,
@@ -210,9 +210,7 @@ export function ConfirmWriteDialog({
               </ul>
             </section>
           )}
-          {impactChange && (
-            <AccessImpactPanel change={impactChange} labels={impactLabels} omitNotices={impactOmitNotices} bounded={false} />
-          )}
+          {impactChange && <AccessImpactPanel change={impactChange} labels={impactLabels} omitNotices={impactOmitNotices} />}
           {children}
           {error && (
             <p ref={showRefusal} className="text-sm text-destructive" role="alert" data-testid="position-confirm-error">
