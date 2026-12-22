@@ -1697,10 +1697,11 @@ export const GlobalFilterSchema = lazySchema(() => strictObject({
    * `{record_id}` and an unknown or misspelt placeholder are refused by the
    * lint rule `filter-token-unknown` (severity error) at `os validate` /
    * `os build`; through the Studio, REST or MCP publish door the rule does
-   * not run, and the widgets' query refuses the value instead
-   * (`FILTER_TOKEN_UNKNOWN`, 400).
+   * not run, and the widgets' query refuses the value instead with a 400:
+   * `FILTER_TOKEN_UNKNOWN` for an unknown placeholder,
+   * `FILTER_TOKEN_UNRESOLVED` for `{record_id}`.
    */
-  defaultValue: z.union([z.string(), z.number(), z.boolean()]).optional().describe('Default filter value. On a date filter: a preset name, an ISO date or a date-macro token. On any other filter: a literal, or one placeholder resolved each time the dashboard opens and shown resolved, editable: a context token (`{current_user_id}`, `{current_org_id}`), a date macro (e.g. `{today}`), or `{current_iso_week}` (the current week key, e.g. `2026-W47`). `{record_id}` and unknown placeholders are refused by the lint rule `filter-token-unknown` at `os validate` / `os build`; through the Studio or MCP publish door the widgets\' query refuses them (`FILTER_TOKEN_UNKNOWN`, 400)').meta({ title: 'Default Value' }),
+  defaultValue: z.union([z.string(), z.number(), z.boolean()]).optional().describe('Default filter value. On a date filter: a preset name, an ISO date or a date-macro token. On any other filter: a literal, or one placeholder resolved each time the dashboard opens and shown resolved, editable: a context token (`{current_user_id}`, `{current_org_id}`), a date macro (e.g. `{today}`), or `{current_iso_week}` (the current week key, e.g. `2026-W47`). `{record_id}` and unknown placeholders are refused by the lint rule `filter-token-unknown` at `os validate` / `os build`; through the Studio or MCP publish door the widgets\' query refuses them (400: `FILTER_TOKEN_UNKNOWN`, or `FILTER_TOKEN_UNRESOLVED` for `{record_id}`)').meta({ title: 'Default Value' }),
 
   /** Filter application scope */
   scope: z.enum(['dashboard', 'widget']).default('dashboard').describe('Filter application scope').meta({ title: 'Scope' }),
