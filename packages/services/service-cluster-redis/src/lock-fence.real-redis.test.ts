@@ -212,14 +212,30 @@ function runFenceCases(connectTo: (db: number) => Redis): void {
         await close();
     });
 
+    it('[#42867] a free lock is granted though its token takes longer than the TTL, which starts with the handle', async () => {
+        const { client, prefix, close } = await open();
+        const at = gate();
+        const slow = new RedisLock({ client, counterClient: delayed(client, 'eval', at), keyPrefix: prefix });
+        const waiting = at.shut();
+        const pending = slow.acquire('k', { ttlMs: 30 });
+        await waiting;
+        await new Promise((r) => setTimeout(r, 60));
+        at.open();
+        const h = await pending;
+        expect(h).not.toBeNull();
+        expect(await client.pttl(`${prefix}lock:k`)).toBeLessThanOrEqual(30);
+        await h!.release();
+        await close();
+    });
+
     it('[#42867] a caller whose lease ran out before its token arrived does not hold the lock', async () => {
         const { client, prefix, lock, close } = await open();
         const at = gate();
         const slow = new RedisLock({ client, counterClient: delayed(client, 'eval', at), keyPrefix: prefix });
         const waiting = at.shut();
-        const first = slow.acquire('k', { ttlMs: 30 });
+        const first = slow.acquire('k');
         await waiting;
-        await new Promise((r) => setTimeout(r, 60));
+        await client.del(`${prefix}lock:k`); // as its expiry does
         const second = await lock.acquire('k');
         at.open();
         // Its token is the higher one, so it must not get a handle beside the holder.
@@ -238,9 +254,9 @@ function runFenceCases(connectTo: (db: number) => Redis): void {
         const at = gate();
         const slow = new RedisLock({ client, counterClient: delayed(client, 'eval', at), keyPrefix: prefix });
         const waiting = at.shut();
-        const waiter = slow.acquire('k', { ttlMs: 30, waitMs: 5_000 });
+        const waiter = slow.acquire('k', { waitMs: 5_000 });
         await waiting;
-        await new Promise((r) => setTimeout(r, 60));
+        await client.del(`${prefix}lock:k`); // as its expiry does
         const holder = await lock.acquire('k');
         at.open();
         await holder!.renew();

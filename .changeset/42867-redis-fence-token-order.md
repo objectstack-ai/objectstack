@@ -12,6 +12,7 @@ Metadata-protocol: none
 - The token is now taken while the caller holds the lock, and the lock is confirmed before the handle is returned. This holds with a separate `counterClient` too.
 - A refused acquire no longer takes a token, so it neither creates a counter nor extends its life.
 - An acquire that gets the lock is three round trips instead of two; a refused attempt is one instead of two.
+- The caller's TTL starts when the handle is returned. While the token is fetched the lock is held for the TTL or 5 seconds, whichever is longer, so a process that dies in that moment holds a short-lived lock for up to 5 seconds.
 - The value of a `lock:` key is now `nodeId:uuid` instead of `nodeId:token`.
 
 During a rolling upgrade, replicas on the older version still take their token first, so the order holds once every replica runs this version.

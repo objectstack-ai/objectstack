@@ -7,9 +7,18 @@ import type {
     LockAcquireOptions,
     LockHandle,
 } from '@objectstack/spec/contracts';
+import { REDIS_COMMAND_TIMEOUT_MS } from './client.js';
 
 const DEFAULT_TTL_MS = 15_000;
 const POLL_INTERVAL_MS = 50;
+
+/**
+ * The least time a lock is held for while its token is fetched: the two
+ * commands that follow the `SET`, each at its timeout, and a second to spare.
+ * The caller's own TTL starts with the handle. If it ran from the `SET`, a
+ * short one could end before the token arrives, and a free lock be refused.
+ */
+const CLAIM_MS = 2 * REDIS_COMMAND_TIMEOUT_MS + 1_000;
 
 /**
  * How long a key's fence counter outlives the TTL of the last acquire that
@@ -90,7 +99,7 @@ export interface RedisLockOptions {
  * Algorithm (single-instance Redis, NOT Redlock — adequate for
  * typical ObjectStack deployments with one Redis primary):
  *
- *   acquire = SET key {nodeId}:{uuid} NX PX ttl, then the token, then renew
+ *   acquire = SET key {nodeId}:{uuid} NX PX …, then the token, then renew to ttl
  *   release = Lua: GET == expected ? DEL : 0
  *   renew   = Lua: GET == expected ? PEXPIRE : 0
  *
@@ -165,16 +174,17 @@ export class RedisLock implements ILock {
     /**
      * One attempt: take the lock, then the token, then confirm the lock. The
      * order is what keeps tokens in step with holders (see the class comment).
-     * The confirmation is a renewal, so the holder starts with a full TTL.
+     * The confirmation is a renewal that sets the caller's TTL in place of the
+     * {@link CLAIM_MS} the lock is taken for, so the holder starts with all of it.
      */
     private async tryAcquire(key: string, ttlMs: number): Promise<LockHandle | null> {
         const lockKey = this.lockKey(key);
         const value = `${this.nodeId}:${randomUUID()}`;
-        if (!(await this.trySet(lockKey, value, ttlMs))) return null;
+        if (!(await this.trySet(lockKey, value, Math.max(ttlMs, CLAIM_MS)))) return null;
         try {
             const fencingToken = await this.nextFencingToken(key, ttlMs);
-            // Lost: the TTL ran out before the token arrived, and another
-            // caller may hold the lock with a lower one.
+            // Lost: the lock ran out before the token arrived, and another
+            // caller may hold it with a lower one.
             if (!(await this.extend(lockKey, value, ttlMs))) return null;
             return this.makeHandle(key, lockKey, value, fencingToken, ttlMs);
         } catch (err) {
