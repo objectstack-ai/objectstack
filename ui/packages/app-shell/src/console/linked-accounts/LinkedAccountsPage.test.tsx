@@ -44,8 +44,10 @@ vi.mock('@object-ui/auth', async (importOriginal) => ({
 import { LinkedAccountsPage } from './LinkedAccountsPage';
 import { getAppComponent } from '../../services/componentRegistry';
 // The registry check loads every built-in page, which reaches the metadata
-// admin's dynamic `@objectstack/lint` and `@objectstack/metadata-core`
-// imports: pay those loads at collection, never inside a test's clocked window.
+// admin's dynamic `@objectstack/*` imports: pay those loads at collection,
+// never inside a test's clocked window.
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
 import '@objectstack/lint';
 import '@objectstack/metadata-core';
 import '../../services/builtinComponents';
