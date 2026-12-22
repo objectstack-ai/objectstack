@@ -443,8 +443,9 @@ export const PLATFORM_ALWAYS_ON_CAPABILITIES: readonly string[] = Object.freeze(
   // found". Composed, the service registers the door on every boot and
   // answers a deployment with no engine `503` with its own sentence, which the
   // console turns into its browser-print fallback. Composing it is cheap on
-  // purpose: no browser is detected, launched or bundled, and the driver
-  // library loads only on the first print with an engine configured. It binds
+  // purpose: no browser is detected, launched or bundled, and with no engine
+  // configured the driver library is never loaded (with one configured, the
+  // service's start probes it, so the library loads at boot). It binds
   // into nothing on this slate, so it joins the TAIL. An app that lists
   // `PrintServicePlugin` in its own `plugins[]` keeps that one instance, with
   // its options; the resolver mounts no second (`providesCapability`).
