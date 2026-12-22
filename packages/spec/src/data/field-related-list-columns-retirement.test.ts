@@ -38,7 +38,7 @@ import { ObjectExtensionSchema, ObjectSchema } from './object.zod';
 
 const CONVERSION_ID = 'field-related-list-columns-to-parent';
 const SEMANTIC_ID = 'field-related-list-columns-retired';
-const PRESCRIPTION = /`field\.relatedListColumns` was removed in @objectstack\/spec 19\.1\.0 \(ADR-0049 enforce-or-remove\).*`relatedLists` entry `\{ list, columns \}`.*`tableColumns`.*`place: \[\{ list, columns \}\]`.*`os migrate meta --from 18`/s;
+const PRESCRIPTION = /`field\.relatedListColumns` was removed in @objectstack\/spec 19\.1\.0 \(ADR-0049 enforce-or-remove\).*`relatedLists` entry `\{ list, columns \}`.*`tableColumns`.*`place: \[\{ list, columns \}\]`.*`os migrate meta --from 19\.0`/s;
 
 type Issue = { code: string; path: PropertyKey[]; message: string; expected?: string };
 
