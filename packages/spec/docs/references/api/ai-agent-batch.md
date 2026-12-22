@@ -8,8 +8,8 @@ up to 500, one background run for each.
 
 | Method | Path | Request body | `data` on success |
 |:--|:--|:--|:--|
-| POST | `/api/v1/ai/agents/:agentName/batches/preview` | [`AiAgentBatchPreviewSchema](AiAgentBatchRequestSchema`) |
-| POST | `/api/v1/ai/agents/:agentName/batches` | [`AiAgentBatchSchema](AiAgentBatchRequestSchema`) |
+| POST | `/api/v1/ai/agents/:agentName/batches/preview` | `AiAgentBatchRequestSchema` | `AiAgentBatchPreviewSchema` |
+| POST | `/api/v1/ai/agents/:agentName/batches` | `AiAgentBatchRequestSchema` | `AiAgentBatchSchema` |
 | GET  | `/api/v1/ai/agents/:agentName/batches` | none | `AiAgentBatchesResponseSchema` |
 | GET  | `/api/v1/ai/agents/:agentName/batches/:batchId` | none | `AiAgentBatchSchema` |
 | POST | `/api/v1/ai/agents/:agentName/batches/:batchId/stop` | none | `AiAgentBatchSchema` |
