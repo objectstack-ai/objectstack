@@ -58,6 +58,7 @@ import {
 import { type StrandedContinuationSignal, TERMINAL_RUN_STATUSES } from './run-liveness.js';
 import { bodyHoldsNode } from './between-steps.js';
 import { VOIDED_RUN_CHAIN_MAX_HOPS } from './limits.js';
+import { REQUEST_ID_PREFIX } from './request-transition.js';
 
 /** What `ApprovalService` hands its one {@link ApprovalRuns}. */
 export interface ApprovalRunsDeps {
@@ -644,6 +645,67 @@ export class ApprovalRuns {
   }
 
   /**
+   * [#42744] The pause the run `runId` waits at, when it is ANOTHER approval
+   * request's: that request's id, else `undefined`. An approval step parks its
+   * run under the id of the request it opened, so the pause names its request.
+   *
+   * A `resubmit` is issued from the revise window, whose pause names no
+   * request, so there only a pause that names one is another request's.
+   *
+   * Permissive where the question cannot be asked: an engine without
+   * `suspensionOf`, a pause with no correlation, a run that is not parked (the
+   * resume answers for that itself), and a store that cannot be read, as
+   * {@link assertRunResumable} is.
+   */
+  private async otherRequestWaitedOn(
+    runId: string, requestId: string, decision?: string,
+  ): Promise<string | undefined> {
+    if (typeof this.automation?.suspensionOf !== 'function') return undefined;
+    let correlation: string | undefined;
+    try {
+      correlation = (await this.automation.suspensionOf(runId))?.correlation;
+    } catch (err: any) {
+      this.logger?.warn?.('[approvals] could not read which request the flow run waits on — proceeding', {
+        request: requestId, run: runId, error: err?.message ?? String(err),
+      });
+      return undefined;
+    }
+    if (!correlation || correlation === requestId) return undefined;
+    // Outside the revise window any other pause is not this request's.
+    if (decision !== 'resubmit') return correlation;
+    return correlation.startsWith(`${REQUEST_ID_PREFIX}_`) ? correlation : undefined;
+  }
+
+  /**
+   * [#42744] Refuse a door whose request is not the one its run waits on,
+   * before anything is written: 409 `INVALID_STATE`.
+   */
+  async assertRunWaitsOn(runId: string | null | undefined, requestId: string, decision?: string): Promise<void> {
+    if (!runId) return;
+    const other = await this.otherRequestWaitedOn(runId, requestId, decision);
+    if (other === undefined) return;
+    throw new Error(
+      `INVALID_STATE: the flow run '${runId}' behind request ${requestId} has moved on and waits on '${other}'. `
+      + `Nothing was recorded. An administrator can recall the request to release the record.`,
+    );
+  }
+
+  /**
+   * [#42744] The same question asked again right before the resume, once the
+   * outcome is recorded. Answers the reason the run is not resumed, told at
+   * `error`: the request reads its outcome and no flow followed it.
+   */
+  async waitsElsewhere(runId: string, requestId: string, what: string, decision?: string): Promise<string | undefined> {
+    const other = await this.otherRequestWaitedOn(runId, requestId, decision);
+    if (other === undefined) return undefined;
+    this.logger?.error?.('[approvals] the flow run waits on another pause — it was not resumed', undefined, {
+      request: requestId, run: runId, outcome: what, waitsOn: other,
+    });
+    return `resume of run '${runId}' failed [RESUME_FAILED]: ${what} was recorded on request ${requestId}, but the `
+      + `run waits on '${other}', so it was not resumed`;
+  }
+
+  /**
    * The run named by a recorded outcome cannot be advanced at all, because no
    * automation engine in THIS process implements the capability it needs
    * (#4420). Returns the reason, or `undefined` when the capability is there
@@ -766,6 +828,12 @@ export class ApprovalRuns {
   ): Promise<{ resumed: boolean; resumeError?: string; resumeFailure?: ResumeFailureReport }> {
     const missing = this.missingRunCapability(runId, requestId, what, 'resume');
     if (missing) return { resumed: false, resumeError: missing };
+    const elsewhere = await this.waitsElsewhere(runId, requestId, what, decision);
+    if (elsewhere) {
+      // The run is not stranded: it waits where it stands, and nothing resumed
+      // it. No suspension was consumed, so there is none to put back.
+      throw strandedDecisionFailure(`RESUME_FAILED: ${elsewhere}`, { finalized: true, decision, runId, repairable: false });
+    }
     try {
       const bubbleStrand = await this.serviceResume(runId, signal);
       if (bubbleStrand) {
