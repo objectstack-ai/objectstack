@@ -21,6 +21,9 @@ function issuesAt(result: { success: boolean; error?: { issues: Array<{ path: Pr
   return result.error!.issues.filter((i) => JSON.stringify(i.path) === JSON.stringify(path));
 }
 
+/** One row's parse — the four rows' results differ in type (a container member's `label` is an `I18nLabel`). */
+type RowParse = ReturnType<typeof ActionButtonPropsSchema.safeParse> | ReturnType<typeof ActionGroupPropsSchema.safeParse>;
+
 describe('page-component action locations — every action location but `selection` (#36496)', () => {
   // POSITIVE half: without it the refusal below passes on a schema that
   // refuses every location.
@@ -43,7 +46,7 @@ describe('page-component action locations — every action location but `selecti
   });
 
   it('refuses `selection` on all four rows, each on its own path', () => {
-    const rows: Array<[string, ReturnType<typeof ActionButtonPropsSchema.safeParse>, PropertyKey[]]> = [
+    const rows: Array<[string, RowParse, PropertyKey[]]> = [
       ['action:button locations', ActionButtonPropsSchema.safeParse({ label: 'Go', locations: ['selection'] }), ['locations', 0]],
       ['action:icon locations', ActionIconPropsSchema.safeParse({ icon: 'zap', locations: ['selection'] }), ['locations', 0]],
       ['action:group location', ActionGroupPropsSchema.safeParse({ actions: [], location: 'selection' }), ['location']],
@@ -58,7 +61,7 @@ describe('page-component action locations — every action location but `selecti
   });
 
   it('still takes `record` on the same four rows (the narrowing is `selection` alone)', () => {
-    const rows: Array<[string, ReturnType<typeof ActionButtonPropsSchema.safeParse>, PropertyKey[]]> = [
+    const rows: Array<[string, RowParse, PropertyKey[]]> = [
       ['action:button locations', ActionButtonPropsSchema.safeParse({ label: 'Go', locations: ['record'] }), ['locations', 0]],
       ['action:icon locations', ActionIconPropsSchema.safeParse({ icon: 'zap', locations: ['record'] }), ['locations', 0]],
       ['action:group location', ActionGroupPropsSchema.safeParse({ actions: [], location: 'record' }), ['location']],

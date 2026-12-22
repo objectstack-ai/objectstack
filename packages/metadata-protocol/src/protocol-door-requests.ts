@@ -243,17 +243,24 @@ type DeleteMetaItemRequest = {
     /**
      * [#23165, ADR-0048] The package whose row this delete removes, as a
      * save names the row it writes (`?package=` on the REST door). Named,
-     * the delete removes that package's row and no other. Absent or `null`
+     * the delete removes that package's row and never another package's;
+     * [#42323] where that package ships the item, stores no row of it and the
+     * read naming it serves the environment's package-unbound row, it removes
+     * that row ({@link environmentRowServedAt}). Absent or `null`
      * names no package: the delete removes the row of the one package the
      * item's rows at its state are bound to, is refused `409
      * RESOURCE_CONFLICT` when they are bound to two or more (except where the
      * read naming no package serves the row-held base,
      * {@link packagelessRowHeldBaseAddress}: there it removes the base's row,
      * as naming the base does), and with none removes the package-unbound
-     * row ({@link packagelessAddress}).
+     * row ({@link packagelessAddress}). [#42323] Beside a disabled package's
+     * row, while an enabled package ships the item, it removes the
+     * package-unbound row, not the disabled package's ({@link bareRemovalTakesEnvironmentRow}).
      * [#23495] A draft discard naming none removes the draft a draft save
      * naming none writes ({@link packagelessDraftAddress}), the one the
-     * per-item publish naming none promotes.
+     * per-item publish naming none promotes; [#42323] beside a disabled
+     * package's row or draft, while an enabled package ships the item, it
+     * removes the package-unbound draft where one is stored.
      */
     packageId?: string | null;
 };
