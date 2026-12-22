@@ -1,7 +1,6 @@
 ---
 '@objectstack/spec': minor
 '@objectstack/runtime': minor
-'@objectstack/platform-objects': patch
 ---
 
 feat(actions)!: a record id in an action's reference params is read as the caller before the action runs; `checkAsCaller: false` exempts a param
@@ -18,12 +17,14 @@ Not covered yet: the screen-resume door (`resumeActionRun`) re-reads the run's s
 
 **BREAKING.** At every door that starts an action, a call whose reference param names a record the caller cannot read now answers `404 RECORD_NOT_FOUND` where it used to run, on every action whose param does not declare `checkAsCaller: false`. Two more refusals are new: a reference param's value that is not an id answers `400 VALIDATION_FAILED`, and a field-backed param whose field or object the door cannot resolve (a field the object does not declare, an `objectOverride` object that does not resolve) declines `503`. No deployment switch restores the old behaviour: the fix is `checkAsCaller: false` on that param, written by the action's author.
 
-**What may change for an existing app.** An action that legitimately takes an id its caller cannot read, typically an administrator's action that names a user or an organization outside the caller's own, now answers 404. So does every param whose target object the API does not serve for `get`, for any caller but the system. A param bound to a field its object does not declare now declines 503 when it carries a value: fix the `field` or `objectOverride`. Declare `checkAsCaller: false` on that param, and the body owns the check:
+**What may change for an existing app.** An action that legitimately takes an id its caller cannot read, typically an administrator's action that names a user or an organization outside the caller's own, now answers 404. Declare `checkAsCaller: false` on that param, and the body owns the check:
 
 ```ts
 params: [{ name: 'organizationId', type: 'lookup', reference: 'sys_organization', checkAsCaller: false }]
 ```
 
+A param whose target object the API does not serve for `get` also answers 404, for any caller but the system. A param bound to a field its object does not declare now declines 503 when it carries a value: fix its `field` or `objectOverride`.
+
 `checkAsCaller` is accepted only on a reference param of a registered action (a field-backed one, or one whose `type` is `lookup`, `master_detail`, `user` or `tree`), and it is refused on any other, and on an inline action's param, whose list never reaches the door.
 
-The action editor's param rows offer the key as **Check As Caller**, translated in every shipped locale.
+The action editor does not offer the key: its two-state checkbox would draw the default (on) as off. Write `checkAsCaller: false` in the action's source.

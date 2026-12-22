@@ -2743,10 +2743,6 @@ export const koMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "참조 객체",
         helpText: "조회 매개변수가 레코드를 고르는 개체입니다."
       },
-      "params.checkAsCaller": {
-        label: "호출자 권한으로 확인",
-        helpText: "기본값은 켜짐: 이 lookup, master_detail, user 또는 tree 매개변수가 담은 각 레코드 ID는 작업 실행 전에 호출자의 권한으로 읽히며, 호출자가 읽을 수 없는 레코드가 있으면 호출이 거부됩니다(404). 호출자가 읽을 수 없는 레코드를 정당하게 지정하는 작업에서만 끄십시오. 그 경우 작업이 직접 확인을 담당합니다."
-      },
       "params.defaultFromRow": {
         label: "행에서 기본값 가져오기",
         helpText: "작업이 실행되는 레코드의 같은 필드로 이 입력을 미리 채웁니다."

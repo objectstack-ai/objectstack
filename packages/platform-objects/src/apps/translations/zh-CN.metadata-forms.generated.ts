@@ -2743,10 +2743,6 @@ export const zhCNMetadataForms: NonNullable<TranslationData['metadataForms']> = 
         label: "引用对象",
         helpText: "查找类参数从哪个对象中选取记录。"
       },
-      "params.checkAsCaller": {
-        label: "以调用人身份校验",
-        helpText: "默认开启：此 lookup、master_detail、user 或 tree 参数携带的每个记录 id，都会在动作运行前按调用人的权限读取一次；调用人读不到的记录会使调用被拒绝（404）。仅当动作确实需要指定调用人读不到的记录时才关闭，此时由动作自己负责校验。"
-      },
       "params.defaultFromRow": {
         label: "默认取自当前行",
         helpText: "用动作所作用记录上的同名字段预填此输入。"

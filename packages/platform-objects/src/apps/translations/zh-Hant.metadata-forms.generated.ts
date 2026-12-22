@@ -2743,10 +2743,6 @@ export const zhHantMetadataForms: NonNullable<TranslationData['metadataForms']> 
         label: "參照物件",
         helpText: "查找類參數從哪個物件中選取記錄。"
       },
-      "params.checkAsCaller": {
-        label: "以呼叫者身分檢查",
-        helpText: "預設開啟：此 lookup、master_detail、user 或 tree 參數攜帶的每個記錄 id，都會在動作執行前以呼叫者的權限讀取一次；呼叫者讀不到的記錄會使呼叫被拒絕（404）。僅當動作確實需要指定呼叫者讀不到的記錄時才關閉，此時由動作自行負責檢查。"
-      },
       "params.defaultFromRow": {
         label: "預設取自目前列",
         helpText: "用動作所作用記錄上的同名欄位預填此輸入。"

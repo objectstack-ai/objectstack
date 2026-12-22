@@ -2743,10 +2743,6 @@ export const deMetadataForms: NonNullable<TranslationData['metadataForms']> = {
         label: "Referenzobjekt",
         helpText: "Das Objekt, aus dem ein Nachschlage-Parameter seinen Datensatz wählt."
       },
-      "params.checkAsCaller": {
-        label: "Als Aufrufer prüfen",
-        helpText: "Standardmäßig aktiv: Jede Datensatz-ID, die dieser lookup-, master_detail-, user- oder tree-Parameter enthält, wird vor dem Ausführen der Aktion mit den Rechten des Aufrufers gelesen; eine ID, die der Aufrufer nicht lesen kann, lehnt den Aufruf ab (404). Nur für eine Aktion deaktivieren, die berechtigterweise einen Datensatz benennt, den ihr Aufrufer nicht lesen kann; die Aktion übernimmt dann die Prüfung selbst."
-      },
       "params.defaultFromRow": {
         label: "Standard aus Zeile",
         helpText: "Füllt diese Eingabe vorab mit demselben Feld des Datensatzes, auf dem die Aktion läuft."

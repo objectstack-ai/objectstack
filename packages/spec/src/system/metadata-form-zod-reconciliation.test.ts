@@ -191,6 +191,18 @@ type OmitEntry = { kind: 'omit'; type: string; path: string; key: string; why: s
 type SubsetEntry = { kind: 'subset'; type: string; path: string; why: string };
 
 const LEDGER: ReadonlyArray<OmitEntry | SubsetEntry> = [
+  // [#40212, contract review S6] `checkAsCaller` is absent-means-on: an absent key
+  // keeps the door's caller-scope read and `false` removes it. The repeater's
+  // boolean cell is a two-state checkbox that draws an absent key as unchecked
+  // and writes `false` once toggled off, so offering it would show a checked
+  // read as off and turn one click-and-back into a silent exemption.
+  {
+    kind: 'omit',
+    type: 'action',
+    path: 'params',
+    key: 'checkAsCaller',
+    why: "absent-means-on (#40212): the repeater's two-state boolean cell would draw the default read as off and store `false`, the exemption, after one toggle; the exemption is written in the action's source until a tri-state control (Default / Off) is offered for it",
+  },
   {
     kind: 'omit',
     type: 'page',

@@ -134,7 +134,6 @@ export const actionForm = defineMetadataForm({
             { field: 'accept', label: 'Accepted Types', helpText: 'File types an upload accepts, as MIME types or extensions (e.g. image/png, .pdf). File and image params only.' },
             { field: 'maxSize', label: 'Max Size (bytes)', helpText: 'The largest file an upload accepts, in bytes. File and image params only.' },
             { field: 'reference', label: 'Reference Object', helpText: 'The object a lookup param picks its record from.' },
-            { field: 'checkAsCaller', label: 'Check As Caller', helpText: 'On by default: each record id this lookup, master_detail, user or tree param carries is read as the caller before the action runs, and one the caller cannot read refuses the call (404). Turn off only for an action that legitimately names a record its caller cannot read; the action then owns the check.' },
             { field: 'defaultFromRow', label: 'Default From Row', helpText: 'Prefill this input from the same field of the record the action runs on.' },
             { field: 'carryOver', label: 'Carry Over', helpText: 'Send the record\'s value as it is: shown read-only, never edited, always sent. Needs Default From Row.' },
             { field: 'visible', label: 'Visible When' },
