@@ -24,7 +24,12 @@
 
 // AiChatPage reads a dropped spreadsheet through `import('@object-ui/plugin-grid')`; load it
 // here so collection pays that transform, not a clocked case (check-test-source-alias).
+// The page's own shell reaches the four after it through dynamic imports as well.
 import '@object-ui/plugin-grid';
+import '@objectstack/formula/eval-permissions';
+import '@objectstack/formula/formula-return';
+import '@objectstack/lint';
+import '@objectstack/metadata-core';
 import '@testing-library/jest-dom/vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
