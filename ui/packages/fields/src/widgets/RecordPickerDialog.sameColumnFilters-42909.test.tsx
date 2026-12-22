@@ -83,10 +83,12 @@ describe('lookupFiltersToRecord — several entries on one column', () => {
           operator,
           value: comparands[operator],
         }));
+        // The same operator twice: the second entry is lowered from the `$and` group.
+        const last = first === second ? ['and', alone(pair[1])] : alone(pair[1]);
         expect(convertFiltersToAST(lookupFiltersToRecord(pair)), `${first} + ${second}`).toEqual([
           'and',
           alone(pair[0]),
-          alone(pair[1]),
+          last,
         ]);
       }
     }
