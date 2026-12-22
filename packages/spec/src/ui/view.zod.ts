@@ -1570,7 +1570,8 @@ const groupByFieldCheck = (view: GroupByFieldView) => (raw: string, ctx: z.Refin
  * that defaults to the field label. `nullLabel` names the empty group; it
  * follows `DatasetDimensionSchema.nullLabel`, the display name of a dimension's
  * null bucket. Neither enters the group header query: the groups, their keys
- * and their counts are the same with or without them.
+ * and their counts are the same with or without them. Only the grid draws
+ * either today; a kanban or gallery view ignores both.
  */
 export const GroupingFieldSchema = lazySchema(() => strictObject({
   surface: 'this grouping field',
@@ -1608,12 +1609,14 @@ export const GroupingFieldSchema = lazySchema(() => strictObject({
   label: I18nLabelSchema.optional().describe(
     'Heading for this grouping level, shown beside each group\'s value (presentation only) — for when '
     + 'the field means something narrower in this view than its own label says. Default: the field\'s '
-    + 'label. A string, or an inline locale map resolved in the reader\'s language',
+    + 'label. A string, or an inline locale map resolved in the reader\'s language. Drawn by the grid '
+    + 'only: a kanban or gallery view ignores it',
   ),
   nullLabel: I18nLabelSchema.optional().describe(
     'Heading of this level\'s empty group — the rows with no value in the grouping field (presentation '
     + 'only: which rows fall in the group is unchanged). Default: the consumer\'s own empty word. A string, '
-    + 'or an inline locale map resolved in the reader\'s language',
+    + 'or an inline locale map resolved in the reader\'s language. Drawn by the grid only: a kanban or '
+    + 'gallery view ignores it',
   ),
 }));
 
