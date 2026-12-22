@@ -72,9 +72,6 @@ export interface ObjectDefaultVisibilityWriteOutcome {
 
 type AnyRecord = Record<string, unknown>;
 
-const isRecord = (value: unknown): value is AnyRecord =>
-    typeof value === 'object' && value !== null && !Array.isArray(value);
-
 /**
  * The members of the protocol host this body reads. The delete goes through
  * the audited delete door's own body (`ProtocolDiffDeleteLoadFacet.deleteMetaItem`,
@@ -137,16 +134,18 @@ export async function writeObjectDefaultVisibility(
         const row = rows.find((r: AnyRecord) => r.state === state);
         if (!row) continue;
         // [ADR-0168 D4.7] A row whose body cannot be read (it does not parse,
-        // it is not an object) is the pair's unreadable difference: this write
-        // replaces it with the target and the value, or deletes it for the
-        // app's value. Nothing of it is kept, since nothing of it can be read.
-        const raw = storedPairRowDocument(OBJECT_EXTENSION_TYPE, row);
-        const unreadable = !isRecord(raw) || unreadableStoredBodyReason(raw) !== undefined;
+        // it is not an object, it names no target) is the pair's unreadable
+        // difference: this write replaces it with the target and the value, or
+        // deletes it for the app's value. Nothing of it is kept, whichever of
+        // the three it is: none of it was served, and a key taken over from a
+        // body no door judged would be served by a save that names one value.
+        const raw = storedPairRowDocument(OBJECT_EXTENSION_TYPE, row) as AnyRecord;
+        const unreadable = unreadableStoredBodyReason(raw) !== undefined;
         // The version the save pins, as the item read serves it for this lifecycle.
         const read = await this.getMetaItem({ ...address, ...(state === 'draft' ? { state: 'draft' as const } : {}) });
         const version = (read as { version?: unknown } | undefined)?.version;
         stored[state] = {
-            body: unreadable ? { extend: object } : raw as AnyRecord,
+            body: unreadable ? { extend: object } : raw,
             version: typeof version === 'string' ? version : undefined,
             unreadable,
         };

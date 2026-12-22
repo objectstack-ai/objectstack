@@ -18,7 +18,9 @@ import { MemoryRouter } from 'react-router-dom';
 import { I18nProvider } from '@object-ui/i18n';
 import { MePermissionsProvider, type MePermissionsAuthenticatedResponse } from '@object-ui/permissions';
 
-const { AUTH } = vi.hoisted(() => ({
+const { AUTH, ADAPTER } = vi.hoisted(() => ({
+  // The served `sys_user` object: the invite row is drawn only where it offers `invite_user` (objectstack#41755).
+  ADAPTER: { getObjectSchema: async () => ({ name: 'sys_user', actions: [{ name: 'invite_user' }] }) },
   AUTH: {
     user: { id: 'u_admin' },
     activeOrganization: { id: 'org_1', name: 'Default Organization' },
@@ -42,7 +44,7 @@ vi.mock('@object-ui/app-shell', async (importOriginal) => ({
 }));
 vi.mock('@object-ui/react', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  useAdapter: () => null,
+  useAdapter: () => ADAPTER,
 }));
 
 import { FirstRunChecklistPill } from '../FirstRunChecklistPill';

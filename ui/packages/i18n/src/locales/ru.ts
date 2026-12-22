@@ -199,6 +199,7 @@ const ru = {
     undone: 'Изменение отменено',
     undoneOperation: 'Отменить: {{description}}',
     redoneOperation: 'Повторить: {{description}}',
+    undoConflict: 'Эта запись была изменена после этого действия, поэтому сохранены её последние значения.',
   },
   validation: {
     required: "Поле {{field}} обязательно для заполнения",
